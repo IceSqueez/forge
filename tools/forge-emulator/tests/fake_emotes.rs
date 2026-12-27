@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use forge_emotes::ChannelEmotes;
+use forge_emotes::{ChannelEmotes, EmoteRefreshCadence};
 use forge_emulator::fakes::emotes::FakeEmotes;
 
 use crate::support;
@@ -12,7 +12,11 @@ const BROADCASTER: &str = "12826";
 
 async fn followed_until_shown() -> (FakeEmotes, bool) {
     let fake = FakeEmotes::start().await.unwrap();
-    let emotes = ChannelEmotes::new(&endpoints_from(&fake.endpoint_overrides())).unwrap();
+    let emotes = ChannelEmotes::new(
+        &endpoints_from(&fake.endpoint_overrides()),
+        EmoteRefreshCadence::default(),
+    )
+    .unwrap();
     let follower = tokio::spawn(emotes.follow(BROADCASTER.to_owned()));
 
     let catalog = tokio::time::timeout(WAIT, async {

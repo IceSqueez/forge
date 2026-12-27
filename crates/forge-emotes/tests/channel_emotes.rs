@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::time::Duration;
 
 use forge_emotes::endpoint_surfaces::ENDPOINT_SURFACES;
-use forge_emotes::{ChannelEmotes, FAILED_SOURCE_RETRY, REFRESH_INTERVAL};
+use forge_emotes::{ChannelEmotes, EmoteRefreshCadence};
 use forge_platform_core::PlatformEndpoints;
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -14,6 +14,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const BROADCASTER: &str = "12826";
 const HANG_GUARD: Duration = Duration::from_secs(20);
 const POLL_STEP: Duration = Duration::from_millis(5);
+const SHORT_WAIT: Duration = Duration::from_millis(10);
+const LONG_WAIT: Duration = Duration::from_secs(3_600);
 const FIRST_ANSWER: u8 = 1;
 const LATER_ANSWERS: u8 = 2;
 const USUAL_ANSWER: u8 = 3;
@@ -130,11 +132,15 @@ async fn every_layer_answers(server: &MockServer) {
 }
 
 fn emotes_on(server: &MockServer) -> ChannelEmotes {
+    emotes_with_cadence(server, EmoteRefreshCadence::default())
+}
+
+fn emotes_with_cadence(server: &MockServer, cadence: EmoteRefreshCadence) -> ChannelEmotes {
     let uri = server.uri();
     let endpoints =
         PlatformEndpoints::resolve(ENDPOINT_SURFACES, |_| Some(OsString::from(uri.clone())))
             .unwrap();
-    ChannelEmotes::new(&endpoints).unwrap()
+    ChannelEmotes::new(&endpoints, cadence).unwrap()
 }
 
 fn has(emotes: &ChannelEmotes, code: &str) -> bool {
@@ -149,12 +155,6 @@ async fn until(what: &str, condition: impl Fn() -> bool) {
     })
     .await;
     assert!(waited.is_ok(), "never saw {what}");
-}
-
-async fn travel(by: Duration) {
-    tokio::time::pause();
-    tokio::time::advance(by).await;
-    tokio::time::resume();
 }
 
 async fn asked(server: &MockServer, route: &str) -> usize {
@@ -249,12 +249,15 @@ mod unknown_channel {
     async fn is_asked_again_only_on_refresh() {
         let server = MockServer::start().await;
         seven_tv_unknown(&server).await;
-        let emotes = emotes_on(&server);
+        let emotes = emotes_with_cadence(
+            &server,
+            EmoteRefreshCadence {
+                full_refresh: SHORT_WAIT * 20,
+                failed_source_retry: SHORT_WAIT,
+            },
+        );
         let task = follow(&emotes);
-        until("the first catalog", || emotes.shown().is_some()).await;
 
-        travel(FAILED_SOURCE_RETRY).await;
-        travel(REFRESH_INTERVAL - FAILED_SOURCE_RETRY).await;
         until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
         task.abort();
 
@@ -281,15 +284,15 @@ mod failing_layer {
         let server = MockServer::start().await;
         first(&server, SEVEN_TV_CHANNEL, failure).await;
         every_layer_answers(&server).await;
-        let emotes = emotes_on(&server);
-        let task = follow(&emotes);
-        until("the first catalog", || emotes.shown().is_some()).await;
-        assert_eq!(
-            (has(&emotes, "BetterChannel"), has(&emotes, "SevenChannel")),
-            (true, false)
+        let emotes = emotes_with_cadence(
+            &server,
+            EmoteRefreshCadence {
+                full_refresh: LONG_WAIT,
+                failed_source_retry: SHORT_WAIT,
+            },
         );
+        let task = follow(&emotes);
 
-        travel(FAILED_SOURCE_RETRY).await;
         until("the retried layer", || has(&emotes, "SevenChannel")).await;
         task.abort();
         (server, emotes)
@@ -317,6 +320,13 @@ mod failing_layer {
 mod refresh {
     use super::*;
 
+    fn refreshing_soon() -> EmoteRefreshCadence {
+        EmoteRefreshCadence {
+            full_refresh: SHORT_WAIT,
+            failed_source_retry: LONG_WAIT,
+        }
+    }
+
     #[tokio::test]
     async fn keeps_last_good_list_when_layer_fails() {
         let server = MockServer::start().await;
@@ -335,11 +345,10 @@ mod refresh {
         )
         .await;
         every_layer_answers(&server).await;
-        let emotes = emotes_on(&server);
+        let emotes = emotes_with_cadence(&server, refreshing_soon());
         let task = follow(&emotes);
         until("the first catalog", || has(&emotes, "SevenChannel")).await;
 
-        travel(REFRESH_INTERVAL).await;
         until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
         task.abort();
 
@@ -362,11 +371,10 @@ mod refresh {
         )
         .await;
         every_layer_answers(&server).await;
-        let emotes = emotes_on(&server);
+        let emotes = emotes_with_cadence(&server, refreshing_soon());
         let task = follow(&emotes);
         until("the first catalog", || has(&emotes, "BetterChannel")).await;
 
-        travel(REFRESH_INTERVAL).await;
         until("the refreshed catalog", || has(&emotes, "Refreshed")).await;
         task.abort();
 

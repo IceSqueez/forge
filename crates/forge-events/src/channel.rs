@@ -271,6 +271,25 @@ mod tests {
     }
 
     #[test]
+    fn platform_capacity_holds_raid_sized_burst_published_before_first_read_in_order() {
+        const RAID_BURST: usize = 1000;
+        let channel = EventChannel::new(PLATFORM_EVENT_CHANNEL_CAPACITY);
+        let mut subscription = channel.subscribe();
+        for index in 0..RAID_BURST {
+            channel.publish(numbered(index));
+        }
+
+        let received: Vec<_> = (0..RAID_BURST)
+            .map(|_| subscription.try_recv().unwrap().unwrap().payload["i"].clone())
+            .collect();
+
+        let expected: Vec<_> = (0..RAID_BURST)
+            .map(|index| serde_json::json!(index))
+            .collect();
+        assert_eq!(received, expected);
+    }
+
+    #[test]
     fn zero_capacity_channel_still_holds_one_event() {
         let channel = EventChannel::new(0);
         let mut subscription = channel.subscribe();

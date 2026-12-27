@@ -35,6 +35,7 @@ use forge_integration_presence::unavailable_builtin;
 use forge_integration_presence::{DisabledLaunch, IntegrationDisabledView};
 use forge_integration_presence::{IntegrationFailedView, LiveDetailRequested};
 use forge_integration_screens::HubLaunch;
+use forge_integration_screens::IntegrationClientRetired;
 use forge_integration_screens::{DetailRoute, is_detail_of};
 use forge_integration_screens::{DetailServices, IntegrationDetail, IntegrationSignedOut};
 use forge_integration_screens::{SetupCommitted, SetupPage};

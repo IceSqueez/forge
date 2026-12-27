@@ -91,7 +91,10 @@ impl IntegrationDetail {
         cx: &mut Context<Self>,
     ) {
         match event {
-            SetupPageEvent::Closed => self.close_setup(cx),
+            SetupPageEvent::Closed => self.leave_setup(cx),
+            SetupPageEvent::DisconnectRequested if self.sign_in.client_retired => {
+                self.leave_setup(cx);
+            }
             SetupPageEvent::DisconnectRequested => {
                 self.close_setup(cx);
                 self.request_disconnect(cx);
@@ -99,7 +102,7 @@ impl IntegrationDetail {
         }
     }
 
-    fn close_setup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_setup(&mut self, cx: &mut Context<Self>) {
         self.sign_in.setup = None;
         cx.notify();
     }

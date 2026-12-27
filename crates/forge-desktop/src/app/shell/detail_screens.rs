@@ -22,13 +22,24 @@ impl AppShell {
         {
             return Self::setup_screen(id, setup, handles, cx);
         }
+        let registered = builtin.is_some();
         let object = builtin.unwrap_or_else(|| unavailable_builtin(id));
 
         let services = Self::detail_services(id, handles);
-        let detail = cx.new(|cx| IntegrationDetail::new(object, services, cx));
+        let detail = cx.new(|cx| {
+            let mut detail = IntegrationDetail::new(object, services, cx);
+            if registered {
+                detail.follow_registry(handles.integrations.builtins.clone(), cx);
+            }
+            detail
+        });
         Self::follow_nav(&detail, cx);
         Self::follow_setup_commit(&detail, id, cx);
         cx.subscribe(&detail, |this, _view, _: &IntegrationSignedOut, cx| {
+            this.rebuild_current(cx);
+        })
+        .detach();
+        cx.subscribe(&detail, |this, _view, _: &IntegrationClientRetired, cx| {
             this.rebuild_current(cx);
         })
         .detach();

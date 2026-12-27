@@ -25,7 +25,9 @@ pub mod test_support;
 
 pub use detail_route::{DetailRoute, is_detail_of};
 pub use donation_services::mirror_donation_connectivity;
-pub use integration_detail::{DetailServices, IntegrationDetail, IntegrationSignedOut};
+pub use integration_detail::{
+    DetailServices, IntegrationClientRetired, IntegrationDetail, IntegrationSignedOut,
+};
 pub use integrations_hub::{HubLaunch, IntegrationsHubView};
 pub use locale_fragment::locale_fragment;
 pub use platforms::{PlatformConnectivity, mirror_status_connectivity};

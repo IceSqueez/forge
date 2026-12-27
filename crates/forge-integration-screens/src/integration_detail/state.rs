@@ -87,6 +87,7 @@ impl BuiltinPorts {
 pub(super) struct SignInState {
     pub(super) connect: Option<ActiveConnect>,
     pub(super) setup: Option<SetupLink>,
+    pub(super) client_retired: bool,
     pub(super) account_roles: Option<Entity<AccountRolesView>>,
     pub(super) _account_roles_subs: Vec<Subscription>,
 }
@@ -139,4 +140,5 @@ pub(super) struct DetailBackground {
     pub(super) _health_bridge: Task<()>,
     pub(super) _change_bridge: Task<()>,
     pub(super) _token_countdown_repaint: Option<Task<()>>,
+    pub(super) _registry_bridge: Option<Task<()>>,
 }

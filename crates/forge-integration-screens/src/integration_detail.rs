@@ -1,6 +1,7 @@
 mod attachments;
 mod banners;
 mod bridges;
+mod client_presence;
 mod connect_lifecycle;
 mod controls;
 mod header;
@@ -72,9 +73,12 @@ const BODY_PAD_X: Pixels = px(22.0);
 
 pub struct IntegrationSignedOut;
 
+pub struct IntegrationClientRetired;
+
 impl EventEmitter<NavRequested> for IntegrationDetail {}
 impl EventEmitter<SetupCommitted> for IntegrationDetail {}
 impl EventEmitter<IntegrationSignedOut> for IntegrationDetail {}
+impl EventEmitter<IntegrationClientRetired> for IntegrationDetail {}
 
 impl IntegrationDetail {
     pub fn new(object: BuiltinObject, services: DetailServices, cx: &mut Context<Self>) -> Self {
@@ -118,6 +122,7 @@ impl IntegrationDetail {
                 _health_bridge: health_bridge,
                 _change_bridge: change_bridge,
                 _token_countdown_repaint: None,
+                _registry_bridge: None,
             },
         };
 

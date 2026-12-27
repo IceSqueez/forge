@@ -42,10 +42,13 @@ fn interval_label(secs: i64) -> String {
 
 impl SetupPage {
     fn toggle_value(&self, field: &QuickActionField) -> bool {
-        match self.live_values.get(&field.key).or(field.default.as_ref()) {
-            Some(QuickActionFieldValue::Toggle(on)) => *on,
-            _ => false,
-        }
+        let as_toggle = |value: Option<&QuickActionFieldValue>| match value {
+            Some(QuickActionFieldValue::Toggle(on)) => Some(*on),
+            _ => None,
+        };
+        as_toggle(self.live_values.get(&field.key))
+            .or_else(|| as_toggle(field.default.as_ref()))
+            .unwrap_or(false)
     }
 
     fn interval_value(&self, field: &QuickActionField) -> Option<i64> {

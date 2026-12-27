@@ -35,4 +35,5 @@ forge-platform-core = { path = "../forge-platform-core", features = ["test-suppo
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-events = { path = "../forge-events", features = ["test-support"] }
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

@@ -384,6 +384,20 @@ mod tests {
             MessageRef::new(CONDITION_FACE_FOUND),
             MessageRef::new(CONDITION_FACE_LOST),
             MessageRef::new(CONDITION_ANY_HOTKEY),
+            MessageRef::new(SETUP_HOST_LABEL),
+            MessageRef::new(SETUP_PORT_LABEL),
+            MessageRef::new(SETUP_AUTO_RECONNECT_LABEL),
+            MessageRef::new(SETUP_AUTO_RECONNECT_HINT),
+            MessageRef::new(SETUP_CONNECT_ON_LAUNCH_LABEL),
+            MessageRef::new(SETUP_CONNECT_ON_LAUNCH_HINT),
+            setup_probe_detail("1.30.1", 4),
+            MessageRef::new(SETUP_PROBE_AUTHORIZED),
+            MessageRef::new(SETUP_PROBE_APPROVAL_NEEDED),
+            MessageRef::new(SETUP_AWAITING_APPROVAL),
+            MessageRef::new(SETUP_INVALID_HOST),
+            MessageRef::new(SETUP_INVALID_PORT),
+            MessageRef::new(SETUP_PROBLEM_STORAGE),
+            MessageRef::new(SETUP_PROBLEM_LOCAL),
         ];
         all.extend(
             REASON_CODES

@@ -368,3 +368,6 @@ impl IntegrationSetup for VTubeSetup {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

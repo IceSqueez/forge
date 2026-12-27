@@ -1,4 +1,4 @@
-#![expect(clippy::panic, clippy::unwrap_used, reason = "test fixtures")]
+#![expect(clippy::unwrap_used, reason = "test fixtures")]
 
 pub(crate) mod stub_provider;
 
@@ -7,10 +7,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_events::EventPublisher;
-use forge_overlay::{OverlayConfig, OverlayKindRegistry, SampleContext, register_builtin_kinds};
-use forge_overlay_delivery::{
-    LatestValues, OverlayFrameSink, OverlayReceivers, OverlaySampleSource,
-};
+use forge_overlay::{OverlayConfig, OverlayKindRegistry, register_builtin_kinds};
+use forge_overlay_delivery::{LatestValues, OverlayFrameSink, OverlayReceivers};
 use forge_registry::SubActionRegistry;
 use forge_runtime::{FrozenRuntime, RuntimeWiring, RuntimeWiringParts};
 use forge_storage::{DataProvider, OverlayDefinition, OverlayId};
@@ -53,24 +51,6 @@ pub(crate) fn overlay_definition(
         credential: OverlayCredential::new(PAGE_CREDENTIAL),
         created_at: OffsetDateTime::UNIX_EPOCH,
         updated_at: OffsetDateTime::UNIX_EPOCH,
-    }
-}
-
-pub(crate) fn sample_of(definition: &OverlayDefinition) -> OverlayConfig {
-    let mut kinds = OverlayKindRegistry::new();
-    register_builtin_kinds(&mut kinds).unwrap();
-    let descriptor = kinds
-        .get(&definition.kind_id)
-        .unwrap_or_else(|| panic!("the kind {} does not ship", definition.kind_id));
-    forge_overlay::effective_overlay_config(descriptor, &definition.config)
-}
-
-pub(crate) struct NeutralSamples;
-
-#[async_trait]
-impl OverlaySampleSource for NeutralSamples {
-    async fn sample(&self, _: &OverlayId) -> SampleContext {
-        SampleContext::neutral()
     }
 }
 

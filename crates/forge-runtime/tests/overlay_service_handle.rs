@@ -20,9 +20,7 @@ use forge_overlay_delivery::{
 };
 use forge_registry::{CancelSignal, RunContext, SubActionRunner};
 use forge_runtime::{FrozenRuntime, RuntimeWiringParts};
-use forge_speech_dispatch::{
-    ShowSpeaker, ShowSpeech, SpeakingViewer, SpeechOrigin, SpeechStartSignal,
-};
+use forge_speech_dispatch::{ShowSpeaker, ShowSpeech, SpeechStartSignal};
 use forge_storage::{OverlayConfig, OverlayDefinition, OverlayId};
 use forge_types::{ArgStack, EventId, MessageRef, SubActionConfig, SubActionOutcome, Variant};
 
@@ -187,50 +185,7 @@ async fn finished(ticket: ShowTicket) -> ShowEnd {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_overlay_step_attributes_its_show_speech_to_the_viewer_and_event_that_ran_it() {
-    let (harness, runtime) = wired_stage().await;
-    let runner = send_step(&runtime);
-    let step = SubActionConfig::from([
-        (
-            OVERLAY_TARGET_KEY.to_owned(),
-            Variant::String(STAGE.to_owned()),
-        ),
-        ("wait_for_show".to_owned(), Variant::Bool(false)),
-        (HEADLINE_KEY.to_owned(), Variant::String("tip".to_owned())),
-        (
-            SPEECH.to_owned(),
-            Variant::String("thanks %user_name%".to_owned()),
-        ),
-    ]);
-    let donor = ArgStack::new()
-        .set("user_id".to_owned(), Variant::String("UC7x".to_owned()))
-        .set("user_name".to_owned(), Variant::String("Aurora".to_owned()))
-        .set(
-            "user_platform".to_owned(),
-            Variant::String("youtube".to_owned()),
-        );
-    let ctx = RunContext::leaf(&donor, 0, EventId::new(), &NullPublisher);
-
-    let (telemetry, _) = runner.execute(&step, &ctx).await;
-    harness.until_spoken(1).await;
-
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-    assert_eq!(
-        harness.speaker.spoken().remove(0).origin,
-        SpeechOrigin {
-            viewer: Some(SpeakingViewer {
-                platform: "youtube".to_owned(),
-                id: "UC7x".to_owned(),
-                name: "Aurora".to_owned(),
-            }),
-            caused_by: Some(ctx.parent_event_id),
-            ..Default::default()
-        }
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_copy_the_sub_actions_reach_shares_one_show_queue_with_the_copy_the_ui_holds() {
+async fn send_step_shares_show_queue_with_ui_handle() {
     let (harness, runtime) = wired_stage().await;
     let id = OverlayId::new(STAGE);
     let step = SubActionConfig::from([

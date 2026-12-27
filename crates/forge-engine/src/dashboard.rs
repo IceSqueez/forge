@@ -51,6 +51,7 @@ mod tests {
     use forge_storage::MockHistoryRepo;
     use forge_storage::MockTriggerInstanceRepo;
     use forge_types::{ActionId, ArgStack, TriggerConfig};
+    use rstest::rstest;
 
     use super::*;
 
@@ -183,41 +184,47 @@ mod tests {
         compute_stats(&actions, &globals, &history, &triggers, &registry(), SINCE).await
     }
 
-    #[tokio::test]
-    async fn stats_report_each_repo_count_and_only_command_family_triggers() {
-        let stats = stats_with(&[], None).await.unwrap();
+    mod compute_stats {
+        use super::*;
 
-        assert_eq!(
-            (
-                stats.actions_count,
-                stats.commands_count,
-                stats.globals_count
-            ),
-            (ACTIONS, COMMANDS, GLOBALS)
-        );
-    }
+        #[tokio::test]
+        async fn reports_repo_counts_with_commands_from_command_family_only() {
+            let stats = stats_with(&[], None).await.unwrap();
 
-    #[tokio::test]
-    async fn triggers_fired_sums_the_runs_of_every_action_without_narrowing() {
-        let widest_sum = u64::from(u32::MAX) * 2;
-        for (runs, expected) in [
-            (vec![], 0),
-            (vec![5], 5),
-            (vec![5, 7], 12),
-            (vec![u32::MAX, u32::MAX], widest_sum),
-        ] {
-            let stats = stats_with(&runs, None).await.unwrap();
-            assert_eq!(stats.triggers_fired, expected, "{runs:?}");
+            assert_eq!(
+                (
+                    stats.actions_count,
+                    stats.commands_count,
+                    stats.globals_count
+                ),
+                (ACTIONS, COMMANDS, GLOBALS)
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn any_failing_repo_fails_the_stats_with_its_own_error() {
-        for repo in [Repo::Actions, Repo::Globals, Repo::Triggers, Repo::History] {
+        #[rstest]
+        #[case::no_actions(vec![], 0)]
+        #[case::one_action(vec![5], 5)]
+        #[case::two_actions(vec![5, 7], 12)]
+        #[case::sum_past_u32(vec![u32::MAX, u32::MAX], u64::from(u32::MAX) * 2)]
+        #[tokio::test]
+        async fn sums_triggers_fired_across_actions(#[case] runs: Vec<u32>, #[case] expected: u64) {
+            let stats = stats_with(&runs, None).await.unwrap();
+
+            assert_eq!(stats.triggers_fired, expected);
+        }
+
+        #[rstest]
+        #[case::actions(Repo::Actions)]
+        #[case::globals(Repo::Globals)]
+        #[case::triggers(Repo::Triggers)]
+        #[case::history(Repo::History)]
+        #[tokio::test]
+        async fn fails_with_error_of_failing_repo(#[case] repo: Repo) {
             let failure = stats_with(&[], Some(repo)).await.unwrap_err();
+
             assert!(
                 matches!(&failure, StorageError::Connection { reason } if *reason == format!("{repo:?}")),
-                "{repo:?}: {failure:?}"
+                "{failure:?}"
             );
         }
     }

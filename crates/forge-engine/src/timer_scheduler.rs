@@ -491,193 +491,199 @@ mod tests {
         tick.payload["instance_id"].clone()
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn no_tick_is_published_once_stop_returns() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
-        let before_stop = rig.tick_count_over(10 * MINUTE).await;
+    mod shutdown {
+        use super::*;
 
-        assert_eq!(
-            rig.stop.shutdown(SECOND).await,
-            forge_net::TaskShutdown::Drained
-        );
+        #[tokio::test(start_paused = true)]
+        async fn publishes_no_tick_after_stop_returns() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
 
-        let after_stop = rig.tick_count_over(60 * MINUTE).await;
-        assert_eq!((before_stop, after_stop), (1, 0));
+            rig.stop.shutdown(SECOND).await;
+
+            assert_eq!(rig.tick_count_over(60 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn drains_without_waiting_for_armed_timer() {
+            let rig = rig(vec![Timer::every(10).instance()]).await;
+            let asked = Instant::now();
+
+            let shutdown = rig.stop.shutdown(SECOND).await;
+
+            assert_eq!(
+                (shutdown, asked.elapsed()),
+                (forge_net::TaskShutdown::Drained, Duration::ZERO)
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn stop_returns_without_waiting_for_an_armed_timer_to_come_due() {
-        let rig = rig(vec![Timer::every(10).instance()]).await;
-        let asked = Instant::now();
+    mod schedule {
+        use super::*;
 
-        assert_eq!(
-            rig.stop.shutdown(SECOND).await,
-            forge_net::TaskShutdown::Drained
-        );
+        #[tokio::test(start_paused = true)]
+        async fn first_fire_lands_one_interval_after_arming() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
 
-        assert_eq!(asked.elapsed(), Duration::ZERO);
+            let early = rig.tick_count_over(10 * MINUTE - SECOND).await;
+            let on_time = rig.tick_count_over(SECOND).await;
+
+            assert_eq!((early, on_time), (0, 1));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn keeps_firing_every_interval_after_first() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+            rig.elapse(10 * MINUTE).await;
+
+            let counts = [
+                rig.tick_count_over(10 * MINUTE - SECOND).await,
+                rig.tick_count_over(SECOND).await,
+                rig.tick_count_over(10 * MINUTE).await,
+            ];
+
+            assert_eq!(counts, [0, 1, 1]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn tick_names_only_timer_that_came_due() {
+            let fast = Timer::every(10).instance();
+            let slow = Timer::every(15).instance();
+            let fast_id = serde_json::to_value(fast.id).unwrap();
+            let mut rig = rig(vec![fast, slow]).await;
+
+            let ticks = rig.elapse(10 * MINUTE).await;
+
+            assert_eq!(
+                ticks.iter().map(addressed_instance).collect::<Vec<_>>(),
+                vec![fast_id]
+            );
+        }
+
+        const LONG_SUSPEND: Duration = Duration::from_secs(10 * 10 * 60 + 3 * 60);
+
+        #[tokio::test(start_paused = true)]
+        async fn long_suspend_yields_one_late_fire() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+
+            assert_eq!(rig.tick_count_over(LONG_SUSPEND).await, 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn re_anchors_on_late_fire_after_long_suspend() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+            rig.elapse(LONG_SUSPEND).await;
+
+            let before_next = rig.tick_count_over(10 * MINUTE - SECOND).await;
+            let next = rig.tick_count_over(SECOND).await;
+
+            assert_eq!((before_next, next), (0, 1));
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn first_fire_lands_one_interval_after_arming_not_before() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
+    mod live_state {
+        use super::*;
 
-        let early = rig.tick_count_over(10 * MINUTE - SECOND).await;
-        let on_time = rig.tick_count_over(SECOND).await;
+        #[tokio::test(start_paused = true)]
+        async fn live_only_timer_stays_silent_while_offline() {
+            let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
 
-        assert_eq!((early, on_time), (0, 1));
+            assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn going_live_re_anchors_live_only_timer_to_live_moment() {
+            let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
+            rig.elapse(7 * MINUTE).await;
+            rig.go_live().await;
+
+            let at_original_deadline = rig.tick_count_over(3 * MINUTE).await;
+            let before_live_deadline = rig.tick_count_over(7 * MINUTE - SECOND).await;
+            let at_live_deadline = rig.tick_count_over(SECOND).await;
+
+            assert_eq!(
+                (at_original_deadline, before_live_deadline, at_live_deadline),
+                (0, 0, 1)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn going_offline_silences_live_only_timer() {
+            let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
+            rig.go_live().await;
+            rig.elapse(10 * MINUTE).await;
+            rig.go_offline().await;
+
+            assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn going_live_keeps_phase_of_timer_ignoring_live_state() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+            rig.elapse(7 * MINUTE).await;
+            rig.go_live().await;
+
+            assert_eq!(rig.tick_count_over(3 * MINUTE).await, 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn going_live_discards_chat_counted_while_offline() {
+            let mut rig = rig(vec![
+                Timer::every(10).live_only().after_messages(2).instance(),
+            ])
+            .await;
+            rig.viewer_messages(2).await;
+            rig.go_live().await;
+
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn timer_keeps_firing_every_interval_after_the_first() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
-        rig.elapse(10 * MINUTE).await;
+    mod chat_minimum {
+        use super::*;
 
-        let counts = [
-            rig.tick_count_over(10 * MINUTE - SECOND).await,
-            rig.tick_count_over(SECOND).await,
-            rig.tick_count_over(10 * MINUTE).await,
-        ];
+        #[tokio::test(start_paused = true)]
+        async fn skips_fire_one_message_short() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
+            rig.viewer_messages(2).await;
 
-        assert_eq!(counts, [0, 1, 1]);
-    }
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn each_tick_names_only_the_timer_that_came_due() {
-        let fast = Timer::every(10).instance();
-        let slow = Timer::every(15).instance();
-        let fast_id = serde_json::to_value(fast.id).unwrap();
-        let mut rig = rig(vec![fast, slow]).await;
+        #[tokio::test(start_paused = true)]
+        async fn fires_at_minimum_reporting_message_count() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
+            rig.viewer_messages(3).await;
 
-        let ticks = rig.elapse(10 * MINUTE).await;
+            let ticks = rig.elapse(10 * MINUTE).await;
 
-        assert_eq!(
-            ticks.iter().map(addressed_instance).collect::<Vec<_>>(),
-            vec![fast_id]
-        );
-    }
+            assert_eq!(
+                ticks
+                    .iter()
+                    .map(|tick| tick.payload["message_count"].clone())
+                    .collect::<Vec<_>>(),
+                vec![json!(3)]
+            );
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_long_suspend_yields_one_late_fire_then_re_anchors_on_it() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
+        #[tokio::test(start_paused = true)]
+        async fn fire_resets_chat_counter() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
+            rig.viewer_messages(3).await;
+            rig.elapse(10 * MINUTE).await;
 
-        let after_suspend = rig.tick_count_over(10 * 10 * MINUTE + 3 * MINUTE).await;
-        let before_next = rig.tick_count_over(10 * MINUTE - SECOND).await;
-        let next = rig.tick_count_over(SECOND).await;
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
 
-        assert_eq!((after_suspend, before_next, next), (1, 0, 1));
-    }
+        #[tokio::test(start_paused = true)]
+        async fn skipped_fire_keeps_counting_toward_next_deadline() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
+            rig.viewer_messages(2).await;
+            rig.elapse(10 * MINUTE).await;
+            rig.viewer_messages(1).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn live_only_timer_stays_silent_while_offline() {
-        let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
-
-        assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn going_live_re_anchors_a_live_only_timer_to_the_live_moment() {
-        let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
-        rig.elapse(7 * MINUTE).await;
-        rig.go_live().await;
-
-        let at_original_deadline = rig.tick_count_over(3 * MINUTE).await;
-        let before_live_deadline = rig.tick_count_over(7 * MINUTE - SECOND).await;
-        let at_live_deadline = rig.tick_count_over(SECOND).await;
-
-        assert_eq!(
-            (at_original_deadline, before_live_deadline, at_live_deadline),
-            (0, 0, 1)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn going_offline_silences_a_live_only_timer() {
-        let mut rig = rig(vec![Timer::every(10).live_only().instance()]).await;
-        rig.go_live().await;
-        rig.elapse(10 * MINUTE).await;
-        rig.go_offline().await;
-
-        assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn going_live_keeps_the_phase_of_a_timer_that_ignores_live_state() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
-        rig.elapse(7 * MINUTE).await;
-        rig.go_live().await;
-
-        assert_eq!(rig.tick_count_over(3 * MINUTE).await, 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn going_live_discards_chat_counted_while_offline() {
-        let mut rig = rig(vec![
-            Timer::every(10).live_only().after_messages(2).instance(),
-        ])
-        .await;
-        rig.viewer_messages(2).await;
-        rig.go_live().await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn one_message_short_of_the_minimum_skips_the_fire() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
-        rig.viewer_messages(2).await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn reaching_the_minimum_fires_and_reports_the_count() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
-        rig.viewer_messages(3).await;
-
-        let ticks = rig.elapse(10 * MINUTE).await;
-
-        assert_eq!(
-            ticks
-                .iter()
-                .map(|tick| tick.payload["message_count"].clone())
-                .collect::<Vec<_>>(),
-            vec![json!(3)]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_fire_resets_the_chat_counter() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
-        rig.viewer_messages(3).await;
-        rig.elapse(10 * MINUTE).await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_skipped_fire_keeps_counting_toward_the_next_deadline() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(3).instance()]).await;
-        rig.viewer_messages(2).await;
-        rig.elapse(10 * MINUTE).await;
-        rig.viewer_messages(1).await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn replayed_viewer_message_does_not_count() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-        let mut replayed = Event::new(
-            EventSource::Twitch,
-            "chat.message",
-            json!({ (ChatPayload::KEY): serde_json::to_value(viewer_line()).unwrap() }),
-        );
-        replayed.replay = true;
-        rig.bus.publish(replayed);
-        settle().await;
-
-        assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
+        }
     }
 
     mod chat_counting {
@@ -721,6 +727,21 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
+        async fn skips_replayed_viewer_line() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
+            let mut replayed = Event::new(
+                EventSource::Twitch,
+                "chat.message",
+                json!({ (ChatPayload::KEY): serde_json::to_value(viewer_line()).unwrap() }),
+            );
+            replayed.replay = true;
+            rig.bus.publish(replayed);
+            settle().await;
+
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
         async fn counts_viewer_line_mirrored_from_partner_channel() {
             let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
             rig.post(
@@ -734,80 +755,81 @@ mod tests {
 
             assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn platform_scope_counts_only_chat_from_the_scoped_platform() {
-        let mut rig = rig(vec![twitch_only(
-            Timer::every(10).after_messages(1).instance(),
-        )])
-        .await;
-        rig.chat(EventSource::Kick).await;
-        let out_of_scope = rig.tick_count_over(10 * MINUTE).await;
-        rig.chat(EventSource::Twitch).await;
-        let in_scope = rig.tick_count_over(10 * MINUTE).await;
-
-        assert_eq!((out_of_scope, in_scope), (0, 1));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_timer_created_at_runtime_arms_from_the_write() {
-        let mut rig = rig(vec![]).await;
-        rig.elapse(4 * MINUTE).await;
-        rig.edit(|_, instances| instances.push(Timer::every(10).instance()))
+        #[rstest]
+        #[case::outside_scope(EventSource::Kick, 0)]
+        #[case::inside_scope(EventSource::Twitch, 1)]
+        #[tokio::test(start_paused = true)]
+        async fn follows_platform_scope(#[case] source: EventSource, #[case] ticks: usize) {
+            let mut rig = rig(vec![twitch_only(
+                Timer::every(10).after_messages(1).instance(),
+            )])
             .await;
+            rig.chat(source).await;
 
-        let before = rig.tick_count_over(10 * MINUTE - SECOND).await;
-        let due = rig.tick_count_over(SECOND).await;
-
-        assert_eq!((before, due), (0, 1));
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, ticks);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn disabling_or_deleting_a_timer_stops_it() {
-        let disable_instance: fn(&mut Action, &mut Vec<TriggerInstance>) =
-            |_, instances| instances[0].enabled = false;
-        let disable_action: fn(&mut Action, &mut Vec<TriggerInstance>) =
-            |action, _| action.enabled = false;
-        let delete: fn(&mut Action, &mut Vec<TriggerInstance>) = |_, instances| instances.clear();
-        for (label, change) in [
-            ("disable instance", disable_instance),
-            ("disable action", disable_action),
-            ("delete", delete),
-        ] {
+    mod catalog_edit {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn arms_timer_created_at_runtime_from_write() {
+            let mut rig = rig(vec![]).await;
+            rig.elapse(4 * MINUTE).await;
+            rig.edit(|_, instances| instances.push(Timer::every(10).instance()))
+                .await;
+
+            let before = rig.tick_count_over(10 * MINUTE - SECOND).await;
+            let due = rig.tick_count_over(SECOND).await;
+
+            assert_eq!((before, due), (0, 1));
+        }
+
+        type CatalogEdit = fn(&mut Action, &mut Vec<TriggerInstance>);
+
+        #[rstest]
+        #[case::disabled_instance((|_, instances| instances[0].enabled = false) as CatalogEdit)]
+        #[case::disabled_action((|action, _| action.enabled = false) as CatalogEdit)]
+        #[case::deleted_instance((|_, instances| instances.clear()) as CatalogEdit)]
+        #[tokio::test(start_paused = true)]
+        async fn stops_timer(#[case] change: CatalogEdit) {
             let mut rig = rig(vec![Timer::every(10).instance()]).await;
             rig.elapse(5 * MINUTE).await;
             rig.edit(change).await;
 
-            assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0, "{label}");
+            assert_eq!(rig.tick_count_over(30 * MINUTE).await, 0);
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn editing_the_interval_re_arms_from_the_edit() {
-        let mut rig = rig(vec![Timer::every(10).instance()]).await;
-        rig.elapse(5 * MINUTE).await;
-        rig.edit(|_, instances| {
-            instances[0]
-                .overrides
-                .insert("interval_minutes".to_owned(), Variant::Int(20));
-        })
-        .await;
-
-        let before = rig.tick_count_over(20 * MINUTE - SECOND).await;
-        let due = rig.tick_count_over(SECOND).await;
-
-        assert_eq!((before, due), (0, 1));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn renaming_a_timer_keeps_its_phase_and_counter() {
-        let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-        rig.viewer_messages(1).await;
-        rig.elapse(5 * MINUTE).await;
-        rig.edit(|_, instances| instances[0].name = "renamed".to_owned())
+        #[tokio::test(start_paused = true)]
+        async fn re_arms_from_interval_edit() {
+            let mut rig = rig(vec![Timer::every(10).instance()]).await;
+            rig.elapse(5 * MINUTE).await;
+            rig.edit(|_, instances| {
+                instances[0]
+                    .overrides
+                    .insert("interval_minutes".to_owned(), Variant::Int(20));
+            })
             .await;
 
-        assert_eq!(rig.tick_count_over(5 * MINUTE).await, 1);
+            let before = rig.tick_count_over(20 * MINUTE - SECOND).await;
+            let due = rig.tick_count_over(SECOND).await;
+
+            assert_eq!((before, due), (0, 1));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn rename_keeps_phase_with_counted_chat() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
+            rig.viewer_messages(1).await;
+            rig.elapse(5 * MINUTE).await;
+            rig.edit(|_, instances| instances[0].name = "renamed".to_owned())
+                .await;
+
+            assert_eq!(rig.tick_count_over(5 * MINUTE).await, 1);
+        }
     }
 }

@@ -100,6 +100,8 @@ impl TriggerKindDescriptor for ScriptEventCustomDescriptor {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn custom_event(kind: &str) -> Event {
@@ -113,58 +115,49 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn a_blank_event_name_fires_on_every_custom_event() {
-        for configured in ["", "   ", "\t\n"] {
+    mod matches_trigger {
+        use super::*;
+
+        #[rstest]
+        #[case::absent(TriggerConfig::new())]
+        #[case::empty(named(""))]
+        #[case::spaces(named("   "))]
+        #[case::tab_newline(named("\t\n"))]
+        fn fires_on_every_custom_event_when_name_unset(#[case] config: TriggerConfig) {
             assert!(
-                ScriptEventCustomDescriptor
-                    .matches_trigger(&named(configured), &custom_event("custom.raid")),
-                "{configured:?}"
+                ScriptEventCustomDescriptor.matches_trigger(&config, &custom_event("custom.raid"))
             );
         }
-    }
 
-    #[test]
-    fn an_absent_event_name_fires_on_every_custom_event() {
-        assert!(
-            ScriptEventCustomDescriptor
-                .matches_trigger(&TriggerConfig::new(), &custom_event("custom.raid"))
-        );
-    }
-
-    #[test]
-    fn a_padded_event_name_fires_only_on_that_name() {
-        for (kind, fires) in [
-            ("custom.raid", true),
-            ("custom.raids", false),
-            ("custom.", false),
-        ] {
+        #[rstest]
+        #[case::exact_name("custom.raid", true)]
+        #[case::longer_name("custom.raids", false)]
+        #[case::bare_namespace("custom.", false)]
+        fn padded_name_fires_only_on_that_name(#[case] kind: &str, #[case] fires: bool) {
             assert_eq!(
                 ScriptEventCustomDescriptor.matches_trigger(&named("  raid "), &custom_event(kind)),
-                fires,
-                "{kind}"
+                fires
+            );
+        }
+
+        #[test]
+        fn blank_name_ignores_event_outside_custom_namespace() {
+            assert!(
+                !ScriptEventCustomDescriptor.matches_trigger(&named(""), &custom_event("raid"))
             );
         }
     }
 
-    #[test]
-    fn a_blank_event_name_still_ignores_events_outside_the_custom_namespace() {
-        assert!(!ScriptEventCustomDescriptor.matches_trigger(&named(""), &custom_event("raid")));
-    }
+    mod condition_display {
+        use super::*;
 
-    #[test]
-    fn the_condition_shows_the_trimmed_name_or_any_event() {
-        for (configured, expected) in [
-            (
-                "  raid ",
-                UserText::from(engine_messages::condition_event("raid")),
-            ),
-            ("   ", engine_messages::CONDITION_ANY_EVENT.into()),
-        ] {
+        #[rstest]
+        #[case::padded_name("  raid ", UserText::from(engine_messages::condition_event("raid")))]
+        #[case::blank_name("   ", engine_messages::CONDITION_ANY_EVENT.into())]
+        fn shows_trimmed_name_or_any_event(#[case] configured: &str, #[case] expected: UserText) {
             assert_eq!(
                 ScriptEventCustomDescriptor.condition_display(&named(configured)),
-                expected,
-                "{configured:?}"
+                expected
             );
         }
     }

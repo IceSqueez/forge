@@ -57,49 +57,85 @@ mod tests {
         IntegrationId::from_static("twitch")
     }
 
-    #[tokio::test]
-    async fn the_quick_action_executor_reports_live_gate_state_to_scripts() {
-        let gate = IntegrationGate::new();
-        let executor = GatedLeafExecutor::new(gate.clone(), CancelSignal::new());
-        let availability = executor
-            .integration_availability()
-            .expect("the quick-action executor must expose integration availability");
+    mod integration_availability {
+        use super::*;
 
-        gate.disable(twitch());
-        let while_disabled = availability.is_disabled(&twitch());
-        gate.enable(&twitch());
-        let after_enable = availability.is_disabled(&twitch());
+        #[tokio::test]
+        async fn reports_disable_made_after_construction() {
+            let gate = IntegrationGate::new();
+            let executor = GatedLeafExecutor::new(gate.clone(), CancelSignal::new());
+            let availability = executor.integration_availability().unwrap();
 
-        assert!(
-            while_disabled,
-            "a disable after construction must be visible"
-        );
-        assert!(!after_enable, "a re-enable must be visible");
+            gate.disable(twitch());
+
+            assert!(availability.is_disabled(&twitch()));
+        }
+
+        #[tokio::test]
+        async fn reports_re_enable() {
+            let gate = IntegrationGate::new();
+            let executor = GatedLeafExecutor::new(gate.clone(), CancelSignal::new());
+            let availability = executor.integration_availability().unwrap();
+            gate.disable(twitch());
+
+            gate.enable(&twitch());
+
+            assert!(!availability.is_disabled(&twitch()));
+        }
     }
 
-    #[tokio::test]
-    async fn the_quick_action_executor_refuses_child_chains_without_running_them() {
-        let executor = GatedLeafExecutor::new(IntegrationGate::new(), CancelSignal::new());
-        let stack = ArgStack::new().set("user".to_owned(), forge_types::Variant::Int(7));
-        let steps = [SubActionStep {
-            kind_id: "test.step".to_owned(),
-            config: SubActionConfig::new(),
-            enabled: true,
-            continue_on_error: false,
-            condition: None,
-            label: None,
-        }];
+    mod run_child_chain {
+        use super::*;
 
-        let outcome = executor
-            .run_child_chain(&steps, &stack, EventId::new())
-            .await
-            .unwrap();
+        fn steps() -> [SubActionStep; 1] {
+            [SubActionStep {
+                kind_id: "test.step".to_owned(),
+                config: SubActionConfig::new(),
+                enabled: true,
+                continue_on_error: false,
+                condition: None,
+                label: None,
+            }]
+        }
 
-        assert_eq!(
-            outcome.signal,
-            ChainSignal::Error(engine_messages::nested_steps_unavailable().into())
-        );
-        assert!(outcome.telemetry.is_empty(), "no child step may run");
-        assert_eq!(outcome.arg_stack.snapshot(), stack.snapshot());
+        #[tokio::test]
+        async fn refuses_with_nested_steps_unavailable() {
+            let executor = GatedLeafExecutor::new(IntegrationGate::new(), CancelSignal::new());
+
+            let outcome = executor
+                .run_child_chain(&steps(), &ArgStack::new(), EventId::new())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                outcome.signal,
+                ChainSignal::Error(engine_messages::nested_steps_unavailable().into())
+            );
+        }
+
+        #[tokio::test]
+        async fn runs_no_child_step() {
+            let executor = GatedLeafExecutor::new(IntegrationGate::new(), CancelSignal::new());
+
+            let outcome = executor
+                .run_child_chain(&steps(), &ArgStack::new(), EventId::new())
+                .await
+                .unwrap();
+
+            assert!(outcome.telemetry.is_empty());
+        }
+
+        #[tokio::test]
+        async fn returns_arg_stack_unchanged() {
+            let executor = GatedLeafExecutor::new(IntegrationGate::new(), CancelSignal::new());
+            let stack = ArgStack::new().set("user".to_owned(), forge_types::Variant::Int(7));
+
+            let outcome = executor
+                .run_child_chain(&steps(), &stack, EventId::new())
+                .await
+                .unwrap();
+
+            assert_eq!(outcome.arg_stack.snapshot(), stack.snapshot());
+        }
     }
 }

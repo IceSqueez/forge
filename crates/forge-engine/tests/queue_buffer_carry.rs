@@ -319,242 +319,6 @@ async fn events_until(
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_concurrency_change_carries_the_held_buffer_and_replays_it_in_order() {
-    let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
-    let q = gated_queue(4, &[a, b, c]).await;
-    q.gate.open();
-    let mut sub = q.bus.subscribe();
-
-    q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
-    for id in [a, b, c] {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
-    }
-    settle(&q.sched, q.q_id, "three held tasks", |s| s.pending == 3).await;
-
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-
-    let changed = state_of(&q.sched, q.q_id).await;
-    assert_eq!(
-        changed.pending, 3,
-        "a concurrency change must keep every held task buffered"
-    );
-    assert_eq!(
-        changed.in_flight, 0,
-        "a held queue must run nothing across a concurrency change"
-    );
-
-    q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
-    let seen = events_until(&mut sub, done_of(c)).await;
-    assert_eq!(
-        ids_of(&seen, "action.start"),
-        vec![a.to_string(), b.to_string(), c.to_string()],
-        "the kept buffer must replay in enqueue order"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_concurrency_change_keeps_tasks_queued_behind_busy_slots_in_order() {
-    let (g1, g2, b, c) = (
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-    );
-    let q = gated_queue(2, &[g1, g2, b, c]).await;
-    let mut sub = q.bus.subscribe();
-
-    for id in [g1, g2] {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
-    }
-    settle(&q.sched, q.q_id, "both permits taken", |s| s.in_flight == 2).await;
-    for id in [b, c] {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
-    }
-    settle(&q.sched, q.q_id, "two tasks behind the busy slots", |s| {
-        s.pending == 2
-    })
-    .await;
-
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-    q.gate.open();
-
-    let seen = events_until(&mut sub, done_of(c)).await;
-    let (b_id, c_id) = (b.to_string(), c.to_string());
-    let carried: Vec<String> = ids_of(&seen, "action.start")
-        .into_iter()
-        .filter(|id| *id == b_id || *id == c_id)
-        .collect();
-    assert_eq!(
-        carried,
-        vec![b_id, c_id],
-        "tasks waiting for a slot must survive the concurrency change in enqueue order"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_concurrency_value_equal_to_the_current_one_leaves_the_slot_alone() {
-    let (running, filler) = (ActionId::new(), ActionId::new());
-    let q = gated_queue(1, &[running, filler]).await;
-    let mut sub = q.bus.subscribe();
-
-    q.sched.dispatch(req(q.q_id, running)).unwrap();
-    events_until(&mut sub, start_of(running)).await;
-    q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
-    for _ in 0..MAX_PENDING_PER_QUEUE {
-        q.sched.dispatch(req(q.q_id, filler)).unwrap();
-    }
-    q.sched.dispatch(req(q.q_id, filler)).unwrap();
-
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-
-    let state = state_of(&q.sched, q.q_id).await;
-    assert_eq!(
-        state.pending, MAX_PENDING_PER_QUEUE,
-        "an unchanged concurrency must not touch the buffer"
-    );
-    assert_eq!(
-        state.overflowed, 1,
-        "a clamped no-op must not reset the overflow counter"
-    );
-    assert_eq!(
-        state.mode,
-        QueueMode::HOLDING,
-        "a clamped no-op must not reset the mode"
-    );
-    assert_eq!(
-        state.in_flight, 1,
-        "a clamped no-op must not drop the running execution"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_task_dispatched_after_a_concurrency_change_runs_behind_the_buffered_ones() {
-    let (a, b, d) = (ActionId::new(), ActionId::new(), ActionId::new());
-    let q = gated_queue(4, &[a, b, d]).await;
-    q.gate.open();
-    let mut sub = q.bus.subscribe();
-
-    q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
-    for id in [a, b] {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
-    }
-    settle(&q.sched, q.q_id, "two held tasks", |s| s.pending == 2).await;
-
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-    q.sched.dispatch(req(q.q_id, d)).unwrap();
-
-    q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
-    let seen = events_until(&mut sub, done_of(d)).await;
-    assert_eq!(
-        ids_of(&seen, "action.start"),
-        vec![a.to_string(), b.to_string(), d.to_string()],
-        "a dispatch after the change must queue behind everything already buffered"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn clearing_with_keep_current_leaves_the_running_execution_cancellable() {
-    let (a, d) = (ActionId::new(), ActionId::new());
-    let q = gated_queue(1, &[a, d]).await;
-    let mut sub = q.bus.subscribe();
-
-    q.sched.dispatch(req(q.q_id, a)).unwrap();
-    events_until(&mut sub, start_of(a)).await;
-
-    q.sched
-        .clear(q.q_id, forge_engine::ClearMode::KeepCurrent)
-        .await
-        .unwrap();
-    let kept = state_of(&q.sched, q.q_id).await;
-    assert_eq!(
-        kept.in_flight, 1,
-        "keep_current must leave the running execution registered on the slot"
-    );
-
-    q.sched
-        .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
-        .await
-        .unwrap();
-    q.gate.open();
-    settle(&q.sched, q.q_id, "an idle queue", |s| s.in_flight == 0).await;
-
-    q.sched.dispatch(req(q.q_id, d)).unwrap();
-    let seen = events_until(&mut sub, done_of(d)).await;
-    assert!(
-        !ids_of(&seen, "action.done").contains(&a.to_string()),
-        "the execution the first clear kept must be the one the second clear cancels"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_bypass_dispatch_jumps_a_held_buffer_without_disturbing_its_order() {
-    let (a, b, z) = (ActionId::new(), ActionId::new(), ActionId::new());
-    let q = gated_queue(1, &[a, b, z]).await;
-    q.gate.open();
-    let mut sub = q.bus.subscribe();
-
-    q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
-    for id in [a, b] {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
-    }
-    settle(&q.sched, q.q_id, "two held tasks", |s| s.pending == 2).await;
-
-    q.sched
-        .dispatch(SchedulerRequest {
-            admission: QueueAdmission {
-                bypass_pause: true,
-                run_alongside: false,
-            },
-            ..req(q.q_id, z)
-        })
-        .unwrap();
-
-    let jumped = events_until(&mut sub, done_of(z)).await;
-    assert_eq!(
-        ids_of(&jumped, "action.start"),
-        vec![z.to_string()],
-        "only the bypassing task may run while the queue is held"
-    );
-
-    q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
-    let resumed = events_until(&mut sub, done_of(b)).await;
-    assert_eq!(
-        ids_of(&resumed, "action.start"),
-        vec![a.to_string(), b.to_string()],
-        "the tasks the bypass jumped must keep their arrival order"
-    );
-    q.sched.shutdown();
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_dispatch_that_fills_the_last_free_slot_is_still_buffered() {
-    let a = ActionId::new();
-    let q = gated_queue(1, &[a]).await;
-    q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
-    for _ in 0..MAX_PENDING_PER_QUEUE - 1 {
-        q.sched.dispatch(req(q.q_id, a)).unwrap();
-    }
-
-    q.sched.dispatch(req(q.q_id, a)).unwrap();
-
-    let at_cap = state_of(&q.sched, q.q_id).await;
-    assert_eq!(
-        at_cap.pending, MAX_PENDING_PER_QUEUE,
-        "the dispatch filling the last free slot must be buffered, not skipped"
-    );
-    assert_eq!(
-        at_cap.overflowed, 0,
-        "filling the last free slot must not count as an overflow"
-    );
-    q.sched.shutdown();
-}
-
 async fn three_running_on_a_queue_of_four(extra: &[ActionId]) -> (GatedQueue, [ActionId; 3]) {
     let running = [ActionId::new(), ActionId::new(), ActionId::new()];
     let actions: Vec<ActionId> = running.iter().chain(extra).copied().collect();
@@ -573,85 +337,341 @@ async fn quiesce() {
     tokio::time::sleep(QUIET_STEP).await;
 }
 
-#[tokio::test(start_paused = true)]
-async fn lowering_concurrency_keeps_the_running_executions_counted() {
-    let (q, _) = three_running_on_a_queue_of_four(&[]).await;
+mod concurrency_change {
+    use super::*;
 
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+    #[tokio::test(start_paused = true)]
+    async fn carries_held_buffer_in_enqueue_order() {
+        let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
+        let q = gated_queue(4, &[a, b, c]).await;
+        q.gate.open();
+        let mut sub = q.bus.subscribe();
 
-    assert_eq!(
-        state_of(&q.sched, q.q_id).await.in_flight,
-        3,
-        "executions started under the old limit must stay in flight"
-    );
-    q.sched.shutdown();
-}
+        q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
+        for id in [a, b, c] {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "three held tasks", |s| s.pending == 3).await;
 
-#[tokio::test(start_paused = true)]
-async fn clearing_after_lowering_concurrency_cancels_executions_started_under_the_old_limit() {
-    let d = ActionId::new();
-    let (q, running) = three_running_on_a_queue_of_four(&[d]).await;
-    let mut sub = q.bus.subscribe();
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
 
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-    q.sched
-        .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
-        .await
-        .unwrap();
-    q.gate.open();
-    q.sched.dispatch(req(q.q_id, d)).unwrap();
-
-    let seen = events_until(&mut sub, done_of(d)).await;
-    let done = ids_of(&seen, "action.done");
-    for id in running {
-        assert!(
-            !done.contains(&id.to_string()),
-            "clear must cancel every execution started before the concurrency change"
+        let changed = state_of(&q.sched, q.q_id).await;
+        assert_eq!(
+            changed.pending, 3,
+            "a concurrency change must keep every held task buffered"
         );
+        assert_eq!(
+            changed.in_flight, 0,
+            "a held queue must run nothing across a concurrency change"
+        );
+
+        q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
+        let seen = events_until(&mut sub, done_of(c)).await;
+        assert_eq!(
+            ids_of(&seen, "action.start"),
+            vec![a.to_string(), b.to_string(), c.to_string()],
+            "the kept buffer must replay in enqueue order"
+        );
+        q.sched.shutdown();
     }
-    q.sched.shutdown();
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_tasks_behind_busy_slots_in_enqueue_order() {
+        let (g1, g2, b, c) = (
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
+        );
+        let q = gated_queue(2, &[g1, g2, b, c]).await;
+        let mut sub = q.bus.subscribe();
+
+        for id in [g1, g2] {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "both permits taken", |s| s.in_flight == 2).await;
+        for id in [b, c] {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "two tasks behind the busy slots", |s| {
+            s.pending == 2
+        })
+        .await;
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+        q.gate.open();
+
+        let seen = events_until(&mut sub, done_of(c)).await;
+        let (b_id, c_id) = (b.to_string(), c.to_string());
+        let carried: Vec<String> = ids_of(&seen, "action.start")
+            .into_iter()
+            .filter(|id| *id == b_id || *id == c_id)
+            .collect();
+        assert_eq!(
+            carried,
+            vec![b_id, c_id],
+            "tasks waiting for a slot must survive the concurrency change in enqueue order"
+        );
+        q.sched.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn to_current_value_leaves_slot_untouched() {
+        let (running, filler) = (ActionId::new(), ActionId::new());
+        let q = gated_queue(1, &[running, filler]).await;
+        let mut sub = q.bus.subscribe();
+
+        q.sched.dispatch(req(q.q_id, running)).unwrap();
+        events_until(&mut sub, start_of(running)).await;
+        q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
+        for _ in 0..MAX_PENDING_PER_QUEUE {
+            q.sched.dispatch(req(q.q_id, filler)).unwrap();
+        }
+        q.sched.dispatch(req(q.q_id, filler)).unwrap();
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+
+        let state = state_of(&q.sched, q.q_id).await;
+        assert_eq!(
+            state.pending, MAX_PENDING_PER_QUEUE,
+            "an unchanged concurrency must not touch the buffer"
+        );
+        assert_eq!(
+            state.overflowed, 1,
+            "a clamped no-op must not reset the overflow counter"
+        );
+        assert_eq!(
+            state.mode,
+            QueueMode::HOLDING,
+            "a clamped no-op must not reset the mode"
+        );
+        assert_eq!(
+            state.in_flight, 1,
+            "a clamped no-op must not drop the running execution"
+        );
+        q.sched.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queues_later_dispatch_behind_buffered_tasks() {
+        let (a, b, d) = (ActionId::new(), ActionId::new(), ActionId::new());
+        let q = gated_queue(4, &[a, b, d]).await;
+        q.gate.open();
+        let mut sub = q.bus.subscribe();
+
+        q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
+        for id in [a, b] {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "two held tasks", |s| s.pending == 2).await;
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+        q.sched.dispatch(req(q.q_id, d)).unwrap();
+
+        q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
+        let seen = events_until(&mut sub, done_of(d)).await;
+        assert_eq!(
+            ids_of(&seen, "action.start"),
+            vec![a.to_string(), b.to_string(), d.to_string()],
+            "a dispatch after the change must queue behind everything already buffered"
+        );
+        q.sched.shutdown();
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_lowered_limit_starts_nothing_new_while_the_running_count_is_at_or_above_it() {
-    let d = ActionId::new();
-    let (q, _) = three_running_on_a_queue_of_four(&[d]).await;
+mod clear {
+    use super::*;
 
-    q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
-    q.sched.dispatch(req(q.q_id, d)).unwrap();
-    quiesce().await;
+    #[tokio::test(start_paused = true)]
+    async fn keep_current_leaves_running_execution_cancellable() {
+        let (a, d) = (ActionId::new(), ActionId::new());
+        let q = gated_queue(1, &[a, d]).await;
+        let mut sub = q.bus.subscribe();
 
-    let state = state_of(&q.sched, q.q_id).await;
-    assert_eq!(
-        (state.in_flight, state.pending),
-        (3, 1),
-        "a queue lowered to 1 with 3 running must hold the new dispatch back"
-    );
-    q.sched.shutdown();
+        q.sched.dispatch(req(q.q_id, a)).unwrap();
+        events_until(&mut sub, start_of(a)).await;
+
+        q.sched
+            .clear(q.q_id, forge_engine::ClearMode::KeepCurrent)
+            .await
+            .unwrap();
+        let kept = state_of(&q.sched, q.q_id).await;
+        assert_eq!(
+            kept.in_flight, 1,
+            "keep_current must leave the running execution registered on the slot"
+        );
+
+        q.sched
+            .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
+            .await
+            .unwrap();
+        q.gate.open();
+        settle(&q.sched, q.q_id, "an idle queue", |s| s.in_flight == 0).await;
+
+        q.sched.dispatch(req(q.q_id, d)).unwrap();
+        let seen = events_until(&mut sub, done_of(d)).await;
+        assert!(
+            !ids_of(&seen, "action.done").contains(&a.to_string()),
+            "the execution the first clear kept must be the one the second clear cancels"
+        );
+        q.sched.shutdown();
+    }
 }
 
-#[tokio::test(start_paused = true)]
-async fn widening_concurrency_fills_the_new_slots_from_the_buffer() {
-    let actions = [
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-    ];
-    let q = gated_queue(1, &actions).await;
-    for id in actions {
-        q.sched.dispatch(req(q.q_id, id)).unwrap();
+mod held_buffer {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn bypass_dispatch_jumps_it_keeping_its_order() {
+        let (a, b, z) = (ActionId::new(), ActionId::new(), ActionId::new());
+        let q = gated_queue(1, &[a, b, z]).await;
+        q.gate.open();
+        let mut sub = q.bus.subscribe();
+
+        q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
+        for id in [a, b] {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "two held tasks", |s| s.pending == 2).await;
+
+        q.sched
+            .dispatch(SchedulerRequest {
+                admission: QueueAdmission {
+                    bypass_pause: true,
+                    run_alongside: false,
+                },
+                ..req(q.q_id, z)
+            })
+            .unwrap();
+
+        let jumped = events_until(&mut sub, done_of(z)).await;
+        assert_eq!(
+            ids_of(&jumped, "action.start"),
+            vec![z.to_string()],
+            "only the bypassing task may run while the queue is held"
+        );
+
+        q.sched.set_mode(q.q_id, QueueMode::RUNNING).await.unwrap();
+        let resumed = events_until(&mut sub, done_of(b)).await;
+        assert_eq!(
+            ids_of(&resumed, "action.start"),
+            vec![a.to_string(), b.to_string()],
+            "the tasks the bypass jumped must keep their arrival order"
+        );
+        q.sched.shutdown();
     }
-    settle(&q.sched, q.q_id, "one running, three buffered", |s| {
-        s.in_flight == 1 && s.pending == 3
-    })
-    .await;
 
-    q.sched.reconfigure(queue_with(q.q_id, 4)).await.unwrap();
+    #[tokio::test(start_paused = true)]
+    async fn dispatch_filling_last_free_slot_is_buffered() {
+        let a = ActionId::new();
+        let q = gated_queue(1, &[a]).await;
+        q.sched.set_mode(q.q_id, QueueMode::HOLDING).await.unwrap();
+        for _ in 0..MAX_PENDING_PER_QUEUE - 1 {
+            q.sched.dispatch(req(q.q_id, a)).unwrap();
+        }
 
-    settle(&q.sched, q.q_id, "four running", |s| {
-        s.in_flight == 4 && s.pending == 0
-    })
-    .await;
-    q.sched.shutdown();
+        q.sched.dispatch(req(q.q_id, a)).unwrap();
+
+        let at_cap = state_of(&q.sched, q.q_id).await;
+        assert_eq!(
+            at_cap.pending, MAX_PENDING_PER_QUEUE,
+            "the dispatch filling the last free slot must be buffered, not skipped"
+        );
+        assert_eq!(
+            at_cap.overflowed, 0,
+            "filling the last free slot must not count as an overflow"
+        );
+        q.sched.shutdown();
+    }
+}
+
+mod lowered_concurrency {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn keeps_running_executions_counted() {
+        let (q, _) = three_running_on_a_queue_of_four(&[]).await;
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+
+        assert_eq!(
+            state_of(&q.sched, q.q_id).await.in_flight,
+            3,
+            "executions started under the old limit must stay in flight"
+        );
+        q.sched.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn clear_cancels_executions_started_under_old_limit() {
+        let d = ActionId::new();
+        let (q, running) = three_running_on_a_queue_of_four(&[d]).await;
+        let mut sub = q.bus.subscribe();
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+        q.sched
+            .clear(q.q_id, forge_engine::ClearMode::CancelCurrent)
+            .await
+            .unwrap();
+        q.gate.open();
+        q.sched.dispatch(req(q.q_id, d)).unwrap();
+
+        let seen = events_until(&mut sub, done_of(d)).await;
+        let done = ids_of(&seen, "action.done");
+        for id in running {
+            assert!(
+                !done.contains(&id.to_string()),
+                "clear must cancel every execution started before the concurrency change"
+            );
+        }
+        q.sched.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn starts_nothing_new_while_running_count_exceeds_limit() {
+        let d = ActionId::new();
+        let (q, _) = three_running_on_a_queue_of_four(&[d]).await;
+
+        q.sched.reconfigure(queue_with(q.q_id, 1)).await.unwrap();
+        q.sched.dispatch(req(q.q_id, d)).unwrap();
+        quiesce().await;
+
+        let state = state_of(&q.sched, q.q_id).await;
+        assert_eq!(
+            (state.in_flight, state.pending),
+            (3, 1),
+            "a queue lowered to 1 with 3 running must hold the new dispatch back"
+        );
+        q.sched.shutdown();
+    }
+}
+
+mod widened_concurrency {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn fills_new_slots_from_buffer() {
+        let actions = [
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
+        ];
+        let q = gated_queue(1, &actions).await;
+        for id in actions {
+            q.sched.dispatch(req(q.q_id, id)).unwrap();
+        }
+        settle(&q.sched, q.q_id, "one running, three buffered", |s| {
+            s.in_flight == 1 && s.pending == 3
+        })
+        .await;
+
+        q.sched.reconfigure(queue_with(q.q_id, 4)).await.unwrap();
+
+        settle(&q.sched, q.q_id, "four running", |s| {
+            s.in_flight == 4 && s.pending == 0
+        })
+        .await;
+        q.sched.shutdown();
+    }
 }

@@ -165,6 +165,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use forge_test_support::ftl_variables;
+    use rstest::rstest;
 
     use super::*;
 
@@ -203,8 +204,10 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn the_engine_fragment_localizes_exactly_the_engine_messages_with_the_variables_they_pass() {
+    #[rstest]
+    #[case::english(ENGINE_EN_FTL)]
+    #[case::ukrainian(ENGINE_UK_FTL)]
+    fn fragment_localizes_exactly_engine_messages_with_their_variables(#[case] ftl: &str) {
         let expected: BTreeMap<String, BTreeSet<String>> = every_engine_message()
             .iter()
             .map(|message| {
@@ -215,8 +218,6 @@ mod tests {
             })
             .collect();
 
-        for (language, ftl) in [("en", ENGINE_EN_FTL), ("uk", ENGINE_UK_FTL)] {
-            assert_eq!(ftl_variables(ftl), expected, "{language}");
-        }
+        assert_eq!(ftl_variables(ftl), expected);
     }
 }

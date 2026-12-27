@@ -1176,6 +1176,8 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_types::{Action, ActionId, EventId, Queue, QueueId, SubActionStep};
 
+    use rstest::rstest;
+
     use super::*;
     use crate::spawn_action_engine;
     use forge_bus::{EventBus, NullEventLogRepo};
@@ -1275,10 +1277,6 @@ mod tests {
         seen
     }
 
-    async fn collect_events(sub: &mut EventSubscription, target_kind: &str) -> bool {
-        collect_event(sub, target_kind).await.is_some()
-    }
-
     struct HeldRunner {
         release: Arc<tokio::sync::Semaphore>,
         cancelled: tokio::sync::mpsc::UnboundedSender<()>,
@@ -1361,7 +1359,7 @@ mod tests {
             self.release.add_permits(1);
         }
 
-        async fn saw_a_cancelled_run(&mut self) -> bool {
+        async fn saw_cancelled_run(&mut self) -> bool {
             tokio::time::timeout(HANG_GUARD, self.cancelled.recv())
                 .await
                 .is_ok_and(|ended| ended.is_some())
@@ -1450,562 +1448,6 @@ mod tests {
         .and_then(|mut seen| seen.pop())
     }
 
-    #[tokio::test]
-    async fn nonblocking_queue_executes_request() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.done").await,
-            "action.done must arrive for non-blocking queue"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn blocking_queue_serializes_three_requests() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let queue = blocking_q(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-
-        let mut action_ids = Vec::new();
-        for _ in 0..3 {
-            let a_id = ActionId::new();
-            let action = log_action(a_id, q_id);
-            dp.action_repo().save(&action).await.unwrap();
-            action_ids.push(a_id);
-        }
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        for a_id in &action_ids {
-            sched.dispatch(req(q_id, *a_id)).unwrap();
-        }
-
-        let dones = |seen: &[Event]| seen.iter().filter(|ev| ev.kind == "action.done").count();
-        let seen = events_until(&mut sub, |seen| dones(seen) == 3).await;
-
-        assert!(seen.is_some(), "all three serialized actions must complete");
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn paused_queue_emits_skipped_and_does_not_execute() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-
-        let trigger = EventId::new();
-        sched
-            .dispatch(SchedulerRequest {
-                trigger_event_id: trigger,
-                ..req(q_id, a_id)
-            })
-            .unwrap();
-
-        let skipped = collect_event(&mut sub, "action.skipped")
-            .await
-            .expect("paused queue must emit action.skipped");
-        assert_eq!(skipped.payload["reason"].as_str(), Some("queue_paused"));
-        assert_eq!(
-            skipped.caused_by,
-            Some(trigger),
-            "action.skipped must link caused_by to the triggering event"
-        );
-
-        let fence = ActionId::new();
-        dp.action_repo()
-            .save(&log_action(fence, q_id))
-            .await
-            .unwrap();
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-        sched.dispatch(req(q_id, fence)).unwrap();
-        let first_done = collect_event(&mut sub, "action.done")
-            .await
-            .expect("the fence run must finish on the resumed queue");
-        assert_eq!(
-            first_done.payload["action_id"].as_str(),
-            Some(fence.to_string().as_str()),
-            "the first finished run must be the fence, not the refused dispatch"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn bypass_pause_executes_through_paused_queue() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-
-        sched
-            .dispatch(SchedulerRequest {
-                admission: BYPASS_PAUSE,
-                ..req(q_id, a_id)
-            })
-            .unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.done").await,
-            "bypass_pause must execute despite paused queue"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn resume_unblocks_subsequent_dispatches() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.done").await,
-            "resumed queue must execute actions"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn each_mode_change_publishes_its_kind_carrying_both_axes() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let queue = nonblocking(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        for (mode, kind, processing, intake) in [
-            (QueueMode::DRAINING, "queue.draining", "running", "skip"),
-            (QueueMode::HOLDING, "queue.held", "frozen", "accept"),
-            (QueueMode::PAUSED, "queue.paused", "frozen", "skip"),
-            (QueueMode::RUNNING, "queue.resumed", "running", "accept"),
-        ] {
-            sched.set_mode(q_id, mode).await.unwrap();
-            let published = collect_event(&mut sub, kind).await;
-            assert!(published.is_some(), "mode change must publish {kind}");
-            let ev = published.unwrap();
-            assert_eq!(
-                ev.payload["processing"].as_str(),
-                Some(processing),
-                "{kind} must carry its processing axis"
-            );
-            assert_eq!(
-                ev.payload["intake"].as_str(),
-                Some(intake),
-                "{kind} must carry its intake axis"
-            );
-        }
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn re_applying_the_current_mode_publishes_nothing() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let queue = nonblocking(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        let mut sub = bus.subscribe();
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-        let first = next_queue_event(&mut sub).await;
-        assert_eq!(
-            first.as_deref(),
-            Some("queue.resumed"),
-            "the unchanged mode published a queue event before the real change"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn unknown_queue_emits_action_skipped() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let unknown_q = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        let trigger = EventId::new();
-        sched
-            .dispatch(SchedulerRequest {
-                trigger_event_id: trigger,
-                ..req(unknown_q, a_id)
-            })
-            .unwrap();
-
-        let skipped = collect_event(&mut sub, "action.skipped")
-            .await
-            .expect("unknown queue must emit action.skipped");
-        assert_eq!(skipped.payload["reason"].as_str(), Some("queue_not_found"));
-        assert_eq!(
-            skipped.caused_by,
-            Some(trigger),
-            "action.skipped must link caused_by to the triggering event"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn register_new_queue_returns_applied_and_enables_dispatch() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-        let mut sub = bus.subscribe();
-
-        let outcome = sched.register(queue).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::Applied);
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.done").await,
-            "newly registered queue must execute dispatched actions"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn register_existing_queue_returns_already_registered_and_preserves_pause() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(
-            &dp,
-            &bus,
-            Arc::new(SubActionRegistry::new()),
-            vec![nonblocking(q_id)],
-        );
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        let outcome = sched.register(nonblocking(q_id)).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::AlreadyRegistered);
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(
-            state.mode,
-            QueueMode::PAUSED,
-            "re-registering must not un-pause the existing slot"
-        );
-        let skipped = collect_event(&mut sub, "action.skipped")
-            .await
-            .expect("the surviving paused slot must keep refusing dispatches");
-        assert_eq!(skipped.payload["reason"].as_str(), Some("queue_paused"));
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn deregister_existing_queue_returns_applied_then_skips_dispatch() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        let outcome = sched.deregister(q_id).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::Applied);
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.skipped").await,
-            "dispatch after deregister must emit action.skipped"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn deregistering_a_queue_skips_its_buffered_work_in_any_mode_and_lets_the_running_task_end()
-     {
-        for mode in [QueueMode::default(), QueueMode::HOLDING] {
-            let q_id = QueueId::new();
-            let (running, waiting) = (ActionId::new(), ActionId::new());
-            let (_dp, bus, sched, held) =
-                serial_queue_with_held(&[(running, true), (waiting, false)], q_id).await;
-            let mut sub = bus.subscribe();
-            sched.dispatch(req(q_id, running)).unwrap();
-            assert!(await_action_start(&mut sub, running).await, "{mode:?}");
-            sched.dispatch(req(q_id, waiting)).unwrap();
-            sched.set_mode(q_id, mode).await.unwrap();
-
-            assert_eq!(
-                sched.deregister(q_id).await.unwrap(),
-                MembershipOutcome::Applied,
-                "{mode:?}"
-            );
-            held.release_one();
-
-            let seen = events_until_done(&mut sub, running)
-                .await
-                .expect("the task already in flight still finishes");
-            assert_eq!(
-                (
-                    skip_reasons(&seen),
-                    ids_of(&seen, "action.skipped"),
-                    has(&seen, "action.start", waiting),
-                ),
-                (
-                    vec![RunRefusal::QueueDeleted.code()],
-                    vec![waiting.to_string()],
-                    false
-                ),
-                "{mode:?}"
-            );
-            sched.shutdown();
-        }
-    }
-
-    #[tokio::test]
-    async fn deregister_unknown_queue_returns_not_found_without_panic() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let dp = make_dp().await;
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-
-        let outcome = sched.deregister(QueueId::new()).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::NotFound);
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn ensure_live_adds_a_queue_the_scheduler_does_not_hold() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-
-        let outcome = sched.ensure_live(nonblocking(q_id)).await.unwrap();
-
-        assert_eq!(outcome, MembershipOutcome::Applied);
-        assert!(sched.queue_states().await.unwrap().contains_key(&q_id));
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn ensure_live_applies_new_settings_to_a_queue_already_running() {
-        let q_id = QueueId::new();
-        let (a, b) = (ActionId::new(), ActionId::new());
-        let (_dp, _bus, sched, _held) = serial_queue_with_held(&[(a, true), (b, true)], q_id).await;
-
-        let outcome = sched.ensure_live(nonblocking(q_id)).await.unwrap();
-        sched.dispatch(req(q_id, a)).unwrap();
-        sched.dispatch(req(q_id, b)).unwrap();
-
-        assert_eq!(outcome, MembershipOutcome::Applied);
-        assert_eq!(
-            settles_at(&sched, q_id, depth(0, 2, 0)).await,
-            Some(depth(0, 2, 0))
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn reconfigure_blocking_flip_keeps_accepting_work() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(
-            &dp,
-            &bus,
-            Arc::new(SubActionRegistry::new()),
-            vec![nonblocking(q_id)],
-        );
-        let mut sub = bus.subscribe();
-
-        let flipped = blocking_q(q_id);
-        let outcome = sched.reconfigure(flipped).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::Applied);
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        assert!(
-            collect_events(&mut sub, "action.done").await,
-            "queue must execute work after blocking-flip reconfigure"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn reconfigure_blocking_flip_preserves_pause() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let queue = nonblocking(q_id);
-        let action = log_action(a_id, q_id);
-        seed(&dp, &queue, &action).await;
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(
-            &dp,
-            &bus,
-            Arc::new(SubActionRegistry::new()),
-            vec![nonblocking(q_id)],
-        );
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        let outcome = sched.reconfigure(blocking_q(q_id)).await.unwrap();
-        assert_eq!(outcome, MembershipOutcome::Applied);
-
-        sched.dispatch(req(q_id, a_id)).unwrap();
-
-        let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(
-            state.mode,
-            QueueMode::PAUSED,
-            "a blocking-flip reconfigure must leave the pause in place"
-        );
-        let skipped = collect_event(&mut sub, "action.skipped")
-            .await
-            .expect("a paused queue must keep refusing dispatches after a reconfigure");
-        assert_eq!(skipped.payload["reason"].as_str(), Some("queue_paused"));
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn reconfigure_unknown_queue_returns_not_found() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let dp = make_dp().await;
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-
-        let outcome = sched
-            .reconfigure(Queue {
-                id: QueueId::new(),
-                name: "ghost".to_string(),
-                description: String::new(),
-                concurrency: std::num::NonZeroU32::new(8).unwrap(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(outcome, MembershipOutcome::NotFound);
-        sched.shutdown();
-    }
-
     fn req(queue_id: QueueId, action_id: ActionId) -> SchedulerRequest {
         SchedulerRequest {
             queue_id,
@@ -2050,171 +1492,6 @@ mod tests {
         .is_some()
     }
 
-    #[tokio::test]
-    async fn clear_discards_pending_and_the_queue_keeps_running_new_work() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let (a, b, c, d) = (
-            ActionId::new(),
-            ActionId::new(),
-            ActionId::new(),
-            ActionId::new(),
-        );
-        let queue = blocking_q(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-        for (id, held) in [(a, true), (b, false), (c, false), (d, false)] {
-            dp.action_repo()
-                .save(&held_action(id, q_id, held))
-                .await
-                .unwrap();
-        }
-        let (registry, held) = held_registry();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, registry, vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must occupy the blocking slot before clearing"
-        );
-        sched.dispatch(req(q_id, b)).unwrap();
-        sched.dispatch(req(q_id, c)).unwrap();
-
-        sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
-        sched.dispatch(req(q_id, d)).unwrap();
-        held.release_one();
-
-        let seen = events_until_done(&mut sub, d)
-            .await
-            .expect("the queue must run work dispatched after clear");
-        assert!(
-            has(&seen, "action.done", a),
-            "keep_current=true must let the in-flight A finish"
-        );
-        assert!(
-            !has(&seen, "action.start", b),
-            "pending B must be discarded by clear"
-        );
-        assert!(
-            !has(&seen, "action.start", c),
-            "pending C must be discarded by clear"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn clear_with_keep_current_false_aborts_in_flight_action() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let (a, d) = (ActionId::new(), ActionId::new());
-        let queue = blocking_q(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-        for (id, held) in [(a, true), (d, false)] {
-            dp.action_repo()
-                .save(&held_action(id, q_id, held))
-                .await
-                .unwrap();
-        }
-        let (registry, mut held) = held_registry();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, registry, vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must be in-flight before clearing"
-        );
-
-        sched.clear(q_id, ClearMode::CancelCurrent).await.unwrap();
-        sched.dispatch(req(q_id, d)).unwrap();
-
-        let seen = events_until_done(&mut sub, d).await;
-        assert!(
-            seen.is_some(),
-            "queue must keep working after a keep_current=false clear"
-        );
-        assert!(
-            held.saw_a_cancelled_run().await,
-            "keep_current=false must abort the in-flight action"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn clear_preserves_the_queue_mode() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let queue = nonblocking(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
-
-        let states = sched.queue_states().await.unwrap();
-        assert_eq!(
-            states.get(&q_id).map(|s| s.mode),
-            Some(QueueMode::PAUSED),
-            "clear must leave the queue mode alone"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn clear_unknown_queue_returns_queue_not_found() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let dp = make_dp().await;
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-
-        let err = sched
-            .clear(QueueId::new(), ClearMode::KeepCurrent)
-            .await
-            .unwrap_err();
-        assert!(matches!(err, EngineError::QueueNotFound(_)));
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn clear_emits_queue_cleared_event_for_the_queue() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let queue = nonblocking(q_id);
-        dp.queue_repo().save(&queue).await.unwrap();
-
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![queue]);
-        let mut sub = bus.subscribe();
-
-        sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
-
-        assert!(
-            await_queue_event(&mut sub, "queue.cleared", q_id).await,
-            "clear must emit queue.cleared carrying the cleared queue_id"
-        );
-        sched.shutdown();
-    }
-
     async fn serial_queue_with_held(
         actions: &[(ActionId, bool)],
         q_id: QueueId,
@@ -2249,161 +1526,7 @@ mod tests {
         settled_depth(&mut sched.watch_depths(), q_id, expected).await
     }
 
-    #[tokio::test]
-    async fn freezing_lets_the_running_task_finish_but_withholds_the_next_one() {
-        let q_id = QueueId::new();
-        let (a, b) = (ActionId::new(), ActionId::new());
-        let (_dp, bus, sched, held) = serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must occupy the single slot before the freeze"
-        );
-        sched.dispatch(req(q_id, b)).unwrap();
-        sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
-        held.release_one();
-
-        let mut seen = events_until_done(&mut sub, a)
-            .await
-            .expect("a task already in flight when the freeze lands must still finish");
-        let settled = settles_at(&sched, q_id, depth(1, 0, 0)).await;
-        seen.extend(buffered(&mut sub));
-        assert_eq!(
-            (settled, has(&seen, "action.start", b)),
-            (Some(depth(1, 0, 0)), false),
-            "a frozen queue must stop between tasks, not start the buffered B"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn resuming_runs_tasks_buffered_while_frozen_in_enqueue_order() {
-        let q_id = QueueId::new();
-        let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
-        let (_dp, bus, sched, _held) =
-            serial_queue_with_held(&[(a, false), (b, false), (c, false)], q_id).await;
-        let mut sub = bus.subscribe();
-
-        sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
-        for id in [a, b, c] {
-            sched.dispatch(req(q_id, id)).unwrap();
-        }
-
-        let settled = settles_at(&sched, q_id, depth(3, 0, 0)).await;
-        let while_frozen = buffered(&mut sub);
-        assert_eq!(
-            (settled, ids_of(&while_frozen, "action.start")),
-            (Some(depth(3, 0, 0)), Vec::<String>::new()),
-            "a holding queue must collect the dispatches without starting them"
-        );
-
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-        let after_resume = events_until_done(&mut sub, c).await.unwrap_or_default();
-        assert_eq!(
-            ids_of(&after_resume, "action.start"),
-            vec![a.to_string(), b.to_string(), c.to_string()],
-            "the frozen buffer must replay in enqueue order"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn draining_skips_new_work_while_buffered_tasks_keep_executing() {
-        let q_id = QueueId::new();
-        let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
-        let (_dp, bus, sched, held) =
-            serial_queue_with_held(&[(a, true), (b, false), (c, false)], q_id).await;
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must occupy the single slot before draining starts"
-        );
-        sched.dispatch(req(q_id, b)).unwrap();
-        sched.set_mode(q_id, QueueMode::DRAINING).await.unwrap();
-        sched.dispatch(req(q_id, c)).unwrap();
-        held.release_one();
-
-        let seen = events_until(&mut sub, |seen| {
-            has(seen, "action.done", b) && !skip_reasons(seen).is_empty()
-        })
-        .await;
-        assert!(
-            seen.is_some(),
-            "draining must keep executing work buffered before the switch"
-        );
-        let seen = seen.unwrap_or_default();
-        assert!(
-            !ids_of(&seen, "action.start").contains(&c.to_string()),
-            "draining must refuse work dispatched after the switch"
-        );
-        assert_eq!(
-            skip_reasons(&seen),
-            vec!["queue_draining"],
-            "the refused dispatch must report the draining reason"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn pausing_withholds_buffered_work_until_the_queue_resumes() {
-        let q_id = QueueId::new();
-        let (a, b) = (ActionId::new(), ActionId::new());
-        let (_dp, bus, sched, held) = serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must occupy the single slot before the pause"
-        );
-        sched.dispatch(req(q_id, b)).unwrap();
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        held.release_one();
-
-        let mut while_paused = events_until_done(&mut sub, a).await.unwrap_or_default();
-        let settled = settles_at(&sched, q_id, depth(1, 0, 0)).await;
-        while_paused.extend(buffered(&mut sub));
-        assert_eq!(
-            (settled, has(&while_paused, "action.start", b)),
-            (Some(depth(1, 0, 0)), false),
-            "pausing must freeze processing too, not only close intake"
-        );
-
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-        assert!(
-            events_until_done(&mut sub, b).await.is_some(),
-            "resuming must release the withheld task"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn queue_states_reports_live_pending_and_in_flight_counts() {
-        let q_id = QueueId::new();
-        let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
-        let (_dp, bus, sched, _held) =
-            serial_queue_with_held(&[(a, true), (b, false), (c, false)], q_id).await;
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        assert!(
-            await_action_start(&mut sub, a).await,
-            "A must be executing before the counts are read"
-        );
-        sched.dispatch(req(q_id, b)).unwrap();
-        sched.dispatch(req(q_id, c)).unwrap();
-
-        let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(state.in_flight, 1, "only A occupies the serial slot");
-        assert_eq!(state.pending, 2, "B and C must be counted as pending");
-        sched.shutdown();
-    }
-
-    async fn frozen_queue_filled_to_the_cap() -> (QueueId, Arc<EventBus>, QueueSchedulerHandle) {
+    async fn frozen_queue_filled_to_cap() -> (QueueId, Arc<EventBus>, QueueSchedulerHandle) {
         let dp = make_dp().await;
         let q_id = QueueId::new();
         let a_id = ActionId::new();
@@ -2430,127 +1553,8 @@ mod tests {
         (q_id, bus, sched)
     }
 
-    #[tokio::test]
-    async fn dispatch_past_the_pending_cap_is_skipped_and_counted_as_overflow() {
-        let (q_id, bus, sched) = frozen_queue_filled_to_the_cap().await;
-        let mut sub = bus.subscribe();
-
-        sched.dispatch(req(q_id, ActionId::new())).unwrap();
-
-        let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(
-            state.pending, MAX_PENDING_PER_QUEUE,
-            "the queue must buffer exactly the cap"
-        );
-        assert_eq!(
-            state.overflowed, 1,
-            "the dispatch past the cap must bump the overflow counter"
-        );
-
-        let skipped = collect_event(&mut sub, "action.skipped")
-            .await
-            .expect("the dispatch past the cap must report a skip");
-        assert_eq!(
-            skipped.payload["reason"].as_str(),
-            Some("queue_pending_overflow"),
-            "the dispatch past the cap must report the overflow reason"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn overflow_counter_survives_a_no_op_mode_set_and_resets_on_a_real_change() {
-        let (q_id, _bus, sched) = frozen_queue_filled_to_the_cap().await;
-        sched.dispatch(req(q_id, ActionId::new())).unwrap();
-
-        sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
-        let unchanged = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(
-            unchanged.overflowed, 1,
-            "re-applying the same mode must not clear the overflow counter"
-        );
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        let changed = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(
-            changed.overflowed, 0,
-            "a real mode change must reset the overflow counter"
-        );
-        sched.shutdown();
-    }
-
     fn outstanding(gate: &ConcurrencyGate) -> usize {
         gate.lock().outstanding
-    }
-
-    #[test]
-    fn gate_take_admits_up_to_the_limit_and_refuses_at_it() {
-        let gate = ConcurrencyGate::new(2);
-        assert!(gate.take(), "0 of 2 slots taken must admit");
-        assert!(gate.take(), "1 of 2 slots taken must admit");
-        assert!(!gate.take(), "2 of 2 slots taken must refuse");
-        assert_eq!(outstanding(&gate), 2, "a refused take must not count");
-    }
-
-    #[tokio::test]
-    async fn dropping_a_gate_permit_frees_exactly_one_slot() {
-        let gate = ConcurrencyGate::new(2);
-        let first = gate.acquire().await;
-        let _second = gate.acquire().await;
-
-        drop(first);
-
-        assert!(gate.take(), "the dropped permit's slot must be free again");
-        assert!(
-            !gate.take(),
-            "one dropped permit must free exactly one slot"
-        );
-    }
-
-    #[tokio::test]
-    async fn lowering_the_gate_limit_keeps_held_permits_and_admits_nothing_until_below_it() {
-        let gate = ConcurrencyGate::new(3);
-        let mut held = vec![
-            gate.acquire().await,
-            gate.acquire().await,
-            gate.acquire().await,
-        ];
-
-        assert_eq!(gate.replace_limit(1), 3);
-        assert_eq!(outstanding(&gate), 3, "a lowered limit must not preempt");
-
-        for still_held in [2, 1] {
-            held.pop();
-            assert!(
-                !gate.take(),
-                "{still_held} held permits must still block a limit of 1"
-            );
-        }
-        held.pop();
-        assert!(
-            gate.take(),
-            "the limit must admit once every old permit is gone"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn widening_the_gate_limit_wakes_a_blocked_acquire() {
-        let gate = ConcurrencyGate::new(1);
-        let _held = gate.acquire().await;
-        let waiter = tokio::spawn({
-            let gate = gate.clone();
-            async move { gate.acquire().await }
-        });
-        tokio::task::yield_now().await;
-        assert!(!waiter.is_finished(), "a full gate must block the acquire");
-
-        gate.replace_limit(2);
-
-        let woken = tokio::time::timeout(Duration::from_secs(30), waiter).await;
-        assert!(
-            woken.is_ok(),
-            "a widened limit must wake the acquire without waiting for a permit drop"
-        );
     }
 
     async fn await_depths(
@@ -2606,136 +1610,6 @@ mod tests {
         (dp, sched)
     }
 
-    #[tokio::test]
-    async fn depth_watch_counts_work_held_by_a_frozen_queue_and_empties_once_it_runs() {
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let (_dp, sched) = held_log_queues(&[q_id], a_id).await;
-        let mut watch = sched.watch_depths();
-
-        for _ in 0..3 {
-            sched.dispatch(req(q_id, a_id)).unwrap();
-        }
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(3, 0, 0)).await,
-            Some(depth(3, 0, 0))
-        );
-
-        sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(0, 0, 0)).await,
-            Some(depth(0, 0, 0))
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn depth_watch_shows_the_running_task_in_flight_and_clears_it_when_it_finishes() {
-        let q_id = QueueId::new();
-        let (a, b) = (ActionId::new(), ActionId::new());
-        let (_dp, _bus, sched, held) = serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
-        let mut watch = sched.watch_depths();
-
-        sched.dispatch(req(q_id, a)).unwrap();
-        sched.dispatch(req(q_id, b)).unwrap();
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(1, 1, 0)).await,
-            Some(depth(1, 1, 0))
-        );
-        held.release_one();
-
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(0, 0, 0)).await,
-            Some(depth(0, 0, 0))
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn depth_watch_carries_the_overflow_count_and_zeroes_it_on_a_real_mode_change() {
-        let (q_id, _bus, sched) = frozen_queue_filled_to_the_cap().await;
-        let mut watch = sched.watch_depths();
-
-        sched.dispatch(req(q_id, ActionId::new())).unwrap();
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(MAX_PENDING_PER_QUEUE, 0, 1)).await,
-            Some(depth(MAX_PENDING_PER_QUEUE, 0, 1))
-        );
-
-        sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(MAX_PENDING_PER_QUEUE, 0, 0)).await,
-            Some(depth(MAX_PENDING_PER_QUEUE, 0, 0))
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn clearing_a_held_queue_publishes_an_empty_pending_depth() {
-        let q_id = QueueId::new();
-        let a_id = ActionId::new();
-        let (_dp, sched) = held_log_queues(&[q_id], a_id).await;
-        let mut watch = sched.watch_depths();
-        for _ in 0..2 {
-            sched.dispatch(req(q_id, a_id)).unwrap();
-        }
-        assert_eq!(
-            settled_depth(&mut watch, q_id, depth(2, 0, 0)).await,
-            Some(depth(2, 0, 0))
-        );
-
-        sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
-
-        assert_eq!(watch.current().get(&q_id), Some(&depth(0, 0, 0)));
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn depth_watch_keeps_each_queue_on_its_own_counts() {
-        let (first, second) = (QueueId::new(), QueueId::new());
-        let a_id = ActionId::new();
-        let (_dp, sched) = held_log_queues(&[first, second], a_id).await;
-        let mut watch = sched.watch_depths();
-
-        for _ in 0..2 {
-            sched.dispatch(req(first, a_id)).unwrap();
-        }
-        sched.dispatch(req(second, a_id)).unwrap();
-
-        let depths = await_depths(&mut watch, |depths| {
-            depths.values().map(|depth| depth.pending).sum::<usize>() == 3
-        })
-        .await;
-        assert_eq!(
-            (
-                depths.get(&first).map(|d| d.pending),
-                depths.get(&second).map(|d| d.pending)
-            ),
-            (Some(2), Some(1))
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn a_registered_queue_joins_the_depths_and_a_deregistered_one_leaves_them() {
-        let dp = make_dp().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
-        let q_id = QueueId::new();
-        let mut watch = sched.watch_depths();
-
-        sched.register(nonblocking(q_id)).await.unwrap();
-        let joined = watch.current().get(&q_id).copied();
-        sched.deregister(q_id).await.unwrap();
-        let left = await_depths(&mut watch, |depths| !depths.contains_key(&q_id)).await;
-
-        assert_eq!((joined, left.len()), (Some(depth(0, 0, 0)), 0));
-        sched.shutdown();
-    }
-
     fn task(admission: QueueAdmission) -> (ActionId, QueueTask) {
         let action_id = ActionId::new();
         let task = QueueTask {
@@ -2775,212 +1649,6 @@ mod tests {
         run_alongside: true,
     };
 
-    #[test]
-    fn each_lane_takes_its_own_tasks_in_arrival_order_past_the_other_lane() {
-        let gated = QueueAdmission::default();
-        let (buffer, ids) = buffer_of(&[ALONGSIDE, gated, ALONGSIDE, gated]);
-
-        let taken = (
-            drain_lane(&buffer, Lane::Gated, false),
-            drain_lane(&buffer, Lane::Alongside, false),
-        );
-
-        assert_eq!(taken, (vec![ids[1], ids[3]], vec![ids[0], ids[2]]));
-    }
-
-    #[test]
-    fn a_frozen_lane_takes_only_its_bypass_pause_tasks_and_leaves_the_rest() {
-        let (buffer, ids) = buffer_of(&[ALONGSIDE, BYPASS_PAUSE, BYPASS_ALONGSIDE]);
-
-        let taken = drain_lane(&buffer, Lane::Alongside, true);
-
-        assert_eq!((taken, buffer.len()), (vec![ids[2]], 2));
-    }
-
-    #[test]
-    fn a_mode_change_event_keeps_the_legacy_wire_shape_and_decodes_back() {
-        for (mode, kind, processing, intake) in [
-            (QueueMode::RUNNING, "queue.resumed", "running", "accept"),
-            (QueueMode::DRAINING, "queue.draining", "running", "skip"),
-            (QueueMode::HOLDING, "queue.held", "frozen", "accept"),
-            (QueueMode::PAUSED, "queue.paused", "frozen", "skip"),
-        ] {
-            let changed = QueueModeChanged {
-                queue_id: QueueId::new(),
-                queue_name: "serial".to_owned(),
-                mode,
-            };
-
-            let event = changed.clone().into_event();
-
-            assert_eq!(
-                (event.source, event.kind.as_str(), &event.payload),
-                (
-                    EventSource::Core,
-                    kind,
-                    &json!({
-                        "queue_id": changed.queue_id.to_string(),
-                        "queue_name": "serial",
-                        "processing": processing,
-                        "intake": intake,
-                    })
-                ),
-                "{kind} wire"
-            );
-            assert_eq!(
-                QueueModeChanged::from_event(&event),
-                Some(changed),
-                "{kind} round-trip"
-            );
-        }
-    }
-
-    #[test]
-    fn a_mode_payload_under_a_non_mode_kind_does_not_decode() {
-        let event = QueueModeChanged {
-            queue_id: QueueId::new(),
-            queue_name: "serial".to_owned(),
-            mode: QueueMode::PAUSED,
-        }
-        .into_event();
-        let cleared = Event::new(EventSource::Core, "queue.cleared", event.payload);
-
-        assert_eq!(QueueModeChanged::from_event(&cleared), None);
-    }
-
-    #[test]
-    fn a_mode_kind_with_an_unreadable_payload_does_not_decode() {
-        let queue_id = QueueId::new().to_string();
-        for payload in [
-            json!({ "processing": "frozen", "intake": "skip" }),
-            json!({ "queue_id": "not-a-queue-id", "processing": "frozen", "intake": "skip" }),
-            json!({ "queue_id": queue_id, "processing": "Frozen", "intake": "skip" }),
-            json!({ "queue_id": queue_id, "processing": "frozen", "intake": "hoard" }),
-            json!({ "queue_id": queue_id, "intake": "skip" }),
-            serde_json::Value::Null,
-        ] {
-            let event = Event::new(EventSource::Core, "queue.paused", payload.clone());
-            assert_eq!(QueueModeChanged::from_event(&event), None, "{payload}");
-        }
-    }
-
-    #[test]
-    fn a_mode_payload_without_a_queue_name_decodes_with_an_empty_name() {
-        let queue_id = QueueId::new();
-        let event = Event::new(
-            EventSource::Core,
-            "queue.held",
-            json!({ "queue_id": queue_id.to_string(), "processing": "frozen", "intake": "accept" }),
-        );
-
-        assert_eq!(
-            QueueModeChanged::from_event(&event),
-            Some(QueueModeChanged {
-                queue_id,
-                queue_name: String::new(),
-                mode: QueueMode::HOLDING,
-            })
-        );
-    }
-
-    #[test]
-    fn queue_mode_axes_serialize_lowercase_and_reject_other_casings() {
-        for (mode, wire) in [
-            (
-                QueueMode::RUNNING,
-                json!({ "processing": "running", "intake": "accept" }),
-            ),
-            (
-                QueueMode::PAUSED,
-                json!({ "processing": "frozen", "intake": "skip" }),
-            ),
-        ] {
-            assert_eq!(
-                serde_json::to_value(mode).ok(),
-                Some(wire.clone()),
-                "{mode:?}"
-            );
-            assert_eq!(
-                serde_json::from_value::<QueueMode>(wire).ok(),
-                Some(mode),
-                "{mode:?}"
-            );
-        }
-        for rejected in [json!("Running"), json!("FROZEN")] {
-            assert!(
-                serde_json::from_value::<QueueProcessing>(rejected.clone()).is_err(),
-                "{rejected}"
-            );
-        }
-        for rejected in [json!("Accept"), json!("SKIP")] {
-            assert!(
-                serde_json::from_value::<QueueIntake>(rejected.clone()).is_err(),
-                "{rejected}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn an_offer_reports_the_reason_a_queue_refuses_the_run() {
-        for mode in [QueueMode::PAUSED, QueueMode::HOLDING] {
-            let (q_id, _bus, sched) = frozen_queue_filled_to_the_cap().await;
-            let expected = if mode == QueueMode::PAUSED {
-                RunRefusal::QueuePaused
-            } else {
-                RunRefusal::QueueOverflow
-            };
-            sched.set_mode(q_id, mode).await.unwrap();
-
-            let offered = sched.offer(req(q_id, ActionId::new())).await;
-
-            assert!(
-                matches!(offered, Err(EngineError::QueueRefused(reason)) if reason == expected),
-                "mode {mode:?}: got {offered:?}"
-            );
-            sched.shutdown();
-        }
-    }
-
-    #[tokio::test]
-    async fn an_offer_to_a_queue_the_scheduler_does_not_hold_is_refused_as_not_found() {
-        let (_q_id, _bus, sched) = frozen_queue_filled_to_the_cap().await;
-
-        let offered = sched.offer(req(QueueId::new(), ActionId::new())).await;
-
-        assert!(
-            matches!(
-                offered,
-                Err(EngineError::QueueRefused(RunRefusal::QueueNotFound))
-            ),
-            "got {offered:?}"
-        );
-        sched.shutdown();
-    }
-
-    #[tokio::test]
-    async fn an_offer_a_holding_queue_buffers_is_accepted_up_to_the_cap() {
-        let dp = make_dp().await;
-        let q_id = QueueId::new();
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let sched = spawn_sched(
-            &dp,
-            &bus,
-            Arc::new(SubActionRegistry::new()),
-            vec![nonblocking(q_id)],
-        );
-        sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
-
-        let offered = sched.offer(req(q_id, ActionId::new())).await;
-
-        assert!(offered.is_ok(), "got {offered:?}");
-        let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
-        assert_eq!(state.pending, 1);
-        sched.shutdown();
-    }
-
     fn tracked(id: QueueId) -> (crate::queue_depth::DepthBoard, InflightTracker) {
         let board = crate::queue_depth::DepthBoard::new();
         let tracker = InflightTracker::new(board.register(id));
@@ -2996,34 +1664,1394 @@ mod tests {
             .unwrap_or_default()
     }
 
-    #[test]
-    fn the_running_list_follows_launch_order_and_drops_each_finished_run() {
-        let id = QueueId::new();
-        let (board, tracker) = tracked(id);
-        let (first, second, third) = (ActionId::new(), ActionId::new(), ActionId::new());
-
-        tracker.register(CancelSignal::new(), first);
-        let middle = tracker.register(CancelSignal::new(), second);
-        tracker.register(CancelSignal::new(), third);
-        assert_eq!(running_ids(&board, id), vec![first, second, third]);
-
-        tracker.complete(middle);
-
-        assert_eq!(running_ids(&board, id), vec![first, third]);
+    fn default_bus() -> Arc<EventBus> {
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        )
     }
 
-    #[test]
-    fn cancelling_every_run_signals_each_of_them_and_the_last_completion_clears_the_list() {
-        let id = QueueId::new();
-        let (board, tracker) = tracked(id);
-        let signals = [CancelSignal::new(), CancelSignal::new()];
-        let run = tracker.register(signals[0].clone(), ActionId::new());
-        tracker.register(signals[1].clone(), ActionId::new());
+    struct LogRig {
+        dp: Sandboxed<Arc<dyn DataProvider>>,
+        bus: Arc<EventBus>,
+        sched: QueueSchedulerHandle,
+        q_id: QueueId,
+        a_id: ActionId,
+    }
 
-        tracker.cancel_all();
-        tracker.complete(run);
+    async fn log_rig(queue: fn(QueueId) -> Queue) -> LogRig {
+        let dp = make_dp().await;
+        let q_id = QueueId::new();
+        let a_id = ActionId::new();
+        seed(&dp, &queue(q_id), &log_action(a_id, q_id)).await;
+        let bus = default_bus();
+        let sched = spawn_sched(
+            &dp,
+            &bus,
+            Arc::new(SubActionRegistry::new()),
+            vec![queue(q_id)],
+        );
+        LogRig {
+            dp,
+            bus,
+            sched,
+            q_id,
+            a_id,
+        }
+    }
 
-        assert!(signals.iter().all(CancelSignal::is_cancelled));
-        assert_eq!(running_ids(&board, id), Vec::new());
+    async fn empty_sched() -> (Sandboxed<Arc<dyn DataProvider>>, QueueSchedulerHandle) {
+        let dp = make_dp().await;
+        let sched = spawn_sched(
+            &dp,
+            &default_bus(),
+            Arc::new(SubActionRegistry::new()),
+            vec![],
+        );
+        (dp, sched)
+    }
+
+    mod dispatch {
+        use super::*;
+
+        #[tokio::test]
+        async fn concurrent_queue_runs_request() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            assert!(collect_event(&mut sub, "action.done").await.is_some());
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn serial_queue_runs_every_request() {
+            let rig = log_rig(blocking_q).await;
+            let mut sub = rig.bus.subscribe();
+
+            for _ in 0..3 {
+                rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+            }
+
+            let dones = |seen: &[Event]| seen.iter().filter(|ev| ev.kind == "action.done").count();
+            assert!(
+                events_until(&mut sub, |seen| dones(seen) == 3)
+                    .await
+                    .is_some()
+            );
+            rig.sched.shutdown();
+        }
+
+        async fn unknown_queue_skip() -> (Option<Event>, EventId) {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            let trigger = EventId::new();
+
+            rig.sched
+                .dispatch(SchedulerRequest {
+                    trigger_event_id: trigger,
+                    ..req(QueueId::new(), rig.a_id)
+                })
+                .unwrap();
+
+            let skipped = collect_event(&mut sub, "action.skipped").await;
+            rig.sched.shutdown();
+            (skipped, trigger)
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_skips_with_queue_not_found() {
+            let (skipped, _) = unknown_queue_skip().await;
+
+            assert_eq!(
+                skipped.unwrap().payload["reason"].as_str(),
+                Some("queue_not_found")
+            );
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_skip_links_triggering_event() {
+            let (skipped, trigger) = unknown_queue_skip().await;
+
+            assert_eq!(skipped.unwrap().caused_by, Some(trigger));
+        }
+    }
+
+    mod pause {
+        use super::*;
+
+        async fn paused_skip() -> (Option<Event>, EventId) {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+            let trigger = EventId::new();
+
+            rig.sched
+                .dispatch(SchedulerRequest {
+                    trigger_event_id: trigger,
+                    ..req(rig.q_id, rig.a_id)
+                })
+                .unwrap();
+
+            let skipped = collect_event(&mut sub, "action.skipped").await;
+            rig.sched.shutdown();
+            (skipped, trigger)
+        }
+
+        #[tokio::test]
+        async fn refuses_dispatch_with_queue_paused() {
+            let (skipped, _) = paused_skip().await;
+
+            assert_eq!(
+                skipped.unwrap().payload["reason"].as_str(),
+                Some("queue_paused")
+            );
+        }
+
+        #[tokio::test]
+        async fn refusal_links_triggering_event() {
+            let (skipped, trigger) = paused_skip().await;
+
+            assert_eq!(skipped.unwrap().caused_by, Some(trigger));
+        }
+
+        #[tokio::test]
+        async fn refused_run_never_executes_after_resume() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            let fence = ActionId::new();
+            rig.dp
+                .action_repo()
+                .save(&log_action(fence, rig.q_id))
+                .await
+                .unwrap();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::RUNNING)
+                .await
+                .unwrap();
+            rig.sched.dispatch(req(rig.q_id, fence)).unwrap();
+
+            let first_done = collect_event(&mut sub, "action.done").await.unwrap();
+            assert_eq!(action_id_of(&first_done), Some(fence.to_string()));
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn bypass_pause_run_executes_through_paused_queue() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+
+            rig.sched
+                .dispatch(SchedulerRequest {
+                    admission: BYPASS_PAUSE,
+                    ..req(rig.q_id, rig.a_id)
+                })
+                .unwrap();
+
+            assert!(collect_event(&mut sub, "action.done").await.is_some());
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn withholds_buffered_work() {
+            let q_id = QueueId::new();
+            let (a, b) = (ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, held) =
+                serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+            sched.dispatch(req(q_id, b)).unwrap();
+
+            sched.set_mode(q_id, QueueMode::PAUSED).await.unwrap();
+            held.release_one();
+
+            let mut while_paused = events_until_done(&mut sub, a).await.unwrap_or_default();
+            let settled = settles_at(&sched, q_id, depth(1, 0, 0)).await;
+            while_paused.extend(buffered(&mut sub));
+            assert_eq!(
+                (settled, has(&while_paused, "action.start", b)),
+                (Some(depth(1, 0, 0)), false)
+            );
+            sched.shutdown();
+        }
+    }
+
+    mod set_mode {
+        use super::*;
+
+        #[rstest]
+        #[case::draining(QueueMode::RUNNING, QueueMode::DRAINING, "queue.draining")]
+        #[case::holding(QueueMode::RUNNING, QueueMode::HOLDING, "queue.held")]
+        #[case::paused(QueueMode::RUNNING, QueueMode::PAUSED, "queue.paused")]
+        #[case::resumed(QueueMode::PAUSED, QueueMode::RUNNING, "queue.resumed")]
+        #[tokio::test]
+        async fn publishes_kind_of_new_mode(
+            #[case] from: QueueMode,
+            #[case] to: QueueMode,
+            #[case] kind: &str,
+        ) {
+            let rig = log_rig(nonblocking).await;
+            rig.sched.set_mode(rig.q_id, from).await.unwrap();
+            let mut sub = rig.bus.subscribe();
+
+            rig.sched.set_mode(rig.q_id, to).await.unwrap();
+
+            assert_eq!(next_queue_event(&mut sub).await.as_deref(), Some(kind));
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn re_applying_current_mode_publishes_nothing() {
+            let rig = log_rig(nonblocking).await;
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+            let mut sub = rig.bus.subscribe();
+
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::RUNNING)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                next_queue_event(&mut sub).await.as_deref(),
+                Some("queue.resumed")
+            );
+            rig.sched.shutdown();
+        }
+    }
+
+    mod register {
+        use super::*;
+
+        async fn registered_late() -> (LogRig, MembershipOutcome) {
+            let dp = make_dp().await;
+            let q_id = QueueId::new();
+            let a_id = ActionId::new();
+            seed(&dp, &nonblocking(q_id), &log_action(a_id, q_id)).await;
+            let bus = default_bus();
+            let sched = spawn_sched(&dp, &bus, Arc::new(SubActionRegistry::new()), vec![]);
+            let outcome = sched.register(nonblocking(q_id)).await.unwrap();
+            (
+                LogRig {
+                    dp,
+                    bus,
+                    sched,
+                    q_id,
+                    a_id,
+                },
+                outcome,
+            )
+        }
+
+        #[tokio::test]
+        async fn new_queue_returns_applied() {
+            let (rig, outcome) = registered_late().await;
+
+            assert_eq!(outcome, MembershipOutcome::Applied);
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn new_queue_runs_dispatch() {
+            let (rig, _) = registered_late().await;
+            let mut sub = rig.bus.subscribe();
+
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            assert!(collect_event(&mut sub, "action.done").await.is_some());
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn existing_queue_returns_already_registered() {
+            let rig = log_rig(nonblocking).await;
+
+            let outcome = rig.sched.register(nonblocking(rig.q_id)).await.unwrap();
+
+            assert_eq!(outcome, MembershipOutcome::AlreadyRegistered);
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn existing_queue_keeps_pause() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+
+            rig.sched.register(nonblocking(rig.q_id)).await.unwrap();
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            let skipped = collect_event(&mut sub, "action.skipped").await.unwrap();
+            assert_eq!(skipped.payload["reason"].as_str(), Some("queue_paused"));
+            rig.sched.shutdown();
+        }
+    }
+
+    mod deregister {
+        use super::*;
+
+        #[tokio::test]
+        async fn existing_queue_returns_applied() {
+            let rig = log_rig(nonblocking).await;
+
+            let outcome = rig.sched.deregister(rig.q_id).await.unwrap();
+
+            assert_eq!(outcome, MembershipOutcome::Applied);
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn skips_later_dispatch() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            rig.sched.deregister(rig.q_id).await.unwrap();
+
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            assert!(collect_event(&mut sub, "action.skipped").await.is_some());
+            rig.sched.shutdown();
+        }
+
+        #[rstest]
+        #[case::running(QueueMode::RUNNING)]
+        #[case::holding(QueueMode::HOLDING)]
+        #[tokio::test]
+        async fn skips_buffered_work_as_queue_deleted(#[case] mode: QueueMode) {
+            let q_id = QueueId::new();
+            let (running, waiting) = (ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, held) =
+                serial_queue_with_held(&[(running, true), (waiting, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, running)).unwrap();
+            assert!(await_action_start(&mut sub, running).await);
+            sched.dispatch(req(q_id, waiting)).unwrap();
+            sched.set_mode(q_id, mode).await.unwrap();
+
+            sched.deregister(q_id).await.unwrap();
+            held.release_one();
+
+            let seen = events_until_done(&mut sub, running).await.unwrap();
+            assert_eq!(
+                (
+                    skip_reasons(&seen),
+                    ids_of(&seen, "action.skipped"),
+                    has(&seen, "action.start", waiting),
+                ),
+                (
+                    vec![RunRefusal::QueueDeleted.code()],
+                    vec![waiting.to_string()],
+                    false
+                )
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn lets_running_task_finish() {
+            let q_id = QueueId::new();
+            let running = ActionId::new();
+            let (_dp, bus, sched, held) = serial_queue_with_held(&[(running, true)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, running)).unwrap();
+            assert!(await_action_start(&mut sub, running).await);
+
+            sched.deregister(q_id).await.unwrap();
+            held.release_one();
+
+            assert!(events_until_done(&mut sub, running).await.is_some());
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_returns_not_found() {
+            let (_dp, sched) = empty_sched().await;
+
+            let outcome = sched.deregister(QueueId::new()).await.unwrap();
+
+            assert_eq!(outcome, MembershipOutcome::NotFound);
+            sched.shutdown();
+        }
+    }
+
+    mod ensure_live {
+        use super::*;
+
+        #[tokio::test]
+        async fn adds_queue_scheduler_does_not_hold() {
+            let (_dp, sched) = empty_sched().await;
+            let q_id = QueueId::new();
+
+            let outcome = sched.ensure_live(nonblocking(q_id)).await.unwrap();
+
+            assert_eq!(
+                (
+                    outcome,
+                    sched.queue_states().await.unwrap().contains_key(&q_id)
+                ),
+                (MembershipOutcome::Applied, true)
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn applies_new_settings_to_running_queue() {
+            let q_id = QueueId::new();
+            let (a, b) = (ActionId::new(), ActionId::new());
+            let (_dp, _bus, sched, _held) =
+                serial_queue_with_held(&[(a, true), (b, true)], q_id).await;
+
+            let outcome = sched.ensure_live(nonblocking(q_id)).await.unwrap();
+            sched.dispatch(req(q_id, a)).unwrap();
+            sched.dispatch(req(q_id, b)).unwrap();
+
+            assert_eq!(
+                (outcome, settles_at(&sched, q_id, depth(0, 2, 0)).await),
+                (MembershipOutcome::Applied, Some(depth(0, 2, 0)))
+            );
+            sched.shutdown();
+        }
+    }
+
+    mod reconfigure {
+        use super::*;
+
+        #[tokio::test]
+        async fn concurrency_flip_keeps_accepting_work() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+
+            let outcome = rig.sched.reconfigure(blocking_q(rig.q_id)).await.unwrap();
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            assert_eq!(
+                (
+                    outcome,
+                    collect_event(&mut sub, "action.done").await.is_some()
+                ),
+                (MembershipOutcome::Applied, true)
+            );
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn concurrency_flip_keeps_pause() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+
+            rig.sched.reconfigure(blocking_q(rig.q_id)).await.unwrap();
+            rig.sched.dispatch(req(rig.q_id, rig.a_id)).unwrap();
+
+            let skipped = collect_event(&mut sub, "action.skipped").await.unwrap();
+            assert_eq!(skipped.payload["reason"].as_str(), Some("queue_paused"));
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_returns_not_found() {
+            let (_dp, sched) = empty_sched().await;
+
+            let outcome = sched
+                .reconfigure(nonblocking(QueueId::new()))
+                .await
+                .unwrap();
+
+            assert_eq!(outcome, MembershipOutcome::NotFound);
+            sched.shutdown();
+        }
+    }
+
+    mod clear {
+        use super::*;
+
+        struct ClearedRun {
+            seen: Vec<Event>,
+            in_flight: ActionId,
+            discarded: [ActionId; 2],
+        }
+
+        async fn clear_behind_running_task() -> ClearedRun {
+            let q_id = QueueId::new();
+            let (a, b, c, d) = (
+                ActionId::new(),
+                ActionId::new(),
+                ActionId::new(),
+                ActionId::new(),
+            );
+            let (_dp, bus, sched, held) =
+                serial_queue_with_held(&[(a, true), (b, false), (c, false), (d, false)], q_id)
+                    .await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+            sched.dispatch(req(q_id, b)).unwrap();
+            sched.dispatch(req(q_id, c)).unwrap();
+
+            sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
+            sched.dispatch(req(q_id, d)).unwrap();
+            held.release_one();
+
+            let seen = events_until_done(&mut sub, d).await.unwrap();
+            sched.shutdown();
+            ClearedRun {
+                seen,
+                in_flight: a,
+                discarded: [b, c],
+            }
+        }
+
+        #[tokio::test]
+        async fn discards_pending_work() {
+            let run = clear_behind_running_task().await;
+
+            assert!(
+                run.discarded
+                    .iter()
+                    .all(|id| !has(&run.seen, "action.start", *id))
+            );
+        }
+
+        #[tokio::test]
+        async fn keep_current_lets_in_flight_run_finish() {
+            let run = clear_behind_running_task().await;
+
+            assert!(has(&run.seen, "action.done", run.in_flight));
+        }
+
+        #[tokio::test]
+        async fn cancel_current_aborts_in_flight_run() {
+            let q_id = QueueId::new();
+            let (a, d) = (ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, mut held) =
+                serial_queue_with_held(&[(a, true), (d, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+
+            sched.clear(q_id, ClearMode::CancelCurrent).await.unwrap();
+
+            assert!(held.saw_cancelled_run().await);
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn queue_keeps_running_work_dispatched_after_cancel_current() {
+            let q_id = QueueId::new();
+            let (a, d) = (ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, _held) =
+                serial_queue_with_held(&[(a, true), (d, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+
+            sched.clear(q_id, ClearMode::CancelCurrent).await.unwrap();
+            sched.dispatch(req(q_id, d)).unwrap();
+
+            assert!(events_until_done(&mut sub, d).await.is_some());
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn keeps_queue_mode() {
+            let rig = log_rig(nonblocking).await;
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::PAUSED)
+                .await
+                .unwrap();
+
+            rig.sched
+                .clear(rig.q_id, ClearMode::KeepCurrent)
+                .await
+                .unwrap();
+
+            let states = rig.sched.queue_states().await.unwrap();
+            assert_eq!(
+                states.get(&rig.q_id).map(|s| s.mode),
+                Some(QueueMode::PAUSED)
+            );
+            rig.sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_fails_with_queue_not_found() {
+            let (_dp, sched) = empty_sched().await;
+
+            let err = sched
+                .clear(QueueId::new(), ClearMode::KeepCurrent)
+                .await
+                .unwrap_err();
+
+            assert!(matches!(err, EngineError::QueueNotFound(_)));
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn publishes_queue_cleared_naming_queue() {
+            let rig = log_rig(nonblocking).await;
+            let mut sub = rig.bus.subscribe();
+
+            rig.sched
+                .clear(rig.q_id, ClearMode::KeepCurrent)
+                .await
+                .unwrap();
+
+            assert!(await_queue_event(&mut sub, "queue.cleared", rig.q_id).await);
+            rig.sched.shutdown();
+        }
+    }
+
+    mod holding {
+        use super::*;
+
+        #[tokio::test]
+        async fn lets_running_task_finish_but_withholds_next_one() {
+            let q_id = QueueId::new();
+            let (a, b) = (ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, held) =
+                serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+            sched.dispatch(req(q_id, b)).unwrap();
+
+            sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
+            held.release_one();
+
+            let mut seen = events_until_done(&mut sub, a).await.unwrap();
+            let settled = settles_at(&sched, q_id, depth(1, 0, 0)).await;
+            seen.extend(buffered(&mut sub));
+            assert_eq!(
+                (settled, has(&seen, "action.start", b)),
+                (Some(depth(1, 0, 0)), false)
+            );
+            sched.shutdown();
+        }
+
+        async fn three_held_dispatches() -> (
+            Sandboxed<Arc<dyn DataProvider>>,
+            Arc<EventBus>,
+            QueueSchedulerHandle,
+            QueueId,
+            [ActionId; 3],
+            EventSubscription,
+        ) {
+            let q_id = QueueId::new();
+            let ids = [ActionId::new(), ActionId::new(), ActionId::new()];
+            let (dp, bus, sched, _held) =
+                serial_queue_with_held(&[(ids[0], false), (ids[1], false), (ids[2], false)], q_id)
+                    .await;
+            let sub = bus.subscribe();
+            sched.set_mode(q_id, QueueMode::HOLDING).await.unwrap();
+            for id in ids {
+                sched.dispatch(req(q_id, id)).unwrap();
+            }
+            (dp, bus, sched, q_id, ids, sub)
+        }
+
+        #[tokio::test]
+        async fn buffers_dispatches_without_starting_them() {
+            let (_dp, _bus, sched, q_id, _ids, mut sub) = three_held_dispatches().await;
+
+            let settled = settles_at(&sched, q_id, depth(3, 0, 0)).await;
+
+            assert_eq!(
+                (settled, ids_of(&buffered(&mut sub), "action.start")),
+                (Some(depth(3, 0, 0)), Vec::<String>::new())
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn resume_runs_held_tasks_in_enqueue_order() {
+            let (_dp, _bus, sched, q_id, ids, mut sub) = three_held_dispatches().await;
+            settles_at(&sched, q_id, depth(3, 0, 0)).await;
+
+            sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
+
+            let after_resume = events_until_done(&mut sub, ids[2])
+                .await
+                .unwrap_or_default();
+            assert_eq!(
+                ids_of(&after_resume, "action.start"),
+                ids.map(|id| id.to_string()).to_vec()
+            );
+            sched.shutdown();
+        }
+    }
+
+    mod draining {
+        use super::*;
+
+        async fn drain_with_buffered_and_late_work() -> (Option<Vec<Event>>, ActionId) {
+            let q_id = QueueId::new();
+            let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, held) =
+                serial_queue_with_held(&[(a, true), (b, false), (c, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+            sched.dispatch(req(q_id, b)).unwrap();
+
+            sched.set_mode(q_id, QueueMode::DRAINING).await.unwrap();
+            sched.dispatch(req(q_id, c)).unwrap();
+            held.release_one();
+
+            let seen = events_until(&mut sub, |seen| {
+                has(seen, "action.done", b) && !skip_reasons(seen).is_empty()
+            })
+            .await;
+            sched.shutdown();
+            (seen, c)
+        }
+
+        #[tokio::test]
+        async fn keeps_running_work_buffered_before_switch() {
+            let (seen, _) = drain_with_buffered_and_late_work().await;
+
+            assert!(seen.is_some());
+        }
+
+        #[tokio::test]
+        async fn never_starts_work_dispatched_after_switch() {
+            let (seen, late) = drain_with_buffered_and_late_work().await;
+
+            assert!(!has(&seen.unwrap(), "action.start", late));
+        }
+
+        #[tokio::test]
+        async fn refuses_late_work_with_draining_reason() {
+            let (seen, _) = drain_with_buffered_and_late_work().await;
+
+            assert_eq!(skip_reasons(&seen.unwrap()), vec!["queue_draining"]);
+        }
+    }
+
+    mod queue_states {
+        use super::*;
+
+        #[tokio::test]
+        async fn counts_running_task_in_flight_with_waiting_ones_pending() {
+            let q_id = QueueId::new();
+            let (a, b, c) = (ActionId::new(), ActionId::new(), ActionId::new());
+            let (_dp, bus, sched, _held) =
+                serial_queue_with_held(&[(a, true), (b, false), (c, false)], q_id).await;
+            let mut sub = bus.subscribe();
+            sched.dispatch(req(q_id, a)).unwrap();
+            assert!(await_action_start(&mut sub, a).await);
+
+            sched.dispatch(req(q_id, b)).unwrap();
+            sched.dispatch(req(q_id, c)).unwrap();
+
+            let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
+            assert_eq!((state.in_flight, state.pending), (1, 2));
+            sched.shutdown();
+        }
+    }
+
+    mod overflow {
+        use super::*;
+
+        #[tokio::test]
+        async fn buffers_exactly_cap() {
+            let (q_id, _bus, sched) = frozen_queue_filled_to_cap().await;
+
+            sched.dispatch(req(q_id, ActionId::new())).unwrap();
+
+            let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
+            assert_eq!(state.pending, MAX_PENDING_PER_QUEUE);
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn counts_dispatch_past_cap() {
+            let (q_id, _bus, sched) = frozen_queue_filled_to_cap().await;
+
+            sched.dispatch(req(q_id, ActionId::new())).unwrap();
+
+            let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
+            assert_eq!(state.overflowed, 1);
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn skips_dispatch_past_cap_with_overflow_reason() {
+            let (q_id, bus, sched) = frozen_queue_filled_to_cap().await;
+            let mut sub = bus.subscribe();
+
+            sched.dispatch(req(q_id, ActionId::new())).unwrap();
+
+            let skipped = collect_event(&mut sub, "action.skipped").await.unwrap();
+            assert_eq!(
+                skipped.payload["reason"].as_str(),
+                Some("queue_pending_overflow")
+            );
+            sched.shutdown();
+        }
+
+        #[rstest]
+        #[case::no_op_mode_set(QueueMode::HOLDING, 1)]
+        #[case::real_mode_change(QueueMode::PAUSED, 0)]
+        #[tokio::test]
+        async fn count_resets_only_on_real_mode_change(
+            #[case] mode: QueueMode,
+            #[case] expected: u64,
+        ) {
+            let (q_id, _bus, sched) = frozen_queue_filled_to_cap().await;
+            sched.dispatch(req(q_id, ActionId::new())).unwrap();
+
+            sched.set_mode(q_id, mode).await.unwrap();
+
+            let state = sched.queue_states().await.unwrap().remove(&q_id).unwrap();
+            assert_eq!(state.overflowed, expected);
+            sched.shutdown();
+        }
+    }
+
+    mod gate {
+        use super::*;
+
+        #[test]
+        fn take_admits_up_to_limit() {
+            let gate = ConcurrencyGate::new(2);
+
+            assert_eq!([gate.take(), gate.take()], [true, true]);
+        }
+
+        #[test]
+        fn take_at_limit_refuses_without_counting() {
+            let gate = ConcurrencyGate::new(2);
+            gate.take();
+            gate.take();
+
+            assert_eq!((gate.take(), outstanding(&gate)), (false, 2));
+        }
+
+        #[tokio::test]
+        async fn dropping_permit_frees_exactly_one_slot() {
+            let gate = ConcurrencyGate::new(2);
+            let first = gate.acquire().await;
+            let _second = gate.acquire().await;
+
+            drop(first);
+
+            assert_eq!([gate.take(), gate.take()], [true, false]);
+        }
+
+        #[tokio::test]
+        async fn lowered_limit_keeps_held_permits() {
+            let gate = ConcurrencyGate::new(3);
+            let _held = [
+                gate.acquire().await,
+                gate.acquire().await,
+                gate.acquire().await,
+            ];
+
+            let previous = gate.replace_limit(1);
+
+            assert_eq!((previous, outstanding(&gate)), (3, 3));
+        }
+
+        #[rstest]
+        #[case::two_held(2, false)]
+        #[case::one_held(1, false)]
+        #[case::none_held(0, true)]
+        #[tokio::test]
+        async fn lowered_limit_admits_only_once_old_permits_drop_below_it(
+            #[case] still_held: usize,
+            #[case] admits: bool,
+        ) {
+            let gate = ConcurrencyGate::new(3);
+            let mut held = vec![
+                gate.acquire().await,
+                gate.acquire().await,
+                gate.acquire().await,
+            ];
+            gate.replace_limit(1);
+
+            held.truncate(still_held);
+
+            assert_eq!(gate.take(), admits);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn widened_limit_wakes_blocked_acquire() {
+            let gate = ConcurrencyGate::new(1);
+            let _held = gate.acquire().await;
+            let waiter = tokio::spawn({
+                let gate = gate.clone();
+                async move { gate.acquire().await }
+            });
+            tokio::task::yield_now().await;
+            assert!(!waiter.is_finished());
+
+            gate.replace_limit(2);
+
+            assert!(tokio::time::timeout(HANG_GUARD, waiter).await.is_ok());
+        }
+    }
+
+    mod depth_watch {
+        use super::*;
+
+        #[tokio::test]
+        async fn counts_work_held_by_frozen_queue() {
+            let q_id = QueueId::new();
+            let a_id = ActionId::new();
+            let (_dp, sched) = held_log_queues(&[q_id], a_id).await;
+            let mut watch = sched.watch_depths();
+
+            for _ in 0..3 {
+                sched.dispatch(req(q_id, a_id)).unwrap();
+            }
+
+            assert_eq!(
+                settled_depth(&mut watch, q_id, depth(3, 0, 0)).await,
+                Some(depth(3, 0, 0))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn empties_once_frozen_queue_runs() {
+            let q_id = QueueId::new();
+            let a_id = ActionId::new();
+            let (_dp, sched) = held_log_queues(&[q_id], a_id).await;
+            let mut watch = sched.watch_depths();
+            for _ in 0..3 {
+                sched.dispatch(req(q_id, a_id)).unwrap();
+            }
+            settled_depth(&mut watch, q_id, depth(3, 0, 0)).await;
+
+            sched.set_mode(q_id, QueueMode::RUNNING).await.unwrap();
+
+            assert_eq!(
+                settled_depth(&mut watch, q_id, depth(0, 0, 0)).await,
+                Some(depth(0, 0, 0))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn shows_running_task_in_flight() {
+            let q_id = QueueId::new();
+            let (a, b) = (ActionId::new(), ActionId::new());
+            let (_dp, _bus, sched, _held) =
+                serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
+            let mut watch = sched.watch_depths();
+
+            sched.dispatch(req(q_id, a)).unwrap();
+            sched.dispatch(req(q_id, b)).unwrap();
+
+            assert_eq!(
+                settled_depth(&mut watch, q_id, depth(1, 1, 0)).await,
+                Some(depth(1, 1, 0))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn clears_once_every_task_finishes() {
+            let q_id = QueueId::new();
+            let (a, b) = (ActionId::new(), ActionId::new());
+            let (_dp, _bus, sched, held) =
+                serial_queue_with_held(&[(a, true), (b, false)], q_id).await;
+            let mut watch = sched.watch_depths();
+            sched.dispatch(req(q_id, a)).unwrap();
+            sched.dispatch(req(q_id, b)).unwrap();
+            settled_depth(&mut watch, q_id, depth(1, 1, 0)).await;
+
+            held.release_one();
+
+            assert_eq!(
+                settled_depth(&mut watch, q_id, depth(0, 0, 0)).await,
+                Some(depth(0, 0, 0))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn carries_overflow_count() {
+            let (q_id, _bus, sched) = frozen_queue_filled_to_cap().await;
+            let mut watch = sched.watch_depths();
+
+            sched.dispatch(req(q_id, ActionId::new())).unwrap();
+
+            assert_eq!(
+                settled_depth(&mut watch, q_id, depth(MAX_PENDING_PER_QUEUE, 0, 1)).await,
+                Some(depth(MAX_PENDING_PER_QUEUE, 0, 1))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn clearing_held_queue_publishes_empty_pending_depth() {
+            let q_id = QueueId::new();
+            let a_id = ActionId::new();
+            let (_dp, sched) = held_log_queues(&[q_id], a_id).await;
+            let mut watch = sched.watch_depths();
+            for _ in 0..2 {
+                sched.dispatch(req(q_id, a_id)).unwrap();
+            }
+            settled_depth(&mut watch, q_id, depth(2, 0, 0)).await;
+
+            sched.clear(q_id, ClearMode::KeepCurrent).await.unwrap();
+
+            assert_eq!(watch.current().get(&q_id), Some(&depth(0, 0, 0)));
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn keeps_each_queue_on_its_own_counts() {
+            let (first, second) = (QueueId::new(), QueueId::new());
+            let a_id = ActionId::new();
+            let (_dp, sched) = held_log_queues(&[first, second], a_id).await;
+            let mut watch = sched.watch_depths();
+
+            for _ in 0..2 {
+                sched.dispatch(req(first, a_id)).unwrap();
+            }
+            sched.dispatch(req(second, a_id)).unwrap();
+
+            let depths = await_depths(&mut watch, |depths| {
+                depths.values().map(|depth| depth.pending).sum::<usize>() == 3
+            })
+            .await;
+            assert_eq!(
+                (
+                    depths.get(&first).map(|d| d.pending),
+                    depths.get(&second).map(|d| d.pending)
+                ),
+                (Some(2), Some(1))
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn registered_queue_joins_at_zero_depth() {
+            let (_dp, sched) = empty_sched().await;
+            let q_id = QueueId::new();
+            let watch = sched.watch_depths();
+
+            sched.register(nonblocking(q_id)).await.unwrap();
+
+            assert_eq!(watch.current().get(&q_id).copied(), Some(depth(0, 0, 0)));
+            sched.shutdown();
+        }
+    }
+
+    mod pending_buffer {
+        use super::*;
+
+        #[test]
+        fn each_lane_takes_its_own_tasks_in_arrival_order_past_other_lane() {
+            let gated = QueueAdmission::default();
+            let (buffer, ids) = buffer_of(&[ALONGSIDE, gated, ALONGSIDE, gated]);
+
+            let taken = (
+                drain_lane(&buffer, Lane::Gated, false),
+                drain_lane(&buffer, Lane::Alongside, false),
+            );
+
+            assert_eq!(taken, (vec![ids[1], ids[3]], vec![ids[0], ids[2]]));
+        }
+
+        #[test]
+        fn frozen_lane_takes_only_its_bypass_pause_tasks() {
+            let (buffer, ids) = buffer_of(&[ALONGSIDE, BYPASS_PAUSE, BYPASS_ALONGSIDE]);
+
+            let taken = drain_lane(&buffer, Lane::Alongside, true);
+
+            assert_eq!((taken, buffer.len()), (vec![ids[2]], 2));
+        }
+    }
+
+    mod mode_event {
+        use super::*;
+
+        fn changed(mode: QueueMode) -> QueueModeChanged {
+            QueueModeChanged {
+                queue_id: QueueId::new(),
+                queue_name: "serial".to_owned(),
+                mode,
+            }
+        }
+
+        #[rstest]
+        #[case::running(QueueMode::RUNNING, "queue.resumed", "running", "accept")]
+        #[case::draining(QueueMode::DRAINING, "queue.draining", "running", "skip")]
+        #[case::holding(QueueMode::HOLDING, "queue.held", "frozen", "accept")]
+        #[case::paused(QueueMode::PAUSED, "queue.paused", "frozen", "skip")]
+        fn keeps_wire_shape(
+            #[case] mode: QueueMode,
+            #[case] kind: &str,
+            #[case] processing: &str,
+            #[case] intake: &str,
+        ) {
+            let changed = changed(mode);
+
+            let event = changed.clone().into_event();
+
+            assert_eq!(
+                (event.source, event.kind.as_str(), &event.payload),
+                (
+                    EventSource::Core,
+                    kind,
+                    &json!({
+                        "queue_id": changed.queue_id.to_string(),
+                        "queue_name": "serial",
+                        "processing": processing,
+                        "intake": intake,
+                    })
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::running(QueueMode::RUNNING)]
+        #[case::draining(QueueMode::DRAINING)]
+        #[case::holding(QueueMode::HOLDING)]
+        #[case::paused(QueueMode::PAUSED)]
+        fn decodes_back_from_own_event(#[case] mode: QueueMode) {
+            let changed = changed(mode);
+
+            let event = changed.clone().into_event();
+
+            assert_eq!(QueueModeChanged::from_event(&event), Some(changed));
+        }
+
+        #[test]
+        fn payload_under_non_mode_kind_does_not_decode() {
+            let event = changed(QueueMode::PAUSED).into_event();
+            let cleared = Event::new(EventSource::Core, "queue.cleared", event.payload);
+
+            assert_eq!(QueueModeChanged::from_event(&cleared), None);
+        }
+
+        fn valid_queue_id() -> String {
+            QueueId::new().to_string()
+        }
+
+        #[rstest]
+        #[case::missing_queue_id(json!({ "processing": "frozen", "intake": "skip" }))]
+        #[case::malformed_queue_id(
+            json!({ "queue_id": "not-a-queue-id", "processing": "frozen", "intake": "skip" })
+        )]
+        #[case::capitalized_processing(
+            json!({ "queue_id": valid_queue_id(), "processing": "Frozen", "intake": "skip" })
+        )]
+        #[case::unknown_intake(
+            json!({ "queue_id": valid_queue_id(), "processing": "frozen", "intake": "hoard" })
+        )]
+        #[case::missing_processing(json!({ "queue_id": valid_queue_id(), "intake": "skip" }))]
+        #[case::null_payload(serde_json::Value::Null)]
+        fn mode_kind_with_unreadable_payload_does_not_decode(#[case] payload: serde_json::Value) {
+            let event = Event::new(EventSource::Core, "queue.paused", payload);
+
+            assert_eq!(QueueModeChanged::from_event(&event), None);
+        }
+
+        #[test]
+        fn payload_without_queue_name_decodes_with_empty_name() {
+            let queue_id = QueueId::new();
+            let event = Event::new(
+                EventSource::Core,
+                "queue.held",
+                json!({ "queue_id": queue_id.to_string(), "processing": "frozen", "intake": "accept" }),
+            );
+
+            assert_eq!(
+                QueueModeChanged::from_event(&event),
+                Some(QueueModeChanged {
+                    queue_id,
+                    queue_name: String::new(),
+                    mode: QueueMode::HOLDING,
+                })
+            );
+        }
+    }
+
+    mod mode_axes {
+        use super::*;
+
+        fn running_wire() -> serde_json::Value {
+            json!({ "processing": "running", "intake": "accept" })
+        }
+
+        fn paused_wire() -> serde_json::Value {
+            json!({ "processing": "frozen", "intake": "skip" })
+        }
+
+        #[rstest]
+        #[case::running(QueueMode::RUNNING, running_wire())]
+        #[case::paused(QueueMode::PAUSED, paused_wire())]
+        fn serialize_lowercase(#[case] mode: QueueMode, #[case] wire: serde_json::Value) {
+            assert_eq!(serde_json::to_value(mode).ok(), Some(wire));
+        }
+
+        #[rstest]
+        #[case::running(QueueMode::RUNNING, running_wire())]
+        #[case::paused(QueueMode::PAUSED, paused_wire())]
+        fn read_lowercase(#[case] mode: QueueMode, #[case] wire: serde_json::Value) {
+            assert_eq!(serde_json::from_value::<QueueMode>(wire).ok(), Some(mode));
+        }
+
+        #[rstest]
+        #[case::title_case("Running")]
+        #[case::upper_case("FROZEN")]
+        fn processing_rejects_other_casing(#[case] wire: &str) {
+            assert!(serde_json::from_value::<QueueProcessing>(json!(wire)).is_err());
+        }
+
+        #[rstest]
+        #[case::title_case("Accept")]
+        #[case::upper_case("SKIP")]
+        fn intake_rejects_other_casing(#[case] wire: &str) {
+            assert!(serde_json::from_value::<QueueIntake>(json!(wire)).is_err());
+        }
+    }
+
+    mod offer {
+        use super::*;
+
+        #[rstest]
+        #[case::paused(QueueMode::PAUSED, RunRefusal::QueuePaused)]
+        #[case::holding_at_cap(QueueMode::HOLDING, RunRefusal::QueueOverflow)]
+        #[tokio::test]
+        async fn reports_reason_queue_refuses_run(
+            #[case] mode: QueueMode,
+            #[case] expected: RunRefusal,
+        ) {
+            let (q_id, _bus, sched) = frozen_queue_filled_to_cap().await;
+            sched.set_mode(q_id, mode).await.unwrap();
+
+            let offered = sched.offer(req(q_id, ActionId::new())).await;
+
+            assert!(
+                matches!(offered, Err(EngineError::QueueRefused(reason)) if reason == expected),
+                "{offered:?}"
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn unknown_queue_is_refused_as_not_found() {
+            let (_dp, sched) = empty_sched().await;
+
+            let offered = sched.offer(req(QueueId::new(), ActionId::new())).await;
+
+            assert!(
+                matches!(
+                    offered,
+                    Err(EngineError::QueueRefused(RunRefusal::QueueNotFound))
+                ),
+                "{offered:?}"
+            );
+            sched.shutdown();
+        }
+
+        #[tokio::test]
+        async fn holding_queue_accepts_run_below_cap() {
+            let rig = log_rig(nonblocking).await;
+            rig.sched
+                .set_mode(rig.q_id, QueueMode::HOLDING)
+                .await
+                .unwrap();
+
+            let offered = rig.sched.offer(req(rig.q_id, ActionId::new())).await;
+
+            let state = rig
+                .sched
+                .queue_states()
+                .await
+                .unwrap()
+                .remove(&rig.q_id)
+                .unwrap();
+            assert_eq!((offered.is_ok(), state.pending), (true, 1));
+            rig.sched.shutdown();
+        }
+    }
+
+    mod running_list {
+        use super::*;
+
+        #[test]
+        fn follows_launch_order() {
+            let id = QueueId::new();
+            let (board, tracker) = tracked(id);
+            let runs = [ActionId::new(), ActionId::new(), ActionId::new()];
+
+            for run in runs {
+                tracker.register(CancelSignal::new(), run);
+            }
+
+            assert_eq!(running_ids(&board, id), runs);
+        }
+
+        #[test]
+        fn drops_finished_run() {
+            let id = QueueId::new();
+            let (board, tracker) = tracked(id);
+            let (first, second, third) = (ActionId::new(), ActionId::new(), ActionId::new());
+            tracker.register(CancelSignal::new(), first);
+            let middle = tracker.register(CancelSignal::new(), second);
+            tracker.register(CancelSignal::new(), third);
+
+            tracker.complete(middle);
+
+            assert_eq!(running_ids(&board, id), vec![first, third]);
+        }
+
+        #[test]
+        fn cancel_all_signals_every_run() {
+            let (_board, tracker) = tracked(QueueId::new());
+            let signals = [CancelSignal::new(), CancelSignal::new()];
+            for signal in &signals {
+                tracker.register(signal.clone(), ActionId::new());
+            }
+
+            tracker.cancel_all();
+
+            assert!(signals.iter().all(CancelSignal::is_cancelled));
+        }
+
+        #[test]
+        fn last_completion_after_cancel_all_clears_list() {
+            let id = QueueId::new();
+            let (board, tracker) = tracked(id);
+            let run = tracker.register(CancelSignal::new(), ActionId::new());
+            tracker.register(CancelSignal::new(), ActionId::new());
+
+            tracker.cancel_all();
+            tracker.complete(run);
+
+            assert_eq!(running_ids(&board, id), Vec::new());
+        }
     }
 }

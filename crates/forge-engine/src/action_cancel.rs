@@ -76,74 +76,110 @@ impl ActionCancelRegistry {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cancel_trips_only_signals_under_the_named_action_and_returns_their_count() {
-        let registry = ActionCancelRegistry::new();
-        let a = ActionId::new();
-        let b = ActionId::new();
-        let (a1, a2, other) = (
-            CancelSignal::new(),
-            CancelSignal::new(),
-            CancelSignal::new(),
-        );
-        registry.register(a, a1.clone());
-        registry.register(a, a2.clone());
-        registry.register(b, other.clone());
+    mod cancel {
+        use super::*;
 
-        assert_eq!(registry.cancel(a), 2);
-        assert!(a1.is_cancelled());
-        assert!(a2.is_cancelled());
-        assert!(
-            !other.is_cancelled(),
-            "cancelling action a must not touch a signal filed under action b"
-        );
+        #[test]
+        fn trips_only_signals_under_named_action() {
+            let registry = ActionCancelRegistry::new();
+            let a = ActionId::new();
+            let b = ActionId::new();
+            let (a1, a2, other) = (
+                CancelSignal::new(),
+                CancelSignal::new(),
+                CancelSignal::new(),
+            );
+            registry.register(a, a1.clone());
+            registry.register(a, a2.clone());
+            registry.register(b, other.clone());
+
+            registry.cancel(a);
+
+            assert_eq!(
+                [a1.is_cancelled(), a2.is_cancelled(), other.is_cancelled()],
+                [true, true, false]
+            );
+        }
+
+        #[test]
+        fn returns_count_of_tripped_signals() {
+            let registry = ActionCancelRegistry::new();
+            let a = ActionId::new();
+            registry.register(a, CancelSignal::new());
+            registry.register(a, CancelSignal::new());
+            registry.register(ActionId::new(), CancelSignal::new());
+
+            assert_eq!(registry.cancel(a), 2);
+        }
+
+        #[test]
+        fn returns_zero_when_registry_empty() {
+            assert_eq!(ActionCancelRegistry::new().cancel(ActionId::new()), 0);
+        }
     }
 
-    #[test]
-    fn deregister_of_one_execution_leaves_a_concurrent_run_of_the_same_action_cancellable() {
-        let registry = ActionCancelRegistry::new();
-        let action = ActionId::new();
-        let finished = CancelSignal::new();
-        let still_running = CancelSignal::new();
-        let finished_exec = registry.register(action, finished.clone());
-        let running_exec = registry.register(action, still_running.clone());
-        assert_ne!(
-            finished_exec, running_exec,
-            "each execution must get a distinct id"
-        );
+    mod cancel_all {
+        use super::*;
 
-        registry.deregister(action, finished_exec);
+        fn registry_with(signals: &[CancelSignal; 3]) -> ActionCancelRegistry {
+            let registry = ActionCancelRegistry::new();
+            let a = ActionId::new();
+            registry.register(a, signals[0].clone());
+            registry.register(a, signals[1].clone());
+            registry.register(ActionId::new(), signals[2].clone());
+            registry
+        }
 
-        assert_eq!(registry.cancel(action), 1);
-        assert!(still_running.is_cancelled());
-        assert!(
-            !finished.is_cancelled(),
-            "the deregistered execution must no longer be cancellable"
-        );
+        #[test]
+        fn trips_every_signal_across_actions() {
+            let signals = [
+                CancelSignal::new(),
+                CancelSignal::new(),
+                CancelSignal::new(),
+            ];
+            let registry = registry_with(&signals);
+
+            registry.cancel_all();
+
+            assert!(signals.iter().all(CancelSignal::is_cancelled));
+        }
+
+        #[test]
+        fn returns_count_of_every_signal() {
+            let signals = [
+                CancelSignal::new(),
+                CancelSignal::new(),
+                CancelSignal::new(),
+            ];
+
+            assert_eq!(registry_with(&signals).cancel_all(), 3);
+        }
+
+        #[test]
+        fn returns_zero_when_registry_empty() {
+            assert_eq!(ActionCancelRegistry::new().cancel_all(), 0);
+        }
     }
 
-    #[test]
-    fn cancel_and_cancel_all_on_empty_registry_return_zero() {
-        let registry = ActionCancelRegistry::new();
-        assert_eq!(registry.cancel(ActionId::new()), 0);
-        assert_eq!(registry.cancel_all(), 0);
-    }
+    mod deregister {
+        use super::*;
 
-    #[test]
-    fn cancel_all_trips_every_signal_across_all_actions() {
-        let registry = ActionCancelRegistry::new();
-        let a = ActionId::new();
-        let b = ActionId::new();
-        let signals = [
-            CancelSignal::new(),
-            CancelSignal::new(),
-            CancelSignal::new(),
-        ];
-        registry.register(a, signals[0].clone());
-        registry.register(a, signals[1].clone());
-        registry.register(b, signals[2].clone());
+        #[test]
+        fn leaves_concurrent_run_of_same_action_cancellable() {
+            let registry = ActionCancelRegistry::new();
+            let action = ActionId::new();
+            let finished = CancelSignal::new();
+            let still_running = CancelSignal::new();
+            let finished_exec = registry.register(action, finished.clone());
+            registry.register(action, still_running.clone());
 
-        assert_eq!(registry.cancel_all(), 3);
-        assert!(signals.iter().all(CancelSignal::is_cancelled));
+            registry.deregister(action, finished_exec);
+            registry.cancel(action);
+
+            assert_eq!(
+                [still_running.is_cancelled(), finished.is_cancelled()],
+                [true, false]
+            );
+        }
     }
 }

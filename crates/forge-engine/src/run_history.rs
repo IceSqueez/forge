@@ -195,90 +195,114 @@ mod tests {
             .unwrap();
     }
 
-    #[tokio::test]
-    async fn a_record_that_finds_the_queue_full_is_counted_as_a_bulk_drop() {
-        let bus = bus_with_capacity(1);
-        let (history, actions) = accepting_repos();
-        let writer = RunHistoryWriter::spawn(&bus, history, actions);
+    mod record {
+        use super::*;
 
-        writer.record(context(), None);
-        writer.record(context(), None);
+        #[tokio::test]
+        async fn counts_bulk_drop_when_queue_is_full() {
+            let bus = bus_with_capacity(1);
+            let (history, actions) = accepting_repos();
+            let writer = RunHistoryWriter::spawn(&bus, history, actions);
 
-        assert_eq!(
-            run_history_loss(&bus),
-            LossCount {
-                bulk_dropped: 1,
-                ..LossCount::default()
-            }
-        );
-    }
+            writer.record(context(), None);
+            writer.record(context(), None);
 
-    #[tokio::test]
-    async fn a_record_after_the_writer_stopped_is_counted_unwritten() {
-        let bus = bus_with_capacity(8);
-        let (history, actions) = accepting_repos();
-        let writer = RunHistoryWriter::spawn(&bus, history, actions);
-        drain(&bus).await;
+            assert_eq!(
+                run_history_loss(&bus),
+                LossCount {
+                    bulk_dropped: 1,
+                    ..LossCount::default()
+                }
+            );
+        }
 
-        writer.record(context(), None);
+        #[tokio::test]
+        async fn counts_unwritten_after_writer_stopped() {
+            let bus = bus_with_capacity(8);
+            let (history, actions) = accepting_repos();
+            let writer = RunHistoryWriter::spawn(&bus, history, actions);
+            drain(&bus).await;
 
-        assert_eq!(run_history_loss(&bus).unwritten, 1);
-    }
+            writer.record(context(), None);
 
-    #[tokio::test]
-    async fn runs_queued_together_are_saved_in_one_call_with_their_executions() {
-        let saved = Arc::new(Mutex::new(Vec::new()));
-        let recorded = Arc::new(Mutex::new(Vec::new()));
-        let mut history = MockHistoryRepo::new();
-        let saved_calls = Arc::clone(&saved);
-        history.expect_save_batch().returning(move |contexts| {
-            saved_calls.lock().unwrap().push(contexts.len());
-            Ok(())
-        });
-        let mut actions = MockActionRepo::new();
-        let recorded_calls = Arc::clone(&recorded);
-        actions
-            .expect_record_executions()
-            .returning(move |executions| {
-                recorded_calls.lock().unwrap().push(executions.to_vec());
+            assert_eq!(run_history_loss(&bus).unwritten, 1);
+        }
+
+        struct Recorded {
+            saved_batches: Vec<usize>,
+            executions: Vec<Vec<ActionExecution>>,
+            expected_executions: Vec<Vec<ActionExecution>>,
+        }
+
+        async fn record_three_runs_with_one_cancelled() -> Recorded {
+            let saved = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::new(Mutex::new(Vec::new()));
+            let mut history = MockHistoryRepo::new();
+            let saved_calls = Arc::clone(&saved);
+            history.expect_save_batch().returning(move |contexts| {
+                saved_calls.lock().unwrap().push(contexts.len());
                 Ok(())
             });
-        let bus = bus_with_capacity(8);
-        let writer = RunHistoryWriter::spawn(&bus, Arc::new(history), Arc::new(actions));
+            let mut actions = MockActionRepo::new();
+            let recorded_calls = Arc::clone(&recorded);
+            actions
+                .expect_record_executions()
+                .returning(move |executions| {
+                    recorded_calls.lock().unwrap().push(executions.to_vec());
+                    Ok(())
+                });
+            let bus = bus_with_capacity(8);
+            let writer = RunHistoryWriter::spawn(&bus, Arc::new(history), Arc::new(actions));
 
-        let (first, cancelled, third) = (context(), context(), context());
-        let expected = vec![vec![execution(&first), execution(&third)]];
-        writer.record(first.clone(), Some(execution(&first)));
-        writer.record(cancelled, None);
-        writer.record(third.clone(), Some(execution(&third)));
-        drain(&bus).await;
+            let (first, cancelled, third) = (context(), context(), context());
+            let expected_executions = vec![vec![execution(&first), execution(&third)]];
+            writer.record(first.clone(), Some(execution(&first)));
+            writer.record(cancelled, None);
+            writer.record(third.clone(), Some(execution(&third)));
+            drain(&bus).await;
 
-        assert_eq!(
-            (
-                saved.lock().unwrap().clone(),
-                recorded.lock().unwrap().clone()
-            ),
-            (vec![3], expected)
-        );
-    }
+            let saved_batches = saved.lock().unwrap().clone();
+            let executions = recorded.lock().unwrap().clone();
+            Recorded {
+                saved_batches,
+                executions,
+                expected_executions,
+            }
+        }
 
-    #[tokio::test]
-    async fn a_failed_history_save_counts_every_run_of_the_batch_unwritten() {
-        let mut history = MockHistoryRepo::new();
-        history.expect_save_batch().returning(|_| {
-            Err(StorageError::Connection {
-                reason: "disk full".to_string(),
-            })
-        });
-        let mut actions = MockActionRepo::new();
-        actions.expect_record_executions().returning(|_| Ok(()));
-        let bus = bus_with_capacity(8);
-        let writer = RunHistoryWriter::spawn(&bus, Arc::new(history), Arc::new(actions));
+        #[tokio::test]
+        async fn saves_runs_queued_together_in_one_call() {
+            assert_eq!(
+                record_three_runs_with_one_cancelled().await.saved_batches,
+                vec![3]
+            );
+        }
 
-        writer.record(context(), None);
-        writer.record(context(), None);
-        drain(&bus).await;
+        #[tokio::test]
+        async fn records_executions_of_batch_without_cancelled_run() {
+            let recorded = record_three_runs_with_one_cancelled().await;
 
-        assert_eq!(run_history_loss(&bus).unwritten, 2);
+            assert_eq!(recorded.executions, recorded.expected_executions);
+        }
+
+        #[tokio::test]
+        async fn counts_every_run_of_batch_unwritten_when_save_fails() {
+            let mut history = MockHistoryRepo::new();
+            history.expect_save_batch().returning(|_| {
+                Err(StorageError::Connection {
+                    reason: "disk full".to_string(),
+                })
+            });
+            let mut actions = MockActionRepo::new();
+            actions.expect_record_executions().returning(|_| Ok(()));
+            let bus = bus_with_capacity(8);
+            let writer = RunHistoryWriter::spawn(&bus, Arc::new(history), Arc::new(actions));
+
+            writer.record(context(), None);
+            writer.record(context(), None);
+            drain(&bus).await;
+
+            assert_eq!(run_history_loss(&bus).unwritten, 2);
+        }
     }
 }

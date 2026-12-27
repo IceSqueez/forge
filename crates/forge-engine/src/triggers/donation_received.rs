@@ -175,6 +175,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use forge_types::{CurrencyCode, Donation, DonationOrigin, Donor, IntegrationId, MoneyAmount};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::*;
@@ -218,90 +219,94 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn provider_filter_matches_any_service_when_blank_and_only_the_named_one_otherwise() {
-        let event = donation_event("donatello", DonationOrigin::Live);
-        for (configured, matches) in [
-            (None, true),
-            (Some(""), true),
-            (Some("   "), true),
-            (Some("donatello"), true),
-            (Some(" donatello "), true),
-            (Some("monobank"), false),
-        ] {
+    mod matches_trigger {
+        use super::*;
+
+        #[rstest]
+        #[case::absent_filter(None, true)]
+        #[case::empty_filter(Some(""), true)]
+        #[case::blank_filter(Some("   "), true)]
+        #[case::named_provider(Some("donatello"), true)]
+        #[case::padded_named_provider(Some(" donatello "), true)]
+        #[case::other_provider(Some("monobank"), false)]
+        fn follows_provider_filter(#[case] configured: Option<&str>, #[case] matches: bool) {
+            let event = donation_event("donatello", DonationOrigin::Live);
+
             assert_eq!(
                 DonationReceivedDescriptor.matches_trigger(&provider_config(configured), &event),
-                matches,
-                "configured {configured:?}"
+                matches
             );
+        }
+
+        #[test]
+        fn rejects_non_donation_kind_without_provider_filter() {
+            let event = Event::new(
+                EventSource::Donation,
+                "donation.refunded",
+                donation_event("donatello", DonationOrigin::Live).payload,
+            );
+
+            assert!(!DonationReceivedDescriptor.matches_trigger(&provider_config(None), &event));
         }
     }
 
-    #[test]
-    fn a_non_donation_event_never_matches_even_without_a_provider_filter() {
-        let event = Event::new(
-            EventSource::Donation,
-            "donation.refunded",
-            donation_event("donatello", DonationOrigin::Live).payload,
-        );
-        assert!(!DonationReceivedDescriptor.matches_trigger(&provider_config(None), &event));
-    }
+    mod variables {
+        use super::*;
 
-    #[test]
-    fn a_donation_publishes_every_declared_variable_from_its_payload() {
-        let event = donation_event("donatello", DonationOrigin::Test);
-        let stack = DonationReceivedDescriptor
-            .variables()
-            .unwrap()
-            .arg_stack(&event)
-            .snapshot();
+        fn arg_snapshot(event: &Event) -> BTreeMap<String, Variant> {
+            DonationReceivedDescriptor
+                .variables()
+                .unwrap()
+                .arg_stack(event)
+                .snapshot()
+        }
 
-        let mut expected = strings(&[
-            ("user_id", ""),
-            ("user_name", "Alice"),
-            ("user_platform", "donatello"),
-            ("message_text", "keep it up"),
-            ("currency", "UAH"),
-            ("amount_formatted", "\u{20b4}12.50"),
-            ("donation_provider", "donatello"),
-            ("donation_id", "d-42"),
-            ("donor_visibility", "named"),
-        ]);
-        expected.insert("amount_micros".to_owned(), Variant::Int(12_500_000));
-        expected.insert("amount".to_owned(), Variant::Float(12.5));
-        expected.insert("donation_is_test".to_owned(), Variant::Bool(true));
-        expected.insert("donated_at".to_owned(), Variant::Datetime(occurred_at()));
-        assert_eq!(stack, expected);
-    }
+        #[test]
+        fn publishes_every_declared_variable_from_payload() {
+            let event = donation_event("donatello", DonationOrigin::Test);
 
-    #[test]
-    fn a_corrupt_donation_payload_publishes_empty_values_and_the_event_time() {
-        let event = Event::new(
-            EventSource::Donation,
-            DONATION_RECEIVED_KIND,
-            serde_json::json!({ "provider": "donatello" }),
-        );
-        let stack = DonationReceivedDescriptor
-            .variables()
-            .unwrap()
-            .arg_stack(&event)
-            .snapshot();
+            let mut expected = strings(&[
+                ("user_id", ""),
+                ("user_name", "Alice"),
+                ("user_platform", "donatello"),
+                ("message_text", "keep it up"),
+                ("currency", "UAH"),
+                ("amount_formatted", "\u{20b4}12.50"),
+                ("donation_provider", "donatello"),
+                ("donation_id", "d-42"),
+                ("donor_visibility", "named"),
+            ]);
+            expected.insert("amount_micros".to_owned(), Variant::Int(12_500_000));
+            expected.insert("amount".to_owned(), Variant::Float(12.5));
+            expected.insert("donation_is_test".to_owned(), Variant::Bool(true));
+            expected.insert("donated_at".to_owned(), Variant::Datetime(occurred_at()));
+            assert_eq!(arg_snapshot(&event), expected);
+        }
 
-        let mut expected = strings(&[
-            ("user_id", ""),
-            ("user_name", ""),
-            ("user_platform", ""),
-            ("message_text", ""),
-            ("currency", ""),
-            ("amount_formatted", ""),
-            ("donation_provider", ""),
-            ("donation_id", ""),
-            ("donor_visibility", ""),
-        ]);
-        expected.insert("amount_micros".to_owned(), Variant::Int(0));
-        expected.insert("amount".to_owned(), Variant::Float(0.0));
-        expected.insert("donation_is_test".to_owned(), Variant::Bool(false));
-        expected.insert("donated_at".to_owned(), Variant::Datetime(event.timestamp));
-        assert_eq!(stack, expected);
+        #[test]
+        fn publishes_empty_values_with_event_time_for_corrupt_payload() {
+            let event = Event::new(
+                EventSource::Donation,
+                DONATION_RECEIVED_KIND,
+                serde_json::json!({ "provider": "donatello" }),
+            );
+
+            let mut expected = strings(&[
+                ("user_id", ""),
+                ("user_name", ""),
+                ("user_platform", ""),
+                ("message_text", ""),
+                ("currency", ""),
+                ("amount_formatted", ""),
+                ("donation_provider", ""),
+                ("donation_id", ""),
+                ("donor_visibility", ""),
+            ]);
+            expected.insert("amount_micros".to_owned(), Variant::Int(0));
+            expected.insert("amount".to_owned(), Variant::Float(0.0));
+            expected.insert("donation_is_test".to_owned(), Variant::Bool(false));
+            expected.insert("donated_at".to_owned(), Variant::Datetime(event.timestamp));
+            assert_eq!(arg_snapshot(&event), expected);
+        }
     }
 }

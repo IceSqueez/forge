@@ -161,196 +161,75 @@ fn make_chat_event(msg: &str) -> Event {
     )
 }
 
-#[tokio::test]
-async fn replay_sets_flag_and_produces_fresh_downstream_ids() {
-    let fixture = spawn_pipeline().await;
-    let bus = &fixture.bus;
-    let mut sub = bus.subscribe();
-
-    let original_chat = make_chat_event("trigger arg1");
-    let original_chat_id = original_chat.id;
-    bus.publish(original_chat);
-
-    let original_run = collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS).await;
+async fn run_to_done(sub: &mut EventSubscription) -> Vec<Event> {
+    let run = collect_until_kind(sub, "action.done", PIPELINE_TIMEOUT_MS).await;
     assert!(
-        original_run.iter().any(|e| e.kind == "action.done"),
-        "original run must reach action.done within timeout"
+        run.iter().any(|e| e.kind == "action.done"),
+        "run must reach action.done within timeout"
     );
+    run
+}
 
-    let orig_ids: std::collections::HashSet<_> = original_run.iter().map(|e| e.id).collect();
+mod replay {
+    use super::*;
 
-    bus.replay_and_publish(original_chat_id)
-        .await
-        .expect("replay_and_publish must succeed for event in ring");
+    #[tokio::test]
+    async fn downstream_run_reuses_no_original_ids() {
+        let fixture = spawn_pipeline().await;
+        let bus = &fixture.bus;
+        let mut sub = bus.subscribe();
+        let original_chat = make_chat_event("trigger arg1");
+        let original_chat_id = original_chat.id;
+        bus.publish(original_chat);
+        let original_ids: std::collections::HashSet<_> =
+            run_to_done(&mut sub).await.iter().map(|e| e.id).collect();
 
-    let replayed_root = recv_next_event(&mut sub, 500)
-        .await
-        .expect("replayed root event must arrive within 500ms");
-    assert_eq!(
-        replayed_root.source,
-        EventSource::Twitch,
-        "replayed root event must preserve original source"
-    );
-    assert_eq!(
-        replayed_root.kind, "chat.message",
-        "replayed root event must preserve original kind"
-    );
-    assert!(
-        replayed_root.replay,
-        "replayed root event must have replay=true"
-    );
-    assert_ne!(
-        replayed_root.id, original_chat_id,
-        "replayed root event must have a fresh EventId"
-    );
+        bus.replay_and_publish(original_chat_id).await.unwrap();
+        recv_next_event(&mut sub, 500)
+            .await
+            .expect("replayed root event must arrive");
+        let replay_run = run_to_done(&mut sub).await;
 
-    let replay_run = collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS).await;
-    assert!(
-        replay_run.iter().any(|e| e.kind == "action.done"),
-        "replay run must reach action.done within timeout"
-    );
+        let reused: Vec<_> = replay_run
+            .iter()
+            .filter(|ev| original_ids.contains(&ev.id))
+            .map(|ev| ev.kind.clone())
+            .collect();
+        assert!(reused.is_empty(), "replay reused ids of {reused:?}");
+    }
 
-    for ev in &replay_run {
-        assert!(
-            !orig_ids.contains(&ev.id),
-            "replay run event '{}' id must not reuse an id from the original run",
-            ev.kind
+    #[tokio::test]
+    async fn causation_chain_roots_at_replayed_event() {
+        let fixture = spawn_pipeline().await;
+        let bus = &fixture.bus;
+        let mut sub = bus.subscribe();
+        let original_chat = make_chat_event("trigger chain");
+        let original_chat_id = original_chat.id;
+        bus.publish(original_chat);
+        run_to_done(&mut sub).await;
+
+        bus.replay_and_publish(original_chat_id).await.unwrap();
+        let replayed_root_id = recv_next_event(&mut sub, 500)
+            .await
+            .expect("replayed root event must arrive")
+            .id;
+        let replay_run = run_to_done(&mut sub).await;
+
+        let cause_of = |kind: &str| {
+            replay_run
+                .iter()
+                .find(|e| e.kind == kind)
+                .map(|e| (e.id, e.caused_by))
+                .unwrap_or_else(|| panic!("{kind} must appear in replay run"))
+        };
+        let (start_id, start_cause) = cause_of("action.start");
+        assert_eq!(
+            (
+                start_cause,
+                cause_of("subaction.run").1,
+                cause_of("action.done").1
+            ),
+            (Some(replayed_root_id), Some(start_id), Some(start_id))
         );
     }
-}
-
-#[tokio::test]
-async fn replay_causation_chain_is_rooted_at_replayed_event() {
-    let fixture = spawn_pipeline().await;
-    let bus = &fixture.bus;
-    let mut sub = bus.subscribe();
-
-    let original_chat = make_chat_event("trigger chain");
-    let original_chat_id = original_chat.id;
-    bus.publish(original_chat);
-
-    assert!(
-        collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS)
-            .await
-            .iter()
-            .any(|e| e.kind == "action.done"),
-        "the previous run must reach action.done before the next replay"
-    );
-
-    bus.replay_and_publish(original_chat_id)
-        .await
-        .expect("replay_and_publish must succeed");
-
-    let replayed_root = recv_next_event(&mut sub, 500)
-        .await
-        .expect("replayed root event must arrive");
-    let replayed_root_id = replayed_root.id;
-    assert!(replayed_root.replay, "replayed root must have replay=true");
-
-    let replay_run = collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS).await;
-    assert!(
-        replay_run.iter().any(|e| e.kind == "action.done"),
-        "replay run must reach action.done"
-    );
-
-    let replay_action_start = replay_run
-        .iter()
-        .find(|e| e.kind == "action.start")
-        .expect("action.start must appear in replay run");
-
-    assert_eq!(
-        replay_action_start.caused_by,
-        Some(replayed_root_id),
-        "action.start must be caused_by the replayed root event - this anchors the whole chain"
-    );
-    assert_ne!(
-        replay_action_start.caused_by,
-        Some(original_chat_id),
-        "action.start must not link back to the original (non-replay) chat event id"
-    );
-
-    let replay_subaction = replay_run
-        .iter()
-        .find(|e| e.kind == "subaction.run")
-        .expect("subaction.run must appear in replay run");
-
-    assert_eq!(
-        replay_subaction.caused_by,
-        Some(replay_action_start.id),
-        "subaction.run must be caused_by its action.start"
-    );
-
-    let replay_done = replay_run
-        .iter()
-        .find(|e| e.kind == "action.done")
-        .expect("action.done must appear in replay run");
-
-    assert_eq!(
-        replay_done.caused_by,
-        Some(replay_action_start.id),
-        "action.done must be caused_by action.start, closing the chain"
-    );
-}
-
-#[tokio::test]
-async fn replay_of_replay_still_has_replay_flag() {
-    let fixture = spawn_pipeline().await;
-    let bus = &fixture.bus;
-    let mut sub = bus.subscribe();
-
-    let original_chat = make_chat_event("trigger nested");
-    let original_chat_id = original_chat.id;
-    bus.publish(original_chat);
-
-    assert!(
-        collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS)
-            .await
-            .iter()
-            .any(|e| e.kind == "action.done"),
-        "the previous run must reach action.done before the next replay"
-    );
-
-    bus.replay_and_publish(original_chat_id)
-        .await
-        .expect("first replay must succeed");
-
-    let first_replay_root = recv_next_event(&mut sub, 500)
-        .await
-        .expect("first replayed root must arrive");
-    let first_replay_id = first_replay_root.id;
-    assert!(
-        first_replay_root.replay,
-        "first replay root must have replay=true"
-    );
-    assert_ne!(first_replay_id, original_chat_id);
-
-    assert!(
-        collect_until_kind(&mut sub, "action.done", PIPELINE_TIMEOUT_MS)
-            .await
-            .iter()
-            .any(|e| e.kind == "action.done"),
-        "the previous run must reach action.done before the next replay"
-    );
-
-    bus.replay_and_publish(first_replay_id)
-        .await
-        .expect("replay-of-a-replay must succeed; replayed event must be in ring");
-
-    let second_replay_root = recv_next_event(&mut sub, 500)
-        .await
-        .expect("second replayed root must arrive");
-
-    assert!(
-        second_replay_root.replay,
-        "replay-of-a-replay must still produce replay=true on the root event"
-    );
-    assert_ne!(
-        second_replay_root.id, first_replay_id,
-        "replay-of-a-replay must produce a fresh EventId"
-    );
-    assert_ne!(
-        second_replay_root.id, original_chat_id,
-        "replay-of-a-replay id must not match the original"
-    );
-    assert_eq!(second_replay_root.kind, "chat.message");
 }

@@ -17,7 +17,7 @@ fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn the_command_line_target_is_named_exactly_once_across_the_workspace() {
+fn command_log_target_is_named_only_by_evaluator_const() {
     let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut sources = Vec::new();
     for entry in std::fs::read_dir(&crates).unwrap().flatten() {

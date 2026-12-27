@@ -58,6 +58,8 @@ fn emote_markup_name(inner: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn emote(name: &str) -> ChatSegment {
@@ -73,54 +75,44 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_sent_line_and_its_echo_share_a_fingerprint_across_case_spacing_and_emote_markup() {
-        for (sent, echoed) in [
-            ("Hello  World", vec![text("hello world")]),
-            (
-                "gg [emote:37226:KEKW] gg",
-                vec![text("gg "), emote("KEKW"), text(" gg")],
-            ),
-            ("[emote:1:A][emote:22:B]", vec![emote("A"), emote("B")]),
-            (
-                "hi @Streamer",
-                vec![
-                    text("hi "),
-                    ChatSegment::Mention {
-                        username: "streamer".to_owned(),
-                    },
-                ],
-            ),
-            ("Привіт Світ", vec![text("привіт світ")]),
-        ] {
-            assert_eq!(
-                text_fingerprint(sent),
-                segments_fingerprint(&echoed),
-                "{sent:?}"
-            );
-        }
-    }
+    mod text_fingerprint {
+        use super::*;
 
-    #[test]
-    fn emote_markup_with_a_non_numeric_id_or_no_name_stays_literal_text() {
-        for markup in [
-            "[emote:abc:kekw]",
-            "[emote::kekw]",
-            "[emote:12:]",
-            "[emote:12:kekw",
-            "[emote:12",
-            "[emote:",
-        ] {
-            assert_eq!(
-                text_fingerprint(markup),
-                markup.to_lowercase(),
-                "{markup:?}"
-            );
+        #[rstest]
+        #[case::mixed_case_spacing("Hello  World", vec![text("hello world")])]
+        #[case::emote_markup(
+            "gg [emote:37226:KEKW] gg",
+            vec![text("gg "), emote("KEKW"), text(" gg")]
+        )]
+        #[case::adjacent_emotes("[emote:1:A][emote:22:B]", vec![emote("A"), emote("B")])]
+        #[case::mention(
+            "hi @Streamer",
+            vec![
+                text("hi "),
+                ChatSegment::Mention {
+                    username: "streamer".to_owned(),
+                },
+            ]
+        )]
+        #[case::cyrillic("Привіт Світ", vec![text("привіт світ")])]
+        fn matches_echo_segments_fingerprint(#[case] sent: &str, #[case] echoed: Vec<ChatSegment>) {
+            assert_eq!(text_fingerprint(sent), segments_fingerprint(&echoed));
         }
-    }
 
-    #[test]
-    fn a_whitespace_only_line_has_an_empty_fingerprint() {
-        assert_eq!(text_fingerprint(" \t\r\n "), "");
+        #[rstest]
+        #[case::non_numeric_id("[emote:abc:kekw]")]
+        #[case::empty_id("[emote::kekw]")]
+        #[case::empty_name("[emote:12:]")]
+        #[case::unclosed("[emote:12:kekw")]
+        #[case::missing_name("[emote:12")]
+        #[case::bare_prefix("[emote:")]
+        fn keeps_malformed_emote_markup_as_literal_text(#[case] markup: &str) {
+            assert_eq!(text_fingerprint(markup), markup.to_lowercase());
+        }
+
+        #[test]
+        fn is_empty_for_whitespace_only_line() {
+            assert_eq!(text_fingerprint(" \t\r\n "), "");
+        }
     }
 }

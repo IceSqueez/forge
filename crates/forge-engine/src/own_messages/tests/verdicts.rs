@@ -1,5 +1,6 @@
 use forge_events::{SendOrigin, SenderRole};
 use forge_types::{AuthorAccount, PlatformId};
+use rstest::rstest;
 
 use super::super::facts::{LineVerdict, OutcomeFact};
 use super::{LINE, PLATFORM, Rig, TICK, WARM, bot_or_streamer_echo, secs};
@@ -145,18 +146,17 @@ fn operator_send_demotes_no_line() {
     );
 }
 
-#[test]
-fn outcome_without_known_dispatch_guards_every_own_account() {
-    for account in [AuthorAccount::Streamer, AuthorAccount::PossiblyBot] {
-        let mut rig = Rig::warm();
-        rig.settle(WARM, forge_types::EventId::new(), OutcomeFact::Unknown);
+#[rstest]
+#[case::streamer(AuthorAccount::Streamer)]
+#[case::possibly_bot(AuthorAccount::PossiblyBot)]
+fn outcome_without_known_dispatch_guards_own_account(#[case] account: AuthorAccount) {
+    let mut rig = Rig::warm();
+    rig.settle(WARM, forge_types::EventId::new(), OutcomeFact::Unknown);
 
-        assert_eq!(
-            rig.line(WARM + TICK, account, "x", "unrelated"),
-            LineVerdict::UnverifiedOwnLine,
-            "{account:?}"
-        );
-    }
+    assert_eq!(
+        rig.line(WARM + TICK, account, "x", "unrelated"),
+        LineVerdict::UnverifiedOwnLine
+    );
 }
 
 #[test]

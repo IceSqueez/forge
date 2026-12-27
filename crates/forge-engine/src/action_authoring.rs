@@ -226,6 +226,7 @@ mod tests {
         ExecutionOutcome, Queue, QueueId, SubActionOutcome, SubActionTelemetry, UserText,
         VerbatimText,
     };
+    use rstest::rstest;
 
     use super::*;
 
@@ -277,203 +278,209 @@ mod tests {
         SubActionOutcome::Failed(UserText::Verbatim(VerbatimText::new("boom")))
     }
 
-    #[test]
-    fn step_averages_divide_by_the_runs_each_step_appeared_in() {
-        let history = [
-            run(vec![
-                step(0, 10, SubActionOutcome::Success),
-                step(1, 7, SubActionOutcome::Success),
-            ]),
-            run(vec![step(0, 21, SubActionOutcome::Success)]),
-        ];
-
-        assert_eq!(
-            compute_sub_action_averages(&history, 3),
-            vec![Some(15), Some(7), None]
-        );
-    }
-
-    #[test]
-    fn step_averages_ignore_nested_rows_and_steps_since_deleted() {
-        let history = [run(vec![
-            nested_step(1_000, SubActionOutcome::Success),
-            step(2, 1_000, SubActionOutcome::Success),
-            step(0, 4, SubActionOutcome::Success),
-        ])];
-
-        assert_eq!(
-            compute_sub_action_averages(&history, 2),
-            vec![Some(4), None]
-        );
-    }
-
-    #[test]
-    fn empty_history_gives_no_average_and_no_outcome_for_any_step() {
-        assert_eq!(compute_sub_action_averages(&[], 2), vec![None, None]);
-        assert_eq!(compute_last_step_outcomes(&[], 2), vec![None, None]);
-    }
-
-    #[test]
-    fn last_outcomes_come_only_from_the_newest_run() {
-        let history = [
-            run(vec![step(0, 1, failed())]),
-            run(vec![
-                step(0, 1, SubActionOutcome::Success),
-                step(1, 1, SubActionOutcome::Success),
-            ]),
-        ];
-
-        assert_eq!(
-            compute_last_step_outcomes(&history, 2),
-            vec![Some(failed()), None]
-        );
-    }
-
-    #[test]
-    fn last_outcomes_ignore_nested_rows_and_steps_since_deleted() {
-        let history = [run(vec![
-            nested_step(1, failed()),
-            step(1, 1, failed()),
-            step(0, 1, SubActionOutcome::Success),
-        ])];
-
-        assert_eq!(
-            compute_last_step_outcomes(&history, 1),
-            vec![Some(SubActionOutcome::Success)]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_action_whose_queue_is_gone_is_listed_under_the_default_queue_by_id_not_by_name() {
-        let orphan = Action {
+    fn action(queue_id: QueueId) -> Action {
+        Action {
             id: ActionId::new(),
             name: "Greeter".to_owned(),
             group: None,
-            queue_id: QueueId::new(),
+            queue_id,
             enabled: true,
             concurrent: false,
             bypass_pause: false,
             execution_mode: ExecutionMode::Sequential,
             description: None,
             sub_actions: Vec::new(),
-        };
-        let mut actions = MockActionRepo::new();
-        actions
-            .expect_list()
-            .returning(move || Ok(vec![orphan.clone()]));
-        let mut queues = MockQueueRepo::new();
-        queues.expect_list().returning(|| {
-            Ok(vec![
-                queue(QueueId::new(), "Default"),
-                queue(DEFAULT_QUEUE_ID, "Main"),
-            ])
-        });
-        let mut history = MockHistoryRepo::new();
-        history
-            .expect_stats_summary()
-            .returning(|_| Ok(HashMap::new()));
-        let mut triggers = MockTriggerInstanceRepo::new();
-        triggers
-            .expect_list_for_action()
-            .returning(|_| Ok(Vec::new()));
-        triggers
-            .expect_instances_by_action()
-            .returning(|| Ok(Default::default()));
-        let service = ActionsService::new(
-            Arc::new(actions),
-            Arc::new(queues),
-            Arc::new(history),
-            Arc::new(triggers),
-        );
-
-        let summaries = service.list_summaries().await.unwrap();
-
-        assert_eq!(
-            summaries
-                .iter()
-                .map(|s| s.queue_name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Main"]
-        );
-    }
-
-    fn follow_trigger() -> TriggerInstance {
-        TriggerInstance {
-            id: forge_types::TriggerInstanceId::new(),
-            kind_id: "twitch.follow".to_owned(),
-            name: "follow".to_owned(),
-            overrides: Default::default(),
-            enabled: true,
-            user_defined: true,
-            platform_scope: Default::default(),
-            cooldown_secs: 0,
-            cooldown_global: true,
-            permission_rung: forge_types::PermissionRung::Everyone,
         }
     }
 
-    async fn service_over_store() -> (
-        crate::test_support::Sandboxed<Arc<dyn forge_storage::DataProvider>>,
-        ActionsService,
-    ) {
-        let provider = crate::test_support::sandboxed_backend()
-            .await
-            .map(|backend| Arc::new(backend) as Arc<dyn forge_storage::DataProvider>);
-        let service = ActionsService::new(
-            provider.action_repo(),
-            provider.queue_repo(),
-            provider.history_repo(),
-            provider.trigger_instance_repo(),
-        );
-        (provider, service)
+    mod sub_action_averages {
+        use super::*;
+
+        #[test]
+        fn divides_by_runs_step_appeared_in() {
+            let history = [
+                run(vec![
+                    step(0, 10, SubActionOutcome::Success),
+                    step(1, 7, SubActionOutcome::Success),
+                ]),
+                run(vec![step(0, 21, SubActionOutcome::Success)]),
+            ];
+
+            assert_eq!(
+                compute_sub_action_averages(&history, 3),
+                vec![Some(15), Some(7), None]
+            );
+        }
+
+        #[rstest]
+        #[case::nested_row(nested_step(1_000, SubActionOutcome::Success))]
+        #[case::deleted_step(step(1, 1_000, SubActionOutcome::Success))]
+        fn ignores_row(#[case] ignored: SubActionTelemetry) {
+            let history = [run(vec![ignored, step(0, 4, SubActionOutcome::Success)])];
+
+            assert_eq!(compute_sub_action_averages(&history, 1), vec![Some(4)]);
+        }
+
+        #[test]
+        fn returns_none_when_history_empty() {
+            assert_eq!(compute_sub_action_averages(&[], 2), vec![None, None]);
+        }
     }
 
-    #[tokio::test]
-    async fn a_trigger_created_for_an_action_lands_linked_in_one_write() {
-        let (provider, service) = service_over_store().await;
-        let action = Action {
-            id: ActionId::new(),
-            name: "Greeter".to_owned(),
-            group: None,
-            queue_id: DEFAULT_QUEUE_ID,
-            enabled: true,
-            concurrent: false,
-            bypass_pause: false,
-            execution_mode: ExecutionMode::Sequential,
-            description: None,
-            sub_actions: Vec::new(),
-        };
-        provider.action_repo().save(&action).await.unwrap();
-        let instance = follow_trigger();
+    mod last_step_outcomes {
+        use super::*;
 
-        service
-            .create_linked_trigger(action.id, instance.clone())
-            .await
-            .unwrap();
+        #[test]
+        fn come_only_from_newest_run() {
+            let history = [
+                run(vec![step(0, 1, failed())]),
+                run(vec![
+                    step(0, 1, SubActionOutcome::Success),
+                    step(1, 1, SubActionOutcome::Success),
+                ]),
+            ];
 
-        let linked = provider
-            .trigger_instance_repo()
-            .actions_using(instance.id)
-            .await
-            .unwrap();
-        assert_eq!(linked, [action.id]);
+            assert_eq!(
+                compute_last_step_outcomes(&history, 2),
+                vec![Some(failed()), None]
+            );
+        }
+
+        #[rstest]
+        #[case::nested_row(nested_step(1, failed()))]
+        #[case::deleted_step(step(1, 1, failed()))]
+        fn ignores_row(#[case] ignored: SubActionTelemetry) {
+            let history = [run(vec![ignored, step(0, 1, SubActionOutcome::Success)])];
+
+            assert_eq!(
+                compute_last_step_outcomes(&history, 1),
+                vec![Some(SubActionOutcome::Success)]
+            );
+        }
+
+        #[test]
+        fn returns_none_when_history_empty() {
+            assert_eq!(compute_last_step_outcomes(&[], 2), vec![None, None]);
+        }
     }
 
-    #[tokio::test]
-    async fn a_trigger_whose_link_cannot_land_leaves_no_orphan_row() {
-        let (provider, service) = service_over_store().await;
-        let instance = follow_trigger();
+    mod list_summaries {
+        use super::*;
 
-        let created = service
-            .create_linked_trigger(ActionId::new(), instance.clone())
-            .await;
+        #[tokio::test]
+        async fn lists_orphaned_action_under_default_queue_by_id() {
+            let orphan = action(QueueId::new());
+            let mut actions = MockActionRepo::new();
+            actions
+                .expect_list()
+                .returning(move || Ok(vec![orphan.clone()]));
+            let mut queues = MockQueueRepo::new();
+            queues.expect_list().returning(|| {
+                Ok(vec![
+                    queue(QueueId::new(), "Default"),
+                    queue(DEFAULT_QUEUE_ID, "Main"),
+                ])
+            });
+            let mut history = MockHistoryRepo::new();
+            history
+                .expect_stats_summary()
+                .returning(|_| Ok(HashMap::new()));
+            let mut triggers = MockTriggerInstanceRepo::new();
+            triggers
+                .expect_list_for_action()
+                .returning(|_| Ok(Vec::new()));
+            triggers
+                .expect_instances_by_action()
+                .returning(|| Ok(Default::default()));
+            let service = ActionsService::new(
+                Arc::new(actions),
+                Arc::new(queues),
+                Arc::new(history),
+                Arc::new(triggers),
+            );
 
-        assert!(created.is_err(), "got {created:?}");
-        let stored = provider
-            .trigger_instance_repo()
-            .get(instance.id)
-            .await
-            .unwrap();
-        assert!(stored.is_none());
+            let summaries = service.list_summaries().await.unwrap();
+
+            assert_eq!(
+                summaries
+                    .iter()
+                    .map(|s| s.queue_name.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["Main"]
+            );
+        }
+    }
+
+    mod create_linked_trigger {
+        use super::*;
+
+        fn follow_trigger() -> TriggerInstance {
+            TriggerInstance {
+                id: forge_types::TriggerInstanceId::new(),
+                kind_id: "twitch.follow".to_owned(),
+                name: "follow".to_owned(),
+                overrides: Default::default(),
+                enabled: true,
+                user_defined: true,
+                platform_scope: Default::default(),
+                cooldown_secs: 0,
+                cooldown_global: true,
+                permission_rung: forge_types::PermissionRung::Everyone,
+            }
+        }
+
+        async fn service_over_store() -> (
+            crate::test_support::Sandboxed<Arc<dyn forge_storage::DataProvider>>,
+            ActionsService,
+        ) {
+            let provider = crate::test_support::sandboxed_backend()
+                .await
+                .map(|backend| Arc::new(backend) as Arc<dyn forge_storage::DataProvider>);
+            let service = ActionsService::new(
+                provider.action_repo(),
+                provider.queue_repo(),
+                provider.history_repo(),
+                provider.trigger_instance_repo(),
+            );
+            (provider, service)
+        }
+
+        #[tokio::test]
+        async fn links_trigger_to_action_in_one_write() {
+            let (provider, service) = service_over_store().await;
+            let action = action(DEFAULT_QUEUE_ID);
+            provider.action_repo().save(&action).await.unwrap();
+            let instance = follow_trigger();
+
+            service
+                .create_linked_trigger(action.id, instance.clone())
+                .await
+                .unwrap();
+
+            let linked = provider
+                .trigger_instance_repo()
+                .actions_using(instance.id)
+                .await
+                .unwrap();
+            assert_eq!(linked, [action.id]);
+        }
+
+        #[tokio::test]
+        async fn leaves_no_orphan_row_when_link_cannot_land() {
+            let (provider, service) = service_over_store().await;
+            let instance = follow_trigger();
+
+            let created = service
+                .create_linked_trigger(ActionId::new(), instance.clone())
+                .await;
+
+            assert!(created.is_err(), "got {created:?}");
+            let stored = provider
+                .trigger_instance_repo()
+                .get(instance.id)
+                .await
+                .unwrap();
+            assert!(stored.is_none());
+        }
     }
 }

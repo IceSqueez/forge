@@ -101,7 +101,7 @@ struct Persisted {
     run_triggers: Vec<EventId>,
 }
 
-async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
+async fn run_for(roots: &[&Event]) -> Persisted {
     let action = empty_action();
     let listed = vec![action.clone()];
     let mut actions = MockActionRepo::new();
@@ -161,8 +161,8 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
     });
 
     let mut observer = bus.subscribe();
-    for root in [chat, follow] {
-        bus.publish(root.clone());
+    for root in roots {
+        bus.publish((*root).clone());
         engine
             .dispatch(ExecutionRequest {
                 action_id: action.id,
@@ -175,7 +175,7 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
             .unwrap();
     }
     let mut done = 0;
-    while done < 2 {
+    while done < roots.len() {
         let event = tokio::time::timeout(RUN_DEADLINE, observer.recv())
             .await
             .unwrap()
@@ -192,63 +192,84 @@ async fn run_for_chat_and_follow(chat: &Event, follow: &Event) -> Persisted {
         .iter()
         .map(|event| (event.kind.clone(), event.caused_by))
         .collect();
-    let mut run_triggers = run_triggers.lock().unwrap().clone();
-    run_triggers.sort();
+    let run_triggers = run_triggers.lock().unwrap().clone();
     Persisted {
         event_log,
         run_triggers,
     }
 }
 
-fn chat_and_follow() -> (Event, Event) {
-    (
-        Event::new(EventSource::Twitch, CHAT_KIND, serde_json::Value::Null),
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.follow",
-            serde_json::Value::Null,
-        ),
+fn chat() -> Event {
+    Event::new(EventSource::Twitch, CHAT_KIND, serde_json::Value::Null)
+}
+
+fn follow() -> Event {
+    Event::new(
+        EventSource::Twitch,
+        "twitch.channel.follow",
+        serde_json::Value::Null,
     )
 }
 
-#[tokio::test]
-async fn a_chat_triggered_run_leaves_no_telemetry_rows_while_a_follow_triggered_run_does() {
-    let (chat, follow) = chat_and_follow();
-
-    let persisted = run_for_chat_and_follow(&chat, &follow).await;
-
-    let row_causes = |wanted: &str| -> Vec<Option<EventId>> {
-        persisted
-            .event_log
-            .iter()
-            .filter(|(kind, _)| kind == wanted)
-            .map(|(_, cause)| *cause)
-            .collect()
-    };
-    assert_eq!(
-        (row_causes("action.start"), row_causes("action.done").len()),
-        (vec![Some(follow.id)], 1),
-        "only the follow-triggered run's start and done are stored"
-    );
-}
-
-#[tokio::test]
-async fn a_chat_triggered_run_still_stores_its_chat_message_and_its_run_history() {
-    let (chat, follow) = chat_and_follow();
-
-    let persisted = run_for_chat_and_follow(&chat, &follow).await;
-
-    let chat_rows = persisted
+fn rows_of(persisted: &Persisted, wanted: &str) -> Vec<Option<EventId>> {
+    persisted
         .event_log
         .iter()
-        .filter(|(kind, _)| kind == CHAT_KIND)
-        .count();
-    assert_eq!(
-        (chat_rows, persisted.run_triggers),
-        (1, {
-            let mut both = vec![chat.id, follow.id];
-            both.sort();
-            both
-        })
-    );
+        .filter(|(kind, _)| kind == wanted)
+        .map(|(_, cause)| *cause)
+        .collect()
+}
+
+mod chat_run {
+    use super::*;
+
+    #[tokio::test]
+    async fn stores_no_start_rows() {
+        let persisted = run_for(&[&chat()]).await;
+
+        assert!(rows_of(&persisted, "action.start").is_empty());
+    }
+
+    #[tokio::test]
+    async fn stores_no_done_rows() {
+        let persisted = run_for(&[&chat()]).await;
+
+        assert!(rows_of(&persisted, "action.done").is_empty());
+    }
+
+    #[tokio::test]
+    async fn stores_its_chat_message() {
+        let persisted = run_for(&[&chat()]).await;
+
+        assert_eq!(rows_of(&persisted, CHAT_KIND).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stores_its_run_history() {
+        let chat = chat();
+
+        let persisted = run_for(&[&chat]).await;
+
+        assert_eq!(persisted.run_triggers, vec![chat.id]);
+    }
+}
+
+mod follow_run {
+    use super::*;
+
+    #[tokio::test]
+    async fn stores_start_row_caused_by_follow() {
+        let follow = follow();
+
+        let persisted = run_for(&[&follow]).await;
+
+        assert_eq!(rows_of(&persisted, "action.start"), vec![Some(follow.id)]);
+    }
+
+    #[tokio::test]
+    async fn stores_done_row() {
+        let persisted = run_for(&[&follow()]).await;
+
+        assert_eq!(rows_of(&persisted, "action.done").len(), 1);
+    }
 }

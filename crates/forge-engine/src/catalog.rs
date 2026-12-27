@@ -375,130 +375,148 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_read_after_a_returned_write_sees_the_write() {
-        let rig = rig(StubActions::new(false));
-        bound(&rig, action("first"), "k");
-        rig.catalog.current().await.unwrap();
+    mod current {
+        use super::*;
 
-        bound(&rig, action("second"), "k");
-        rig.revision.advance();
+        #[tokio::test]
+        async fn sees_write_returned_before_read() {
+            let rig = rig(StubActions::new(false));
+            bound(&rig, action("first"), "k");
+            rig.catalog.current().await.unwrap();
 
-        let snapshot = rig.catalog.current().await.unwrap();
-        assert_eq!(names(&snapshot, "k"), ["first", "second"]);
-    }
+            bound(&rig, action("second"), "k");
+            rig.revision.advance();
 
-    #[tokio::test]
-    async fn a_write_landing_during_a_rebuild_forces_the_next_read_to_rebuild() {
-        let rig = rig(StubActions::new(true));
-        bound(&rig, action("first"), "k");
-        let reader = tokio::spawn({
-            let catalog = Arc::clone(&rig.catalog);
-            async move { catalog.current().await.map(|_| ()) }
-        });
-        rig.actions.entered.notified().await;
+            let snapshot = rig.catalog.current().await.unwrap();
+            assert_eq!(names(&snapshot, "k"), ["first", "second"]);
+        }
 
-        bound(&rig, action("second"), "k");
-        rig.revision.advance();
-        rig.actions.permits.add_permits(usize::from(u8::MAX));
-        reader.await.unwrap().unwrap();
-
-        let snapshot = rig.catalog.current().await.unwrap();
-        assert_eq!(
-            names(&snapshot, "k"),
-            ["first", "second"],
-            "a snapshot read before the write finished must not be labelled with its revision",
-        );
-    }
-
-    #[tokio::test]
-    async fn concurrent_readers_of_a_stale_catalog_share_one_rebuild() {
-        let rig = rig(StubActions::new(true));
-        bound(&rig, action("only"), "k");
-        let readers: Vec<_> = (0..8)
-            .map(|_| {
+        #[tokio::test]
+        async fn rebuilds_again_when_write_lands_during_rebuild() {
+            let rig = rig(StubActions::new(true));
+            bound(&rig, action("first"), "k");
+            let reader = tokio::spawn({
                 let catalog = Arc::clone(&rig.catalog);
-                tokio::spawn(async move { catalog.current().await.map(|_| ()) })
-            })
-            .collect();
-        rig.actions.entered.notified().await;
-        for _ in 0..16 {
-            tokio::task::yield_now().await;
-        }
-
-        rig.actions.permits.add_permits(usize::from(u8::MAX));
-        for reader in readers {
-            reader.await.unwrap().unwrap();
-        }
-
-        assert_eq!(rig.actions.lists.load(Ordering::SeqCst), 1);
-    }
-
-    #[tokio::test]
-    async fn a_failed_rebuild_surfaces_the_error_and_the_next_read_retries() {
-        let rig = rig(StubActions::new(false));
-        bound(&rig, action("first"), "k");
-        rig.catalog.current().await.unwrap();
-        bound(&rig, action("second"), "k");
-        rig.revision.advance();
-        rig.actions.fail_next_list.store(true, Ordering::SeqCst);
-
-        assert!(matches!(
-            rig.catalog.current().await,
-            Err(StorageError::Connection { .. })
-        ));
-        let snapshot = rig.catalog.current().await.unwrap();
-        assert_eq!(names(&snapshot, "k"), ["first", "second"]);
-    }
-
-    #[tokio::test]
-    async fn disabled_actions_and_disabled_instances_are_left_out() {
-        let rig = rig(StubActions::new(false));
-        let disabled_action = bound(
-            &rig,
-            Action {
-                enabled: false,
-                ..action("off")
-            },
-            "k",
-        );
-        let live = action("on");
-        let live_id = live.id;
-        rig.links
-            .lock()
-            .unwrap()
-            .entry(live_id)
-            .or_default()
-            .push(TriggerInstance {
-                enabled: false,
-                ..instance("k")
+                async move { catalog.current().await.map(|_| ()) }
             });
-        rig.actions.put(live);
+            rig.actions.entered.notified().await;
 
-        let snapshot = rig.catalog.current().await.unwrap();
-        assert_eq!(
-            (
-                snapshot.action(disabled_action).is_some(),
-                snapshot.action(live_id).is_some(),
-                names(&snapshot, "k").len(),
-            ),
-            (false, true, 0),
-        );
+            bound(&rig, action("second"), "k");
+            rig.revision.advance();
+            rig.actions.permits.add_permits(usize::from(u8::MAX));
+            reader.await.unwrap().unwrap();
+
+            let snapshot = rig.catalog.current().await.unwrap();
+            assert_eq!(names(&snapshot, "k"), ["first", "second"]);
+        }
+
+        #[tokio::test]
+        async fn stale_concurrent_readers_share_one_rebuild() {
+            let rig = rig(StubActions::new(true));
+            bound(&rig, action("only"), "k");
+            let readers: Vec<_> = (0..8)
+                .map(|_| {
+                    let catalog = Arc::clone(&rig.catalog);
+                    tokio::spawn(async move { catalog.current().await.map(|_| ()) })
+                })
+                .collect();
+            rig.actions.entered.notified().await;
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+
+            rig.actions.permits.add_permits(usize::from(u8::MAX));
+            for reader in readers {
+                reader.await.unwrap().unwrap();
+            }
+
+            assert_eq!(rig.actions.lists.load(Ordering::SeqCst), 1);
+        }
+
+        fn rig_failing_next_rebuild() -> Rig {
+            let rig = rig(StubActions::new(false));
+            bound(&rig, action("first"), "k");
+            bound(&rig, action("second"), "k");
+            rig.revision.advance();
+            rig.actions.fail_next_list.store(true, Ordering::SeqCst);
+            rig
+        }
+
+        #[tokio::test]
+        async fn returns_storage_error_when_rebuild_fails() {
+            let rig = rig_failing_next_rebuild();
+
+            assert!(matches!(
+                rig.catalog.current().await,
+                Err(StorageError::Connection { .. })
+            ));
+        }
+
+        #[tokio::test]
+        async fn retries_rebuild_on_next_read_after_failure() {
+            let rig = rig_failing_next_rebuild();
+            assert!(rig.catalog.current().await.is_err());
+
+            let snapshot = rig.catalog.current().await.unwrap();
+
+            assert_eq!(names(&snapshot, "k"), ["first", "second"]);
+        }
+
+        #[tokio::test]
+        async fn leaves_out_disabled_action() {
+            let rig = rig(StubActions::new(false));
+            let disabled = bound(
+                &rig,
+                Action {
+                    enabled: false,
+                    ..action("off")
+                },
+                "k",
+            );
+
+            let snapshot = rig.catalog.current().await.unwrap();
+
+            assert!(snapshot.action(disabled).is_none());
+        }
+
+        #[tokio::test]
+        async fn leaves_out_binding_of_disabled_instance() {
+            let rig = rig(StubActions::new(false));
+            let live = action("on");
+            rig.links
+                .lock()
+                .unwrap()
+                .entry(live.id)
+                .or_default()
+                .push(TriggerInstance {
+                    enabled: false,
+                    ..instance("k")
+                });
+            rig.actions.put(live);
+
+            let snapshot = rig.catalog.current().await.unwrap();
+
+            assert!(names(&snapshot, "k").is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn bindings_for_several_kinds_come_back_once_each_in_storage_order() {
-        let rig = rig(StubActions::new(false));
-        bound(&rig, action("a"), "x");
-        bound(&rig, action("b"), "y");
-        bound(&rig, action("c"), "x");
+    mod binding_indexes_for_kinds {
+        use super::*;
 
-        let snapshot = rig.catalog.current().await.unwrap();
-        let order: Vec<_> = snapshot
-            .binding_indexes_for_kinds(["y", "x", "x"])
-            .into_iter()
-            .map(|index| snapshot.binding(index).unwrap().action.name.clone())
-            .collect();
-        assert_eq!(order, ["a", "b", "c"]);
+        #[tokio::test]
+        async fn returns_each_binding_once_in_storage_order() {
+            let rig = rig(StubActions::new(false));
+            bound(&rig, action("a"), "x");
+            bound(&rig, action("b"), "y");
+            bound(&rig, action("c"), "x");
+
+            let snapshot = rig.catalog.current().await.unwrap();
+            let order: Vec<_> = snapshot
+                .binding_indexes_for_kinds(["y", "x", "x"])
+                .into_iter()
+                .map(|index| snapshot.binding(index).unwrap().action.name.clone())
+                .collect();
+            assert_eq!(order, ["a", "b", "c"]);
+        }
     }
 }

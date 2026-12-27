@@ -132,152 +132,166 @@ mod tests {
         (instance, Some(user.to_owned()))
     }
 
-    #[test]
-    fn a_later_event_inside_the_window_reports_the_remaining_time() {
-        let (mut map, clock) = map_on_manual_clock(16);
-        let key = user_key(TriggerInstanceId::new(), "alice");
+    mod remaining_or_stamp {
+        use super::*;
 
-        assert!(
-            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new())
-                .is_none(),
-            "an unstamped key must pass and stamp"
-        );
+        #[test]
+        fn passes_unstamped_key() {
+            let mut map = CooldownMap::new(16);
 
-        clock.advance(TICK);
-        assert_eq!(
-            map.remaining_or_stamp(key, WINDOW, EventId::new()),
-            Some(WINDOW - TICK)
-        );
-    }
-
-    #[test]
-    fn a_window_holds_until_its_last_tick_and_reopens_exactly_at_its_end() {
-        let (mut map, clock) = map_on_manual_clock(16);
-        let key = user_key(TriggerInstanceId::new(), "alice");
-        map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
-
-        clock.advance(WINDOW - TICK);
-        assert_eq!(
-            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new()),
-            Some(TICK)
-        );
-
-        clock.advance(TICK);
-        assert_eq!(map.remaining_or_stamp(key, WINDOW, EventId::new()), None);
-    }
-
-    #[test]
-    fn the_stamping_event_does_not_throttle_itself() {
-        let mut map = CooldownMap::new(16);
-        let key = user_key(TriggerInstanceId::new(), "alice");
-        let event = EventId::new();
-
-        assert!(
-            map.remaining_or_stamp(key.clone(), WINDOW, event).is_none(),
-            "first evaluation stamps"
-        );
-        assert!(
-            map.remaining_or_stamp(key, WINDOW, event).is_none(),
-            "the stamping event must not throttle itself"
-        );
-    }
-
-    #[test]
-    fn the_capacity_cap_evicts_oldest_first_and_only_that_key_fails_open() {
-        let (mut map, clock) = map_on_manual_clock(2);
-        let instance = TriggerInstanceId::new();
-        let (first, second, third) = (
-            user_key(instance, "first"),
-            user_key(instance, "second"),
-            user_key(instance, "third"),
-        );
-
-        for key in [first.clone(), second.clone(), third] {
-            assert!(
-                map.remaining_or_stamp(key, WINDOW, EventId::new())
-                    .is_none(),
-                "a distinct chatter inside the window is never throttled on their first call"
+            let remaining = map.remaining_or_stamp(
+                user_key(TriggerInstanceId::new(), "alice"),
+                WINDOW,
+                EventId::new(),
             );
-            clock.advance(TICK);
+
+            assert!(remaining.is_none());
         }
 
-        assert!(
-            map.remaining_or_stamp(second, WINDOW, EventId::new())
-                .is_some(),
-            "a key that survived the cap must still throttle"
-        );
-        assert!(
-            map.remaining_or_stamp(first, WINDOW, EventId::new())
-                .is_none(),
-            "the oldest key is evicted, so its throttle fails open"
-        );
+        #[test]
+        fn reports_remaining_time_inside_window() {
+            let (mut map, clock) = map_on_manual_clock(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
+
+            clock.advance(TICK);
+
+            assert_eq!(
+                map.remaining_or_stamp(key, WINDOW, EventId::new()),
+                Some(WINDOW - TICK)
+            );
+        }
+
+        #[test]
+        fn holds_window_on_its_last_tick() {
+            let (mut map, clock) = map_on_manual_clock(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
+
+            clock.advance(WINDOW - TICK);
+
+            assert_eq!(
+                map.remaining_or_stamp(key, WINDOW, EventId::new()),
+                Some(TICK)
+            );
+        }
+
+        #[test]
+        fn reopens_window_exactly_at_its_end() {
+            let (mut map, clock) = map_on_manual_clock(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
+
+            clock.advance(WINDOW);
+
+            assert_eq!(map.remaining_or_stamp(key, WINDOW, EventId::new()), None);
+        }
+
+        #[test]
+        fn stamping_event_does_not_throttle_itself() {
+            let mut map = CooldownMap::new(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            let event = EventId::new();
+            map.remaining_or_stamp(key.clone(), WINDOW, event);
+
+            assert!(map.remaining_or_stamp(key, WINDOW, event).is_none());
+        }
+
+        #[test]
+        fn prunes_expired_entry_before_capacity_is_reached() {
+            let (mut map, clock) = map_on_manual_clock(1024);
+            let instance = TriggerInstanceId::new();
+            map.remaining_or_stamp(user_key(instance, "gone"), WINDOW, EventId::new());
+            clock.advance(WINDOW);
+
+            map.remaining_or_stamp(user_key(instance, "live"), WINDOW, EventId::new());
+
+            assert_eq!(map.entries.len(), 1);
+        }
+
+        mod at_capacity {
+            use super::*;
+
+            fn map_past_capacity() -> (CooldownMap, CooldownKey, CooldownKey) {
+                let (mut map, clock) = map_on_manual_clock(2);
+                let instance = TriggerInstanceId::new();
+                let (first, second) = (user_key(instance, "first"), user_key(instance, "second"));
+                for key in [first.clone(), second.clone(), user_key(instance, "third")] {
+                    map.remaining_or_stamp(key, WINDOW, EventId::new());
+                    clock.advance(TICK);
+                }
+                (map, first, second)
+            }
+
+            #[test]
+            fn keeps_throttling_surviving_key() {
+                let (mut map, _, second) = map_past_capacity();
+
+                assert!(
+                    map.remaining_or_stamp(second, WINDOW, EventId::new())
+                        .is_some()
+                );
+            }
+
+            #[test]
+            fn fails_open_for_evicted_oldest_key() {
+                let (mut map, first, _) = map_past_capacity();
+
+                assert!(
+                    map.remaining_or_stamp(first, WINDOW, EventId::new())
+                        .is_none()
+                );
+            }
+        }
     }
 
-    #[test]
-    fn an_expired_entry_is_pruned_without_the_cap_being_reached() {
-        let (mut map, clock) = map_on_manual_clock(1024);
-        let instance = TriggerInstanceId::new();
+    mod release {
+        use super::*;
 
-        assert!(
-            map.remaining_or_stamp(user_key(instance, "gone"), WINDOW, EventId::new())
-                .is_none()
-        );
-        clock.advance(WINDOW);
+        #[test]
+        fn reopens_window_for_stamping_event() {
+            let mut map = CooldownMap::new(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            let stamping = EventId::new();
+            map.remaining_or_stamp(key.clone(), WINDOW, stamping);
 
-        assert!(
-            map.remaining_or_stamp(user_key(instance, "live"), WINDOW, EventId::new())
-                .is_none()
-        );
-        assert_eq!(
-            map.entries.len(),
-            1,
-            "the dead entry must be dropped on the next cooldown-path touch, not held to the cap"
-        );
-    }
+            map.release(&key, stamping);
 
-    #[test]
-    fn releasing_with_the_stamping_event_reopens_the_window() {
-        let mut map = CooldownMap::new(16);
-        let key = user_key(TriggerInstanceId::new(), "alice");
-        let stamping = EventId::new();
-        map.remaining_or_stamp(key.clone(), WINDOW, stamping);
+            assert!(
+                map.remaining_or_stamp(key, WINDOW, EventId::new())
+                    .is_none()
+            );
+        }
 
-        map.release(&key, stamping);
+        #[test]
+        fn keeps_window_spent_for_foreign_event() {
+            let mut map = CooldownMap::new(16);
+            let key = user_key(TriggerInstanceId::new(), "alice");
+            map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
 
-        assert!(
-            map.remaining_or_stamp(key, WINDOW, EventId::new())
-                .is_none()
-        );
-    }
+            map.release(&key, EventId::new());
 
-    #[test]
-    fn releasing_with_a_foreign_event_keeps_the_window_spent() {
-        let mut map = CooldownMap::new(16);
-        let key = user_key(TriggerInstanceId::new(), "alice");
-        map.remaining_or_stamp(key.clone(), WINDOW, EventId::new());
+            assert!(
+                map.remaining_or_stamp(key, WINDOW, EventId::new())
+                    .is_some()
+            );
+        }
 
-        map.release(&key, EventId::new());
+        #[test]
+        fn leaves_other_users_window_spent() {
+            let mut map = CooldownMap::new(16);
+            let instance = TriggerInstanceId::new();
+            let event = EventId::new();
+            let (alice, bob) = (user_key(instance, "alice"), user_key(instance, "bob"));
+            map.remaining_or_stamp(alice.clone(), WINDOW, event);
+            map.remaining_or_stamp(bob.clone(), WINDOW, event);
 
-        assert!(
-            map.remaining_or_stamp(key, WINDOW, EventId::new())
-                .is_some()
-        );
-    }
+            map.release(&alice, event);
 
-    #[test]
-    fn releasing_one_user_leaves_another_users_window_spent() {
-        let mut map = CooldownMap::new(16);
-        let instance = TriggerInstanceId::new();
-        let event = EventId::new();
-        let (alice, bob) = (user_key(instance, "alice"), user_key(instance, "bob"));
-        map.remaining_or_stamp(alice.clone(), WINDOW, event);
-        map.remaining_or_stamp(bob.clone(), WINDOW, event);
-
-        map.release(&alice, event);
-
-        assert!(
-            map.remaining_or_stamp(bob, WINDOW, EventId::new())
-                .is_some()
-        );
+            assert!(
+                map.remaining_or_stamp(bob, WINDOW, EventId::new())
+                    .is_some()
+            );
+        }
     }
 }

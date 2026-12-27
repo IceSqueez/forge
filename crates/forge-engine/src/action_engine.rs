@@ -753,6 +753,8 @@ mod tests {
     use forge_storage::DataProvider;
     use forge_types::Variant;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use forge_bus::NullEventLogRepo;
@@ -913,208 +915,65 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn chain_signal_maps_to_recorded_execution_outcome() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
+    fn default_bus() -> Arc<EventBus> {
+        EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
-        );
+        )
+    }
 
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(FixedOutcomeRunner {
-            id: "map.success".to_owned(),
-            outcome: SubActionOutcome::Success,
-        }))
-        .unwrap();
-        reg.register(Box::new(FixedOutcomeRunner {
-            id: "map.failure".to_owned(),
-            outcome: SubActionOutcome::Failed(VerbatimText::new("kaboom").into()),
-        }))
-        .unwrap();
-        let engine = engine_over(&dp, &bus, reg);
-
-        let cases = [
-            ("map.success", ExecutionOutcome::Success),
-            (
-                "map.failure",
-                ExecutionOutcome::Failed(VerbatimText::new("kaboom").into()),
-            ),
-        ];
-
-        let default_queue = forge_types::DEFAULT_QUEUE_ID;
-
-        for (kind, expected) in cases {
-            let action_id = ActionId::new();
-            let action = forge_types::Action {
-                id: action_id,
-                name: "map".to_owned(),
-                group: None,
-                queue_id: default_queue,
-                enabled: true,
-                concurrent: false,
-                bypass_pause: false,
-                execution_mode: forge_types::ExecutionMode::Sequential,
-                description: None,
-                sub_actions: vec![SubActionStep {
-                    kind_id: kind.to_owned(),
-                    config: BTreeMap::new(),
-                    enabled: true,
-                    continue_on_error: false,
-                    condition: None,
-                    label: None,
-                }],
-            };
-            dp.action_repo().save(&action).await.unwrap();
-
-            engine
-                .dispatch(ExecutionRequest {
-                    action_id,
-                    trigger_event_id: EventId::new(),
-                    trigger_kind: None,
-                    manual_test: false,
-                    initial_args: ArgStack::new(),
-                })
-                .await
-                .unwrap();
-
-            let mut recorded = None;
-            let deadline = tokio::time::Instant::now() + HISTORY_HANG_GUARD;
-            while tokio::time::Instant::now() < deadline {
-                let recent = dp
-                    .history_repo()
-                    .recent_for_action(action_id, 1)
-                    .await
-                    .unwrap();
-                if let Some(ctx) = recent.into_iter().next() {
-                    assert!(
-                        matches!(ctx.metadata, ExecutionMetadata::Trigger { .. }),
-                        "trigger-dispatched runs must record Trigger metadata, got {:?}",
-                        ctx.metadata
-                    );
-                    recorded = Some(ctx.outcome);
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-            assert_eq!(
-                recorded.expect("no history recorded"),
-                expected,
-                "kind={kind}"
-            );
+    fn origin(builtin_id: &str, label: &str) -> QuickActionOrigin {
+        QuickActionOrigin {
+            builtin_id: builtin_id.to_owned(),
+            label: label.to_owned(),
         }
     }
 
-    #[tokio::test]
-    async fn quick_action_resolves_effective_config_before_execute() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
+    fn request(
+        action_id: ActionId,
+        trigger_event_id: EventId,
+        manual_test: bool,
+    ) -> ExecutionRequest {
+        ExecutionRequest {
+            action_id,
+            trigger_event_id,
+            trigger_kind: None,
+            manual_test,
+            initial_args: ArgStack::new(),
+        }
+    }
 
-        let last = Arc::new(Mutex::new(None));
-        let runner = Box::new(RecordingRunner {
-            last_config: Arc::clone(&last),
-        });
-        let mut reg = SubActionRegistry::new();
-        reg.register(runner).unwrap();
-        let engine = engine_over(&dp, &bus, reg);
-
-        let mut overrides = BTreeMap::new();
-        overrides.insert("a".to_owned(), Variant::Int(99));
-
-        let step = SubActionStep {
-            kind_id: "test.record".to_owned(),
-            config: overrides,
+    async fn saved_action(
+        dp: &Arc<dyn DataProvider>,
+        name: &str,
+        sub_actions: Vec<SubActionStep>,
+    ) -> forge_types::Action {
+        let action = forge_types::Action {
+            id: ActionId::new(),
+            name: name.to_owned(),
+            group: None,
+            queue_id: forge_types::DEFAULT_QUEUE_ID,
             enabled: true,
-            continue_on_error: false,
-            condition: None,
-            label: None,
+            concurrent: false,
+            bypass_pause: false,
+            execution_mode: forge_types::ExecutionMode::Sequential,
+            description: None,
+            sub_actions,
         };
-
-        engine
-            .execute_quick_action(
-                step,
-                QuickActionOrigin {
-                    builtin_id: "test.record".to_owned(),
-                    label: "Test".to_owned(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        forge_test_support::settle_until("the quick action reached its runner", || {
-            last.lock().unwrap().is_some()
-        })
-        .await;
-
-        let captured = last.lock().unwrap().clone().expect("runner not called");
-        assert_eq!(captured.get("a"), Some(&Variant::Int(99)));
-        assert_eq!(captured.get("b"), Some(&Variant::Int(2)));
+        dp.action_repo().save(&action).await.unwrap();
+        action
     }
 
-    #[tokio::test]
-    async fn quick_path_emits_action_quick_done_and_links_subaction_run_causation() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let engine = engine_over(&dp, &bus, SubActionRegistry::new());
-
-        let parent = EventId::new();
-        for expected_parent in [Some(parent), None] {
-            let mut sub = bus.subscribe();
-            let step = SubActionStep {
-                kind_id: "quick.probe".to_owned(),
-                config: BTreeMap::new(),
-                enabled: true,
-                continue_on_error: false,
-                condition: None,
-                label: None,
-            };
-
-            engine
-                .execute_quick_action(
-                    step,
-                    QuickActionOrigin {
-                        builtin_id: "twitch".to_owned(),
-                        label: "Probe".to_owned(),
-                    },
-                    expected_parent,
-                )
-                .await
-                .unwrap();
-
-            let mut run_event = None;
-            let mut done_event = None;
-            for _ in 0..40 {
-                match tokio::time::timeout(HISTORY_HANG_GUARD, sub.recv()).await {
-                    Ok(Ok(ev)) if ev.kind == "subaction.run" => run_event = Some(ev),
-                    Ok(Ok(ev)) if ev.kind == "action.quick.done" => done_event = Some(ev),
-                    Ok(Ok(_)) => {}
-                    _ => break,
-                }
-                if run_event.is_some() && done_event.is_some() {
-                    break;
-                }
-            }
-
-            let run_event = run_event.expect("quick path must emit subaction.run");
-            let done_event = done_event.expect("quick path must emit action.quick.done");
-
-            assert_eq!(
-                run_event.caused_by, expected_parent,
-                "subaction.run must link caused_by to the quick-action parent"
-            );
-            assert_eq!(
-                done_event.caused_by,
-                Some(run_event.id),
-                "action.quick.done must chain from its subaction.run"
-            );
+    fn fixed_outcome_registry(runners: &[(&str, SubActionOutcome)]) -> SubActionRegistry {
+        let mut reg = SubActionRegistry::new();
+        for (id, outcome) in runners {
+            reg.register(Box::new(FixedOutcomeRunner {
+                id: (*id).to_owned(),
+                outcome: outcome.clone(),
+            }))
+            .unwrap();
         }
+        reg
     }
 
     fn capturing_history() -> (
@@ -1158,191 +1017,333 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn quick_action_run_maps_subaction_outcome_to_execution_outcome() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let (history, mut rx) = capturing_history();
+    mod dispatch {
+        use super::*;
 
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(FixedOutcomeRunner {
-            id: "quick.ok".to_owned(),
-            outcome: SubActionOutcome::Success,
-        }))
-        .unwrap();
-        reg.register(Box::new(FixedOutcomeRunner {
-            id: "quick.fail".to_owned(),
-            outcome: SubActionOutcome::Failed(VerbatimText::new("boom").into()),
-        }))
-        .unwrap();
-        reg.register(Box::new(FixedOutcomeRunner {
-            id: "quick.skip".to_owned(),
-            outcome: SubActionOutcome::Skipped(VerbatimText::new("nope").into()),
-        }))
-        .unwrap();
+        #[rstest]
+        #[case::success(SubActionOutcome::Success, ExecutionOutcome::Success)]
+        #[case::failure(
+            SubActionOutcome::Failed(VerbatimText::new("kaboom").into()),
+            ExecutionOutcome::Failed(VerbatimText::new("kaboom").into())
+        )]
+        #[tokio::test]
+        async fn records_execution_outcome_of_chain(
+            #[case] step_outcome: SubActionOutcome,
+            #[case] expected: ExecutionOutcome,
+        ) {
+            let dp = engine_provider().await;
+            let (history, mut rx) = capturing_history();
+            let engine = engine_recording_to(
+                &dp,
+                &default_bus(),
+                fixed_outcome_registry(&[("map.step", step_outcome)]),
+                history,
+            );
+            let action =
+                saved_action(&dp, "map", vec![action_step("map.step", BTreeMap::new())]).await;
 
-        let engine = engine_recording_to(&dp, &bus, reg, history);
+            engine
+                .dispatch(request(action.id, EventId::new(), false))
+                .await
+                .unwrap();
 
-        let cases = [
-            ("quick.ok", ExecutionOutcome::Success),
-            (
-                "quick.fail",
-                ExecutionOutcome::Failed(VerbatimText::new("boom").into()),
-            ),
-            ("quick.skip", ExecutionOutcome::Success),
-        ];
-        for (kind, expected) in cases {
+            assert_eq!(recv_ctx(&mut rx).await.outcome, expected);
+        }
+
+        enum Root {
+            Live,
+            TestMarked,
+            Replayed,
+        }
+
+        async fn root_event(bus: &EventBus, root: Root) -> EventId {
+            let payload = match root {
+                Root::TestMarked => serde_json::json!({ "message": "!so", "test": true }),
+                Root::Live | Root::Replayed => serde_json::json!({ "message": "!so" }),
+            };
+            let event = Event::new(EventSource::Twitch, "twitch.channel.chat.message", payload);
+            let id = event.id;
+            bus.publish(event);
+            if !matches!(root, Root::Replayed) {
+                return id;
+            }
+            let mut sub = bus.subscribe();
+            bus.replay_and_publish(id).await.unwrap();
+            loop {
+                let event = tokio::time::timeout(HISTORY_HANG_GUARD, sub.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if event.replay {
+                    return event.id;
+                }
+            }
+        }
+
+        fn rehearsal_of(metadata: &ExecutionMetadata) -> Option<RehearsalKind> {
+            match metadata {
+                ExecutionMetadata::Trigger { .. } => None,
+                ExecutionMetadata::Rehearsal { rehearsal, .. } => Some(*rehearsal),
+                other => panic!("unexpected run metadata {other:?}"),
+            }
+        }
+
+        #[rstest]
+        #[case::live(Root::Live, false, None)]
+        #[case::test_marked(Root::TestMarked, false, Some(RehearsalKind::TestRun))]
+        #[case::replayed(Root::Replayed, false, Some(RehearsalKind::Replay))]
+        #[case::manual_test_of_live(Root::Live, true, Some(RehearsalKind::TestRun))]
+        #[tokio::test]
+        async fn records_rehearsal_kind_of_origin(
+            #[case] root: Root,
+            #[case] manual_test: bool,
+            #[case] expected: Option<RehearsalKind>,
+        ) {
+            let dp = engine_provider().await;
+            let bus = default_bus();
+            let (history, mut rx) = capturing_history();
+            let engine = engine_recording_to(&dp, &bus, SubActionRegistry::new(), history);
+            let action = saved_action(&dp, "Shoutout", Vec::new()).await;
+            let trigger = root_event(&bus, root).await;
+
+            engine
+                .dispatch(request(action.id, trigger, manual_test))
+                .await
+                .unwrap();
+
+            assert_eq!(rehearsal_of(&recv_ctx(&mut rx).await.metadata), expected);
+        }
+
+        #[tokio::test]
+        async fn runs_edit_saved_before_dispatch() {
+            let dp = engine_provider().await;
+            let bus = default_bus();
+            let engine = engine_over(&dp, &bus, SubActionRegistry::new());
+            let mut action = saved_action(&dp, "before", Vec::new()).await;
+
+            let mut started = Vec::new();
+            for name in ["before", "after"] {
+                action.name = name.to_owned();
+                dp.action_repo().save(&action).await.unwrap();
+                let mut sub = bus.subscribe();
+                engine
+                    .dispatch(request(action.id, EventId::new(), false))
+                    .await
+                    .unwrap();
+                let start = loop {
+                    let event = tokio::time::timeout(Duration::from_secs(30), sub.recv())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    if event.kind == ActionStarted::KIND {
+                        break event;
+                    }
+                };
+                started.push(start.payload["action_name"].as_str().unwrap().to_owned());
+            }
+
+            assert_eq!(started, ["before", "after"]);
+        }
+    }
+
+    mod quick_action {
+        use super::*;
+
+        #[tokio::test]
+        async fn runs_step_with_overrides_merged_over_defaults() {
+            let dp = engine_provider().await;
+            let last = Arc::new(Mutex::new(None));
+            let mut reg = SubActionRegistry::new();
+            reg.register(Box::new(RecordingRunner {
+                last_config: Arc::clone(&last),
+            }))
+            .unwrap();
+            let engine = engine_over(&dp, &default_bus(), reg);
+            let overrides = BTreeMap::from([("a".to_owned(), Variant::Int(99))]);
+
             engine
                 .execute_quick_action(
-                    action_step(kind, BTreeMap::new()),
-                    QuickActionOrigin {
-                        builtin_id: "obs".to_owned(),
-                        label: kind.to_owned(),
-                    },
+                    action_step("test.record", overrides),
+                    origin("test.record", "Test"),
                     None,
                 )
                 .await
                 .unwrap();
-            let ctx = recv_ctx(&mut rx).await;
-            assert_eq!(ctx.outcome, expected, "kind={kind}");
+
+            forge_test_support::settle_until("the quick action reached its runner", || {
+                last.lock().unwrap().is_some()
+            })
+            .await;
+            let captured = last.lock().unwrap().clone().unwrap();
+            assert_eq!(
+                (captured.get("a"), captured.get("b")),
+                (Some(&Variant::Int(99)), Some(&Variant::Int(2)))
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn quick_action_run_records_quick_action_metadata() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let (history, mut rx) = capturing_history();
-        let engine = spawn_action_engine(crate::ActionEngineParts {
-            bus: Arc::clone(&bus),
-            catalog: crate::Catalog::new(
-                dp.action_repo(),
-                dp.trigger_instance_repo(),
-                dp.catalog_revision(),
-            ),
-            actions: dp.action_repo(),
-            history,
-            sub_action_registry: Arc::new(SubActionRegistry::new()),
-            cancel_registry: Arc::new(crate::action_cancel::ActionCancelRegistry::new()),
-            date_names: forge_bus::DateNamesHandle::default(),
-            config: crate::EngineTunables::default(),
-        });
+        async fn quick_run_events(parent: Option<EventId>) -> (Event, Event) {
+            let dp = engine_provider().await;
+            let bus = default_bus();
+            let engine = engine_over(&dp, &bus, SubActionRegistry::new());
+            let mut sub = bus.subscribe();
 
-        engine
-            .execute_quick_action(
-                action_step("quick.probe", BTreeMap::new()),
-                QuickActionOrigin {
-                    builtin_id: "twitch".to_owned(),
-                    label: "Set title".to_owned(),
-                },
-                None,
-            )
-            .await
+            engine
+                .execute_quick_action(
+                    action_step("quick.probe", BTreeMap::new()),
+                    origin("twitch", "Probe"),
+                    parent,
+                )
+                .await
+                .unwrap();
+
+            let mut run_event = None;
+            let mut done_event = None;
+            while run_event.is_none() || done_event.is_none() {
+                let event = tokio::time::timeout(HISTORY_HANG_GUARD, sub.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                match event.kind.as_str() {
+                    "subaction.run" => run_event = Some(event),
+                    "action.quick.done" => done_event = Some(event),
+                    _ => {}
+                }
+            }
+            (run_event.unwrap(), done_event.unwrap())
+        }
+
+        #[rstest]
+        #[case::with_parent(Some(EventId::new()))]
+        #[case::without_parent(None)]
+        #[tokio::test]
+        async fn links_subaction_run_to_parent(#[case] parent: Option<EventId>) {
+            let (run_event, _) = quick_run_events(parent).await;
+
+            assert_eq!(run_event.caused_by, parent);
+        }
+
+        #[tokio::test]
+        async fn chains_quick_done_from_subaction_run() {
+            let (run_event, done_event) = quick_run_events(None).await;
+
+            assert_eq!(done_event.caused_by, Some(run_event.id));
+        }
+
+        #[rstest]
+        #[case::success(SubActionOutcome::Success, ExecutionOutcome::Success)]
+        #[case::failure(
+            SubActionOutcome::Failed(VerbatimText::new("boom").into()),
+            ExecutionOutcome::Failed(VerbatimText::new("boom").into())
+        )]
+        #[case::skip(
+            SubActionOutcome::Skipped(VerbatimText::new("nope").into()),
+            ExecutionOutcome::Success
+        )]
+        #[tokio::test]
+        async fn records_execution_outcome_of_step(
+            #[case] step_outcome: SubActionOutcome,
+            #[case] expected: ExecutionOutcome,
+        ) {
+            let dp = engine_provider().await;
+            let (history, mut rx) = capturing_history();
+            let engine = engine_recording_to(
+                &dp,
+                &default_bus(),
+                fixed_outcome_registry(&[("quick.step", step_outcome)]),
+                history,
+            );
+
+            engine
+                .execute_quick_action(
+                    action_step("quick.step", BTreeMap::new()),
+                    origin("obs", "step"),
+                    None,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(recv_ctx(&mut rx).await.outcome, expected);
+        }
+
+        #[tokio::test]
+        async fn records_quick_action_metadata() {
+            let dp = engine_provider().await;
+            let (history, mut rx) = capturing_history();
+            let engine =
+                engine_recording_to(&dp, &default_bus(), SubActionRegistry::new(), history);
+
+            engine
+                .execute_quick_action(
+                    action_step("quick.probe", BTreeMap::new()),
+                    origin("twitch", "Set title"),
+                    None,
+                )
+                .await
+                .unwrap();
+
+            let ctx = recv_ctx(&mut rx).await;
+            assert!(
+                matches!(
+                    &ctx.metadata,
+                    ExecutionMetadata::QuickAction { builtin_id, label }
+                        if builtin_id == "twitch" && label == "Set title"
+                ),
+                "{:?}",
+                ctx.metadata
+            );
+        }
+
+        #[tokio::test]
+        async fn gives_each_run_distinct_action_id() {
+            let dp = engine_provider().await;
+            let (history, mut rx) = capturing_history();
+            let engine =
+                engine_recording_to(&dp, &default_bus(), SubActionRegistry::new(), history);
+
+            let mut ids = Vec::new();
+            for _ in 0..2 {
+                engine
+                    .execute_quick_action(
+                        action_step("quick.probe", BTreeMap::new()),
+                        origin("obs", "Run"),
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                ids.push(recv_ctx(&mut rx).await.action_id);
+            }
+
+            assert_ne!(ids[0], ids[1]);
+        }
+
+        #[tokio::test]
+        async fn history_captures_merged_config_as_args_in() {
+            let dp = engine_provider().await;
+            let (history, mut rx) = capturing_history();
+            let mut reg = SubActionRegistry::new();
+            reg.register(Box::new(RecordingRunner {
+                last_config: Arc::new(Mutex::new(None)),
+            }))
             .unwrap();
+            let engine = engine_recording_to(&dp, &default_bus(), reg, history);
+            let overrides = BTreeMap::from([("a".to_owned(), Variant::Int(99))]);
 
-        let ctx = recv_ctx(&mut rx).await;
-        assert!(
-            matches!(
-                &ctx.metadata,
-                ExecutionMetadata::QuickAction { builtin_id, label }
-                    if builtin_id == "twitch" && label == "Set title"
-            ),
-            "expected QuickAction(twitch, 'Set title') metadata, got {:?}",
-            ctx.metadata
-        );
-    }
+            engine
+                .execute_quick_action(
+                    action_step("test.record", overrides),
+                    origin("obs", "Rec"),
+                    None,
+                )
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn quick_action_runs_receive_distinct_action_ids() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let (history, mut rx) = capturing_history();
-        let engine = spawn_action_engine(crate::ActionEngineParts {
-            bus: Arc::clone(&bus),
-            catalog: crate::Catalog::new(
-                dp.action_repo(),
-                dp.trigger_instance_repo(),
-                dp.catalog_revision(),
-            ),
-            actions: dp.action_repo(),
-            history,
-            sub_action_registry: Arc::new(SubActionRegistry::new()),
-            cancel_registry: Arc::new(crate::action_cancel::ActionCancelRegistry::new()),
-            date_names: forge_bus::DateNamesHandle::default(),
-            config: crate::EngineTunables::default(),
-        });
-
-        engine
-            .execute_quick_action(
-                action_step("quick.probe", BTreeMap::new()),
-                QuickActionOrigin {
-                    builtin_id: "obs".to_owned(),
-                    label: "Run".to_owned(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-        let first = recv_ctx(&mut rx).await;
-        engine
-            .execute_quick_action(
-                action_step("quick.probe", BTreeMap::new()),
-                QuickActionOrigin {
-                    builtin_id: "obs".to_owned(),
-                    label: "Run".to_owned(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-        let second = recv_ctx(&mut rx).await;
-
-        assert_ne!(first.action_id, second.action_id);
-    }
-
-    #[tokio::test]
-    async fn quick_action_history_captures_merged_config_as_args_in() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let (history, mut rx) = capturing_history();
-
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(RecordingRunner {
-            last_config: Arc::new(Mutex::new(None)),
-        }))
-        .unwrap();
-        let engine = engine_recording_to(&dp, &bus, reg, history);
-
-        let mut overrides = BTreeMap::new();
-        overrides.insert("a".to_owned(), Variant::Int(99));
-        engine
-            .execute_quick_action(
-                action_step("test.record", overrides),
-                QuickActionOrigin {
-                    builtin_id: "obs".to_owned(),
-                    label: "Rec".to_owned(),
-                },
-                None,
-            )
-            .await
-            .unwrap();
-
-        let ctx = recv_ctx(&mut rx).await;
-        let args_in = &ctx.telemetry[0].args_in;
-        assert_eq!(args_in.get("a"), Some(&"99".to_owned()));
-        assert_eq!(args_in.get("b"), Some(&"2".to_owned()));
+            let ctx = recv_ctx(&mut rx).await;
+            let args_in = &ctx.telemetry[0].args_in;
+            assert_eq!(
+                (args_in.get("a"), args_in.get("b")),
+                (Some(&"99".to_owned()), Some(&"2".to_owned()))
+            );
+        }
     }
 
     const LOOP_EVENT_KIND: &str = "test.loop_event";
@@ -1525,16 +1526,6 @@ mod tests {
         .await
     }
 
-    async fn small_ring_self_loop_rig(steps: &[&str]) -> SelfLoopRig {
-        small_ring_rig(
-            steps
-                .iter()
-                .map(|kind_id| action_step(kind_id, BTreeMap::new()))
-                .collect(),
-        )
-        .await
-    }
-
     fn small_ring_bus() -> Arc<EventBus> {
         let config = forge_bus::BusTunables {
             bus_ring_retention: SMALL_RING,
@@ -1644,37 +1635,6 @@ mod tests {
         trace
     }
 
-    #[tokio::test]
-    async fn action_retriggered_by_its_own_event_runs_exactly_the_depth_limit_times() {
-        let rig = self_loop_rig().await;
-        let root = platform_event(&rig.bus);
-
-        let trace = drive_self_loop(&rig, root).await;
-
-        assert_eq!(trace.starts, MAX_CAUSATION_DEPTH);
-    }
-
-    #[tokio::test]
-    async fn self_loop_stops_at_the_depth_limit_for_each_flooding_shape() {
-        for (label, input) in [
-            (
-                "self_loop_stops_at_the_depth_limit_after_an_earlier_step_floods_its_start_out_of_the_ring",
-                &[FLOOD_KIND, EMIT_KIND][..],
-            ),
-            (
-                "self_loop_stops_at_the_depth_limit_when_its_emitting_step_floods_its_own_run_event_out_of_the_ring",
-                &[FLOOD_THEN_EMIT_KIND][..],
-            ),
-        ] {
-            let rig = small_ring_self_loop_rig(input).await;
-            let root = platform_event(&rig.bus);
-
-            let trace = drive_self_loop(&rig, root).await;
-
-            assert_eq!(trace.starts, MAX_CAUSATION_DEPTH, "{label}");
-        }
-    }
-
     fn nested_around(kind_id: &str) -> SubActionStep {
         action_step(
             NEST_KIND,
@@ -1695,7 +1655,7 @@ mod tests {
         ids
     }
 
-    fn depths_after_flooding_the_ring(bus: &EventBus, ids: &[EventId]) -> Vec<u16> {
+    fn depths_after_flooding_ring(bus: &EventBus, ids: &[EventId]) -> Vec<u16> {
         for _ in 0..SMALL_RING {
             bus.publish(Event::new(
                 EventSource::Twitch,
@@ -1706,195 +1666,175 @@ mod tests {
         ids.iter().map(|id| bus.causation_depth(*id)).collect()
     }
 
-    #[tokio::test]
-    async fn self_loop_stops_at_the_depth_limit_when_a_nested_body_step_floods_its_run_event_out_of_the_ring()
-     {
-        let rig = small_ring_rig(vec![nested_around(FLOOD_THEN_EMIT_KIND)]).await;
-        let root = platform_event(&rig.bus);
+    mod causation_depth {
+        use super::*;
 
-        let trace = drive_self_loop(&rig, root).await;
-
-        assert_eq!(trace.starts, MAX_CAUSATION_DEPTH);
-    }
-
-    #[tokio::test]
-    async fn finished_run_releases_every_lineage_it_held() {
-        let rig = small_ring_rig(vec![
-            action_step(EMIT_KIND, BTreeMap::new()),
-            nested_around(EMIT_KIND),
-            nested_around(EMIT_KIND),
-        ])
-        .await;
-        let mut sub = rig.bus.subscribe();
-
-        run_to_completion(&rig, platform_event(&rig.bus)).await;
-        let held = drain_lineage_ids(&mut sub);
-
-        assert_eq!(depths_after_flooding_the_ring(&rig.bus, &held), vec![0; 6]);
-    }
-
-    #[tokio::test]
-    async fn cancelled_run_releases_every_lineage_it_held() {
-        let rig = small_ring_rig(vec![
-            nested_around(CANCEL_KIND),
-            action_step(EMIT_KIND, BTreeMap::new()),
-        ])
-        .await;
-        let mut sub = rig.bus.subscribe();
-
-        run_to_completion(&rig, platform_event(&rig.bus)).await;
-        let held = drain_lineage_ids(&mut sub);
-
-        assert_eq!(depths_after_flooding_the_ring(&rig.bus, &held), vec![0; 3]);
-    }
-
-    #[tokio::test]
-    async fn finished_quick_action_releases_its_run_lineage() {
-        let rig = small_ring_rig(Vec::new()).await;
-        let mut parent = Event::new(EventSource::Core, "action.start", serde_json::Value::Null);
-        parent.causation_depth = 3;
-        let parent_id = parent.id;
-        rig.bus.publish(parent);
-        let mut sub = rig.bus.subscribe();
-
-        rig.engine
-            .execute_quick_action(
-                action_step(EMIT_KIND, BTreeMap::new()),
-                QuickActionOrigin {
-                    builtin_id: "obs".to_owned(),
-                    label: "Run".to_owned(),
-                },
-                Some(parent_id),
-            )
-            .await
-            .unwrap()
-            .outcome()
-            .await
-            .unwrap();
-        let held = drain_lineage_ids(&mut sub);
-
-        assert_eq!(depths_after_flooding_the_ring(&rig.bus, &held), vec![0]);
-    }
-
-    #[tokio::test]
-    async fn run_refused_for_depth_publishes_a_skip_linked_to_its_trigger() {
-        let rig = self_loop_rig().await;
-        let root = platform_event(&rig.bus);
-
-        let trace = drive_self_loop(&rig, root).await;
-
-        let skipped = trace.skipped.expect("no action.skipped published");
-        assert_eq!(
-            (
-                skipped.payload["reason"].as_str(),
-                skipped.payload["action_id"].as_str(),
-                skipped.caused_by,
-            ),
-            (
-                Some(CAUSATION_DEPTH_SKIP_REASON),
-                Some(rig.action_id.to_string().as_str()),
-                Some(trace.last_trigger),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn run_refused_for_depth_is_recorded_as_one_failed_history_entry() {
-        let rig = self_loop_rig().await;
-        let root = platform_event(&rig.bus);
-
-        let trace = drive_self_loop(&rig, root).await;
-        rig.bus.shutdown();
-        rig.bus.await_flush().await;
-
-        let history = rig
-            .dp
-            .history_repo()
-            .recent_for_action(rig.action_id, 100)
-            .await
-            .unwrap();
-        let failed: Vec<_> = history
-            .iter()
-            .filter(|ctx| matches!(ctx.outcome, ExecutionOutcome::Failed(_)))
-            .map(|ctx| match &ctx.metadata {
-                ExecutionMetadata::Trigger { event_id, .. } => Some(*event_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            (history.len(), failed),
-            (MAX_CAUSATION_DEPTH + 1, vec![Some(trace.last_trigger)])
-        );
-    }
-
-    #[tokio::test]
-    async fn fresh_platform_event_after_a_refused_loop_starts_the_action_again() {
-        let rig = self_loop_rig().await;
-        let first_root = platform_event(&rig.bus);
-        drive_self_loop(&rig, first_root).await;
-        let mut sub = rig.bus.subscribe();
-
-        run_to_completion(&rig, platform_event(&rig.bus)).await;
-
-        let mut started = false;
-        while let Ok(Some(event)) = sub.try_recv() {
-            started |= event.kind == ActionStarted::KIND;
+        fn emitting_steps() -> Vec<SubActionStep> {
+            vec![action_step(EMIT_KIND, BTreeMap::new())]
         }
-        assert!(
-            started,
-            "an unrelated platform event must not inherit the refused loop's depth"
-        );
-    }
 
-    #[tokio::test]
-    async fn a_run_started_after_an_action_edit_returns_executes_the_edited_action() {
-        let dp = engine_provider().await;
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let engine = engine_over(&dp, &bus, SubActionRegistry::new());
-        let default_queue = forge_types::DEFAULT_QUEUE_ID;
-        let mut action = forge_types::Action {
-            id: ActionId::new(),
-            name: "before".to_owned(),
-            group: None,
-            queue_id: default_queue,
-            enabled: true,
-            concurrent: false,
-            bypass_pause: false,
-            execution_mode: forge_types::ExecutionMode::Sequential,
-            description: None,
-            sub_actions: vec![],
-        };
+        fn flood_before_emit() -> Vec<SubActionStep> {
+            vec![
+                action_step(FLOOD_KIND, BTreeMap::new()),
+                action_step(EMIT_KIND, BTreeMap::new()),
+            ]
+        }
 
-        let mut started = Vec::new();
-        for name in ["before", "after"] {
-            action.name = name.to_owned();
-            dp.action_repo().save(&action).await.unwrap();
-            let mut sub = bus.subscribe();
-            engine
-                .dispatch(ExecutionRequest {
-                    action_id: action.id,
-                    trigger_event_id: EventId::new(),
-                    trigger_kind: None,
-                    manual_test: false,
-                    initial_args: ArgStack::new(),
-                })
+        fn flood_then_emit() -> Vec<SubActionStep> {
+            vec![action_step(FLOOD_THEN_EMIT_KIND, BTreeMap::new())]
+        }
+
+        fn nested_flood_then_emit() -> Vec<SubActionStep> {
+            vec![nested_around(FLOOD_THEN_EMIT_KIND)]
+        }
+
+        #[rstest]
+        #[case::direct_retrigger(default_bus(), emitting_steps())]
+        #[case::earlier_step_floods_start(small_ring_bus(), flood_before_emit())]
+        #[case::emitting_step_floods_own_run_event(small_ring_bus(), flood_then_emit())]
+        #[case::nested_body_floods_run_event(small_ring_bus(), nested_flood_then_emit())]
+        #[tokio::test]
+        async fn self_loop_stops_at_depth_limit(
+            #[case] bus: Arc<EventBus>,
+            #[case] steps: Vec<SubActionStep>,
+        ) {
+            let rig = self_loop_rig_with(bus, steps).await;
+            let root = platform_event(&rig.bus);
+
+            let trace = drive_self_loop(&rig, root).await;
+
+            assert_eq!(trace.starts, MAX_CAUSATION_DEPTH);
+        }
+
+        #[tokio::test]
+        async fn refused_run_publishes_skip_linked_to_its_trigger() {
+            let rig = self_loop_rig().await;
+            let root = platform_event(&rig.bus);
+
+            let trace = drive_self_loop(&rig, root).await;
+
+            let skipped = trace.skipped.unwrap();
+            assert_eq!(
+                (
+                    skipped.payload["reason"].as_str(),
+                    skipped.payload["action_id"].as_str(),
+                    skipped.caused_by,
+                ),
+                (
+                    Some(CAUSATION_DEPTH_SKIP_REASON),
+                    Some(rig.action_id.to_string().as_str()),
+                    Some(trace.last_trigger),
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn refused_run_is_recorded_as_one_failed_history_entry() {
+            let rig = self_loop_rig().await;
+            let root = platform_event(&rig.bus);
+
+            let trace = drive_self_loop(&rig, root).await;
+            rig.bus.shutdown();
+            rig.bus.await_flush().await;
+
+            let history = rig
+                .dp
+                .history_repo()
+                .recent_for_action(rig.action_id, 100)
                 .await
                 .unwrap();
-            let start = loop {
-                let event = tokio::time::timeout(Duration::from_secs(30), sub.recv())
-                    .await
-                    .expect("the dispatched run never started")
-                    .unwrap();
-                if event.kind == ActionStarted::KIND {
-                    break event;
-                }
-            };
-            started.push(start.payload["action_name"].as_str().unwrap().to_owned());
+            let failed: Vec<_> = history
+                .iter()
+                .filter(|ctx| matches!(ctx.outcome, ExecutionOutcome::Failed(_)))
+                .map(|ctx| match &ctx.metadata {
+                    ExecutionMetadata::Trigger { event_id, .. } => Some(*event_id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                (history.len(), failed),
+                (MAX_CAUSATION_DEPTH + 1, vec![Some(trace.last_trigger)])
+            );
         }
 
-        assert_eq!(started, ["before", "after"]);
+        #[tokio::test]
+        async fn fresh_platform_event_after_refused_loop_starts_action_again() {
+            let rig = self_loop_rig().await;
+            let first_root = platform_event(&rig.bus);
+            drive_self_loop(&rig, first_root).await;
+            let mut sub = rig.bus.subscribe();
+
+            run_to_completion(&rig, platform_event(&rig.bus)).await;
+
+            let mut started = false;
+            while let Ok(Some(event)) = sub.try_recv() {
+                started |= event.kind == ActionStarted::KIND;
+            }
+            assert!(started);
+        }
+    }
+
+    mod lineage {
+        use super::*;
+
+        fn finishing_steps() -> Vec<SubActionStep> {
+            vec![
+                action_step(EMIT_KIND, BTreeMap::new()),
+                nested_around(EMIT_KIND),
+                nested_around(EMIT_KIND),
+            ]
+        }
+
+        fn cancelling_steps() -> Vec<SubActionStep> {
+            vec![
+                nested_around(CANCEL_KIND),
+                action_step(EMIT_KIND, BTreeMap::new()),
+            ]
+        }
+
+        #[rstest]
+        #[case::finished_run(finishing_steps(), 6)]
+        #[case::cancelled_run(cancelling_steps(), 3)]
+        #[tokio::test]
+        async fn run_releases_every_lineage_it_held(
+            #[case] steps: Vec<SubActionStep>,
+            #[case] held_count: usize,
+        ) {
+            let rig = small_ring_rig(steps).await;
+            let mut sub = rig.bus.subscribe();
+
+            run_to_completion(&rig, platform_event(&rig.bus)).await;
+            let held = drain_lineage_ids(&mut sub);
+
+            assert_eq!(
+                depths_after_flooding_ring(&rig.bus, &held),
+                vec![0; held_count]
+            );
+        }
+
+        #[tokio::test]
+        async fn finished_quick_action_releases_its_run_lineage() {
+            let rig = small_ring_rig(Vec::new()).await;
+            let mut parent = Event::new(EventSource::Core, "action.start", serde_json::Value::Null);
+            parent.causation_depth = 3;
+            let parent_id = parent.id;
+            rig.bus.publish(parent);
+            let mut sub = rig.bus.subscribe();
+
+            rig.engine
+                .execute_quick_action(
+                    action_step(EMIT_KIND, BTreeMap::new()),
+                    origin("obs", "Run"),
+                    Some(parent_id),
+                )
+                .await
+                .unwrap()
+                .outcome()
+                .await
+                .unwrap();
+            let held = drain_lineage_ids(&mut sub);
+
+            assert_eq!(depths_after_flooding_ring(&rig.bus, &held), vec![0]);
+        }
     }
 }

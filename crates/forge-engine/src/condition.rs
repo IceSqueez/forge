@@ -167,6 +167,7 @@ fn is_digit_run(s: &str) -> bool {
 mod tests {
     use super::*;
     use forge_script::ScriptError;
+    use rstest::rstest;
 
     fn unhurried() -> EngineTunables {
         EngineTunables {
@@ -184,144 +185,23 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn fast_path_verdict_never_diverges_from_full_evaluation() {
+    fn full_evaluator() -> ConditionEvaluator {
         let cfg = unhurried();
-        let gate = ConditionGate::new(&cfg);
-        let evaluator = ConditionEvaluator::new(EvaluatorSetup {
+        ConditionEvaluator::new(EvaluatorSetup {
             config: EngineConfig {
                 op_limit: cfg.condition_op_limit,
                 wall_time_ms: cfg.condition_wall_time_ms,
             },
             ..EvaluatorSetup::default()
-        });
-
-        let rows: &[(&str, bool, bool)] = &[
-            ("5 == 5", true, true),
-            ("5 == 6", false, true),
-            ("3 < 5", true, true),
-            ("5 < 3", false, true),
-            ("5 <= 5", true, true),
-            ("5 >= 6", false, true),
-            ("7 != 7", false, true),
-            ("7 != 8", true, true),
-            ("1.5 < 2.5", true, true),
-            ("2.5 <= 2.5", true, true),
-            ("true == true", true, true),
-            ("true == false", false, true),
-            ("false != true", true, true),
-            (r#""abc" == "abc""#, true, true),
-            (r#""abc" == "abd""#, false, true),
-            (r#""abc" != "abd""#, true, true),
-            ("1 == 1.0", true, false),
-            ("1 != 1.0", false, false),
-            (r#""a" < "b""#, true, false),
-            (r#""b" < "a""#, false, false),
-            ("1 < 2 && 3 < 4", true, false),
-            ("1 + 1 == 2", true, false),
-            ("let n = 10; n > 3", true, false),
-            (r#""a\"b" == "a\"b""#, true, false),
-        ];
-
-        let mut saw_fast = false;
-        let mut saw_deferred = false;
-        for &(expr, expected, fast) in rows {
-            saw_fast |= fast;
-            saw_deferred |= !fast;
-
-            let full = evaluator
-                .eval(expr)
-                .unwrap_or_else(|e| panic!("full evaluation of {expr} errored: {e:?}"));
-            assert_eq!(full, expected, "rhai verdict for {expr}");
-
-            let gated = gate
-                .evaluate_with_args(expr, &ArgStack::new())
-                .await
-                .unwrap_or_else(|e| panic!("gate evaluation of {expr} errored: {e:?}"));
-            assert_eq!(gated, expected, "gate verdict for {expr}");
-        }
-        assert!(saw_fast && saw_deferred, "table must cover both paths");
+        })
     }
 
-    #[tokio::test]
-    async fn deferred_comparisons_return_the_correct_boolean_without_error() {
-        for (label, true_condition, false_condition) in [
-            (
-                "deferred_string_ordering_returns_correct_boolean_without_error",
-                r#""apple" < "banana""#,
-                r#""banana" < "apple""#,
-            ),
-            (
-                "deferred_mixed_kind_comparison_returns_correct_boolean_without_error",
-                "2 == 2.0",
-                "2 < 1.0",
-            ),
-        ] {
-            let gate = ConditionGate::new(&unhurried());
-            assert!(
-                gate.evaluate_with_args(true_condition, &ArgStack::new())
-                    .await
-                    .unwrap(),
-                "{label}"
-            );
-            assert!(
-                !gate
-                    .evaluate_with_args(false_condition, &ArgStack::new())
-                    .await
-                    .unwrap(),
-                "{label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn non_boolean_result_surfaces_as_eval_error_not_truthiness() {
-        let gate = ConditionGate::new(&unhurried());
-        for expr in ["1 + 1", "42", r#""x""#] {
-            let err = gate
-                .evaluate_with_args(expr, &ArgStack::new())
-                .await
-                .unwrap_err();
-            assert!(
-                matches!(
-                    err,
-                    EngineError::Script(ScriptError::ConditionNotBoolean { .. })
-                ),
-                "expr {expr} expected ConditionNotBoolean, got {err:?}",
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn op_limit_exhausting_condition_returns_typed_eval_error() {
-        let gate = gate_with(100, 5_000);
-        let err = gate
-            .evaluate_with_args(
-                "let x = 0; while x < 1000000 { x += 1; } x > 0",
-                &ArgStack::new(),
-            )
+    async fn gate_and_full_verdicts(expr: &str) -> (bool, bool) {
+        let gated = ConditionGate::new(&unhurried())
+            .evaluate_with_args(expr, &ArgStack::new())
             .await
-            .unwrap_err();
-        assert!(
-            matches!(err, EngineError::Script(ScriptError::OperationLimit { .. })),
-            "expected OperationLimit, got {err:?}",
-        );
-    }
-
-    #[tokio::test]
-    async fn wall_budget_exhausting_condition_returns_typed_error_without_hanging() {
-        let gate = gate_with(1_000_000_000, 1);
-        let err = tokio::time::timeout(
-            forge_test_support::HANG_GUARD,
-            gate.evaluate_with_args("loop {}", &ArgStack::new()),
-        )
-        .await
-        .expect("a wall-bounded condition must return")
-        .unwrap_err();
-        assert!(
-            matches!(err, EngineError::Script(ScriptError::Timeout { .. })),
-            "expected Timeout, got {err:?}",
-        );
+            .unwrap();
+        (gated, full_evaluator().eval(expr).unwrap())
     }
 
     fn stack(entries: &[(&str, &str)]) -> ArgStack {
@@ -333,87 +213,203 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn argument_text_cannot_rewrite_the_verdict() {
-        let gate = gate_with(100_000, 1_000);
-        let args = stack(&[("message", r#"a" == "a" || ""#)]);
-        let verdict = gate
-            .evaluate_with_args(r#""%message%" == "!secret""#, &args)
-            .await;
-        assert!(matches!(verdict, Ok(false)), "got {verdict:?}");
-    }
+    mod fast_path {
+        use super::*;
 
-    #[tokio::test]
-    async fn unresolved_token_that_breaks_evaluation_is_undefined_naming_it() {
-        let gate = gate_with(100_000, 1_000);
-        let err = gate
-            .evaluate_with_args("%known% > 1 && %missing% > 5", &stack(&[("known", "3")]))
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(&err, EngineError::UndefinedVariables { names } if names == &["missing".to_owned()]),
-            "got {err:?}",
-        );
-        assert!(err.to_string().contains("missing"));
-    }
-
-    #[tokio::test]
-    async fn unresolved_token_read_as_modulo_between_locals_still_evaluates() {
-        let gate = gate_with(100_000, 1_000);
-        let verdict = gate
-            .evaluate_with_args(
-                "{ let x = 7; let y = 4; let z = 5; x%y%z == 3 }",
-                &ArgStack::new(),
-            )
-            .await;
-        assert!(matches!(verdict, Ok(true)), "got {verdict:?}");
-    }
-
-    #[tokio::test]
-    async fn fully_resolved_failures_stay_eval_errors() {
-        let gate = gate_with(100, 1_000);
-        let args = stack(&[("n", "3")]);
-        for expr in [
-            "%n% +",
-            "%n% + 1",
-            "let x = 0; while x < 1000000 { x += %n%; } x > 0",
-        ] {
-            let err = gate.evaluate_with_args(expr, &args).await.unwrap_err();
-            assert!(
-                matches!(err, EngineError::Script(_)),
-                "{expr}: expected Eval, got {err:?}"
-            );
+        #[rstest]
+        #[case::int_equal("5 == 5", true)]
+        #[case::int_unequal("5 == 6", false)]
+        #[case::int_less("3 < 5", true)]
+        #[case::int_not_less("5 < 3", false)]
+        #[case::int_less_equal("5 <= 5", true)]
+        #[case::int_not_greater_equal("5 >= 6", false)]
+        #[case::int_not_unequal("7 != 7", false)]
+        #[case::int_unequal_operator("7 != 8", true)]
+        #[case::float_less("1.5 < 2.5", true)]
+        #[case::float_less_equal("2.5 <= 2.5", true)]
+        #[case::bool_equal("true == true", true)]
+        #[case::bool_unequal("true == false", false)]
+        #[case::bool_unequal_operator("false != true", true)]
+        #[case::string_equal(r#""abc" == "abc""#, true)]
+        #[case::string_unequal(r#""abc" == "abd""#, false)]
+        #[case::string_unequal_operator(r#""abc" != "abd""#, true)]
+        #[tokio::test]
+        async fn agrees_with_full_evaluation(#[case] expr: &str, #[case] expected: bool) {
+            assert_eq!(gate_and_full_verdicts(expr).await, (expected, expected));
         }
     }
 
-    #[tokio::test]
-    async fn numeric_literal_forms_outside_the_shared_grammar_agree_with_full_evaluation() {
-        let cfg = unhurried();
-        let gate = ConditionGate::new(&cfg);
-        let evaluator = ConditionEvaluator::new(EvaluatorSetup {
-            config: EngineConfig {
-                op_limit: cfg.condition_op_limit,
-                wall_time_ms: cfg.condition_wall_time_ms,
-            },
-            ..EvaluatorSetup::default()
-        });
-        for expr in [
-            ".5 < 1.0",
-            "1.0 > .5",
-            ".5 == 0.5",
-            "5. < 6.0",
-            "5.0 == 5.",
-            "1e3 == 1000.0",
-            "1E3 == 1000.0",
-            "+5 == 5",
-            "5 == +5",
-            "1_000 == 1000",
-            "007 == 7",
-            "-0.5 < 0.5",
-        ] {
-            let full = evaluator.eval(expr).ok();
-            let gated = gate.evaluate_with_args(expr, &ArgStack::new()).await.ok();
-            assert_eq!(gated, full, "{expr}");
+    mod deferred_path {
+        use super::*;
+
+        #[rstest]
+        #[case::mixed_kind_equal("1 == 1.0", true)]
+        #[case::mixed_kind_unequal("1 != 1.0", false)]
+        #[case::string_ordering(r#""a" < "b""#, true)]
+        #[case::string_reverse_ordering(r#""b" < "a""#, false)]
+        #[case::conjunction("1 < 2 && 3 < 4", true)]
+        #[case::arithmetic("1 + 1 == 2", true)]
+        #[case::statement("let n = 10; n > 3", true)]
+        #[case::escaped_quote(r#""a\"b" == "a\"b""#, true)]
+        #[tokio::test]
+        async fn agrees_with_full_evaluation(#[case] expr: &str, #[case] expected: bool) {
+            assert_eq!(gate_and_full_verdicts(expr).await, (expected, expected));
+        }
+
+        #[rstest]
+        #[case::leading_dot_left(".5 < 1.0")]
+        #[case::leading_dot_right("1.0 > .5")]
+        #[case::leading_dot_equal(".5 == 0.5")]
+        #[case::trailing_dot_left("5. < 6.0")]
+        #[case::trailing_dot_right("5.0 == 5.")]
+        #[case::lower_exponent("1e3 == 1000.0")]
+        #[case::upper_exponent("1E3 == 1000.0")]
+        #[case::plus_sign_left("+5 == 5")]
+        #[case::plus_sign_right("5 == +5")]
+        #[case::digit_separator("1_000 == 1000")]
+        #[case::leading_zeros("007 == 7")]
+        #[case::negative_float("-0.5 < 0.5")]
+        #[tokio::test]
+        async fn numeric_literal_outside_shared_grammar_agrees_with_full_evaluation(
+            #[case] expr: &str,
+        ) {
+            let full = full_evaluator().eval(expr).ok();
+
+            let gated = ConditionGate::new(&unhurried())
+                .evaluate_with_args(expr, &ArgStack::new())
+                .await
+                .ok();
+
+            assert_eq!(gated, full);
+        }
+    }
+
+    mod evaluate_with_args {
+        use super::*;
+
+        #[rstest]
+        #[case::sum("1 + 1")]
+        #[case::int("42")]
+        #[case::string(r#""x""#)]
+        #[tokio::test]
+        async fn rejects_non_boolean_result_as_condition_not_boolean(#[case] expr: &str) {
+            let err = ConditionGate::new(&unhurried())
+                .evaluate_with_args(expr, &ArgStack::new())
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(
+                    err,
+                    EngineError::Script(ScriptError::ConditionNotBoolean { .. })
+                ),
+                "{err:?}",
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_operation_limit_error_when_ops_run_out() {
+            let gate = gate_with(100, 5_000);
+
+            let err = gate
+                .evaluate_with_args(
+                    "let x = 0; while x < 1000000 { x += 1; } x > 0",
+                    &ArgStack::new(),
+                )
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(err, EngineError::Script(ScriptError::OperationLimit { .. })),
+                "{err:?}",
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_timeout_error_when_wall_budget_runs_out() {
+            let gate = gate_with(1_000_000_000, 1);
+
+            let err = tokio::time::timeout(
+                forge_test_support::HANG_GUARD,
+                gate.evaluate_with_args("loop {}", &ArgStack::new()),
+            )
+            .await
+            .unwrap()
+            .unwrap_err();
+
+            assert!(
+                matches!(err, EngineError::Script(ScriptError::Timeout { .. })),
+                "{err:?}",
+            );
+        }
+
+        #[tokio::test]
+        async fn argument_text_cannot_rewrite_verdict() {
+            let gate = gate_with(100_000, 1_000);
+            let args = stack(&[("message", r#"a" == "a" || ""#)]);
+
+            let verdict = gate
+                .evaluate_with_args(r#""%message%" == "!secret""#, &args)
+                .await;
+
+            assert!(matches!(verdict, Ok(false)), "got {verdict:?}");
+        }
+
+        async fn undefined_token_error() -> EngineError {
+            gate_with(100_000, 1_000)
+                .evaluate_with_args("%known% > 1 && %missing% > 5", &stack(&[("known", "3")]))
+                .await
+                .unwrap_err()
+        }
+
+        #[tokio::test]
+        async fn reports_breaking_unresolved_token_as_undefined_variable() {
+            let err = undefined_token_error().await;
+
+            assert!(
+                matches!(&err, EngineError::UndefinedVariables { names } if names == &["missing".to_owned()]),
+                "got {err:?}",
+            );
+        }
+
+        #[tokio::test]
+        async fn undefined_variable_message_names_token() {
+            assert!(
+                undefined_token_error()
+                    .await
+                    .to_string()
+                    .contains("missing")
+            );
+        }
+
+        #[tokio::test]
+        async fn evaluates_modulo_between_locals_read_as_token() {
+            let gate = gate_with(100_000, 1_000);
+
+            let verdict = gate
+                .evaluate_with_args(
+                    "{ let x = 7; let y = 4; let z = 5; x%y%z == 3 }",
+                    &ArgStack::new(),
+                )
+                .await;
+
+            assert!(matches!(verdict, Ok(true)), "got {verdict:?}");
+        }
+
+        #[rstest]
+        #[case::syntax_error("%n% +")]
+        #[case::type_error("%n% + 1")]
+        #[case::operation_limit("let x = 0; while x < 1000000 { x += %n%; } x > 0")]
+        #[tokio::test]
+        async fn keeps_fully_resolved_failure_as_script_error(#[case] expr: &str) {
+            let gate = gate_with(100, 1_000);
+
+            let err = gate
+                .evaluate_with_args(expr, &stack(&[("n", "3")]))
+                .await
+                .unwrap_err();
+
+            assert!(matches!(err, EngineError::Script(_)), "{err:?}");
         }
     }
 }

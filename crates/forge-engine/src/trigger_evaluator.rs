@@ -556,6 +556,8 @@ mod tests {
     };
     use serde_json::json;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::{QueueMode, QueueScheduler, triggers::register_core_triggers};
 
@@ -779,58 +781,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn matching_custom_event_dispatches_action() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let mut sub = bus.subscribe();
-        let _handle = fixture.spawn_evaluator();
-
-        bus.publish(Event::new(
-            EventSource::Server,
-            "custom.my_event",
-            json!({ "user": "alice" }),
-        ));
-
-        let done = collect_kind(&mut sub, "action.done").await;
-        assert!(
-            done.is_some(),
-            "action.done expected for matching custom event"
-        );
-    }
-
-    #[tokio::test]
-    async fn non_matching_custom_event_does_not_dispatch() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let mut sub = bus.subscribe();
-        let _handle = fixture.spawn_evaluator();
-
-        bus.publish(Event::new(
-            EventSource::Server,
-            "custom.other_event",
-            json!({}),
-        ));
-        let matching = Event::new(EventSource::Server, "custom.my_event", json!({}));
-        let matching_id = matching.id;
-        bus.publish(matching);
-
-        let started = collect_kind(&mut sub, "action.start")
-            .await
-            .expect("the matching event dispatches");
-        assert_eq!(
-            started.caused_by,
-            Some(matching_id),
-            "the first action.start must answer the matching event, not the other one"
-        );
-    }
-
     async fn let_spawned_tasks_park() {
         for _ in 0..16 {
             tokio::task::yield_now().await;
@@ -851,78 +801,6 @@ mod tests {
             "custom.my_event",
             json!({ "user": "alice" }),
         )
-    }
-
-    #[tokio::test]
-    async fn an_idle_evaluator_returns_from_stop_without_waiting_for_another_event() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let handle = fixture.spawn_evaluator();
-        let_spawned_tasks_park().await;
-
-        let stopped = handle.shutdown(HANG_GUARD).await == forge_net::TaskShutdown::Drained;
-
-        assert!(
-            stopped,
-            "an evaluator parked on an empty bus must hear the stop"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stop_heard_before_the_first_poll_still_dispatches_every_queued_event() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let mut sub = bus.subscribe();
-        let handle = fixture.spawn_evaluator();
-        bus.publish(matching_event());
-        bus.publish(matching_event());
-
-        let stopped = handle.shutdown(HANG_GUARD).await == forge_net::TaskShutdown::Drained;
-
-        assert_eq!((stopped, count_done(&mut sub, 2).await), (true, 2));
-    }
-
-    #[tokio::test]
-    async fn an_event_in_hand_when_the_stop_arrives_is_still_dispatched() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let mut sub = bus.subscribe();
-        let handle = fixture.spawn_evaluator();
-        let_spawned_tasks_park().await;
-        bus.publish(matching_event());
-        tokio::task::yield_now().await;
-
-        let stopped = handle.shutdown(HANG_GUARD).await == forge_net::TaskShutdown::Drained;
-
-        assert_eq!((stopped, count_done(&mut sub, 1).await), (true, 1));
-    }
-
-    #[tokio::test]
-    async fn run_returns_without_a_stop_once_the_bus_feeding_it_is_gone() {
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let fixture = fixture(Arc::clone(&bus)).await;
-        let gone = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let evaluator = fixture.evaluator(gone.subscribe_critical(TRIGGER_EVALUATOR));
-        drop(gone);
-
-        let finished = tokio::time::timeout(HANG_GUARD, evaluator.run(&TaskOwner::new())).await;
-
-        assert!(finished.is_ok());
     }
 
     const COMMAND_KIND: &str = "test.chat.command";
@@ -1151,205 +1029,6 @@ mod tests {
         (fixture, evaluator)
     }
 
-    #[tokio::test]
-    async fn the_published_command_comes_from_the_phrase_the_instance_overrides() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor {
-            reads_the_command_line: true,
-            ..CommandDescriptor::command()
-        });
-        let mut instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        instance.overrides.insert(
-            "phrase".to_owned(),
-            Variant::String("!shout out".to_owned()),
-        );
-        let event = command_event("!shout out alice", "alice", vec![]);
-
-        let args = evaluator
-            .decide(&instance, &event)
-            .expect("the stub admits the line");
-
-        assert_eq!(
-            args.get("command_name"),
-            Some(&Variant::String("shout".to_owned()))
-        );
-        assert_eq!(
-            args.get("command.tail"),
-            Some(&Variant::String("alice".to_owned()))
-        );
-    }
-
-    #[tokio::test]
-    async fn the_debug_command_summary_reports_the_phrase_viewer_and_argument_metadata() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        let event = command_event(LINE, "alice", vec![]);
-
-        let (_, lines) = capture(Level::DEBUG, || {
-            evaluator.decide(&instance, &event);
-        });
-
-        let matched = on_target(&lines, DECISION_TARGET)
-            .into_iter()
-            .find(|line| line.message() == "command matched")
-            .expect("a matched command must record its DEBUG summary");
-        assert_eq!(matched.field("phrase"), Some(PHRASE));
-        assert_eq!(
-            matched.field("viewer"),
-            Some(identity_digest("alice").as_str())
-        );
-        assert_eq!(matched.field("arg_count"), Some("1"));
-        assert_eq!(
-            matched.field("arg_len"),
-            Some(TAIL.chars().count().to_string().as_str())
-        );
-    }
-
-    #[tokio::test]
-    async fn the_argument_tail_never_reaches_a_debug_field() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        let event = command_event(LINE, "alice", vec![]);
-
-        let (_, lines) = capture(Level::DEBUG, || {
-            evaluator.decide(&instance, &event);
-        });
-
-        assert!(
-            !lines.iter().any(|line| line.mentions(TAIL)),
-            "DEBUG carries argument metadata only - the tail is the RFC's explicit prohibition"
-        );
-        assert!(
-            on_target(&lines, COMMAND_LINE_TARGET).is_empty(),
-            "the content target must stay silent below TRACE"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_full_command_line_is_raised_only_on_the_command_target_at_trace() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        let event = command_event(LINE, "alice", vec![]);
-
-        let (_, lines) = capture(Level::TRACE, || {
-            evaluator.decide(&instance, &event);
-        });
-
-        let raised = on_target(&lines, COMMAND_LINE_TARGET);
-        assert_eq!(
-            raised.len(),
-            1,
-            "the content line is single-sited so a bundle without the directive provably lacks it"
-        );
-        assert_eq!(raised[0].level, Level::TRACE);
-        assert_eq!(raised[0].field("line"), Some(LINE));
-        assert!(
-            !on_target(&lines, DECISION_TARGET)
-                .iter()
-                .any(|line| line.mentions(TAIL)),
-            "raising the content target must not spill the tail onto the decision target"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_refused_command_names_its_decision_point_and_stays_content_free() {
-        struct Case {
-            reason: &'static str,
-            matches: bool,
-            scope: PlatformScope,
-            rung: PermissionRung,
-            cooldown_secs: u32,
-            invocations: usize,
-        }
-
-        let kick_only = PlatformScope::Only(BTreeSet::from([PlatformId::Kick]));
-        for case in [
-            Case {
-                reason: "scope",
-                matches: true,
-                scope: kick_only,
-                rung: PermissionRung::Everyone,
-                cooldown_secs: 0,
-                invocations: 1,
-            },
-            Case {
-                reason: "phrase",
-                matches: false,
-                scope: PlatformScope::Any,
-                rung: PermissionRung::Everyone,
-                cooldown_secs: 0,
-                invocations: 1,
-            },
-            Case {
-                reason: "permission",
-                matches: true,
-                scope: PlatformScope::Any,
-                rung: PermissionRung::Moderator,
-                cooldown_secs: 0,
-                invocations: 1,
-            },
-            Case {
-                reason: "cooldown",
-                matches: true,
-                scope: PlatformScope::Any,
-                rung: PermissionRung::Everyone,
-                cooldown_secs: 30,
-                invocations: 2,
-            },
-        ] {
-            let descriptor = CommandDescriptor {
-                matches: case.matches,
-                ..CommandDescriptor::command()
-            };
-            let (_bus, mut evaluator) = decide_harness(descriptor);
-            let instance = command_instance(case.scope, case.rung, case.cooldown_secs);
-            for _ in 1..case.invocations {
-                evaluator.decide(&instance, &command_event(LINE, "alice", vec![]));
-            }
-
-            let event = command_event(LINE, "alice", vec![]);
-            let (_, lines) = capture(Level::DEBUG, || {
-                evaluator.decide(&instance, &event);
-            });
-
-            let refusal = on_target(&lines, DECISION_TARGET)
-                .into_iter()
-                .find(|line| line.message() == "command trigger did not fire")
-                .unwrap_or_else(|| panic!("no decision line for a {} refusal", case.reason));
-            assert_eq!(refusal.field("reason"), Some(case.reason));
-            assert_eq!(refusal.field("kind"), Some(COMMAND_KIND));
-            assert!(
-                !lines.iter().any(|line| line.mentions(TAIL)),
-                "the \"my command didn't fire\" trail is served content-free ({})",
-                case.reason
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_trigger_outside_the_command_family_records_no_decision_line() {
-        for family in [Some(ChatTriggerFamily::Message), None] {
-            let descriptor = CommandDescriptor {
-                family,
-                matches: false,
-                ..CommandDescriptor::command()
-            };
-            let (_bus, mut evaluator) = decide_harness(descriptor);
-            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-            let event = command_event(LINE, "alice", vec![]);
-
-            let (_, lines) = capture(Level::TRACE, || {
-                evaluator.decide(&instance, &event);
-            });
-
-            assert!(
-                lines.iter().all(
-                    |line| line.target != DECISION_TARGET && line.target != COMMAND_LINE_TARGET
-                ),
-                "the carve-out is scoped by the match verdict, so {family:?} must stay silent"
-            );
-        }
-    }
-
     fn account_command_event(account: AuthorAccount) -> Event {
         let mut chat = chat_payload("forgebot", LINE, vec![]);
         chat.author_account = account;
@@ -1379,180 +1058,6 @@ mod tests {
             }
         }
         matched
-    }
-
-    #[tokio::test]
-    async fn chat_trigger_skips_connected_bot_line_unless_bot_messages_are_allowed() {
-        for family in [ChatTriggerFamily::Command, ChatTriggerFamily::Message] {
-            let descriptor = CommandDescriptor {
-                family: Some(family),
-                ..CommandDescriptor::command()
-            };
-            let (_bus, mut evaluator) = decide_harness(descriptor);
-            let event = account_command_event(AuthorAccount::ConnectedBot);
-
-            for (instance, fires) in [
-                (
-                    command_instance(PlatformScope::Any, PermissionRung::Everyone, 0),
-                    false,
-                ),
-                (instance_ignoring_bot_messages(true), false),
-                (instance_ignoring_bot_messages(false), true),
-            ] {
-                assert_eq!(
-                    evaluator.decide(&instance, &event).is_some(),
-                    fires,
-                    "{family:?} overrides {:?}",
-                    instance.overrides
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn skipped_bot_command_publishes_no_command_match() {
-        let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let mut observer = bus.subscribe();
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-
-        evaluator.decide(
-            &instance,
-            &account_command_event(AuthorAccount::ConnectedBot),
-        );
-        let after_bot = command_matches_published(&mut observer);
-        evaluator.decide(&instance, &account_command_event(AuthorAccount::Other));
-        let after_viewer = command_matches_published(&mut observer);
-
-        assert_eq!((after_bot, after_viewer), (0, 1));
-    }
-
-    #[tokio::test]
-    async fn skipped_bot_command_logs_bot_author_as_reason() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        let event = account_command_event(AuthorAccount::ConnectedBot);
-
-        let (_, lines) = capture(Level::DEBUG, || {
-            evaluator.decide(&instance, &event);
-        });
-
-        let refusal = on_target(&lines, DECISION_TARGET)
-            .into_iter()
-            .find(|line| line.message() == "command trigger did not fire")
-            .expect("a bot-author refusal must record its decision line");
-        assert_eq!(refusal.field("reason"), Some("bot_author"));
-    }
-
-    #[tokio::test]
-    async fn chat_trigger_ignoring_bot_messages_fires_on_every_account_but_connected_bot() {
-        let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        for account in [
-            AuthorAccount::Streamer,
-            AuthorAccount::PossiblyBot,
-            AuthorAccount::Other,
-        ] {
-            assert!(
-                evaluator
-                    .decide(&instance, &account_command_event(account))
-                    .is_some(),
-                "{account:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn trigger_outside_chat_families_fires_on_connected_bot_line() {
-        let descriptor = CommandDescriptor {
-            family: None,
-            ..CommandDescriptor::command()
-        };
-        let (_bus, mut evaluator) = decide_harness(descriptor);
-        let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-
-        assert!(
-            evaluator
-                .decide(
-                    &instance,
-                    &account_command_event(AuthorAccount::ConnectedBot)
-                )
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn matched_line_takes_the_first_message_hint_when_the_schema_declares_two() {
-        let descriptor = CommandDescriptor {
-            schema: Some(VariableSchema {
-                variables: vec![message_variable("content"), message_variable("args")],
-            }),
-            ..CommandDescriptor::command()
-        };
-        let args = ArgStack::new()
-            .set("content".to_owned(), Variant::String(LINE.to_owned()))
-            .set("args".to_owned(), Variant::String(TAIL.to_owned()));
-
-        assert_eq!(matched_line(&descriptor, &args), LINE);
-    }
-
-    #[test]
-    fn matched_line_is_empty_when_no_declared_message_variable_supplies_a_string() {
-        let username_only = VariableSchema {
-            variables: vec![DeclaredVariable {
-                name: "user".to_owned(),
-                kind: VariantKind::String,
-                synthesis: Some(SynthesisHint::Username),
-            }],
-        };
-        let args = ArgStack::new()
-            .set("user".to_owned(), Variant::String("alice".to_owned()))
-            .set("count".to_owned(), Variant::Int(3));
-
-        for (label, schema) in [
-            ("no output schema", None),
-            ("no message hint declared", Some(username_only)),
-            (
-                "hinted variable absent from the stack",
-                Some(VariableSchema {
-                    variables: vec![message_variable("message_text")],
-                }),
-            ),
-            (
-                "hinted variable is not a string",
-                Some(VariableSchema {
-                    variables: vec![message_variable("count")],
-                }),
-            ),
-        ] {
-            let descriptor = CommandDescriptor {
-                schema,
-                ..CommandDescriptor::command()
-            };
-            assert_eq!(matched_line(&descriptor, &args), "", "{label}");
-        }
-    }
-
-    #[test]
-    fn viewer_digest_matches_the_bridge_digest_for_the_same_author() {
-        let event = command_event(LINE, "alice", vec![]);
-        assert_eq!(viewer_digest(&event), Some(identity_digest("alice")));
-    }
-
-    #[test]
-    fn viewer_digest_is_absent_without_a_usable_chat_author() {
-        for (label, payload) in [
-            ("no chat envelope", json!({ "line": LINE })),
-            ("malformed chat envelope", json!({ (ChatPayload::KEY): 42 })),
-            (
-                "empty author",
-                json!({
-                    (ChatPayload::KEY): serde_json::to_value(chat_payload("", LINE, vec![])).unwrap(),
-                }),
-            ),
-        ] {
-            let event = Event::new(EventSource::Twitch, "test.chat.message", payload);
-            assert!(viewer_digest(&event).is_none(), "{label}");
-        }
     }
 
     struct PrefixDescriptor {
@@ -1611,39 +1116,28 @@ mod tests {
         }
     }
 
-    const PREFIX_CASES: &[(&str, EventSource, &str, &[&str])] = &[
+    const PREFIX_CASES: &[(&str, EventSource, &str)] = &[
         (
             "twitch.chat.message",
             EventSource::Twitch,
             "twitch.channel.chat.message",
-            &["twitch.channel.chat.message_delete"],
         ),
         (
             "youtube.chat.message",
             EventSource::YouTube,
             "youtube.chat.message",
-            &["youtube.chat.message_deleted"],
         ),
-        (
-            "twitch.unban",
-            EventSource::Twitch,
-            "twitch.channel.unban",
-            &["twitch.channel.unban_request.create"],
-        ),
+        ("twitch.unban", EventSource::Twitch, "twitch.channel.unban"),
         (
             "youtube.member",
             EventSource::YouTube,
             "youtube.channel.member",
-            &[
-                "youtube.channel.member_gift",
-                "youtube.channel.member_milestone",
-            ],
         ),
     ];
 
     fn prefix_harness() -> (Arc<EventBus>, TriggerEvaluator) {
         let mut registry = TriggerRegistry::new();
-        for (id, source, prefix, _) in PREFIX_CASES {
+        for (id, source, prefix) in PREFIX_CASES {
             registry
                 .register(Box::new(PrefixDescriptor {
                     id,
@@ -1683,62 +1177,6 @@ mod tests {
                 .unwrap();
         }
         decide_harness_with(registry)
-    }
-
-    #[tokio::test]
-    async fn a_run_of_a_stream_event_trigger_carries_its_chat_event() {
-        let (_bus, mut evaluator) = chat_event_harness();
-        let event = Event::new(EventSource::Twitch, "twitch.channel.raid", json!({}));
-
-        let args = evaluator.decide(&prefix_instance("twitch.raid"), &event);
-
-        assert_eq!(
-            args.as_ref()
-                .and_then(forge_registry::ChatEventKind::of_run),
-            Some(forge_registry::ChatEventKind::Raid)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_run_of_a_plain_chat_trigger_carries_no_chat_event() {
-        let (_bus, mut evaluator) = chat_event_harness();
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.chat.message",
-            json!({}),
-        );
-
-        let args = evaluator
-            .decide(&prefix_instance("twitch.chat"), &event)
-            .unwrap();
-
-        assert_eq!(args.get(forge_registry::CHAT_EVENT_VARIABLE), None);
-    }
-
-    #[tokio::test]
-    async fn a_platform_trigger_fires_on_the_exact_kind_its_prefix_names() {
-        let (_bus, mut evaluator) = prefix_harness();
-        for (id, source, prefix, _) in PREFIX_CASES {
-            let event = Event::new(*source, *prefix, json!({}));
-            assert!(
-                evaluator.decide(&prefix_instance(id), &event).is_some(),
-                "{id} must fire on {prefix}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_platform_trigger_ignores_a_sibling_kind_sharing_its_prefix_text() {
-        let (_bus, mut evaluator) = prefix_harness();
-        for (id, source, _, siblings) in PREFIX_CASES {
-            for sibling in *siblings {
-                let event = Event::new(*source, *sibling, json!({}));
-                assert!(
-                    evaluator.decide(&prefix_instance(id), &event).is_none(),
-                    "{id} must not fire on {sibling}"
-                );
-            }
-        }
     }
 
     const CATALOG_WAIT: Duration = forge_test_support::HANG_GUARD;
@@ -1943,34 +1381,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn an_event_after_a_catalog_write_returns_is_evaluated_against_that_write() {
-        for write in [
-            CatalogWrite::CreateAndLinkTarget,
-            CatalogWrite::EnableTargetAction,
-            CatalogWrite::EnableTargetInstance,
-            CatalogWrite::DisableTargetAction,
-            CatalogWrite::DeleteTargetAction,
-            CatalogWrite::DisableTargetInstance,
-            CatalogWrite::RenameTargetEvent,
-            CatalogWrite::UnlinkTarget,
-            CatalogWrite::MoveTargetToUnscheduledQueue,
-        ] {
-            let rig = catalog_rig(write).await;
-            assert_eq!(
-                rig.target_fires().await,
-                !write.fires_after(),
-                "{write:?}: the pre-write catalog must be built and resolved first",
-            );
-            rig.apply(write).await;
-            assert_eq!(
-                rig.target_fires().await,
-                write.fires_after(),
-                "{write:?}: the next event must see the write",
-            );
-        }
-    }
-
     fn timer_instance(scope: PlatformScope) -> TriggerInstance {
         TriggerInstance {
             kind_id: crate::triggers::TIMER_TICK_KIND.to_owned(),
@@ -1997,62 +1407,6 @@ mod tests {
             }))
             .unwrap();
         decide_harness_with(registry)
-    }
-
-    #[tokio::test]
-    async fn a_tick_fires_only_the_timer_instance_it_names() {
-        let (_bus, mut evaluator) = timer_harness();
-        let named = timer_instance(PlatformScope::Any);
-        let other = timer_instance(PlatformScope::Any);
-        let tick = tick_for(&named);
-
-        assert_eq!(
-            (
-                evaluator.decide(&named, &tick).is_some(),
-                evaluator.decide(&other, &tick).is_some()
-            ),
-            (true, false)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_platform_scoped_timer_still_fires_on_its_own_tick() {
-        let (_bus, mut evaluator) = timer_harness();
-        let kick_only = PlatformScope::Only(BTreeSet::from([PlatformId::Kick]));
-        let named = timer_instance(kick_only);
-
-        assert!(evaluator.decide(&named, &tick_for(&named)).is_some());
-    }
-
-    #[tokio::test]
-    async fn a_timer_ignores_a_tick_without_a_usable_instance_id() {
-        let (_bus, mut evaluator) = timer_harness();
-        let named = timer_instance(PlatformScope::Any);
-        for payload in [
-            json!({}),
-            json!({ "instance_id": 7 }),
-            json!({ "instance_id": "" }),
-        ] {
-            let tick = Event::new(
-                EventSource::Timer,
-                crate::triggers::TIMER_TICK_KIND,
-                payload.clone(),
-            );
-            assert!(evaluator.decide(&named, &tick).is_none(), "{payload}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_untargeted_trigger_ignores_an_instance_id_in_its_payload() {
-        let (_bus, mut evaluator) = timer_harness();
-        let chat = prefix_instance("twitch.chat.message");
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.chat.message",
-            json!({ "instance_id": TriggerInstanceId::new() }),
-        );
-
-        assert!(evaluator.decide(&chat, &event).is_some());
     }
 
     struct CooldownRig {
@@ -2105,7 +1459,7 @@ mod tests {
             queue.id
         }
 
-        async fn fill_to_the_cap(&self, queue: QueueId) {
+        async fn fill_to_cap(&self, queue: QueueId) {
             self.fixture
                 .scheduler
                 .set_mode(queue, QueueMode::HOLDING)
@@ -2155,143 +1509,10 @@ mod tests {
                     .await
                     .unwrap();
             }
-            Refusal::Overflow => rig.fill_to_the_cap(queue).await,
+            Refusal::Overflow => rig.fill_to_cap(queue).await,
             Refusal::Deleted => {
                 rig.fixture.scheduler.deregister(queue).await.unwrap();
             }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_run_every_queue_refuses_leaves_the_cooldown_window_unspent() {
-        for global in [true, false] {
-            for refusal in [Refusal::Paused, Refusal::Overflow, Refusal::Deleted] {
-                let mut rig = CooldownRig::new(global).await;
-                let queue = rig.bound_queue().await;
-                refuse(&rig, queue, refusal).await;
-
-                rig.fire().await;
-
-                assert!(
-                    rig.window_is_open(),
-                    "global {global}, {refusal:?}: the refused run spent the window"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_run_a_queue_accepts_spends_the_cooldown_window() {
-        for global in [true, false] {
-            let mut rig = CooldownRig::new(global).await;
-            rig.bound_queue().await;
-
-            rig.fire().await;
-
-            assert!(!rig.window_is_open(), "global {global}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_run_held_in_a_buffering_queue_counts_as_accepted_and_spends_the_window() {
-        let mut rig = CooldownRig::new(true).await;
-        let queue = rig.bound_queue().await;
-        rig.fixture
-            .scheduler
-            .set_mode(queue, QueueMode::HOLDING)
-            .await
-            .unwrap();
-
-        rig.fire().await;
-
-        assert!(!rig.window_is_open());
-    }
-
-    #[tokio::test]
-    async fn a_fan_out_with_one_accepting_queue_spends_the_window_whichever_queue_refuses() {
-        for refused_index in [0, 1] {
-            let mut rig = CooldownRig::new(true).await;
-            let queues = [rig.bound_queue().await, rig.bound_queue().await];
-            refuse(&rig, queues[refused_index], Refusal::Paused).await;
-
-            rig.fire().await;
-
-            assert!(!rig.window_is_open(), "queue {refused_index} refused");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_refused_event_releasing_its_stamp_leaves_an_earlier_viewers_window_spent() {
-        let mut rig = CooldownRig::new(false).await;
-        let queue = rig.bound_queue().await;
-        rig.fire().await;
-        rig.fixture
-            .scheduler
-            .set_mode(queue, QueueMode::PAUSED)
-            .await
-            .unwrap();
-
-        rig.fire().await;
-
-        assert!(
-            !rig.window_is_open(),
-            "the throttled second event must not release the first event's stamp"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_window_left_unspent_by_a_refusal_is_spent_by_the_next_accepted_run() {
-        let mut rig = CooldownRig::new(true).await;
-        let queue = rig.bound_queue().await;
-        rig.fixture
-            .scheduler
-            .set_mode(queue, QueueMode::PAUSED)
-            .await
-            .unwrap();
-        rig.fire().await;
-        rig.fixture
-            .scheduler
-            .set_mode(queue, QueueMode::RUNNING)
-            .await
-            .unwrap();
-
-        rig.fire().await;
-
-        assert!(!rig.window_is_open());
-    }
-
-    fn rehearsal_events() -> [(&'static str, Event); 2] {
-        let mut test_marked = command_event(LINE, "alice", vec![]);
-        test_marked.mark_test_in_object_payload();
-        let mut replayed = command_event(LINE, "alice", vec![]);
-        replayed.replay = true;
-        [("test-marked", test_marked), ("replayed", replayed)]
-    }
-
-    #[tokio::test]
-    async fn a_rehearsal_event_fires_while_the_cooldown_window_is_spent() {
-        for (label, rehearsal) in rehearsal_events() {
-            let mut rig = CooldownRig::new(true).await;
-            rig.bound_queue().await;
-            rig.fire().await;
-            let instance = rig.instance.clone();
-
-            assert!(
-                rig.evaluator.decide(&instance, &rehearsal).is_some(),
-                "a {label} event was held back by a live run's cooldown"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_rehearsal_run_leaves_the_cooldown_window_unspent() {
-        for (label, rehearsal) in rehearsal_events() {
-            let mut rig = CooldownRig::new(true).await;
-            rig.bound_queue().await;
-
-            rig.evaluator.handle(&rehearsal).await;
-
-            assert!(rig.window_is_open(), "a {label} run spent the window");
         }
     }
 
@@ -2388,115 +1609,1138 @@ mod tests {
         )
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn forge_echo_never_reaches_broadcaster_only_command() {
-        for platform in PlatformId::ALL {
-            let mut evaluator = past_cold_start_guard(platform).await;
+    fn default_bus() -> Arc<EventBus> {
+        EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        )
+    }
 
-            assert!(
-                !fires_after(
-                    &mut evaluator,
-                    &[automation_attempt(platform, LINE, None)],
-                    &broadcaster_only(false),
-                    &streamer_line(platform, LINE)
-                ),
-                "{platform:?}"
+    fn blocked_events(sub: &mut EventSubscription) -> Vec<Event> {
+        let mut blocked = Vec::new();
+        while let Ok(Some(event)) = sub.try_recv() {
+            if event.kind == TRIGGER_BLOCKED_KIND {
+                blocked.push(event);
+            }
+        }
+        blocked
+    }
+
+    mod dispatch {
+        use super::*;
+
+        #[tokio::test]
+        async fn runs_action_for_matching_custom_event() {
+            let bus = default_bus();
+            let fixture = fixture(Arc::clone(&bus)).await;
+            let mut sub = bus.subscribe();
+            let _handle = fixture.spawn_evaluator();
+
+            bus.publish(matching_event());
+
+            assert!(collect_kind(&mut sub, "action.done").await.is_some());
+        }
+
+        #[tokio::test]
+        async fn ignores_non_matching_custom_event() {
+            let bus = default_bus();
+            let fixture = fixture(Arc::clone(&bus)).await;
+            let mut sub = bus.subscribe();
+            let _handle = fixture.spawn_evaluator();
+
+            bus.publish(Event::new(
+                EventSource::Server,
+                "custom.other_event",
+                json!({}),
+            ));
+            let matching = Event::new(EventSource::Server, "custom.my_event", json!({}));
+            let matching_id = matching.id;
+            bus.publish(matching);
+
+            let started = collect_kind(&mut sub, "action.start").await.unwrap();
+            assert_eq!(started.caused_by, Some(matching_id));
+        }
+    }
+
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn drains_idle_evaluator_without_another_event() {
+            let fixture = fixture(default_bus()).await;
+            let handle = fixture.spawn_evaluator();
+            let_spawned_tasks_park().await;
+
+            assert_eq!(
+                handle.shutdown(HANG_GUARD).await,
+                forge_net::TaskShutdown::Drained
+            );
+        }
+
+        #[tokio::test]
+        async fn dispatches_every_event_queued_before_first_poll() {
+            let bus = default_bus();
+            let fixture = fixture(Arc::clone(&bus)).await;
+            let mut sub = bus.subscribe();
+            let handle = fixture.spawn_evaluator();
+            bus.publish(matching_event());
+            bus.publish(matching_event());
+
+            let stopped = handle.shutdown(HANG_GUARD).await == forge_net::TaskShutdown::Drained;
+
+            assert_eq!((stopped, count_done(&mut sub, 2).await), (true, 2));
+        }
+
+        #[tokio::test]
+        async fn dispatches_event_in_hand_when_stop_arrives() {
+            let bus = default_bus();
+            let fixture = fixture(Arc::clone(&bus)).await;
+            let mut sub = bus.subscribe();
+            let handle = fixture.spawn_evaluator();
+            let_spawned_tasks_park().await;
+            bus.publish(matching_event());
+            tokio::task::yield_now().await;
+
+            let stopped = handle.shutdown(HANG_GUARD).await == forge_net::TaskShutdown::Drained;
+
+            assert_eq!((stopped, count_done(&mut sub, 1).await), (true, 1));
+        }
+
+        #[tokio::test]
+        async fn run_returns_once_feeding_bus_is_gone() {
+            let fixture = fixture(default_bus()).await;
+            let gone = default_bus();
+            let evaluator = fixture.evaluator(gone.subscribe_critical(TRIGGER_EVALUATOR));
+            drop(gone);
+
+            let finished = tokio::time::timeout(HANG_GUARD, evaluator.run(&TaskOwner::new())).await;
+
+            assert!(finished.is_ok());
+        }
+    }
+
+    mod command_args {
+        use super::*;
+
+        #[rstest]
+        #[case::command_name("command_name", "shout")]
+        #[case::command_tail("command.tail", "alice")]
+        #[tokio::test]
+        async fn follow_phrase_instance_overrides(#[case] variable: &str, #[case] expected: &str) {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor {
+                reads_the_command_line: true,
+                ..CommandDescriptor::command()
+            });
+            let mut instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            instance.overrides.insert(
+                "phrase".to_owned(),
+                Variant::String("!shout out".to_owned()),
+            );
+            let event = command_event("!shout out alice", "alice", vec![]);
+
+            let args = evaluator.decide(&instance, &event).unwrap();
+
+            assert_eq!(
+                args.get(variable),
+                Some(&Variant::String(expected.to_owned()))
             );
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn streamer_line_keeps_broadcaster_standing() {
-        for platform in PlatformId::ALL {
-            let composer = attempt(platform, LINE, forge_events::SendOrigin::Operator, None);
-            for (label, sends) in [("nothing sent", vec![]), ("composer line", vec![composer])] {
-                let mut evaluator = past_cold_start_guard(platform).await;
+    mod command_log {
+        use super::*;
 
-                assert!(
-                    fires_after(
-                        &mut evaluator,
-                        &sends,
-                        &broadcaster_only(true),
-                        &streamer_line(platform, LINE)
-                    ),
-                    "{platform:?} {label}"
-                );
+        fn matched_command_lines(
+            level: Level,
+        ) -> Vec<forge_test_support::log_capture::CapturedLine> {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let event = command_event(LINE, "alice", vec![]);
+
+            capture(level, || {
+                evaluator.decide(&instance, &event);
+            })
+            .1
+        }
+
+        #[rstest]
+        #[case::phrase("phrase", PHRASE.to_owned())]
+        #[case::viewer("viewer", identity_digest("alice"))]
+        #[case::arg_count("arg_count", "1".to_owned())]
+        #[case::arg_len("arg_len", TAIL.chars().count().to_string())]
+        #[tokio::test]
+        async fn debug_summary_reports_field(#[case] field: &str, #[case] expected: String) {
+            let lines = matched_command_lines(Level::DEBUG);
+
+            let matched = on_target(&lines, DECISION_TARGET)
+                .into_iter()
+                .find(|line| line.message() == "command matched")
+                .unwrap();
+            assert_eq!(matched.field(field), Some(expected.as_str()));
+        }
+
+        #[tokio::test]
+        async fn debug_lines_never_mention_argument_tail() {
+            let lines = matched_command_lines(Level::DEBUG);
+
+            assert!(!lines.iter().any(|line| line.mentions(TAIL)));
+        }
+
+        #[tokio::test]
+        async fn command_line_target_stays_silent_below_trace() {
+            let lines = matched_command_lines(Level::DEBUG);
+
+            assert!(on_target(&lines, COMMAND_LINE_TARGET).is_empty());
+        }
+
+        #[tokio::test]
+        async fn raises_full_line_once_on_command_target_at_trace() {
+            let lines = matched_command_lines(Level::TRACE);
+
+            let raised = on_target(&lines, COMMAND_LINE_TARGET);
+            assert_eq!(
+                raised
+                    .iter()
+                    .map(|line| (line.level, line.field("line")))
+                    .collect::<Vec<_>>(),
+                [(Level::TRACE, Some(LINE))]
+            );
+        }
+
+        #[tokio::test]
+        async fn trace_keeps_argument_tail_off_decision_target() {
+            let lines = matched_command_lines(Level::TRACE);
+
+            assert!(
+                !on_target(&lines, DECISION_TARGET)
+                    .iter()
+                    .any(|line| line.mentions(TAIL))
+            );
+        }
+
+        fn refusal_lines(
+            matches: bool,
+            scope: PlatformScope,
+            rung: PermissionRung,
+            cooldown_secs: u32,
+            invocations: usize,
+        ) -> Vec<forge_test_support::log_capture::CapturedLine> {
+            let descriptor = CommandDescriptor {
+                matches,
+                ..CommandDescriptor::command()
+            };
+            let (_bus, mut evaluator) = decide_harness(descriptor);
+            let instance = command_instance(scope, rung, cooldown_secs);
+            for _ in 1..invocations {
+                evaluator.decide(&instance, &command_event(LINE, "alice", vec![]));
             }
+            let event = command_event(LINE, "alice", vec![]);
+            capture(Level::DEBUG, || {
+                evaluator.decide(&instance, &event);
+            })
+            .1
+        }
+
+        fn kick_only() -> PlatformScope {
+            PlatformScope::Only(BTreeSet::from([PlatformId::Kick]))
+        }
+
+        #[rstest]
+        #[case::scope("scope", true, kick_only(), PermissionRung::Everyone, 0, 1)]
+        #[case::phrase("phrase", false, PlatformScope::Any, PermissionRung::Everyone, 0, 1)]
+        #[case::permission(
+            "permission",
+            true,
+            PlatformScope::Any,
+            PermissionRung::Moderator,
+            0,
+            1
+        )]
+        #[case::cooldown("cooldown", true, PlatformScope::Any, PermissionRung::Everyone, 30, 2)]
+        #[tokio::test]
+        async fn refusal_names_its_decision_point(
+            #[case] reason: &str,
+            #[case] matches: bool,
+            #[case] scope: PlatformScope,
+            #[case] rung: PermissionRung,
+            #[case] cooldown_secs: u32,
+            #[case] invocations: usize,
+        ) {
+            let lines = refusal_lines(matches, scope, rung, cooldown_secs, invocations);
+
+            let refusal = on_target(&lines, DECISION_TARGET)
+                .into_iter()
+                .find(|line| line.message() == "command trigger did not fire")
+                .unwrap();
+            assert_eq!(
+                (refusal.field("reason"), refusal.field("kind")),
+                (Some(reason), Some(COMMAND_KIND))
+            );
+        }
+
+        #[rstest]
+        #[case::scope(true, kick_only(), PermissionRung::Everyone, 0, 1)]
+        #[case::phrase(false, PlatformScope::Any, PermissionRung::Everyone, 0, 1)]
+        #[case::permission(true, PlatformScope::Any, PermissionRung::Moderator, 0, 1)]
+        #[case::cooldown(true, PlatformScope::Any, PermissionRung::Everyone, 30, 2)]
+        #[tokio::test]
+        async fn refusal_stays_content_free(
+            #[case] matches: bool,
+            #[case] scope: PlatformScope,
+            #[case] rung: PermissionRung,
+            #[case] cooldown_secs: u32,
+            #[case] invocations: usize,
+        ) {
+            let lines = refusal_lines(matches, scope, rung, cooldown_secs, invocations);
+
+            assert!(!lines.iter().any(|line| line.mentions(TAIL)));
+        }
+
+        #[rstest]
+        #[case::message_family(Some(ChatTriggerFamily::Message))]
+        #[case::no_family(None)]
+        #[tokio::test]
+        async fn trigger_outside_command_family_records_no_decision_line(
+            #[case] family: Option<ChatTriggerFamily>,
+        ) {
+            let descriptor = CommandDescriptor {
+                family,
+                matches: false,
+                ..CommandDescriptor::command()
+            };
+            let (_bus, mut evaluator) = decide_harness(descriptor);
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let event = command_event(LINE, "alice", vec![]);
+
+            let (_, lines) = capture(Level::TRACE, || {
+                evaluator.decide(&instance, &event);
+            });
+
+            assert!(
+                lines.iter().all(
+                    |line| line.target != DECISION_TARGET && line.target != COMMAND_LINE_TARGET
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn skipped_bot_command_logs_bot_author_reason() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let event = account_command_event(AuthorAccount::ConnectedBot);
+
+            let (_, lines) = capture(Level::DEBUG, || {
+                evaluator.decide(&instance, &event);
+            });
+
+            let refusal = on_target(&lines, DECISION_TARGET)
+                .into_iter()
+                .find(|line| line.message() == "command trigger did not fire")
+                .unwrap();
+            assert_eq!(refusal.field("reason"), Some("bot_author"));
         }
     }
 
-    #[tokio::test]
-    async fn streamer_line_loses_broadcaster_standing_before_receive_is_healthy() {
-        assert!(!fires_after(
-            &mut echo_harness(PlatformId::Twitch),
-            &[],
-            &broadcaster_only(true),
-            &streamer_line(PlatformId::Twitch, LINE)
-        ));
+    mod bot_filter {
+        use super::*;
+
+        fn default_instance() -> TriggerInstance {
+            command_instance(PlatformScope::Any, PermissionRung::Everyone, 0)
+        }
+
+        #[rstest]
+        #[case::command_by_default(ChatTriggerFamily::Command, default_instance(), false)]
+        #[case::command_ignoring_bots(
+            ChatTriggerFamily::Command,
+            instance_ignoring_bot_messages(true),
+            false
+        )]
+        #[case::command_allowing_bots(
+            ChatTriggerFamily::Command,
+            instance_ignoring_bot_messages(false),
+            true
+        )]
+        #[case::message_by_default(ChatTriggerFamily::Message, default_instance(), false)]
+        #[case::message_ignoring_bots(
+            ChatTriggerFamily::Message,
+            instance_ignoring_bot_messages(true),
+            false
+        )]
+        #[case::message_allowing_bots(
+            ChatTriggerFamily::Message,
+            instance_ignoring_bot_messages(false),
+            true
+        )]
+        #[tokio::test]
+        async fn fires_on_connected_bot_line_only_when_bot_messages_allowed(
+            #[case] family: ChatTriggerFamily,
+            #[case] instance: TriggerInstance,
+            #[case] fires: bool,
+        ) {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor {
+                family: Some(family),
+                ..CommandDescriptor::command()
+            });
+
+            let decision = evaluator.decide(
+                &instance,
+                &account_command_event(AuthorAccount::ConnectedBot),
+            );
+
+            assert_eq!(decision.is_some(), fires);
+        }
+
+        #[tokio::test]
+        async fn skipped_bot_command_publishes_no_command_match() {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let mut observer = bus.subscribe();
+            let instance = default_instance();
+
+            evaluator.decide(
+                &instance,
+                &account_command_event(AuthorAccount::ConnectedBot),
+            );
+            let after_bot = command_matches_published(&mut observer);
+            evaluator.decide(&instance, &account_command_event(AuthorAccount::Other));
+            let after_viewer = command_matches_published(&mut observer);
+
+            assert_eq!((after_bot, after_viewer), (0, 1));
+        }
+
+        #[rstest]
+        #[case::streamer(AuthorAccount::Streamer)]
+        #[case::possibly_bot(AuthorAccount::PossiblyBot)]
+        #[case::other(AuthorAccount::Other)]
+        #[tokio::test]
+        async fn fires_for_account_other_than_connected_bot(#[case] account: AuthorAccount) {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+
+            let decision = evaluator.decide(&default_instance(), &account_command_event(account));
+
+            assert!(decision.is_some());
+        }
+
+        #[tokio::test]
+        async fn trigger_outside_chat_families_fires_on_connected_bot_line() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor {
+                family: None,
+                ..CommandDescriptor::command()
+            });
+
+            let decision = evaluator.decide(
+                &default_instance(),
+                &account_command_event(AuthorAccount::ConnectedBot),
+            );
+
+            assert!(decision.is_some());
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn forge_never_retriggers_itself_through_own_echo() {
-        for platform in PlatformId::ALL {
+    mod gate {
+        use super::*;
+
+        #[tokio::test]
+        async fn permission_refusal_leaves_cooldown_window_unspent() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Moderator, 30);
+            for _ in 0..2 {
+                evaluator.decide(&instance, &command_event(LINE, "rando", vec![]));
+            }
+
+            let moderator = command_event(LINE, "mod_user", vec![UserBadge::Moderator]);
+
+            assert!(evaluator.decide(&instance, &moderator).is_some());
+        }
+
+        #[tokio::test]
+        async fn each_matching_instance_publishes_own_command_matched() {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let mut observer = bus.subscribe();
+            let event = command_event(LINE, "rando", vec![]);
+
+            for _ in 0..2 {
+                let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+                evaluator.decide(&instance, &event);
+            }
+
+            assert_eq!(command_matches_published(&mut observer), 2);
+        }
+
+        #[tokio::test]
+        async fn refused_instance_leaves_open_instance_firing_on_same_line() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let open = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let gated = command_instance(PlatformScope::Any, PermissionRung::Moderator, 0);
+            let event = command_event(LINE, "rando", vec![]);
+
+            let decisions = (
+                evaluator.decide(&gated, &event).is_some(),
+                evaluator.decide(&open, &event).is_some(),
+            );
+
+            assert_eq!(decisions, (false, true));
+        }
+
+        #[tokio::test]
+        async fn permission_block_names_refused_instance() {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let mut observer = bus.subscribe();
+            let open = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
+            let gated = command_instance(PlatformScope::Any, PermissionRung::Moderator, 0);
+            let event = command_event(LINE, "rando", vec![]);
+
+            evaluator.decide(&open, &event);
+            evaluator.decide(&gated, &event);
+
+            let refused: Vec<_> = blocked_events(&mut observer)
+                .into_iter()
+                .map(|blocked| blocked.payload["instance_id"].clone())
+                .collect();
+            assert_eq!(refused, [json!(gated.id)]);
+        }
+
+        #[tokio::test]
+        async fn permission_block_links_refused_event() {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let mut observer = bus.subscribe();
+            let gated = command_instance(PlatformScope::Any, PermissionRung::Moderator, 0);
+            let event = command_event(LINE, "rando", vec![]);
+
+            evaluator.decide(&gated, &event);
+
+            let causes: Vec<_> = blocked_events(&mut observer)
+                .into_iter()
+                .map(|blocked| blocked.caused_by)
+                .collect();
+            assert_eq!(causes, [Some(event.id)]);
+        }
+
+        #[rstest]
+        #[case::missing_envelope(json!({ "line": LINE }))]
+        #[case::non_object_envelope(json!({ "line": LINE, (ChatPayload::KEY): 42 }))]
+        #[case::partial_envelope(
+            json!({ "line": LINE, (ChatPayload::KEY): { "badges": ["moderator"] } })
+        )]
+        #[tokio::test]
+        async fn resolves_unusable_chat_envelope_to_floor_rung(#[case] payload: serde_json::Value) {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let mut observer = bus.subscribe();
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Subscriber, 0);
+            let event = Event::new(EventSource::Twitch, "test.chat.message", payload);
+
+            evaluator.decide(&instance, &event);
+
+            let rungs: Vec<_> = blocked_events(&mut observer)
+                .into_iter()
+                .map(|blocked| {
+                    (
+                        blocked.payload["rung_resolved"].clone(),
+                        blocked.payload["rung_required"].clone(),
+                    )
+                })
+                .collect();
+            assert_eq!(rungs, [(json!("everyone"), json!("subscriber"))]);
+        }
+
+        #[tokio::test]
+        async fn non_chat_trigger_ignores_permission_rung() {
+            let (_bus, mut evaluator) = decide_harness(CommandDescriptor {
+                family: None,
+                ..CommandDescriptor::command()
+            });
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Broadcaster, 0);
+            let event = Event::new(
+                EventSource::Twitch,
+                "test.chat.message",
+                json!({ "line": LINE }),
+            );
+
+            assert!(evaluator.decide(&instance, &event).is_some());
+        }
+
+        fn cooldown_block() -> (Option<Event>, EventId) {
+            let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
+            let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 30);
+            evaluator.decide(&instance, &command_event(LINE, "alice", vec![]));
+            let mut observer = bus.subscribe();
+            let second = command_event(LINE, "alice", vec![]);
+
+            evaluator.decide(&instance, &second);
+
+            (blocked_events(&mut observer).into_iter().next(), second.id)
+        }
+
+        #[tokio::test]
+        async fn cooldown_block_names_cooldown_reason() {
+            let (blocked, _) = cooldown_block();
+
+            assert_eq!(blocked.unwrap().payload["reason"], json!("cooldown"));
+        }
+
+        #[tokio::test]
+        async fn cooldown_block_reports_remaining_window() {
+            let (blocked, _) = cooldown_block();
+
+            assert!(
+                blocked.unwrap().payload["remaining_ms"]
+                    .as_u64()
+                    .is_some_and(|ms| ms > 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn cooldown_block_makes_no_rung_assertion() {
+            let (blocked, _) = cooldown_block();
+
+            let payload = blocked.unwrap().payload;
+            assert_eq!(
+                (payload.get("rung_required"), payload.get("rung_resolved")),
+                (None, None)
+            );
+        }
+
+        #[tokio::test]
+        async fn cooldown_block_links_refused_event() {
+            let (blocked, cause) = cooldown_block();
+
+            assert_eq!(blocked.unwrap().caused_by, Some(cause));
+        }
+    }
+
+    mod matched_line {
+        use super::*;
+
+        #[test]
+        fn takes_first_message_hint_when_schema_declares_two() {
+            let descriptor = CommandDescriptor {
+                schema: Some(VariableSchema {
+                    variables: vec![message_variable("content"), message_variable("args")],
+                }),
+                ..CommandDescriptor::command()
+            };
+            let args = ArgStack::new()
+                .set("content".to_owned(), Variant::String(LINE.to_owned()))
+                .set("args".to_owned(), Variant::String(TAIL.to_owned()));
+
+            assert_eq!(matched_line(&descriptor, &args), LINE);
+        }
+
+        fn username_only() -> Option<VariableSchema> {
+            Some(VariableSchema {
+                variables: vec![DeclaredVariable {
+                    name: "user".to_owned(),
+                    kind: VariantKind::String,
+                    synthesis: Some(SynthesisHint::Username),
+                }],
+            })
+        }
+
+        fn hinting(name: &str) -> Option<VariableSchema> {
+            Some(VariableSchema {
+                variables: vec![message_variable(name)],
+            })
+        }
+
+        #[rstest]
+        #[case::no_output_schema(None)]
+        #[case::no_message_hint(username_only())]
+        #[case::hinted_variable_absent(hinting("message_text"))]
+        #[case::hinted_variable_not_string(hinting("count"))]
+        fn is_empty_without_string_message_variable(#[case] schema: Option<VariableSchema>) {
+            let descriptor = CommandDescriptor {
+                schema,
+                ..CommandDescriptor::command()
+            };
+            let args = ArgStack::new()
+                .set("user".to_owned(), Variant::String("alice".to_owned()))
+                .set("count".to_owned(), Variant::Int(3));
+
+            assert_eq!(matched_line(&descriptor, &args), "");
+        }
+    }
+
+    mod viewer_digest {
+        use super::*;
+
+        #[test]
+        fn matches_bridge_digest_for_same_author() {
+            let event = command_event(LINE, "alice", vec![]);
+
+            assert_eq!(viewer_digest(&event), Some(identity_digest("alice")));
+        }
+
+        #[rstest]
+        #[case::no_chat_envelope(json!({ "line": LINE }))]
+        #[case::malformed_chat_envelope(json!({ (ChatPayload::KEY): 42 }))]
+        #[case::empty_author(json!({
+            (ChatPayload::KEY): serde_json::to_value(chat_payload("", LINE, vec![])).unwrap(),
+        }))]
+        fn is_absent_without_usable_chat_author(#[case] payload: serde_json::Value) {
+            let event = Event::new(EventSource::Twitch, "test.chat.message", payload);
+
+            assert!(viewer_digest(&event).is_none());
+        }
+    }
+
+    mod chat_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn stream_event_trigger_run_carries_its_chat_event() {
+            let (_bus, mut evaluator) = chat_event_harness();
+            let event = Event::new(EventSource::Twitch, "twitch.channel.raid", json!({}));
+
+            let args = evaluator.decide(&prefix_instance("twitch.raid"), &event);
+
+            assert_eq!(
+                args.as_ref()
+                    .and_then(forge_registry::ChatEventKind::of_run),
+                Some(forge_registry::ChatEventKind::Raid)
+            );
+        }
+
+        #[tokio::test]
+        async fn plain_chat_trigger_run_carries_no_chat_event() {
+            let (_bus, mut evaluator) = chat_event_harness();
+            let event = Event::new(
+                EventSource::Twitch,
+                "twitch.channel.chat.message",
+                json!({}),
+            );
+
+            let args = evaluator
+                .decide(&prefix_instance("twitch.chat"), &event)
+                .unwrap();
+
+            assert_eq!(args.get(forge_registry::CHAT_EVENT_VARIABLE), None);
+        }
+    }
+
+    mod kind_prefix {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch_chat_message(
+            "twitch.chat.message",
+            EventSource::Twitch,
+            "twitch.channel.chat.message"
+        )]
+        #[case::youtube_chat_message(
+            "youtube.chat.message",
+            EventSource::YouTube,
+            "youtube.chat.message"
+        )]
+        #[case::twitch_unban("twitch.unban", EventSource::Twitch, "twitch.channel.unban")]
+        #[case::youtube_member("youtube.member", EventSource::YouTube, "youtube.channel.member")]
+        #[tokio::test]
+        async fn platform_trigger_fires_on_exact_kind_its_prefix_names(
+            #[case] id: &str,
+            #[case] source: EventSource,
+            #[case] kind: &str,
+        ) {
+            let (_bus, mut evaluator) = prefix_harness();
+
+            let decision =
+                evaluator.decide(&prefix_instance(id), &Event::new(source, kind, json!({})));
+
+            assert!(decision.is_some());
+        }
+
+        #[rstest]
+        #[case::twitch_chat_message_delete(
+            "twitch.chat.message",
+            EventSource::Twitch,
+            "twitch.channel.chat.message_delete"
+        )]
+        #[case::youtube_chat_message_deleted(
+            "youtube.chat.message",
+            EventSource::YouTube,
+            "youtube.chat.message_deleted"
+        )]
+        #[case::twitch_unban_request(
+            "twitch.unban",
+            EventSource::Twitch,
+            "twitch.channel.unban_request.create"
+        )]
+        #[case::youtube_member_gift(
+            "youtube.member",
+            EventSource::YouTube,
+            "youtube.channel.member_gift"
+        )]
+        #[case::youtube_member_milestone(
+            "youtube.member",
+            EventSource::YouTube,
+            "youtube.channel.member_milestone"
+        )]
+        #[tokio::test]
+        async fn platform_trigger_ignores_sibling_kind_sharing_prefix_text(
+            #[case] id: &str,
+            #[case] source: EventSource,
+            #[case] sibling: &str,
+        ) {
+            let (_bus, mut evaluator) = prefix_harness();
+
+            let decision = evaluator.decide(
+                &prefix_instance(id),
+                &Event::new(source, sibling, json!({})),
+            );
+
+            assert!(decision.is_none());
+        }
+    }
+
+    mod catalog_write {
+        use super::*;
+
+        #[rstest]
+        #[case::create_and_link_target(CatalogWrite::CreateAndLinkTarget)]
+        #[case::enable_target_action(CatalogWrite::EnableTargetAction)]
+        #[case::enable_target_instance(CatalogWrite::EnableTargetInstance)]
+        #[case::disable_target_action(CatalogWrite::DisableTargetAction)]
+        #[case::delete_target_action(CatalogWrite::DeleteTargetAction)]
+        #[case::disable_target_instance(CatalogWrite::DisableTargetInstance)]
+        #[case::rename_target_event(CatalogWrite::RenameTargetEvent)]
+        #[case::unlink_target(CatalogWrite::UnlinkTarget)]
+        #[case::move_target_to_unscheduled_queue(CatalogWrite::MoveTargetToUnscheduledQueue)]
+        #[tokio::test]
+        async fn next_event_is_evaluated_against_returned_write(#[case] write: CatalogWrite) {
+            let rig = catalog_rig(write).await;
+            assert_eq!(rig.target_fires().await, !write.fires_after());
+
+            rig.apply(write).await;
+
+            assert_eq!(rig.target_fires().await, write.fires_after());
+        }
+    }
+
+    mod timer_tick {
+        use super::*;
+
+        #[tokio::test]
+        async fn tick_fires_timer_instance_it_names() {
+            let (_bus, mut evaluator) = timer_harness();
+            let named = timer_instance(PlatformScope::Any);
+
+            assert!(evaluator.decide(&named, &tick_for(&named)).is_some());
+        }
+
+        #[tokio::test]
+        async fn tick_skips_timer_instance_it_does_not_name() {
+            let (_bus, mut evaluator) = timer_harness();
+            let named = timer_instance(PlatformScope::Any);
+            let other = timer_instance(PlatformScope::Any);
+
+            assert!(evaluator.decide(&other, &tick_for(&named)).is_none());
+        }
+
+        #[tokio::test]
+        async fn platform_scoped_timer_fires_on_its_own_tick() {
+            let (_bus, mut evaluator) = timer_harness();
+            let kick_only = PlatformScope::Only(BTreeSet::from([PlatformId::Kick]));
+            let named = timer_instance(kick_only);
+
+            assert!(evaluator.decide(&named, &tick_for(&named)).is_some());
+        }
+
+        #[rstest]
+        #[case::missing_instance_id(json!({}))]
+        #[case::numeric_instance_id(json!({ "instance_id": 7 }))]
+        #[case::empty_instance_id(json!({ "instance_id": "" }))]
+        #[tokio::test]
+        async fn ignores_tick_without_usable_instance_id(#[case] payload: serde_json::Value) {
+            let (_bus, mut evaluator) = timer_harness();
+            let named = timer_instance(PlatformScope::Any);
+            let tick = Event::new(
+                EventSource::Timer,
+                crate::triggers::TIMER_TICK_KIND,
+                payload,
+            );
+
+            assert!(evaluator.decide(&named, &tick).is_none());
+        }
+
+        #[tokio::test]
+        async fn untargeted_trigger_ignores_instance_id_in_payload() {
+            let (_bus, mut evaluator) = timer_harness();
+            let chat = prefix_instance("twitch.chat.message");
+            let event = Event::new(
+                EventSource::Twitch,
+                "twitch.channel.chat.message",
+                json!({ "instance_id": TriggerInstanceId::new() }),
+            );
+
+            assert!(evaluator.decide(&chat, &event).is_some());
+        }
+    }
+
+    mod cooldown {
+        use super::*;
+
+        #[rstest]
+        #[case::global_paused(true, Refusal::Paused)]
+        #[case::global_overflow(true, Refusal::Overflow)]
+        #[case::global_deleted(true, Refusal::Deleted)]
+        #[case::per_viewer_paused(false, Refusal::Paused)]
+        #[case::per_viewer_overflow(false, Refusal::Overflow)]
+        #[case::per_viewer_deleted(false, Refusal::Deleted)]
+        #[tokio::test]
+        async fn run_every_queue_refuses_leaves_window_unspent(
+            #[case] global: bool,
+            #[case] refusal: Refusal,
+        ) {
+            let mut rig = CooldownRig::new(global).await;
+            let queue = rig.bound_queue().await;
+            refuse(&rig, queue, refusal).await;
+
+            rig.fire().await;
+
+            assert!(rig.window_is_open());
+        }
+
+        #[rstest]
+        #[case::global(true)]
+        #[case::per_viewer(false)]
+        #[tokio::test]
+        async fn run_queue_accepts_spends_window(#[case] global: bool) {
+            let mut rig = CooldownRig::new(global).await;
+            rig.bound_queue().await;
+
+            rig.fire().await;
+
+            assert!(!rig.window_is_open());
+        }
+
+        #[tokio::test]
+        async fn run_held_in_buffering_queue_spends_window() {
+            let mut rig = CooldownRig::new(true).await;
+            let queue = rig.bound_queue().await;
+            rig.fixture
+                .scheduler
+                .set_mode(queue, QueueMode::HOLDING)
+                .await
+                .unwrap();
+
+            rig.fire().await;
+
+            assert!(!rig.window_is_open());
+        }
+
+        #[rstest]
+        #[case::first_queue_refuses(0)]
+        #[case::second_queue_refuses(1)]
+        #[tokio::test]
+        async fn fan_out_with_one_accepting_queue_spends_window(#[case] refused_index: usize) {
+            let mut rig = CooldownRig::new(true).await;
+            let queues = [rig.bound_queue().await, rig.bound_queue().await];
+            refuse(&rig, queues[refused_index], Refusal::Paused).await;
+
+            rig.fire().await;
+
+            assert!(!rig.window_is_open());
+        }
+
+        #[tokio::test]
+        async fn refused_event_leaves_earlier_viewers_window_spent() {
+            let mut rig = CooldownRig::new(false).await;
+            let queue = rig.bound_queue().await;
+            rig.fire().await;
+            rig.fixture
+                .scheduler
+                .set_mode(queue, QueueMode::PAUSED)
+                .await
+                .unwrap();
+
+            rig.fire().await;
+
+            assert!(!rig.window_is_open());
+        }
+
+        #[tokio::test]
+        async fn next_accepted_run_spends_window_left_by_refusal() {
+            let mut rig = CooldownRig::new(true).await;
+            let queue = rig.bound_queue().await;
+            rig.fixture
+                .scheduler
+                .set_mode(queue, QueueMode::PAUSED)
+                .await
+                .unwrap();
+            rig.fire().await;
+            rig.fixture
+                .scheduler
+                .set_mode(queue, QueueMode::RUNNING)
+                .await
+                .unwrap();
+
+            rig.fire().await;
+
+            assert!(!rig.window_is_open());
+        }
+
+        fn test_marked_event() -> Event {
+            let mut event = command_event(LINE, "alice", vec![]);
+            event.mark_test_in_object_payload();
+            event
+        }
+
+        fn replayed_event() -> Event {
+            let mut event = command_event(LINE, "alice", vec![]);
+            event.replay = true;
+            event
+        }
+
+        #[rstest]
+        #[case::test_marked(test_marked_event())]
+        #[case::replayed(replayed_event())]
+        #[tokio::test]
+        async fn rehearsal_event_fires_while_window_is_spent(#[case] rehearsal: Event) {
+            let mut rig = CooldownRig::new(true).await;
+            rig.bound_queue().await;
+            rig.fire().await;
+            let instance = rig.instance.clone();
+
+            assert!(rig.evaluator.decide(&instance, &rehearsal).is_some());
+        }
+
+        #[rstest]
+        #[case::test_marked(test_marked_event())]
+        #[case::replayed(replayed_event())]
+        #[tokio::test]
+        async fn rehearsal_run_leaves_window_unspent(#[case] rehearsal: Event) {
+            let mut rig = CooldownRig::new(true).await;
+            rig.bound_queue().await;
+
+            rig.evaluator.handle(&rehearsal).await;
+
+            assert!(rig.window_is_open());
+        }
+    }
+
+    mod own_echo {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        #[tokio::test(start_paused = true)]
+        async fn forge_echo_never_reaches_broadcaster_only_command(#[case] platform: PlatformId) {
+            let mut evaluator = past_cold_start_guard(platform).await;
+
+            assert!(!fires_after(
+                &mut evaluator,
+                &[automation_attempt(platform, LINE, None)],
+                &broadcaster_only(false),
+                &streamer_line(platform, LINE)
+            ));
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        #[tokio::test(start_paused = true)]
+        async fn streamer_line_keeps_broadcaster_standing_when_nothing_sent(
+            #[case] platform: PlatformId,
+        ) {
+            let mut evaluator = past_cold_start_guard(platform).await;
+
+            assert!(fires_after(
+                &mut evaluator,
+                &[],
+                &broadcaster_only(true),
+                &streamer_line(platform, LINE)
+            ));
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        #[tokio::test(start_paused = true)]
+        async fn streamer_line_keeps_broadcaster_standing_after_composer_line(
+            #[case] platform: PlatformId,
+        ) {
+            let mut evaluator = past_cold_start_guard(platform).await;
+            let composer = attempt(platform, LINE, forge_events::SendOrigin::Operator, None);
+
+            assert!(fires_after(
+                &mut evaluator,
+                &[composer],
+                &broadcaster_only(true),
+                &streamer_line(platform, LINE)
+            ));
+        }
+
+        #[tokio::test]
+        async fn streamer_line_loses_broadcaster_standing_before_receive_is_healthy() {
+            assert!(!fires_after(
+                &mut echo_harness(PlatformId::Twitch),
+                &[],
+                &broadcaster_only(true),
+                &streamer_line(PlatformId::Twitch, LINE)
+            ));
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        #[tokio::test(start_paused = true)]
+        async fn forge_never_retriggers_itself_through_own_echo(#[case] platform: PlatformId) {
             let mut evaluator = past_cold_start_guard(platform).await;
             let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
 
-            assert!(
-                !fires_after(
-                    &mut evaluator,
-                    &[automation_attempt(platform, LINE, None)],
-                    &instance,
-                    &streamer_line(platform, LINE)
-                ),
-                "{platform:?}"
-            );
+            assert!(!fires_after(
+                &mut evaluator,
+                &[automation_attempt(platform, LINE, None)],
+                &instance,
+                &streamer_line(platform, LINE)
+            ));
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn forge_echo_fires_with_everyone_standing_when_bot_messages_are_allowed() {
-        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
-        let everyone = instance_ignoring_bot_messages(false);
+        #[tokio::test(start_paused = true)]
+        async fn forge_echo_fires_with_everyone_standing_when_bot_messages_allowed() {
+            let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
+            let everyone = instance_ignoring_bot_messages(false);
 
-        assert!(fires_after(
-            &mut evaluator,
-            &[automation_attempt(PlatformId::Kick, LINE, None)],
-            &everyone,
-            &streamer_line(PlatformId::Kick, LINE)
-        ));
-    }
+            assert!(fires_after(
+                &mut evaluator,
+                &[automation_attempt(PlatformId::Kick, LINE, None)],
+                &everyone,
+                &streamer_line(PlatformId::Kick, LINE)
+            ));
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn unverified_own_line_fires_trigger_ignoring_bot_messages() {
-        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
-        let streamer_send = automation_attempt(
-            PlatformId::Kick,
-            "welcome!",
-            Some(forge_events::SenderRole::Streamer),
-        );
+        fn streamer_send() -> Event {
+            automation_attempt(
+                PlatformId::Kick,
+                "welcome!",
+                Some(forge_events::SenderRole::Streamer),
+            )
+        }
 
-        assert!(fires_after(
-            &mut evaluator,
-            &[streamer_send],
-            &instance_ignoring_bot_messages(true),
-            &streamer_line(PlatformId::Kick, LINE)
-        ));
-    }
+        #[tokio::test(start_paused = true)]
+        async fn unverified_own_line_fires_trigger_ignoring_bot_messages() {
+            let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn unverified_own_line_loses_broadcaster_standing() {
-        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
-        let streamer_send = automation_attempt(
-            PlatformId::Kick,
-            "welcome!",
-            Some(forge_events::SenderRole::Streamer),
-        );
+            assert!(fires_after(
+                &mut evaluator,
+                &[streamer_send()],
+                &instance_ignoring_bot_messages(true),
+                &streamer_line(PlatformId::Kick, LINE)
+            ));
+        }
 
-        assert!(!fires_after(
-            &mut evaluator,
-            &[streamer_send],
-            &broadcaster_only(true),
-            &streamer_line(PlatformId::Kick, LINE)
-        ));
+        #[tokio::test(start_paused = true)]
+        async fn unverified_own_line_loses_broadcaster_standing() {
+            let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
+
+            assert!(!fires_after(
+                &mut evaluator,
+                &[streamer_send()],
+                &broadcaster_only(true),
+                &streamer_line(PlatformId::Kick, LINE)
+            ));
+        }
     }
 }

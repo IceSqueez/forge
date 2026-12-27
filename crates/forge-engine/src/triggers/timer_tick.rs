@@ -205,6 +205,7 @@ fn payload_int(event: &Event, field: &str) -> i64 {
 #[cfg(test)]
 mod tests {
     use forge_registry::{SynthesisSample, declared_variables, synthesize_args};
+    use rstest::rstest;
 
     use super::*;
 
@@ -214,67 +215,86 @@ mod tests {
         config
     }
 
-    #[test]
-    fn interval_is_clamped_to_one_through_one_day_of_minutes() {
-        for (configured, effective) in [(0, 1), (1, 1), (30, 30), (1440, 1440), (1441, 1440)] {
+    mod timer_schedule {
+        use super::*;
+
+        #[rstest]
+        #[case::below_minimum(0, 1)]
+        #[case::minimum(1, 1)]
+        #[case::inside_range(30, 30)]
+        #[case::maximum(1440, 1440)]
+        #[case::above_maximum(1441, 1440)]
+        fn clamps_interval_to_one_minute_through_one_day(
+            #[case] configured: i64,
+            #[case] effective: u64,
+        ) {
             let schedule =
                 TimerSchedule::from_config(&config_with(INTERVAL_MINUTES_KEY, configured));
-            assert_eq!(
-                schedule.interval(),
-                Duration::from_secs(effective * 60),
-                "configured {configured}"
-            );
-        }
-    }
 
-    #[test]
-    fn minimum_chat_messages_is_clamped_to_zero_through_one_thousand() {
-        for (configured, effective) in [(-1, 0), (0, 0), (1000, 1000), (1001, 1000)] {
+            assert_eq!(schedule.interval(), Duration::from_secs(effective * 60));
+        }
+
+        #[rstest]
+        #[case::below_minimum(-1, 0)]
+        #[case::minimum(0, 0)]
+        #[case::maximum(1000, 1000)]
+        #[case::above_maximum(1001, 1000)]
+        fn clamps_min_chat_messages_to_zero_through_one_thousand(
+            #[case] configured: i64,
+            #[case] effective: u64,
+        ) {
             let schedule =
                 TimerSchedule::from_config(&config_with(MIN_CHAT_MESSAGES_KEY, configured));
+
+            assert_eq!(u64::from(schedule.min_chat_messages), effective);
+        }
+
+        #[test]
+        fn falls_back_to_thirty_minutes_when_interval_missing() {
+            let schedule = TimerSchedule::from_config(&TriggerConfig::new());
+
+            assert_eq!(schedule.interval(), Duration::from_secs(30 * 60));
+        }
+
+        #[test]
+        fn tick_event_exposes_schedule_variables() {
+            let schedule = TimerSchedule::from_config(&config_with(INTERVAL_MINUTES_KEY, 15));
+            let event = schedule.tick_event(TriggerInstanceId::new(), 7);
+
+            let args = TimerTickDescriptor.variables().unwrap().arg_stack(&event);
+
             assert_eq!(
-                schedule.min_chat_messages, effective,
-                "configured {configured}"
+                (
+                    args.get("timer.interval_minutes").cloned(),
+                    args.get("timer.message_count").cloned()
+                ),
+                (Some(Variant::Int(15)), Some(Variant::Int(7)))
             );
         }
     }
 
-    #[test]
-    fn missing_interval_falls_back_to_thirty_minutes() {
-        let schedule = TimerSchedule::from_config(&TriggerConfig::new());
-        assert_eq!(schedule.interval(), Duration::from_secs(30 * 60));
-    }
+    mod synthesis {
+        use super::*;
 
-    #[test]
-    fn tick_event_exposes_interval_and_message_count_as_variables() {
-        let schedule = TimerSchedule::from_config(&config_with(INTERVAL_MINUTES_KEY, 15));
-        let event = schedule.tick_event(TriggerInstanceId::new(), 7);
+        #[rstest]
+        #[case::interval("timer.interval_minutes", MIN_INTERVAL_MINUTES..=MAX_INTERVAL_MINUTES)]
+        #[case::message_count("timer.message_count", 0..=SYNTHESIZED_MESSAGE_COUNT_CEILING)]
+        fn synthesizes_variable_within_its_bounds(
+            #[case] name: &str,
+            #[case] bounds: std::ops::RangeInclusive<i64>,
+        ) {
+            let variables = declared_variables(&TimerTickDescriptor).unwrap();
 
-        let args = TimerTickDescriptor.variables().unwrap().arg_stack(&event);
+            let args = synthesize_args(
+                &variables,
+                &SynthesisSample::stable(TimerTickDescriptor.platform_contract()),
+            );
 
-        assert_eq!(
-            (
-                args.get("timer.interval_minutes").cloned(),
-                args.get("timer.message_count").cloned()
-            ),
-            (Some(Variant::Int(15)), Some(Variant::Int(7)))
-        );
-    }
-
-    #[test]
-    fn test_run_synthesizes_both_timer_variables_within_their_bounds() {
-        let variables = declared_variables(&TimerTickDescriptor).unwrap();
-        let args = synthesize_args(
-            &variables,
-            &SynthesisSample::stable(TimerTickDescriptor.platform_contract()),
-        );
-
-        let interval = args.get("timer.interval_minutes").cloned();
-        let count = args.get("timer.message_count").cloned();
-        assert!(
-            matches!(interval, Some(Variant::Int(n)) if (MIN_INTERVAL_MINUTES..=MAX_INTERVAL_MINUTES).contains(&n))
-                && matches!(count, Some(Variant::Int(n)) if (0..=SYNTHESIZED_MESSAGE_COUNT_CEILING).contains(&n)),
-            "interval {interval:?}, count {count:?}"
-        );
+            let value = args.get(name).cloned();
+            assert!(
+                matches!(value, Some(Variant::Int(n)) if bounds.contains(&n)),
+                "{value:?}"
+            );
+        }
     }
 }

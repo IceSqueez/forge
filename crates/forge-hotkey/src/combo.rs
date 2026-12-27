@@ -107,132 +107,10 @@ impl<'de> Deserialize<'de> for HotkeyCombo {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn parse_canonicalises_case_aliases_and_modifier_order() {
-        for (input, canonical) in [
-            ("a", "A"),
-            ("ctrl+shift+a", "Ctrl+Shift+A"),
-            ("CTRL+SHIFT+A", "Ctrl+Shift+A"),
-            ("Shift+Ctrl+A", "Ctrl+Shift+A"),
-            ("Meta+Alt+F1", "Alt+Meta+F1"),
-            ("Ctrl+Ctrl+A", "Ctrl+A"),
-            ("Control+A", "Ctrl+A"),
-            ("Option+A", "Alt+A"),
-            ("Cmd+A", "Meta+A"),
-            ("Super+A", "Meta+A"),
-            ("Win+A", "Meta+A"),
-            ("ctrl+del", "Ctrl+Delete"),
-            ("ctrl+ins", "Ctrl+Insert"),
-            ("ctrl+home", "Ctrl+Home"),
-            ("ctrl+end", "Ctrl+End"),
-            ("ctrl+pgup", "Ctrl+PageUp"),
-            ("ctrl+pgdn", "Ctrl+PageDown"),
-            ("ctrl+backspace", "Ctrl+Backspace"),
-            ("ctrl+tab", "Ctrl+Tab"),
-            ("ctrl+return", "Ctrl+Enter"),
-            ("ctrl+esc", "Ctrl+Escape"),
-            ("ctrl+space", "Ctrl+Space"),
-            ("ctrl+up", "Ctrl+ArrowUp"),
-            ("ctrl+down", "Ctrl+ArrowDown"),
-            ("ctrl+left", "Ctrl+ArrowLeft"),
-            ("ctrl+right", "Ctrl+ArrowRight"),
-            ("ctrl+numpad5", "Ctrl+Num5"),
-            (" Ctrl + F5 ", "Ctrl+F5"),
-        ] {
-            assert_eq!(
-                HotkeyCombo::parse(input).unwrap().as_str(),
-                canonical,
-                "wrong canonical form for {input:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn canonical_or_raw_trims_drops_blanks_and_keeps_unparsable_text() {
-        for (raw, expected) in [
-            ("", None),
-            ("   ", None),
-            (" ctrl+f1 ", Some("Ctrl+F1")),
-            (" not a combo ", Some("not a combo")),
-        ] {
-            assert_eq!(
-                HotkeyCombo::canonical_or_raw(raw).as_deref(),
-                expected,
-                "raw {raw:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn parse_accepts_every_function_key_and_digit() {
-        let function_keys = (1..=12u8).map(|n| (format!("ctrl+f{n}"), format!("Ctrl+F{n}")));
-        let digits = (0..=9u8).map(|d| (format!("ctrl+{d}"), format!("Ctrl+{d}")));
-        for (input, canonical) in function_keys.chain(digits) {
-            assert_eq!(HotkeyCombo::parse(&input).unwrap().as_str(), canonical);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn cmdorctrl_resolves_to_meta_on_macos() {
-        let c = HotkeyCombo::parse("CmdOrCtrl+Shift+1").unwrap();
-        assert_eq!(c.as_str(), "Shift+Meta+1");
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn cmdorctrl_resolves_to_ctrl_on_non_macos() {
-        let c = HotkeyCombo::parse("CmdOrCtrl+Shift+1").unwrap();
-        assert_eq!(c.as_str(), "Ctrl+Shift+1");
-    }
-
-    #[test]
-    fn parse_rejects_malformed_combos_and_echoes_the_input() {
-        for bad in [
-            "",
-            "+",
-            "Ctrl+",
-            "Ctrl++A",
-            "Ctrl+Shift",
-            "Ctrl+XYZ123",
-            "A+B",
-            "F13",
-        ] {
-            assert!(
-                matches!(HotkeyCombo::parse(bad), Err(HotkeyError::InvalidCombo(ref echoed)) if echoed == bad),
-                "expected InvalidCombo({bad:?})"
-            );
-        }
-    }
-
-    #[test]
-    fn only_modifier_less_typing_keys_swallow_typing_and_only_where_the_grab_consumes_the_key() {
-        for (input, typing_key) in [
-            ("A", true),
-            ("1", true),
-            ("Num1", true),
-            ("Space", true),
-            ("Enter", true),
-            ("Tab", true),
-            ("Backspace", true),
-            ("F5", false),
-            ("Escape", false),
-            ("Delete", false),
-            ("ArrowUp", false),
-            ("Ctrl+A", false),
-            ("Shift+1", false),
-            ("Alt+Space", false),
-        ] {
-            let expected = typing_key && cfg!(any(target_os = "windows", target_os = "macos"));
-            assert_eq!(
-                HotkeyCombo::parse(input).unwrap().swallows_typing(),
-                expected,
-                "wrong verdict for {input:?}"
-            );
-        }
-    }
     const STORED_KEY_TOKENS: &[(&str, &str)] = &[
         ("a", "A"),
         ("b", "B"),
@@ -338,125 +216,200 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_key_token_stored_combos_may_hold_keeps_its_canonical_form() {
-        for &(token, canonical) in STORED_KEY_TOKENS {
-            for spelling in [token.to_owned(), token.to_ascii_uppercase()] {
-                for (input, expected) in [
-                    (spelling.clone(), canonical.to_owned()),
-                    (
-                        format!("shift+ctrl+{spelling}"),
-                        format!("Ctrl+Shift+{canonical}"),
-                    ),
-                ] {
-                    let parsed = HotkeyCombo::parse(&input)
-                        .unwrap_or_else(|e| panic!("{input:?} no longer parses: {e}"));
-                    assert_eq!(parsed.as_str(), expected, "for {input:?}");
+    mod parse {
+        use super::*;
+
+        #[rstest]
+        #[case::lower_case_key("a", "A")]
+        #[case::lower_case_modifiers("ctrl+shift+a", "Ctrl+Shift+A")]
+        #[case::upper_case("CTRL+SHIFT+A", "Ctrl+Shift+A")]
+        #[case::modifier_order("Shift+Ctrl+A", "Ctrl+Shift+A")]
+        #[case::meta_after_alt("Meta+Alt+F1", "Alt+Meta+F1")]
+        #[case::duplicate_modifier("Ctrl+Ctrl+A", "Ctrl+A")]
+        #[case::surrounding_whitespace(" Ctrl + F5 ", "Ctrl+F5")]
+        fn canonicalizes(#[case] input: &str, #[case] canonical: &str) {
+            assert_eq!(HotkeyCombo::parse(input).unwrap().as_str(), canonical);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::plus("+")]
+        #[case::trailing_plus("Ctrl+")]
+        #[case::double_plus("Ctrl++A")]
+        #[case::modifiers_only("Ctrl+Shift")]
+        #[case::unknown_key("Ctrl+XYZ123")]
+        #[case::two_keys("A+B")]
+        #[case::f13("F13")]
+        fn rejects_malformed_echoing_input(#[case] bad: &str) {
+            assert!(
+                matches!(HotkeyCombo::parse(bad), Err(HotkeyError::InvalidCombo(ref echoed)) if echoed == bad),
+                "expected InvalidCombo({bad:?})"
+            );
+        }
+
+        #[test]
+        fn round_trips_every_canonical_combo() {
+            let modifier_sets = (0..1u8 << Modifier::ALL.len()).map(|mask| {
+                Modifier::ALL
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(bit, _)| mask & (1 << bit) != 0)
+                    .map(|(_, modifier)| modifier)
+                    .collect::<Modifiers>()
+            });
+            for modifiers in modifier_sets {
+                for key in Key::ALL {
+                    let combo = HotkeyCombo::new(modifiers, key);
+                    assert_eq!(
+                        HotkeyCombo::parse(combo.as_str()).ok(),
+                        Some(combo.clone()),
+                        "{}",
+                        combo.as_str()
+                    );
                 }
             }
         }
     }
 
-    #[test]
-    fn stored_key_tokens_cover_every_key() {
-        for key in Key::ALL {
-            assert!(
-                STORED_KEY_TOKENS
-                    .iter()
-                    .any(|&(_, canonical)| canonical == key.name()),
-                "{key:?} is accepted but missing from the stored-token table"
-            );
+    mod canonical_or_raw {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("", None)]
+        #[case::blank("   ", None)]
+        #[case::trimmed_canonical(" ctrl+f1 ", Some("Ctrl+F1"))]
+        #[case::unparsable_raw(" not a combo ", Some("not a combo"))]
+        fn normalizes_stored_text(#[case] raw: &str, #[case] expected: Option<&str>) {
+            assert_eq!(HotkeyCombo::canonical_or_raw(raw).as_deref(), expected);
         }
     }
 
-    #[test]
-    fn every_modifier_token_stored_combos_may_hold_keeps_its_canonical_form() {
-        for (token, canonical) in [
-            ("ctrl", "Ctrl"),
-            ("control", "Ctrl"),
-            ("shift", "Shift"),
-            ("alt", "Alt"),
-            ("option", "Alt"),
-            ("meta", "Meta"),
-            ("cmd", "Meta"),
-            ("super", "Meta"),
-            ("win", "Meta"),
-            ("cmdorctrl", primary_modifier()),
-            ("commandorcontrol", primary_modifier()),
-        ] {
-            for spelling in [token.to_owned(), token.to_ascii_uppercase()] {
-                let input = format!("{spelling}+F5");
-                assert_eq!(
-                    HotkeyCombo::parse(&input).unwrap().as_str(),
-                    format!("{canonical}+F5"),
-                    "for {input:?}"
-                );
-            }
-        }
-    }
+    mod swallows_typing {
+        use super::*;
 
-    #[test]
-    fn every_key_name_resolves_back_to_its_key() {
-        for key in Key::ALL {
-            assert_eq!(Key::from_alias(key.name()), Some(key), "{key:?}");
+        #[rstest]
+        #[case::letter("A", true)]
+        #[case::digit("1", true)]
+        #[case::numpad("Num1", true)]
+        #[case::space("Space", true)]
+        #[case::enter("Enter", true)]
+        #[case::tab("Tab", true)]
+        #[case::backspace("Backspace", true)]
+        #[case::function_key("F5", false)]
+        #[case::escape("Escape", false)]
+        #[case::delete("Delete", false)]
+        #[case::arrow("ArrowUp", false)]
+        #[case::ctrl_letter("Ctrl+A", false)]
+        #[case::shift_digit("Shift+1", false)]
+        #[case::alt_space("Alt+Space", false)]
+        fn only_for_modifier_less_typing_key_where_grab_consumes_it(
+            #[case] input: &str,
+            #[case] typing_key: bool,
+        ) {
+            let grab_consumes_key = cfg!(any(target_os = "windows", target_os = "macos"));
+
             assert_eq!(
-                Key::from_alias(&key.name().to_ascii_lowercase()),
-                Some(key),
-                "{key:?} lower-case"
+                HotkeyCombo::parse(input).unwrap().swallows_typing(),
+                typing_key && grab_consumes_key
             );
         }
     }
 
-    #[test]
-    fn every_canonical_combo_parses_back_to_itself() {
-        let modifier_sets = (0..1u8 << Modifier::ALL.len()).map(|mask| {
-            Modifier::ALL
-                .into_iter()
-                .enumerate()
-                .filter(|(bit, _)| mask & (1 << bit) != 0)
-                .map(|(_, modifier)| modifier)
-                .collect::<Modifiers>()
-        });
-        for modifiers in modifier_sets {
+    mod stored_tokens {
+        use super::*;
+
+        #[test]
+        fn keep_canonical_form() {
+            for &(token, canonical) in STORED_KEY_TOKENS {
+                for spelling in [token.to_owned(), token.to_ascii_uppercase()] {
+                    for (input, expected) in [
+                        (spelling.clone(), canonical.to_owned()),
+                        (
+                            format!("shift+ctrl+{spelling}"),
+                            format!("Ctrl+Shift+{canonical}"),
+                        ),
+                    ] {
+                        let parsed = HotkeyCombo::parse(&input)
+                            .unwrap_or_else(|e| panic!("{input:?} no longer parses: {e}"));
+                        assert_eq!(parsed.as_str(), expected, "for {input:?}");
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn cover_every_key() {
             for key in Key::ALL {
-                let combo = HotkeyCombo::new(modifiers, key);
-                assert_eq!(
-                    HotkeyCombo::parse(combo.as_str()).ok(),
-                    Some(combo.clone()),
-                    "{}",
-                    combo.as_str()
+                assert!(
+                    STORED_KEY_TOKENS
+                        .iter()
+                        .any(|&(_, canonical)| canonical == key.name()),
+                    "{key:?} is accepted but missing from the stored-token table"
                 );
             }
         }
     }
 
-    #[test]
-    fn deserialize_canonicalises_a_valid_string_and_serializes_it_back() {
-        let combo: HotkeyCombo =
-            serde_json::from_value(serde_json::json!("shift+ctrl+pgup")).unwrap();
+    mod stored_modifier_tokens {
+        use super::*;
 
-        assert_eq!(
-            serde_json::to_value(&combo).unwrap(),
-            serde_json::json!("Ctrl+Shift+PageUp")
-        );
+        #[rstest]
+        #[case::ctrl("ctrl", "Ctrl")]
+        #[case::control("control", "Ctrl")]
+        #[case::shift("shift", "Shift")]
+        #[case::alt("alt", "Alt")]
+        #[case::option("option", "Alt")]
+        #[case::meta("meta", "Meta")]
+        #[case::cmd("cmd", "Meta")]
+        #[case::super_key("super", "Meta")]
+        #[case::win("win", "Meta")]
+        #[case::cmdorctrl("cmdorctrl", primary_modifier())]
+        #[case::commandorcontrol("commandorcontrol", primary_modifier())]
+        fn keep_canonical_form(
+            #[case] token: &str,
+            #[case] canonical: &str,
+            #[values(false, true)] upper_case: bool,
+        ) {
+            let spelling = if upper_case {
+                token.to_ascii_uppercase()
+            } else {
+                token.to_owned()
+            };
+
+            assert_eq!(
+                HotkeyCombo::parse(&format!("{spelling}+F5"))
+                    .unwrap()
+                    .as_str(),
+                format!("{canonical}+F5")
+            );
+        }
     }
 
-    #[test]
-    fn deserialize_rejects_an_invalid_combo_or_a_non_string() {
-        for bad in [
-            serde_json::json!(""),
-            serde_json::json!("Ctrl+"),
-            serde_json::json!("Ctrl+PrintScreen"),
-            serde_json::json!("Hyper+A"),
-            serde_json::json!("A+B"),
-            serde_json::json!(5),
-            serde_json::json!(null),
-            serde_json::json!(["Ctrl", "A"]),
-        ] {
-            assert!(
-                serde_json::from_value::<HotkeyCombo>(bad.clone()).is_err(),
-                "accepted {bad}"
+    mod serde {
+        use super::*;
+
+        #[test]
+        fn round_trips_canonical_form() {
+            let combo: HotkeyCombo =
+                serde_json::from_value(serde_json::json!("shift+ctrl+pgup")).unwrap();
+
+            assert_eq!(
+                serde_json::to_value(&combo).unwrap(),
+                serde_json::json!("Ctrl+Shift+PageUp")
             );
+        }
+
+        #[rstest]
+        #[case::empty(serde_json::json!(""))]
+        #[case::trailing_plus(serde_json::json!("Ctrl+"))]
+        #[case::unsupported_key(serde_json::json!("Ctrl+PrintScreen"))]
+        #[case::unknown_modifier(serde_json::json!("Hyper+A"))]
+        #[case::two_keys(serde_json::json!("A+B"))]
+        #[case::number(serde_json::json!(5))]
+        #[case::null(serde_json::json!(null))]
+        #[case::array(serde_json::json!(["Ctrl", "A"]))]
+        fn rejects(#[case] bad: serde_json::Value) {
+            assert!(serde_json::from_value::<HotkeyCombo>(bad).is_err());
         }
     }
 }

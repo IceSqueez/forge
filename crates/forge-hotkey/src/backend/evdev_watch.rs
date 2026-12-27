@@ -109,11 +109,18 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(30);
     const INOTIFY_QUEUE_LIMIT: &str = "/proc/sys/fs/inotify/max_queued_events";
 
-    #[derive(Debug, Clone, Copy)]
-    enum Arrival {
-        Created,
-        PermissionsChanged,
-        MovedIn,
+    struct InputDir {
+        root: tempfile::TempDir,
+        input: PathBuf,
+        node: PathBuf,
+    }
+
+    fn input_dir() -> InputDir {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input");
+        std::fs::create_dir(&input).unwrap();
+        let node = input.join("event7");
+        InputDir { root, input, node }
     }
 
     async fn next_change(watcher: &mut InputDirWatcher) -> InputDirChange {
@@ -134,76 +141,81 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
-    #[tokio::test]
-    async fn an_event_node_that_is_created_chmodded_or_moved_in_is_reported() {
-        for arrival in [
-            Arrival::Created,
-            Arrival::PermissionsChanged,
-            Arrival::MovedIn,
-        ] {
-            let root = tempfile::tempdir().unwrap();
-            let input = root.path().join("input");
-            let staging = root.path().join("staging");
-            std::fs::create_dir(&input).unwrap();
+    mod watcher {
+        use super::*;
+
+        #[tokio::test]
+        async fn reports_created_event_node() {
+            let dir = input_dir();
+            let mut watcher = InputDirWatcher::new(&dir.input).unwrap();
+
+            std::fs::File::create(&dir.node).unwrap();
+
+            assert_eq!(appeared(&mut watcher).await, vec![dir.node]);
+        }
+
+        #[tokio::test]
+        async fn reports_event_node_whose_permissions_change() {
+            let dir = input_dir();
+            std::fs::File::create(&dir.node).unwrap();
+            let mut watcher = InputDirWatcher::new(&dir.input).unwrap();
+
+            set_mode(&dir.node, 0o640);
+
+            assert_eq!(appeared(&mut watcher).await, vec![dir.node]);
+        }
+
+        #[tokio::test]
+        async fn reports_event_node_moved_in() {
+            let dir = input_dir();
+            let staging = dir.root.path().join("staging");
             std::fs::create_dir(&staging).unwrap();
-            let node = input.join("event7");
-            if matches!(arrival, Arrival::PermissionsChanged) {
-                std::fs::File::create(&node).unwrap();
+            let staged = staging.join("event7");
+            std::fs::File::create(&staged).unwrap();
+            let mut watcher = InputDirWatcher::new(&dir.input).unwrap();
+
+            std::fs::rename(&staged, &dir.node).unwrap();
+
+            assert_eq!(appeared(&mut watcher).await, vec![dir.node]);
+        }
+
+        #[tokio::test]
+        async fn ignores_non_event_entries() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut watcher = InputDirWatcher::new(dir.path()).unwrap();
+
+            std::fs::File::create(dir.path().join("mouse0")).unwrap();
+            std::fs::create_dir(dir.path().join("by-id")).unwrap();
+            std::fs::File::create(dir.path().join("event2")).unwrap();
+
+            assert_eq!(
+                appeared(&mut watcher).await,
+                vec![dir.path().join("event2")]
+            );
+        }
+
+        #[tokio::test]
+        async fn asks_for_rescan_when_queue_overflows() {
+            let dir = tempfile::tempdir().unwrap();
+            let entries = [dir.path().join("mouse0"), dir.path().join("mouse1")];
+            for entry in &entries {
+                std::fs::File::create(entry).unwrap();
             }
-            let mut watcher = InputDirWatcher::new(&input).unwrap();
+            let limit: usize = std::fs::read_to_string(INOTIFY_QUEUE_LIMIT)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            let mut watcher = InputDirWatcher::new(dir.path()).unwrap();
 
-            match arrival {
-                Arrival::Created => {
-                    std::fs::File::create(&node).unwrap();
-                }
-                Arrival::PermissionsChanged => set_mode(&node, 0o640),
-                Arrival::MovedIn => {
-                    let staged = staging.join("event7");
-                    std::fs::File::create(&staged).unwrap();
-                    std::fs::rename(&staged, &node).unwrap();
-                }
+            for change in 0..=limit {
+                set_mode(&entries[change % entries.len()], 0o600);
             }
 
-            assert_eq!(appeared(&mut watcher).await, vec![node], "{arrival:?}");
+            assert!(matches!(
+                next_change(&mut watcher).await,
+                InputDirChange::Rescan
+            ));
         }
-    }
-
-    #[tokio::test]
-    async fn entries_that_are_not_event_nodes_are_not_reported() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut watcher = InputDirWatcher::new(dir.path()).unwrap();
-
-        std::fs::File::create(dir.path().join("mouse0")).unwrap();
-        std::fs::create_dir(dir.path().join("by-id")).unwrap();
-        std::fs::File::create(dir.path().join("event2")).unwrap();
-
-        assert_eq!(
-            appeared(&mut watcher).await,
-            vec![dir.path().join("event2")]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_overflowed_event_queue_asks_for_a_rescan() {
-        let dir = tempfile::tempdir().unwrap();
-        let entries = [dir.path().join("mouse0"), dir.path().join("mouse1")];
-        for entry in &entries {
-            std::fs::File::create(entry).unwrap();
-        }
-        let limit: usize = std::fs::read_to_string(INOTIFY_QUEUE_LIMIT)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        let mut watcher = InputDirWatcher::new(dir.path()).unwrap();
-
-        for change in 0..=limit {
-            set_mode(&entries[change % entries.len()], 0o600);
-        }
-
-        assert!(matches!(
-            next_change(&mut watcher).await,
-            InputDirChange::Rescan
-        ));
     }
 }

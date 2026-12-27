@@ -99,17 +99,19 @@ pub fn combo_keys(combo: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    fn test_half(action: Option<(ActionId, &str)>) -> BindingHalf {
+    fn half(action: Option<&str>) -> BindingHalf {
         BindingHalf {
             instance_id: TriggerInstanceId::new(),
             enabled: true,
-            action: action.map(|(id, name)| (id, name.to_owned())),
+            action: action.map(|name| (ActionId::new(), name.to_owned())),
         }
     }
 
-    fn test_row(press: Option<BindingHalf>, release: Option<BindingHalf>) -> BindingRow {
+    fn row(press: Option<BindingHalf>, release: Option<BindingHalf>) -> BindingRow {
         let key = press
             .as_ref()
             .or(release.as_ref())
@@ -124,76 +126,54 @@ mod tests {
         }
     }
 
-    #[test]
-    fn combo_keys_yields_one_cap_per_token_and_never_an_empty_cap() {
-        let cases: [(&str, Vec<&str>); 4] = [
-            ("Ctrl+Shift+F5", vec!["Ctrl", "Shift", "F5"]),
-            ("A", vec!["A"]),
-            ("Ctrl+", vec!["Ctrl"]),
-            ("", vec![]),
-        ];
+    mod combo_keys {
+        use super::*;
 
-        for (combo, expected) in cases {
-            assert_eq!(combo_keys(combo), expected, "wrong caps for {combo:?}");
+        #[rstest]
+        #[case::three_tokens("Ctrl+Shift+F5", &["Ctrl", "Shift", "F5"])]
+        #[case::single("A", &["A"])]
+        #[case::trailing_plus("Ctrl+", &["Ctrl"])]
+        #[case::empty("", &[])]
+        fn splits_into_non_empty_caps(#[case] combo: &str, #[case] expected: &[&str]) {
+            assert_eq!(combo_keys(combo), expected);
         }
     }
 
-    #[test]
-    fn binding_row_shape_drives_the_badge_and_the_free_edge() {
-        let cases = [
-            (
-                "press only",
-                test_row(Some(test_half(None)), None),
-                (false, false, Some(HotkeyEdge::Release)),
-            ),
-            (
-                "release only",
-                test_row(None, Some(test_half(None))),
-                (false, true, Some(HotkeyEdge::Press)),
-            ),
-            (
-                "both halves",
-                test_row(Some(test_half(None)), Some(test_half(None))),
-                (true, false, None),
-            ),
-        ];
+    mod binding_row {
+        use super::*;
 
-        for (case, row, expected) in cases {
+        #[rstest]
+        #[case::press_only(row(Some(half(None)), None), (false, false, Some(HotkeyEdge::Release)))]
+        #[case::release_only(row(None, Some(half(None))), (false, true, Some(HotkeyEdge::Press)))]
+        #[case::both_halves(row(Some(half(None)), Some(half(None))), (true, false, None))]
+        fn shape_sets_hold_release_edge_free_edge(
+            #[case] row: BindingRow,
+            #[case] expected: (bool, bool, Option<HotkeyEdge>),
+        ) {
             assert_eq!(
                 (row.is_hold(), row.is_release_edge(), row.free_edge()),
-                expected,
-                "wrong (hold, release-edge, free-edge) for a {case} row"
+                expected
             );
         }
-    }
 
-    #[test]
-    fn binding_row_primary_action_reads_the_press_half_whenever_the_row_has_one() {
-        let start = ActionId::new();
-        let stop = ActionId::new();
-        let cases = [
-            (
-                "a hold reports the press half's action",
-                test_row(
-                    Some(test_half(Some((start, "Start")))),
-                    Some(test_half(Some((stop, "Stop")))),
-                ),
-                Some((start, "Start".to_owned())),
-            ),
-            (
-                "a release-only row reports its own action",
-                test_row(None, Some(test_half(Some((stop, "Stop"))))),
-                Some((stop, "Stop".to_owned())),
-            ),
-            (
-                "an unlinked press half is not backfilled from the release half",
-                test_row(Some(test_half(None)), Some(test_half(Some((stop, "Stop"))))),
-                None,
-            ),
-        ];
-
-        for (case, row, expected) in cases {
-            assert_eq!(row.primary_action().cloned(), expected, "wrong when {case}");
+        #[rstest]
+        #[case::hold_uses_press(
+            row(Some(half(Some("Start"))), Some(half(Some("Stop")))),
+            Some("Start")
+        )]
+        #[case::release_only_uses_release(row(None, Some(half(Some("Stop")))), Some("Stop"))]
+        #[case::unlinked_press_not_backfilled(
+            row(Some(half(None)), Some(half(Some("Stop")))),
+            None
+        )]
+        fn primary_action_prefers_press_half(
+            #[case] row: BindingRow,
+            #[case] expected: Option<&str>,
+        ) {
+            assert_eq!(
+                row.primary_action().map(|(_, name)| name.as_str()),
+                expected
+            );
         }
     }
 }

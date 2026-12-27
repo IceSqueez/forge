@@ -560,93 +560,11 @@ mod tests {
         fired
     }
 
-    #[tokio::test]
-    async fn a_key_up_resolves_its_release_from_the_held_map_after_the_modifier_lifted() {
-        let id = HotkeyId(7);
-        let script = [
-            (CTRL, KEY_DOWN),
-            (F1, KEY_DOWN),
-            (CTRL, KEY_UP),
-            (F1, KEY_UP),
-        ];
-
-        let fired = feed(&script, &[(id, "Ctrl+F1")]).await;
-
-        assert_eq!(
-            edges(&fired),
-            vec![
-                (id, "Ctrl+F1", HotkeyEdge::Press),
-                (id, "Ctrl+F1", HotkeyEdge::Release),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn no_edge_leaves_the_backend_for_auto_repeat_or_an_unmatched_key_up() {
-        let id = HotkeyId(7);
-        let cases = [
-            (
-                "auto-repeat while the combo is held",
-                vec![(CTRL, KEY_DOWN), (F1, KEY_DOWN), (F1, AUTO_REPEAT)],
-                1,
-            ),
-            ("key-up for a key that never matched", vec![(X, KEY_UP)], 0),
-        ];
-
-        for (case, script, expected) in cases {
-            let fired = feed(&script, &[(id, "Ctrl+F1")]).await;
-            assert_eq!(fired.len(), expected, "wrong edge count for {case}");
-        }
-    }
-
     fn edges(fired: &[HotkeyFiredEvent]) -> Vec<(HotkeyId, &str, HotkeyEdge)> {
         fired
             .iter()
             .map(|e| (e.id, e.combo.as_str(), e.edge))
             .collect()
-    }
-
-    #[tokio::test]
-    async fn releasing_one_side_of_a_modifier_keeps_the_other_side_held() {
-        let id = HotkeyId(7);
-        let script = [
-            (CTRL, KEY_DOWN),
-            (RIGHT_CTRL, KEY_DOWN),
-            (RIGHT_CTRL, KEY_UP),
-            (F1, KEY_DOWN),
-        ];
-
-        let fired = feed(&script, &[(id, "Ctrl+F1")]).await;
-
-        assert_eq!(edges(&fired), vec![(id, "Ctrl+F1", HotkeyEdge::Press)]);
-    }
-
-    #[tokio::test]
-    async fn syn_dropped_forgets_the_modifiers_held_before_it() {
-        let with_ctrl = HotkeyId(1);
-        let bare = HotkeyId(2);
-        let script = [
-            key_event_bytes(CTRL, KEY_DOWN),
-            syn_dropped_bytes(),
-            key_event_bytes(F1, KEY_DOWN),
-        ];
-
-        let fired = feed_raw(&script, &[(with_ctrl, "Ctrl+F1"), (bare, "F1")]).await;
-
-        assert_eq!(edges(&fired), vec![(bare, "F1", HotkeyEdge::Press)]);
-    }
-
-    #[test]
-    fn every_key_has_a_scancode_no_other_key_or_modifier_claims() {
-        for key in Key::ALL {
-            let code = scancode(key);
-            assert_eq!(key_at(code), Some(key), "{key:?} scancode {code} is shared");
-            assert_eq!(
-                modifier_at(code),
-                None,
-                "{key:?} scancode {code} is a modifier"
-            );
-        }
     }
 
     struct FakeDevice {
@@ -730,53 +648,6 @@ mod tests {
         (pool, fired_rx, closed_tx, closed_rx)
     }
 
-    #[tokio::test]
-    async fn a_device_reader_that_ends_releases_the_combo_it_was_holding() {
-        let id = HotkeyId(7);
-        let device = FakeDevice::new();
-        let mut writer = device.writer();
-        let (mut pool, mut fired_rx, closed_tx, _closed_rx) = device_pool(&[(id, "Ctrl+F1")]);
-        pool.open_device(device.path.clone(), &closed_tx);
-
-        write_keys(&mut writer, &[(CTRL, KEY_DOWN), (F1, KEY_DOWN)]);
-        drop(writer);
-        let press = recv_soon(fired_rx.recv()).await;
-        let release = recv_soon(fired_rx.recv()).await;
-
-        assert_eq!(
-            edges(&[press, release]),
-            vec![
-                (id, "Ctrl+F1", HotkeyEdge::Press),
-                (id, "Ctrl+F1", HotkeyEdge::Release),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_device_reader_that_ends_hands_its_path_back_and_closes_its_fd() {
-        let device = FakeDevice::new();
-        let writer = device.writer();
-        let (mut pool, _fired_rx, closed_tx, mut closed_rx) = device_pool(&[]);
-        pool.open_device(device.path.clone(), &closed_tx);
-
-        drop(writer);
-        let freed = recv_soon(closed_rx.recv()).await;
-
-        assert_eq!((freed, device.open_fd_count()), (device.path.clone(), 0));
-    }
-
-    #[tokio::test]
-    async fn opening_an_already_open_device_again_keeps_a_single_reader() {
-        let device = FakeDevice::new();
-        let _writer = device.writer();
-        let (mut pool, _fired_rx, closed_tx, _closed_rx) = device_pool(&[]);
-
-        pool.open_device(device.path.clone(), &closed_tx);
-        pool.open_device(device.path.clone(), &closed_tx);
-
-        assert_eq!(device.open_fd_count(), 2);
-    }
-
     struct FedDirChanges {
         dir: PathBuf,
         changes: mpsc::UnboundedReceiver<std::io::Result<InputDirChange>>,
@@ -823,95 +694,264 @@ mod tests {
         fired_rx
     }
 
-    #[tokio::test]
-    async fn a_rescan_opens_new_nodes_without_reopening_open_ones() {
-        let id = HotkeyId(7);
-        let dir = tempfile::tempdir().unwrap();
-        let already_open = dir.path().join("event0");
-        let missed = dir.path().join("event1");
-        make_fifo(&already_open, 0o600);
-        let _already_open_writer = fifo_writer(&already_open);
-        let (mut fired_rx, feed) =
-            spawn_fed_pool(dir.path(), vec![already_open.clone()], &[(id, "F1")]);
+    mod key_up {
+        use super::*;
 
-        make_fifo(&missed, 0o600);
-        let mut missed_writer = fifo_writer(&missed);
-        write_keys(&mut missed_writer, &[(F1, KEY_DOWN)]);
-        feed.send(Ok(InputDirChange::Rescan)).unwrap();
-        let press = recv_soon(fired_rx.recv()).await;
+        #[tokio::test]
+        async fn releases_combo_after_modifier_lifted() {
+            let id = HotkeyId(7);
+            let script = [
+                (CTRL, KEY_DOWN),
+                (F1, KEY_DOWN),
+                (CTRL, KEY_UP),
+                (F1, KEY_UP),
+            ];
 
-        assert_eq!(
-            (edges(&[press]), open_fd_count(&already_open)),
-            (vec![(id, "F1", HotkeyEdge::Press)], 2)
-        );
+            let fired = feed(&script, &[(id, "Ctrl+F1")]).await;
+
+            assert_eq!(
+                edges(&fired),
+                vec![
+                    (id, "Ctrl+F1", HotkeyEdge::Press),
+                    (id, "Ctrl+F1", HotkeyEdge::Release),
+                ]
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_failed_directory_watch_drops_the_watch_but_keeps_open_devices_firing() {
-        let id = HotkeyId(7);
-        let dir = tempfile::tempdir().unwrap();
-        let open = dir.path().join("event0");
-        make_fifo(&open, 0o600);
-        let mut open_writer = fifo_writer(&open);
-        let (mut fired_rx, feed) = spawn_fed_pool(dir.path(), vec![open.clone()], &[(id, "F1")]);
+    mod key_event {
+        use rstest::rstest;
 
-        feed.send(Err(std::io::Error::other("watch lost"))).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(30), feed.closed())
-            .await
-            .unwrap();
-        write_keys(&mut open_writer, &[(F1, KEY_DOWN)]);
-        let press = recv_soon(fired_rx.recv()).await;
+        use super::*;
 
-        assert_eq!(edges(&[press]), vec![(id, "F1", HotkeyEdge::Press)]);
+        #[rstest]
+        #[case::auto_repeat(&[(CTRL, KEY_DOWN), (F1, KEY_DOWN), (F1, AUTO_REPEAT)], 1)]
+        #[case::unmatched_key_up(&[(X, KEY_UP)], 0)]
+        #[tokio::test]
+        async fn emits_no_extra_edge(#[case] script: &[(u16, i32)], #[case] expected: usize) {
+            let fired = feed(script, &[(HotkeyId(7), "Ctrl+F1")]).await;
+
+            assert_eq!(fired.len(), expected);
+        }
     }
 
-    #[tokio::test]
-    async fn a_node_unreadable_when_created_is_read_after_its_permissions_change() {
-        use std::os::unix::fs::PermissionsExt;
-        let id = HotkeyId(7);
-        let dir = tempfile::tempdir().unwrap();
-        let locked = dir.path().join("event3");
-        let probe = dir.path().join("event9");
-        let mut fired_rx = spawn_watched_pool(dir.path(), Vec::new(), &[(id, "F1")]);
+    mod modifier {
+        use super::*;
 
-        make_fifo(&locked, 0o000);
-        make_fifo(&probe, 0o600);
-        let mut probe_writer = fifo_writer(&probe);
-        write_keys(&mut probe_writer, &[(F1, KEY_DOWN)]);
-        recv_soon(fired_rx.recv()).await;
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let mut locked_writer = fifo_writer(&locked);
-        write_keys(&mut locked_writer, &[(F1, KEY_DOWN)]);
-        let press = recv_soon(fired_rx.recv()).await;
+        #[tokio::test]
+        async fn stays_held_while_other_side_is_down() {
+            let id = HotkeyId(7);
+            let script = [
+                (CTRL, KEY_DOWN),
+                (RIGHT_CTRL, KEY_DOWN),
+                (RIGHT_CTRL, KEY_UP),
+                (F1, KEY_DOWN),
+            ];
 
-        assert_eq!(edges(&[press]), vec![(id, "F1", HotkeyEdge::Press)]);
+            let fired = feed(&script, &[(id, "Ctrl+F1")]).await;
+
+            assert_eq!(edges(&fired), vec![(id, "Ctrl+F1", HotkeyEdge::Press)]);
+        }
     }
 
-    #[tokio::test]
-    async fn discovery_lists_only_event_nodes_that_open() {
-        let dir = tempfile::tempdir().unwrap();
-        let readable = dir.path().join("event0");
-        make_fifo(&readable, 0o600);
-        make_fifo(&dir.path().join("mouse0"), 0o600);
-        std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join("event1")).unwrap();
+    mod syn_dropped {
+        use super::*;
 
-        let found = discover_input_devices(dir.path()).await.unwrap();
+        #[tokio::test]
+        async fn clears_held_modifiers() {
+            let with_ctrl = HotkeyId(1);
+            let bare = HotkeyId(2);
+            let script = [
+                key_event_bytes(CTRL, KEY_DOWN),
+                syn_dropped_bytes(),
+                key_event_bytes(F1, KEY_DOWN),
+            ];
 
-        assert_eq!(found, vec![readable]);
+            let fired = feed_raw(&script, &[(with_ctrl, "Ctrl+F1"), (bare, "F1")]).await;
+
+            assert_eq!(edges(&fired), vec![(bare, "F1", HotkeyEdge::Press)]);
+        }
     }
 
-    #[tokio::test]
-    async fn discovery_fails_for_a_directory_without_event_nodes_or_a_missing_one() {
-        let empty = tempfile::tempdir().unwrap();
-        let missing = empty.path().join("absent");
+    mod scancode {
+        use super::*;
 
-        let without_nodes = discover_input_devices(empty.path()).await;
-        let without_dir = discover_input_devices(&missing).await;
+        #[test]
+        fn resolves_back_to_its_key() {
+            for key in Key::ALL {
+                let code = scancode(key);
+                assert_eq!(key_at(code), Some(key), "{key:?} scancode {code} is shared");
+            }
+        }
 
-        assert!(matches!(without_nodes, Err(HotkeyError::PermissionDenied)));
-        assert!(matches!(
-            without_dir,
-            Err(HotkeyError::Backend(ref message)) if message.contains("absent")
-        ));
+        #[test]
+        fn is_never_modifier_scancode() {
+            for key in Key::ALL {
+                let code = scancode(key);
+                assert_eq!(
+                    modifier_at(code),
+                    None,
+                    "{key:?} scancode {code} is a modifier"
+                );
+            }
+        }
+    }
+
+    mod device_reader {
+        use super::*;
+
+        #[tokio::test]
+        async fn releases_held_combo_when_it_ends() {
+            let id = HotkeyId(7);
+            let device = FakeDevice::new();
+            let mut writer = device.writer();
+            let (mut pool, mut fired_rx, closed_tx, _closed_rx) = device_pool(&[(id, "Ctrl+F1")]);
+            pool.open_device(device.path.clone(), &closed_tx);
+
+            write_keys(&mut writer, &[(CTRL, KEY_DOWN), (F1, KEY_DOWN)]);
+            drop(writer);
+            let press = recv_soon(fired_rx.recv()).await;
+            let release = recv_soon(fired_rx.recv()).await;
+
+            assert_eq!(
+                edges(&[press, release]),
+                vec![
+                    (id, "Ctrl+F1", HotkeyEdge::Press),
+                    (id, "Ctrl+F1", HotkeyEdge::Release),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_path_closing_fd_when_it_ends() {
+            let device = FakeDevice::new();
+            let writer = device.writer();
+            let (mut pool, _fired_rx, closed_tx, mut closed_rx) = device_pool(&[]);
+            pool.open_device(device.path.clone(), &closed_tx);
+
+            drop(writer);
+            let freed = recv_soon(closed_rx.recv()).await;
+
+            assert_eq!((freed, device.open_fd_count()), (device.path.clone(), 0));
+        }
+    }
+
+    mod device_pool {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_single_reader_when_reopened() {
+            let device = FakeDevice::new();
+            let _writer = device.writer();
+            let (mut pool, _fired_rx, closed_tx, _closed_rx) = device_pool(&[]);
+
+            pool.open_device(device.path.clone(), &closed_tx);
+            pool.open_device(device.path.clone(), &closed_tx);
+
+            assert_eq!(device.open_fd_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn rescan_opens_only_new_nodes() {
+            let id = HotkeyId(7);
+            let dir = tempfile::tempdir().unwrap();
+            let already_open = dir.path().join("event0");
+            let missed = dir.path().join("event1");
+            make_fifo(&already_open, 0o600);
+            let _already_open_writer = fifo_writer(&already_open);
+            let (mut fired_rx, feed) =
+                spawn_fed_pool(dir.path(), vec![already_open.clone()], &[(id, "F1")]);
+
+            make_fifo(&missed, 0o600);
+            let mut missed_writer = fifo_writer(&missed);
+            write_keys(&mut missed_writer, &[(F1, KEY_DOWN)]);
+            feed.send(Ok(InputDirChange::Rescan)).unwrap();
+            let press = recv_soon(fired_rx.recv()).await;
+
+            assert_eq!(
+                (edges(&[press]), open_fd_count(&already_open)),
+                (vec![(id, "F1", HotkeyEdge::Press)], 2)
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_open_devices_firing_when_watch_fails() {
+            let id = HotkeyId(7);
+            let dir = tempfile::tempdir().unwrap();
+            let open = dir.path().join("event0");
+            make_fifo(&open, 0o600);
+            let mut open_writer = fifo_writer(&open);
+            let (mut fired_rx, feed) =
+                spawn_fed_pool(dir.path(), vec![open.clone()], &[(id, "F1")]);
+
+            feed.send(Err(std::io::Error::other("watch lost"))).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(30), feed.closed())
+                .await
+                .unwrap();
+            write_keys(&mut open_writer, &[(F1, KEY_DOWN)]);
+            let press = recv_soon(fired_rx.recv()).await;
+
+            assert_eq!(edges(&[press]), vec![(id, "F1", HotkeyEdge::Press)]);
+        }
+
+        #[tokio::test]
+        async fn opens_node_after_permissions_change() {
+            use std::os::unix::fs::PermissionsExt;
+            let id = HotkeyId(7);
+            let dir = tempfile::tempdir().unwrap();
+            let locked = dir.path().join("event3");
+            let probe = dir.path().join("event9");
+            let mut fired_rx = spawn_watched_pool(dir.path(), Vec::new(), &[(id, "F1")]);
+
+            make_fifo(&locked, 0o000);
+            make_fifo(&probe, 0o600);
+            let mut probe_writer = fifo_writer(&probe);
+            write_keys(&mut probe_writer, &[(F1, KEY_DOWN)]);
+            recv_soon(fired_rx.recv()).await;
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let mut locked_writer = fifo_writer(&locked);
+            write_keys(&mut locked_writer, &[(F1, KEY_DOWN)]);
+            let press = recv_soon(fired_rx.recv()).await;
+
+            assert_eq!(edges(&[press]), vec![(id, "F1", HotkeyEdge::Press)]);
+        }
+    }
+
+    mod discovery {
+        use super::*;
+
+        #[tokio::test]
+        async fn lists_only_openable_event_nodes() {
+            let dir = tempfile::tempdir().unwrap();
+            let readable = dir.path().join("event0");
+            make_fifo(&readable, 0o600);
+            make_fifo(&dir.path().join("mouse0"), 0o600);
+            std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join("event1")).unwrap();
+
+            let found = discover_input_devices(dir.path()).await.unwrap();
+
+            assert_eq!(found, vec![readable]);
+        }
+
+        #[tokio::test]
+        async fn fails_permission_denied_without_event_nodes() {
+            let empty = tempfile::tempdir().unwrap();
+
+            let result = discover_input_devices(empty.path()).await;
+
+            assert!(matches!(result, Err(HotkeyError::PermissionDenied)));
+        }
+
+        #[tokio::test]
+        async fn fails_backend_error_naming_missing_directory() {
+            let empty = tempfile::tempdir().unwrap();
+
+            let result = discover_input_devices(&empty.path().join("absent")).await;
+
+            assert!(matches!(
+                result,
+                Err(HotkeyError::Backend(ref message)) if message.contains("absent")
+            ));
+        }
     }
 }

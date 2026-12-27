@@ -802,31 +802,6 @@ mod tests {
 
     const SESSION: &str = "/org/freedesktop/portal/desktop/session/1_42/forge_sess_0";
 
-    #[tokio::test(start_paused = true)]
-    async fn lost_signals_ask_for_a_resubscribe_only_after_the_delay() {
-        let (restart_tx, mut restart_rx) = mpsc::channel(1);
-
-        let waited = tokio::time::timeout(
-            RESUBSCRIBE_DELAY - Duration::from_millis(1),
-            resubscribe_after(ListenerExit::SignalsLost, &restart_tx),
-        )
-        .await;
-        assert!(waited.is_err());
-        assert!(restart_rx.try_recv().is_err());
-
-        resubscribe_after(ListenerExit::SignalsLost, &restart_tx).await;
-        assert_eq!(restart_rx.try_recv(), Ok(()));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_restarted_owner_asks_for_no_second_resubscribe() {
-        let (restart_tx, mut restart_rx) = mpsc::channel(1);
-
-        resubscribe_after(ListenerExit::OwnerRestarted, &restart_tx).await;
-
-        assert!(restart_rx.try_recv().is_err());
-    }
-
     fn message<B>(interface: &str, member: &str, body: &B) -> zbus::Message
     where
         B: serde::Serialize + zbus::DynamicType,
@@ -849,85 +824,6 @@ mod tests {
         let (_code, decoded): (u32, HashMap<String, OwnedVariant>) =
             msg.body().deserialize().unwrap();
         decoded
-    }
-
-    #[test]
-    fn bound_triggers_reads_each_returned_shortcut_with_its_trigger_description() {
-        let results = bind_response(vec![
-            (
-                "Ctrl+F1",
-                HashMap::from([
-                    (SHORTCUT_DESCRIPTION, Variant::from("Ctrl+F1")),
-                    (SHORTCUT_TRIGGER_DESCRIPTION, Variant::from("Ctrl + F1")),
-                ]),
-            ),
-            (
-                "Alt+X",
-                HashMap::from([(SHORTCUT_DESCRIPTION, Variant::from("Alt+X"))]),
-            ),
-        ]);
-
-        let bound = bound_triggers(&results);
-
-        assert_eq!(
-            bound,
-            HashMap::from([
-                ("Ctrl+F1".to_owned(), "Ctrl + F1".to_owned()),
-                ("Alt+X".to_owned(), String::new()),
-            ])
-        );
-    }
-
-    #[test]
-    fn bound_triggers_is_empty_for_an_empty_subset_or_a_missing_shortcuts_key() {
-        let empty_subset = bind_response(Vec::new());
-        let missing_key: HashMap<String, OwnedVariant> = HashMap::new();
-
-        for results in [empty_subset, missing_key] {
-            assert!(bound_triggers(&results).is_empty());
-        }
-    }
-
-    #[test]
-    fn shortcut_properties_carry_the_preferred_trigger_for_a_supported_combo() {
-        let combo = HotkeyCombo::parse("Ctrl+F1").unwrap();
-
-        let props = shortcut_properties(&combo);
-
-        assert_eq!(
-            props.get(SHORTCUT_PREFERRED_TRIGGER),
-            Some(&Variant::from("CTRL+F1"))
-        );
-    }
-
-    #[test]
-    fn activated_and_deactivated_signals_map_to_press_and_release_of_the_shortcut() {
-        let session = ObjectPath::try_from(SESSION).unwrap();
-        let options: HashMap<&str, Variant<'_>> = HashMap::new();
-        for (member, edge) in [
-            (ACTIVATED_SIGNAL, HotkeyEdge::Press),
-            (DEACTIVATED_SIGNAL, HotkeyEdge::Release),
-        ] {
-            let msg = message(
-                GLOBAL_SHORTCUTS_INTERFACE,
-                member,
-                &(session.clone(), "Ctrl+F1", 123_456_u64, options.clone()),
-            );
-
-            let parsed = parse_shortcut_signal(&msg, edge).unwrap();
-
-            assert_eq!(
-                (parsed.shortcut_id.as_str(), parsed.edge),
-                ("Ctrl+F1", edge)
-            );
-        }
-    }
-
-    #[test]
-    fn a_shortcut_signal_with_an_unexpected_body_is_ignored() {
-        let msg = message(GLOBAL_SHORTCUTS_INTERFACE, ACTIVATED_SIGNAL, &("Ctrl+F1",));
-
-        assert!(parse_shortcut_signal(&msg, HotkeyEdge::Press).is_none());
     }
 
     const CTRL_F1: &str = "Ctrl+F1";
@@ -1232,277 +1128,426 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn every_set_change_binds_the_full_set_once_on_a_fresh_session() {
-        let h = Harness::start().await;
-        let mark = h.portal.mark();
+    mod resubscribe {
+        use super::*;
 
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.register(SECOND, ALT_F2).await.unwrap();
-        h.backend.unregister(FIRST).await.unwrap();
-        h.portal.wait_for_calls(mark + 7).await;
+        #[tokio::test(start_paused = true)]
+        async fn waits_for_delay_when_signals_lost() {
+            let (restart_tx, mut restart_rx) = mpsc::channel(1);
 
-        assert_eq!(
-            h.portal.calls_since(mark),
-            vec![
-                bind(1, &[CTRL_F1]),
-                close(1),
-                create(2),
-                bind(2, &[CTRL_F1, ALT_F2]),
-                close(2),
-                create(3),
-                bind(3, &[ALT_F2]),
-            ]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_rejected_bind_is_reported_and_the_previous_set_is_bound_again() {
-        let h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.portal
-            .reply_to_next_bind(BindReply::Reject("dismissed by the user"));
-
-        let outcome = h.register(SECOND, ALT_F2).await;
-
-        assert!(matches!(
-            outcome,
-            Err(HotkeyError::BindRejected { ref combo, ref reason })
-                if combo == ALT_F2 && reason == "dismissed by the user"
-        ));
-        assert_eq!(h.portal.calls_since(0).last(), Some(&bind(3, &[CTRL_F1])));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_combo_the_desktop_leaves_out_of_the_bound_set_is_rejected_and_dropped() {
-        let h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.portal.reply_to_next_bind(BindReply::Only(CTRL_F1));
-
-        let left_out = h.register(SECOND, ALT_F2).await;
-        h.register(THIRD, SHIFT_F3).await.unwrap();
-
-        assert!(matches!(
-            left_out,
-            Err(HotkeyError::BindRejected { ref combo, .. }) if combo == ALT_F2
-        ));
-        assert_eq!(
-            h.portal.calls_since(0).last(),
-            Some(&bind(3, &[CTRL_F1, SHIFT_F3]))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn unregistering_rebinds_the_remaining_set_and_reports_its_outcome() {
-        let h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.register(SECOND, ALT_F2).await.unwrap();
-        let mark = h.portal.mark();
-
-        h.backend.unregister(FIRST).await.unwrap();
-
-        assert_eq!(h.portal.calls_since(mark).last(), Some(&bind(3, &[ALT_F2])));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_rejected_rebind_makes_unregister_fail() {
-        let h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.portal
-            .reply_to_next_bind(BindReply::Reject("dismissed by the user"));
-
-        let outcome = h.backend.unregister(FIRST).await;
-
-        assert!(
-            matches!(outcome, Err(HotkeyError::Backend(_))),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn unregistering_an_unknown_hotkey_touches_no_session() {
-        let h = Harness::start().await;
-        let mark = h.portal.mark();
-
-        h.backend.unregister(FIRST).await.unwrap();
-
-        assert_eq!(h.portal.calls_since(mark), Vec::new());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_portal_restart_resubscribes_recreates_the_session_and_rebinds_every_shortcut() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.register(SECOND, ALT_F2).await.unwrap();
-        let mark = h.portal.mark();
-
-        h.portal.restart_daemon();
-        h.next_restart_notice().await;
-        h.portal.wait_for_calls(mark + 3).await;
-
-        assert_eq!(
-            (h.portal.calls_since(mark), h.portal.listener_count()),
-            (
-                vec![
-                    PortalCall::RegisterAppId,
-                    create(3),
-                    bind(3, &[CTRL_F1, ALT_F2])
-                ],
-                2
+            let waited = tokio::time::timeout(
+                RESUBSCRIBE_DELAY - Duration::from_millis(1),
+                resubscribe_after(ListenerExit::SignalsLost, &restart_tx),
             )
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn create_session_after_a_restart_is_retried_with_a_doubling_backoff() {
-        let h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        let mark = h.portal.mark();
-        h.portal.fail_next_creates(SESSION_RECREATE_ATTEMPTS - 1);
-
-        h.portal.restart_daemon();
-        h.portal.wait_for_calls(mark + 5).await;
-
-        let attempts = h.portal.create_times_since(mark);
-        let gaps: Vec<Duration> = attempts.windows(2).map(|w| w[1] - w[0]).collect();
-        assert_eq!(
-            gaps,
-            vec![
-                SESSION_RECREATE_FIRST_BACKOFF,
-                SESSION_RECREATE_FIRST_BACKOFF * 2
-            ]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_session_is_reported_lost_after_the_last_create_attempt_fails() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        let mark = h.portal.mark();
-
-        let reason = h.lose_session_after_a_restart().await;
-
-        assert_eq!(
-            (
-                reason.contains(CREATE_FAILURE),
-                h.portal.create_times_since(mark).len()
-            ),
-            (true, SESSION_RECREATE_ATTEMPTS as usize)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_bind_after_a_lost_session_creates_a_session_instead_of_reusing_the_dead_one() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.lose_session_after_a_restart().await;
-        let mark = h.portal.mark();
-
-        let outcome = h.register(THIRD, SHIFT_F3).await;
-
-        assert!(outcome.is_ok());
-        assert_eq!(
-            h.portal.calls_since(mark),
-            vec![create(2), bind(2, &[CTRL_F1, SHIFT_F3])]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_first_successful_bind_after_a_lost_session_reports_restored_once() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.lose_session_after_a_restart().await;
-
-        h.register(THIRD, SHIFT_F3).await.unwrap();
-        let after_first_bind = h.next_session_event().await;
-        h.register(FOURTH, CTRL_F4).await.unwrap();
-
-        assert!(matches!(after_first_bind, BackendSessionEvent::Restored));
-        assert!(matches!(
-            h.session_events.try_recv(),
-            Err(mpsc::error::TryRecvError::Empty)
-        ));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_shortcut_edge_arriving_while_a_bind_dialog_is_open_is_delivered() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        let mark = h.portal.mark();
-        let release = h.portal.hold_next_bind();
-        let pending = h.register_in_background(SECOND, ALT_F2);
-        h.portal.wait_for_calls(mark + 3).await;
-
-        h.portal
-            .emit(&session_path(2), CTRL_F1, HotkeyEdge::Press)
             .await;
-        let fired = h.next_fired().await;
-        release.send(()).unwrap();
-        pending.await.unwrap().unwrap();
+            assert!(waited.is_err());
+            assert!(restart_rx.try_recv().is_err());
 
-        assert_eq!((fired.id, fired.edge), (FIRST, HotkeyEdge::Press));
+            resubscribe_after(ListenerExit::SignalsLost, &restart_tx).await;
+            assert_eq!(restart_rx.try_recv(), Ok(()));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skipped_when_owner_restarted() {
+            let (restart_tx, mut restart_rx) = mpsc::channel(1);
+
+            resubscribe_after(ListenerExit::OwnerRestarted, &restart_tx).await;
+
+            assert!(restart_rx.try_recv().is_err());
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_restart_during_an_open_bind_dialog_is_recovered_after_the_bind_completes() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        let mark = h.portal.mark();
-        let release = h.portal.hold_next_bind();
-        let pending = h.register_in_background(SECOND, ALT_F2);
-        h.portal.wait_for_calls(mark + 3).await;
+    mod bound_triggers {
+        use rstest::rstest;
 
-        h.portal.restart_daemon();
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        let calls_while_open = h.portal.calls_since(mark).len();
-        release.send(()).unwrap();
-        pending.await.unwrap().unwrap();
-        h.next_restart_notice().await;
-        h.portal.wait_for_calls(mark + 6).await;
+        use super::*;
 
-        assert_eq!(
-            (calls_while_open, h.portal.calls_since(mark)),
-            (
-                3,
+        #[test]
+        fn reads_trigger_description_per_shortcut() {
+            let results = bind_response(vec![
+                (
+                    "Ctrl+F1",
+                    HashMap::from([
+                        (SHORTCUT_DESCRIPTION, Variant::from("Ctrl+F1")),
+                        (SHORTCUT_TRIGGER_DESCRIPTION, Variant::from("Ctrl + F1")),
+                    ]),
+                ),
+                (
+                    "Alt+X",
+                    HashMap::from([(SHORTCUT_DESCRIPTION, Variant::from("Alt+X"))]),
+                ),
+            ]);
+
+            let bound = bound_triggers(&results);
+
+            assert_eq!(
+                bound,
+                HashMap::from([
+                    ("Ctrl+F1".to_owned(), "Ctrl + F1".to_owned()),
+                    ("Alt+X".to_owned(), String::new()),
+                ])
+            );
+        }
+
+        #[rstest]
+        #[case::empty_subset(bind_response(Vec::new()))]
+        #[case::missing_key(HashMap::new())]
+        fn is_empty(#[case] results: HashMap<String, OwnedVariant>) {
+            assert!(bound_triggers(&results).is_empty());
+        }
+    }
+
+    mod shortcut_properties {
+        use super::*;
+
+        #[test]
+        fn carry_preferred_trigger() {
+            let combo = HotkeyCombo::parse("Ctrl+F1").unwrap();
+
+            let props = shortcut_properties(&combo);
+
+            assert_eq!(
+                props.get(SHORTCUT_PREFERRED_TRIGGER),
+                Some(&Variant::from("CTRL+F1"))
+            );
+        }
+    }
+
+    mod shortcut_signal {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::activated_press(ACTIVATED_SIGNAL, HotkeyEdge::Press)]
+        #[case::deactivated_release(DEACTIVATED_SIGNAL, HotkeyEdge::Release)]
+        fn maps_to_edge(#[case] member: &str, #[case] edge: HotkeyEdge) {
+            let session = ObjectPath::try_from(SESSION).unwrap();
+            let options: HashMap<&str, Variant<'_>> = HashMap::new();
+            let msg = message(
+                GLOBAL_SHORTCUTS_INTERFACE,
+                member,
+                &(session, "Ctrl+F1", 123_456_u64, options),
+            );
+
+            let parsed = parse_shortcut_signal(&msg, edge).unwrap();
+
+            assert_eq!(
+                (parsed.shortcut_id.as_str(), parsed.edge),
+                ("Ctrl+F1", edge)
+            );
+        }
+
+        #[test]
+        fn ignores_unexpected_body() {
+            let msg = message(GLOBAL_SHORTCUTS_INTERFACE, ACTIVATED_SIGNAL, &("Ctrl+F1",));
+
+            assert!(parse_shortcut_signal(&msg, HotkeyEdge::Press).is_none());
+        }
+    }
+
+    mod bind {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn rebinds_full_set_on_fresh_session_per_change() {
+            let h = Harness::start().await;
+            let mark = h.portal.mark();
+
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.register(SECOND, ALT_F2).await.unwrap();
+            h.backend.unregister(FIRST).await.unwrap();
+            h.portal.wait_for_calls(mark + 7).await;
+
+            assert_eq!(
+                h.portal.calls_since(mark),
                 vec![
+                    bind(1, &[CTRL_F1]),
                     close(1),
                     create(2),
                     bind(2, &[CTRL_F1, ALT_F2]),
-                    PortalCall::RegisterAppId,
+                    close(2),
                     create(3),
-                    bind(3, &[CTRL_F1, ALT_F2]),
+                    bind(3, &[ALT_F2]),
                 ]
-            )
-        );
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn rejects_combo_left_out_by_desktop() {
+            let h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.portal.reply_to_next_bind(BindReply::Only(CTRL_F1));
+
+            let left_out = h.register(SECOND, ALT_F2).await;
+            h.register(THIRD, SHIFT_F3).await.unwrap();
+
+            assert!(matches!(
+                left_out,
+                Err(HotkeyError::BindRejected { ref combo, .. }) if combo == ALT_F2
+            ));
+            assert_eq!(
+                h.portal.calls_since(0).last(),
+                Some(&bind(3, &[CTRL_F1, SHIFT_F3]))
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_edge_from_a_session_that_is_no_longer_current_is_dropped() {
-        let mut h = Harness::start().await;
-        h.register(FIRST, CTRL_F1).await.unwrap();
-        h.register(SECOND, ALT_F2).await.unwrap();
+    mod rejected_bind {
+        use super::*;
 
-        h.portal
-            .emit(&session_path(1), CTRL_F1, HotkeyEdge::Press)
-            .await;
-        h.portal
-            .emit(&session_path(2), ALT_F2, HotkeyEdge::Press)
-            .await;
-        let first_delivered = h.next_fired().await;
+        #[tokio::test(start_paused = true)]
+        async fn returns_bind_rejected() {
+            let h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.portal
+                .reply_to_next_bind(BindReply::Reject("dismissed by the user"));
 
-        assert_eq!(first_delivered.id, SECOND);
+            let outcome = h.register(SECOND, ALT_F2).await;
+
+            assert!(matches!(
+                outcome,
+                Err(HotkeyError::BindRejected { ref combo, ref reason })
+                    if combo == ALT_F2 && reason == "dismissed by the user"
+            ));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn rebinds_previous_set() {
+            let h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.portal
+                .reply_to_next_bind(BindReply::Reject("dismissed by the user"));
+
+            h.register(SECOND, ALT_F2).await.unwrap_err();
+
+            assert_eq!(h.portal.calls_since(0).last(), Some(&bind(3, &[CTRL_F1])));
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_backend_is_unavailable_when_the_first_session_cannot_be_created() {
-        let portal = FakePortal::new();
-        portal.fail_next_creates(1);
+    mod unregister {
+        use super::*;
 
-        let failure = PortalBackend::new(portal).await.err();
+        #[tokio::test(start_paused = true)]
+        async fn fails_when_rebind_rejected() {
+            let h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.portal
+                .reply_to_next_bind(BindReply::Reject("dismissed by the user"));
 
-        assert!(matches!(
-            failure,
-            Some(HotkeyError::PortalUnavailable { ref reason }) if reason.contains(CREATE_FAILURE)
-        ));
+            let outcome = h.backend.unregister(FIRST).await;
+
+            assert!(
+                matches!(outcome, Err(HotkeyError::Backend(_))),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn touches_no_session_when_id_unknown() {
+            let h = Harness::start().await;
+            let mark = h.portal.mark();
+
+            h.backend.unregister(FIRST).await.unwrap();
+
+            assert_eq!(h.portal.calls_since(mark), Vec::new());
+        }
+    }
+
+    mod portal_restart {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn recreates_session_rebinding_all() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.register(SECOND, ALT_F2).await.unwrap();
+            let mark = h.portal.mark();
+
+            h.portal.restart_daemon();
+            h.next_restart_notice().await;
+            h.portal.wait_for_calls(mark + 3).await;
+
+            assert_eq!(
+                (h.portal.calls_since(mark), h.portal.listener_count()),
+                (
+                    vec![
+                        PortalCall::RegisterAppId,
+                        create(3),
+                        bind(3, &[CTRL_F1, ALT_F2])
+                    ],
+                    2
+                )
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn retries_create_session_with_doubling_backoff() {
+            let h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            let mark = h.portal.mark();
+            h.portal.fail_next_creates(SESSION_RECREATE_ATTEMPTS - 1);
+
+            h.portal.restart_daemon();
+            h.portal.wait_for_calls(mark + 5).await;
+
+            let attempts = h.portal.create_times_since(mark);
+            let gaps: Vec<Duration> = attempts.windows(2).map(|w| w[1] - w[0]).collect();
+            assert_eq!(
+                gaps,
+                vec![
+                    SESSION_RECREATE_FIRST_BACKOFF,
+                    SESSION_RECREATE_FIRST_BACKOFF * 2
+                ]
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn reports_session_lost_when_attempts_run_out() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            let mark = h.portal.mark();
+
+            let reason = h.lose_session_after_a_restart().await;
+
+            assert_eq!(
+                (
+                    reason.contains(CREATE_FAILURE),
+                    h.portal.create_times_since(mark).len()
+                ),
+                (true, SESSION_RECREATE_ATTEMPTS as usize)
+            );
+        }
+    }
+
+    mod lost_session {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn bind_creates_new_session() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.lose_session_after_a_restart().await;
+            let mark = h.portal.mark();
+
+            let outcome = h.register(THIRD, SHIFT_F3).await;
+
+            assert!(outcome.is_ok());
+            assert_eq!(
+                h.portal.calls_since(mark),
+                vec![create(2), bind(2, &[CTRL_F1, SHIFT_F3])]
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn first_bind_reports_restored_once() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.lose_session_after_a_restart().await;
+
+            h.register(THIRD, SHIFT_F3).await.unwrap();
+            let after_first_bind = h.next_session_event().await;
+            h.register(FOURTH, CTRL_F4).await.unwrap();
+
+            assert!(matches!(after_first_bind, BackendSessionEvent::Restored));
+            assert!(matches!(
+                h.session_events.try_recv(),
+                Err(mpsc::error::TryRecvError::Empty)
+            ));
+        }
+    }
+
+    mod open_bind_dialog {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn delivers_edge() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            let mark = h.portal.mark();
+            let release = h.portal.hold_next_bind();
+            let pending = h.register_in_background(SECOND, ALT_F2);
+            h.portal.wait_for_calls(mark + 3).await;
+
+            h.portal
+                .emit(&session_path(2), CTRL_F1, HotkeyEdge::Press)
+                .await;
+            let fired = h.next_fired().await;
+            release.send(()).unwrap();
+            pending.await.unwrap().unwrap();
+
+            assert_eq!((fired.id, fired.edge), (FIRST, HotkeyEdge::Press));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn defers_restart_until_bind_completes() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            let mark = h.portal.mark();
+            let release = h.portal.hold_next_bind();
+            let pending = h.register_in_background(SECOND, ALT_F2);
+            h.portal.wait_for_calls(mark + 3).await;
+
+            h.portal.restart_daemon();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let calls_while_open = h.portal.calls_since(mark).len();
+            release.send(()).unwrap();
+            pending.await.unwrap().unwrap();
+            h.next_restart_notice().await;
+            h.portal.wait_for_calls(mark + 6).await;
+
+            assert_eq!(
+                (calls_while_open, h.portal.calls_since(mark)),
+                (
+                    3,
+                    vec![
+                        close(1),
+                        create(2),
+                        bind(2, &[CTRL_F1, ALT_F2]),
+                        PortalCall::RegisterAppId,
+                        create(3),
+                        bind(3, &[CTRL_F1, ALT_F2]),
+                    ]
+                )
+            );
+        }
+    }
+
+    mod edge {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn dropped_when_session_is_stale() {
+            let mut h = Harness::start().await;
+            h.register(FIRST, CTRL_F1).await.unwrap();
+            h.register(SECOND, ALT_F2).await.unwrap();
+
+            h.portal
+                .emit(&session_path(1), CTRL_F1, HotkeyEdge::Press)
+                .await;
+            h.portal
+                .emit(&session_path(2), ALT_F2, HotkeyEdge::Press)
+                .await;
+            let first_delivered = h.next_fired().await;
+
+            assert_eq!(first_delivered.id, SECOND);
+        }
+    }
+
+    mod start {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn fails_unavailable_when_first_session_fails() {
+            let portal = FakePortal::new();
+            portal.fail_next_creates(1);
+
+            let failure = PortalBackend::new(portal).await.err();
+
+            assert!(matches!(
+                failure,
+                Some(HotkeyError::PortalUnavailable { ref reason }) if reason.contains(CREATE_FAILURE)
+            ));
+        }
     }
 }

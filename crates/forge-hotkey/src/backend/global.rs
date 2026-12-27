@@ -273,26 +273,30 @@ mod tests {
         HotkeyCombo::parse("Ctrl+F5").unwrap()
     }
 
-    #[test]
-    fn a_combo_another_app_already_holds_is_reported_as_a_conflict() {
-        let combo = ctrl_f5();
-        let hotkey = combo_to_hotkey(&combo);
+    mod manager_error {
+        use super::*;
 
-        let error = map_manager_error(global_hotkey::Error::AlreadyRegistered(hotkey), &combo);
+        #[test]
+        fn maps_already_registered_to_conflict() {
+            let combo = ctrl_f5();
+            let hotkey = combo_to_hotkey(&combo);
 
-        assert!(
-            matches!(error, HotkeyError::AlreadyRegistered { ref combo } if combo == "Ctrl+F5"),
-            "an OS-level conflict was not surfaced as AlreadyRegistered: {error:?}"
-        );
-    }
+            let error = map_manager_error(global_hotkey::Error::AlreadyRegistered(hotkey), &combo);
 
-    #[test]
-    fn any_other_manager_failure_stays_a_backend_error() {
-        let error = map_manager_error(
-            global_hotkey::Error::FailedToRegister("denied".to_owned()),
-            &ctrl_f5(),
-        );
+            assert!(
+                matches!(error, HotkeyError::AlreadyRegistered { ref combo } if combo == "Ctrl+F5"),
+                "got {error:?}"
+            );
+        }
 
-        assert!(matches!(error, HotkeyError::Backend(_)), "got {error:?}");
+        #[test]
+        fn maps_other_failure_to_backend_error() {
+            let error = map_manager_error(
+                global_hotkey::Error::FailedToRegister("denied".to_owned()),
+                &ctrl_f5(),
+            );
+
+            assert!(matches!(error, HotkeyError::Backend(_)), "got {error:?}");
+        }
     }
 }

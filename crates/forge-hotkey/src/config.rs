@@ -21,8 +21,9 @@ impl Default for HotkeyConfig {
 mod tests {
     use super::*;
 
+    // Why: a stuck key must never hold a combo forever, so the ceiling ships switched on.
     #[test]
-    fn the_hold_ceiling_ships_switched_on() {
+    fn hold_ceiling_is_on_by_default() {
         assert_eq!(
             HotkeyConfig::default().hold_ceiling_secs,
             Some(DEFAULT_HOLD_CEILING_SECS)

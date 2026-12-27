@@ -48,32 +48,61 @@ mod tests {
         HotkeyCombo::parse(text).expect("a valid combo")
     }
 
-    #[test]
-    fn insert_and_remove_keep_both_indexes_and_the_count_in_step() {
+    fn two_combos() -> Registrations {
         let mut registrations = Registrations::default();
         registrations.insert(HotkeyId(1), combo("Ctrl+A"));
         registrations.insert(HotkeyId(2), combo("Ctrl+B"));
-
-        assert_eq!(registrations.len(), 2);
-        assert!(registrations.contains_combo("Ctrl+A"));
-
-        let removed = registrations.remove(HotkeyId(1));
-
-        assert_eq!(
-            removed.map(|c| c.as_str().to_owned()),
-            Some("Ctrl+A".to_owned())
-        );
-        assert_eq!(registrations.len(), 1);
-        assert!(!registrations.contains_combo("Ctrl+A"));
-        assert!(registrations.combo_of(HotkeyId(1)).is_none());
+        registrations
     }
 
-    #[test]
-    fn removing_an_unknown_id_changes_nothing() {
-        let mut registrations = Registrations::default();
-        registrations.insert(HotkeyId(1), combo("Ctrl+A"));
+    mod insert {
+        use super::*;
 
-        assert!(registrations.remove(HotkeyId(9)).is_none());
-        assert_eq!(registrations.len(), 1);
+        #[test]
+        fn indexes_combo() {
+            let registrations = two_combos();
+
+            assert!(registrations.contains_combo("Ctrl+A"));
+        }
+
+        #[test]
+        fn counts_each_registration() {
+            assert_eq!(two_combos().len(), 2);
+        }
+    }
+
+    mod remove {
+        use super::*;
+
+        #[test]
+        fn returns_removed_combo() {
+            let mut registrations = two_combos();
+
+            let removed = registrations.remove(HotkeyId(1));
+
+            assert_eq!(
+                removed.map(|c| c.as_str().to_owned()),
+                Some("Ctrl+A".to_owned())
+            );
+        }
+
+        #[test]
+        fn drops_combo_from_both_indexes() {
+            let mut registrations = two_combos();
+
+            registrations.remove(HotkeyId(1));
+
+            assert!(!registrations.contains_combo("Ctrl+A"));
+            assert!(registrations.combo_of(HotkeyId(1)).is_none());
+            assert_eq!(registrations.len(), 1);
+        }
+
+        #[test]
+        fn changes_nothing_when_id_unknown() {
+            let mut registrations = two_combos();
+
+            assert!(registrations.remove(HotkeyId(9)).is_none());
+            assert_eq!(registrations.len(), 2);
+        }
     }
 }

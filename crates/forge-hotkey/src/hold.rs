@@ -155,6 +155,7 @@ mod tests {
     use std::time::Duration;
 
     use forge_events::EventPublisher;
+    use rstest::rstest;
 
     use super::*;
     use crate::backend::tests::MockPortalBackend;
@@ -172,40 +173,46 @@ mod tests {
             .expect("monotonic clock too young to backdate this hold");
     }
 
-    #[tokio::test]
-    async fn a_hold_is_closed_by_the_ceiling_only_once_it_has_reached_it() {
-        for (age_secs, ceiling_secs, should_close) in [
-            (0, Some(3_600), false),
-            (1, Some(1), true),
-            (3, Some(1), true),
-            (3, None, false),
-        ] {
-            let publisher = CapturingPublisher::shared();
-            let (backend, _tx) = MockPortalBackend::new();
-            let client =
-                start_supervised(backend, Arc::clone(&publisher) as Arc<dyn EventPublisher>);
-            client.set_hold_ceiling(ceiling_secs);
+    fn sweep(age_secs: u64, ceiling_secs: Option<u64>) -> Arc<CapturingPublisher> {
+        let publisher = CapturingPublisher::shared();
+        let (backend, _tx) = MockPortalBackend::new();
+        let client = start_supervised(backend, Arc::clone(&publisher) as Arc<dyn EventPublisher>);
+        client.set_hold_ceiling(ceiling_secs);
+        let id = HotkeyId(1);
+        assert!(open(&client, id, "Ctrl+F1".to_owned(), 0));
+        backdate(&client, id, age_secs);
 
-            let id = HotkeyId(1);
-            assert!(open(&client, id, "Ctrl+F1".to_owned(), 0));
-            backdate(&client, id, age_secs);
+        close_expired(&client);
 
-            close_expired(&client);
+        publisher
+    }
 
-            let case = format!("{age_secs}s held against a {ceiling_secs:?}s ceiling");
-            assert_eq!(
-                publisher.has_kind(event_kinds::GLOBAL_RELEASED),
-                should_close,
-                "wrong verdict for {case}"
-            );
-            if should_close {
-                let ev = publisher.find_kind(event_kinds::GLOBAL_RELEASED).unwrap();
-                assert_eq!(ev.payload["synthesized"], true, "flag for {case}");
-                assert!(
-                    ev.payload["hold_ms"].as_u64().unwrap() >= age_secs * 1000,
-                    "hold_ms understates {case}"
-                );
-            }
+    mod close_expired {
+        use super::*;
+
+        #[rstest]
+        #[case::at_ceiling(1, Some(1))]
+        #[case::past_ceiling(3, Some(1))]
+        #[tokio::test]
+        async fn publishes_synthesized_release_once_ceiling_is_reached(
+            #[case] age_secs: u64,
+            #[case] ceiling_secs: Option<u64>,
+        ) {
+            let publisher = sweep(age_secs, ceiling_secs);
+
+            let ev = publisher.find_kind(event_kinds::GLOBAL_RELEASED).unwrap();
+            assert_eq!(ev.payload["synthesized"], true);
+            assert!(ev.payload["hold_ms"].as_u64().unwrap() >= age_secs * 1000);
+        }
+
+        #[rstest]
+        #[case::below_ceiling(0, Some(3_600))]
+        #[case::no_ceiling(3, None)]
+        #[tokio::test]
+        async fn keeps_hold_open(#[case] age_secs: u64, #[case] ceiling_secs: Option<u64>) {
+            let publisher = sweep(age_secs, ceiling_secs);
+
+            assert!(!publisher.has_kind(event_kinds::GLOBAL_RELEASED));
         }
     }
 }

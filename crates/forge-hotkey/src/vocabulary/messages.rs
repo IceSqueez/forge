@@ -181,6 +181,8 @@ pub fn failure(error: &HotkeyError) -> MessageRef {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use rstest::rstest;
+
     use super::*;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
@@ -205,145 +207,51 @@ mod tests {
         found
     }
 
-    fn every_failure() -> Vec<(
-        HotkeyError,
-        MessageCode,
-        Option<&'static str>,
-        Option<&'static str>,
-    )> {
-        vec![
-            (
-                HotkeyError::PortalUnavailable {
-                    reason: "no d-bus".to_owned(),
-                },
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("no d-bus"),
-            ),
-            (
-                HotkeyError::PortalCancelled {
-                    method: "BindShortcuts",
-                },
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("BindShortcuts was cancelled on the desktop"),
-            ),
-            (
-                HotkeyError::PortalEnded {
-                    method: "BindShortcuts",
-                    code: 2,
-                },
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("BindShortcuts was ended by the desktop (response 2)"),
-            ),
-            (
-                HotkeyError::PortalCall("no reply".to_owned()),
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("no reply"),
-            ),
-            (
-                HotkeyError::PortalSessionMissing,
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("CreateSession returned no usable session_handle"),
-            ),
-            (
-                HotkeyError::PortalSessionNotRecreated(Box::new(HotkeyError::PortalCall(
-                    "no reply".to_owned(),
-                ))),
-                PORTAL_UNAVAILABLE,
-                None,
-                Some("CreateSession failed: no reply"),
-            ),
-            (HotkeyError::PermissionDenied, PERMISSION_DENIED, None, None),
-            (
-                HotkeyError::AlreadyRegistered {
-                    combo: "Ctrl+A".to_owned(),
-                },
-                COMBO_REJECTED,
-                Some("Ctrl+A"),
-                None,
-            ),
-            (
-                HotkeyError::InvalidCombo("bad+".to_owned()),
-                COMBO_REJECTED,
-                Some("bad+"),
-                None,
-            ),
-            (
-                HotkeyError::BindRejected {
-                    combo: "Ctrl+B".to_owned(),
-                    reason: "cancelled".to_owned(),
-                },
-                COMBO_REJECTED,
-                Some("Ctrl+B"),
-                Some("cancelled"),
-            ),
-            (
-                HotkeyError::SupervisorUnavailable,
-                ENGINE_STOPPED,
-                None,
-                None,
-            ),
-            (
-                HotkeyError::MainThreadUnavailable,
-                ENGINE_STOPPED,
-                None,
-                None,
-            ),
-            (
-                HotkeyError::Backend("channel closed".to_owned()),
-                BACKEND_FAILED,
-                None,
-                Some("channel closed"),
-            ),
-            (
-                HotkeyError::BackendUnavailable,
-                BACKEND_UNAVAILABLE,
-                None,
-                None,
-            ),
-            (
-                HotkeyError::Storage(forge_storage::StorageError::Connection {
-                    reason: "disk full".to_owned(),
-                }),
-                STORAGE_FAILED,
-                None,
-                Some("connection failed: disk full"),
-            ),
-            (HotkeyError::BindingNotFound, BINDING_NOT_FOUND, None, None),
-            (
-                HotkeyError::EdgeTaken {
-                    combo: "Ctrl+E".to_owned(),
-                },
-                EDGE_TAKEN,
-                Some("Ctrl+E"),
-                None,
-            ),
-        ]
+    fn ftl_source(language: &str) -> &'static str {
+        match language {
+            "en" => HOTKEY_MESSAGES.en_ftl,
+            _ => HOTKEY_MESSAGES.uk_ftl,
+        }
     }
 
-    #[test]
-    fn each_hotkey_error_maps_to_its_code_with_the_combo_and_detail_it_carries() {
-        for (error, code, combo, detail) in every_failure() {
-            let message = failure(&error);
-
-            assert_eq!(message.code(), &code, "{error:?}");
-            assert_eq!(
-                message.arg(COMBO_ARG),
-                combo
-                    .map(|combo| MessageArg::Verbatim(VerbatimText::new(combo)))
-                    .as_ref(),
-                "{error:?}"
-            );
-            assert_eq!(
-                message.detail().map(UpstreamDetail::as_str),
-                detail,
-                "{error:?}"
-            );
-        }
+    fn every_error() -> Vec<HotkeyError> {
+        vec![
+            HotkeyError::PortalUnavailable {
+                reason: "no d-bus".to_owned(),
+            },
+            HotkeyError::PortalCancelled {
+                method: "BindShortcuts",
+            },
+            HotkeyError::PortalEnded {
+                method: "BindShortcuts",
+                code: 2,
+            },
+            HotkeyError::PortalCall("no reply".to_owned()),
+            HotkeyError::PortalSessionMissing,
+            HotkeyError::PortalSessionNotRecreated(Box::new(HotkeyError::PortalCall(
+                "no reply".to_owned(),
+            ))),
+            HotkeyError::PermissionDenied,
+            HotkeyError::AlreadyRegistered {
+                combo: "Ctrl+A".to_owned(),
+            },
+            HotkeyError::InvalidCombo("bad+".to_owned()),
+            HotkeyError::BindRejected {
+                combo: "Ctrl+B".to_owned(),
+                reason: "cancelled".to_owned(),
+            },
+            HotkeyError::SupervisorUnavailable,
+            HotkeyError::MainThreadUnavailable,
+            HotkeyError::Backend("channel closed".to_owned()),
+            HotkeyError::BackendUnavailable,
+            HotkeyError::Storage(forge_storage::StorageError::Connection {
+                reason: "disk full".to_owned(),
+            }),
+            HotkeyError::BindingNotFound,
+            HotkeyError::EdgeTaken {
+                combo: "Ctrl+E".to_owned(),
+            },
+        ]
     }
 
     fn every_constructor() -> Vec<MessageRef> {
@@ -364,51 +272,188 @@ mod tests {
         ]);
         #[cfg(not(target_os = "linux"))]
         all.extend([health_backend_active(), health_backend_unavailable()]);
-        all.extend(every_failure().iter().map(|(error, ..)| failure(error)));
+        all.extend(every_error().iter().map(failure));
         all
     }
 
-    #[test]
-    fn every_constructor_is_catalogued_and_localized_with_the_variables_it_passes() {
-        let en = ftl_variables(HOTKEY_MESSAGES.en_ftl);
-        let uk = ftl_variables(HOTKEY_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                HOTKEY_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
+    mod failure {
+        use super::*;
+
+        #[rstest]
+        #[case::portal_unavailable(
+            HotkeyError::PortalUnavailable { reason: "no d-bus".to_owned() },
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("no d-bus")
+        )]
+        #[case::portal_cancelled(
+            HotkeyError::PortalCancelled { method: "BindShortcuts" },
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("BindShortcuts was cancelled on the desktop")
+        )]
+        #[case::portal_ended(
+            HotkeyError::PortalEnded { method: "BindShortcuts", code: 2 },
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("BindShortcuts was ended by the desktop (response 2)")
+        )]
+        #[case::portal_call(
+            HotkeyError::PortalCall("no reply".to_owned()),
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("no reply")
+        )]
+        #[case::portal_session_missing(
+            HotkeyError::PortalSessionMissing,
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("CreateSession returned no usable session_handle")
+        )]
+        #[case::portal_session_not_recreated(
+            HotkeyError::PortalSessionNotRecreated(Box::new(HotkeyError::PortalCall(
+                "no reply".to_owned(),
+            ))),
+            PORTAL_UNAVAILABLE,
+            None,
+            Some("CreateSession failed: no reply")
+        )]
+        #[case::permission_denied(HotkeyError::PermissionDenied, PERMISSION_DENIED, None, None)]
+        #[case::already_registered(
+            HotkeyError::AlreadyRegistered { combo: "Ctrl+A".to_owned() },
+            COMBO_REJECTED,
+            Some("Ctrl+A"),
+            None
+        )]
+        #[case::invalid_combo(
+            HotkeyError::InvalidCombo("bad+".to_owned()),
+            COMBO_REJECTED,
+            Some("bad+"),
+            None
+        )]
+        #[case::bind_rejected(
+            HotkeyError::BindRejected { combo: "Ctrl+B".to_owned(), reason: "cancelled".to_owned() },
+            COMBO_REJECTED,
+            Some("Ctrl+B"),
+            Some("cancelled")
+        )]
+        #[case::supervisor_unavailable(
+            HotkeyError::SupervisorUnavailable,
+            ENGINE_STOPPED,
+            None,
+            None
+        )]
+        #[case::main_thread_unavailable(
+            HotkeyError::MainThreadUnavailable,
+            ENGINE_STOPPED,
+            None,
+            None
+        )]
+        #[case::backend(
+            HotkeyError::Backend("channel closed".to_owned()),
+            BACKEND_FAILED,
+            None,
+            Some("channel closed")
+        )]
+        #[case::backend_unavailable(
+            HotkeyError::BackendUnavailable,
+            BACKEND_UNAVAILABLE,
+            None,
+            None
+        )]
+        #[case::storage(
+            HotkeyError::Storage(forge_storage::StorageError::Connection {
+                reason: "disk full".to_owned(),
+            }),
+            STORAGE_FAILED,
+            None,
+            Some("connection failed: disk full")
+        )]
+        #[case::binding_not_found(HotkeyError::BindingNotFound, BINDING_NOT_FOUND, None, None)]
+        #[case::edge_taken(
+            HotkeyError::EdgeTaken { combo: "Ctrl+E".to_owned() },
+            EDGE_TAKEN,
+            Some("Ctrl+E"),
+            None
+        )]
+        fn maps_error_to_code_combo_detail(
+            #[case] error: HotkeyError,
+            #[case] code: MessageCode,
+            #[case] combo: Option<&str>,
+            #[case] detail: Option<&str>,
+        ) {
+            let message = failure(&error);
+
+            assert_eq!(
+                (
+                    message.code(),
+                    message.arg(COMBO_ARG),
+                    message.detail().map(UpstreamDetail::as_str),
+                ),
+                (
+                    &code,
+                    combo
+                        .map(|combo| MessageArg::Verbatim(VerbatimText::new(combo)))
+                        .as_ref(),
+                    detail,
+                )
             );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
-            }
         }
     }
 
-    #[test]
-    fn every_catalogued_code_is_declared_in_both_languages() {
-        for (language, source) in [
-            ("en", HOTKEY_MESSAGES.en_ftl),
-            ("uk", HOTKEY_MESSAGES.uk_ftl),
-        ] {
-            let declared = ftl_variables(source);
-            for code in HOTKEY_MESSAGES.codes {
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn codes_are_catalogued() {
+            for message in every_constructor() {
+                let code = message.code();
                 assert!(
-                    declared.contains_key(&code.ftl_key()),
-                    "{code} missing in {language}"
+                    HOTKEY_MESSAGES.codes.contains(code),
+                    "{code} not catalogued"
                 );
             }
         }
+
+        #[rstest]
+        #[case::en("en")]
+        #[case::uk("uk")]
+        fn variables_match_ftl(#[case] language: &str) {
+            let declared = ftl_variables(ftl_source(language));
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+                let used = declared
+                    .get(&code.ftl_key())
+                    .unwrap_or_else(|| panic!("{code} missing"));
+                assert_eq!(used, &passed, "{code} variables");
+            }
+        }
     }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(HOTKEY_MESSAGES.en_ftl),
-            ftl_variables(HOTKEY_MESSAGES.uk_ftl)
-        );
+    mod catalogue {
+        use super::*;
+
+        #[rstest]
+        #[case::en("en")]
+        #[case::uk("uk")]
+        fn declares_every_code(#[case] language: &str) {
+            let declared = ftl_variables(ftl_source(language));
+            for code in HOTKEY_MESSAGES.codes {
+                assert!(declared.contains_key(&code.ftl_key()), "{code} missing");
+            }
+        }
+    }
+
+    mod ftl {
+        use super::*;
+
+        #[test]
+        fn languages_declare_same_messages_with_same_variables() {
+            assert_eq!(
+                ftl_variables(HOTKEY_MESSAGES.en_ftl),
+                ftl_variables(HOTKEY_MESSAGES.uk_ftl)
+            );
+        }
     }
 }

@@ -108,81 +108,98 @@ fn predicted_request_path(conn: &Connection, handle_token: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rstest::rstest;
     use zbus::ObjectPath;
+
+    use super::*;
+
+    const SESSION_PATH: &str = "/org/freedesktop/portal/desktop/session/1_2/t";
 
     fn results(key: &str, value: Variant<'_>) -> HashMap<String, OwnedVariant> {
         HashMap::from([(key.to_owned(), OwnedVariant::try_from(value).unwrap())])
     }
 
-    #[test]
-    fn a_successful_response_yields_its_results() {
-        let outcome = PortalOutcome::Success(results("session_handle", Variant::from("x")));
+    mod outcome {
+        use super::*;
 
-        let out = outcome.into_results("CreateSession").unwrap();
+        #[test]
+        fn returns_results_on_success() {
+            let outcome = PortalOutcome::Success(results("session_handle", Variant::from("x")));
 
-        assert!(out.contains_key("session_handle"));
-    }
+            let out = outcome.into_results("CreateSession").unwrap();
 
-    #[test]
-    fn a_non_success_response_names_the_method_and_the_reason() {
-        for (outcome, expected) in [
-            (PortalOutcome::Cancelled, "cancelled"),
-            (PortalOutcome::Ended(2), "response 2"),
-        ] {
+            assert!(out.contains_key("session_handle"));
+        }
+
+        #[rstest]
+        #[case::cancelled(PortalOutcome::Cancelled, "cancelled")]
+        #[case::ended(PortalOutcome::Ended(2), "response 2")]
+        fn error_names_method_with_reason(#[case] outcome: PortalOutcome, #[case] reason: &str) {
             let err = outcome
                 .into_results("BindShortcuts")
                 .unwrap_err()
                 .to_string();
+
             assert!(
-                err.contains("BindShortcuts") && err.contains(expected),
+                err.contains("BindShortcuts") && err.contains(reason),
                 "unexpected message {err:?}"
             );
         }
     }
 
-    #[test]
-    fn object_path_result_accepts_a_path_or_a_path_string_only() {
-        let path = ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_2/t").unwrap();
-        for (value, expected) in [
-            (Variant::from(path.clone()), Some(path.as_str())),
-            (Variant::from(path.as_str()), Some(path.as_str())),
-            (Variant::from("not a path"), None),
-            (Variant::from(7_u32), None),
-        ] {
+    mod object_path_result {
+        use super::*;
+
+        #[rstest]
+        #[case::object_path(Variant::from(ObjectPath::try_from(SESSION_PATH).unwrap()))]
+        #[case::path_string(Variant::from(SESSION_PATH))]
+        fn reads_path(#[case] value: Variant<'static>) {
             let found = object_path_result(&results("session_handle", value), "session_handle");
-            assert_eq!(found.as_ref().map(|p| p.as_str()), expected);
+
+            assert_eq!(found.as_ref().map(|p| p.as_str()), Some(SESSION_PATH));
+        }
+
+        #[rstest]
+        #[case::plain_string(Variant::from("not a path"))]
+        #[case::integer(Variant::from(7_u32))]
+        fn returns_none_for_non_path_value(#[case] value: Variant<'static>) {
+            let found = object_path_result(&results("session_handle", value), "session_handle");
+
+            assert!(found.is_none());
+        }
+
+        #[test]
+        fn returns_none_when_key_is_missing() {
+            let found =
+                object_path_result(&results("other", Variant::from("/a")), "session_handle");
+
+            assert!(found.is_none());
         }
     }
 
-    #[test]
-    fn object_path_result_is_none_when_the_key_is_missing() {
-        let found = object_path_result(&results("other", Variant::from("/a")), "session_handle");
+    mod token {
+        use super::*;
 
-        assert!(found.is_none());
-    }
-
-    #[test]
-    fn make_token_is_a_valid_object_path_element_for_any_app_name() {
-        for app in [
-            "forge",
-            "dev.forge.Forge-desktop",
-            "\u{444}\u{43e}\u{440}\u{434}\u{436}",
-            "",
-        ] {
+        #[rstest]
+        #[case::plain("forge")]
+        #[case::dotted("dev.forge.Forge-desktop")]
+        #[case::cyrillic("\u{444}\u{43e}\u{440}\u{434}\u{436}")]
+        #[case::empty("")]
+        fn is_valid_path_element(#[case] app: &str) {
             let token = make_token(app, "bind");
+
             assert!(
                 ObjectPath::try_from(format!("{REQUEST_PATH_PREFIX}/1_42/{token}")).is_ok(),
-                "token {token:?} for {app:?} is not a valid path element"
+                "token {token:?} is not a valid path element"
             );
         }
-    }
 
-    #[test]
-    fn make_token_never_repeats_for_the_same_app_and_purpose() {
-        let first = make_token("forge", "bind");
-        let second = make_token("forge", "bind");
+        #[test]
+        fn differs_on_each_call() {
+            let first = make_token("forge", "bind");
+            let second = make_token("forge", "bind");
 
-        assert_ne!(first, second);
+            assert_ne!(first, second);
+        }
     }
 }

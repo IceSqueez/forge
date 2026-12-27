@@ -30,54 +30,85 @@ mod tests {
     use crate::client::tests::{noop_publisher, start_supervised};
     use crate::combo::HotkeyCombo;
 
-    #[tokio::test]
-    async fn disconnect_disables_the_engine_and_reconnect_restores_it() {
-        let (backend, _tx) = MockPortalBackend::new();
-        let client = start_supervised(backend, noop_publisher());
-        client
-            .register(HotkeyCombo::parse("Ctrl+F1").unwrap())
-            .await
-            .unwrap();
-        let control: Arc<dyn BuiltinControl> = Arc::clone(&client) as Arc<dyn BuiltinControl>;
+    mod disconnect {
+        use super::*;
 
-        control.disconnect().await.unwrap();
-        assert!(!client.is_enabled());
+        #[tokio::test]
+        async fn disables_engine() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
+            let control: &dyn BuiltinControl = &*client;
 
-        control.reconnect().await.unwrap();
-        assert!(client.is_enabled());
+            control.disconnect().await.unwrap();
+
+            assert!(!client.is_enabled());
+        }
     }
 
-    #[tokio::test]
-    async fn reconnect_succeeds_and_re_enables_the_engine_when_one_combo_is_refused() {
-        let (backend, _tx) = MockPortalBackend::new();
-        let refuse = Arc::clone(&backend.fail_on);
-        let client = start_supervised(backend, noop_publisher());
-        client
-            .register(HotkeyCombo::parse("Alt+X").unwrap())
-            .await
-            .unwrap();
-        client
-            .register(HotkeyCombo::parse("Ctrl+F1").unwrap())
-            .await
-            .unwrap();
-        let control: &dyn BuiltinControl = &*client;
+    mod reconnect {
+        use super::*;
 
-        control.disconnect().await.unwrap();
-        refuse.lock().unwrap().insert("Alt+X".to_owned());
+        #[tokio::test]
+        async fn re_enables_engine() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
+            let control: &dyn BuiltinControl = &*client;
+            control.disconnect().await.unwrap();
 
-        assert_eq!(
-            (control.reconnect().await, client.is_enabled()),
-            (Ok(()), true)
-        );
+            control.reconnect().await.unwrap();
+
+            assert!(client.is_enabled());
+        }
+
+        #[tokio::test]
+        async fn succeeds_when_one_combo_is_refused() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let refuse = Arc::clone(&backend.fail_on);
+            let client = start_supervised(backend, noop_publisher());
+            client
+                .register(HotkeyCombo::parse("Alt+X").unwrap())
+                .await
+                .unwrap();
+            client
+                .register(HotkeyCombo::parse("Ctrl+F1").unwrap())
+                .await
+                .unwrap();
+            let control: &dyn BuiltinControl = &*client;
+            control.disconnect().await.unwrap();
+            refuse.lock().unwrap().insert("Alt+X".to_owned());
+
+            assert_eq!(
+                (control.reconnect().await, client.is_enabled()),
+                (Ok(()), true)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn control_calls_report_transport_when_no_supervisor_runs() {
-        let client =
-            crate::client::HotkeyClient::new_for_test(crate::backend::BackendTier::Unavailable);
-        let control: &dyn BuiltinControl = &*client;
+    mod without_supervisor {
+        use super::*;
 
-        assert_eq!(control.disconnect().await, Err(ControlFailure::Transport));
-        assert_eq!(control.reconnect().await, Err(ControlFailure::Transport));
+        fn unsupervised() -> Arc<crate::client::HotkeyClient> {
+            crate::client::HotkeyClient::new_for_test(crate::backend::BackendTier::Unavailable)
+        }
+
+        #[tokio::test]
+        async fn disconnect_fails_transport() {
+            let client = unsupervised();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinControl).disconnect().await,
+                Err(ControlFailure::Transport)
+            );
+        }
+
+        #[tokio::test]
+        async fn reconnect_fails_transport() {
+            let client = unsupervised();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinControl).reconnect().await,
+                Err(ControlFailure::Transport)
+            );
+        }
     }
 }

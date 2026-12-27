@@ -41,16 +41,9 @@ fn config_accepts_combo(config: &TriggerConfig, event: &Event) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn both_hotkey_edge_trigger_ids_are_present() {
-        let mut reg = TriggerRegistry::new();
-        register_hotkey_triggers(&mut reg).unwrap();
-        for id in ["hotkey.global.pressed", "hotkey.global.released"] {
-            assert!(reg.get(id).is_some(), "missing trigger: {id}");
-        }
-    }
+    use super::*;
 
     fn pressed(combo: &str) -> Event {
         Event::new(
@@ -64,24 +57,45 @@ mod tests {
         TriggerConfig::from([(fields::COMBO.to_owned(), Variant::String(combo.to_owned()))])
     }
 
-    #[test]
-    fn a_hand_typed_combo_matches_the_canonical_combo_the_event_carries() {
-        for (config, event_combo, expected) in [
-            ("F5", "F5", true),
-            ("f5", "F5", true),
-            ("shift+ctrl+1", "Ctrl+Shift+1", true),
-            (" Ctrl + F5 ", "Ctrl+F5", true),
-            ("control+option+a", "Ctrl+Alt+A", true),
-            ("f5", "F6", false),
-            ("Ctrl+F5", "F5", false),
-            ("Ctrl+XYZ", "Ctrl+XYZ", false),
-            ("", "", false),
-        ] {
-            assert_eq!(
-                config_accepts_combo(&configured(config), &pressed(event_combo)),
-                expected,
-                "config {config:?} vs event {event_combo:?}"
-            );
+    mod registration {
+        use super::*;
+
+        #[test]
+        fn adds_both_edge_triggers() {
+            let mut reg = TriggerRegistry::new();
+            register_hotkey_triggers(&mut reg).unwrap();
+            for id in ["hotkey.global.pressed", "hotkey.global.released"] {
+                assert!(reg.get(id).is_some(), "missing trigger: {id}");
+            }
+        }
+    }
+
+    mod config_accepts_combo {
+        use super::*;
+
+        #[rstest]
+        #[case::same_spelling("F5", "F5")]
+        #[case::lower_case("f5", "F5")]
+        #[case::modifier_order("shift+ctrl+1", "Ctrl+Shift+1")]
+        #[case::padded(" Ctrl + F5 ", "Ctrl+F5")]
+        #[case::modifier_aliases("control+option+a", "Ctrl+Alt+A")]
+        fn matches_hand_typed_combo(#[case] config: &str, #[case] event_combo: &str) {
+            assert!(config_accepts_combo(
+                &configured(config),
+                &pressed(event_combo)
+            ));
+        }
+
+        #[rstest]
+        #[case::other_key("f5", "F6")]
+        #[case::missing_modifier("Ctrl+F5", "F5")]
+        #[case::unparseable("Ctrl+XYZ", "Ctrl+XYZ")]
+        #[case::empty("", "")]
+        fn rejects_combo(#[case] config: &str, #[case] event_combo: &str) {
+            assert!(!config_accepts_combo(
+                &configured(config),
+                &pressed(event_combo)
+            ));
         }
     }
 }

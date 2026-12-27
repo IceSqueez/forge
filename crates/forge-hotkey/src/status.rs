@@ -61,6 +61,8 @@ impl BuiltinStatus for HotkeyClient {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use forge_events::ConnectionState;
     use forge_platform_core::{BuiltinStatus, HeaderAction};
 
@@ -69,64 +71,130 @@ mod tests {
     use crate::client::tests::{noop_publisher, start_supervised};
     use crate::combo::HotkeyCombo;
 
-    #[tokio::test]
-    async fn connection_connected_after_register() {
-        let c = HotkeyClient::new_for_test(crate::backend::BackendTier::Native);
-        let s: &dyn BuiltinStatus = &*c;
-        c.register(HotkeyCombo::parse("Ctrl+G").unwrap())
-            .await
-            .unwrap();
-        assert_eq!(s.connection(), ConnectionState::Connected);
-    }
-
-    #[tokio::test]
-    async fn connection_reports_disconnected_while_the_engine_is_disabled() {
-        let (backend, _tx) = MockPortalBackend::new();
+    async fn supervised_with_combo() -> (
+        Arc<HotkeyClient>,
+        tokio::sync::mpsc::Sender<crate::backend::HotkeyFiredEvent>,
+    ) {
+        let (backend, fired) = MockPortalBackend::new();
         let client = start_supervised(backend, noop_publisher());
         client
             .register(HotkeyCombo::parse("Ctrl+G").unwrap())
             .await
             .unwrap();
-        let status: &dyn BuiltinStatus = &*client;
-
-        client.disable().await.unwrap();
-        assert_eq!(status.connection(), ConnectionState::Disconnected);
-
-        client.enable().await.unwrap();
-        assert_eq!(status.connection(), ConnectionState::Connected);
+        (client, fired)
     }
 
-    #[tokio::test]
-    async fn connection_reports_disconnected_while_the_backend_session_is_lost() {
-        let (backend, _tx) = MockPortalBackend::new();
-        let client = start_supervised(backend, noop_publisher());
-        client
-            .register(HotkeyCombo::parse("Ctrl+G").unwrap())
-            .await
-            .unwrap();
-        let status: &dyn BuiltinStatus = &*client;
-        let set_lost = |lost: Option<String>| {
-            client.health.state.lock().unwrap().backend_session_lost = lost;
-        };
-
-        set_lost(Some("portal gone".to_owned()));
-        assert_eq!(status.connection(), ConnectionState::Disconnected);
-
-        set_lost(None);
-        assert_eq!(status.connection(), ConnectionState::Connected);
+    fn set_session_lost(client: &HotkeyClient, lost: Option<&str>) {
+        client.health.state.lock().unwrap().backend_session_lost = lost.map(str::to_owned);
     }
 
-    #[tokio::test]
-    async fn the_header_offers_the_action_that_reverses_the_current_engine_state() {
-        let (backend, _tx) = MockPortalBackend::new();
-        let client = start_supervised(backend, noop_publisher());
-        let status: &dyn BuiltinStatus = &*client;
-        assert_eq!(status.header_actions(), vec![HeaderAction::Disconnect]);
+    mod connection {
+        use super::*;
 
-        client.disable().await.unwrap();
-        assert_eq!(status.header_actions(), vec![HeaderAction::Reconnect]);
+        #[tokio::test]
+        async fn is_connected_after_register() {
+            let client = HotkeyClient::new_for_test(crate::backend::BackendTier::Native);
+            client
+                .register(HotkeyCombo::parse("Ctrl+G").unwrap())
+                .await
+                .unwrap();
 
-        client.enable().await.unwrap();
-        assert_eq!(status.header_actions(), vec![HeaderAction::Disconnect]);
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).connection(),
+                ConnectionState::Connected
+            );
+        }
+
+        #[tokio::test]
+        async fn is_disconnected_while_engine_is_disabled() {
+            let (client, _fired) = supervised_with_combo().await;
+
+            client.disable().await.unwrap();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).connection(),
+                ConnectionState::Disconnected
+            );
+        }
+
+        #[tokio::test]
+        async fn is_connected_again_after_enable() {
+            let (client, _fired) = supervised_with_combo().await;
+            client.disable().await.unwrap();
+
+            client.enable().await.unwrap();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).connection(),
+                ConnectionState::Connected
+            );
+        }
+
+        #[tokio::test]
+        async fn is_disconnected_while_session_is_lost() {
+            let (client, _fired) = supervised_with_combo().await;
+
+            set_session_lost(&client, Some("portal gone"));
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).connection(),
+                ConnectionState::Disconnected
+            );
+        }
+
+        #[tokio::test]
+        async fn is_connected_again_after_session_restore() {
+            let (client, _fired) = supervised_with_combo().await;
+            set_session_lost(&client, Some("portal gone"));
+
+            set_session_lost(&client, None);
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).connection(),
+                ConnectionState::Connected
+            );
+        }
+    }
+
+    mod header_actions {
+        use super::*;
+
+        #[tokio::test]
+        async fn offer_disconnect_while_enabled() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).header_actions(),
+                vec![HeaderAction::Disconnect]
+            );
+        }
+
+        #[tokio::test]
+        async fn offer_reconnect_while_disabled() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
+
+            client.disable().await.unwrap();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).header_actions(),
+                vec![HeaderAction::Reconnect]
+            );
+        }
+
+        #[tokio::test]
+        async fn offer_disconnect_again_after_enable() {
+            let (backend, _tx) = MockPortalBackend::new();
+            let client = start_supervised(backend, noop_publisher());
+            client.disable().await.unwrap();
+
+            client.enable().await.unwrap();
+
+            assert_eq!(
+                (&*client as &dyn BuiltinStatus).header_actions(),
+                vec![HeaderAction::Disconnect]
+            );
+        }
     }
 }

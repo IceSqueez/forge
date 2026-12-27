@@ -147,10 +147,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use forge_types::VerbatimText;
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
     use crate::vocabulary::messages;
+
+    type Scenario = (BTreeMap<String, Variant>, Event);
 
     fn event_of(edge: HotkeyEdge, combo: &str) -> Event {
         Event::new(
@@ -169,108 +172,147 @@ mod tests {
         BTreeMap::from([("combo".to_owned(), Variant::String(combo.to_owned()))])
     }
 
-    #[test]
-    fn matches_trigger_admits_only_its_own_edge_whose_combo_the_config_accepts() {
-        for edge in [HotkeyEdge::Press, HotkeyEdge::Release] {
-            let descriptor = HotkeyEdgeDescriptor::new(edge);
-            let cases = [
-                (
-                    "empty config takes any combo",
-                    BTreeMap::new(),
-                    event_of(edge, "Ctrl+F1"),
-                    true,
-                ),
-                (
-                    "configured combo",
-                    combo_config("Ctrl+Shift+1"),
-                    event_of(edge, "Ctrl+Shift+1"),
-                    true,
-                ),
-                (
-                    "other combo",
-                    combo_config("Ctrl+Shift+1"),
-                    event_of(edge, "Ctrl+Shift+2"),
-                    false,
-                ),
-                (
-                    "a hand-typed combo in another case and modifier order",
-                    combo_config("shift+ctrl+1"),
-                    event_of(edge, "Ctrl+Shift+1"),
-                    true,
-                ),
-                (
-                    "other kind on the hotkey source",
-                    BTreeMap::new(),
-                    Event::new(
-                        EventSource::Hotkey,
-                        event_kinds::REGISTERED,
-                        json!({ "combo": "Ctrl+A", "id": 1u32 }),
-                    ),
-                    false,
-                ),
-                (
-                    "the opposite half of the same hold",
-                    BTreeMap::new(),
-                    event_of(edge.opposite(), "Ctrl+F1"),
-                    false,
-                ),
-                (
-                    "hotkey kind forged on another source",
-                    BTreeMap::new(),
-                    Event::new(
-                        EventSource::Midi,
-                        edge.kind_id(),
-                        json!({ "combo": "Ctrl+A" }),
-                    ),
-                    false,
-                ),
-            ];
-
-            for (case, config, event, expected) in cases {
-                assert_eq!(
-                    descriptor.matches_trigger(&config, &event),
-                    expected,
-                    "wrong verdict for {case} on {edge:?}"
-                );
-            }
-        }
+    fn empty_config_any_combo(edge: HotkeyEdge) -> Scenario {
+        (BTreeMap::new(), event_of(edge, "Ctrl+F1"))
     }
 
-    #[test]
-    fn build_arg_stack_exposes_the_held_duration_only_on_the_release_edge() {
-        for (edge, hold) in [
-            (HotkeyEdge::Press, None),
-            (HotkeyEdge::Release, Some(Variant::Int(1250))),
-        ] {
-            let stack = HotkeyEdgeDescriptor::new(edge).build_arg_stack(&event_of(edge, "Ctrl+F5"));
-            assert_eq!(
-                stack.get("hotkey.combo"),
-                Some(&Variant::String("Ctrl+F5".to_owned()))
-            );
-            assert_eq!(stack.get("hotkey.id"), Some(&Variant::Int(1)));
-            assert_eq!(stack.get("hotkey.hold_ms"), hold.as_ref(), "{edge:?}");
-        }
+    fn configured_combo(edge: HotkeyEdge) -> Scenario {
+        (combo_config("Ctrl+Shift+1"), event_of(edge, "Ctrl+Shift+1"))
     }
 
-    #[test]
-    fn output_schema_declares_the_held_duration_only_on_the_release_edge() {
-        for (edge, declared_count) in [(HotkeyEdge::Press, 3), (HotkeyEdge::Release, 4)] {
-            let schema = HotkeyEdgeDescriptor::new(edge).output_schema().unwrap();
-            assert_eq!(schema.variables.len(), declared_count, "{edge:?}");
-        }
+    fn hand_typed_combo(edge: HotkeyEdge) -> Scenario {
+        (combo_config("shift+ctrl+1"), event_of(edge, "Ctrl+Shift+1"))
     }
 
-    #[test]
-    fn condition_display_falls_back_to_any_hotkey_when_no_combo_is_configured() {
-        let descriptor = HotkeyEdgeDescriptor::new(HotkeyEdge::Press);
-        for (config, expected) in [
-            (
-                combo_config("Ctrl+Shift+A"),
-                UserText::from(VerbatimText::new("Ctrl+Shift+A")),
+    fn other_combo(edge: HotkeyEdge) -> Scenario {
+        (combo_config("Ctrl+Shift+1"), event_of(edge, "Ctrl+Shift+2"))
+    }
+
+    fn other_kind(_edge: HotkeyEdge) -> Scenario {
+        (
+            BTreeMap::new(),
+            Event::new(
+                EventSource::Hotkey,
+                event_kinds::REGISTERED,
+                json!({ "combo": "Ctrl+A", "id": 1u32 }),
             ),
-            (BTreeMap::new(), messages::CONDITION_ANY_HOTKEY.into()),
-        ] {
-            assert_eq!(descriptor.condition_display(&config), expected);
+        )
+    }
+
+    fn opposite_edge(edge: HotkeyEdge) -> Scenario {
+        (BTreeMap::new(), event_of(edge.opposite(), "Ctrl+F1"))
+    }
+
+    fn forged_source(edge: HotkeyEdge) -> Scenario {
+        (
+            BTreeMap::new(),
+            Event::new(
+                EventSource::Midi,
+                edge.kind_id(),
+                json!({ "combo": "Ctrl+A" }),
+            ),
+        )
+    }
+
+    mod matches_trigger {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_config_any_combo(empty_config_any_combo)]
+        #[case::configured_combo(configured_combo)]
+        #[case::hand_typed_combo(hand_typed_combo)]
+        fn admits_event(
+            #[values(HotkeyEdge::Press, HotkeyEdge::Release)] edge: HotkeyEdge,
+            #[case] scenario: fn(HotkeyEdge) -> Scenario,
+        ) {
+            let (config, event) = scenario(edge);
+
+            assert!(HotkeyEdgeDescriptor::new(edge).matches_trigger(&config, &event));
+        }
+
+        #[rstest]
+        #[case::other_combo(other_combo)]
+        #[case::other_kind(other_kind)]
+        #[case::opposite_edge(opposite_edge)]
+        #[case::forged_source(forged_source)]
+        fn rejects_event(
+            #[values(HotkeyEdge::Press, HotkeyEdge::Release)] edge: HotkeyEdge,
+            #[case] scenario: fn(HotkeyEdge) -> Scenario,
+        ) {
+            let (config, event) = scenario(edge);
+
+            assert!(!HotkeyEdgeDescriptor::new(edge).matches_trigger(&config, &event));
+        }
+    }
+
+    mod arg_stack {
+        use super::*;
+
+        #[rstest]
+        #[case::press(HotkeyEdge::Press)]
+        #[case::release(HotkeyEdge::Release)]
+        fn exposes_combo_with_id(#[case] edge: HotkeyEdge) {
+            let stack = HotkeyEdgeDescriptor::new(edge).build_arg_stack(&event_of(edge, "Ctrl+F5"));
+
+            assert_eq!(
+                (stack.get("hotkey.combo"), stack.get("hotkey.id")),
+                (
+                    Some(&Variant::String("Ctrl+F5".to_owned())),
+                    Some(&Variant::Int(1))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::press_absent(HotkeyEdge::Press, None)]
+        #[case::release_present(HotkeyEdge::Release, Some(Variant::Int(1250)))]
+        fn exposes_hold_ms_only_on_release(
+            #[case] edge: HotkeyEdge,
+            #[case] hold: Option<Variant>,
+        ) {
+            let stack = HotkeyEdgeDescriptor::new(edge).build_arg_stack(&event_of(edge, "Ctrl+F5"));
+
+            assert_eq!(stack.get("hotkey.hold_ms"), hold.as_ref());
+        }
+    }
+
+    mod output_schema {
+        use super::*;
+
+        #[rstest]
+        #[case::press_omits(HotkeyEdge::Press, false)]
+        #[case::release_declares(HotkeyEdge::Release, true)]
+        fn declares_hold_ms_only_on_release(#[case] edge: HotkeyEdge, #[case] declared: bool) {
+            let schema = HotkeyEdgeDescriptor::new(edge).output_schema().unwrap();
+
+            assert_eq!(
+                schema.variables.iter().any(|v| v.name == "hotkey.hold_ms"),
+                declared
+            );
+        }
+    }
+
+    mod condition_display {
+        use super::*;
+
+        #[test]
+        fn shows_configured_combo() {
+            let descriptor = HotkeyEdgeDescriptor::new(HotkeyEdge::Press);
+
+            assert_eq!(
+                descriptor.condition_display(&combo_config("Ctrl+Shift+A")),
+                UserText::from(VerbatimText::new("Ctrl+Shift+A"))
+            );
+        }
+
+        #[test]
+        fn shows_any_hotkey_when_combo_is_unset() {
+            let descriptor = HotkeyEdgeDescriptor::new(HotkeyEdge::Press);
+
+            assert_eq!(
+                descriptor.condition_display(&BTreeMap::new()),
+                messages::CONDITION_ANY_HOTKEY.into()
+            );
         }
     }
 }

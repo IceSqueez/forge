@@ -96,22 +96,26 @@ mod tests {
         }
     }
 
-    #[test]
-    fn clip_bindings_group_every_clip_on_a_combo_under_its_canonical_spelling() {
-        let typed = clip(Some("f9"));
-        let canonical = clip(Some("F9"));
-        let clips = [
-            typed.clone(),
-            canonical.clone(),
-            clip(None),
-            clip(Some("  ")),
-        ];
+    mod clip_bindings {
+        use super::*;
 
-        let bindings = clip_bindings_of(&clips);
+        #[test]
+        fn group_clips_by_canonical_combo() {
+            let typed = clip(Some("f9"));
+            let canonical = clip(Some("F9"));
+            let clips = [
+                typed.clone(),
+                canonical.clone(),
+                clip(None),
+                clip(Some("  ")),
+            ];
 
-        assert_eq!(
-            bindings,
-            ClipBindings::from([("F9".to_owned(), vec![typed.id, canonical.id])])
-        );
+            let bindings = clip_bindings_of(&clips);
+
+            assert_eq!(
+                bindings,
+                ClipBindings::from([("F9".to_owned(), vec![typed.id, canonical.id])])
+            );
+        }
     }
 }

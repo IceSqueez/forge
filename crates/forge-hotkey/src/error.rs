@@ -57,89 +57,45 @@ pub enum HotkeyError {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn display_carries_every_field_of_the_variant() {
-        let bind_rejected = HotkeyError::BindRejected {
-            combo: "Ctrl+F1".to_owned(),
-            reason: "BindShortcuts was cancelled on the desktop".to_owned(),
-        };
-        for (error, fields) in [
-            (
-                HotkeyError::AlreadyRegistered {
-                    combo: "Ctrl+A".to_owned(),
-                },
-                vec!["Ctrl+A"],
-            ),
-            (HotkeyError::InvalidCombo("bad+".to_owned()), vec!["bad+"]),
-            (
-                HotkeyError::PortalUnavailable {
-                    reason: "no D-Bus".to_owned(),
-                },
-                vec!["no D-Bus"],
-            ),
-            (
-                bind_rejected,
-                vec!["Ctrl+F1", "BindShortcuts was cancelled on the desktop"],
-            ),
-            (
-                HotkeyError::Backend("channel closed".to_owned()),
-                vec!["channel closed"],
-            ),
-            (
-                HotkeyError::Storage(StorageError::Connection {
-                    reason: "disk full".to_owned(),
-                }),
-                vec!["disk full"],
-            ),
-            (
-                HotkeyError::EdgeTaken {
-                    combo: "Ctrl+F2".to_owned(),
-                },
-                vec!["Ctrl+F2"],
-            ),
-        ] {
+    mod display {
+        use super::*;
+
+        #[rstest]
+        #[case::already_registered(
+            HotkeyError::AlreadyRegistered { combo: "Ctrl+A".to_owned() },
+            &["Ctrl+A"]
+        )]
+        #[case::invalid_combo(HotkeyError::InvalidCombo("bad+".to_owned()), &["bad+"])]
+        #[case::portal_unavailable(
+            HotkeyError::PortalUnavailable { reason: "no D-Bus".to_owned() },
+            &["no D-Bus"]
+        )]
+        #[case::bind_rejected(
+            HotkeyError::BindRejected {
+                combo: "Ctrl+F1".to_owned(),
+                reason: "BindShortcuts was cancelled on the desktop".to_owned(),
+            },
+            &["Ctrl+F1", "BindShortcuts was cancelled on the desktop"]
+        )]
+        #[case::backend(HotkeyError::Backend("channel closed".to_owned()), &["channel closed"])]
+        #[case::storage(
+            HotkeyError::Storage(StorageError::Connection { reason: "disk full".to_owned() }),
+            &["disk full"]
+        )]
+        #[case::edge_taken(
+            HotkeyError::EdgeTaken { combo: "Ctrl+F2".to_owned() },
+            &["Ctrl+F2"]
+        )]
+        fn carries_variant_fields(#[case] error: HotkeyError, #[case] fields: &[&str]) {
             let shown = error.to_string();
+
             for field in fields {
                 assert!(shown.contains(field), "{shown:?} lacks {field:?}");
             }
-        }
-    }
-
-    #[test]
-    fn portal_failures_render_the_wording_the_session_lost_detail_shows() {
-        for (error, expected) in [
-            (
-                HotkeyError::PortalCancelled {
-                    method: "BindShortcuts",
-                },
-                "BindShortcuts was cancelled on the desktop",
-            ),
-            (
-                HotkeyError::PortalEnded {
-                    method: "CreateSession",
-                    code: 2,
-                },
-                "CreateSession was ended by the desktop (response 2)",
-            ),
-            (
-                HotkeyError::PortalCall("org.freedesktop.DBus.Error.NoReply".to_owned()),
-                "org.freedesktop.DBus.Error.NoReply",
-            ),
-            (
-                HotkeyError::PortalSessionMissing,
-                "CreateSession returned no usable session_handle",
-            ),
-            (
-                HotkeyError::PortalSessionNotRecreated(Box::new(HotkeyError::PortalEnded {
-                    method: "CreateSession",
-                    code: 2,
-                })),
-                "CreateSession failed: CreateSession was ended by the desktop (response 2)",
-            ),
-        ] {
-            assert_eq!(error.to_string(), expected);
         }
     }
 }

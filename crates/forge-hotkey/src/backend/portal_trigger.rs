@@ -104,43 +104,49 @@ fn keysym_name(key: Key) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn each_key_class_converts_to_its_shortcuts_spec_keysym() {
-        for (combo, expected) in [
-            ("A", "a"),
-            ("Ctrl+Z", "CTRL+z"),
-            ("Shift+7", "SHIFT+7"),
-            ("F12", "F12"),
-            ("Ctrl+Enter", "CTRL+Return"),
-            ("Alt+Space", "ALT+space"),
-            ("Backspace", "BackSpace"),
-            ("PageUp", "Page_Up"),
-            ("PageDown", "Page_Down"),
-            ("ArrowLeft", "Left"),
-            ("Num5", "KP_5"),
-            ("Escape", "Escape"),
-            ("Meta+Delete", "LOGO+Delete"),
-            ("Ctrl+Shift+Alt+Meta+Tab", "CTRL+SHIFT+ALT+LOGO+Tab"),
-        ] {
+    mod preferred_trigger {
+        use super::*;
+
+        #[rstest]
+        #[case::letter("A", "a")]
+        #[case::ctrl_letter("Ctrl+Z", "CTRL+z")]
+        #[case::shift_digit("Shift+7", "SHIFT+7")]
+        #[case::function_key("F12", "F12")]
+        #[case::enter("Ctrl+Enter", "CTRL+Return")]
+        #[case::space("Alt+Space", "ALT+space")]
+        #[case::backspace("Backspace", "BackSpace")]
+        #[case::page_up("PageUp", "Page_Up")]
+        #[case::page_down("PageDown", "Page_Down")]
+        #[case::arrow("ArrowLeft", "Left")]
+        #[case::numpad("Num5", "KP_5")]
+        #[case::escape("Escape", "Escape")]
+        #[case::meta("Meta+Delete", "LOGO+Delete")]
+        #[case::every_modifier("Ctrl+Shift+Alt+Meta+Tab", "CTRL+SHIFT+ALT+LOGO+Tab")]
+        fn uses_spec_keysym(#[case] combo: &str, #[case] expected: &str) {
             assert_eq!(
                 preferred_trigger(&HotkeyCombo::parse(combo).unwrap()),
-                expected,
-                "wrong trigger for {combo}"
+                expected
             );
         }
     }
 
-    #[test]
-    fn every_key_maps_to_a_distinct_keysym() {
-        let mut seen = std::collections::HashSet::new();
-        for key in Key::ALL {
-            assert!(
-                seen.insert(keysym_name(key)),
-                "{key:?} shares keysym {}",
-                keysym_name(key)
-            );
+    mod keysym {
+        use super::*;
+
+        #[test]
+        fn is_unique_per_key() {
+            let mut seen = std::collections::HashSet::new();
+            for key in Key::ALL {
+                assert!(
+                    seen.insert(keysym_name(key)),
+                    "{key:?} shares keysym {}",
+                    keysym_name(key)
+                );
+            }
         }
     }
 }

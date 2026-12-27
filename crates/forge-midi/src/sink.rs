@@ -76,33 +76,59 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn switchable_sink_reaches_only_the_currently_installed_engine() {
+    mod switchable_sink {
+        use super::*;
         use crate::backend::MidiBackend;
         use crate::testing::{MockMidiBackend, output_port};
         use forge_events::test_support::NullPublisher;
 
-        let note = MidiOutMessage::NoteOn {
-            note: 60,
-            velocity: 100,
-            channel: 0,
-        };
-        let backend = Arc::new(MockMidiBackend::new(vec![], vec![output_port("Out")]));
-        let sink = SwitchableMidiSink::new();
+        fn note() -> MidiOutMessage {
+            MidiOutMessage::NoteOn {
+                note: 60,
+                velocity: 100,
+                channel: 0,
+            }
+        }
 
-        let before = sink.send_output("Out", &note).await;
-        sink.install(MidiClient::start(
-            Arc::new(NullPublisher),
-            Arc::clone(&backend) as Arc<dyn MidiBackend>,
-        ));
-        let installed = sink.send_output("Out", &note).await;
-        let taken = sink.take();
-        let after = sink.send_output("Out", &note).await;
+        fn backend() -> Arc<MockMidiBackend> {
+            Arc::new(MockMidiBackend::new(vec![], vec![output_port("Out")]))
+        }
 
-        assert!(matches!(before, Err(MidiError::SupervisorUnavailable)));
-        assert!(installed.is_ok());
-        assert!(taken.is_some());
-        assert!(matches!(after, Err(MidiError::SupervisorUnavailable)));
-        assert_eq!(backend.sent_outputs().len(), 1);
+        fn install(sink: &SwitchableMidiSink, backend: &Arc<MockMidiBackend>) {
+            sink.install(MidiClient::start(
+                Arc::new(NullPublisher),
+                Arc::clone(backend) as Arc<dyn MidiBackend>,
+            ));
+        }
+
+        #[tokio::test]
+        async fn reports_supervisor_unavailable_before_install() {
+            let sink = SwitchableMidiSink::new();
+            let result = sink.send_output("Out", &note()).await;
+            assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
+        }
+
+        #[tokio::test]
+        async fn reaches_installed_engine() {
+            let backend = backend();
+            let sink = SwitchableMidiSink::new();
+            install(&sink, &backend);
+
+            sink.send_output("Out", &note()).await.unwrap();
+
+            assert_eq!(backend.sent_outputs().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn reports_supervisor_unavailable_after_take() {
+            let backend = backend();
+            let sink = SwitchableMidiSink::new();
+            install(&sink, &backend);
+            assert!(sink.take().is_some());
+
+            let result = sink.send_output("Out", &note()).await;
+
+            assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
+        }
     }
 }

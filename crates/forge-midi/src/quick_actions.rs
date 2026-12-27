@@ -98,6 +98,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use async_trait::async_trait;
+    use rstest::rstest;
 
     use forge_platform_core::QuickActions;
     use forge_registry::{RunContext, SubActionRunner};
@@ -110,25 +111,6 @@ mod tests {
     use crate::runners::MidiSendRunner;
     use crate::sink::MidiSink;
     use crate::testing::output_port;
-
-    const FULL_STORED_TEMPLATES: [(MessageCode, &str); 4] = [
-        (
-            labels::SEND_NOTE_ON,
-            r#"{"channel":{"type":"int","value":0},"message_kind":{"type":"string","value":"note_on"},"note":{"type":"int","value":60},"port":{"type":"string","value":"Synth"},"velocity":{"type":"int","value":127}}"#,
-        ),
-        (
-            labels::SEND_NOTE_OFF,
-            r#"{"channel":{"type":"int","value":0},"message_kind":{"type":"string","value":"note_off"},"note":{"type":"int","value":60},"port":{"type":"string","value":"Synth"},"velocity":{"type":"int","value":0}}"#,
-        ),
-        (
-            labels::SEND_CC,
-            r#"{"channel":{"type":"int","value":0},"controller":{"type":"int","value":7},"message_kind":{"type":"string","value":"cc"},"port":{"type":"string","value":"Synth"},"value":{"type":"int","value":127}}"#,
-        ),
-        (
-            labels::SEND_RAW,
-            r#"{"message_kind":{"type":"string","value":"raw"},"port":{"type":"string","value":"Synth"},"raw_bytes":{"type":"array","value":[{"type":"int","value":144},{"type":"int","value":60},{"type":"int","value":127}]}}"#,
-        ),
-    ];
 
     #[derive(Default)]
     struct RecordingSink {
@@ -169,78 +151,67 @@ mod tests {
         c
     }
 
-    #[test]
-    fn all_actions_disabled_when_no_output_ports() {
-        let c = MidiClient::new_for_test().0;
-        for action in c.actions() {
-            assert!(
-                !action.enabled,
-                "{} must be disabled with no output ports",
-                action.label.code_or_text()
-            );
-        }
-    }
+    mod actions {
+        use super::*;
 
-    #[test]
-    fn actions_enabled_after_output_port_registered() {
-        for action in client_with_output_port().actions() {
-            assert!(
-                action.enabled,
-                "{} must be enabled",
-                action.label.code_or_text()
-            );
+        #[rstest]
+        #[case::no_output_port(MidiClient::new_for_test().0, false)]
+        #[case::output_port_registered(client_with_output_port(), true)]
+        fn enabled_follows_output_ports(#[case] client: Arc<MidiClient>, #[case] enabled: bool) {
+            let states: Vec<bool> = client.actions().iter().map(|a| a.enabled).collect();
+            assert_eq!(states, vec![enabled; states.len()]);
         }
-    }
 
-    #[tokio::test]
-    async fn every_action_sends_what_its_full_stored_template_sent() {
-        let actions = client_with_output_port().actions();
-        let shown: Vec<UserText> = actions.iter().map(|a| a.label.clone()).collect();
-        assert_eq!(
-            shown,
-            FULL_STORED_TEMPLATES
+        #[rstest]
+        #[case::note_on(labels::SEND_NOTE_ON, MidiOutMessage::NoteOn { note: 60, velocity: 127, channel: 0 })]
+        #[case::note_off(labels::SEND_NOTE_OFF, MidiOutMessage::NoteOff { note: 60, velocity: 0, channel: 0 })]
+        #[case::control_change(labels::SEND_CC, MidiOutMessage::ControlChange { controller: 7, value: 127, channel: 0 })]
+        #[case::raw(labels::SEND_RAW, MidiOutMessage::Raw(vec![0x90, 60, 127]))]
+        #[tokio::test]
+        async fn template_sends_message_to_first_output_port(
+            #[case] label: MessageCode,
+            #[case] expected: MidiOutMessage,
+        ) {
+            let actions = client_with_output_port().actions();
+            let action = actions
                 .iter()
-                .map(|(label, _)| UserText::from(label.clone()))
-                .collect::<Vec<_>>()
-        );
+                .find(|a| a.label == UserText::from(label.clone()))
+                .unwrap();
 
-        for (action, (label, stored)) in actions.iter().zip(FULL_STORED_TEMPLATES) {
-            let stored: SubActionConfig = serde_json::from_str(stored).unwrap();
-            let template = &action.subaction_template;
-
-            assert_eq!(template.kind_id, "midi.send", "{label}");
             assert_eq!(
-                sent_by(&template.config).await,
-                sent_by(&stored).await,
-                "{label}"
+                sent_by(&action.subaction_template.config).await,
+                vec![("Synth".to_owned(), expected)]
             );
+        }
+
+        #[test]
+        fn templates_validate_when_port_exists() {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+            let problems: BTreeMap<String, String> = client_with_output_port()
+                .actions()
+                .into_iter()
+                .filter_map(|action| {
+                    let error = runner
+                        .validate_config(&action.subaction_template.config)
+                        .err()?;
+                    Some((action.label.code_or_text(), error.to_string()))
+                })
+                .collect();
+
+            assert!(problems.is_empty(), "{problems:?}");
         }
     }
 
-    #[test]
-    fn every_action_template_validates_once_a_port_exists() {
-        let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
-        let problems: BTreeMap<String, String> = client_with_output_port()
-            .actions()
-            .into_iter()
-            .filter_map(|action| {
-                let error = runner
-                    .validate_config(&action.subaction_template.config)
-                    .err()?;
-                Some((action.label.code_or_text(), error.to_string()))
-            })
-            .collect();
-
-        assert!(problems.is_empty(), "{problems:?}");
-    }
-
-    #[test]
-    fn every_code_shown_with_and_without_ports_is_catalogued_in_both_languages() {
+    mod content_codes {
+        use super::*;
         use crate::vocabulary::messages::MIDI_MESSAGES;
         use forge_platform_core::BuiltinContent;
         use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-        for client in [MidiClient::new_for_test().0, client_with_output_port()] {
+        #[rstest]
+        #[case::no_output_port(MidiClient::new_for_test().0)]
+        #[case::output_port_registered(client_with_output_port())]
+        fn are_catalogued(#[case] client: Arc<MidiClient>) {
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());

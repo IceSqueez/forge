@@ -70,15 +70,23 @@ mod tests {
     use super::*;
     use crate::testing::input_port;
 
-    #[test]
-    fn connection_is_disconnected_while_input_is_disabled_despite_open_ports() {
-        let client = MidiClient::new_for_test().0;
-        client.content_state().lock_recover().input_ports = vec![input_port("Piano")];
+    mod connection {
+        use super::*;
+        use rstest::rstest;
 
-        let status: &dyn BuiltinStatus = &*client;
-        assert_eq!(status.connection(), ConnectionState::Connected);
+        #[rstest]
+        #[case::input_enabled(true, ConnectionState::Connected)]
+        #[case::input_disabled(false, ConnectionState::Disconnected)]
+        fn follows_input_switch_with_open_port(
+            #[case] enabled: bool,
+            #[case] expected: ConnectionState,
+        ) {
+            let client = MidiClient::new_for_test().0;
+            client.content_state().lock_recover().input_ports = vec![input_port("Piano")];
+            client.enabled().store(enabled, Ordering::Relaxed);
 
-        client.enabled().store(false, Ordering::Relaxed);
-        assert_eq!(status.connection(), ConnectionState::Disconnected);
+            let status: &dyn BuiltinStatus = &*client;
+            assert_eq!(status.connection(), expected);
+        }
     }
 }

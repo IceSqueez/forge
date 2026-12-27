@@ -75,24 +75,34 @@ impl TypedField for ByteField {
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_a_one_based_byte_is_offered_as_a_count_of_its_values() {
-        let field = |shown_one_based| ByteField {
-            key: "channel",
-            label: "Channel",
-            default: 0,
-            max: 15,
-            seeds_default: true,
-            shown_one_based,
-        };
+    mod form_field {
+        use super::*;
 
-        assert!(matches!(
-            field(true).form_field(),
-            FormField::OneBasedInteger { count: 16, .. }
-        ));
-        assert!(matches!(
-            field(false).form_field(),
-            FormField::Integer { max: 15, .. }
-        ));
+        fn channel_field(shown_one_based: bool) -> ByteField {
+            ByteField {
+                key: "channel",
+                label: "Channel",
+                default: 0,
+                max: 15,
+                seeds_default: true,
+                shown_one_based,
+            }
+        }
+
+        #[test]
+        fn offers_value_count_when_shown_one_based() {
+            assert!(matches!(
+                channel_field(true).form_field(),
+                FormField::OneBasedInteger { count: 16, .. }
+            ));
+        }
+
+        #[test]
+        fn offers_zero_based_maximum_when_not_shown_one_based() {
+            assert!(matches!(
+                channel_field(false).form_field(),
+                FormField::Integer { max: 15, .. }
+            ));
+        }
     }
 }

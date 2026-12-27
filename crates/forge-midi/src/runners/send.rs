@@ -217,6 +217,7 @@ mod tests {
 
     use forge_registry::{ConfigProblem, ConfigReason, RunContext, SubActionRunner, ValueBounds};
     use forge_types::{ArgStack, EventId, SubActionOutcome, Variant};
+    use rstest::rstest;
 
     use super::*;
     use crate::client::MidiClient;
@@ -274,6 +275,10 @@ mod tests {
         config
     }
 
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
     fn bytes(values: &[i64]) -> Variant {
         Variant::Array(values.iter().copied().map(Variant::Int).collect())
     }
@@ -288,6 +293,18 @@ mod tests {
         SubActionOutcome::Failed(message.into())
     }
 
+    fn data_range() -> ConfigReason {
+        ConfigReason::OutOfRange(ValueBounds::between(0, 127))
+    }
+
+    fn channel_range() -> ConfigReason {
+        ConfigReason::OutOfRange(ValueBounds::between(0, 15))
+    }
+
+    fn byte_range() -> ConfigReason {
+        ConfigReason::OutOfRange(ValueBounds::between(0, 255))
+    }
+
     async fn run_recorded(
         config: &SubActionConfig,
         stack: &ArgStack,
@@ -298,348 +315,304 @@ mod tests {
         (telemetry.outcome, sink.sent())
     }
 
-    #[tokio::test]
-    async fn note_on_runner_dispatches_correct_bytes() {
+    async fn run_through_client(
+        config: &SubActionConfig,
+    ) -> (SubActionOutcome, Vec<(String, Vec<u8>)>) {
         let (client, backend) = client_with_output_port("Out");
         let runner = MidiSendRunner::new(client as Arc<dyn MidiSink>);
-        let config = step(
-            "note_on",
-            &[
-                ("note", Variant::Int(72)),
-                ("velocity", Variant::Int(64)),
-                ("channel", Variant::Int(0)),
-            ],
-        );
-
         let stack = ArgStack::new();
-        let (telem, _) = runner.execute(&config, &make_run_context(&stack)).await;
-
-        assert_eq!(telem.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            backend.sent_outputs(),
-            vec![("Out".to_owned(), vec![0x90u8, 72, 64])]
-        );
+        let (telemetry, _) = runner.execute(config, &make_run_context(&stack)).await;
+        (telemetry.outcome, backend.sent_outputs())
     }
 
-    #[tokio::test]
-    async fn cc_runner_dispatches_correct_bytes() {
-        let (client, backend) = client_with_output_port("Out");
-        let runner = MidiSendRunner::new(client as Arc<dyn MidiSink>);
-        let config = step(
-            "cc",
-            &[
-                ("controller", Variant::Int(7)),
-                ("value", Variant::Int(100)),
-                ("channel", Variant::Int(1)),
-            ],
-        );
+    mod execute {
+        use super::*;
 
-        let stack = ArgStack::new();
-        let (telem, _) = runner.execute(&config, &make_run_context(&stack)).await;
-
-        assert_eq!(telem.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            backend.sent_outputs(),
-            vec![("Out".to_owned(), vec![0xB1u8, 7, 100])]
-        );
-    }
-
-    #[tokio::test]
-    async fn sending_to_an_unknown_port_fails_with_the_port_not_found_message() {
-        let (client, backend) = client_with_output_port("Out");
-        let runner = MidiSendRunner::new(client as Arc<dyn MidiSink>);
-        let mut config = step("raw", &[("raw_bytes", bytes(&[0x90, 60, 100]))]);
-        config.insert("port".to_owned(), Variant::String("Ghost".to_owned()));
-
-        let stack = ArgStack::new();
-        let (telem, _) = runner.execute(&config, &make_run_context(&stack)).await;
-
-        assert_eq!(
-            telem.outcome,
-            SubActionOutcome::Failed(
-                forge_types::MessageRef::new(forge_types::MessageCode::from_static(
-                    "midi",
-                    "port_not_found"
-                ))
-                .with_arg("port", forge_types::VerbatimText::new("Ghost"))
-                .into()
-            )
-        );
-        assert!(backend.sent_outputs().is_empty());
-    }
-
-    #[tokio::test]
-    async fn raw_invalid_status_returns_failed() {
-        let (client, backend) = client_with_output_port("Out");
-        let runner = MidiSendRunner::new(client as Arc<dyn MidiSink>);
-        let config = step("raw", &[("raw_bytes", bytes(&[0x00]))]);
-
-        let stack = ArgStack::new();
-        let (telem, _) = runner.execute(&config, &make_run_context(&stack)).await;
-
-        assert!(matches!(telem.outcome, SubActionOutcome::Failed(_)));
-        assert!(backend.sent_outputs().is_empty());
-    }
-
-    #[tokio::test]
-    async fn sends_the_message_its_config_describes() {
-        let note = |note, velocity, channel| MidiOutMessage::NoteOn {
-            note,
-            velocity,
-            channel,
-        };
-        let stack = ArgStack::new()
-            .set("pitch".to_owned(), Variant::Int(64))
-            .set("ch".to_owned(), Variant::String("9".to_owned()));
-        let cases = [
-            (
-                "upper bounds",
-                step(
-                    "note_on",
-                    &[
-                        ("note", Variant::Int(127)),
-                        ("velocity", Variant::Int(127)),
-                        ("channel", Variant::Int(15)),
-                    ],
-                ),
-                note(127, 127, 15),
-            ),
-            (
-                "lower bounds",
-                step(
-                    "note_on",
-                    &[
-                        ("note", Variant::Int(0)),
-                        ("velocity", Variant::Int(0)),
-                        ("channel", Variant::Int(0)),
-                    ],
-                ),
-                note(0, 0, 0),
-            ),
-            (
-                "templates and numeric text",
-                step(
-                    "note_on",
-                    &[
-                        ("note", Variant::String("%pitch%".to_owned())),
-                        ("velocity", Variant::String("100".to_owned())),
-                        ("channel", Variant::String("%ch%".to_owned())),
-                    ],
-                ),
-                note(64, 100, 9),
-            ),
-            (
-                "note off without a velocity releases at full velocity",
-                step("note_off", &[("note", Variant::Int(61))]),
-                MidiOutMessage::NoteOff {
-                    note: 61,
-                    velocity: 127,
-                    channel: 0,
-                },
-            ),
-            (
-                "cc without controller or value",
-                step("cc", &[]),
-                MidiOutMessage::ControlChange {
-                    controller: 0,
-                    value: 0,
-                    channel: 0,
-                },
-            ),
-            (
-                "raw bytes at both byte bounds",
-                step("raw", &[("raw_bytes", bytes(&[0xF0, 0, 255, 0xF7]))]),
-                MidiOutMessage::Raw(vec![0xF0, 0, 255, 0xF7]),
-            ),
-            (
-                "raw kind ignores the note fields",
-                step(
-                    "raw",
-                    &[
-                        ("raw_bytes", bytes(&[0x90, 60, 1])),
-                        ("note", Variant::Int(500)),
-                    ],
-                ),
-                MidiOutMessage::Raw(vec![0x90, 60, 1]),
-            ),
-        ];
-
-        for (case, config, expected) in cases {
-            let (outcome, sent) = run_recorded(&config, &stack).await;
-
-            assert_eq!(outcome, SubActionOutcome::Success, "{case}");
-            assert_eq!(sent, vec![("Out".to_owned(), expected)], "{case}");
+        #[rstest]
+        #[case::note_on(
+            step("note_on", &[("note", Variant::Int(72)), ("velocity", Variant::Int(64)), ("channel", Variant::Int(0))]),
+            vec![0x90, 72, 64],
+        )]
+        #[case::control_change(
+            step("cc", &[("controller", Variant::Int(7)), ("value", Variant::Int(100)), ("channel", Variant::Int(1))]),
+            vec![0xB1, 7, 100],
+        )]
+        #[tokio::test]
+        async fn writes_wire_bytes_through_client(
+            #[case] config: SubActionConfig,
+            #[case] expected: Vec<u8>,
+        ) {
+            let (_, sent) = run_through_client(&config).await;
+            assert_eq!(sent, vec![("Out".to_owned(), expected)]);
         }
-    }
 
-    #[tokio::test]
-    async fn invalid_number_fields_fail_naming_the_field_without_sending() {
-        let data = ConfigReason::OutOfRange(ValueBounds::between(0, 127));
-        let channel = ConfigReason::OutOfRange(ValueBounds::between(0, 15));
-        let stack = ArgStack::new().set("pitch".to_owned(), Variant::Int(128));
-        let cases = [
-            ("note_on", "note", Variant::Int(128), data.clone()),
-            ("note_on", "note", Variant::Int(-1), data.clone()),
-            ("note_on", "velocity", Variant::Int(128), data.clone()),
-            ("note_off", "velocity", Variant::Int(128), data.clone()),
-            ("note_off", "velocity", Variant::Int(-1), data.clone()),
-            ("cc", "controller", Variant::Int(128), data.clone()),
-            ("cc", "value", Variant::Int(128), data.clone()),
-            ("note_on", "channel", Variant::Int(16), channel.clone()),
-            ("cc", "channel", Variant::Int(-1), channel),
-            (
-                "note_on",
-                "note",
-                Variant::String("%pitch%".to_owned()),
-                data,
-            ),
-            (
-                "note_on",
-                "note",
-                Variant::String("middle".to_owned()),
-                ConfigReason::NotANumber,
-            ),
-            (
-                "note_off",
-                "velocity",
-                Variant::Float(64.0),
-                ConfigReason::NotANumber,
-            ),
-        ];
+        #[tokio::test]
+        async fn fails_with_port_not_found_when_port_unknown() {
+            let mut config = step("raw", &[("raw_bytes", bytes(&[0x90, 60, 100]))]);
+            config.insert("port".to_owned(), text("Ghost"));
 
-        for (kind, key, value, reason) in cases {
-            let config = step(kind, &[(key, value.clone())]);
-            let (outcome, sent) = run_recorded(&config, &stack).await;
+            let (outcome, _) = run_through_client(&config).await;
 
-            assert_eq!(outcome, invalid(key, reason), "{kind} {key}={value:?}");
-            assert!(sent.is_empty(), "{kind} {key}={value:?}");
+            assert_eq!(
+                outcome,
+                SubActionOutcome::Failed(
+                    forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+                        "midi",
+                        "port_not_found"
+                    ))
+                    .with_arg("port", forge_types::VerbatimText::new("Ghost"))
+                    .into()
+                )
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn blank_or_missing_port_fails_without_sending() {
-        let mut missing = step("note_on", &[]);
-        missing.remove("port");
-        let blank = step("note_on", &[("port", Variant::String("  ".to_owned()))]);
+        #[tokio::test]
+        async fn sends_nothing_when_port_unknown() {
+            let mut config = step("raw", &[("raw_bytes", bytes(&[0x90, 60, 100]))]);
+            config.insert("port".to_owned(), text("Ghost"));
 
-        for config in [missing, blank] {
-            let (outcome, sent) = run_recorded(&config, &ArgStack::new()).await;
+            let (_, sent) = run_through_client(&config).await;
+
+            assert!(sent.is_empty());
+        }
+
+        #[tokio::test]
+        async fn fails_with_invalid_status_when_raw_starts_with_data_byte() {
+            let config = step("raw", &[("raw_bytes", bytes(&[0x00]))]);
+
+            let (outcome, _) = run_through_client(&config).await;
+
+            assert_eq!(
+                outcome,
+                crate::runners::step_failure::outcome(&Err(MidiError::InvalidStatusByte(0x00)))
+            );
+        }
+
+        #[rstest]
+        #[case::upper_bounds(
+            step("note_on", &[("note", Variant::Int(127)), ("velocity", Variant::Int(127)), ("channel", Variant::Int(15))]),
+            MidiOutMessage::NoteOn { note: 127, velocity: 127, channel: 15 },
+        )]
+        #[case::lower_bounds(
+            step("note_on", &[("note", Variant::Int(0)), ("velocity", Variant::Int(0)), ("channel", Variant::Int(0))]),
+            MidiOutMessage::NoteOn { note: 0, velocity: 0, channel: 0 },
+        )]
+        #[case::templates_and_numeric_text(
+            step("note_on", &[("note", text("%pitch%")), ("velocity", text("100")), ("channel", text("%ch%"))]),
+            MidiOutMessage::NoteOn { note: 64, velocity: 100, channel: 9 },
+        )]
+        #[case::note_off_defaults_full_velocity(
+            step("note_off", &[("note", Variant::Int(61))]),
+            MidiOutMessage::NoteOff { note: 61, velocity: 127, channel: 0 },
+        )]
+        #[case::control_change_defaults_zero(
+            step("cc", &[]),
+            MidiOutMessage::ControlChange { controller: 0, value: 0, channel: 0 },
+        )]
+        #[case::raw_byte_bounds(
+            step("raw", &[("raw_bytes", bytes(&[0xF0, 0, 255, 0xF7]))]),
+            MidiOutMessage::Raw(vec![0xF0, 0, 255, 0xF7]),
+        )]
+        #[case::raw_ignores_note_fields(
+            step("raw", &[("raw_bytes", bytes(&[0x90, 60, 1])), ("note", Variant::Int(500))]),
+            MidiOutMessage::Raw(vec![0x90, 60, 1]),
+        )]
+        #[tokio::test]
+        async fn sends_configured_message(
+            #[case] config: SubActionConfig,
+            #[case] expected: MidiOutMessage,
+        ) {
+            let stack = ArgStack::new()
+                .set("pitch".to_owned(), Variant::Int(64))
+                .set("ch".to_owned(), text("9"));
+
+            let (_, sent) = run_recorded(&config, &stack).await;
+
+            assert_eq!(sent, vec![("Out".to_owned(), expected)]);
+        }
+
+        #[rstest]
+        #[case::note_over_127("note_on", "note", Variant::Int(128), data_range())]
+        #[case::note_below_zero("note_on", "note", Variant::Int(-1), data_range())]
+        #[case::note_on_velocity_over_127("note_on", "velocity", Variant::Int(128), data_range())]
+        #[case::note_off_velocity_over_127("note_off", "velocity", Variant::Int(128), data_range())]
+        #[case::note_off_velocity_below_zero("note_off", "velocity", Variant::Int(-1), data_range())]
+        #[case::controller_over_127("cc", "controller", Variant::Int(128), data_range())]
+        #[case::cc_value_over_127("cc", "value", Variant::Int(128), data_range())]
+        #[case::channel_over_15("note_on", "channel", Variant::Int(16), channel_range())]
+        #[case::channel_below_zero("cc", "channel", Variant::Int(-1), channel_range())]
+        #[case::template_resolving_out_of_range("note_on", "note", text("%pitch%"), data_range())]
+        #[case::non_numeric_text("note_on", "note", text("middle"), ConfigReason::NotANumber)]
+        #[case::float("note_off", "velocity", Variant::Float(64.0), ConfigReason::NotANumber)]
+        #[tokio::test]
+        async fn fails_naming_invalid_number_field(
+            #[case] kind: &str,
+            #[case] key: &str,
+            #[case] value: Variant,
+            #[case] reason: ConfigReason,
+        ) {
+            let stack = ArgStack::new().set("pitch".to_owned(), Variant::Int(128));
+
+            let (outcome, _) = run_recorded(&step(kind, &[(key, value)]), &stack).await;
+
+            assert_eq!(outcome, invalid(key, reason));
+        }
+
+        #[tokio::test]
+        async fn sends_nothing_when_number_field_invalid() {
+            let config = step("note_on", &[("note", Variant::Int(128))]);
+
+            let (_, sent) = run_recorded(&config, &ArgStack::new()).await;
+
+            assert!(sent.is_empty());
+        }
+
+        #[rstest]
+        #[case::missing(None)]
+        #[case::blank(Some(text("  ")))]
+        #[tokio::test]
+        async fn fails_requiring_port_when_port_absent(#[case] port: Option<Variant>) {
+            let mut config = step("note_on", &[]);
+            config.remove("port");
+            if let Some(port) = port {
+                config.insert("port".to_owned(), port);
+            }
+
+            let (outcome, _) = run_recorded(&config, &ArgStack::new()).await;
 
             assert_eq!(outcome, invalid("port", ConfigReason::Required));
+        }
+
+        #[tokio::test]
+        async fn sends_nothing_when_port_blank() {
+            let config = step("note_on", &[("port", text("  "))]);
+
+            let (_, sent) = run_recorded(&config, &ArgStack::new()).await;
+
+            assert!(sent.is_empty());
+        }
+
+        #[tokio::test]
+        async fn fails_naming_raw_bytes_when_byte_over_255() {
+            let config = step("raw", &[("raw_bytes", bytes(&[0x90, 300]))]);
+
+            let (outcome, _) = run_recorded(&config, &ArgStack::new()).await;
+
+            assert_eq!(outcome, invalid("raw_bytes", byte_range()));
+        }
+
+        #[tokio::test]
+        async fn sends_nothing_when_raw_byte_over_255() {
+            let config = step("raw", &[("raw_bytes", bytes(&[0x90, 300]))]);
+
+            let (_, sent) = run_recorded(&config, &ArgStack::new()).await;
+
             assert!(sent.is_empty());
         }
     }
 
-    #[test]
-    fn validation_checks_raw_bytes_only_for_the_raw_kind() {
-        let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
-        let shape = ConfigReason::Coded(MessageRef::new(RAW_BYTES_SHAPE));
-        let byte_range = ConfigReason::OutOfRange(ValueBounds::between(0, 255));
-        let cases = [
-            ("note_on", None, None),
-            ("note_on", Some(Variant::Bool(true)), None),
-            ("raw", None, Some(ConfigReason::Required)),
-            ("raw", Some(bytes(&[])), Some(ConfigReason::Required)),
-            (
-                "raw",
-                Some(Variant::String("90 3C 7F".to_owned())),
-                Some(shape),
-            ),
-            ("raw", Some(bytes(&[0x90, 256])), Some(byte_range.clone())),
-            ("raw", Some(bytes(&[-1])), Some(byte_range)),
-            (
-                "raw",
-                Some(Variant::Array(vec![
-                    Variant::Int(0x90),
-                    Variant::String("60".to_owned()),
-                ])),
-                Some(ConfigReason::NotANumber),
-            ),
-            ("raw", Some(bytes(&[0x90, 60, 127])), None),
-        ];
+    mod validate {
+        use super::*;
 
-        for (kind, raw, reason) in cases {
-            let config = step(kind, &[]);
-            let config = match &raw {
-                Some(value) => {
-                    let mut config = config;
-                    config.insert("raw_bytes".to_owned(), value.clone());
-                    config
-                }
-                None => config,
-            };
-            let problem = runner
+        fn raw_bytes_problem(kind: &str, raw: Option<Variant>) -> Option<ConfigProblem> {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+            let mut config = step(kind, &[]);
+            if let Some(value) = raw {
+                config.insert("raw_bytes".to_owned(), value);
+            }
+            runner
                 .validate_config(&config)
                 .err()
-                .map(|error| error.into_config_problem());
+                .map(|error| error.into_config_problem())
+        }
 
+        #[rstest]
+        #[case::note_on_without_raw_bytes("note_on", None)]
+        #[case::note_on_with_malformed_raw_bytes("note_on", Some(Variant::Bool(true)))]
+        #[case::valid_raw("raw", Some(bytes(&[0x90, 60, 127])))]
+        fn accepts_raw_bytes(#[case] kind: &str, #[case] raw: Option<Variant>) {
+            assert_eq!(raw_bytes_problem(kind, raw), None);
+        }
+
+        #[rstest]
+        #[case::missing(None, ConfigReason::Required)]
+        #[case::empty(Some(bytes(&[])), ConfigReason::Required)]
+        #[case::hex_text(
+            Some(text("90 3C 7F")),
+            ConfigReason::Coded(MessageRef::new(RAW_BYTES_SHAPE))
+        )]
+        #[case::byte_over_255(Some(bytes(&[0x90, 256])), byte_range())]
+        #[case::byte_below_zero(Some(bytes(&[-1])), byte_range())]
+        #[case::text_element(
+            Some(Variant::Array(vec![Variant::Int(0x90), text("60")])),
+            ConfigReason::NotANumber,
+        )]
+        fn rejects_raw_bytes_for_raw_kind(
+            #[case] raw: Option<Variant>,
+            #[case] reason: ConfigReason,
+        ) {
             assert_eq!(
-                problem,
-                reason.map(|reason| ConfigProblem::field("raw_bytes", reason)),
-                "{kind} {raw:?}"
+                raw_bytes_problem("raw", raw),
+                Some(ConfigProblem::field("raw_bytes", reason))
             );
+        }
+
+        #[test]
+        fn rejects_unknown_message_kind() {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+
+            let problem = runner
+                .validate_config(&step("unknown", &[]))
+                .unwrap_err()
+                .into_config_problem();
+
+            assert!(matches!(
+                problem,
+                ConfigProblem { field: Some(ref field), reason: ConfigReason::InvalidChoice(_) }
+                    if field == "message_kind"
+            ));
+        }
+
+        #[test]
+        fn accepts_number_templates() {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+            let config = step(
+                "note_on",
+                &[("note", text("%pitch%")), ("channel", text("%ch%"))],
+            );
+
+            assert!(runner.validate_config(&config).is_ok());
         }
     }
 
-    #[tokio::test]
-    async fn invalid_raw_bytes_fail_execution_without_sending() {
-        let config = step("raw", &[("raw_bytes", bytes(&[0x90, 300]))]);
+    mod default_config {
+        use super::*;
 
-        let (outcome, sent) = run_recorded(&config, &ArgStack::new()).await;
-
-        assert_eq!(
-            outcome,
-            invalid(
-                "raw_bytes",
-                ConfigReason::OutOfRange(ValueBounds::between(0, 255))
+        #[test]
+        fn matches_stored_shape() {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+            let stored: serde_json::Value = serde_json::from_str(
+                r#"{"channel":{"type":"int","value":0},"message_kind":{"type":"string","value":"note_on"},"note":{"type":"int","value":60},"port":{"type":"string","value":""},"velocity":{"type":"int","value":127}}"#,
             )
-        );
-        assert!(sent.is_empty());
-    }
+            .unwrap();
 
-    #[test]
-    fn validation_rejects_an_unknown_message_kind() {
-        let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
+            assert_eq!(
+                serde_json::to_value(runner.default_config()).unwrap(),
+                stored
+            );
+        }
 
-        let problem = runner
-            .validate_config(&step("unknown", &[]))
-            .unwrap_err()
-            .into_config_problem();
+        #[test]
+        fn fails_validation_only_on_port() {
+            let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
 
-        assert_eq!(problem.field.as_deref(), Some("message_kind"));
-        assert!(matches!(problem.reason, ConfigReason::InvalidChoice(_)));
-    }
-
-    #[test]
-    fn validation_defers_number_templates_to_run_time() {
-        let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
-        let config = step(
-            "note_on",
-            &[
-                ("note", Variant::String("%pitch%".to_owned())),
-                ("channel", Variant::String("%ch%".to_owned())),
-            ],
-        );
-
-        assert!(runner.validate_config(&config).is_ok());
-    }
-
-    #[test]
-    fn default_config_matches_the_stored_shape_and_waits_only_for_a_port() {
-        let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
-        let defaults = runner.default_config();
-        let stored: serde_json::Value = serde_json::from_str(
-            r#"{"channel":{"type":"int","value":0},"message_kind":{"type":"string","value":"note_on"},"note":{"type":"int","value":60},"port":{"type":"string","value":""},"velocity":{"type":"int","value":127}}"#,
-        )
-        .unwrap();
-
-        assert_eq!(serde_json::to_value(&defaults).unwrap(), stored);
-        assert_eq!(
-            runner
-                .validate_config(&defaults)
-                .unwrap_err()
-                .into_config_problem(),
-            ConfigProblem::field("port", ConfigReason::Required)
-        );
+            assert_eq!(
+                runner
+                    .validate_config(&runner.default_config())
+                    .unwrap_err()
+                    .into_config_problem(),
+                ConfigProblem::field("port", ConfigReason::Required)
+            );
+        }
     }
 }

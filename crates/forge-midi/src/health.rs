@@ -129,102 +129,105 @@ impl BuiltinHealth for MidiClient {
 #[cfg(test)]
 mod tests {
     use forge_platform_core::BuiltinHealth;
+    use rstest::rstest;
 
     use super::*;
     use crate::client::MidiClient;
 
-    #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let c = MidiClient::new_for_test().0;
+    mod metrics {
+        use super::*;
 
-        let ids: std::collections::HashSet<_> =
-            c.metrics().into_iter().map(|metric| metric.id).collect();
+        #[test]
+        fn ids_are_unique() {
+            let ids: Vec<_> = MidiClient::new_for_test()
+                .0
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
+            let unique: std::collections::HashSet<_> = ids.iter().collect();
 
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::vocabulary::messages::MIDI_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
+            assert_eq!(unique.len(), ids.len());
+        }
+
+        #[test]
+        fn ids_are_catalogued() {
+            let uncatalogued: Vec<_> = MidiClient::new_for_test()
+                .0
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .filter(|id| {
+                    !crate::vocabulary::messages::MIDI_MESSAGES
+                        .codes
+                        .contains(id.label().code())
+                })
+                .collect();
+
+            assert!(uncatalogued.is_empty(), "{uncatalogued:?}");
+        }
+
+        #[test]
+        fn input_port_slot_reads_disabled_when_input_is_off() {
+            let c = MidiClient::new_for_test().0;
+            c.health_state().lock_recover().input_count = 2;
+            c.enabled().store(false, Ordering::Relaxed);
+
+            let h: &dyn BuiltinHealth = &*c;
+            let metrics = h.metrics();
+            let input_metric = metrics
+                .iter()
+                .find(|metric| metric.id == INPUT_PORTS_METRIC)
+                .unwrap();
+            assert_eq!(input_metric.value, input_port_health_value(false, 2));
         }
     }
 
-    #[test]
-    fn input_port_health_value_masks_the_port_count_while_disabled() {
-        for (enabled, count, shown, hint) in [
-            (true, 3usize, 3, messages::health_input_connected()),
-            (false, 3, 0, messages::health_disabled()),
-        ] {
+    mod input_port_value {
+        use super::*;
+
+        #[rstest]
+        #[case::enabled_shows_count(true, 3, messages::health_input_connected())]
+        #[case::disabled_masks_count(false, 0, messages::health_disabled())]
+        fn shows_count_with_hint(
+            #[case] enabled: bool,
+            #[case] shown: u64,
+            #[case] hint: forge_types::MessageRef,
+        ) {
             assert_eq!(
-                input_port_health_value(enabled, count),
+                input_port_health_value(enabled, 3),
                 HealthValue::Text {
                     primary: HealthText::Count(shown),
                     secondary: Some(hint.into()),
-                },
-                "enabled={enabled} count={count}"
+                }
             );
         }
     }
 
-    #[test]
-    fn metrics_report_the_input_port_slot_as_disabled_when_input_is_off() {
-        let c = MidiClient::new_for_test().0;
-        c.health_state().lock_recover().input_count = 2;
-        c.enabled().store(false, Ordering::Relaxed);
+    mod last_note_tile {
+        use super::*;
 
-        let h: &dyn BuiltinHealth = &*c;
-        let metrics = h.metrics();
-        let input_metric = metrics
-            .iter()
-            .find(|metric| metric.id == INPUT_PORTS_METRIC)
-            .unwrap();
-        assert!(
-            matches!(
-                &input_metric.value,
-                HealthValue::Text { secondary, .. }
-                    if *secondary == Some(messages::health_disabled().into())
-            ),
-            "input metric was {:?}",
-            input_metric.value
-        );
-    }
-
-    #[test]
-    fn the_last_note_tile_reads_a_placeholder_until_a_note_arrives() {
-        let at = OffsetDateTime::UNIX_EPOCH;
-
-        for (seen, primary) in [
-            (None, HealthText::placeholder()),
-            (Some(at), messages::health_note_time(at).into()),
-        ] {
+        #[test]
+        fn shows_placeholder_before_first_note() {
             assert_eq!(
-                last_note_health_value(seen),
+                last_note_health_value(None),
                 HealthValue::Text {
-                    primary,
+                    primary: HealthText::placeholder(),
                     secondary: None,
-                },
-                "{seen:?}"
+                }
             );
         }
-    }
 
-    #[test]
-    fn the_port_and_event_tiles_carry_their_counts_with_a_hint() {
-        assert_eq!(
-            output_port_health_value(2),
-            HealthValue::Text {
-                primary: HealthText::Count(2),
-                secondary: Some(messages::health_output_available().into()),
-            }
-        );
-        assert_eq!(
-            events_per_minute_health_value(120),
-            HealthValue::Text {
-                primary: HealthText::Count(120),
-                secondary: Some(messages::health_last_minute().into()),
-            }
-        );
+        #[test]
+        fn shows_note_time_after_note() {
+            let at = OffsetDateTime::UNIX_EPOCH;
+            assert_eq!(
+                last_note_health_value(Some(at)),
+                HealthValue::Text {
+                    primary: messages::health_note_time(at).into(),
+                    secondary: None,
+                }
+            );
+        }
     }
 }

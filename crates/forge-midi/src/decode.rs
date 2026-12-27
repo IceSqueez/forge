@@ -123,248 +123,127 @@ pub(crate) fn message_to_bytes(message: &MidiOutMessage) -> Result<Vec<u8>, Midi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn decode_maps_each_status_byte_to_its_event() {
-        for (label, bytes, event) in [
-            (
-                "note_on_decoded_correctly",
-                &[0x90, 60, 127][..],
-                MidiEvent::NoteOn {
-                    note: 60,
-                    velocity: 127,
-                    channel: 0,
-                },
-            ),
-            (
-                "note_on_velocity_zero_becomes_note_off",
-                &[0x90, 60, 0][..],
-                MidiEvent::NoteOff {
-                    note: 60,
-                    velocity: 0,
-                    channel: 0,
-                },
-            ),
-            (
-                "note_off_decoded_correctly",
-                &[0x80, 48, 64][..],
-                MidiEvent::NoteOff {
-                    note: 48,
-                    velocity: 64,
-                    channel: 0,
-                },
-            ),
-            (
-                "cc_decoded_with_channel",
-                &[0xB1, 7, 100][..],
-                MidiEvent::ControlChange {
-                    controller: 7,
-                    value: 100,
-                    channel: 1,
-                },
-            ),
-            (
-                "pitch_bend_full_down_decodes_to_zero",
-                &[0xE0, 0x00, 0x00][..],
-                MidiEvent::PitchBend {
-                    value: 0,
-                    channel: 0,
-                },
-            ),
-            (
-                "pitch_bend_center_decodes_to_8192",
-                &[0xE0, 0x00, 0x40][..],
-                MidiEvent::PitchBend {
-                    value: 8192,
-                    channel: 0,
-                },
-            ),
-            (
-                "pitch_bend_full_up_decodes_to_16383",
-                &[0xE0, 0x7F, 0x7F][..],
-                MidiEvent::PitchBend {
-                    value: 16383,
-                    channel: 0,
-                },
-            ),
-            (
-                "pitch_bend_extracts_channel",
-                &[0xE5, 0x00, 0x40][..],
-                MidiEvent::PitchBend {
-                    value: 8192,
-                    channel: 5,
-                },
-            ),
-            (
-                "program_change_decodes_program",
-                &[0xC0, 10][..],
-                MidiEvent::ProgramChange {
-                    program: 10,
-                    channel: 0,
-                },
-            ),
-            (
-                "program_change_extracts_channel",
-                &[0xC3, 10][..],
-                MidiEvent::ProgramChange {
-                    program: 10,
-                    channel: 3,
-                },
-            ),
-            (
-                "note_on_channel_15",
-                &[0x9F, 64, 80][..],
-                MidiEvent::NoteOn {
-                    note: 64,
-                    velocity: 80,
-                    channel: 15,
-                },
-            ),
-            (
-                "cc_channel_2",
-                &[0xB2, 11, 64][..],
-                MidiEvent::ControlChange {
-                    controller: 11,
-                    value: 64,
-                    channel: 2,
-                },
-            ),
-        ] {
-            let result = decode_midi_bytes(bytes).unwrap();
-            assert_eq!(result, Some(event), "{label}");
+    mod decode {
+        use super::*;
+
+        #[rstest]
+        #[case::note_on(&[0x90, 60, 127], MidiEvent::NoteOn { note: 60, velocity: 127, channel: 0 })]
+        #[case::note_on_top_channel(&[0x9F, 64, 80], MidiEvent::NoteOn { note: 64, velocity: 80, channel: 15 })]
+        #[case::note_on_zero_velocity_as_note_off(&[0x90, 60, 0], MidiEvent::NoteOff { note: 60, velocity: 0, channel: 0 })]
+        #[case::note_off(&[0x80, 48, 64], MidiEvent::NoteOff { note: 48, velocity: 64, channel: 0 })]
+        #[case::control_change_channel_one(&[0xB1, 7, 100], MidiEvent::ControlChange { controller: 7, value: 100, channel: 1 })]
+        #[case::control_change_channel_two(&[0xB2, 11, 64], MidiEvent::ControlChange { controller: 11, value: 64, channel: 2 })]
+        #[case::pitch_bend_full_down(&[0xE0, 0x00, 0x00], MidiEvent::PitchBend { value: 0, channel: 0 })]
+        #[case::pitch_bend_center(&[0xE0, 0x00, 0x40], MidiEvent::PitchBend { value: 8192, channel: 0 })]
+        #[case::pitch_bend_full_up(&[0xE0, 0x7F, 0x7F], MidiEvent::PitchBend { value: 16383, channel: 0 })]
+        #[case::pitch_bend_channel(&[0xE5, 0x00, 0x40], MidiEvent::PitchBend { value: 8192, channel: 5 })]
+        #[case::program_change(&[0xC0, 10], MidiEvent::ProgramChange { program: 10, channel: 0 })]
+        #[case::program_change_channel(&[0xC3, 10], MidiEvent::ProgramChange { program: 10, channel: 3 })]
+        fn returns_event_for_status_byte(#[case] bytes: &[u8], #[case] expected: MidiEvent) {
+            assert_eq!(decode_midi_bytes(bytes).unwrap(), Some(expected));
+        }
+
+        #[rstest]
+        #[case::channel_pressure(&[0xD0, 64])]
+        #[case::truncated_pitch_bend(&[0xE0, 0x00])]
+        #[case::truncated_program_change(&[0xC0])]
+        #[case::empty(&[])]
+        fn returns_none_for_unsupported_message(#[case] bytes: &[u8]) {
+            assert_eq!(decode_midi_bytes(bytes).unwrap(), None);
+        }
+
+        #[test]
+        fn returns_error_when_status_lacks_high_bit() {
+            let result = decode_midi_bytes(&[0x40, 60, 127]);
+            assert!(matches!(result, Err(MidiError::InvalidStatusByte(0x40))));
         }
     }
 
-    #[test]
-    fn unsupported_or_truncated_messages_decode_to_none() {
-        for (label, input) in [
-            ("unsupported_status_byte_returns_none", &[0xD0, 64][..]),
-            ("pitch_bend_truncated_returns_none", &[0xE0, 0x00][..]),
-            ("program_change_truncated_returns_none", &[0xC0][..]),
-            ("empty_data_returns_none", &[][..]),
-        ] {
-            let result = decode_midi_bytes(input).unwrap();
-            assert_eq!(result, None, "{label}");
+    mod encode {
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum ChannelKind {
+            NoteOn,
+            NoteOff,
+            ControlChange,
         }
-    }
 
-    #[test]
-    fn data_byte_without_high_bit_returns_error() {
-        let result = decode_midi_bytes(&[0x40, 60, 127]);
-        assert!(matches!(result, Err(MidiError::InvalidStatusByte(0x40))));
-    }
-
-    #[test]
-    fn message_to_bytes_encodes_each_message_kind() {
-        for (label, msg, expected) in [
-            (
-                "message_to_bytes_note_on",
-                MidiOutMessage::NoteOn {
-                    note: 72,
-                    velocity: 64,
-                    channel: 0,
+        fn channel_message(
+            kind: ChannelKind,
+            channel: u8,
+            first: u8,
+            second: u8,
+        ) -> MidiOutMessage {
+            match kind {
+                ChannelKind::NoteOn => MidiOutMessage::NoteOn {
+                    note: first,
+                    velocity: second,
+                    channel,
                 },
-                vec![0x90, 72, 64],
-            ),
-            (
-                "message_to_bytes_note_off",
-                MidiOutMessage::NoteOff {
-                    note: 48,
-                    velocity: 0,
-                    channel: 1,
+                ChannelKind::NoteOff => MidiOutMessage::NoteOff {
+                    note: first,
+                    velocity: second,
+                    channel,
                 },
-                vec![0x81, 48, 0],
-            ),
-            (
-                "message_to_bytes_cc",
-                MidiOutMessage::ControlChange {
-                    controller: 7,
-                    value: 127,
-                    channel: 3,
+                ChannelKind::ControlChange => MidiOutMessage::ControlChange {
+                    controller: first,
+                    value: second,
+                    channel,
                 },
-                vec![0xB3, 7, 127],
-            ),
-            (
-                "message_to_bytes_raw_valid",
-                MidiOutMessage::Raw(vec![0x90, 60, 100]),
-                vec![0x90, 60, 100],
-            ),
-        ] {
-            assert_eq!(message_to_bytes(&msg).unwrap(), expected, "{label}");
-        }
-    }
-
-    fn channel_messages(channel: u8, first: u8, second: u8) -> [MidiOutMessage; 3] {
-        [
-            MidiOutMessage::NoteOn {
-                note: first,
-                velocity: second,
-                channel,
-            },
-            MidiOutMessage::NoteOff {
-                note: first,
-                velocity: second,
-                channel,
-            },
-            MidiOutMessage::ControlChange {
-                controller: first,
-                value: second,
-                channel,
-            },
-        ]
-    }
-
-    #[test]
-    fn message_to_bytes_accepts_the_top_of_every_range_for_each_channel_message() {
-        for (message, status) in channel_messages(15, 127, 127)
-            .into_iter()
-            .zip([0x9F, 0x8F, 0xBF])
-        {
-            assert_eq!(
-                message_to_bytes(&message).unwrap(),
-                vec![status, 127, 127],
-                "{message:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn message_to_bytes_refuses_one_past_each_range_for_each_channel_message() {
-        for (channel, first, second, refused, max) in [
-            (16, 127, 127, 16, 15),
-            (15, 128, 127, 128, 127),
-            (15, 127, 128, 128, 127),
-            (255, 255, 255, 255, 15),
-        ] {
-            for message in channel_messages(channel, first, second) {
-                let error = message_to_bytes(&message).unwrap_err();
-                assert!(
-                    matches!(
-                        error,
-                        MidiError::ValueOutOfRange { value, max: limit }
-                            if value == refused && limit == max
-                    ),
-                    "{message:?}: {error:?}"
-                );
             }
         }
-    }
 
-    #[test]
-    fn message_to_bytes_raw_invalid_status_returns_error() {
-        let msg = MidiOutMessage::Raw(vec![0x00]);
-        assert!(matches!(
-            message_to_bytes(&msg),
-            Err(MidiError::InvalidStatusByte(0x00))
-        ));
-    }
+        #[rstest]
+        #[case::note_on(MidiOutMessage::NoteOn { note: 72, velocity: 64, channel: 0 }, vec![0x90, 72, 64])]
+        #[case::note_off(MidiOutMessage::NoteOff { note: 48, velocity: 0, channel: 1 }, vec![0x81, 48, 0])]
+        #[case::control_change(MidiOutMessage::ControlChange { controller: 7, value: 127, channel: 3 }, vec![0xB3, 7, 127])]
+        #[case::raw(MidiOutMessage::Raw(vec![0x90, 60, 100]), vec![0x90, 60, 100])]
+        fn writes_wire_bytes(#[case] message: MidiOutMessage, #[case] expected: Vec<u8>) {
+            assert_eq!(message_to_bytes(&message).unwrap(), expected);
+        }
 
-    #[test]
-    fn message_to_bytes_raw_empty_returns_error() {
-        let msg = MidiOutMessage::Raw(vec![]);
-        assert!(matches!(
-            message_to_bytes(&msg),
-            Err(MidiError::InvalidStatusByte(0))
-        ));
+        #[rstest]
+        #[case::note_on(ChannelKind::NoteOn, 0x9F)]
+        #[case::note_off(ChannelKind::NoteOff, 0x8F)]
+        #[case::control_change(ChannelKind::ControlChange, 0xBF)]
+        fn accepts_top_of_every_range(#[case] kind: ChannelKind, #[case] status: u8) {
+            let message = channel_message(kind, 15, 127, 127);
+            assert_eq!(message_to_bytes(&message).unwrap(), vec![status, 127, 127]);
+        }
+
+        #[rstest]
+        #[case::channel_sixteen(16, 127, 127, 16, 15)]
+        #[case::first_data_byte_128(15, 128, 127, 128, 127)]
+        #[case::second_data_byte_128(15, 127, 128, 128, 127)]
+        #[case::every_byte_255(255, 255, 255, 255, 15)]
+        fn refuses_one_past_range(
+            #[values(ChannelKind::NoteOn, ChannelKind::NoteOff, ChannelKind::ControlChange)]
+            kind: ChannelKind,
+            #[case] channel: u8,
+            #[case] first: u8,
+            #[case] second: u8,
+            #[case] refused: u8,
+            #[case] max: i64,
+        ) {
+            let error =
+                message_to_bytes(&channel_message(kind, channel, first, second)).unwrap_err();
+            assert!(matches!(
+                error,
+                MidiError::ValueOutOfRange { value, max: limit } if value == refused && limit == max
+            ));
+        }
+
+        #[rstest]
+        #[case::data_byte_first(vec![0x00], 0x00)]
+        #[case::empty(vec![], 0)]
+        fn raw_returns_invalid_status(#[case] bytes: Vec<u8>, #[case] reported: u8) {
+            assert!(matches!(
+                message_to_bytes(&MidiOutMessage::Raw(bytes)),
+                Err(MidiError::InvalidStatusByte(byte)) if byte == reported
+            ));
+        }
     }
 }

@@ -93,81 +93,8 @@ pub(crate) fn bus_payload(signal: &MidiMonitorEvent) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn to_monitor_event_projects_number_and_value_per_midi_variant() {
-        let cases = [
-            (
-                MidiEvent::NoteOn {
-                    note: 60,
-                    velocity: 100,
-                    channel: 1,
-                },
-                MidiSignalKind::NoteOn,
-                Some(60u8),
-                Some(100u16),
-            ),
-            (
-                MidiEvent::NoteOff {
-                    note: 48,
-                    velocity: 64,
-                    channel: 2,
-                },
-                MidiSignalKind::NoteOff,
-                Some(48),
-                Some(64),
-            ),
-            (
-                MidiEvent::ControlChange {
-                    controller: 7,
-                    value: 127,
-                    channel: 3,
-                },
-                MidiSignalKind::ControlChange,
-                Some(7),
-                Some(127),
-            ),
-            (
-                MidiEvent::PitchBend {
-                    value: 16383,
-                    channel: 4,
-                },
-                MidiSignalKind::PitchBend,
-                None,
-                Some(16383),
-            ),
-            (
-                MidiEvent::ProgramChange {
-                    program: 42,
-                    channel: 5,
-                },
-                MidiSignalKind::ProgramChange,
-                Some(42),
-                None,
-            ),
-        ];
-
-        for (event, kind, number, value) in cases {
-            let monitor = to_monitor_event(&event, "Deck");
-            assert_eq!(monitor.kind, kind, "kind for {event:?}");
-            assert_eq!(monitor.number, number, "number for {event:?}");
-            assert_eq!(monitor.value, value, "value for {event:?}");
-            assert_eq!(monitor.port_name, "Deck", "port_name for {event:?}");
-        }
-    }
-
-    #[test]
-    fn to_monitor_event_carries_the_source_channel() {
-        let monitor = to_monitor_event(
-            &MidiEvent::ControlChange {
-                controller: 7,
-                value: 64,
-                channel: 9,
-            },
-            "Deck",
-        );
-        assert_eq!(monitor.channel, 9);
-    }
+    use rstest::rstest;
+    use serde_json::json;
 
     fn monitor(
         kind: MidiSignalKind,
@@ -184,66 +111,84 @@ mod tests {
         }
     }
 
-    #[test]
-    fn bus_payload_matches_the_wire_shape_for_every_signal_kind() {
-        use serde_json::json;
-        let cases = [
-            (
-                monitor(MidiSignalKind::NoteOn, Some(60), Some(100), 1),
-                json!({ "note": 60, "velocity": 100, "channel": 1, "port_name": "Deck" }),
-            ),
-            (
-                monitor(MidiSignalKind::NoteOff, Some(48), Some(64), 2),
-                json!({ "note": 48, "velocity": 64, "channel": 2, "port_name": "Deck" }),
-            ),
-            (
-                monitor(MidiSignalKind::ControlChange, Some(7), Some(127), 3),
-                json!({ "controller": 7, "value": 127, "channel": 3, "port_name": "Deck" }),
-            ),
-            (
-                monitor(MidiSignalKind::PitchBend, None, Some(16383), 4),
-                json!({ "value": 16383, "channel": 4, "port_name": "Deck" }),
-            ),
-            (
-                monitor(MidiSignalKind::ProgramChange, Some(42), None, 5),
-                json!({ "program": 42, "channel": 5, "port_name": "Deck" }),
-            ),
-        ];
-        for (signal, expected) in cases {
-            assert_eq!(bus_payload(&signal), expected, "{:?}", signal.kind);
+    mod monitor_event {
+        use super::*;
+
+        #[rstest]
+        #[case::note_on(
+            MidiEvent::NoteOn { note: 60, velocity: 100, channel: 1 },
+            monitor(MidiSignalKind::NoteOn, Some(60), Some(100), 1),
+        )]
+        #[case::note_off(
+            MidiEvent::NoteOff { note: 48, velocity: 64, channel: 2 },
+            monitor(MidiSignalKind::NoteOff, Some(48), Some(64), 2),
+        )]
+        #[case::control_change(
+            MidiEvent::ControlChange { controller: 7, value: 127, channel: 3 },
+            monitor(MidiSignalKind::ControlChange, Some(7), Some(127), 3),
+        )]
+        #[case::pitch_bend(
+            MidiEvent::PitchBend { value: 16383, channel: 4 },
+            monitor(MidiSignalKind::PitchBend, None, Some(16383), 4),
+        )]
+        #[case::program_change(
+            MidiEvent::ProgramChange { program: 42, channel: 5 },
+            monitor(MidiSignalKind::ProgramChange, Some(42), None, 5),
+        )]
+        fn carries_kind_number_value_channel(
+            #[case] event: MidiEvent,
+            #[case] expected: MidiMonitorEvent,
+        ) {
+            assert_eq!(to_monitor_event(&event, "Deck"), expected);
         }
     }
 
-    #[test]
-    fn bus_payload_omits_number_and_value_a_kind_does_not_carry() {
-        let stray_number = bus_payload(&monitor(MidiSignalKind::PitchBend, Some(9), Some(1), 0));
-        assert!(stray_number.get("note").is_none() && stray_number.get("controller").is_none());
-        let stray_value = bus_payload(&monitor(MidiSignalKind::ProgramChange, Some(1), Some(9), 0));
-        assert!(stray_value.get("value").is_none() && stray_value.get("velocity").is_none());
-    }
+    mod bus_payload {
+        use super::*;
 
-    #[test]
-    fn bus_payload_of_every_decoded_event_equals_the_hand_built_wire_payload() {
-        use serde_json::json;
-        let decoded = [
-            (
-                MidiEvent::NoteOn {
-                    note: 127,
-                    velocity: 0,
-                    channel: 15,
-                },
-                json!({ "note": 127, "velocity": 0, "channel": 15, "port_name": "Deck" }),
-            ),
-            (
-                MidiEvent::PitchBend {
-                    value: 0,
-                    channel: 0,
-                },
-                json!({ "value": 0, "channel": 0, "port_name": "Deck" }),
-            ),
-        ];
-        for (event, expected) in decoded {
-            assert_eq!(bus_payload(&to_monitor_event(&event, "Deck")), expected);
+        #[rstest]
+        #[case::note_on(
+            monitor(MidiSignalKind::NoteOn, Some(60), Some(100), 1),
+            json!({ "note": 60, "velocity": 100, "channel": 1, "port_name": "Deck" }),
+        )]
+        #[case::note_on_top_note_zero_velocity(
+            monitor(MidiSignalKind::NoteOn, Some(127), Some(0), 15),
+            json!({ "note": 127, "velocity": 0, "channel": 15, "port_name": "Deck" }),
+        )]
+        #[case::note_off(
+            monitor(MidiSignalKind::NoteOff, Some(48), Some(64), 2),
+            json!({ "note": 48, "velocity": 64, "channel": 2, "port_name": "Deck" }),
+        )]
+        #[case::control_change(
+            monitor(MidiSignalKind::ControlChange, Some(7), Some(127), 3),
+            json!({ "controller": 7, "value": 127, "channel": 3, "port_name": "Deck" }),
+        )]
+        #[case::pitch_bend(
+            monitor(MidiSignalKind::PitchBend, None, Some(16383), 4),
+            json!({ "value": 16383, "channel": 4, "port_name": "Deck" }),
+        )]
+        #[case::program_change(
+            monitor(MidiSignalKind::ProgramChange, Some(42), None, 5),
+            json!({ "program": 42, "channel": 5, "port_name": "Deck" }),
+        )]
+        fn matches_wire_shape(#[case] signal: MidiMonitorEvent, #[case] expected: Value) {
+            assert_eq!(super::super::bus_payload(&signal), expected);
+        }
+
+        #[rstest]
+        #[case::pitch_bend_number(
+            monitor(MidiSignalKind::PitchBend, Some(9), Some(1), 0),
+            json!({ "value": 1, "channel": 0, "port_name": "Deck" }),
+        )]
+        #[case::program_change_value(
+            monitor(MidiSignalKind::ProgramChange, Some(1), Some(9), 0),
+            json!({ "program": 1, "channel": 0, "port_name": "Deck" }),
+        )]
+        fn omits_field_kind_does_not_carry(
+            #[case] signal: MidiMonitorEvent,
+            #[case] expected: Value,
+        ) {
+            assert_eq!(super::super::bus_payload(&signal), expected);
         }
     }
 }

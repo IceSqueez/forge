@@ -181,6 +181,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
+    use rstest::rstest;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -238,58 +239,88 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(MIDI_MESSAGES.en_ftl);
-        let uk = ftl_variables(MIDI_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(MIDI_MESSAGES.codes.contains(code), "{code} not catalogued");
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
-            }
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn codes_are_catalogued() {
+            let missing: Vec<String> = every_constructor()
+                .iter()
+                .map(|message| message.code())
+                .filter(|code| !MIDI_MESSAGES.codes.contains(code))
+                .map(ToString::to_string)
+                .collect();
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+
+        #[rstest]
+        #[case::en(MIDI_MESSAGES.en_ftl)]
+        #[case::uk(MIDI_MESSAGES.uk_ftl)]
+        fn variables_match_ftl(#[case] ftl: &str) {
+            let declared = ftl_variables(ftl);
+            let mismatched: Vec<String> = every_constructor()
+                .iter()
+                .filter(|message| {
+                    let passed: BTreeSet<String> =
+                        message.args().map(|(n, _)| n.to_owned()).collect();
+                    declared.get(&message.code().ftl_key()) != Some(&passed)
+                })
+                .map(|message| message.code().to_string())
+                .collect();
+            assert!(mismatched.is_empty(), "{mismatched:?}");
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = MIDI_MESSAGES
-            .codes
-            .iter()
-            .filter(|code| !code.name().starts_with("label_"))
-            .cloned()
-            .collect();
-        assert_eq!(produced, catalogued);
+    mod catalogue {
+        use super::*;
+
+        #[test]
+        fn every_code_has_constructor() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = MIDI_MESSAGES
+                .codes
+                .iter()
+                .filter(|code| !code.name().starts_with("label_"))
+                .cloned()
+                .collect();
+            assert_eq!(produced, catalogued);
+        }
     }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(MIDI_MESSAGES.en_ftl),
-            ftl_variables(MIDI_MESSAGES.uk_ftl)
-        );
+    mod ftl {
+        use super::*;
+
+        #[test]
+        fn en_matches_uk_messages_with_variables() {
+            assert_eq!(
+                ftl_variables(MIDI_MESSAGES.en_ftl),
+                ftl_variables(MIDI_MESSAGES.uk_ftl)
+            );
+        }
     }
 
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
-        for failure in [
-            send_failed("busy: secret-path"),
-            port_connect_failed("busy: secret-path"),
-            backend_unavailable_with("busy: secret-path"),
-        ] {
+    mod upstream_cause {
+        use super::*;
+
+        #[rstest]
+        #[case::send_failed(send_failed("busy: secret-path"))]
+        #[case::port_connect_failed(port_connect_failed("busy: secret-path"))]
+        #[case::backend_unavailable(backend_unavailable_with("busy: secret-path"))]
+        fn is_carried_as_detail(#[case] failure: MessageRef) {
             assert_eq!(
                 failure.detail().map(|d| d.as_str()),
                 Some("busy: secret-path")
             );
+        }
+
+        #[rstest]
+        #[case::send_failed(send_failed("busy: secret-path"))]
+        #[case::port_connect_failed(port_connect_failed("busy: secret-path"))]
+        #[case::backend_unavailable(backend_unavailable_with("busy: secret-path"))]
+        fn is_never_carried_as_argument(#[case] failure: MessageRef) {
             assert!(
                 failure
                     .args()

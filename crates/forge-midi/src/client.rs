@@ -187,38 +187,55 @@ mod tests {
     use super::*;
     use crate::testing::{input_port, output_port};
 
-    #[tokio::test]
-    async fn command_with_no_supervisor_listening_reports_supervisor_unavailable() {
-        let client = MidiClient::new_for_test().0;
-        let result = client.disable_input().await;
-        assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
-    }
+    mod command {
+        use super::*;
 
-    #[tokio::test(start_paused = true)]
-    async fn command_to_a_wedged_supervisor_gives_up_instead_of_blocking_forever() {
-        let (client, _control_rx) = MidiClient::new_for_test();
-        for _ in 0..8 {
-            client.rescan_ports().await.unwrap();
+        #[tokio::test]
+        async fn reports_supervisor_unavailable_when_no_supervisor_listens() {
+            let client = MidiClient::new_for_test().0;
+            let result = client.disable_input().await;
+            assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
         }
 
-        let result = client.rescan_ports().await;
+        #[tokio::test(start_paused = true)]
+        async fn times_out_when_supervisor_is_wedged() {
+            let (client, _control_rx) = MidiClient::new_for_test();
+            for _ in 0..8 {
+                client.rescan_ports().await.unwrap();
+            }
 
-        assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
+            let result = client.rescan_ports().await;
+
+            assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
+        }
     }
 
-    #[test]
-    fn connected_port_getters_do_not_cross_directions() {
-        let client = MidiClient::new_for_test().0;
-        {
-            let mut snap = client.content_state.lock_recover();
-            snap.input_ports = vec![input_port("Keys In")];
-            snap.output_ports = vec![output_port("Synth Out")];
+    mod connected_ports {
+        use super::*;
+
+        fn client_with_both_directions() -> Arc<MidiClient> {
+            let client = MidiClient::new_for_test().0;
+            {
+                let mut snap = client.content_state.lock_recover();
+                snap.input_ports = vec![input_port("Keys In")];
+                snap.output_ports = vec![output_port("Synth Out")];
+            }
+            client
         }
 
-        assert_eq!(client.connected_input_ports(), vec!["Keys In".to_owned()]);
-        assert_eq!(
-            client.connected_output_ports(),
-            vec!["Synth Out".to_owned()]
-        );
+        #[test]
+        fn input_list_excludes_output_ports() {
+            let client = client_with_both_directions();
+            assert_eq!(client.connected_input_ports(), vec!["Keys In".to_owned()]);
+        }
+
+        #[test]
+        fn output_list_excludes_input_ports() {
+            let client = client_with_both_directions();
+            assert_eq!(
+                client.connected_output_ports(),
+                vec!["Synth Out".to_owned()]
+            );
+        }
     }
 }

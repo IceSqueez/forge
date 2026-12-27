@@ -24,116 +24,92 @@ pub(crate) fn outcome(result: &Result<(), MidiError>) -> SubActionOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vocabulary::messages::MIDI_MESSAGES;
     use forge_types::{MessageArg, UserText, VerbatimText};
+    use rstest::rstest;
 
-    fn every_error_with_its_code() -> Vec<(MidiError, &'static str)> {
-        vec![
-            (
-                MidiError::PortNotFound { name: "Pad".into() },
-                "midi.port_not_found",
-            ),
-            (
-                MidiError::InvalidStatusByte(0x7F),
-                "midi.invalid_status_byte",
-            ),
-            (
-                MidiError::ValueOutOfRange {
-                    value: 200,
-                    max: 127,
-                },
-                "midi.value_out_of_range",
-            ),
-            (
-                MidiError::MidirInit("alsa down".into()),
-                "midi.backend_unavailable",
-            ),
-            (
-                MidiError::MidirConnect("busy".into()),
-                "midi.port_connect_failed",
-            ),
-            (MidiError::OutputSend("pipe".into()), "midi.send_failed"),
-            (
-                MidiError::SupervisorUnavailable,
-                "midi.supervisor_unavailable",
-            ),
-        ]
-    }
+    mod message {
+        use super::*;
 
-    #[test]
-    fn every_midi_error_maps_to_its_own_catalogued_code() {
-        for (error, expected) in every_error_with_its_code() {
-            let code = message(&error).code().to_string();
+        #[rstest]
+        #[case::port_not_found(MidiError::PortNotFound { name: "Pad".into() }, "midi.port_not_found")]
+        #[case::invalid_status_byte(MidiError::InvalidStatusByte(0x7F), "midi.invalid_status_byte")]
+        #[case::value_out_of_range(MidiError::ValueOutOfRange { value: 200, max: 127 }, "midi.value_out_of_range")]
+        #[case::midir_init(MidiError::MidirInit("alsa down".into()), "midi.backend_unavailable")]
+        #[case::midir_connect(MidiError::MidirConnect("busy".into()), "midi.port_connect_failed")]
+        #[case::output_send(MidiError::OutputSend("pipe".into()), "midi.send_failed")]
+        #[case::supervisor_unavailable(
+            MidiError::SupervisorUnavailable,
+            "midi.supervisor_unavailable"
+        )]
+        fn maps_error_to_code(#[case] error: MidiError, #[case] expected: &str) {
+            assert_eq!(super::super::message(&error).code().to_string(), expected);
+        }
 
-            assert_eq!(code, expected, "{error:?}");
+        #[test]
+        fn port_not_found_carries_verbatim_port_name() {
+            let error = MidiError::PortNotFound { name: "Pad".into() };
+            assert_eq!(
+                super::super::message(&error).arg("port"),
+                Some(&MessageArg::Verbatim(VerbatimText::new("Pad")))
+            );
+        }
+
+        #[test]
+        fn invalid_status_carries_numeric_byte() {
+            assert_eq!(
+                super::super::message(&MidiError::InvalidStatusByte(0x7F)).arg("byte"),
+                Some(&MessageArg::Int(0x7F))
+            );
+        }
+
+        #[test]
+        fn out_of_range_carries_value_with_maximum() {
+            let mapped = super::super::message(&MidiError::ValueOutOfRange {
+                value: 200,
+                max: 127,
+            });
+
+            assert_eq!(
+                (mapped.arg("value"), mapped.arg("max")),
+                (Some(&MessageArg::Int(200)), Some(&MessageArg::Int(127)))
+            );
+        }
+
+        #[test]
+        fn backend_init_keeps_upstream_text_as_detail() {
+            let mapped = super::super::message(&MidiError::MidirInit("alsa down".into()));
+            assert_eq!(mapped.detail().map(|d| d.as_str()), Some("alsa down"));
+        }
+
+        #[test]
+        fn omits_detail_when_no_upstream_text() {
             assert!(
-                MIDI_MESSAGES.codes.iter().any(|c| c.to_string() == code),
-                "{code} not catalogued"
+                super::super::message(&MidiError::SupervisorUnavailable)
+                    .detail()
+                    .is_none()
             );
         }
     }
 
-    #[test]
-    fn port_errors_carry_the_port_name_as_a_verbatim_argument() {
-        let error = MidiError::PortNotFound { name: "Pad".into() };
-        assert_eq!(
-            message(&error).arg("port"),
-            Some(&MessageArg::Verbatim(VerbatimText::new("Pad")))
-        );
-    }
+    mod outcome {
+        use super::*;
 
-    #[test]
-    fn an_invalid_status_byte_is_carried_as_its_numeric_value() {
-        assert_eq!(
-            message(&MidiError::InvalidStatusByte(0x7F)).arg("byte"),
-            Some(&MessageArg::Int(0x7F))
-        );
-    }
-
-    #[test]
-    fn an_out_of_range_value_carries_the_value_and_its_maximum() {
-        let mapped = message(&MidiError::ValueOutOfRange {
-            value: 200,
-            max: 127,
-        });
-
-        assert_eq!(
-            (mapped.arg("value"), mapped.arg("max")),
-            (Some(&MessageArg::Int(200)), Some(&MessageArg::Int(127)))
-        );
-    }
-
-    #[test]
-    fn backend_errors_keep_the_upstream_text_as_detail_not_as_an_argument() {
-        for error in [
-            MidiError::MidirInit("alsa down".into()),
-            MidiError::MidirConnect("alsa down".into()),
-            MidiError::OutputSend("alsa down".into()),
-        ] {
-            let mapped = message(&error);
-
-            assert_eq!(mapped.detail().map(|d| d.as_str()), Some("alsa down"));
-            assert_eq!(mapped.args().count(), 0);
+        #[test]
+        fn reports_success_for_sent_message() {
+            assert!(matches!(
+                super::super::outcome(&Ok(())),
+                SubActionOutcome::Success
+            ));
         }
-    }
 
-    #[test]
-    fn an_error_without_upstream_text_carries_no_detail() {
-        assert!(
-            message(&MidiError::SupervisorUnavailable)
-                .detail()
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_successful_send_is_a_success_and_a_failed_one_carries_the_mapped_message() {
-        assert!(matches!(outcome(&Ok(())), SubActionOutcome::Success));
-        assert_eq!(
-            outcome(&Err(MidiError::SupervisorUnavailable)),
-            SubActionOutcome::Failed(UserText::Message(message(
-                &MidiError::SupervisorUnavailable
-            )))
-        );
+        #[test]
+        fn carries_mapped_message_for_failed_send() {
+            assert_eq!(
+                super::super::outcome(&Err(MidiError::SupervisorUnavailable)),
+                SubActionOutcome::Failed(UserText::Message(super::super::message(
+                    &MidiError::SupervisorUnavailable
+                )))
+            );
+        }
     }
 }

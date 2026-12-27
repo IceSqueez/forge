@@ -25,17 +25,20 @@ mod tests {
     use super::*;
     use crate::sink::tests::NoopSink;
 
-    #[test]
-    fn registration_adds_the_send_runner_owned_by_the_midi_integration() {
-        let mut reg = SubActionRegistry::new();
-        let sink: Arc<dyn MidiSink> = Arc::new(NoopSink);
+    mod registration {
+        use super::*;
 
-        register_midi_sub_actions(&mut reg, sink).unwrap();
+        #[test]
+        fn adds_send_runner_owned_by_midi() {
+            let mut reg = SubActionRegistry::new();
+            let sink: Arc<dyn MidiSink> = Arc::new(NoopSink);
 
-        assert!(reg.get("midi.send").is_some());
-        assert_eq!(
-            reg.owning_integration("midi.send"),
-            Some(&crate::MIDI_INTEGRATION.id)
-        );
+            register_midi_sub_actions(&mut reg, sink).unwrap();
+
+            assert_eq!(
+                reg.owning_integration("midi.send"),
+                Some(&crate::MIDI_INTEGRATION.id)
+            );
+        }
     }
 }

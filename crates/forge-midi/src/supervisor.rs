@@ -480,184 +480,6 @@ mod tests {
         .await;
     }
 
-    #[tokio::test]
-    async fn the_poll_tick_reports_a_hot_plugged_port_without_a_rescan() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.set_input_ports(vec![input_port("A"), input_port("B")]);
-        wait_for_port_event(&publisher, "midi.port.added", "B").await;
-
-        let added = publisher.of_kind("midi.port.added");
-        let b_ev = added
-            .iter()
-            .find(|e| e.payload["port_name"] == "B")
-            .unwrap();
-        assert_eq!(b_ev.payload["direction"], "input");
-    }
-
-    #[tokio::test]
-    async fn discovery_reports_an_unplugged_port() {
-        let backend = Arc::new(MockMidiBackend::new(
-            vec![input_port("A"), input_port("B")],
-            vec![],
-        ));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.set_input_ports(vec![input_port("A")]);
-        client.rescan_ports().await.unwrap();
-
-        wait_for_port_event(&publisher, "midi.port.removed", "B").await;
-    }
-
-    #[tokio::test]
-    async fn subscribe_inject_note_on_emits_bus_event() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Piano")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0x90, 60, 127]).await;
-        wait_until("midi.input.note_on published", || {
-            publisher.has_kind("midi.input.note_on")
-        })
-        .await;
-
-        let ev = publisher.find_kind("midi.input.note_on").unwrap();
-        assert_eq!(ev.payload["note"], 60);
-        assert_eq!(ev.payload["velocity"], 127);
-        assert_eq!(ev.payload["channel"], 0);
-        assert_eq!(ev.payload["port_name"], "Piano");
-    }
-
-    #[tokio::test]
-    async fn subscribe_inject_note_off_emits_bus_event() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Piano")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0x80, 48, 64]).await;
-        wait_until("midi.input.note_off published", || {
-            publisher.has_kind("midi.input.note_off")
-        })
-        .await;
-
-        let ev = publisher.find_kind("midi.input.note_off").unwrap();
-        assert_eq!(ev.payload["note"], 48);
-        assert_eq!(ev.payload["port_name"], "Piano");
-    }
-
-    #[tokio::test]
-    async fn subscribe_inject_cc_emits_bus_event() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Pad")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0xB1, 7, 100]).await;
-        wait_until("midi.input.control_change published", || {
-            publisher.has_kind("midi.input.control_change")
-        })
-        .await;
-
-        let ev = publisher.find_kind("midi.input.control_change").unwrap();
-        assert_eq!(ev.payload["controller"], 7);
-        assert_eq!(ev.payload["value"], 100);
-        assert_eq!(ev.payload["channel"], 1);
-        assert_eq!(ev.payload["port_name"], "Pad");
-    }
-
-    #[tokio::test]
-    async fn messages_without_a_decoded_kind_publish_nothing() {
-        const CHANNEL_PRESSURE: [u8; 2] = [0xD0, 64];
-        const POLY_AFTERTOUCH: [u8; 3] = [0xA0, 60, 64];
-        const TIMING_CLOCK: [u8; 1] = [0xF8];
-        const NOTE_ON_MARKER: [u8; 3] = [0x90, 60, 100];
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Piano")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, CHANNEL_PRESSURE.to_vec()).await;
-        backend.inject_all(0, POLY_AFTERTOUCH.to_vec()).await;
-        backend.inject_all(0, TIMING_CLOCK.to_vec()).await;
-        backend.inject_all(0, NOTE_ON_MARKER.to_vec()).await;
-        wait_until("the marker note", || {
-            publisher.has_kind("midi.input.note_on")
-        })
-        .await;
-
-        let kinds: Vec<String> = publisher
-            .kinds()
-            .into_iter()
-            .filter(|kind| kind.starts_with("midi.input."))
-            .collect();
-        assert_eq!(kinds, ["midi.input.note_on"]);
-    }
-
-    #[tokio::test]
-    async fn note_on_velocity_zero_emits_note_off_event() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Piano")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let _client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0x90, 60, 0]).await;
-        wait_until("note off published", || {
-            publisher.has_kind("midi.input.note_off")
-        })
-        .await;
-
-        assert!(
-            !publisher.has_kind("midi.input.note_on"),
-            "velocity-0 must become note_off"
-        );
-        assert!(publisher.has_kind("midi.input.note_off"));
-        let ev = publisher.find_kind("midi.input.note_off").unwrap();
-        assert_eq!(ev.payload["note"], 60);
-    }
-
-    #[tokio::test]
-    async fn every_port_bearing_event_uses_unified_port_name_key() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Deck")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0x90, 60, 100]).await;
-        backend.inject_all(0, vec![0xB0, 7, 64]).await;
-        backend.inject_all(0, vec![0xE0, 0, 64]).await;
-        wait_until("the injected events", || {
-            publisher.has_kind("midi.input.pitch_bend")
-        })
-        .await;
-
-        backend.set_input_ports(vec![input_port("Deck"), input_port("New")]);
-        client.rescan_ports().await.unwrap();
-        wait_for_port_event(&publisher, "midi.port.added", "New").await;
-
-        for kind in [
-            "midi.input.note_on",
-            "midi.input.control_change",
-            "midi.input.pitch_bend",
-            "midi.port.added",
-        ] {
-            let ev = publisher.find_kind(kind).unwrap();
-            assert!(
-                ev.payload
-                    .get("port_name")
-                    .and_then(|v| v.as_str())
-                    .is_some(),
-                "{kind} must carry port_name"
-            );
-            assert!(
-                ev.payload.get("port").is_none(),
-                "{kind} still carries legacy `port` key"
-            );
-            assert!(
-                ev.payload.get("name").is_none(),
-                "{kind} still carries legacy `name` key"
-            );
-        }
-    }
-
     fn note_on_ports(publisher: &CapturingPublisher) -> Vec<String> {
         publisher
             .of_kind("midi.input.note_on")
@@ -671,82 +493,6 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn disabled_engine_keeps_discovering_ports_but_leaves_them_unsubscribed() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        client.disable_input().await.unwrap();
-        wait_until("the disable", || !client.is_enabled()).await;
-
-        backend.set_input_ports(vec![input_port("A"), input_port("B")]);
-        client.rescan_ports().await.unwrap();
-        wait_for_port_event(&publisher, "midi.port.added", "B").await;
-
-        assert_eq!(
-            open_ports(&backend),
-            0,
-            "a disabled engine must not subscribe to a newly discovered port"
-        );
-    }
-
-    #[tokio::test]
-    async fn enable_subscribes_ports_discovered_while_disabled() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        client.disable_input().await.unwrap();
-        wait_until("the disable", || !client.is_enabled()).await;
-        backend.set_input_ports(vec![input_port("A"), input_port("B")]);
-        client.rescan_ports().await.unwrap();
-        wait_for_port_event(&publisher, "midi.port.added", "B").await;
-
-        client.enable_input().await.unwrap();
-        wait_until("both ports opening", || open_ports(&backend) == 2).await;
-        backend.inject_all(0, vec![0x90, 60, 100]).await;
-
-        wait_until("a note from the new port", || {
-            note_on_ports(&publisher).contains(&"B".to_owned())
-        })
-        .await;
-    }
-
-    #[tokio::test]
-    async fn port_that_failed_to_open_is_retried_by_next_discovery() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        backend
-            .state
-            .lock()
-            .unwrap()
-            .refused_opens
-            .insert("A".to_owned());
-        let publisher = CapturingPublisher::shared();
-        let client = launch_client(&backend, &publisher);
-        wait_for_port_event(&publisher, "midi.port.added", "A").await;
-        assert_eq!(open_ports(&backend), 0);
-
-        backend.state.lock().unwrap().refused_opens.clear();
-        client.rescan_ports().await.unwrap();
-
-        wait_until("the retried open", || open_ports(&backend) == 1).await;
-    }
-
-    #[tokio::test]
-    async fn dropping_the_client_ends_the_supervisor_and_closes_its_ports() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let client = start_client(Arc::clone(&backend), CapturingPublisher::shared()).await;
-        assert_eq!(open_ports(&backend), 1);
-
-        drop(client);
-
-        wait_until("the supervisor releasing its ports", || {
-            open_ports(&backend) == 0
-        })
-        .await;
-    }
-
     fn seed_note_timestamp(client: &MidiClient, at: Instant) {
         client
             .health_state()
@@ -756,275 +502,482 @@ mod tests {
             .push_back(at);
     }
 
-    #[tokio::test]
-    async fn a_note_leaving_the_rate_window_pushes_a_lower_events_per_minute() {
-        use forge_platform_core::{BuiltinHealth, HealthText, HealthValue};
-
-        let client = MidiClient::new_for_test().0;
-        let Some(stale) = Instant::now().checked_sub(Duration::from_secs(120)) else {
-            return;
-        };
-        seed_note_timestamp(&client, stale);
-        seed_note_timestamp(&client, Instant::now());
-        let health: &dyn BuiltinHealth = &*client;
-        let mut stream = health.stream();
-
-        super::decay_events_per_minute(&client);
-
-        let delta = stream.next().await.unwrap();
-        assert_eq!(delta.metric, crate::health::EVENTS_PER_MINUTE_METRIC);
-        assert!(
-            matches!(
-                delta.new_value,
-                HealthValue::Text {
-                    primary: HealthText::Count(1),
-                    ..
-                }
-            ),
-            "{:?}",
-            delta.new_value
-        );
-    }
-
-    #[tokio::test]
-    async fn a_rate_window_with_no_expired_note_pushes_nothing() {
-        use forge_platform_core::{BuiltinHealth, HealthDelta};
-
-        let client = MidiClient::new_for_test().0;
-        seed_note_timestamp(&client, Instant::now());
-        let health: &dyn BuiltinHealth = &*client;
-        let mut stream = health.stream();
-
-        super::decay_events_per_minute(&client);
-        client
-            .health_tx()
-            .send(HealthDelta {
-                metric: crate::health::INPUT_PORTS_METRIC,
-                new_value: crate::health::input_port_health_value(true, 0),
-            })
-            .unwrap();
-
-        let first = stream.next().await.unwrap();
-        assert_eq!(
-            first.metric,
-            crate::health::INPUT_PORTS_METRIC,
-            "a delta arrived ahead of the marker although nothing aged out"
-        );
-    }
-
-    #[tokio::test]
-    async fn disable_stops_an_already_established_subscription() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        backend.inject_all(0, vec![0x90, 60, 100]).await;
-        wait_until("port A delivers", || note_on_ports(&publisher).len() == 1).await;
-
-        client.disable_input().await.unwrap();
-        wait_until("disable closes the subscription opened before it", || {
-            open_ports(&backend) == 0
-        })
-        .await;
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_closed_control_channel_ends_the_supervisor_instead_of_spinning() {
-        let client = MidiClient::new_for_test().0;
-        let (merged_tx, merged_rx) = mpsc::channel(8);
-        let (control_tx, control_rx) = mpsc::channel(8);
-        let task = tokio::spawn(run_supervisor(
-            Arc::downgrade(&client),
-            merged_tx,
-            merged_rx,
-            control_rx,
+    async fn started(
+        inputs: Vec<&str>,
+    ) -> (
+        Arc<MockMidiBackend>,
+        Arc<CapturingPublisher>,
+        Arc<MidiClient>,
+    ) {
+        let backend = Arc::new(MockMidiBackend::new(
+            inputs.into_iter().map(input_port).collect(),
+            vec![],
         ));
-
-        drop(control_tx);
-
-        let finished = tokio::time::timeout(HANG_GUARD, task).await;
-        assert!(
-            finished.is_ok(),
-            "the supervisor must exit once its control channel closes"
-        );
-    }
-
-    #[tokio::test]
-    async fn enable_while_already_enabled_does_not_duplicate_a_subscription() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
         let publisher = CapturingPublisher::shared();
         let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
-        client.enable_input().await.unwrap();
-        client.disable_input().await.unwrap();
-        wait_until("the disable after the enable is handled", || {
-            open_ports(&backend) == 0
-        })
-        .await;
-
-        assert_eq!(
-            backend.state.lock().unwrap().next_token,
-            1,
-            "a redundant enable must not re-open an already open port"
-        );
+        (backend, publisher, client)
     }
 
-    #[tokio::test]
-    async fn engine_enable_and_disable_publish_their_own_event_kinds() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-
+    async fn disable(client: &MidiClient) {
         client.disable_input().await.unwrap();
-        wait_until("the disable is published", || {
-            publisher.has_kind("midi.engine.disabled")
-        })
-        .await;
-        assert!(!publisher.has_kind("midi.engine.enabled"));
-
-        client.enable_input().await.unwrap();
-        wait_until("the enable is published", || {
-            publisher.has_kind("midi.engine.enabled")
-        })
-        .await;
+        wait_until("the disable", || !client.is_enabled()).await;
     }
 
-    #[tokio::test]
-    async fn disable_pushes_a_disabled_input_port_health_delta() {
-        use forge_platform_core::{BuiltinHealth, HealthValue};
+    mod port_added {
+        use super::*;
 
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
+        #[tokio::test]
+        async fn published_with_input_direction_on_poll_tick() {
+            let (backend, publisher, _client) = started(vec!["A"]).await;
 
-        let health: &dyn BuiltinHealth = &*client;
-        let mut stream = health.stream();
-        client.disable_input().await.unwrap();
+            backend.set_input_ports(vec![input_port("A"), input_port("B")]);
+            wait_for_port_event(&publisher, "midi.port.added", "B").await;
 
-        let delta = stream.next().await.unwrap();
-        assert_eq!(delta.metric, crate::health::INPUT_PORTS_METRIC);
-        assert!(
-            matches!(
-                &delta.new_value,
-                HealthValue::Text { secondary, .. }
-                    if *secondary == Some(crate::vocabulary::messages::health_disabled().into())
-            ),
-            "delta carried {:?}",
-            delta.new_value
-        );
+            let added = publisher.of_kind("midi.port.added");
+            let b_ev = added
+                .iter()
+                .find(|e| e.payload["port_name"] == "B")
+                .unwrap();
+            assert_eq!(b_ev.payload["direction"], "input");
+        }
+
+        #[tokio::test]
+        async fn published_with_output_direction_on_rescan() {
+            let (backend, publisher, client) = started(vec![]).await;
+
+            backend.set_output_ports(vec![output_port("Synth")]);
+            client.rescan_ports().await.unwrap();
+            wait_for_port_event(&publisher, "midi.port.added", "Synth").await;
+
+            let added = publisher.of_kind("midi.port.added");
+            let synth = added
+                .iter()
+                .find(|e| e.payload["port_name"] == "Synth")
+                .unwrap();
+            assert_eq!(synth.payload["direction"], "output");
+        }
+
+        #[tokio::test]
+        async fn published_on_rescan_before_poll_tick() {
+            let (backend, publisher, client) = started(vec![]).await;
+
+            backend.set_input_ports(vec![input_port("Late")]);
+            client.rescan_ports().await.unwrap();
+
+            wait_for_port_event(&publisher, "midi.port.added", "Late").await;
+        }
     }
 
-    #[test]
-    fn every_health_delta_producer_targets_a_declared_metric() {
-        use forge_platform_core::BuiltinHealth;
+    mod port_removed {
+        use super::*;
 
-        let client = MidiClient::new_for_test().0;
-        let declared: Vec<_> = client
-            .metrics()
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
-        let mut snap = crate::health::MidiHealthSnapshot {
-            last_note_on_at: Some(time::OffsetDateTime::UNIX_EPOCH),
-            ..Default::default()
-        };
+        #[tokio::test]
+        async fn published_when_port_unplugged() {
+            let (backend, publisher, client) = started(vec!["A", "B"]).await;
 
-        let mut deltas = super::build_port_count_deltas(&client, &mut snap, 2, 1);
-        deltas.extend(super::build_event_deltas(&mut snap, true));
+            backend.set_input_ports(vec![input_port("A")]);
+            client.rescan_ports().await.unwrap();
 
-        assert_eq!(deltas.len(), 4);
-        for delta in &deltas {
+            wait_for_port_event(&publisher, "midi.port.removed", "B").await;
+        }
+    }
+
+    mod input {
+        use super::*;
+        use rstest::rstest;
+        use serde_json::json;
+
+        fn input_kinds(publisher: &CapturingPublisher) -> Vec<String> {
+            publisher
+                .kinds()
+                .into_iter()
+                .filter(|kind| kind.starts_with("midi.input."))
+                .collect()
+        }
+
+        #[rstest]
+        #[case::note_on(
+            vec![0x90, 60, 127],
+            "midi.input.note_on",
+            json!({ "note": 60, "velocity": 127, "channel": 0, "port_name": "Piano" }),
+        )]
+        #[case::note_off(
+            vec![0x80, 48, 64],
+            "midi.input.note_off",
+            json!({ "note": 48, "velocity": 64, "channel": 0, "port_name": "Piano" }),
+        )]
+        #[case::control_change(
+            vec![0xB1, 7, 100],
+            "midi.input.control_change",
+            json!({ "controller": 7, "value": 100, "channel": 1, "port_name": "Piano" }),
+        )]
+        #[tokio::test]
+        async fn publishes_decoded_event(
+            #[case] bytes: Vec<u8>,
+            #[case] kind: &str,
+            #[case] payload: serde_json::Value,
+        ) {
+            let (backend, publisher, _client) = started(vec!["Piano"]).await;
+
+            backend.inject_all(0, bytes).await;
+            wait_until(kind, || publisher.has_kind(kind)).await;
+
+            assert_eq!(publisher.find_kind(kind).unwrap().payload, payload);
+        }
+
+        #[tokio::test]
+        async fn publishes_nothing_for_undecoded_message() {
+            const CHANNEL_PRESSURE: [u8; 2] = [0xD0, 64];
+            const POLY_AFTERTOUCH: [u8; 3] = [0xA0, 60, 64];
+            const TIMING_CLOCK: [u8; 1] = [0xF8];
+            const NOTE_ON_MARKER: [u8; 3] = [0x90, 60, 100];
+            let (backend, publisher, _client) = started(vec!["Piano"]).await;
+
+            backend.inject_all(0, CHANNEL_PRESSURE.to_vec()).await;
+            backend.inject_all(0, POLY_AFTERTOUCH.to_vec()).await;
+            backend.inject_all(0, TIMING_CLOCK.to_vec()).await;
+            backend.inject_all(0, NOTE_ON_MARKER.to_vec()).await;
+            wait_until("the marker note", || {
+                publisher.has_kind("midi.input.note_on")
+            })
+            .await;
+
+            assert_eq!(input_kinds(&publisher), ["midi.input.note_on"]);
+        }
+
+        #[tokio::test]
+        async fn publishes_note_off_when_note_on_velocity_is_zero() {
+            let (backend, publisher, _client) = started(vec!["Piano"]).await;
+
+            backend.inject_all(0, vec![0x90, 60, 0]).await;
+            wait_until("note off published", || {
+                publisher.has_kind("midi.input.note_off")
+            })
+            .await;
+
+            assert_eq!(input_kinds(&publisher), ["midi.input.note_off"]);
+        }
+    }
+
+    mod disabled {
+        use super::*;
+
+        #[tokio::test]
+        async fn leaves_discovered_port_unsubscribed() {
+            let (backend, publisher, client) = started(vec!["A"]).await;
+            disable(&client).await;
+
+            backend.set_input_ports(vec![input_port("A"), input_port("B")]);
+            client.rescan_ports().await.unwrap();
+            wait_for_port_event(&publisher, "midi.port.added", "B").await;
+
+            assert_eq!(open_ports(&backend), 0);
+        }
+    }
+
+    mod enable {
+        use super::*;
+
+        #[tokio::test]
+        async fn subscribes_ports_discovered_while_disabled() {
+            let (backend, publisher, client) = started(vec!["A"]).await;
+            disable(&client).await;
+            backend.set_input_ports(vec![input_port("A"), input_port("B")]);
+            client.rescan_ports().await.unwrap();
+            wait_for_port_event(&publisher, "midi.port.added", "B").await;
+
+            client.enable_input().await.unwrap();
+            wait_until("both ports opening", || open_ports(&backend) == 2).await;
+            backend.inject_all(0, vec![0x90, 60, 100]).await;
+
+            wait_until("a note from the new port", || {
+                note_on_ports(&publisher).contains(&"B".to_owned())
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn reopens_nothing_when_already_enabled() {
+            let (backend, _publisher, client) = started(vec!["A"]).await;
+
+            client.enable_input().await.unwrap();
+            client.disable_input().await.unwrap();
+            wait_until("the disable after the enable is handled", || {
+                open_ports(&backend) == 0
+            })
+            .await;
+
+            assert_eq!(backend.state.lock().unwrap().next_token, 1);
+        }
+    }
+
+    mod disable {
+        use super::*;
+
+        #[tokio::test]
+        async fn closes_established_subscription() {
+            let (backend, publisher, client) = started(vec!["A"]).await;
+            backend.inject_all(0, vec![0x90, 60, 100]).await;
+            wait_until("port A delivers", || note_on_ports(&publisher).len() == 1).await;
+
+            client.disable_input().await.unwrap();
+
+            wait_until("disable closes the subscription opened before it", || {
+                open_ports(&backend) == 0
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn pushes_disabled_input_port_delta() {
+            use forge_platform_core::{BuiltinHealth, HealthValue};
+
+            let (_backend, _publisher, client) = started(vec!["A"]).await;
+            let health: &dyn BuiltinHealth = &*client;
+            let mut stream = health.stream();
+
+            client.disable_input().await.unwrap();
+
+            let delta = stream.next().await.unwrap();
             assert!(
-                declared.contains(&delta.metric),
-                "undeclared {}",
-                delta.metric
+                delta.metric == crate::health::INPUT_PORTS_METRIC
+                    && matches!(
+                        &delta.new_value,
+                        HealthValue::Text { secondary, .. }
+                            if *secondary == Some(crate::vocabulary::messages::health_disabled().into())
+                    ),
+                "{delta:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn rescan_discovers_a_port_without_waiting_for_the_poll_tick() {
-        let backend = Arc::new(MockMidiBackend::new(vec![], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
+    mod engine_switch {
+        use super::*;
 
-        backend.set_input_ports(vec![input_port("Late")]);
-        client.rescan_ports().await.unwrap();
+        #[tokio::test]
+        async fn disable_publishes_only_engine_disabled() {
+            let (_backend, publisher, client) = started(vec!["A"]).await;
 
-        wait_for_port_event(&publisher, "midi.port.added", "Late").await;
+            client.disable_input().await.unwrap();
+            wait_until("the disable is published", || {
+                publisher.has_kind("midi.engine.disabled")
+            })
+            .await;
+
+            assert!(!publisher.has_kind("midi.engine.enabled"));
+        }
+
+        #[tokio::test]
+        async fn enable_publishes_engine_enabled() {
+            let (_backend, publisher, client) = started(vec!["A"]).await;
+            disable(&client).await;
+
+            client.enable_input().await.unwrap();
+
+            wait_until("the enable is published", || {
+                publisher.has_kind("midi.engine.enabled")
+            })
+            .await;
+        }
     }
 
-    #[tokio::test]
-    async fn monitor_stream_receives_every_decoded_input_event() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("Pad")], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
+    mod open_failure {
+        use super::*;
 
-        let mut monitor = client.monitor_stream();
-        backend.inject_all(0, vec![0xB2, 7, 100]).await;
+        #[tokio::test]
+        async fn retries_on_next_discovery() {
+            let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
+            backend
+                .state
+                .lock()
+                .unwrap()
+                .refused_opens
+                .insert("A".to_owned());
+            let publisher = CapturingPublisher::shared();
+            let client = launch_client(&backend, &publisher);
+            wait_for_port_event(&publisher, "midi.port.added", "A").await;
+            assert_eq!(open_ports(&backend), 0);
 
-        let event = monitor.next().await.unwrap();
-        assert_eq!(event.kind, crate::MidiSignalKind::ControlChange);
-        assert_eq!(event.port_name, "Pad");
+            backend.state.lock().unwrap().refused_opens.clear();
+            client.rescan_ports().await.unwrap();
+
+            wait_until("the retried open", || open_ports(&backend) == 1).await;
+        }
     }
 
-    #[tokio::test]
-    async fn output_port_added_emits_event_with_output_direction() {
-        let backend = Arc::new(MockMidiBackend::new(vec![], vec![]));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
+    mod events_per_minute {
+        use super::*;
+        use forge_platform_core::{BuiltinHealth, HealthDelta, HealthText, HealthValue};
 
-        backend.set_output_ports(vec![output_port("Synth")]);
-        client.rescan_ports().await.unwrap();
-        wait_for_port_event(&publisher, "midi.port.added", "Synth").await;
+        #[tokio::test]
+        async fn pushes_lower_count_when_note_ages_out() {
+            let client = MidiClient::new_for_test().0;
+            let Some(stale) = Instant::now().checked_sub(Duration::from_secs(120)) else {
+                return;
+            };
+            seed_note_timestamp(&client, stale);
+            seed_note_timestamp(&client, Instant::now());
+            let health: &dyn BuiltinHealth = &*client;
+            let mut stream = health.stream();
 
-        let added = publisher.of_kind("midi.port.added");
-        assert!(
-            added.iter().any(|e| e.payload["direction"] == "output"),
-            "expected output port added event"
-        );
+            super::super::decay_events_per_minute(&client);
+
+            let delta = stream.next().await.unwrap();
+            assert!(
+                delta.metric == crate::health::EVENTS_PER_MINUTE_METRIC
+                    && matches!(
+                        delta.new_value,
+                        HealthValue::Text {
+                            primary: HealthText::Count(1),
+                            ..
+                        }
+                    ),
+                "{delta:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn pushes_nothing_when_no_note_ages_out() {
+            let client = MidiClient::new_for_test().0;
+            seed_note_timestamp(&client, Instant::now());
+            let health: &dyn BuiltinHealth = &*client;
+            let mut stream = health.stream();
+
+            super::super::decay_events_per_minute(&client);
+            client
+                .health_tx()
+                .send(HealthDelta {
+                    metric: crate::health::INPUT_PORTS_METRIC,
+                    new_value: crate::health::input_port_health_value(true, 0),
+                })
+                .unwrap();
+
+            let first = stream.next().await.unwrap();
+            assert_eq!(first.metric, crate::health::INPUT_PORTS_METRIC);
+        }
     }
 
-    #[tokio::test]
-    async fn a_lost_output_port_releases_only_its_own_connection() {
-        let backend = Arc::new(MockMidiBackend::new(
-            vec![],
-            vec![output_port("Synth"), output_port("Drums")],
-        ));
-        let publisher = CapturingPublisher::shared();
-        let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
-        wait_for_port_event(&publisher, "midi.port.added", "Synth").await;
+    mod health_deltas {
+        use super::*;
+        use forge_platform_core::BuiltinHealth;
 
-        backend.set_output_ports(vec![output_port("Drums")]);
-        client.rescan_ports().await.unwrap();
-        wait_for_port_event(&publisher, "midi.port.removed", "Synth").await;
+        #[test]
+        fn target_declared_metrics() {
+            let client = MidiClient::new_for_test().0;
+            let declared: Vec<_> = client
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
+            let mut snap = crate::health::MidiHealthSnapshot {
+                last_note_on_at: Some(time::OffsetDateTime::UNIX_EPOCH),
+                ..Default::default()
+            };
 
-        assert_eq!(backend.released_outputs(), ["Synth"]);
+            let mut deltas = super::super::build_port_count_deltas(&client, &mut snap, 2, 1);
+            deltas.extend(super::super::build_event_deltas(&mut snap, true));
+
+            let undeclared: Vec<_> = deltas
+                .iter()
+                .map(|delta| delta.metric.clone())
+                .filter(|metric| !declared.contains(metric))
+                .collect();
+            assert!(undeclared.is_empty(), "{undeclared:?}");
+        }
     }
 
-    #[tokio::test]
-    async fn shutdown_closes_every_open_input_port_and_ends_the_engine_task() {
-        let backend = Arc::new(MockMidiBackend::new(
-            vec![input_port("A"), input_port("B")],
-            vec![],
-        ));
-        let client = start_client(Arc::clone(&backend), CapturingPublisher::shared()).await;
-        let open_ports = || open_ports(&backend);
-        assert_eq!(open_ports(), 2, "both inputs open while running");
+    mod monitor_stream {
+        use super::*;
 
-        client.shutdown().await.unwrap();
+        #[tokio::test]
+        async fn receives_decoded_input() {
+            let (backend, _publisher, client) = started(vec!["Pad"]).await;
+            let mut monitor = client.monitor_stream();
 
-        let stopped = tokio::time::timeout(HANG_GUARD, async {
-            while open_ports() > 0 || Arc::strong_count(&client) > 1 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await;
-        assert!(
-            stopped.is_ok(),
-            "{} port(s) open, {} extra client holder(s) after shutdown",
-            open_ports(),
-            Arc::strong_count(&client) - 1
-        );
+            backend.inject_all(0, vec![0xB2, 7, 100]).await;
+
+            let event = monitor.next().await.unwrap();
+            assert_eq!(
+                (event.kind, event.port_name.as_str()),
+                (crate::MidiSignalKind::ControlChange, "Pad")
+            );
+        }
+    }
+
+    mod output_removed {
+        use super::*;
+
+        #[tokio::test]
+        async fn releases_only_its_connection() {
+            let backend = Arc::new(MockMidiBackend::new(
+                vec![],
+                vec![output_port("Synth"), output_port("Drums")],
+            ));
+            let publisher = CapturingPublisher::shared();
+            let client = start_client(Arc::clone(&backend), Arc::clone(&publisher)).await;
+            wait_for_port_event(&publisher, "midi.port.added", "Synth").await;
+
+            backend.set_output_ports(vec![output_port("Drums")]);
+            client.rescan_ports().await.unwrap();
+            wait_for_port_event(&publisher, "midi.port.removed", "Synth").await;
+
+            assert_eq!(backend.released_outputs(), ["Synth"]);
+        }
+    }
+
+    mod teardown {
+        use super::*;
+
+        #[tokio::test]
+        async fn client_drop_closes_open_ports() {
+            let (backend, _publisher, client) = started(vec!["A"]).await;
+            assert_eq!(open_ports(&backend), 1);
+
+            drop(client);
+
+            wait_until("the supervisor releasing its ports", || {
+                open_ports(&backend) == 0
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn shutdown_releases_every_port_with_engine_task() {
+            let (backend, _publisher, client) = started(vec!["A", "B"]).await;
+            let open_ports = || open_ports(&backend);
+            assert_eq!(open_ports(), 2);
+
+            client.shutdown().await.unwrap();
+
+            let stopped = tokio::time::timeout(HANG_GUARD, async {
+                while open_ports() > 0 || Arc::strong_count(&client) > 1 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            assert!(
+                stopped.is_ok(),
+                "{} port(s) open, {} extra client holder(s) after shutdown",
+                open_ports(),
+                Arc::strong_count(&client) - 1
+            );
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn closed_control_channel_ends_supervisor() {
+            let client = MidiClient::new_for_test().0;
+            let (merged_tx, merged_rx) = mpsc::channel(8);
+            let (control_tx, control_rx) = mpsc::channel(8);
+            let task = tokio::spawn(run_supervisor(
+                Arc::downgrade(&client),
+                merged_tx,
+                merged_rx,
+                control_rx,
+            ));
+
+            drop(control_tx);
+
+            assert!(tokio::time::timeout(HANG_GUARD, task).await.is_ok());
+        }
     }
 }

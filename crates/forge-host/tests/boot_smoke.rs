@@ -17,7 +17,6 @@ use forge_host::test_support::{
 use forge_integration_lifecycle::LifecycleState;
 use forge_platform_core::QuickActionFieldValue;
 use forge_registry::GLOBAL_SET_KIND_ID;
-use forge_steps::GLOBAL_VALUE_KEY;
 use forge_storage::{DataProvider, GlobalsRepo, read_setting_or_default, write_setting};
 use forge_transfer::ScheduleState;
 use forge_types::{
@@ -67,10 +66,7 @@ async fn seed_action_on_custom_event(backend: &Arc<dyn DataProvider>) -> ActionI
             kind_id: GLOBAL_SET_KIND_ID.to_owned(),
             config: SubActionConfig::from([
                 ("name".to_owned(), Variant::String(GLOBAL_NAME.to_owned())),
-                (
-                    GLOBAL_VALUE_KEY.to_owned(),
-                    Variant::String(GLOBAL_VALUE.to_owned()),
-                ),
+                ("value".to_owned(), Variant::String(GLOBAL_VALUE.to_owned())),
                 ("persisted".to_owned(), Variant::Bool(true)),
             ]),
             enabled: true,

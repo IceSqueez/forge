@@ -82,7 +82,6 @@ ulid = { workspace = true }
 rstest = { workspace = true }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-speak-queue = { path = "../forge-speak-queue", features = ["test-support"] }
-forge-steps = { path = "../forge-steps" }
 forge-host = { path = ".", features = ["test-support"] }
 forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }
 forge-net = { path = "../forge-net", features = ["test-support"] }

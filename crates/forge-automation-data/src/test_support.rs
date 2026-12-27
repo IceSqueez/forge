@@ -1,20 +1,10 @@
-use forge_engine::{EngineError, QueueDepth};
-use forge_script::ScriptError;
+use forge_engine::QueueDepth;
 use forge_types::QueueId;
-use forge_ui_base::RepoFailure;
 
 use crate::QueueHealth;
 
 pub fn queue_depth(health: &QueueHealth, id: QueueId) -> Option<QueueDepth> {
     health.depth(id)
-}
-
-pub fn script_failure(error: &ScriptError) -> RepoFailure {
-    crate::script_failure::script_failure(error)
-}
-
-pub fn script_catalog_failure(error: EngineError) -> RepoFailure {
-    crate::script_failure::script_catalog_failure(error)
 }
 
 #[cfg(test)]

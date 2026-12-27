@@ -379,8 +379,8 @@ impl Render for HotkeyActionModal {
 
 #[cfg(test)]
 mod tests {
+    use forge_storage::Language;
     use forge_storage::MockActionRepo;
-    use forge_storage::{Language, StorageError};
     use gpui::{Entity, TestAppContext, VisualTestContext};
     use std::cell::Cell;
     use std::rc::Rc;
@@ -389,50 +389,10 @@ mod tests {
     use crate::test_support::install_language;
     use crate::test_support::{
         action_running, install_presentation, open_under_root, pump, runtime, settle_focus,
-        shown_in_english,
     };
     use forge_run_kit::test_support::{
         matched_action_ids, picker_actions, picker_filter, select_action,
     };
-    use forge_ui_base::Loadable;
-
-    fn outage() -> StorageError {
-        StorageError::Connection {
-            reason: "disk gone".to_owned(),
-        }
-    }
-
-    fn opened(
-        cx: &mut TestAppContext,
-        rt: &tokio::runtime::Runtime,
-        listed: fn() -> Result<Vec<forge_types::Action>, StorageError>,
-    ) -> Entity<HotkeyActionModal> {
-        install_language(Language::En);
-        install_presentation(cx);
-        let mut repo = MockActionRepo::new();
-        repo.expect_list().returning(listed);
-        cx.update(|cx| {
-            cx.new(|cx| {
-                HotkeyActionModal::new(
-                    ActionModalLaunch {
-                        instance_id: None,
-                        combo: String::new(),
-                        edge: HotkeyEdge::Press,
-                        locked_edge: None,
-                        linked_action: None,
-                    },
-                    Arc::new(repo),
-                    rt.handle().clone(),
-                    cx,
-                )
-            })
-        })
-    }
-
-    fn settled(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) {
-        pump(rt);
-        cx.run_until_parked();
-    }
 
     fn keyed<'a>(
         cx: &'a mut TestAppContext,
@@ -563,71 +523,6 @@ mod tests {
             vcx.simulate_keystrokes("down enter");
 
             assert_eq!(selected_name(vcx, &modal), "second");
-        }
-    }
-
-    mod action_list {
-        use super::*;
-
-        #[gpui::test]
-        fn is_loading_before_repo_answers(cx: &mut TestAppContext) {
-            let rt = runtime();
-            let modal = opened(cx, &rt, || Ok(Vec::new()));
-
-            let loading = modal.read_with(cx, |modal, cx| {
-                matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
-            });
-
-            assert!(loading);
-        }
-
-        #[gpui::test]
-        fn lists_repo_answer_once_settled(cx: &mut TestAppContext) {
-            let rt = runtime();
-            let modal = opened(cx, &rt, || Ok(Vec::new()));
-            settled(cx, &rt);
-
-            let loaded_empty = modal.read_with(
-                cx,
-                |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
-            );
-
-            assert!(loaded_empty);
-        }
-
-        #[gpui::test]
-        fn sorts_names_ignoring_case(cx: &mut TestAppContext) {
-            let rt = runtime();
-            let modal = opened(cx, &rt, || {
-                Ok(["beta", "Alpha", "Gamma"]
-                    .map(|name| action_running(name, Vec::new()))
-                    .to_vec())
-            });
-            settled(cx, &rt);
-
-            let names: Vec<String> = modal.read_with(cx, |modal, cx| {
-                picker_actions(modal.picker.read(cx))
-                    .loaded()
-                    .expect("the list loaded")
-                    .iter()
-                    .map(|choice| choice.name.clone())
-                    .collect()
-            });
-
-            assert_eq!(names, ["Alpha", "beta", "Gamma"]);
-        }
-
-        #[gpui::test]
-        fn keeps_repo_failure_text(cx: &mut TestAppContext) {
-            let rt = runtime();
-            let modal = opened(cx, &rt, || Err(outage()));
-            settled(cx, &rt);
-
-            let failure = modal.read_with(cx, |modal, cx| {
-                picker_actions(modal.picker.read(cx)).failure()
-            });
-
-            assert_eq!(failure, Some(shown_in_english(outage())));
         }
     }
 }

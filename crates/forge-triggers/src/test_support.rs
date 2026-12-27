@@ -16,8 +16,7 @@ mod fixtures {
     pub(crate) use forge_binding_capture::test_support::stored_shortcut_overrides;
     pub(crate) use forge_host::test_support::{
         ReadFault, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED, SettingWrite, StubActions,
-        TestBackend, every_registry_entry, pump, pump_until, runtime, sandboxed_provider,
-        test_backend, writes_to,
+        TestBackend, pump, pump_until, runtime, sandboxed_provider, test_backend, writes_to,
     };
     pub(crate) use forge_integration_presence::test_support::{
         FakeCollections, hub_crumb_targets, lifecycle_switch, owned_reward, switch_lifecycle,

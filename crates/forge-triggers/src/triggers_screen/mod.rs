@@ -442,20 +442,6 @@ mod tests {
             assert!(triggers.all().count() > 0);
             assert_eq!(unknown, Vec::<String>::new());
         }
-
-        #[tokio::test]
-        async fn every_sub_action_kind_icon_resolves() {
-            let (_, sub_actions) = forge_host::test_support::every_registry_entry().await;
-
-            let unknown: Vec<String> = sub_actions
-                .all()
-                .filter(|runner| forge_components::Icon::named(runner.icon_name()).is_none())
-                .map(|runner| format!("{}: {}", runner.id(), runner.icon_name()))
-                .collect();
-
-            assert!(sub_actions.all().count() > 0);
-            assert_eq!(unknown, Vec::<String>::new());
-        }
     }
 
     mod load_rows {

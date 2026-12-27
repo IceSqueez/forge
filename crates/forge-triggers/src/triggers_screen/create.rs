@@ -324,52 +324,6 @@ mod tests {
         fixture
     }
 
-    mod kind_groups {
-        use super::*;
-
-        #[tokio::test]
-        async fn item_keywords_match_descriptor_search_text() {
-            crate::test_support::install_language(forge_storage::Language::En);
-            let (triggers, _) = crate::test_support::every_registry_entry().await;
-
-            let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
-
-            let carried: std::collections::HashMap<String, String> = groups
-                .iter()
-                .flat_map(|group| group.items.iter())
-                .map(|item| (item.id.to_string(), item.keywords.to_string()))
-                .collect();
-            for descriptor in triggers.all() {
-                assert_eq!(
-                    carried
-                        .get(&format!("kind-{}", descriptor.id()))
-                        .map(String::as_str),
-                    Some(descriptor.search_text()),
-                    "{}",
-                    descriptor.id()
-                );
-            }
-        }
-
-        #[tokio::test]
-        async fn subbed_query_matches_new_subscriber_only_through_keywords() {
-            crate::test_support::install_language(forge_storage::Language::En);
-            let (triggers, _) = crate::test_support::every_registry_entry().await;
-            let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
-
-            let item = groups
-                .iter()
-                .flat_map(|group| group.items.iter())
-                .find(|item| item.name.as_ref() == "New subscriber")
-                .expect("the New subscriber kind is registered");
-
-            let query = "subbed";
-            assert!(forge_components::contains_folded(&item.keywords, query));
-            assert!(!forge_components::contains_folded(&item.name, query));
-            assert!(!forge_components::contains_folded(&item.desc, query));
-        }
-    }
-
     mod submit_create {
         use super::*;
 

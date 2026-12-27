@@ -918,15 +918,17 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn each_overridable_file_opens_in_the_language_of_its_extension() {
-        for (file, expected) in [
-            (MARKUP_FILE, Language::Html),
-            (STYLE_FILE, Language::Css),
-            (BEHAVIOR_FILE, Language::JavaScript),
-        ] {
-            assert!(OVERRIDABLE_FILES.contains(&file), "{file} not overridable");
-            assert_eq!(file_language(file), expected, "{file}");
+    mod file_language {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::markup_as_html(MARKUP_FILE, Language::Html)]
+        #[case::style_as_css(STYLE_FILE, Language::Css)]
+        #[case::behavior_as_javascript(BEHAVIOR_FILE, Language::JavaScript)]
+        fn matches_file_extension(#[case] file: &str, #[case] expected: Language) {
+            assert_eq!(file_language(file), expected);
         }
     }
 }

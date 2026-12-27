@@ -881,29 +881,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_fire_that_reached_a_page_reads_the_same_whether_the_server_runs() {
-        for (phase, expected) in [
-            (TestFirePhase::Sending, DeliveryHint::Sending),
-            (
-                landed(OverlayDelivery::Delivered { sources: 3 }),
-                DeliveryHint::Delivered { sources: 3 },
-            ),
-            (
-                landed(OverlayDelivery::OnlyPreview { tabs: 2 }),
-                DeliveryHint::OnlyPreview { tabs: 2 },
-            ),
-        ] {
-            for server_running in [false, true] {
-                assert_eq!(
-                    delivery_hint(&phase, server_running),
-                    expected,
-                    "server running: {server_running}"
-                );
-            }
-        }
-    }
-
     const FIT_W: f32 = 400.0;
     const FIT_H: f32 = 200.0;
     const TOLERANCE: f32 = 0.001;
@@ -920,53 +897,72 @@ mod tests {
         [inset.top, inset.right, inset.bottom, inset.left].map(f32::from)
     }
 
-    #[test]
-    fn each_margin_insets_its_side_by_its_percent_of_the_matching_canvas_extent() {
-        let inset = MarginInset::of(
-            ContentMargins {
-                top: 10,
-                right: 25,
-                bottom: 45,
-                left: 0,
-            },
-            fit(),
-        );
+    mod delivery_hint {
+        use rstest::rstest;
 
-        let expected = [FIT_H * 0.10, FIT_W * 0.25, FIT_H * 0.45, 0.0];
-        for (side, (got, want)) in ["top", "right", "bottom", "left"]
-            .iter()
-            .zip(sides(inset).into_iter().zip(expected))
-        {
-            assert!((got - want).abs() < TOLERANCE, "{side}: {got} != {want}");
+        use super::*;
+
+        #[rstest]
+        fn ignores_server_state_once_page_reached(
+            #[values(
+                (TestFirePhase::Sending, DeliveryHint::Sending),
+                (landed(OverlayDelivery::Delivered { sources: 3 }), DeliveryHint::Delivered { sources: 3 }),
+                (landed(OverlayDelivery::OnlyPreview { tabs: 2 }), DeliveryHint::OnlyPreview { tabs: 2 })
+            )]
+            fire: (TestFirePhase, DeliveryHint),
+            #[values(false, true)] server_running: bool,
+        ) {
+            let (phase, expected) = fire;
+
+            assert_eq!(delivery_hint(&phase, server_running), expected);
+        }
+
+        #[rstest]
+        #[case::server_running_blames_browser_source(true, DeliveryHint::NoBrowserSource)]
+        #[case::server_stopped_undelivered(false, DeliveryHint::Undelivered)]
+        fn no_page_received(#[case] server_running: bool, #[case] expected: DeliveryHint) {
+            assert_eq!(
+                delivery_hint(&landed(OverlayDelivery::NoPage), server_running),
+                expected
+            );
         }
     }
 
-    #[test]
-    fn the_margin_guide_shows_only_when_some_side_is_inset() {
-        assert!(!MarginInset::of(ContentMargins::NONE, fit()).visible());
-        for margins in [
-            ContentMargins {
-                top: 1,
-                ..ContentMargins::NONE
-            },
-            ContentMargins {
-                left: 1,
-                ..ContentMargins::NONE
-            },
-        ] {
-            assert!(MarginInset::of(margins, fit()).visible(), "{margins:?}");
-        }
-    }
+    mod margin_inset {
+        use rstest::rstest;
 
-    #[test]
-    fn a_landing_no_page_received_blames_the_browser_source_only_while_the_server_runs() {
-        assert_eq!(
-            delivery_hint(&landed(OverlayDelivery::NoPage), true),
-            DeliveryHint::NoBrowserSource
-        );
-        assert_eq!(
-            delivery_hint(&landed(OverlayDelivery::NoPage), false),
-            DeliveryHint::Undelivered
-        );
+        use super::*;
+
+        #[test]
+        fn insets_each_side_by_percent_of_matching_extent() {
+            let inset = MarginInset::of(
+                ContentMargins {
+                    top: 10,
+                    right: 25,
+                    bottom: 45,
+                    left: 0,
+                },
+                fit(),
+            );
+
+            let expected = [FIT_H * 0.10, FIT_W * 0.25, FIT_H * 0.45, 0.0];
+            let off: Vec<(f32, f32)> = sides(inset)
+                .into_iter()
+                .zip(expected)
+                .filter(|(got, want)| (got - want).abs() >= TOLERANCE)
+                .collect();
+            assert_eq!(off, Vec::new());
+        }
+
+        #[rstest]
+        #[case::no_margins(ContentMargins::NONE, false)]
+        #[case::top_inset(ContentMargins { top: 1, ..ContentMargins::NONE }, true)]
+        #[case::left_inset(ContentMargins { left: 1, ..ContentMargins::NONE }, true)]
+        fn guide_shows_only_when_side_inset(
+            #[case] margins: ContentMargins,
+            #[case] visible: bool,
+        ) {
+            assert_eq!(MarginInset::of(margins, fit()).visible(), visible);
+        }
     }
 }

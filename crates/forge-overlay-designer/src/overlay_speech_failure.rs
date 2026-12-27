@@ -84,75 +84,73 @@ mod tests {
             .replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    #[test]
-    fn a_failure_carrying_its_message_is_shown_in_the_active_language() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let english = plain(overlay_speech_failure_text(&failure_with_message()));
-        crate::test_support::install_language(forge_storage::Language::Uk);
-        let ukrainian = plain(overlay_speech_failure_text(&failure_with_message()));
-        crate::test_support::install_language(forge_storage::Language::En);
+    mod speech_failure_text {
+        use rstest::rstest;
 
-        assert!(
-            english.contains("The voice piper/amy is not installed"),
-            "{english}"
-        );
-        assert!(
-            ukrainian.contains("Голос piper/amy не встановлено"),
-            "{ukrainian}"
-        );
-        assert!(!english.contains(UNINSTALLED) && !ukrainian.contains(UNINSTALLED));
-    }
+        use super::*;
 
-    #[test]
-    fn a_failure_without_a_message_falls_back_to_the_plain_error_text() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let text = plain(overlay_speech_failure_text(&failure_from(
-            EventSource::Core,
-            OVERLAY_SPEECH_FAILED_KIND,
-        )));
+        #[rstest]
+        #[case::english(forge_storage::Language::En, "The voice piper/amy is not installed")]
+        #[case::ukrainian(forge_storage::Language::Uk, "Голос piper/amy не встановлено")]
+        fn shows_carried_message_in_active_language(
+            #[case] language: forge_storage::Language,
+            #[case] expected: &str,
+        ) {
+            crate::test_support::install_language(language);
+            let text = plain(overlay_speech_failure_text(&failure_with_message()));
+            crate::test_support::install_language(forge_storage::Language::En);
 
-        assert!(text.contains(UNINSTALLED), "{text}");
-    }
+            assert!(text.contains(expected), "{text}");
+        }
 
-    #[test]
-    fn a_malformed_message_falls_back_to_the_plain_error_text() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let mut event = failure_with_message();
-        event.payload[SPEECH_FAILURE_MESSAGE_KEY] = serde_json::json!({"code": 7});
+        #[test]
+        fn carried_message_hides_raw_error_code() {
+            crate::test_support::install_language(forge_storage::Language::En);
 
-        let text = plain(overlay_speech_failure_text(&event));
+            let text = plain(overlay_speech_failure_text(&failure_with_message()));
 
-        assert!(text.contains(UNINSTALLED), "{text}");
-    }
+            assert!(!text.contains(UNINSTALLED), "{text}");
+        }
 
-    #[test]
-    fn a_speech_failure_toast_names_the_overlay_and_the_reason() {
-        crate::test_support::install_language(forge_storage::Language::En);
+        #[rstest]
+        #[case::no_message(failure_from(EventSource::Core, OVERLAY_SPEECH_FAILED_KIND))]
+        #[case::malformed_message(malformed_message())]
+        fn falls_back_to_plain_error_text(#[case] event: Event) {
+            crate::test_support::install_language(forge_storage::Language::En);
 
-        let text = overlay_speech_failure_text(&failure_from(
-            EventSource::Core,
-            OVERLAY_SPEECH_FAILED_KIND,
-        ))
-        .map(|text| text.replace(crate::test_support::FORMAT_ISOLATES, ""));
+            let text = plain(overlay_speech_failure_text(&event));
 
-        assert!(
-            text.as_deref()
-                .is_some_and(|text| text.starts_with("Stage alert ") && text.contains(UNINSTALLED)),
-            "{text:?}"
-        );
-    }
+            assert!(text.contains(UNINSTALLED), "{text}");
+        }
 
-    #[test]
-    fn only_a_core_overlay_speech_failure_becomes_a_toast() {
-        for (source, kind) in [
-            (EventSource::Core, "overlay.test_fire"),
-            (EventSource::Core, "playback.failed"),
-            (EventSource::Rhai, OVERLAY_SPEECH_FAILED_KIND),
-            (EventSource::Http, OVERLAY_SPEECH_FAILED_KIND),
-        ] {
-            let text = overlay_speech_failure_text(&failure_from(source, kind));
+        #[test]
+        fn starts_with_overlay_name() {
+            crate::test_support::install_language(forge_storage::Language::En);
 
-            assert_eq!(text, None, "{source:?} {kind}");
+            let text = plain(overlay_speech_failure_text(&failure_from(
+                EventSource::Core,
+                OVERLAY_SPEECH_FAILED_KIND,
+            )));
+
+            assert!(text.starts_with("Stage alert "), "{text}");
+        }
+
+        #[rstest]
+        #[case::other_core_kind(EventSource::Core, "overlay.test_fire")]
+        #[case::playback_failed(EventSource::Core, "playback.failed")]
+        #[case::rhai_source(EventSource::Rhai, OVERLAY_SPEECH_FAILED_KIND)]
+        #[case::http_source(EventSource::Http, OVERLAY_SPEECH_FAILED_KIND)]
+        fn returns_none_for_other_events(#[case] source: EventSource, #[case] kind: &str) {
+            assert_eq!(
+                overlay_speech_failure_text(&failure_from(source, kind)),
+                None
+            );
+        }
+
+        fn malformed_message() -> Event {
+            let mut event = failure_with_message();
+            event.payload[SPEECH_FAILURE_MESSAGE_KEY] = serde_json::json!({"code": 7});
+            event
         }
     }
 }

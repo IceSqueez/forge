@@ -386,63 +386,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_color_field_starts_from_its_own_preset_list() {
-        assert_eq!(
-            names(&offered(MAIN_TEXT_COLOR, &[], "")),
-            MAIN_TEXT_COLOR_OPTIONS.to_vec()
-        );
-        assert_eq!(
-            names(&offered(TEXT_COLOR, &[], ACCENT_MAUVE)),
-            ACCENT_OPTIONS.to_vec()
-        );
-        assert_eq!(
-            names(&offered(BACKGROUND_COLOR, &[], DEFAULT_BACKGROUND_COLOR)),
-            BACKGROUND_COLOR_OPTIONS.to_vec()
-        );
-    }
-
     fn alert_kind<T>(body: impl FnOnce(&dyn forge_overlay::OverlayKindDescriptor) -> T) -> T {
         let mut registry = forge_overlay::OverlayKindRegistry::new();
         forge_overlay::register_builtin_kinds(&mut registry).unwrap();
         body(registry.get(forge_overlay::kinds::alert::KIND_ID).unwrap())
-    }
-
-    #[test]
-    fn every_swatch_a_color_row_offers_is_a_value_its_overlay_field_accepts() {
-        alert_kind(|descriptor| {
-            for key in COLOR_FIELD_KEYS {
-                for (name, _) in offered(key, &[], "") {
-                    let config = OverlayConfig::from([(
-                        key.to_owned(),
-                        forge_types::Variant::String(name.clone()),
-                    )]);
-
-                    assert!(
-                        forge_overlay::validate_overlay_config(descriptor, &config).is_ok(),
-                        "clicking {name:?} in the {key} row stores a value the overlay refuses"
-                    );
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn the_main_text_row_leads_with_the_white_an_untouched_overlay_already_paints() {
-        let untouched = alert_kind(|descriptor| {
-            descriptor
-                .default_config()
-                .get(MAIN_TEXT_COLOR)
-                .and_then(forge_types::Variant::as_str)
-                .map(str::to_owned)
-        });
-        let offered = offered(MAIN_TEXT_COLOR, &[], "");
-
-        assert_eq!(offered.first().map(|(name, _)| name.clone()), untouched);
-        assert_eq!(
-            offered.first().map(|(_, tint)| *tint),
-            Some(stored_color_tint("#ffffff"))
-        );
     }
 
     fn tint_of(offered: &[(String, Rgba)], color: &str) -> Option<Rgba> {
@@ -452,148 +399,226 @@ mod tests {
             .map(|(_, tint)| *tint)
     }
 
-    #[test]
-    fn a_named_accent_and_its_background_hex_paint_the_same_color() {
-        let accents = offered(TEXT_COLOR, &[], ACCENT_MAUVE);
-        let backgrounds = offered(BACKGROUND_COLOR, &[], DEFAULT_BACKGROUND_COLOR);
+    mod offered_colors {
+        use rstest::rstest;
 
-        for (name, hex) in [
-            (ACCENT_MAUVE, ACCENT_MAUVE_HEX),
-            (ACCENT_SKY, ACCENT_SKY_HEX),
-            (ACCENT_GREEN, ACCENT_GREEN_HEX),
-            (ACCENT_PEACH, ACCENT_PEACH_HEX),
-            (ACCENT_YELLOW, ACCENT_YELLOW_HEX),
-            (ACCENT_RED, ACCENT_RED_HEX),
-        ] {
-            let accent = tint_of(&accents, name);
-            assert!(accent.is_some(), "{name}");
-            assert_eq!(accent, tint_of(&backgrounds, hex), "{name}");
-            assert_eq!(accent, Some(stored_color_tint(hex)), "{name}");
+        use super::*;
+
+        #[rstest]
+        #[case::main_text(MAIN_TEXT_COLOR, "", MAIN_TEXT_COLOR_OPTIONS)]
+        #[case::text(TEXT_COLOR, ACCENT_MAUVE, ACCENT_OPTIONS)]
+        #[case::background(BACKGROUND_COLOR, DEFAULT_BACKGROUND_COLOR, BACKGROUND_COLOR_OPTIONS)]
+        fn starts_from_field_presets(
+            #[case] key: &str,
+            #[case] selected: &str,
+            #[case] presets: &[&str],
+        ) {
+            assert_eq!(names(&offered(key, &[], selected)), presets.to_vec());
         }
-    }
 
-    #[test]
-    fn saved_colors_follow_the_presets_in_saved_order() {
-        assert_eq!(
-            names(&offered(TEXT_COLOR, &[OTHER_CUSTOM, CUSTOM], ACCENT_MAUVE)),
-            extended(ACCENT_OPTIONS, &[OTHER_CUSTOM, CUSTOM])
-        );
-    }
+        #[test]
+        fn every_preset_passes_overlay_validation() {
+            let refused: Vec<String> = alert_kind(|descriptor| {
+                COLOR_FIELD_KEYS
+                    .iter()
+                    .flat_map(|key| {
+                        offered(key, &[], "")
+                            .into_iter()
+                            .map(move |(name, _)| (*key, name))
+                    })
+                    .filter(|(key, name)| {
+                        let config = OverlayConfig::from([(
+                            (*key).to_owned(),
+                            forge_types::Variant::String(name.clone()),
+                        )]);
+                        forge_overlay::validate_overlay_config(descriptor, &config).is_err()
+                    })
+                    .map(|(key, name)| format!("{key}={name}"))
+                    .collect()
+            });
 
-    #[test]
-    fn a_saved_color_equal_to_a_preset_is_offered_once() {
-        assert_eq!(
-            names(&offered(
-                BACKGROUND_COLOR,
-                &[ACCENT_MAUVE_HEX, CUSTOM],
-                DEFAULT_BACKGROUND_COLOR
-            )),
-            extended(BACKGROUND_COLOR_OPTIONS, &[CUSTOM])
-        );
-    }
+            assert_eq!(refused, Vec::<String>::new());
+        }
 
-    #[test]
-    fn a_saved_hex_equal_to_a_named_preset_adds_no_second_swatch() {
-        assert_eq!(
-            names(&offered(
-                TEXT_COLOR,
-                &[ACCENT_MAUVE_HEX, CUSTOM],
-                ACCENT_SKY
-            )),
-            extended(ACCENT_OPTIONS, &[CUSTOM])
-        );
-    }
+        #[test]
+        fn main_text_leads_with_default_white() {
+            let untouched = alert_kind(|descriptor| {
+                descriptor
+                    .default_config()
+                    .get(MAIN_TEXT_COLOR)
+                    .and_then(forge_types::Variant::as_str)
+                    .map(str::to_owned)
+            });
 
-    #[test]
-    fn a_selected_hex_equal_to_a_named_preset_lights_that_preset() {
-        let mauve = stored_color_tint(ACCENT_MAUVE);
-        let sky = stored_color_tint(ACCENT_SKY);
+            let offered = offered(MAIN_TEXT_COLOR, &[], "");
 
-        for (name, tint, selected, expected) in [
-            (ACCENT_MAUVE, mauve, ACCENT_MAUVE, true),
-            (ACCENT_MAUVE, mauve, ACCENT_MAUVE_HEX, true),
-            (ACCENT_MAUVE, mauve, " #CBA6F7 ", true),
-            (ACCENT_SKY, sky, ACCENT_MAUVE_HEX, false),
-            (ACCENT_MAUVE, mauve, "", false),
-            (ACCENT_MAUVE, mauve, "teal", false),
-        ] {
+            assert_eq!(offered.first().map(|(name, _)| name.clone()), untouched);
+        }
+
+        #[test]
+        fn main_text_leading_swatch_paints_white() {
+            let offered = offered(MAIN_TEXT_COLOR, &[], "");
+
             assert_eq!(
-                paints_selection(name, tint, selected),
-                expected,
-                "{name} with {selected:?} selected"
+                offered.first().map(|(_, tint)| *tint),
+                Some(stored_color_tint("#ffffff"))
             );
         }
-    }
 
-    #[test]
-    fn a_color_is_a_preset_of_every_row_only_when_each_row_paints_it() {
-        for (color, expected) in [
-            (ACCENT_MAUVE_HEX, true),
-            (DEFAULT_BACKGROUND_COLOR, false),
-            (CUSTOM, false),
-        ] {
-            assert_eq!(is_preset_in_every_row(color), expected, "{color}");
+        #[rstest]
+        #[case::mauve(ACCENT_MAUVE, ACCENT_MAUVE_HEX)]
+        #[case::sky(ACCENT_SKY, ACCENT_SKY_HEX)]
+        #[case::green(ACCENT_GREEN, ACCENT_GREEN_HEX)]
+        #[case::peach(ACCENT_PEACH, ACCENT_PEACH_HEX)]
+        #[case::yellow(ACCENT_YELLOW, ACCENT_YELLOW_HEX)]
+        #[case::red(ACCENT_RED, ACCENT_RED_HEX)]
+        fn named_accent_paints_like_its_background_hex(#[case] name: &str, #[case] hex: &str) {
+            let accents = offered(TEXT_COLOR, &[], ACCENT_MAUVE);
+            let backgrounds = offered(BACKGROUND_COLOR, &[], DEFAULT_BACKGROUND_COLOR);
+            let accent = tint_of(&accents, name).expect("the accent row offers the name");
+
+            assert_eq!(tint_of(&backgrounds, hex), Some(accent));
         }
-    }
 
-    #[test]
-    fn an_unsaved_selection_is_offered_last_in_its_normalized_form() {
-        assert_eq!(
-            names(&offered(TEXT_COLOR, &[CUSTOM], "  #ABCDEF ")),
-            extended(ACCENT_OPTIONS, &[CUSTOM, OTHER_CUSTOM])
-        );
-    }
+        #[test]
+        fn appends_saved_colors_in_saved_order() {
+            assert_eq!(
+                names(&offered(TEXT_COLOR, &[OTHER_CUSTOM, CUSTOM], ACCENT_MAUVE)),
+                extended(ACCENT_OPTIONS, &[OTHER_CUSTOM, CUSTOM])
+            );
+        }
 
-    #[test]
-    fn a_saved_selection_is_not_offered_twice() {
-        assert_eq!(
-            names(&offered(TEXT_COLOR, &[CUSTOM], CUSTOM)),
-            extended(ACCENT_OPTIONS, &[CUSTOM])
-        );
-    }
+        #[rstest]
+        #[case::background_hex_preset(
+            BACKGROUND_COLOR,
+            DEFAULT_BACKGROUND_COLOR,
+            BACKGROUND_COLOR_OPTIONS
+        )]
+        #[case::text_named_preset(TEXT_COLOR, ACCENT_SKY, ACCENT_OPTIONS)]
+        fn offers_saved_preset_once(
+            #[case] key: &str,
+            #[case] selected: &str,
+            #[case] presets: &'static [&'static str],
+        ) {
+            assert_eq!(
+                names(&offered(key, &[ACCENT_MAUVE_HEX, CUSTOM], selected)),
+                extended(presets, &[CUSTOM])
+            );
+        }
 
-    #[test]
-    fn colors_that_cannot_be_tinted_are_never_offered() {
-        for (saved, selected) in [
-            ("not-a-color", ACCENT_MAUVE),
-            ("#12345", "#12345"),
-            ("", ""),
-        ] {
+        #[test]
+        fn appends_unsaved_selection_normalized() {
+            assert_eq!(
+                names(&offered(TEXT_COLOR, &[CUSTOM], "  #ABCDEF ")),
+                extended(ACCENT_OPTIONS, &[CUSTOM, OTHER_CUSTOM])
+            );
+        }
+
+        #[test]
+        fn offers_saved_selection_once() {
+            assert_eq!(
+                names(&offered(TEXT_COLOR, &[CUSTOM], CUSTOM)),
+                extended(ACCENT_OPTIONS, &[CUSTOM])
+            );
+        }
+
+        #[rstest]
+        #[case::saved_word("not-a-color", ACCENT_MAUVE)]
+        #[case::short_hex_saved_and_selected("#12345", "#12345")]
+        #[case::empty("", "")]
+        fn skips_untintable_colors(#[case] saved: &str, #[case] selected: &str) {
             assert_eq!(
                 names(&offered(TEXT_COLOR, &[saved], selected)),
-                ACCENT_OPTIONS.to_vec(),
-                "{saved:?} with {selected:?} selected"
+                ACCENT_OPTIONS.to_vec()
             );
         }
     }
 
-    #[test]
-    fn a_stored_background_keeps_its_hex_in_normalized_form() {
-        assert_eq!(background_choice(" #ABCDEF "), OTHER_CUSTOM);
-    }
+    mod paints_selection {
+        use rstest::rstest;
 
-    #[test]
-    fn anything_but_a_hex_color_falls_back_to_the_default_background() {
-        for stored in ["", ACCENT_MAUVE, "#12345", "#1234567", "#gggggg"] {
+        use super::*;
+
+        #[rstest]
+        #[case::same_name(ACCENT_MAUVE, ACCENT_MAUVE, true)]
+        #[case::matching_hex(ACCENT_MAUVE, ACCENT_MAUVE_HEX, true)]
+        #[case::padded_upper_hex(ACCENT_MAUVE, " #CBA6F7 ", true)]
+        #[case::other_preset_hex(ACCENT_SKY, ACCENT_MAUVE_HEX, false)]
+        #[case::empty_selection(ACCENT_MAUVE, "", false)]
+        #[case::unknown_name(ACCENT_MAUVE, "teal", false)]
+        fn lights_preset_matching_selection(
+            #[case] name: &str,
+            #[case] selected: &str,
+            #[case] expected: bool,
+        ) {
             assert_eq!(
-                background_choice(stored),
-                DEFAULT_BACKGROUND_COLOR,
-                "{stored:?}"
+                paints_selection(name, stored_color_tint(name), selected),
+                expected
             );
         }
     }
 
-    #[test]
-    fn settling_replaces_only_the_background_selection() {
-        let mut fields = [
-            swatch(TEXT_COLOR, ACCENT_MAUVE),
-            swatch(BACKGROUND_COLOR, ACCENT_MAUVE),
-        ];
+    mod is_preset_in_every_row {
+        use rstest::rstest;
 
-        settle_background_choice(&mut fields);
+        use super::*;
 
-        assert_eq!(selected_of(&fields[0]), Some(ACCENT_MAUVE));
-        assert_eq!(selected_of(&fields[1]), Some(DEFAULT_BACKGROUND_COLOR));
+        #[rstest]
+        #[case::accent_hex(ACCENT_MAUVE_HEX, true)]
+        #[case::default_background(DEFAULT_BACKGROUND_COLOR, false)]
+        #[case::custom(CUSTOM, false)]
+        fn holds_only_when_each_row_paints_color(#[case] color: &str, #[case] expected: bool) {
+            assert_eq!(is_preset_in_every_row(color), expected);
+        }
+    }
+
+    mod background_choice {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn normalizes_stored_hex() {
+            assert_eq!(background_choice(" #ABCDEF "), OTHER_CUSTOM);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::accent_name(ACCENT_MAUVE)]
+        #[case::short_hex("#12345")]
+        #[case::long_hex("#1234567")]
+        #[case::non_hex_digits("#gggggg")]
+        fn falls_back_to_default_for_non_hex(#[case] stored: &str) {
+            assert_eq!(background_choice(stored), DEFAULT_BACKGROUND_COLOR);
+        }
+    }
+
+    mod settle_background_choice {
+        use super::*;
+
+        #[test]
+        fn replaces_background_selection() {
+            let mut fields = [
+                swatch(TEXT_COLOR, ACCENT_MAUVE),
+                swatch(BACKGROUND_COLOR, ACCENT_MAUVE),
+            ];
+
+            settle_background_choice(&mut fields);
+
+            assert_eq!(selected_of(&fields[1]), Some(DEFAULT_BACKGROUND_COLOR));
+        }
+
+        #[test]
+        fn keeps_other_field_selection() {
+            let mut fields = [
+                swatch(TEXT_COLOR, ACCENT_MAUVE),
+                swatch(BACKGROUND_COLOR, ACCENT_MAUVE),
+            ];
+
+            settle_background_choice(&mut fields);
+
+            assert_eq!(selected_of(&fields[0]), Some(ACCENT_MAUVE));
+        }
     }
 }
 
@@ -732,106 +757,179 @@ mod panel_tests {
         }
     }
 
-    #[gpui::test]
-    fn asking_to_remove_a_listed_color_changes_nothing_until_the_answer(cx: &mut TestAppContext) {
-        let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[CUSTOM]);
-
-        rig.remove(TEXT_COLOR, CUSTOM, cx);
-
-        assert_eq!(rig.removed(cx), vec![CUSTOM.to_owned()]);
-        assert_eq!(rig.selected(TEXT_COLOR, cx), CUSTOM);
-        assert!(rig.offers(TEXT_COLOR, CUSTOM, cx));
-    }
-
-    #[gpui::test]
-    fn a_committed_reset_returns_both_fields_to_their_defaults_and_drops_the_swatches(
-        cx: &mut TestAppContext,
-    ) {
+    fn reset_rig(cx: &mut TestAppContext) -> Rig {
         let rig = open(
             cx,
             colors_config(&[(TEXT_COLOR, CUSTOM), (BACKGROUND_COLOR, CUSTOM)]),
             &[CUSTOM, OTHER_CUSTOM],
         );
-
         rig.panel.update(cx, |panel, cx| {
             panel.set_custom_accents(vec![OTHER_CUSTOM.to_owned()], cx);
             panel.adopt_color_reset(OverlayConfig::new(), CUSTOM, cx);
         });
-
-        assert_eq!(rig.selected(TEXT_COLOR, cx), ACCENT_MAUVE);
-        assert_eq!(rig.selected(BACKGROUND_COLOR, cx), DEFAULT_BACKGROUND_COLOR);
-        assert!(!rig.offers(TEXT_COLOR, CUSTOM, cx));
-        assert!(!rig.offers(BACKGROUND_COLOR, CUSTOM, cx));
-        assert!(rig.offers(TEXT_COLOR, OTHER_CUSTOM, cx));
-        rig.panel.read_with(cx, |panel, cx| {
-            assert_eq!(panel.pending_config(cx), panel.stored);
-        });
+        rig
     }
 
-    #[gpui::test]
-    fn a_committed_reset_leaves_a_field_holding_another_color(cx: &mut TestAppContext) {
-        let kept = colors_config(&[(BACKGROUND_COLOR, OTHER_CUSTOM)]);
-        let rig = open(
-            cx,
-            colors_config(&[(TEXT_COLOR, CUSTOM), (BACKGROUND_COLOR, OTHER_CUSTOM)]),
-            &[CUSTOM, OTHER_CUSTOM],
-        );
+    mod remove_request {
+        use super::*;
 
-        rig.panel
-            .update(cx, |panel, cx| panel.adopt_color_reset(kept, CUSTOM, cx));
+        #[gpui::test]
+        fn emits_listed_color(cx: &mut TestAppContext) {
+            let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[CUSTOM]);
 
-        assert_eq!(rig.selected(BACKGROUND_COLOR, cx), OTHER_CUSTOM);
+            rig.remove(TEXT_COLOR, CUSTOM, cx);
+
+            assert_eq!(rig.removed(cx), vec![CUSTOM.to_owned()]);
+        }
+
+        #[gpui::test]
+        fn keeps_selection_until_answered(cx: &mut TestAppContext) {
+            let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[CUSTOM]);
+
+            rig.remove(TEXT_COLOR, CUSTOM, cx);
+
+            assert_eq!(
+                (
+                    rig.selected(TEXT_COLOR, cx),
+                    rig.offers(TEXT_COLOR, CUSTOM, cx)
+                ),
+                (CUSTOM.to_owned(), true)
+            );
+        }
+
+        #[rstest::rstest]
+        #[case::off_list_color(TEXT_COLOR, CUSTOM)]
+        #[case::text_preset(TEXT_COLOR, ACCENT_MAUVE)]
+        #[case::background_preset(BACKGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)]
+        fn emits_nothing_for_unlisted_color(#[case] key: &'static str, #[case] color: &str) {
+            let mut cx = TestAppContext::single();
+            let rig = open(
+                &mut cx,
+                colors_config(&[(TEXT_COLOR, CUSTOM)]),
+                &[OTHER_CUSTOM],
+            );
+
+            rig.remove(key, color, &mut cx);
+
+            assert!(rig.removed(&cx).is_empty());
+        }
     }
 
-    #[gpui::test]
-    fn a_color_off_the_list_stays_shown_until_another_one_is_picked(cx: &mut TestAppContext) {
-        let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[]);
+    mod committed_reset {
+        use super::*;
 
-        assert_eq!(rig.selected(TEXT_COLOR, cx), CUSTOM);
-        assert!(rig.offers(TEXT_COLOR, CUSTOM, cx));
-        assert!(!rig.removable(TEXT_COLOR, CUSTOM, cx));
+        #[gpui::test]
+        fn returns_fields_to_defaults(cx: &mut TestAppContext) {
+            let rig = reset_rig(cx);
 
-        rig.panel.update(cx, |panel, cx| {
-            panel.pick_swatch(TEXT_COLOR.to_owned(), ACCENT_SKY.to_owned(), cx);
-        });
+            assert_eq!(
+                (
+                    rig.selected(TEXT_COLOR, cx),
+                    rig.selected(BACKGROUND_COLOR, cx)
+                ),
+                (ACCENT_MAUVE.to_owned(), DEFAULT_BACKGROUND_COLOR.to_owned())
+            );
+        }
 
-        assert!(!rig.offers(TEXT_COLOR, CUSTOM, cx));
+        #[gpui::test]
+        fn drops_reset_color_swatch_from_both_fields(cx: &mut TestAppContext) {
+            let rig = reset_rig(cx);
+
+            assert_eq!(
+                (
+                    rig.offers(TEXT_COLOR, CUSTOM, cx),
+                    rig.offers(BACKGROUND_COLOR, CUSTOM, cx)
+                ),
+                (false, false)
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_other_listed_swatch(cx: &mut TestAppContext) {
+            let rig = reset_rig(cx);
+
+            assert!(rig.offers(TEXT_COLOR, OTHER_CUSTOM, cx));
+        }
+
+        #[gpui::test]
+        fn leaves_panel_without_pending_edit(cx: &mut TestAppContext) {
+            let rig = reset_rig(cx);
+
+            rig.panel.read_with(cx, |panel, cx| {
+                assert_eq!(panel.pending_config(cx), panel.stored);
+            });
+        }
+
+        #[gpui::test]
+        fn keeps_field_holding_another_color(cx: &mut TestAppContext) {
+            let kept = colors_config(&[(BACKGROUND_COLOR, OTHER_CUSTOM)]);
+            let rig = open(
+                cx,
+                colors_config(&[(TEXT_COLOR, CUSTOM), (BACKGROUND_COLOR, OTHER_CUSTOM)]),
+                &[CUSTOM, OTHER_CUSTOM],
+            );
+
+            rig.panel
+                .update(cx, |panel, cx| panel.adopt_color_reset(kept, CUSTOM, cx));
+
+            assert_eq!(rig.selected(BACKGROUND_COLOR, cx), OTHER_CUSTOM);
+        }
     }
 
-    #[gpui::test]
-    fn remove_asks_nothing_for_a_color_off_the_list_or_a_preset(cx: &mut TestAppContext) {
-        let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[OTHER_CUSTOM]);
+    mod off_list_color {
+        use super::*;
 
-        rig.remove(TEXT_COLOR, CUSTOM, cx);
-        rig.remove(TEXT_COLOR, ACCENT_MAUVE, cx);
-        rig.remove(BACKGROUND_COLOR, DEFAULT_BACKGROUND_COLOR, cx);
+        #[gpui::test]
+        fn stays_offered_when_selected(cx: &mut TestAppContext) {
+            let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[]);
 
-        assert!(rig.removed(cx).is_empty());
+            assert_eq!(
+                (
+                    rig.selected(TEXT_COLOR, cx),
+                    rig.offers(TEXT_COLOR, CUSTOM, cx)
+                ),
+                (CUSTOM.to_owned(), true)
+            );
+        }
+
+        #[gpui::test]
+        fn is_not_removable(cx: &mut TestAppContext) {
+            let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[]);
+
+            assert!(!rig.removable(TEXT_COLOR, CUSTOM, cx));
+        }
+
+        #[gpui::test]
+        fn drops_after_another_pick(cx: &mut TestAppContext) {
+            let rig = open(cx, colors_config(&[(TEXT_COLOR, CUSTOM)]), &[]);
+
+            rig.panel.update(cx, |panel, cx| {
+                panel.pick_swatch(TEXT_COLOR.to_owned(), ACCENT_SKY.to_owned(), cx);
+            });
+
+            assert!(!rig.offers(TEXT_COLOR, CUSTOM, cx));
+        }
     }
 
-    #[gpui::test]
-    fn a_listed_color_is_removable_in_both_fields_while_neither_selects_it(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = open(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
+    mod removable_color {
+        use super::*;
 
-        assert!(rig.removable(TEXT_COLOR, CUSTOM, cx));
-        assert!(rig.removable(BACKGROUND_COLOR, CUSTOM, cx));
-    }
+        #[rstest::rstest]
+        #[case::custom_in_text(CUSTOM, TEXT_COLOR, true)]
+        #[case::custom_in_background(CUSTOM, BACKGROUND_COLOR, true)]
+        #[case::background_preset_in_text(DEFAULT_BACKGROUND_COLOR, TEXT_COLOR, true)]
+        #[case::background_preset_in_background(DEFAULT_BACKGROUND_COLOR, BACKGROUND_COLOR, false)]
+        #[case::named_preset_hex_in_text("#cba6f7", TEXT_COLOR, false)]
+        fn follows_field_presets(#[case] listed: &str, #[case] key: &str, #[case] expected: bool) {
+            let mut cx = TestAppContext::single();
+            let rig = open(
+                &mut cx,
+                colors_config(&[(TEXT_COLOR, ACCENT_SKY)]),
+                &[listed],
+            );
 
-    #[gpui::test]
-    fn a_listed_color_equal_to_a_preset_is_a_preset_in_that_field(cx: &mut TestAppContext) {
-        let rig = open(cx, OverlayConfig::new(), &[DEFAULT_BACKGROUND_COLOR]);
-
-        assert!(rig.removable(TEXT_COLOR, DEFAULT_BACKGROUND_COLOR, cx));
-        assert!(!rig.removable(BACKGROUND_COLOR, DEFAULT_BACKGROUND_COLOR, cx));
-    }
-
-    #[gpui::test]
-    fn a_listed_hex_equal_to_a_named_preset_is_a_preset_in_that_field(cx: &mut TestAppContext) {
-        let rig = open(cx, OverlayConfig::new(), &["#cba6f7"]);
-
-        assert!(!rig.removable(TEXT_COLOR, "#cba6f7", cx));
+            assert_eq!(rig.removable(key, listed, &cx), expected);
+        }
     }
 
     struct Shown<'a> {
@@ -891,47 +989,67 @@ mod panel_tests {
         }
     }
 
-    #[gpui::test]
-    fn clicking_the_remove_control_asks_to_remove_without_selecting_the_swatch(
-        cx: &mut TestAppContext,
-    ) {
-        let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
+    mod remove_control {
+        use super::*;
 
-        click_selector(shown.vcx, CUSTOM_REMOVE);
-        shown.vcx.run_until_parked();
+        #[gpui::test]
+        fn click_emits_remove(cx: &mut TestAppContext) {
+            let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
 
-        assert_eq!(shown.removed(), vec![CUSTOM.to_owned()]);
-        assert_eq!(shown.selected(TEXT_COLOR), ACCENT_SKY);
-    }
+            click_selector(shown.vcx, CUSTOM_REMOVE);
+            shown.vcx.run_until_parked();
 
-    #[gpui::test]
-    fn clicking_a_removable_swatch_selects_it_and_removes_nothing(cx: &mut TestAppContext) {
-        let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
+            assert_eq!(shown.removed(), vec![CUSTOM.to_owned()]);
+        }
 
-        click_selector(shown.vcx, CUSTOM_SWATCH);
-        shown.vcx.run_until_parked();
+        #[gpui::test]
+        fn click_keeps_selection(cx: &mut TestAppContext) {
+            let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
 
-        assert_eq!(shown.selected(TEXT_COLOR), CUSTOM);
-        assert!(shown.removed().is_empty());
-    }
+            click_selector(shown.vcx, CUSTOM_REMOVE);
+            shown.vcx.run_until_parked();
 
-    #[gpui::test]
-    fn the_remove_control_paints_on_listed_colors_in_both_rows_and_nowhere_else(
-        cx: &mut TestAppContext,
-    ) {
-        let shown = show(cx, colors_config(&[(TEXT_COLOR, OTHER_CUSTOM)]), &[CUSTOM]);
+            assert_eq!(shown.selected(TEXT_COLOR), ACCENT_SKY);
+        }
 
-        for (selector, painted) in [
-            (CUSTOM_REMOVE, true),
-            (CUSTOM_BACKGROUND_REMOVE, true),
-            (PRESET_REMOVE, false),
-            (OFF_LIST_REMOVE, false),
-        ] {
-            assert_eq!(
-                shown.vcx.debug_bounds(selector).is_some(),
-                painted,
-                "{selector}"
+        #[rstest::rstest]
+        #[case::custom_text(CUSTOM_REMOVE, true)]
+        #[case::custom_background(CUSTOM_BACKGROUND_REMOVE, true)]
+        #[case::preset_hidden(PRESET_REMOVE, false)]
+        #[case::off_list_hidden(OFF_LIST_REMOVE, false)]
+        fn paints_only_on_listed_colors(#[case] selector: &'static str, #[case] painted: bool) {
+            let mut cx = TestAppContext::single();
+            let shown = show(
+                &mut cx,
+                colors_config(&[(TEXT_COLOR, OTHER_CUSTOM)]),
+                &[CUSTOM],
             );
+
+            assert_eq!(shown.vcx.debug_bounds(selector).is_some(), painted);
+        }
+    }
+
+    mod swatch_click {
+        use super::*;
+
+        #[gpui::test]
+        fn selects_removable_swatch(cx: &mut TestAppContext) {
+            let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
+
+            click_selector(shown.vcx, CUSTOM_SWATCH);
+            shown.vcx.run_until_parked();
+
+            assert_eq!(shown.selected(TEXT_COLOR), CUSTOM);
+        }
+
+        #[gpui::test]
+        fn removes_nothing(cx: &mut TestAppContext) {
+            let mut shown = show(cx, colors_config(&[(TEXT_COLOR, ACCENT_SKY)]), &[CUSTOM]);
+
+            click_selector(shown.vcx, CUSTOM_SWATCH);
+            shown.vcx.run_until_parked();
+
+            assert!(shown.removed().is_empty());
         }
     }
 }

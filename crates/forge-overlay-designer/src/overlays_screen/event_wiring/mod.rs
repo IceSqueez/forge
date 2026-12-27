@@ -802,51 +802,53 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_favorite_starred_in_the_event_picker_is_stored_for_the_next_launch(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let settings = Arc::new(MemorySettings::new());
-        let picker = open_wiring_picker(&settings, &rt, cx);
+    mod wiring_picker {
+        use super::*;
 
-        picker.update(cx, |_, cx| {
-            cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
-        });
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            stored_favorites(&settings, &rt).is_some()
-        });
+        #[gpui::test]
+        fn stores_starred_favorite(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = Arc::new(MemorySettings::new());
+            let picker = open_wiring_picker(&settings, &rt, cx);
 
-        assert_eq!(
-            stored_favorites(&settings, &rt),
-            Some(vec![SUBSCRIBER.to_owned()])
-        );
-    }
+            picker.update(cx, |_, cx| {
+                cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
+            });
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                stored_favorites(&settings, &rt).is_some()
+            });
 
-    #[gpui::test]
-    fn the_event_picker_opens_with_the_favorites_already_stored(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = Arc::new(MemorySettings::new());
-        rt.block_on(forge_storage::write_setting(
-            settings.as_ref(),
-            &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
-            &vec![FOLLOW.to_owned()],
-        ))
-        .expect("the memory store writes");
+            assert_eq!(
+                stored_favorites(&settings, &rt),
+                Some(vec![SUBSCRIBER.to_owned()])
+            );
+        }
 
-        let picker = open_wiring_picker(&settings, &rt, cx);
-        picker.update(cx, |_, cx| {
-            cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
-        });
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            stored_favorites(&settings, &rt).is_some_and(|ids| ids.len() == 2)
-        });
+        #[gpui::test]
+        fn merges_starred_favorite_with_stored_ones(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = Arc::new(MemorySettings::new());
+            rt.block_on(forge_storage::write_setting(
+                settings.as_ref(),
+                &forge_storage::settings::core_settings::PICKER_FAVORITES_TRIGGERS,
+                &vec![FOLLOW.to_owned()],
+            ))
+            .expect("the memory store writes");
 
-        let mut stored = stored_favorites(&settings, &rt).unwrap_or_default();
-        stored.sort();
-        assert_eq!(stored, [FOLLOW, SUBSCRIBER]);
+            let picker = open_wiring_picker(&settings, &rt, cx);
+            picker.update(cx, |_, cx| {
+                cx.emit(GridPickerEvent::FavoriteToggled(SUBSCRIBER.into()));
+            });
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                stored_favorites(&settings, &rt).is_some_and(|ids| ids.len() == 2)
+            });
+
+            let mut stored = stored_favorites(&settings, &rt).unwrap_or_default();
+            stored.sort();
+            assert_eq!(stored, [FOLLOW, SUBSCRIBER]);
+        }
     }
 
     fn checking_on(view: &Entity<EventWiringView>, cx: &mut TestAppContext, kind_id: &str) {
@@ -876,74 +878,6 @@ mod tests {
             Some(WiringStage::Confirm(stage)) => read(stage),
             _ => panic!("the confirmation stage is gone"),
         })
-    }
-
-    #[gpui::test]
-    fn a_check_that_finds_an_existing_action_offers_it_instead_of_a_second_wiring(
-        cx: &mut TestAppContext,
-    ) {
-        let (view, _rt) = mount(cx);
-        checking_on(&view, cx, SUBSCRIBER);
-        let already = ActionId::new();
-
-        view.update(cx, |this, cx| {
-            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(already), cx)
-        });
-
-        assert!(confirm_stage(&view, cx, |stage| matches!(
-            stage.preview,
-            Preview::AlreadyWired { action_id } if action_id == already
-        )));
-    }
-
-    #[gpui::test]
-    fn a_check_answering_for_an_event_the_user_has_left_behind_is_discarded(
-        cx: &mut TestAppContext,
-    ) {
-        let (view, _rt) = mount(cx);
-        checking_on(&view, cx, SUBSCRIBER);
-
-        view.update(cx, |this, cx| {
-            this.settle_plan(FOLLOW, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
-        });
-
-        assert!(confirm_stage(&view, cx, |stage| matches!(
-            stage.preview,
-            Preview::Checking
-        )));
-    }
-
-    #[gpui::test]
-    fn create_on_a_stage_that_already_found_an_action_starts_no_write(cx: &mut TestAppContext) {
-        let (view, _rt) = mount(cx);
-        checking_on(&view, cx, SUBSCRIBER);
-        view.update(cx, |this, cx| {
-            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
-        });
-
-        view.update(cx, |this, cx| this.confirm(cx));
-
-        assert!(!confirm_stage(&view, cx, |stage| stage.writing));
-    }
-
-    #[gpui::test]
-    fn a_plan_answering_an_earlier_edit_is_discarded(cx: &mut TestAppContext) {
-        let (view, _rt) = mount(cx);
-        checking_on(&view, cx, SUBSCRIBER);
-        view.update(cx, |this, _| {
-            if let Some(stage) = this.confirm_stage_mut() {
-                stage.plan_gen.next();
-            }
-        });
-
-        view.update(cx, |this, cx| {
-            this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
-        });
-
-        assert!(confirm_stage(&view, cx, |stage| matches!(
-            stage.preview,
-            Preview::Checking
-        ) && stage.planning));
     }
 
     fn ready_draft(rt: &tokio::runtime::Runtime) -> WiringDraft {
@@ -990,32 +924,108 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn create_waits_for_the_plan_of_the_latest_edit_before_writing(cx: &mut TestAppContext) {
-        let (view, rt) = mount(cx);
-        checking_on(&view, cx, SUBSCRIBER);
-        let draft = ready_draft(&rt);
-        view.update(cx, |this, _| {
-            if let Some(stage) = this.confirm_stage_mut() {
-                stage.preview = Preview::Ready(Box::new(draft));
-            }
-        });
+    mod wiring_confirm {
+        use super::*;
 
-        view.update(cx, |this, cx| this.confirm(cx));
-        let wrote_while_planning = confirm_stage(&view, cx, |stage| stage.writing);
-        view.update(cx, |this, cx| {
-            if let Some(stage) = this.confirm_stage_mut() {
-                stage.planning = false;
-            }
-            this.confirm(cx);
-        });
+        #[gpui::test]
+        fn check_finding_existing_action_shows_already_wired(cx: &mut TestAppContext) {
+            let (view, _rt) = mount(cx);
+            checking_on(&view, cx, SUBSCRIBER);
+            let already = ActionId::new();
 
-        assert_eq!(
-            (
-                wrote_while_planning,
-                confirm_stage(&view, cx, |stage| stage.writing)
-            ),
-            (false, true),
-        );
+            view.update(cx, |this, cx| {
+                this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(already), cx)
+            });
+
+            assert!(confirm_stage(&view, cx, |stage| matches!(
+                stage.preview,
+                Preview::AlreadyWired { action_id } if action_id == already
+            )));
+        }
+
+        #[gpui::test]
+        fn discards_check_for_event_left_behind(cx: &mut TestAppContext) {
+            let (view, _rt) = mount(cx);
+            checking_on(&view, cx, SUBSCRIBER);
+
+            view.update(cx, |this, cx| {
+                this.settle_plan(FOLLOW, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+            });
+
+            assert!(confirm_stage(&view, cx, |stage| matches!(
+                stage.preview,
+                Preview::Checking
+            )));
+        }
+
+        #[gpui::test]
+        fn create_skips_write_when_already_wired(cx: &mut TestAppContext) {
+            let (view, _rt) = mount(cx);
+            checking_on(&view, cx, SUBSCRIBER);
+            view.update(cx, |this, cx| {
+                this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+            });
+
+            view.update(cx, |this, cx| this.confirm(cx));
+
+            assert!(!confirm_stage(&view, cx, |stage| stage.writing));
+        }
+
+        #[gpui::test]
+        fn discards_plan_for_earlier_edit(cx: &mut TestAppContext) {
+            let (view, _rt) = mount(cx);
+            checking_on(&view, cx, SUBSCRIBER);
+            view.update(cx, |this, _| {
+                if let Some(stage) = this.confirm_stage_mut() {
+                    stage.plan_gen.next();
+                }
+            });
+
+            view.update(cx, |this, cx| {
+                this.settle_plan(SUBSCRIBER, CURRENT_PLAN, Check::Wired(ActionId::new()), cx)
+            });
+
+            assert!(confirm_stage(&view, cx, |stage| matches!(
+                stage.preview,
+                Preview::Checking
+            ) && stage.planning));
+        }
+
+        fn ready_on_confirm(
+            cx: &mut TestAppContext,
+        ) -> (Entity<EventWiringView>, tokio::runtime::Runtime) {
+            let (view, rt) = mount(cx);
+            checking_on(&view, cx, SUBSCRIBER);
+            let draft = ready_draft(&rt);
+            view.update(cx, |this, _| {
+                if let Some(stage) = this.confirm_stage_mut() {
+                    stage.preview = Preview::Ready(Box::new(draft));
+                }
+            });
+            (view, rt)
+        }
+
+        #[gpui::test]
+        fn create_waits_for_running_plan(cx: &mut TestAppContext) {
+            let (view, _rt) = ready_on_confirm(cx);
+
+            view.update(cx, |this, cx| this.confirm(cx));
+
+            assert!(!confirm_stage(&view, cx, |stage| stage.writing));
+        }
+
+        #[gpui::test]
+        fn create_writes_once_latest_plan_settles(cx: &mut TestAppContext) {
+            let (view, _rt) = ready_on_confirm(cx);
+
+            view.update(cx, |this, cx| {
+                if let Some(stage) = this.confirm_stage_mut() {
+                    stage.planning = false;
+                }
+                this.confirm(cx);
+            });
+
+            assert!(confirm_stage(&view, cx, |stage| stage.writing));
+        }
     }
 }

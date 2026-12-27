@@ -43,6 +43,7 @@ impl OverlayBuildFailure {
 #[cfg(test)]
 mod tests {
     use forge_overlay_delivery::MaterializePass;
+    use rstest::rstest;
 
     use super::OverlayBuildFailure;
 
@@ -58,36 +59,39 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_pass_without_failed_pages_raises_nothing_even_when_some_are_unavailable() {
-        for outcome in [pass(0, 0, 0), pass(4, 0, 0), pass(2, 3, 0)] {
-            assert!(
-                OverlayBuildFailure::from_outcome(&outcome).is_none(),
-                "{outcome:?}"
-            );
+    mod from_outcome {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_pass(pass(0, 0, 0))]
+        #[case::all_materialized(pass(4, 0, 0))]
+        #[case::some_unavailable(pass(2, 3, 0))]
+        fn returns_none_without_failed_pages(#[case] outcome: Result<MaterializePass, String>) {
+            assert!(OverlayBuildFailure::from_outcome(&outcome).is_none());
         }
-    }
 
-    #[test]
-    fn failed_pages_are_counted_from_one_upward() {
-        for (outcome, expected) in [(pass(0, 0, 1), 1), (pass(5, 1, 3), 3)] {
-            assert!(
-                matches!(
-                    OverlayBuildFailure::from_outcome(&outcome),
-                    Some(OverlayBuildFailure::Pages(failed)) if failed == expected
-                ),
-                "{outcome:?}"
-            );
+        #[rstest]
+        #[case::one_failed(pass(0, 0, 1), 1)]
+        #[case::three_failed_among_others(pass(5, 1, 3), 3)]
+        fn counts_failed_pages(
+            #[case] outcome: Result<MaterializePass, String>,
+            #[case] expected: usize,
+        ) {
+            assert!(matches!(
+                OverlayBuildFailure::from_outcome(&outcome),
+                Some(OverlayBuildFailure::Pages(failed)) if failed == expected
+            ));
         }
-    }
 
-    #[test]
-    fn a_pass_that_could_not_run_carries_its_error_text() {
-        let outcome: Result<MaterializePass, String> = Err("overlay root is missing".to_owned());
+        #[test]
+        fn carries_error_text_when_pass_could_not_run() {
+            let outcome: Result<MaterializePass, String> =
+                Err("overlay root is missing".to_owned());
 
-        assert!(matches!(
-            OverlayBuildFailure::from_outcome(&outcome),
-            Some(OverlayBuildFailure::Pass(reason)) if reason.to_string() == "overlay root is missing"
-        ));
+            assert!(matches!(
+                OverlayBuildFailure::from_outcome(&outcome),
+                Some(OverlayBuildFailure::Pass(reason)) if reason.to_string() == "overlay root is missing"
+            ));
+        }
     }
 }

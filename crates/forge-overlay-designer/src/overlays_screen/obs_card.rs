@@ -329,24 +329,23 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_card_asks_obs_to_control_audio_only_when_the_overlay_can_make_sound() {
-        for (stored, receiver, expected) in [
-            (config(&[]), false, false),
-            (config(&[(SOUND, ""), (SPEECH, "   ")]), false, false),
-            (config(&[]), true, true),
-            (
-                config(&[(SOUND, "clip:01J9P4S2M7Q8V3X5Y6Z7A8B9C0")]),
-                false,
-                true,
-            ),
-            (config(&[(SPEECH, "{user} followed")]), false, true),
-        ] {
-            assert_eq!(
-                obs_controls_audio(&stored, receiver),
-                expected,
-                "{stored:?} receiver={receiver}"
-            );
+    mod obs_controls_audio {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::silent(config(&[]), false, false)]
+        #[case::blank_sound_and_speech(config(&[(SOUND, ""), (SPEECH, "   ")]), false, false)]
+        #[case::receiver(config(&[]), true, true)]
+        #[case::sound_clip(config(&[(SOUND, "clip:01J9P4S2M7Q8V3X5Y6Z7A8B9C0")]), false, true)]
+        #[case::speech(config(&[(SPEECH, "{user} followed")]), false, true)]
+        fn asks_obs_only_when_overlay_can_make_sound(
+            #[case] stored: OverlayConfig,
+            #[case] receiver: bool,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(obs_controls_audio(&stored, receiver), expected);
         }
     }
 }

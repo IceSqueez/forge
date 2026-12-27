@@ -194,166 +194,168 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_typed_design_size_settles_inside_the_bounds_the_page_accepts() {
-        for (typed, expected) in [
-            ("1920", 1920),
-            (" 1080 ", 1080),
-            ("99999", DESIGN_SIZE_MAX_PX),
-            ("7681", DESIGN_SIZE_MAX_PX),
-            ("7680", DESIGN_SIZE_MAX_PX),
-            ("40", DESIGN_SIZE_MIN_PX),
-            ("39", DESIGN_SIZE_MIN_PX),
-            ("0", DESIGN_SIZE_MIN_PX),
-            ("-640", DESIGN_SIZE_MIN_PX),
-        ] {
-            assert_eq!(bounded_design_px(typed, HELD), expected, "typed {typed:?}");
+    mod bounded_design_px {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::plain("1920", 1920)]
+        #[case::padded(" 1080 ", 1080)]
+        #[case::far_over_max("99999", DESIGN_SIZE_MAX_PX)]
+        #[case::one_over_max("7681", DESIGN_SIZE_MAX_PX)]
+        #[case::at_max("7680", DESIGN_SIZE_MAX_PX)]
+        #[case::at_min("40", DESIGN_SIZE_MIN_PX)]
+        #[case::one_under_min("39", DESIGN_SIZE_MIN_PX)]
+        #[case::zero("0", DESIGN_SIZE_MIN_PX)]
+        #[case::negative("-640", DESIGN_SIZE_MIN_PX)]
+        fn clamps_typed_size_into_page_bounds(#[case] typed: &str, #[case] expected: i64) {
+            assert_eq!(bounded_design_px(typed, HELD), expected);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::word("wide")]
+        #[case::fraction("12.5")]
+        #[case::unit_suffix("1920px")]
+        #[case::inner_space("1 920")]
+        #[case::overflowing("99999999999999999999")]
+        fn keeps_held_size_for_non_number(#[case] typed: &str) {
+            assert_eq!(bounded_design_px(typed, HELD), HELD);
+        }
+
+        #[test]
+        fn clamps_held_size_when_typed_text_unusable() {
+            assert_eq!(bounded_design_px("", 99_999), DESIGN_SIZE_MAX_PX);
         }
     }
 
-    #[test]
-    fn a_design_size_that_is_not_a_number_falls_back_to_the_size_already_held() {
-        for typed in [
-            "",
-            "   ",
-            "wide",
-            "12.5",
-            "1920px",
-            "1 920",
-            "99999999999999999999",
-        ] {
-            assert_eq!(bounded_design_px(typed, HELD), HELD, "typed {typed:?}");
+    mod with_source_box {
+        use super::*;
+
+        #[test]
+        fn carries_old_default_box_when_untouched() {
+            let defaults = config(&[
+                (DESIGN_WIDTH, 1920),
+                (DESIGN_HEIGHT, 120),
+                (MARGIN_TOP, 10),
+                (MARGIN_RIGHT, 5),
+                (MARGIN_BOTTOM, 10),
+                (MARGIN_LEFT, 5),
+            ]);
+
+            let carried = with_source_box(&defaults, OverlayConfig::new());
+
+            assert_eq!(
+                source_box_of(&carried),
+                (
+                    DesignSize {
+                        width: 1920,
+                        height: 120
+                    },
+                    ContentMargins {
+                        top: 10,
+                        right: 5,
+                        bottom: 10,
+                        left: 5
+                    }
+                )
+            );
         }
-    }
 
-    #[test]
-    fn a_held_size_outside_the_bounds_is_pulled_back_when_the_typed_text_is_unusable() {
-        assert_eq!(bounded_design_px("", 99_999), DESIGN_SIZE_MAX_PX);
-    }
+        #[test]
+        fn user_box_wins_over_old_default() {
+            let defaults = config(&[(DESIGN_WIDTH, 800), (DESIGN_HEIGHT, 600), (MARGIN_TOP, 0)]);
+            let sparse = config(&[(DESIGN_WIDTH, 1280), (MARGIN_TOP, 30)]);
 
-    #[test]
-    fn a_look_change_from_untouched_sizing_carries_the_old_looks_default_box() {
-        let defaults = config(&[
-            (DESIGN_WIDTH, 1920),
-            (DESIGN_HEIGHT, 120),
-            (MARGIN_TOP, 10),
-            (MARGIN_RIGHT, 5),
-            (MARGIN_BOTTOM, 10),
-            (MARGIN_LEFT, 5),
-        ]);
+            let carried = with_source_box(&defaults, sparse);
 
-        let carried = with_source_box(&defaults, OverlayConfig::new());
+            assert_eq!(
+                source_box_of(&carried),
+                (
+                    DesignSize {
+                        width: 1280,
+                        height: 600
+                    },
+                    ContentMargins {
+                        top: 30,
+                        right: 0,
+                        bottom: 0,
+                        left: 0
+                    }
+                )
+            );
+        }
 
-        assert_eq!(
-            source_box_of(&carried),
-            (
-                DesignSize {
-                    width: 1920,
-                    height: 120
-                },
-                ContentMargins {
-                    top: 10,
-                    right: 5,
-                    bottom: 10,
-                    left: 5
-                }
-            ),
-            "the new look must inherit the box the old look was showing, not its own default"
-        );
-    }
+        #[test]
+        fn falls_back_to_browser_source_default() {
+            let carried = with_source_box(&OverlayConfig::new(), OverlayConfig::new());
 
-    #[test]
-    fn a_look_change_carries_the_box_the_user_set_over_the_old_looks_default() {
-        let defaults = config(&[(DESIGN_WIDTH, 800), (DESIGN_HEIGHT, 600), (MARGIN_TOP, 0)]);
-        let sparse = config(&[(DESIGN_WIDTH, 1280), (MARGIN_TOP, 30)]);
+            assert_eq!(
+                source_box_of(&carried),
+                (DesignSize::BROWSER_SOURCE_DEFAULT, ContentMargins::NONE)
+            );
+        }
 
-        let carried = with_source_box(&defaults, sparse);
+        #[test]
+        fn clamps_out_of_bounds_box() {
+            let sparse = config(&[
+                (DESIGN_WIDTH, 99_999),
+                (DESIGN_HEIGHT, 1),
+                (MARGIN_TOP, 99),
+                (MARGIN_LEFT, -5),
+            ]);
 
-        assert_eq!(
-            source_box_of(&carried),
-            (
-                DesignSize {
-                    width: 1280,
-                    height: 600
-                },
-                ContentMargins {
-                    top: 30,
-                    right: 0,
-                    bottom: 0,
-                    left: 0
-                }
-            )
-        );
-    }
+            let carried = with_source_box(&OverlayConfig::new(), sparse);
 
-    #[test]
-    fn a_look_change_without_any_declared_box_carries_the_browser_source_default_and_no_margins() {
-        let carried = with_source_box(&OverlayConfig::new(), OverlayConfig::new());
+            assert_eq!(
+                [DESIGN_WIDTH, DESIGN_HEIGHT, MARGIN_TOP, MARGIN_LEFT]
+                    .map(|key| carried.get(key).and_then(Variant::as_int)),
+                [
+                    Some(DESIGN_SIZE_MAX_PX),
+                    Some(DESIGN_SIZE_MIN_PX),
+                    Some(MARGIN_MAX_PERCENT),
+                    Some(MARGIN_MIN_PERCENT)
+                ]
+            );
+        }
 
-        assert_eq!(
-            source_box_of(&carried),
-            (DesignSize::BROWSER_SOURCE_DEFAULT, ContentMargins::NONE)
-        );
-    }
+        #[test]
+        fn keeps_other_carried_values() {
+            let mut sparse = config(&[(DESIGN_WIDTH, 1280)]);
+            sparse.insert(HEADLINE.to_owned(), Variant::String("hello".into()));
 
-    #[test]
-    fn a_look_change_carries_an_out_of_bounds_box_at_its_bounds() {
-        let sparse = config(&[
-            (DESIGN_WIDTH, 99_999),
-            (DESIGN_HEIGHT, 1),
-            (MARGIN_TOP, 99),
-            (MARGIN_LEFT, -5),
-        ]);
+            let carried = with_source_box(&OverlayConfig::new(), sparse);
 
-        let carried = with_source_box(&OverlayConfig::new(), sparse);
+            assert_eq!(
+                carried.get(HEADLINE),
+                Some(&Variant::String("hello".into()))
+            );
+        }
 
-        assert_eq!(
-            [DESIGN_WIDTH, DESIGN_HEIGHT, MARGIN_TOP, MARGIN_LEFT]
-                .map(|key| carried.get(key).and_then(Variant::as_int)),
-            [
-                Some(DESIGN_SIZE_MAX_PX),
-                Some(DESIGN_SIZE_MIN_PX),
-                Some(MARGIN_MAX_PERCENT),
-                Some(MARGIN_MIN_PERCENT)
-            ]
-        );
-    }
+        #[test]
+        fn box_survives_new_look_key_filter() {
+            let sparse = config(&[(DESIGN_WIDTH, 1280), (MARGIN_BOTTOM, 20)]);
+            let carried = with_source_box(&OverlayConfig::new(), sparse);
 
-    #[test]
-    fn a_look_change_keeps_every_other_carried_value_untouched() {
-        let mut sparse = config(&[(DESIGN_WIDTH, 1280)]);
-        sparse.insert(HEADLINE.to_owned(), Variant::String("hello".into()));
+            let landed = carried_config(&ChatOverlayKind, &carried);
 
-        let carried = with_source_box(&OverlayConfig::new(), sparse);
-
-        assert_eq!(
-            carried.get(HEADLINE),
-            Some(&Variant::String("hello".into()))
-        );
-    }
-
-    #[test]
-    fn the_carried_box_survives_the_new_looks_key_filter() {
-        let sparse = config(&[(DESIGN_WIDTH, 1280), (MARGIN_BOTTOM, 20)]);
-        let carried = with_source_box(&OverlayConfig::new(), sparse);
-
-        let landed = carried_config(&ChatOverlayKind, &carried);
-
-        assert_eq!(
-            source_box_of(&landed),
-            (
-                DesignSize {
-                    width: 1280,
-                    height: DesignSize::BROWSER_SOURCE_DEFAULT.height
-                },
-                ContentMargins {
-                    top: 0,
-                    right: 0,
-                    bottom: 20,
-                    left: 0
-                }
-            ),
-            "the target look dropped the box the panel carried into the change"
-        );
+            assert_eq!(
+                source_box_of(&landed),
+                (
+                    DesignSize {
+                        width: 1280,
+                        height: DesignSize::BROWSER_SOURCE_DEFAULT.height
+                    },
+                    ContentMargins {
+                        top: 0,
+                        right: 0,
+                        bottom: 20,
+                        left: 0
+                    }
+                )
+            );
+        }
     }
 }

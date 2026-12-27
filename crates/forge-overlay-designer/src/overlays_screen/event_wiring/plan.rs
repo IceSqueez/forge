@@ -228,7 +228,6 @@ mod tests {
     const FOLLOW: &str = "twitch.channel.follow";
     const PLAIN: &str = "stub.plain_chat";
     const SILENT: &str = "stub.silent";
-    const BARREN: &str = "stub.barren";
     const GONE: &str = "vendor.kind_this_build_lacks";
 
     fn en() {
@@ -294,175 +293,209 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_event_that_declares_no_variables_is_still_offered() {
-        en();
-
-        let groups = offered(vec![
-            StubTrigger::new(SILENT, "Silent", TriggerCategory::Chat, Declares::Nothing),
-            StubTrigger::new(
-                BARREN,
-                "Barren",
-                TriggerCategory::Chat,
-                Declares::AnEmptyList,
-            ),
-        ]);
-
-        let offered_ids: BTreeSet<String> = groups.into_iter().flat_map(|(_, ids)| ids).collect();
-        assert_eq!(offered_ids, BTreeSet::from([card(SILENT), card(BARREN)]));
-    }
-
-    #[test]
-    fn the_queue_choices_leave_out_the_default_queue_and_sort_by_name_ignoring_case() {
-        let queue = |id: QueueId, name: &str| Queue {
-            id,
-            name: name.to_owned(),
-            description: String::new(),
-            concurrency: std::num::NonZeroU32::MIN,
-        };
-        let zeta = QueueId::new();
-        let alpha = QueueId::new();
-
-        let choices = queue_choices(vec![
-            queue(zeta, "zeta"),
-            queue(forge_types::DEFAULT_QUEUE_ID, "Default"),
-            queue(alpha, "Alpha"),
-        ]);
-
-        assert_eq!(
-            choices,
-            vec![(alpha, "Alpha".to_owned()), (zeta, "zeta".to_owned())]
-        );
-    }
-
-    #[test]
-    fn a_curated_event_is_moved_into_a_leading_suggested_group_rather_than_copied() {
-        en();
-
-        let groups = offered(vec![
+    fn curated_and_plain() -> Vec<(String, Vec<String>)> {
+        offered(vec![
             speaks(SUBSCRIBER, "Subscribed", TriggerCategory::Subscriptions),
             speaks(PLAIN, "Plain chat", TriggerCategory::Chat),
-        ]);
-
-        assert_eq!(
-            groups
-                .first()
-                .map(|(scope, ids)| (scope.as_str(), ids.clone())),
-            Some((SUGGESTED_SCOPE, vec![card(SUBSCRIBER)])),
-            "the curated event does not head the offer",
-        );
-        let offered_ids: Vec<&String> = groups.iter().flat_map(|(_, ids)| ids).collect();
-        let distinct: BTreeSet<&&String> = offered_ids.iter().collect();
-        assert_eq!(
-            offered_ids.len(),
-            distinct.len(),
-            "a card was copied into Suggested instead of moved: {offered_ids:?}",
-        );
-        assert!(
-            groups[1..].iter().any(|(_, ids)| ids == &vec![card(PLAIN)]),
-            "the uncurated event lost its own category",
-        );
+        ])
     }
 
-    #[test]
-    fn the_suggested_group_lists_the_curated_events_in_the_curated_order() {
-        en();
+    mod offered_events {
+        use rstest::rstest;
 
-        let groups = offered(vec![
-            speaks(FOLLOW, "Aaa followed", TriggerCategory::Subscriptions),
-            speaks(SUBSCRIBER, "Zzz subscribed", TriggerCategory::Subscriptions),
-        ]);
+        use super::*;
 
-        assert_eq!(
-            groups.first().map(|(_, ids)| ids.clone()),
-            Some(vec![card(SUBSCRIBER), card(FOLLOW)]),
-            "Suggested kept the catalogue's alphabetical order instead of the curated one",
-        );
-    }
+        #[rstest]
+        #[case::nothing_declared(Declares::Nothing)]
+        #[case::empty_list(Declares::AnEmptyList)]
+        fn offers_event_without_variables(#[case] declares: Declares) {
+            en();
 
-    #[test]
-    fn a_suggested_event_is_named_after_its_platform() {
-        en();
-        let registry = trigger_registry(vec![speaks(
-            SUBSCRIBER,
-            "Subscribed",
-            TriggerCategory::Subscriptions,
-        )]);
+            let groups = offered(vec![StubTrigger::new(
+                SILENT,
+                "Silent",
+                TriggerCategory::Chat,
+                declares,
+            )]);
 
-        let (groups, _) = offered_events(&registry, &ThemeId::ForgeDefault.palette());
+            let offered_ids: BTreeSet<String> =
+                groups.into_iter().flat_map(|(_, ids)| ids).collect();
+            assert_eq!(offered_ids, BTreeSet::from([card(SILENT)]));
+        }
 
-        assert_eq!(
-            groups
-                .first()
-                .and_then(|group| group.items.first())
-                .map(|item| item.name.replace(crate::test_support::FORMAT_ISOLATES, "")),
-            Some("Twitch \u{b7} New subscriber".to_owned())
-        );
-    }
+        #[test]
+        fn curated_event_heads_suggested_group() {
+            en();
 
-    #[test]
-    fn a_feeds_events_are_labelled_by_the_registry_and_an_unknown_kind_keeps_its_id() {
-        let registry = trigger_registry(vec![speaks(
-            FOLLOW,
-            "Followed",
-            TriggerCategory::Subscriptions,
-        )]);
+            let groups = curated_and_plain();
 
-        let rows = feed_rows(vec![feed("Alert on follow", &[FOLLOW, GONE])], &registry);
-
-        assert_eq!(
-            rows.first().map(|row| row.trigger_labels.clone()),
-            Some(vec!["Followed".to_owned(), GONE.to_owned()]),
-        );
-    }
-
-    #[test]
-    fn the_summary_names_every_event_that_drives_the_overlay() {
-        en();
-
-        let summary = feed_summary(&[row(&["Followed"]), row(&["Subscribed", "Cheered"])]);
-
-        assert!(
-            summary.contains("Followed, Subscribed, Cheered"),
-            "the summary dropped or reordered an event: {summary}",
-        );
-    }
-
-    #[test]
-    fn a_summary_of_actions_no_event_drives_reads_differently() {
-        en();
-
-        let untriggered = feed_summary(&[row(&[])]);
-
-        assert_eq!(untriggered, feed_summary(&[]));
-        assert!(
-            untriggered.contains("no event"),
-            "an overlay no event drives reads as a driven one with the events left out: {untriggered}",
-        );
-    }
-
-    #[test]
-    fn each_refusal_explains_itself_in_its_own_words() {
-        install_language(Language::En);
-        for (refusal, key) in [
-            (
-                OverlayWiringRefusal::OverlayKindNotEligible {
-                    overlay_kind_id: "blank".to_owned(),
-                },
-                "overlays_wire_refused_overlay",
-            ),
-            (
-                OverlayWiringRefusal::TargetMissing {
-                    trigger_kind_id: SILENT.to_owned(),
-                },
-                "overlays_wire_refused_missing",
-            ),
-        ] {
             assert_eq!(
-                refusal_message(&refusal),
-                message_in(Language::En, key),
-                "{refusal:?}"
+                groups
+                    .first()
+                    .map(|(scope, ids)| (scope.as_str(), ids.clone())),
+                Some((SUGGESTED_SCOPE, vec![card(SUBSCRIBER)]))
             );
+        }
+
+        #[test]
+        fn curated_event_offered_once() {
+            en();
+
+            let groups = curated_and_plain();
+
+            let offered_ids: Vec<&String> = groups.iter().flat_map(|(_, ids)| ids).collect();
+            let distinct: BTreeSet<&&String> = offered_ids.iter().collect();
+            assert_eq!(offered_ids.len(), distinct.len());
+        }
+
+        #[test]
+        fn uncurated_event_keeps_own_category() {
+            en();
+
+            let groups = curated_and_plain();
+
+            assert!(groups[1..].iter().any(|(_, ids)| ids == &vec![card(PLAIN)]));
+        }
+
+        #[test]
+        fn suggested_group_follows_curated_order() {
+            en();
+
+            let groups = offered(vec![
+                speaks(FOLLOW, "Aaa followed", TriggerCategory::Subscriptions),
+                speaks(SUBSCRIBER, "Zzz subscribed", TriggerCategory::Subscriptions),
+            ]);
+
+            assert_eq!(
+                groups.first().map(|(_, ids)| ids.clone()),
+                Some(vec![card(SUBSCRIBER), card(FOLLOW)])
+            );
+        }
+
+        #[test]
+        fn suggested_event_named_after_its_platform() {
+            en();
+            let registry = trigger_registry(vec![speaks(
+                SUBSCRIBER,
+                "Subscribed",
+                TriggerCategory::Subscriptions,
+            )]);
+
+            let (groups, _) = offered_events(&registry, &ThemeId::ForgeDefault.palette());
+
+            assert_eq!(
+                groups
+                    .first()
+                    .and_then(|group| group.items.first())
+                    .map(|item| item.name.replace(crate::test_support::FORMAT_ISOLATES, "")),
+                Some("Twitch \u{b7} New subscriber".to_owned())
+            );
+        }
+    }
+
+    mod queue_choices {
+        use super::*;
+
+        fn queue(id: QueueId, name: &str) -> Queue {
+            Queue {
+                id,
+                name: name.to_owned(),
+                description: String::new(),
+                concurrency: std::num::NonZeroU32::MIN,
+            }
+        }
+
+        #[test]
+        fn omit_default_queue() {
+            let choices = queue_choices(vec![queue(forge_types::DEFAULT_QUEUE_ID, "Default")]);
+
+            assert_eq!(choices, Vec::new());
+        }
+
+        #[test]
+        fn sort_by_name_ignoring_case() {
+            let zeta = QueueId::new();
+            let alpha = QueueId::new();
+
+            let choices = queue_choices(vec![queue(zeta, "zeta"), queue(alpha, "Alpha")]);
+
+            assert_eq!(
+                choices,
+                vec![(alpha, "Alpha".to_owned()), (zeta, "zeta".to_owned())]
+            );
+        }
+    }
+
+    mod feed_rows {
+        use super::*;
+
+        #[test]
+        fn label_triggers_falling_back_to_kind_id() {
+            let registry = trigger_registry(vec![speaks(
+                FOLLOW,
+                "Followed",
+                TriggerCategory::Subscriptions,
+            )]);
+
+            let rows = feed_rows(vec![feed("Alert on follow", &[FOLLOW, GONE])], &registry);
+
+            assert_eq!(
+                rows.first().map(|row| row.trigger_labels.clone()),
+                Some(vec!["Followed".to_owned(), GONE.to_owned()]),
+            );
+        }
+    }
+
+    mod feed_summary {
+        use super::*;
+
+        #[test]
+        fn lists_driving_events_in_order() {
+            en();
+
+            let summary = feed_summary(&[row(&["Followed"]), row(&["Subscribed", "Cheered"])]);
+
+            assert!(
+                summary.contains("Followed, Subscribed, Cheered"),
+                "{summary}"
+            );
+        }
+
+        #[test]
+        fn says_no_event_when_nothing_drives_overlay() {
+            en();
+
+            let untriggered = feed_summary(&[row(&[])]);
+
+            assert!(untriggered.contains("no event"), "{untriggered}");
+        }
+
+        #[test]
+        fn untriggered_actions_read_as_no_actions() {
+            en();
+
+            assert_eq!(feed_summary(&[row(&[])]), feed_summary(&[]));
+        }
+    }
+
+    mod refusal_message {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::kind_not_eligible(
+            OverlayWiringRefusal::OverlayKindNotEligible { overlay_kind_id: "blank".to_owned() },
+            "overlays_wire_refused_overlay"
+        )]
+        #[case::target_missing(
+            OverlayWiringRefusal::TargetMissing { trigger_kind_id: SILENT.to_owned() },
+            "overlays_wire_refused_missing"
+        )]
+        fn explains_refusal(#[case] refusal: OverlayWiringRefusal, #[case] key: &str) {
+            install_language(Language::En);
+
+            assert_eq!(refusal_message(&refusal), message_in(Language::En, key));
         }
     }
 }

@@ -385,16 +385,22 @@ mod tests {
         cx.update(|cx| submits.read(cx).count)
     }
 
-    #[gpui::test]
-    fn a_fill_form_submits_on_enter_and_never_on_a_field_losing_focus(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (event, expected) in [
-            (InputEvent::Blurred(NAME.into()), 0),
-            (InputEvent::Changed(NAME.into()), 0),
-            (InputEvent::Submitted(NAME.into()), 1),
-        ] {
-            assert_eq!(submits_after(cx, event.clone()), expected, "{event:?}");
+    mod fill_form {
+        use super::*;
+
+        #[gpui::test]
+        fn submits_once_on_enter(cx: &mut gpui::TestAppContext) {
+            assert_eq!(submits_after(cx, InputEvent::Submitted(NAME.into())), 1);
+        }
+
+        #[gpui::test]
+        fn ignores_field_losing_focus(cx: &mut gpui::TestAppContext) {
+            assert_eq!(submits_after(cx, InputEvent::Blurred(NAME.into())), 0);
+        }
+
+        #[gpui::test]
+        fn ignores_typed_change(cx: &mut gpui::TestAppContext) {
+            assert_eq!(submits_after(cx, InputEvent::Changed(NAME.into())), 0);
         }
     }
 }

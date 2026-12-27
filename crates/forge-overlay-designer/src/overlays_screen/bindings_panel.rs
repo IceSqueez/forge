@@ -392,8 +392,6 @@ mod tests {
     use super::*;
     use crate::test_support::install_language;
 
-    const LOCALES: [Language; 2] = [Language::En, Language::Uk];
-
     fn is_missing_label(text: &str) -> bool {
         text.chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
@@ -406,156 +404,181 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn localized_intro_highlights_marker_call_and_writer_once_each() {
+    fn localized_intro(locale: Language) -> String {
         let IntroTokens {
             marker,
             call,
             writer,
         } = intro_tokens(&PAGE_CONTRACT);
-        for locale in LOCALES {
-            install_language(locale);
-            let text = strip_isolation(&tr!(
-                "overlays_bindings_intro",
-                marker = marker.as_str(),
-                call = call.as_str(),
-                writer = writer.as_str()
-            ));
+        install_language(locale);
+        tr!(
+            "overlays_bindings_intro",
+            marker = marker.as_str(),
+            call = call.as_str(),
+            writer = writer.as_str()
+        )
+    }
+
+    mod bindings_intro {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::english(Language::En)]
+        #[case::ukrainian(Language::Uk)]
+        fn highlights_each_token_once(#[case] locale: Language) {
+            let IntroTokens {
+                marker,
+                call,
+                writer,
+            } = intro_tokens(&PAGE_CONTRACT);
+            let text = strip_isolation(&localized_intro(locale));
+
             let mut found = spans(&text, &code_ranges(&text, &[&call, &marker, &writer]));
+
             found.sort_unstable();
             let mut expected = vec![call.as_str(), marker.as_str(), writer.as_str()];
             expected.sort_unstable();
-            assert_eq!(found, expected, "{locale:?}: {text}");
+            assert_eq!(found, expected, "{text}");
+        }
+
+        #[rstest]
+        #[case::english(Language::En)]
+        #[case::ukrainian(Language::Uk)]
+        fn strip_isolation_removes_every_mark(#[case] locale: Language) {
+            let raw = localized_intro(locale);
+            assert!(raw.contains(FORMAT_ISOLATION_MARKS));
+
+            assert!(!strip_isolation(&raw).contains(FORMAT_ISOLATION_MARKS));
         }
     }
 
-    #[test]
-    fn localized_intro_carries_no_isolation_marks_after_stripping() {
-        let IntroTokens {
-            marker,
-            call,
-            writer,
-        } = intro_tokens(&PAGE_CONTRACT);
-        for locale in LOCALES {
-            install_language(locale);
-            let raw = tr!(
-                "overlays_bindings_intro",
-                marker = marker.as_str(),
-                call = call.as_str(),
-                writer = writer.as_str()
-            );
-            assert!(raw.contains(FORMAT_ISOLATION_MARKS), "{locale:?}");
-            assert!(
-                !strip_isolation(&raw).contains(FORMAT_ISOLATION_MARKS),
-                "{locale:?}"
-            );
-        }
-    }
+    mod code_ranges {
+        use rstest::rstest;
 
-    #[test]
-    fn code_ranges_marks_each_occurrence_once_in_text_order_without_overlap() {
-        let cases: [(&str, &[&str], &[&str]); 8] = [
-            (
-                "forge.set then forge.set(a)",
-                &["forge.set(a)", "forge.set"],
-                &["forge.set", "forge.set(a)"],
-            ),
-            (
-                "use forge.set(a) then forge.set",
-                &["forge.set(a)", "forge.set"],
-                &["forge.set(a)", "forge.set"],
-            ),
-            (
-                "forge.set first, then x=\"y\"",
-                &["x=\"y\"", "forge.set"],
-                &["forge.set", "x=\"y\""],
-            ),
-            (
-                "Позначте елемент x=\"y\", і forge.set(a) запише",
-                &["forge.set(a)", "x=\"y\""],
-                &["x=\"y\"", "forge.set(a)"],
-            ),
-            ("a token, a token", &["token"], &["token", "token"]),
-            ("no code here", &["forge.set(a)", "x=\"y\""], &[]),
-            ("empty tokens never match", &["", ""], &[]),
-            ("", &["forge.set"], &[]),
-        ];
-        for (text, tokens, expected) in cases {
+        use super::*;
+
+        #[rstest]
+        #[case::shorter_token_first(
+            "forge.set then forge.set(a)",
+            &["forge.set(a)", "forge.set"],
+            &["forge.set", "forge.set(a)"]
+        )]
+        #[case::longer_token_first(
+            "use forge.set(a) then forge.set",
+            &["forge.set(a)", "forge.set"],
+            &["forge.set(a)", "forge.set"]
+        )]
+        #[case::tokens_listed_out_of_text_order(
+            "forge.set first, then x=\"y\"",
+            &["x=\"y\"", "forge.set"],
+            &["forge.set", "x=\"y\""]
+        )]
+        #[case::cyrillic_text(
+            "Позначте елемент x=\"y\", і forge.set(a) запише",
+            &["forge.set(a)", "x=\"y\""],
+            &["x=\"y\"", "forge.set(a)"]
+        )]
+        #[case::repeated_token("a token, a token", &["token"], &["token", "token"])]
+        #[case::no_match("no code here", &["forge.set(a)", "x=\"y\""], &[])]
+        #[case::empty_tokens("empty tokens never match", &["", ""], &[])]
+        #[case::empty_text("", &["forge.set"], &[])]
+        fn marks_each_occurrence_once_in_text_order(
+            #[case] text: &str,
+            #[case] tokens: &[&str],
+            #[case] expected: &[&str],
+        ) {
             let ranges = code_ranges(text, tokens);
-            assert_eq!(spans(text, &ranges), expected, "{text:?}");
-            assert!(
-                ranges.windows(2).all(|pair| pair[0].end <= pair[1].start),
-                "{text:?}"
-            );
+
+            assert_eq!(spans(text, &ranges), expected);
+        }
+
+        #[rstest]
+        #[case::nested_tokens("forge.set then forge.set(a)", &["forge.set(a)", "forge.set"])]
+        #[case::nested_tokens_reversed("use forge.set(a) then forge.set", &["forge.set(a)", "forge.set"])]
+        fn returns_ranges_without_overlap(#[case] text: &str, #[case] tokens: &[&str]) {
+            let ranges = code_ranges(text, tokens);
+
+            assert!(ranges.windows(2).all(|pair| pair[0].end <= pair[1].start));
         }
     }
 
-    #[test]
-    fn every_page_function_has_a_localized_summary() {
-        for locale in LOCALES {
+    mod localized_summaries {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::english(Language::En)]
+        #[case::ukrainian(Language::Uk)]
+        fn exist_for_every_page_function(#[case] locale: Language) {
             install_language(locale);
-            for function in PAGE_CONTRACT.functions {
-                let summary = function_summary(function.name);
-                assert!(
-                    summary
+
+            let missing: Vec<&str> = PAGE_CONTRACT
+                .functions
+                .iter()
+                .map(|function| function.name)
+                .filter(|name| {
+                    !function_summary(name)
                         .as_deref()
-                        .is_some_and(|text| !is_missing_label(text)),
-                    "{locale:?}: {} -> {summary:?}",
-                    function.name
-                );
-            }
-        }
-    }
+                        .is_some_and(|text| !is_missing_label(text))
+                })
+                .collect();
 
-    #[test]
-    fn every_runtime_binding_has_a_localized_summary() {
-        let attribute = PAGE_CONTRACT.body_attribute.config_key;
-        let keys = PAGE_CONTRACT
-            .custom_properties
-            .iter()
-            .map(|property| property.config_key)
-            .chain(std::iter::once(attribute));
-        let keys: Vec<&str> = keys.collect();
-        for locale in LOCALES {
+            assert_eq!(missing, Vec::<&str>::new());
+        }
+
+        #[rstest]
+        #[case::english(Language::En)]
+        #[case::ukrainian(Language::Uk)]
+        fn exist_for_every_runtime_binding(#[case] locale: Language) {
             install_language(locale);
-            for key in &keys {
-                let summary = runtime_summary(key);
-                assert!(
-                    summary
+            let keys = PAGE_CONTRACT
+                .custom_properties
+                .iter()
+                .map(|property| property.config_key)
+                .chain(std::iter::once(PAGE_CONTRACT.body_attribute.config_key));
+
+            let missing: Vec<&str> = keys
+                .filter(|key| {
+                    !runtime_summary(key)
                         .as_deref()
-                        .is_some_and(|text| !is_missing_label(text)),
-                    "{locale:?}: {key} -> {summary:?}"
-                );
-            }
-        }
-    }
+                        .is_some_and(|text| !is_missing_label(text))
+                })
+                .collect();
 
-    #[test]
-    fn every_content_and_config_key_of_every_builtin_look_has_a_localized_label() {
-        let mut kinds = OverlayKindRegistry::new();
-        register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
-        let keys: Vec<(String, &str)> = kinds
-            .all()
-            .map(look_contract)
-            .flat_map(|look| {
-                let kind = look.kind_id.clone();
-                look.content_keys
-                    .iter()
-                    .copied()
-                    .chain(look.config_keys.iter().map(|entry| entry.key))
-                    .map(move |key| (kind.clone(), key))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        for locale in LOCALES {
+            assert_eq!(missing, Vec::<&str>::new());
+        }
+
+        #[rstest]
+        #[case::english(Language::En)]
+        #[case::ukrainian(Language::Uk)]
+        fn label_every_builtin_look_key(#[case] locale: Language) {
+            let mut kinds = OverlayKindRegistry::new();
+            register_builtin_kinds(&mut kinds).expect("the builtin overlay kinds register");
             install_language(locale);
-            for (kind, key) in &keys {
-                let label = binding_label(key);
-                assert!(
-                    label.as_deref().is_some_and(|text| !is_missing_label(text)),
-                    "{locale:?}: {kind}.{key} -> {label:?}"
-                );
-            }
+
+            let missing: Vec<String> = kinds
+                .all()
+                .map(look_contract)
+                .flat_map(|look| {
+                    let kind = look.kind_id.clone();
+                    look.content_keys
+                        .iter()
+                        .copied()
+                        .chain(look.config_keys.iter().map(|entry| entry.key))
+                        .filter(|key| {
+                            !binding_label(key)
+                                .as_deref()
+                                .is_some_and(|text| !is_missing_label(text))
+                        })
+                        .map(move |key| format!("{kind}.{key}"))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+
+            assert_eq!(missing, Vec::<String>::new());
         }
     }
 }

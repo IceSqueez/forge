@@ -171,87 +171,76 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn no_issues_put_no_note_on_any_field() {
-        assert_eq!(
-            noted(&MotionNotices::default()),
-            vec![
-                (ENTRANCE, 0),
-                (TEXT_EFFECT, 0),
-                (EXIT, 0),
-                ("intensity", 0),
-                ("duration", 0)
-            ]
-        );
-    }
+    mod notes_for {
+        use rstest::rstest;
 
-    #[test]
-    fn each_issue_notes_only_the_preset_fields_it_breaks() {
-        for (issue, expected) in [
-            (
-                MotionIssue::RevealTargetMissing,
-                vec![
-                    (ENTRANCE, 1),
-                    (TEXT_EFFECT, 1),
-                    (EXIT, 1),
-                    ("intensity", 0),
-                    ("duration", 0),
-                ],
-            ),
-            (
-                MotionIssue::RevealCallMissing,
-                vec![
-                    (ENTRANCE, 1),
-                    (TEXT_EFFECT, 1),
-                    (EXIT, 1),
-                    ("intensity", 0),
-                    ("duration", 0),
-                ],
-            ),
-            (
-                MotionIssue::TextTargetsMissing,
+        use super::*;
+
+        #[test]
+        fn notes_nothing_without_issues() {
+            assert_eq!(
+                noted(&MotionNotices::default()),
                 vec![
                     (ENTRANCE, 0),
-                    (TEXT_EFFECT, 1),
+                    (TEXT_EFFECT, 0),
                     (EXIT, 0),
                     ("intensity", 0),
-                    ("duration", 0),
-                ],
-            ),
-            (
-                MotionIssue::RetiredAnimationRules,
+                    ("duration", 0)
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::reveal_target_missing(MotionIssue::RevealTargetMissing, [1, 1, 1])]
+        #[case::reveal_call_missing(MotionIssue::RevealCallMissing, [1, 1, 1])]
+        #[case::text_targets_missing(MotionIssue::TextTargetsMissing, [0, 1, 0])]
+        #[case::retired_animation_rules(MotionIssue::RetiredAnimationRules, [1, 0, 1])]
+        fn notes_only_preset_fields_issue_breaks(
+            #[case] issue: MotionIssue,
+            #[case] notes: [usize; 3],
+        ) {
+            let [entrance, text_effect, exit] = notes;
+            assert_eq!(
+                noted(&notices(&[issue])),
                 vec![
-                    (ENTRANCE, 1),
-                    (TEXT_EFFECT, 0),
-                    (EXIT, 1),
+                    (ENTRANCE, entrance),
+                    (TEXT_EFFECT, text_effect),
+                    (EXIT, exit),
                     ("intensity", 0),
                     ("duration", 0),
-                ],
-            ),
-        ] {
-            assert_eq!(noted(&notices(&[issue])), expected, "{issue:?}");
+                ]
+            );
         }
-    }
 
-    #[test]
-    fn issues_stack_on_a_field_they_share() {
-        let both = notices(&[
-            MotionIssue::TextTargetsMissing,
-            MotionIssue::RevealCallMissing,
-        ]);
+        #[test]
+        fn stacks_issues_on_shared_field() {
+            let both = notices(&[
+                MotionIssue::TextTargetsMissing,
+                MotionIssue::RevealCallMissing,
+            ]);
 
-        assert_eq!(both.notes_for(TEXT_EFFECT).len(), 2);
-        assert_eq!(both.notes_for(ENTRANCE).len(), 1);
-    }
+            assert_eq!(
+                (
+                    both.notes_for(TEXT_EFFECT).len(),
+                    both.notes_for(ENTRANCE).len()
+                ),
+                (2, 1)
+            );
+        }
 
-    #[test]
-    fn missing_target_note_names_the_element_the_user_must_add() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let note = notices(&[MotionIssue::RevealTargetMissing])
-            .notes_for(ENTRANCE)
-            .remove(0);
+        #[test]
+        fn missing_target_note_names_element_in_markup() {
+            crate::test_support::install_language(forge_storage::Language::En);
 
-        assert!(note.contains(REVEAL_TARGET), "{note}");
-        assert!(note.contains(MARKUP_FILE), "{note}");
+            let note = notices(&[MotionIssue::RevealTargetMissing])
+                .notes_for(ENTRANCE)
+                .remove(0);
+
+            assert_eq!(
+                (note.contains(REVEAL_TARGET), note.contains(MARKUP_FILE)),
+                (true, true),
+                "{note}"
+            );
+        }
     }
 }

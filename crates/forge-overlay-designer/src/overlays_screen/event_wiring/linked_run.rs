@@ -239,27 +239,41 @@ mod tests {
         }
     }
 
-    #[test]
-    fn linked_actions_tell_none_from_one_from_several() {
-        let one = ids(1);
-        assert_eq!(LinkedActions::of(Vec::new()), LinkedActions::Unlinked);
-        assert_eq!(LinkedActions::of(one.clone()), LinkedActions::One(one[0]));
-        assert_eq!(LinkedActions::of(ids(2)), LinkedActions::Several);
-        assert_eq!(LinkedActions::of(ids(3)), LinkedActions::Several);
+    mod linked_actions {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::none_unlinked(0, LinkedActions::Unlinked)]
+        #[case::two_several(2, LinkedActions::Several)]
+        #[case::three_several(3, LinkedActions::Several)]
+        fn of_counts_linked_actions(#[case] count: usize, #[case] expected: LinkedActions) {
+            assert_eq!(LinkedActions::of(ids(count)), expected);
+        }
+
+        #[test]
+        fn of_single_action_names_it() {
+            let one = ids(1);
+
+            assert_eq!(LinkedActions::of(one.clone()), LinkedActions::One(one[0]));
+        }
     }
 
-    #[test]
-    fn a_relaunch_keeps_the_trigger_the_user_picked_while_a_first_run_takes_the_first_enabled_one()
-    {
-        let detail = detail_with(vec![disabled("a"), trigger_of("b"), trigger_of("c")]);
+    mod trigger_pick {
+        use rstest::rstest;
 
-        assert_eq!(TriggerPick::FirstEnabled.resolve(&detail), Some(1));
-        assert_eq!(TriggerPick::Chosen(Some(2)).resolve(&detail), Some(2));
-        assert_eq!(
-            TriggerPick::Chosen(None).resolve(&detail),
-            None,
-            "a user who ran with no trigger must not be moved onto one"
-        );
+        use super::*;
+
+        #[rstest]
+        #[case::first_run_takes_first_enabled(TriggerPick::FirstEnabled, Some(1))]
+        #[case::relaunch_keeps_chosen(TriggerPick::Chosen(Some(2)), Some(2))]
+        #[case::relaunch_keeps_chosen_none(TriggerPick::Chosen(None), None)]
+        fn resolve(#[case] pick: TriggerPick, #[case] expected: Option<usize>) {
+            let detail = detail_with(vec![disabled("a"), trigger_of("b"), trigger_of("c")]);
+
+            assert_eq!(pick.resolve(&detail), expected);
+        }
     }
 
     fn host_over(cx: &mut gpui::TestAppContext, rig: &WatchedRig) -> Entity<LinkedRunHost> {
@@ -306,93 +320,106 @@ mod tests {
         modal
     }
 
-    #[gpui::test]
-    fn a_load_that_a_newer_open_overtook_never_shows_its_modal(cx: &mut gpui::TestAppContext) {
-        let rig = WatchedRig::new(cx);
-        let host = host_over(cx, &rig);
-
-        host.update(cx, |host, cx| {
-            let stale = host.opening.next();
-            host.opening.next();
-            host.settle_open(stale, TriggerPick::FirstEnabled, Ok(detail_of(&rig)), cx);
-        });
-
-        assert!(!host.read_with(cx, |host, _| host.is_open()));
+    fn toast_kinds(cx: &mut gpui::TestAppContext) -> Vec<ToastKind> {
+        toasts(cx).into_iter().map(|(kind, _)| kind).collect()
     }
 
-    #[gpui::test]
-    fn a_closed_modal_leaves_the_host_without_one(cx: &mut gpui::TestAppContext) {
-        let rig = WatchedRig::new(cx);
-        let host = host_over(cx, &rig);
-        let modal = open_now(cx, &host, &rig);
-        let id = rig.action.id;
+    mod linked_run_host {
+        use super::*;
 
-        modal.update(cx, |_, cx| cx.emit(TestRunEvent::Closed(id)));
+        #[gpui::test]
+        fn stale_load_shows_no_modal(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
 
-        assert!(!host.read_with(cx, |host, _| host.is_open()));
-        assert!(toasts(cx).is_empty());
-    }
+            host.update(cx, |host, cx| {
+                let stale = host.opening.next();
+                host.opening.next();
+                host.settle_open(stale, TriggerPick::FirstEnabled, Ok(detail_of(&rig)), cx);
+            });
 
-    #[gpui::test]
-    fn a_failed_modal_leaves_the_host_without_one_and_toasts_the_reason(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = WatchedRig::new(cx);
-        let host = host_over(cx, &rig);
-        let modal = open_now(cx, &host, &rig);
+            assert!(!host.read_with(cx, |host, _| host.is_open()));
+        }
 
-        modal.update(cx, |_, cx| {
-            cx.emit(TestRunEvent::Failed("disk on fire".to_owned()))
-        });
+        #[gpui::test]
+        fn closed_modal_clears_host(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
+            let modal = open_now(cx, &host, &rig);
+            let id = rig.action.id;
 
-        assert!(!host.read_with(cx, |host, _| host.is_open()));
-        let shown = toasts(cx);
-        assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].0, ToastKind::Error);
-        assert!(shown[0].1.contains("disk on fire"), "{}", shown[0].1);
-    }
+            modal.update(cx, |_, cx| cx.emit(TestRunEvent::Closed(id)));
 
-    #[gpui::test]
-    fn replacing_a_running_modal_lets_the_old_run_report_its_end_in_the_background(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = WatchedRig::new(cx);
-        let host = host_over(cx, &rig);
-        let first = open_now(cx, &host, &rig);
+            assert!(!host.read_with(cx, |host, _| host.is_open()));
+        }
 
-        let second = open_now(cx, &host, &rig);
-        rig.open_gate();
-        rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+        #[gpui::test]
+        fn closed_modal_raises_no_toast(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
+            let modal = open_now(cx, &host, &rig);
+            let id = rig.action.id;
 
-        assert_ne!(first.entity_id(), second.entity_id());
-        assert_eq!(
-            toasts(cx)
+            modal.update(cx, |_, cx| cx.emit(TestRunEvent::Closed(id)));
+
+            assert!(toasts(cx).is_empty());
+        }
+
+        fn failed(cx: &mut gpui::TestAppContext) -> (WatchedRig, Entity<LinkedRunHost>) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
+            let modal = open_now(cx, &host, &rig);
+            modal.update(cx, |_, cx| {
+                cx.emit(TestRunEvent::Failed("disk on fire".to_owned()))
+            });
+            (rig, host)
+        }
+
+        #[gpui::test]
+        fn failed_modal_clears_host(cx: &mut gpui::TestAppContext) {
+            let (_rig, host) = failed(cx);
+
+            assert!(!host.read_with(cx, |host, _| host.is_open()));
+        }
+
+        #[gpui::test]
+        fn failed_modal_toasts_reason_as_error(cx: &mut gpui::TestAppContext) {
+            let (_rig, _host) = failed(cx);
+
+            let shown: Vec<(ToastKind, bool)> = toasts(cx)
                 .into_iter()
-                .map(|(kind, _)| kind)
-                .collect::<Vec<_>>(),
-            vec![ToastKind::Success]
-        );
-    }
+                .map(|(kind, text)| (kind, text.contains("disk on fire")))
+                .collect();
 
-    #[gpui::test]
-    fn releasing_the_host_mid_run_lets_the_run_report_its_end_in_the_background(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = WatchedRig::new(cx);
-        let host = host_over(cx, &rig);
-        open_now(cx, &host, &rig);
+            assert_eq!(shown, vec![(ToastKind::Error, true)]);
+        }
 
-        drop(host);
-        cx.run_until_parked();
-        rig.open_gate();
-        rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+        #[gpui::test]
+        fn replaced_run_reports_end_in_background(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
+            let first = open_now(cx, &host, &rig);
+            let second = open_now(cx, &host, &rig);
+            assert_ne!(first.entity_id(), second.entity_id());
 
-        assert_eq!(
-            toasts(cx)
-                .into_iter()
-                .map(|(kind, _)| kind)
-                .collect::<Vec<_>>(),
-            vec![ToastKind::Success]
-        );
+            rig.open_gate();
+            rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
+
+        #[gpui::test]
+        fn released_host_run_reports_end_in_background(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let host = host_over(cx, &rig);
+            open_now(cx, &host, &rig);
+
+            drop(host);
+            cx.run_until_parked();
+            rig.open_gate();
+            rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
     }
 }

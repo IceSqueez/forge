@@ -723,234 +723,418 @@ mod tests {
         colors.iter().map(|color| (*color).to_owned()).collect()
     }
 
-    #[test]
-    fn the_count_takes_every_overlay_and_color_field_holding_the_color() {
-        let rows = [
-            definition(
+    fn refusal_outcome(rig: &Rig, cx: &mut TestAppContext) -> (usize, bool, usize) {
+        (
+            rig.committed(cx),
+            rig.reloads().is_empty(),
+            cx.update(|cx| error_toasts(cx)),
+        )
+    }
+
+    mod color_resets {
+        use super::*;
+
+        #[test]
+        fn counts_every_field_holding_color() {
+            let rows = [
+                definition(
+                    FIRST,
+                    KIND_ID,
+                    config(&[
+                        (MAIN_TEXT_COLOR, CUSTOM),
+                        (TEXT_COLOR, CUSTOM),
+                        (BORDER_COLOR, CUSTOM),
+                        (BACKGROUND_COLOR, CUSTOM),
+                    ]),
+                ),
+                definition(SECOND, KIND_ID, config(&[(ACCENT, CUSTOM)])),
+                definition(
+                    UNTOUCHED,
+                    KIND_ID,
+                    config(&[(TEXT_COLOR, OTHER), (HEADLINE, CUSTOM)]),
+                ),
+            ];
+
+            let resets = color_resets(&rows, None, CUSTOM, &builtin_kinds());
+
+            let counted: Vec<(&str, usize)> = resets
+                .iter()
+                .map(|reset| (reset.id.as_str(), reset.fields))
+                .collect();
+            assert_eq!(counted, vec![(FIRST, 4), (SECOND, 1)]);
+        }
+
+        #[test]
+        fn matches_stored_color_in_any_letter_case() {
+            let rows = [definition(
                 FIRST,
                 KIND_ID,
-                config(&[
-                    (MAIN_TEXT_COLOR, CUSTOM),
-                    (TEXT_COLOR, CUSTOM),
-                    (BORDER_COLOR, CUSTOM),
-                    (BACKGROUND_COLOR, CUSTOM),
-                ]),
-            ),
-            definition(SECOND, KIND_ID, config(&[(ACCENT, CUSTOM)])),
-            definition(
-                UNTOUCHED,
-                KIND_ID,
-                config(&[(TEXT_COLOR, OTHER), (HEADLINE, CUSTOM)]),
-            ),
-        ];
+                config(&[(TEXT_COLOR, "#ABCDEF")]),
+            )];
 
-        let resets = color_resets(&rows, None, CUSTOM, &builtin_kinds());
+            let resets = color_resets(&rows, None, "#abcdef", &builtin_kinds());
 
-        let counted: Vec<(&str, usize)> = resets
-            .iter()
-            .map(|reset| (reset.id.as_str(), reset.fields))
-            .collect();
-        assert_eq!(counted, vec![(FIRST, 4), (SECOND, 1)]);
-    }
+            assert_eq!(resets.len(), 1);
+        }
 
-    #[test]
-    fn the_count_reads_a_stored_color_in_any_letter_case() {
-        let rows = [definition(
-            FIRST,
-            KIND_ID,
-            config(&[(TEXT_COLOR, "#ABCDEF")]),
-        )];
+        #[test]
+        fn skips_look_missing_from_build() {
+            let rows = [definition(
+                FIRST,
+                VANISHED_KIND,
+                config(&[(TEXT_COLOR, CUSTOM)]),
+            )];
 
-        let resets = color_resets(&rows, None, "#abcdef", &builtin_kinds());
+            assert!(color_resets(&rows, None, CUSTOM, &builtin_kinds()).is_empty());
+        }
 
-        assert_eq!(resets.len(), 1);
-    }
-
-    #[test]
-    fn the_count_skips_a_look_this_build_lacks_because_it_cannot_be_saved() {
-        let rows = [definition(
-            FIRST,
-            VANISHED_KIND,
-            config(&[(TEXT_COLOR, CUSTOM)]),
-        )];
-
-        assert!(color_resets(&rows, None, CUSTOM, &builtin_kinds()).is_empty());
-    }
-
-    #[test]
-    fn the_open_overlay_counts_by_what_its_panel_shows_and_restores_what_is_stored() {
-        let stored = config(&[(HEADLINE, "stored")]);
-        let shown = config(&[(HEADLINE, "typed"), (TEXT_COLOR, CUSTOM)]);
-        let rows = [definition(FIRST, KIND_ID, stored.clone())];
-        let open = OpenConfig {
-            id: OverlayId::new(FIRST),
-            config: shown,
-        };
-
-        let resets = color_resets(&rows, Some(&open), CUSTOM, &builtin_kinds());
-
-        assert_eq!(resets.len(), 1);
-        assert_eq!(resets[0].before, stored);
-        assert_eq!(resets[0].after, config(&[(HEADLINE, "typed")]));
-    }
-
-    #[gpui::test]
-    fn a_color_in_use_prompts_with_its_counts_and_writes_nothing(cx: &mut TestAppContext) {
-        let rig = rig(cx, &two_users(), &[CUSTOM]);
-
-        rig.request(None, cx);
-
-        assert_eq!(rig.counts(cx), Some((2, 3)));
-        assert_eq!(rig.repo.writes(), 0);
-        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
-    }
-
-    #[gpui::test]
-    fn cancel_leaves_every_overlay_and_the_list_alone(cx: &mut TestAppContext) {
-        let rig = rig(cx, &two_users(), &[CUSTOM]);
-        rig.request(None, cx);
-
-        rig.removal.update(cx, |removal, cx| removal.cancel(cx));
-        settle(&rig.rt, cx);
-
-        assert_eq!(rig.counts(cx), None);
-        assert_eq!(rig.repo.writes(), 0);
-        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
-        assert_eq!(rig.stored_list(), Some(list(&[CUSTOM])));
-        assert!(rig.reloads().is_empty());
-    }
-
-    #[gpui::test]
-    fn an_unused_color_goes_at_once_without_a_prompt(cx: &mut TestAppContext) {
-        let rig = rig(
-            cx,
-            &[(UNTOUCHED, config(&[(TEXT_COLOR, OTHER)]))],
-            &[CUSTOM, OTHER],
-        );
-
-        rig.request(None, cx);
-
-        assert_eq!(rig.counts(cx), None);
-        assert_eq!(rig.listed(cx), list(&[OTHER]));
-        assert_eq!(rig.stored_list(), Some(list(&[OTHER])));
-        assert_eq!(rig.repo.writes(), 0);
-    }
-
-    #[gpui::test]
-    fn confirm_resets_every_using_overlay_reloads_its_page_and_drops_the_color(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx, &two_users(), &[CUSTOM, OTHER]);
-        rig.request(None, cx);
-
-        rig.confirm(cx);
-
-        assert_eq!(rig.repo.stored(FIRST), OverlayConfig::new());
-        assert_eq!(rig.repo.stored(SECOND), config(&[(HEADLINE, "kept")]));
-        assert_eq!(rig.repo.stored(UNTOUCHED), config(&[(TEXT_COLOR, OTHER)]));
-        assert_eq!(rig.listed(cx), list(&[OTHER]));
-        assert_eq!(rig.stored_list(), Some(list(&[OTHER])));
-        assert_eq!(rig.reloads(), list(&[FIRST, SECOND]));
-        assert_eq!(rig.counts(cx), None);
-        rig.heard.read_with(cx, |heard, _| {
-            assert_eq!(
-                heard.committed,
-                vec![(
-                    CUSTOM.to_owned(),
-                    vec![OverlayId::new(FIRST), OverlayId::new(SECOND)]
-                )]
-            );
-        });
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
-    }
-
-    #[gpui::test]
-    fn confirm_saves_the_open_overlays_typed_changes_with_the_reset(cx: &mut TestAppContext) {
-        let rig = rig(cx, &[(FIRST, config(&[(TEXT_COLOR, CUSTOM)]))], &[CUSTOM]);
-        rig.request(
-            Some(OpenConfig {
+        fn open_overlay_resets() -> Vec<ConfigReset> {
+            let rows = [definition(FIRST, KIND_ID, config(&[(HEADLINE, "stored")]))];
+            let open = OpenConfig {
                 id: OverlayId::new(FIRST),
-                config: config(&[(TEXT_COLOR, CUSTOM), (HEADLINE, "typed")]),
-            }),
-            cx,
-        );
+                config: config(&[(HEADLINE, "typed"), (TEXT_COLOR, CUSTOM)]),
+            };
+            color_resets(&rows, Some(&open), CUSTOM, &builtin_kinds())
+        }
 
-        rig.confirm(cx);
+        #[test]
+        fn counts_open_overlay_by_panel_config() {
+            assert_eq!(open_overlay_resets().len(), 1);
+        }
 
-        assert_eq!(rig.repo.stored(FIRST), config(&[(HEADLINE, "typed")]));
+        #[test]
+        fn resets_open_overlay_from_stored_to_typed_edits() {
+            let resets = open_overlay_resets();
+
+            assert_eq!(
+                (&resets[0].before, &resets[0].after),
+                (
+                    &config(&[(HEADLINE, "stored")]),
+                    &config(&[(HEADLINE, "typed")])
+                )
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_refused_overlay_undoes_the_ones_already_reset_and_keeps_the_list(cx: &mut TestAppContext) {
-        let rows = two_users();
-        let rig = rig(cx, &rows, &[CUSTOM]);
-        rig.request(None, cx);
-        rig.repo.refuse(SECOND);
+    mod request {
+        use super::*;
 
-        rig.confirm(cx);
+        #[gpui::test]
+        fn prompts_with_counts_for_color_in_use(cx: &mut TestAppContext) {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
 
-        assert_eq!(rig.repo.stored(FIRST), rows[0].1);
-        assert_eq!(rig.repo.stored(SECOND), rows[1].1);
-        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
-        assert_eq!(rig.stored_list(), Some(list(&[CUSTOM])));
-        assert_eq!(rig.committed(cx), 0);
-        assert!(rig.reloads().is_empty());
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+            rig.request(None, cx);
+
+            assert_eq!(rig.counts(cx), Some((2, 3)));
+        }
+
+        #[gpui::test]
+        fn writes_nothing_for_color_in_use(cx: &mut TestAppContext) {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
+
+            rig.request(None, cx);
+
+            assert_eq!((rig.repo.writes(), rig.listed(cx)), (0, list(&[CUSTOM])));
+        }
+
+        fn unused_rig(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(
+                cx,
+                &[(UNTOUCHED, config(&[(TEXT_COLOR, OTHER)]))],
+                &[CUSTOM, OTHER],
+            );
+            rig.request(None, cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn skips_prompt_for_unused_color(cx: &mut TestAppContext) {
+            let rig = unused_rig(cx);
+
+            assert_eq!(rig.counts(cx), None);
+        }
+
+        #[gpui::test]
+        fn forgets_unused_color(cx: &mut TestAppContext) {
+            let rig = unused_rig(cx);
+
+            assert_eq!(
+                (rig.listed(cx), rig.stored_list()),
+                (list(&[OTHER]), Some(list(&[OTHER])))
+            );
+        }
+
+        #[gpui::test]
+        fn writes_no_overlay_for_unused_color(cx: &mut TestAppContext) {
+            let rig = unused_rig(cx);
+
+            assert_eq!(rig.repo.writes(), 0);
+        }
     }
 
-    #[gpui::test]
-    fn a_refused_list_write_undoes_every_overlay(cx: &mut TestAppContext) {
-        let rows = two_users();
-        let rig = rig(cx, &rows, &[CUSTOM]);
-        rig.request(None, cx);
-        rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+    mod cancel {
+        use super::*;
 
-        rig.confirm(cx);
+        fn cancelled(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
+            rig.request(None, cx);
+            rig.removal.update(cx, |removal, cx| removal.cancel(cx));
+            settle(&rig.rt, cx);
+            rig
+        }
 
-        assert_eq!(rig.repo.stored(FIRST), rows[0].1);
-        assert_eq!(rig.repo.stored(SECOND), rows[1].1);
-        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
-        assert_eq!(rig.committed(cx), 0);
-        assert!(rig.reloads().is_empty());
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        #[gpui::test]
+        fn closes_prompt(cx: &mut TestAppContext) {
+            let rig = cancelled(cx);
+
+            assert_eq!(rig.counts(cx), None);
+        }
+
+        #[gpui::test]
+        fn changes_nothing(cx: &mut TestAppContext) {
+            let rig = cancelled(cx);
+
+            assert_eq!(
+                (
+                    rig.repo.writes(),
+                    rig.listed(cx),
+                    rig.stored_list(),
+                    rig.reloads()
+                ),
+                (0, list(&[CUSTOM]), Some(list(&[CUSTOM])), Vec::new())
+            );
+        }
     }
 
-    #[gpui::test]
-    fn an_undo_that_fails_reports_it_and_asks_the_screen_to_reread(cx: &mut TestAppContext) {
-        let rig = rig(cx, &two_users(), &[CUSTOM]);
-        rig.request(None, cx);
-        rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
-        rig.repo.allow_only(2);
+    mod confirm {
+        use super::*;
 
-        rig.confirm(cx);
+        fn confirmed(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(cx, &two_users(), &[CUSTOM, OTHER]);
+            rig.request(None, cx);
+            rig.confirm(cx);
+            rig
+        }
 
-        assert_eq!(rig.listed(cx), list(&[CUSTOM]));
-        assert_eq!(rig.committed(cx), 0);
-        assert_eq!(rig.heard.read_with(cx, |heard, _| heard.unknown), 1);
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        #[gpui::test]
+        fn resets_only_overlays_using_color(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            assert_eq!(
+                [
+                    rig.repo.stored(FIRST),
+                    rig.repo.stored(SECOND),
+                    rig.repo.stored(UNTOUCHED)
+                ],
+                [
+                    OverlayConfig::new(),
+                    config(&[(HEADLINE, "kept")]),
+                    config(&[(TEXT_COLOR, OTHER)])
+                ]
+            );
+        }
+
+        #[gpui::test]
+        fn reloads_reset_pages(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            assert_eq!(rig.reloads(), list(&[FIRST, SECOND]));
+        }
+
+        #[gpui::test]
+        fn forgets_color(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            assert_eq!(
+                (rig.listed(cx), rig.stored_list()),
+                (list(&[OTHER]), Some(list(&[OTHER])))
+            );
+        }
+
+        #[gpui::test]
+        fn emits_committed_resets(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            rig.heard.read_with(cx, |heard, _| {
+                assert_eq!(
+                    heard.committed,
+                    vec![(
+                        CUSTOM.to_owned(),
+                        vec![OverlayId::new(FIRST), OverlayId::new(SECOND)]
+                    )]
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn closes_prompt(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            assert_eq!(rig.counts(cx), None);
+        }
+
+        #[gpui::test]
+        fn saves_open_overlay_typed_edits(cx: &mut TestAppContext) {
+            let rig = rig(cx, &[(FIRST, config(&[(TEXT_COLOR, CUSTOM)]))], &[CUSTOM]);
+            rig.request(
+                Some(OpenConfig {
+                    id: OverlayId::new(FIRST),
+                    config: config(&[(TEXT_COLOR, CUSTOM), (HEADLINE, "typed")]),
+                }),
+                cx,
+            );
+
+            rig.confirm(cx);
+
+            assert_eq!(rig.repo.stored(FIRST), config(&[(HEADLINE, "typed")]));
+        }
     }
 
-    #[test]
-    fn the_prompt_names_one_overlay_alone_and_every_other_count_as_many() {
+    mod refused_overlay_write {
+        use super::*;
+
+        fn refused(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
+            rig.request(None, cx);
+            rig.repo.refuse(SECOND);
+            rig.confirm(cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn restores_overlays_already_reset(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+            let rows = two_users();
+
+            assert_eq!(
+                (rig.repo.stored(FIRST), rig.repo.stored(SECOND)),
+                (rows[0].1.clone(), rows[1].1.clone())
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_color_listed(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+
+            assert_eq!(
+                (rig.listed(cx), rig.stored_list()),
+                (list(&[CUSTOM]), Some(list(&[CUSTOM])))
+            );
+        }
+
+        #[gpui::test]
+        fn reports_failure_without_committing(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+
+            assert_eq!(refusal_outcome(&rig, cx), (0, true, 1));
+        }
+    }
+
+    mod refused_list_write {
+        use super::*;
+
+        fn refused(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
+            rig.request(None, cx);
+            rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+            rig.confirm(cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn restores_every_overlay(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+            let rows = two_users();
+
+            assert_eq!(
+                (rig.repo.stored(FIRST), rig.repo.stored(SECOND)),
+                (rows[0].1.clone(), rows[1].1.clone())
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_color_listed(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+
+            assert_eq!(rig.listed(cx), list(&[CUSTOM]));
+        }
+
+        #[gpui::test]
+        fn reports_failure_without_committing(cx: &mut TestAppContext) {
+            let rig = refused(cx);
+
+            assert_eq!(refusal_outcome(&rig, cx), (0, true, 1));
+        }
+    }
+
+    mod failed_rollback {
+        use super::*;
+
+        fn failed(cx: &mut TestAppContext) -> Rig {
+            let rig = rig(cx, &two_users(), &[CUSTOM]);
+            rig.request(None, cx);
+            rig.settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+            rig.repo.allow_only(2);
+            rig.confirm(cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn asks_screen_to_reread(cx: &mut TestAppContext) {
+            let rig = failed(cx);
+
+            assert_eq!(rig.heard.read_with(cx, |heard, _| heard.unknown), 1);
+        }
+
+        #[gpui::test]
+        fn reports_failure_without_committing(cx: &mut TestAppContext) {
+            let rig = failed(cx);
+
+            assert_eq!(
+                (
+                    rig.listed(cx),
+                    rig.committed(cx),
+                    cx.update(|cx| error_toasts(cx))
+                ),
+                (list(&[CUSTOM]), 0, 1)
+            );
+        }
+    }
+
+    mod remove_prompt {
+        use forge_storage::Language;
+        use rstest::rstest;
+
+        use super::*;
+
         const EN_ONE: &str = "that overlay";
         const EN_MANY: &str = "switches them";
         const UK_ONE: &str = "цей оверлей перейде";
         const UK_MANY: &str = "вони перейдуть";
 
-        for (language, count, form, other) in [
-            (forge_storage::Language::En, 1, EN_ONE, EN_MANY),
-            (forge_storage::Language::En, 2, EN_MANY, EN_ONE),
-            (forge_storage::Language::En, 21, EN_MANY, EN_ONE),
-            (forge_storage::Language::Uk, 1, UK_ONE, UK_MANY),
-            (forge_storage::Language::Uk, 2, UK_MANY, UK_ONE),
-            (forge_storage::Language::Uk, 5, UK_MANY, UK_ONE),
-            (forge_storage::Language::Uk, 21, UK_MANY, UK_ONE),
-        ] {
+        #[rstest]
+        #[case::en_one(Language::En, 1, EN_ONE, EN_MANY)]
+        #[case::en_two(Language::En, 2, EN_MANY, EN_ONE)]
+        #[case::en_twenty_one(Language::En, 21, EN_MANY, EN_ONE)]
+        #[case::uk_one(Language::Uk, 1, UK_ONE, UK_MANY)]
+        #[case::uk_two(Language::Uk, 2, UK_MANY, UK_ONE)]
+        #[case::uk_five(Language::Uk, 5, UK_MANY, UK_ONE)]
+        #[case::uk_twenty_one(Language::Uk, 21, UK_MANY, UK_ONE)]
+        fn uses_plural_form_of_overlay_count(
+            #[case] language: Language,
+            #[case] count: i64,
+            #[case] form: &str,
+            #[case] other: &str,
+        ) {
             crate::test_support::install_language(language);
-            let body = tr!("overlays_accent_remove_body", overlays = count as i64);
 
-            assert!(body.contains(form), "{language:?} {count}: {body}");
-            assert!(!body.contains(other), "{language:?} {count}: {body}");
+            let body = tr!("overlays_accent_remove_body", overlays = count);
+
+            assert_eq!(
+                (body.contains(form), body.contains(other)),
+                (true, false),
+                "{body}"
+            );
         }
     }
 }

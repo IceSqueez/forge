@@ -220,62 +220,65 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_look_change_keeps_the_base_and_shared_style_and_drops_what_only_the_old_look_read() {
-        let from_alert = stored(&[
-            HEADLINE,
-            ICON,
-            DURATION,
-            TEXT_COLOR,
-            BORDER_COLOR,
-            SOUND,
-            SPEECH,
-            SPEECH_VOICE,
-        ]);
+    mod carried_config {
+        use super::*;
 
-        let carried = carried_config(&ChatOverlayKind, &from_alert);
+        #[test]
+        fn keeps_only_keys_new_look_declares() {
+            let from_alert = stored(&[
+                HEADLINE,
+                ICON,
+                DURATION,
+                TEXT_COLOR,
+                BORDER_COLOR,
+                SOUND,
+                SPEECH,
+                SPEECH_VOICE,
+            ]);
 
-        assert_eq!(
-            keys(&carried),
-            vec![BORDER_COLOR, SOUND, SPEECH, SPEECH_VOICE, TEXT_COLOR],
-            "a chat look must keep the sound, speech and both colors and drop the alert's own fields"
-        );
-    }
+            let carried = carried_config(&ChatOverlayKind, &from_alert);
 
-    #[test]
-    fn a_carried_value_keeps_what_the_old_look_stored_rather_than_the_new_looks_default() {
-        let from_alert = stored(&[TEXT_COLOR, SPEECH]);
+            assert_eq!(
+                keys(&carried),
+                vec![BORDER_COLOR, SOUND, SPEECH, SPEECH_VOICE, TEXT_COLOR]
+            );
+        }
 
-        let carried = carried_config(&ChatOverlayKind, &from_alert);
+        #[test]
+        fn keeps_stored_value_over_new_look_default() {
+            let from_alert = stored(&[TEXT_COLOR, SPEECH]);
 
-        assert_eq!(carried, from_alert);
-    }
+            let carried = carried_config(&ChatOverlayKind, &from_alert);
 
-    #[test]
-    fn a_look_change_turns_a_legacy_accent_into_whichever_color_the_record_lacks() {
-        let legacy = OverlayConfig::from([
-            (ACCENT.to_owned(), Variant::String("red".to_owned())),
-            (TEXT_COLOR.to_owned(), Variant::String("sky".to_owned())),
-        ]);
+            assert_eq!(carried, from_alert);
+        }
 
-        let carried = carried_config(&ChatOverlayKind, &legacy);
-
-        assert_eq!(
-            carried,
-            OverlayConfig::from([
+        #[test]
+        fn splits_legacy_accent_into_missing_color() {
+            let legacy = OverlayConfig::from([
+                (ACCENT.to_owned(), Variant::String("red".to_owned())),
                 (TEXT_COLOR.to_owned(), Variant::String("sky".to_owned())),
-                (BORDER_COLOR.to_owned(), Variant::String("red".to_owned())),
-            ])
-        );
-    }
+            ]);
 
-    #[test]
-    fn the_value_an_optional_field_guards_survives_with_its_toggle() {
-        let before = stored(&[GUARDED, GUARDED_VALUE]);
+            let carried = carried_config(&ChatOverlayKind, &legacy);
 
-        let carried = carried_config(&GuardedLook, &before);
+            assert_eq!(
+                carried,
+                OverlayConfig::from([
+                    (TEXT_COLOR.to_owned(), Variant::String("sky".to_owned())),
+                    (BORDER_COLOR.to_owned(), Variant::String("red".to_owned())),
+                ])
+            );
+        }
 
-        assert_eq!(keys(&carried), vec![GUARDED, GUARDED_VALUE]);
+        #[test]
+        fn keeps_guarded_value_with_its_toggle() {
+            let before = stored(&[GUARDED, GUARDED_VALUE]);
+
+            let carried = carried_config(&GuardedLook, &before);
+
+            assert_eq!(keys(&carried), vec![GUARDED, GUARDED_VALUE]);
+        }
     }
 
     fn section_of(specs: &[SectionedField], key: &str) -> ConfigSection {
@@ -294,58 +297,53 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_content_field_no_step_delivers_moves_to_the_card_section_for_looks_fed_by_steps() {
-        for (label, descriptor) in [
-            ("alert", &AlertOverlayKind as &dyn OverlayKindDescriptor),
-            ("chat", &ChatOverlayKind),
-        ] {
-            let declared = undelivered_content_keys(&descriptor.config_fields());
-            assert!(
-                !declared.is_empty(),
-                "{label} declares no undelivered content field, so the move is not exercised"
-            );
+    mod panel_specs {
+        use rstest::rstest;
 
+        use super::*;
+
+        #[rstest]
+        #[case::alert(&AlertOverlayKind)]
+        #[case::chat(&ChatOverlayKind)]
+        fn moves_undelivered_content_to_card(#[case] descriptor: &dyn OverlayKindDescriptor) {
+            let declared = undelivered_content_keys(&descriptor.config_fields());
+            assert!(!declared.is_empty());
             let specs = panel_specs(descriptor);
 
-            for key in declared {
-                assert_eq!(
-                    section_of(&specs, key),
-                    ConfigSection::Card,
-                    "{label} field {key} stayed under Content although no step can send it"
-                );
-            }
+            let misplaced: Vec<&str> = declared
+                .into_iter()
+                .filter(|key| section_of(&specs, key) != ConfigSection::Card)
+                .collect();
+
+            assert_eq!(misplaced, Vec::<&str>::new());
         }
-    }
 
-    #[test]
-    fn a_content_field_a_step_delivers_stays_in_the_content_section() {
-        let specs = panel_specs(&AlertOverlayKind);
+        #[test]
+        fn keeps_delivered_content_in_content() {
+            let specs = panel_specs(&AlertOverlayKind);
 
-        assert_eq!(section_of(&specs, HEADLINE), ConfigSection::Content);
-    }
+            assert_eq!(section_of(&specs, HEADLINE), ConfigSection::Content);
+        }
 
-    #[test]
-    fn a_slot_bound_look_keeps_every_content_field_where_the_look_declares_it() {
-        let declared = LatestOverlayKind.config_fields();
-        assert!(
-            !undelivered_content_keys(&declared).is_empty(),
-            "the latest look declares no undelivered content field, so the exemption is not exercised"
-        );
+        #[test]
+        fn slot_bound_look_keeps_declared_sections() {
+            let declared = LatestOverlayKind.config_fields();
+            assert!(!undelivered_content_keys(&declared).is_empty());
 
-        let specs = panel_specs(&LatestOverlayKind);
+            let specs = panel_specs(&LatestOverlayKind);
 
-        for sectioned in &specs {
-            let original = declared
+            let moved: Vec<&str> = specs
                 .iter()
-                .find(|d| d.field.key() == sectioned.field.key())
-                .expect("the panel shows only declared fields");
-            assert_eq!(
-                sectioned.section,
-                original.section,
-                "slot-bound field {} was moved",
-                sectioned.field.key()
-            );
+                .filter(|sectioned| {
+                    declared
+                        .iter()
+                        .find(|d| d.field.key() == sectioned.field.key())
+                        .is_none_or(|original| original.section != sectioned.section)
+                })
+                .map(|sectioned| sectioned.field.key())
+                .collect();
+
+            assert_eq!(moved, Vec::<&str>::new());
         }
     }
 }

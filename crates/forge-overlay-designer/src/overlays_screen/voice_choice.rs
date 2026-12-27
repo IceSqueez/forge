@@ -34,25 +34,43 @@ mod tests {
         options.iter().map(|option| option.value.as_str()).collect()
     }
 
-    #[test]
-    fn the_default_voice_leads_the_installed_voices() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        for (voices, selected, expected) in [
-            (installed(), "", vec!["", "piper/amy", "sapi/zira"]),
-            (installed(), "sapi/zira", vec!["", "piper/amy", "sapi/zira"]),
-            (Vec::new(), "", vec![""]),
-        ] {
+    mod speech_voice_choices {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::no_selection(installed(), "", vec!["", "piper/amy", "sapi/zira"])]
+        #[case::installed_selection(installed(), "sapi/zira", vec!["", "piper/amy", "sapi/zira"])]
+        #[case::no_voices(Vec::new(), "", vec![""])]
+        fn lists_default_then_installed(
+            #[case] voices: Vec<ChoiceOption>,
+            #[case] selected: &str,
+            #[case] expected: Vec<&str>,
+        ) {
             let options = speech_voice_choices(&voices, selected);
 
-            assert_eq!(values(&options), expected, "selected {selected:?}");
+            assert_eq!(values(&options), expected);
+        }
+
+        #[test]
+        fn labels_leading_choice_as_default_voice() {
+            crate::test_support::install_language(forge_storage::Language::En);
+
+            let options = speech_voice_choices(&installed(), "");
+
             assert_eq!(options[0].label, "Default voice");
         }
-    }
 
-    #[test]
-    fn a_stored_voice_that_is_not_installed_stays_listed_and_marked() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        for (voices, selected) in [(installed(), "piper/ghost"), (Vec::new(), "piper/amy")] {
+        #[rstest]
+        #[case::missing_from_installed(installed(), "piper/ghost")]
+        #[case::no_voices(Vec::new(), "piper/amy")]
+        fn marks_uninstalled_stored_voice_last(
+            #[case] voices: Vec<ChoiceOption>,
+            #[case] selected: &str,
+        ) {
+            crate::test_support::install_language(forge_storage::Language::En);
+
             let options = speech_voice_choices(&voices, selected);
 
             let last = options.last().expect("the list is never empty");
@@ -67,7 +85,6 @@ mod tests {
                     selected,
                     format!("{selected} - not installed")
                 ),
-                "{selected:?}"
             );
         }
     }

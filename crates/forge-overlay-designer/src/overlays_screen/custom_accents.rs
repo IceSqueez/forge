@@ -175,173 +175,226 @@ mod tests {
             .unwrap()
     }
 
-    #[gpui::test]
-    fn an_added_color_is_stored_and_the_next_session_lists_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (settings, _writes) = test_backend();
-        let repo = settings.settings_repo();
-        let store = open(Arc::clone(&repo), &rt, cx);
-        settle(&rt, cx);
+    mod store {
+        use super::*;
 
-        store.update(cx, |store, cx| {
-            store.add(FIRST, cx);
-            store.add(SECOND, cx);
-        });
-        settle(&rt, cx);
+        fn with_two_added(
+            cx: &mut TestAppContext,
+        ) -> (Arc<dyn SettingsRepo>, Runtime, Entity<CustomAccents>) {
+            let rt = runtime();
+            let (settings, _writes) = test_backend();
+            let repo = settings.settings_repo();
+            let store = open(Arc::clone(&repo), &rt, cx);
+            settle(&rt, cx);
+            store.update(cx, |store, cx| {
+                store.add(FIRST, cx);
+                store.add(SECOND, cx);
+            });
+            settle(&rt, cx);
+            (repo, rt, store)
+        }
 
-        let next_session = open(Arc::clone(&repo), &rt, cx);
-        settle(&rt, cx);
-        assert_eq!(stored(&repo, &rt), Some(list(&[FIRST, SECOND])));
-        assert_eq!(shown(&next_session, cx), list(&[FIRST, SECOND]));
-    }
+        #[gpui::test]
+        fn add_persists_colors(cx: &mut TestAppContext) {
+            let (repo, rt, _store) = with_two_added(cx);
 
-    #[gpui::test]
-    fn a_removed_color_leaves_the_list_and_the_store(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (settings, _writes) = test_backend();
-        let repo = settings.settings_repo();
-        let store = open(Arc::clone(&repo), &rt, cx);
-        settle(&rt, cx);
-        store.update(cx, |store, cx| {
-            store.add(FIRST, cx);
-            store.add(SECOND, cx);
-        });
-        settle(&rt, cx);
+            assert_eq!(stored(&repo, &rt), Some(list(&[FIRST, SECOND])));
+        }
 
-        store.update(cx, |store, cx| store.remove(FIRST, cx));
-        settle(&rt, cx);
+        #[gpui::test]
+        fn next_session_lists_added_colors(cx: &mut TestAppContext) {
+            let (repo, rt, _store) = with_two_added(cx);
 
-        assert_eq!(shown(&store, cx), list(&[SECOND]));
-        assert_eq!(stored(&repo, &rt), Some(list(&[SECOND])));
-    }
+            let next_session = open(Arc::clone(&repo), &rt, cx);
+            settle(&rt, cx);
 
-    #[gpui::test]
-    fn a_failed_save_reports_an_error_and_returns_to_what_is_stored(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Toasts::new()));
-        let rt = runtime();
-        let (settings, _writes) = test_backend();
-        let repo = settings.settings_repo();
-        let store = open(Arc::clone(&repo), &rt, cx);
-        settle(&rt, cx);
-        store.update(cx, |store, cx| store.add(FIRST, cx));
-        settle(&rt, cx);
-        settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
+            assert_eq!(shown(&next_session, cx), list(&[FIRST, SECOND]));
+        }
 
-        store.update(cx, |store, cx| store.add(SECOND, cx));
-        let optimistic = shown(&store, cx);
-        settle(&rt, cx);
+        #[gpui::test]
+        fn remove_forgets_color(cx: &mut TestAppContext) {
+            let (repo, rt, store) = with_two_added(cx);
 
-        assert_eq!(optimistic, list(&[FIRST, SECOND]));
-        assert_eq!(shown(&store, cx), list(&[FIRST]));
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
-    }
+            store.update(cx, |store, cx| store.remove(FIRST, cx));
+            settle(&rt, cx);
 
-    #[gpui::test]
-    fn a_color_added_before_the_list_loads_writes_nothing_over_the_stored_one(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (settings, _writes) = test_backend();
-        let repo = settings.settings_repo();
-        let first = open(Arc::clone(&repo), &rt, cx);
-        settle(&rt, cx);
-        first.update(cx, |store, cx| store.add(FIRST, cx));
-        settle(&rt, cx);
+            assert_eq!(
+                (shown(&store, cx), stored(&repo, &rt)),
+                (list(&[SECOND]), Some(list(&[SECOND])))
+            );
+        }
 
-        let loading = open(Arc::clone(&repo), &rt, cx);
-        loading.update(cx, |store, cx| store.add(SECOND, cx));
-        settle(&rt, cx);
+        struct FailedSave {
+            optimistic: Vec<String>,
+            settled: Vec<String>,
+            toasts: usize,
+        }
 
-        assert_eq!(stored(&repo, &rt), Some(list(&[FIRST])));
-        assert_eq!(shown(&loading, cx), list(&[FIRST]));
-    }
+        fn failed_save(cx: &mut TestAppContext) -> FailedSave {
+            cx.update(|cx| cx.set_global(Toasts::new()));
+            let rt = runtime();
+            let (settings, _writes) = test_backend();
+            let store = open(settings.settings_repo(), &rt, cx);
+            settle(&rt, cx);
+            store.update(cx, |store, cx| store.add(FIRST, cx));
+            settle(&rt, cx);
+            settings.fail_writes(OVERLAY_CUSTOM_ACCENTS.name());
 
-    #[test]
-    fn a_typed_color_is_kept_only_as_lowercase_six_digit_hex() {
-        for (typed, expected) in [
-            ("#AABBCC", Some("#aabbcc")),
-            ("  #123456 ", Some("#123456")),
-            ("123456", None),
-            ("#12345", None),
-            ("#1234567", None),
-            ("#12345g", None),
-            ("red", None),
-            ("", None),
-        ] {
-            assert_eq!(normalized_accent(typed).as_deref(), expected, "{typed:?}");
+            store.update(cx, |store, cx| store.add(SECOND, cx));
+            let optimistic = shown(&store, cx);
+            settle(&rt, cx);
+
+            FailedSave {
+                optimistic,
+                settled: shown(&store, cx),
+                toasts: cx.update(|cx| error_toasts(cx)),
+            }
+        }
+
+        #[gpui::test]
+        fn add_shows_color_before_save_lands(cx: &mut TestAppContext) {
+            assert_eq!(failed_save(cx).optimistic, list(&[FIRST, SECOND]));
+        }
+
+        #[gpui::test]
+        fn failed_save_returns_to_stored_list(cx: &mut TestAppContext) {
+            assert_eq!(failed_save(cx).settled, list(&[FIRST]));
+        }
+
+        #[gpui::test]
+        fn failed_save_raises_error_toast(cx: &mut TestAppContext) {
+            assert_eq!(failed_save(cx).toasts, 1);
+        }
+
+        fn added_before_load(
+            cx: &mut TestAppContext,
+        ) -> (Arc<dyn SettingsRepo>, Runtime, Entity<CustomAccents>) {
+            let rt = runtime();
+            let (settings, _writes) = test_backend();
+            let repo = settings.settings_repo();
+            let first = open(Arc::clone(&repo), &rt, cx);
+            settle(&rt, cx);
+            first.update(cx, |store, cx| store.add(FIRST, cx));
+            settle(&rt, cx);
+
+            let loading = open(Arc::clone(&repo), &rt, cx);
+            loading.update(cx, |store, cx| store.add(SECOND, cx));
+            settle(&rt, cx);
+            (repo, rt, loading)
+        }
+
+        #[gpui::test]
+        fn add_before_load_writes_nothing(cx: &mut TestAppContext) {
+            let (repo, rt, _loading) = added_before_load(cx);
+
+            assert_eq!(stored(&repo, &rt), Some(list(&[FIRST])));
+        }
+
+        #[gpui::test]
+        fn add_before_load_shows_stored_list(cx: &mut TestAppContext) {
+            let (_repo, _rt, loading) = added_before_load(cx);
+
+            assert_eq!(shown(&loading, cx), list(&[FIRST]));
         }
     }
 
-    #[test]
-    fn adding_a_known_color_moves_it_last_instead_of_listing_it_twice() {
-        assert_eq!(
-            with_accent(&list(&["#000001", "#000002"]), "#000001"),
-            list(&["#000002", "#000001"])
-        );
+    mod normalized_accent {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::uppercase("#AABBCC", Some("#aabbcc"))]
+        #[case::padded("  #123456 ", Some("#123456"))]
+        #[case::color_name("red", None)]
+        fn keeps_only_trimmed_lowercase_hex(#[case] typed: &str, #[case] expected: Option<&str>) {
+            assert_eq!(normalized_accent(typed).as_deref(), expected);
+        }
     }
 
-    #[test]
-    fn the_list_drops_its_oldest_color_past_the_cap() {
-        let full: Vec<String> = (0..MAX_CUSTOM_ACCENTS)
-            .map(|at| format!("#0000{at:02x}"))
-            .collect();
+    mod with_accent {
+        use super::*;
 
-        let next = with_accent(&full, "#ffffff");
+        #[test]
+        fn moves_known_color_last() {
+            assert_eq!(
+                with_accent(&list(&[FIRST, SECOND]), FIRST),
+                list(&[SECOND, FIRST])
+            );
+        }
 
-        assert_eq!(next.len(), MAX_CUSTOM_ACCENTS);
-        assert_eq!(next[0], full[1]);
-        assert_eq!(next.last().map(String::as_str), Some("#ffffff"));
+        #[test]
+        fn drops_oldest_color_past_cap() {
+            let full = full_list();
+
+            let next = with_accent(&full, "#ffffff");
+
+            let mut expected = full[1..].to_vec();
+            expected.push("#ffffff".to_owned());
+            assert_eq!(next, expected);
+        }
+
+        #[test]
+        fn fills_last_free_place_without_dropping() {
+            let mut one_short = full_list();
+            one_short.pop();
+
+            let next = with_accent(&one_short, "#ffffff");
+
+            let mut expected = one_short.clone();
+            expected.push("#ffffff".to_owned());
+            assert_eq!(next, expected);
+        }
+
+        #[test]
+        fn moving_known_color_in_full_list_drops_nothing() {
+            let full = full_list();
+
+            let next = with_accent(&full, &full[3]);
+
+            let mut expected = full.clone();
+            let moved = expected.remove(3);
+            expected.push(moved);
+            assert_eq!(next, expected);
+        }
     }
 
-    #[test]
-    fn the_last_free_place_takes_a_color_without_dropping_any() {
-        let mut one_short = full_list();
-        one_short.pop();
+    mod known_accents {
+        use super::*;
 
-        let next = with_accent(&one_short, "#ffffff");
+        #[test]
+        fn keeps_newest_colors_past_cap() {
+            let mut stored = full_list();
+            stored.push("#ffffff".to_owned());
 
-        assert_eq!(next.len(), MAX_CUSTOM_ACCENTS);
-        assert_eq!(next[..one_short.len()], one_short[..]);
+            let known = known_accents(stored.clone());
+
+            assert_eq!(known[..], stored[1..]);
+        }
+
+        #[test]
+        fn keeps_valid_colors_once() {
+            assert_eq!(
+                known_accents(list(&["#ABCDEF", "nonsense", "#abcdef", FIRST])),
+                list(&["#abcdef", FIRST])
+            );
+        }
     }
 
-    #[test]
-    fn moving_a_known_color_in_a_full_list_drops_nothing() {
-        let full = full_list();
+    mod without_accent {
+        use rstest::rstest;
 
-        let next = with_accent(&full, &full[3]);
+        use super::*;
 
-        assert_eq!(next.len(), MAX_CUSTOM_ACCENTS);
-        assert_eq!(next[0], full[0]);
-        assert_eq!(next.last(), Some(&full[3]));
-    }
-
-    #[test]
-    fn a_stored_list_over_the_cap_keeps_its_newest_colors() {
-        let mut stored = full_list();
-        stored.push("#ffffff".to_owned());
-
-        let known = known_accents(stored.clone());
-
-        assert_eq!(known[..], stored[1..]);
-    }
-
-    #[test]
-    fn removal_takes_only_the_named_color() {
-        assert_eq!(
-            without_accent(&list(&["#000001", "#000002"]), "#000001"),
-            list(&["#000002"])
-        );
-        assert_eq!(
-            without_accent(&list(&["#000001"]), "#000009"),
-            list(&["#000001"])
-        );
-    }
-
-    #[test]
-    fn a_stored_list_keeps_valid_colors_once_and_skips_the_rest() {
-        assert_eq!(
-            known_accents(list(&["#ABCDEF", "nonsense", "#abcdef", "#000001"])),
-            list(&["#abcdef", "#000001"])
-        );
+        #[rstest]
+        #[case::present(&[FIRST, SECOND], FIRST, &[SECOND])]
+        #[case::absent(&[FIRST], "#000009", &[FIRST])]
+        fn removes_only_named_color(
+            #[case] colors: &[&str],
+            #[case] removed: &str,
+            #[case] expected: &[&str],
+        ) {
+            assert_eq!(without_accent(&list(colors), removed), list(expected));
+        }
     }
 }

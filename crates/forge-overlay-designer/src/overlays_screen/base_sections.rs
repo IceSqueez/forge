@@ -838,93 +838,83 @@ mod tests {
         })
     }
 
-    #[test]
-    fn default_text_hints_say_kept_on_screen_only_for_looks_that_keep_their_content() {
-        let card = base_of(&CardOverlayKind);
-        let alert = base_of(&AlertOverlayKind);
+    mod default_text_hint {
+        use rstest::rstest;
 
-        assert_eq!(
-            [
-                card.default_text_hint(HEADLINE),
-                card.default_text_hint(SUBLINE)
-            ],
-            [
-                Some(tr!("overlays_content_headline_kept_hint")),
-                Some(tr!("overlays_content_subline_kept_hint")),
-            ],
-            "a card keeps its content, so its default shows until a step replaces it"
-        );
-        assert_eq!(
-            [
-                alert.default_text_hint(HEADLINE),
-                alert.default_text_hint(SUBLINE)
-            ],
-            [
-                Some(tr!("overlays_content_headline_hint")),
-                Some(tr!("overlays_content_subline_hint")),
-            ],
-            "an alert shows nothing between shows, so its default is never on screen alone"
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn no_default_text_hint_is_offered_for_a_slot_bound_look_or_a_non_text_field() {
-        let latest = base_of(&LatestOverlayKind);
-        let card = base_of(&CardOverlayKind);
+        #[rstest]
+        #[case::card_headline_kept(&CardOverlayKind, HEADLINE, tr!("overlays_content_headline_kept_hint"))]
+        #[case::card_subline_kept(&CardOverlayKind, SUBLINE, tr!("overlays_content_subline_kept_hint"))]
+        #[case::alert_headline_plain(&AlertOverlayKind, HEADLINE, tr!("overlays_content_headline_hint"))]
+        #[case::alert_subline_plain(&AlertOverlayKind, SUBLINE, tr!("overlays_content_subline_hint"))]
+        fn says_kept_on_screen_only_for_looks_keeping_content(
+            #[case] descriptor: &dyn OverlayKindDescriptor,
+            #[case] field: &str,
+            #[case] expected: String,
+        ) {
+            assert_eq!(base_of(descriptor).default_text_hint(field), Some(expected));
+        }
 
-        for (case, hint) in [
-            ("latest headline", latest.default_text_hint(HEADLINE)),
-            ("latest subline", latest.default_text_hint(SUBLINE)),
-            ("card text color", card.default_text_hint(TEXT_COLOR)),
-        ] {
-            assert_eq!(hint, None, "{case} was given a default-text hint");
+        #[rstest]
+        #[case::latest_headline(&LatestOverlayKind, HEADLINE)]
+        #[case::latest_subline(&LatestOverlayKind, SUBLINE)]
+        #[case::card_text_color(&CardOverlayKind, TEXT_COLOR)]
+        fn returns_none_without_default_text(
+            #[case] descriptor: &dyn OverlayKindDescriptor,
+            #[case] field: &str,
+        ) {
+            assert_eq!(base_of(descriptor).default_text_hint(field), None);
         }
     }
 
-    #[test]
-    fn an_idle_show_button_explains_the_return_to_the_current_value_only_for_slot_bound_looks() {
-        let hint = |queues, slot_bound| fire_status(&ShowFire::Idle, queues, slot_bound);
+    mod idle_fire_status {
+        use super::*;
 
-        assert_ne!(hint(true, true), hint(true, false));
-        assert_eq!(hint(true, true), hint(false, true));
+        #[test]
+        fn differs_for_slot_bound_look() {
+            let hint = |queues, slot_bound| fire_status(&ShowFire::Idle, queues, slot_bound);
+
+            assert_ne!(hint(true, true), hint(true, false));
+        }
+
+        #[test]
+        fn ignores_queueing_for_slot_bound_look() {
+            let hint = |queues, slot_bound| fire_status(&ShowFire::Idle, queues, slot_bound);
+
+            assert_eq!(hint(true, true), hint(false, true));
+        }
     }
 
-    #[test]
-    fn the_content_heading_names_what_the_section_means_for_each_delivery_disposition() {
-        let heading = |descriptor: &dyn OverlayKindDescriptor| {
-            base_of(descriptor).heading_of(ConfigSection::Content)
-        };
+    mod content_heading {
+        use rstest::rstest;
 
-        assert_eq!(
-            heading(&AlertOverlayKind),
-            tr!("overlays_panel_section_preview_sample"),
-            "a transient look only plays the sample"
-        );
-        assert_eq!(
-            heading(&ChatOverlayKind),
-            tr!("overlays_panel_section_preview_sample"),
-            "an appending look only plays the sample"
-        );
-        assert_eq!(
-            heading(&CardOverlayKind),
-            tr!("overlays_panel_section_opening_content"),
-            "a replacing look shows its content until a step sends"
-        );
-        assert_eq!(
-            heading(&LatestOverlayKind),
-            section_heading(ConfigSection::Content),
-            "a slot-bound look is fed by its slot, not by a sample or a step"
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn only_the_content_heading_is_reworded_by_the_look() {
-        let card = base_of(&CardOverlayKind);
+        #[rstest]
+        #[case::transient_plays_sample(&AlertOverlayKind, tr!("overlays_panel_section_preview_sample"))]
+        #[case::appending_plays_sample(&ChatOverlayKind, tr!("overlays_panel_section_preview_sample"))]
+        #[case::replacing_opens_on_content(&CardOverlayKind, tr!("overlays_panel_section_opening_content"))]
+        #[case::slot_bound_keeps_plain_heading(&LatestOverlayKind, section_heading(ConfigSection::Content))]
+        fn names_meaning_for_delivery_disposition(
+            #[case] descriptor: &dyn OverlayKindDescriptor,
+            #[case] expected: String,
+        ) {
+            assert_eq!(
+                base_of(descriptor).heading_of(ConfigSection::Content),
+                expected
+            );
+        }
 
-        assert_eq!(
-            card.heading_of(ConfigSection::Card),
-            section_heading(ConfigSection::Card)
-        );
+        #[test]
+        fn leaves_other_section_headings_plain() {
+            let card = base_of(&CardOverlayKind);
+
+            assert_eq!(
+                card.heading_of(ConfigSection::Card),
+                section_heading(ConfigSection::Card)
+            );
+        }
     }
 
     struct RecordedPage(std::sync::Mutex<Vec<serde_json::Value>>);
@@ -975,9 +965,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn play_full_show_sends_the_panels_unsaved_edit_and_not_the_saved_wording(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn fire_show_sends_unsaved_panel_edit(cx: &mut gpui::TestAppContext) {
         use super::super::property_panel::tests::{defaults, launch, specs};
         use crate::test_support::{NullEventLogRepo, pump, test_backend};
 

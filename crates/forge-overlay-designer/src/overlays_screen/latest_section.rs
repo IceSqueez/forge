@@ -485,55 +485,69 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_latest_changed_events_name_a_slot_and_foreign_kinds_are_skipped() {
-        let foreign = Event::new(
-            EventSource::Core,
-            "global.set",
-            json!({ "slot": LATEST_DONATION_SLOT }),
-        );
+    mod changed_slots {
+        use super::*;
 
-        let slots = changed_slots(&[changed("donation"), foreign, changed("now_playing")]);
+        #[test]
+        fn names_slots_of_latest_changed_events_only() {
+            let foreign = Event::new(
+                EventSource::Core,
+                "global.set",
+                json!({ "slot": LATEST_DONATION_SLOT }),
+            );
 
-        assert_eq!(slots, vec!["donation".to_owned(), "now_playing".to_owned()]);
+            let slots = changed_slots(&[changed("donation"), foreign, changed("now_playing")]);
+
+            assert_eq!(slots, vec!["donation".to_owned(), "now_playing".to_owned()]);
+        }
     }
 
-    #[test]
-    fn a_record_shows_its_expanded_lines_and_platform_and_no_record_shows_the_placeholder() {
-        let shown = content(&[
-            (HEADLINE, "Olena"),
-            (SUBLINE, "150 UAH"),
-            (PLACEHOLDER, "No donations yet"),
-        ]);
+    mod current_value {
+        use super::*;
 
-        assert_eq!(
-            current_value(&shown, Some("donatello".to_owned())),
-            CurrentValue::Filled {
-                headline: "Olena".to_owned(),
-                subline: "150 UAH".to_owned(),
-                platform: "donatello".to_owned(),
-            }
-        );
-        assert_eq!(
-            current_value(&shown, None),
-            CurrentValue::Empty {
-                placeholder: "No donations yet".to_owned()
-            }
-        );
-    }
+        fn shown() -> OverlayConfig {
+            content(&[
+                (HEADLINE, "Olena"),
+                (SUBLINE, "150 UAH"),
+                (PLACEHOLDER, "No donations yet"),
+            ])
+        }
 
-    #[test]
-    fn a_filled_value_missing_its_text_keys_degrades_to_empty_lines() {
-        let shown = content(&[(LABEL, "Last donation")]);
+        #[test]
+        fn filled_shows_expanded_content() {
+            assert_eq!(
+                current_value(&shown(), Some("donatello".to_owned())),
+                CurrentValue::Filled {
+                    headline: "Olena".to_owned(),
+                    subline: "150 UAH".to_owned(),
+                    platform: "donatello".to_owned(),
+                }
+            );
+        }
 
-        assert_eq!(
-            current_value(&shown, Some("donatello".to_owned())),
-            CurrentValue::Filled {
-                headline: String::new(),
-                subline: String::new(),
-                platform: "donatello".to_owned(),
-            }
-        );
+        #[test]
+        fn empty_shows_placeholder() {
+            assert_eq!(
+                current_value(&shown(), None),
+                CurrentValue::Empty {
+                    placeholder: "No donations yet".to_owned()
+                }
+            );
+        }
+
+        #[test]
+        fn filled_without_text_keys_has_empty_lines() {
+            let shown = content(&[(LABEL, "Last donation")]);
+
+            assert_eq!(
+                current_value(&shown, Some("donatello".to_owned())),
+                CurrentValue::Filled {
+                    headline: String::new(),
+                    subline: String::new(),
+                    platform: "donatello".to_owned(),
+                }
+            );
+        }
     }
 
     struct Fixture {
@@ -572,99 +586,119 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_reset_is_refused_while_the_slot_is_empty_or_unread(cx: &mut gpui::TestAppContext) {
-        let fixture = Fixture::new(cx);
+    mod latest_reset {
+        use gpui::TestAppContext;
+        use rstest::rstest;
 
-        for current in [
-            None,
-            Some(CurrentValue::Empty {
-                placeholder: String::new(),
-            }),
-        ] {
-            fixture.with_state(cx, current, ResetStage::Idle);
+        use super::*;
+
+        fn staged(
+            cx: &mut TestAppContext,
+            current: Option<CurrentValue>,
+            reset: ResetStage,
+        ) -> Fixture {
+            let fixture = Fixture::new(cx);
+            fixture.with_state(cx, current, reset);
+            fixture
+        }
+
+        #[rstest]
+        #[case::unread(None)]
+        #[case::empty(Some(CurrentValue::Empty { placeholder: String::new() }))]
+        fn request_ignored_without_filled_slot(#[case] current: Option<CurrentValue>) {
+            let mut cx = TestAppContext::single();
+            let fixture = staged(&mut cx, current, ResetStage::Idle);
+
+            fixture
+                .panel
+                .update(&mut cx, |panel, cx| panel.request_reset(cx));
+
+            assert_eq!(fixture.stage(&mut cx), ResetStage::Idle);
+        }
+
+        #[gpui::test]
+        fn request_over_filled_slot_asks_confirmation(cx: &mut TestAppContext) {
+            let fixture = staged(cx, Some(filled("Olena")), ResetStage::Idle);
+
             fixture
                 .panel
                 .update(cx, |panel, cx| panel.request_reset(cx));
 
-            assert_eq!(fixture.stage(cx), ResetStage::Idle);
+            assert_eq!(fixture.stage(cx), ResetStage::Confirming);
         }
-    }
 
-    #[gpui::test]
-    fn a_reset_over_a_filled_slot_asks_for_confirmation_once_and_not_again_mid_flight(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let fixture = Fixture::new(cx);
-        fixture.with_state(cx, Some(filled("Olena")), ResetStage::Idle);
+        #[gpui::test]
+        fn request_ignored_during_reset(cx: &mut TestAppContext) {
+            let fixture = staged(cx, Some(filled("Olena")), ResetStage::Resetting);
 
-        fixture
-            .panel
-            .update(cx, |panel, cx| panel.request_reset(cx));
-        assert_eq!(fixture.stage(cx), ResetStage::Confirming);
-
-        fixture.with_state(cx, Some(filled("Olena")), ResetStage::Resetting);
-        fixture
-            .panel
-            .update(cx, |panel, cx| panel.request_reset(cx));
-        assert_eq!(fixture.stage(cx), ResetStage::Resetting);
-    }
-
-    #[gpui::test]
-    fn cancelling_leaves_confirmation_and_only_confirmation(cx: &mut gpui::TestAppContext) {
-        let fixture = Fixture::new(cx);
-
-        fixture.with_state(cx, Some(filled("Olena")), ResetStage::Confirming);
-        fixture.panel.update(cx, |panel, cx| panel.cancel_reset(cx));
-        assert_eq!(fixture.stage(cx), ResetStage::Idle);
-
-        let failed = ResetStage::Failed("disk full".to_owned());
-        fixture.with_state(cx, Some(filled("Olena")), failed.clone());
-        fixture.panel.update(cx, |panel, cx| panel.cancel_reset(cx));
-        assert_eq!(fixture.stage(cx), failed);
-    }
-
-    #[gpui::test]
-    fn confirming_outside_the_confirmation_does_nothing(cx: &mut gpui::TestAppContext) {
-        let fixture = Fixture::new(cx);
-
-        for stage in [
-            ResetStage::Idle,
-            ResetStage::Resetting,
-            ResetStage::Failed("disk full".to_owned()),
-        ] {
-            fixture.with_state(cx, Some(filled("Olena")), stage.clone());
             fixture
                 .panel
-                .update(cx, |panel, cx| panel.confirm_reset(cx));
+                .update(cx, |panel, cx| panel.request_reset(cx));
 
-            assert_eq!(fixture.stage(cx), stage);
+            assert_eq!(fixture.stage(cx), ResetStage::Resetting);
         }
-    }
 
-    #[gpui::test]
-    fn a_read_that_finishes_after_a_newer_one_started_is_dropped(cx: &mut gpui::TestAppContext) {
-        let fixture = Fixture::new(cx);
-        fixture.with_state(cx, Some(filled("fresh")), ResetStage::Idle);
-        fixture
-            .panel
-            .update(cx, |panel, _| panel.latest.read_epoch = 2);
+        #[gpui::test]
+        fn cancel_leaves_confirmation(cx: &mut TestAppContext) {
+            let fixture = staged(cx, Some(filled("Olena")), ResetStage::Confirming);
 
-        fixture.panel.update(cx, |panel, cx| {
-            panel.on_latest_read(1, Some(filled("stale")), cx);
-        });
-        let after_stale = fixture
-            .panel
-            .read_with(cx, |panel, _| panel.latest.current().cloned());
+            fixture.panel.update(cx, |panel, cx| panel.cancel_reset(cx));
 
-        fixture.panel.update(cx, |panel, cx| {
-            panel.on_latest_read(2, Some(filled("newest")), cx);
-        });
-        let after_current = fixture
-            .panel
-            .read_with(cx, |panel, _| panel.latest.current().cloned());
+            assert_eq!(fixture.stage(cx), ResetStage::Idle);
+        }
 
-        assert_eq!(after_stale, Some(filled("fresh")));
-        assert_eq!(after_current, Some(filled("newest")));
+        #[gpui::test]
+        fn cancel_keeps_failed_stage(cx: &mut TestAppContext) {
+            let failed = ResetStage::Failed("disk full".to_owned());
+            let fixture = staged(cx, Some(filled("Olena")), failed.clone());
+
+            fixture.panel.update(cx, |panel, cx| panel.cancel_reset(cx));
+
+            assert_eq!(fixture.stage(cx), failed);
+        }
+
+        #[rstest]
+        #[case::idle(ResetStage::Idle)]
+        #[case::resetting(ResetStage::Resetting)]
+        #[case::failed(ResetStage::Failed("disk full".to_owned()))]
+        fn confirm_ignored_outside_confirmation(#[case] stage: ResetStage) {
+            let mut cx = TestAppContext::single();
+            let fixture = staged(&mut cx, Some(filled("Olena")), stage.clone());
+
+            fixture
+                .panel
+                .update(&mut cx, |panel, cx| panel.confirm_reset(cx));
+
+            assert_eq!(fixture.stage(&mut cx), stage);
+        }
+
+        fn read_with_epoch(
+            cx: &mut TestAppContext,
+            epoch: u64,
+            value: &str,
+        ) -> Option<CurrentValue> {
+            let fixture = staged(cx, Some(filled("fresh")), ResetStage::Idle);
+            fixture
+                .panel
+                .update(cx, |panel, _| panel.latest.read_epoch = 2);
+
+            fixture.panel.update(cx, |panel, cx| {
+                panel.on_latest_read(epoch, Some(filled(value)), cx);
+            });
+
+            fixture
+                .panel
+                .read_with(cx, |panel, _| panel.latest.current().cloned())
+        }
+
+        #[gpui::test]
+        fn stale_read_dropped(cx: &mut TestAppContext) {
+            assert_eq!(read_with_epoch(cx, 1, "stale"), Some(filled("fresh")));
+        }
+
+        #[gpui::test]
+        fn current_read_applied(cx: &mut TestAppContext) {
+            assert_eq!(read_with_epoch(cx, 2, "newest"), Some(filled("newest")));
+        }
     }
 }

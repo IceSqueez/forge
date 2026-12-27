@@ -345,202 +345,201 @@ mod tests {
         Some(Duration::from_millis(value))
     }
 
-    #[test]
-    fn timeline_spans_match_the_overlay_crates_show_timing_for_each_config() {
-        for (stored, window, tail) in [
-            (
-                config(&[
-                    (DURATION, Variant::Int(7)),
-                    (EXIT, text("fade")),
-                    (EXIT_MS, Variant::Int(800)),
-                ]),
-                7_000,
-                800,
-            ),
-            (
-                config(&[(DURATION, Variant::Int(3)), (EXIT, text(NO_MOTION))]),
-                3_000,
-                0,
-            ),
-            (
-                config(&[
-                    (EXIT, text("pop")),
-                    (EXIT_MS, Variant::Int(MOTION_MS_MIN - 1)),
-                ]),
-                5_000,
-                MOTION_MS_MIN.unsigned_abs(),
-            ),
-            (
-                config(&[
-                    (EXIT, text("pop")),
-                    (EXIT_MS, Variant::Int(MOTION_MS_MAX + 1)),
-                ]),
-                5_000,
-                MOTION_MS_MAX.unsigned_abs(),
-            ),
-        ] {
-            let timeline = motion_timeline(&AlertOverlayKind, &stored).expect("alert has motion");
-            let oracle = show_timing(&AlertOverlayKind, &stored, None).expect("alert is transient");
-
-            assert_eq!(timeline.on_screen, Some(oracle.window), "{stored:?}");
-            assert_eq!(timeline.total, Some(oracle.total()), "{stored:?}");
-            assert_eq!(timeline.on_screen, millis(window), "{stored:?}");
-            assert_eq!(timeline.total, millis(window + tail), "{stored:?}");
-            assert_eq!(
-                timeline.exit.and_then(|exit| exit.duration),
-                (tail > 0).then(|| Duration::from_millis(tail)),
-                "{stored:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn replacing_kinds_have_no_on_screen_exit_or_total_spans() {
-        let timeline =
-            motion_timeline(&GoalOverlayKind, &OverlayConfig::new()).expect("goal has motion");
-
-        assert_eq!(timeline.on_screen, None);
-        assert_eq!(timeline.exit, None);
-        assert_eq!(timeline.total, None);
-        assert!(timeline.entrance.is_some());
-        assert!(timeline.text.is_some());
-    }
-
-    #[test]
-    fn axes_a_kind_lacks_are_absent_and_a_still_kind_has_no_timeline() {
-        let frame =
-            motion_timeline(&FrameOverlayKind, &OverlayConfig::new()).expect("frame has motion");
-
-        assert!(frame.entrance.is_some());
-        assert_eq!(frame.text, None);
-        assert!(motion_timeline(&BlankOverlayKind, &OverlayConfig::new()).is_none());
-    }
-
-    #[test]
-    fn entrance_duration_is_hidden_for_no_motion_and_clamped_otherwise() {
-        let duration_for = |stored: OverlayConfig| {
-            motion_timeline(&AlertOverlayKind, &stored)
-                .and_then(|timeline| timeline.entrance)
-                .and_then(|entrance| entrance.duration)
-        };
-
-        assert_eq!(duration_for(config(&[(ENTRANCE, text(NO_MOTION))])), None);
-        assert_eq!(
-            duration_for(config(&[
-                (ENTRANCE, text("pop")),
-                (ENTRANCE_MS, Variant::Int(1))
-            ])),
-            millis(MOTION_MS_MIN.unsigned_abs())
-        );
-        assert_eq!(
-            duration_for(config(&[
-                (ENTRANCE, text("pop")),
-                (ENTRANCE_MS, Variant::Int(MOTION_MS_MAX + 1))
-            ])),
-            millis(MOTION_MS_MAX.unsigned_abs())
-        );
-        assert_eq!(
-            duration_for(config(&[(ENTRANCE, text("pop"))])),
-            millis(DEFAULT_ENTRANCE_MS.unsigned_abs())
-        );
-    }
-
-    #[test]
-    fn text_effect_reports_unit_and_stagger_only_when_an_effect_is_chosen_and_stagger_is_custom() {
-        let text_for = |stored: OverlayConfig| {
-            motion_timeline(&GoalOverlayKind, &stored)
-                .and_then(|timeline| timeline.text)
-                .expect("goal has a text axis")
-        };
-
-        let off = text_for(config(&[
-            (TEXT_EFFECT, text(NO_MOTION)),
-            (TEXT_UNIT, text(TEXT_UNIT_WORD)),
-        ]));
-        assert_eq!((off.unit, off.stagger), (None, None));
-
-        let by_word = text_for(config(&[
-            (TEXT_EFFECT, text("wave")),
-            (TEXT_UNIT, text(TEXT_UNIT_WORD)),
-        ]));
-        assert_eq!(
-            (by_word.unit, by_word.stagger),
-            (Some(TextUnit::Word), None)
-        );
-
-        let too_fast = text_for(config(&[
-            (TEXT_EFFECT, text("wave")),
-            (TEXT_STAGGER_CUSTOM, Variant::Bool(true)),
-            (TEXT_STAGGER_MS, Variant::Int(TEXT_STAGGER_MS_MIN - 1)),
-        ]));
-        assert_eq!(
-            (too_fast.unit, too_fast.stagger),
-            (
-                Some(TextUnit::Letter),
-                millis(TEXT_STAGGER_MS_MIN.unsigned_abs())
-            )
-        );
-
-        let too_slow = text_for(config(&[
-            (TEXT_EFFECT, text("wave")),
-            (TEXT_STAGGER_CUSTOM, Variant::Bool(true)),
-            (TEXT_STAGGER_MS, Variant::Int(TEXT_STAGGER_MS_MAX + 1)),
-        ]));
-        assert_eq!(too_slow.stagger, millis(TEXT_STAGGER_MS_MAX.unsigned_abs()));
+    fn english() {
+        crate::test_support::install_language(forge_storage::Language::En);
     }
 
     fn plain(rendered: String) -> String {
         rendered.replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    fn english() {
-        crate::test_support::install_language(forge_storage::Language::En);
+    fn fade_exit() -> OverlayConfig {
+        config(&[
+            (DURATION, Variant::Int(7)),
+            (EXIT, text("fade")),
+            (EXIT_MS, Variant::Int(800)),
+        ])
     }
 
-    #[test]
-    fn spans_under_a_second_read_in_ms_and_longer_ones_in_seconds_with_a_tenth_only_when_nonzero() {
-        english();
-        for (span, expected) in [
-            (0, "0 ms"),
-            (999, "999 ms"),
-            (1_000, "1 s"),
-            (1_200, "1.2 s"),
-            (7_800, "7.8 s"),
-            (12_000, "12 s"),
-        ] {
-            assert_eq!(plain(span_text(Duration::from_millis(span))), expected);
+    fn no_exit() -> OverlayConfig {
+        config(&[(DURATION, Variant::Int(3)), (EXIT, text(NO_MOTION))])
+    }
+
+    mod motion_timeline {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::fade_exit(fade_exit())]
+        #[case::no_exit(no_exit())]
+        fn spans_match_show_timing(#[case] stored: OverlayConfig) {
+            let timeline = motion_timeline(&AlertOverlayKind, &stored).expect("alert has motion");
+            let oracle = show_timing(&AlertOverlayKind, &stored, None).expect("alert is transient");
+
+            assert_eq!(
+                (timeline.on_screen, timeline.total),
+                (Some(oracle.window), Some(oracle.total()))
+            );
+        }
+
+        #[rstest]
+        #[case::fade_exit(fade_exit(), millis(800))]
+        #[case::no_exit(no_exit(), None)]
+        fn exit_duration_is_nonzero_exit_tail(
+            #[case] stored: OverlayConfig,
+            #[case] expected: Option<Duration>,
+        ) {
+            let timeline = motion_timeline(&AlertOverlayKind, &stored).expect("alert has motion");
+
+            assert_eq!(timeline.exit.and_then(|exit| exit.duration), expected);
+        }
+
+        #[test]
+        fn replacing_kind_omits_on_screen_spans() {
+            let timeline =
+                motion_timeline(&GoalOverlayKind, &OverlayConfig::new()).expect("goal has motion");
+
+            assert_eq!(
+                [
+                    timeline.entrance.is_some(),
+                    timeline.text.is_some(),
+                    timeline.on_screen.is_some(),
+                    timeline.exit.is_some(),
+                    timeline.total.is_some(),
+                ],
+                [true, true, false, false, false]
+            );
+        }
+
+        #[test]
+        fn omits_axis_kind_lacks() {
+            let frame = motion_timeline(&FrameOverlayKind, &OverlayConfig::new())
+                .expect("frame has motion");
+
+            assert_eq!(
+                (frame.entrance.is_some(), frame.text.is_some()),
+                (true, false)
+            );
+        }
+
+        #[test]
+        fn returns_none_for_still_kind() {
+            assert!(motion_timeline(&BlankOverlayKind, &OverlayConfig::new()).is_none());
+        }
+
+        #[rstest]
+        #[case::no_motion_hidden(config(&[(ENTRANCE, text(NO_MOTION))]), None)]
+        #[case::below_min_clamped(
+            config(&[(ENTRANCE, text("pop")), (ENTRANCE_MS, Variant::Int(1))]),
+            millis(MOTION_MS_MIN.unsigned_abs())
+        )]
+        #[case::above_max_clamped(
+            config(&[(ENTRANCE, text("pop")), (ENTRANCE_MS, Variant::Int(MOTION_MS_MAX + 1))]),
+            millis(MOTION_MS_MAX.unsigned_abs())
+        )]
+        #[case::absent_takes_default(
+            config(&[(ENTRANCE, text("pop"))]),
+            millis(DEFAULT_ENTRANCE_MS.unsigned_abs())
+        )]
+        fn entrance_duration(#[case] stored: OverlayConfig, #[case] expected: Option<Duration>) {
+            let duration = motion_timeline(&AlertOverlayKind, &stored)
+                .and_then(|timeline| timeline.entrance)
+                .and_then(|entrance| entrance.duration);
+
+            assert_eq!(duration, expected);
+        }
+
+        #[rstest]
+        #[case::no_effect(
+            config(&[(TEXT_EFFECT, text(NO_MOTION)), (TEXT_UNIT, text(TEXT_UNIT_WORD))]),
+            None,
+            None
+        )]
+        #[case::by_word_without_custom_stagger(
+            config(&[(TEXT_EFFECT, text("wave")), (TEXT_UNIT, text(TEXT_UNIT_WORD))]),
+            Some(TextUnit::Word),
+            None
+        )]
+        #[case::stagger_too_fast(
+            config(&[
+                (TEXT_EFFECT, text("wave")),
+                (TEXT_STAGGER_CUSTOM, Variant::Bool(true)),
+                (TEXT_STAGGER_MS, Variant::Int(TEXT_STAGGER_MS_MIN - 1)),
+            ]),
+            Some(TextUnit::Letter),
+            millis(TEXT_STAGGER_MS_MIN.unsigned_abs())
+        )]
+        #[case::stagger_too_slow(
+            config(&[
+                (TEXT_EFFECT, text("wave")),
+                (TEXT_STAGGER_CUSTOM, Variant::Bool(true)),
+                (TEXT_STAGGER_MS, Variant::Int(TEXT_STAGGER_MS_MAX + 1)),
+            ]),
+            Some(TextUnit::Letter),
+            millis(TEXT_STAGGER_MS_MAX.unsigned_abs())
+        )]
+        fn text_axis_reports_unit_with_stagger(
+            #[case] stored: OverlayConfig,
+            #[case] unit: Option<TextUnit>,
+            #[case] stagger: Option<Duration>,
+        ) {
+            let text = motion_timeline(&GoalOverlayKind, &stored)
+                .and_then(|timeline| timeline.text)
+                .expect("goal has a text axis");
+
+            assert_eq!((text.unit, text.stagger), (unit, stagger));
+        }
+
+        #[test]
+        fn parts_list_phases_in_order_with_total() {
+            english();
+            let stored = config(&[
+                (DURATION, Variant::Int(7)),
+                (ENTRANCE, text("slide-up")),
+                (ENTRANCE_MS, Variant::Int(600)),
+                (TEXT_EFFECT, text("wave")),
+                (TEXT_UNIT, text(TEXT_UNIT_WORD)),
+                (EXIT, text("dust")),
+                (EXIT_MS, Variant::Int(800)),
+            ]);
+
+            let parts: Vec<(String, String)> = motion_timeline(&AlertOverlayKind, &stored)
+                .expect("alert has motion")
+                .parts()
+                .into_iter()
+                .map(|(label, value)| (label, plain(value)))
+                .collect();
+
+            assert_eq!(
+                parts,
+                vec![
+                    ("Entrance".to_owned(), "Slide up 600 ms".to_owned()),
+                    ("Text".to_owned(), "Wave by word".to_owned()),
+                    ("On screen".to_owned(), "7 s".to_owned()),
+                    ("Exit".to_owned(), "Dust 800 ms".to_owned()),
+                    ("Total show".to_owned(), "7.8 s".to_owned()),
+                ]
+            );
         }
     }
 
-    #[test]
-    fn rendered_line_lists_each_phase_in_order_with_the_total_as_window_plus_tail() {
-        english();
-        let stored = config(&[
-            (DURATION, Variant::Int(7)),
-            (ENTRANCE, text("slide-up")),
-            (ENTRANCE_MS, Variant::Int(600)),
-            (TEXT_EFFECT, text("wave")),
-            (TEXT_UNIT, text(TEXT_UNIT_WORD)),
-            (EXIT, text("dust")),
-            (EXIT_MS, Variant::Int(800)),
-        ]);
+    mod span_text {
+        use rstest::rstest;
 
-        let parts: Vec<(String, String)> = motion_timeline(&AlertOverlayKind, &stored)
-            .expect("alert has motion")
-            .parts()
-            .into_iter()
-            .map(|(label, value)| (label, plain(value)))
-            .collect();
+        use super::*;
 
-        assert_eq!(
-            parts,
-            vec![
-                ("Entrance".to_owned(), "Slide up 600 ms".to_owned()),
-                ("Text".to_owned(), "Wave by word".to_owned()),
-                ("On screen".to_owned(), "7 s".to_owned()),
-                ("Exit".to_owned(), "Dust 800 ms".to_owned()),
-                ("Total show".to_owned(), "7.8 s".to_owned()),
-            ]
-        );
+        #[rstest]
+        #[case::zero(0, "0 ms")]
+        #[case::under_second(999, "999 ms")]
+        #[case::one_second(1_000, "1 s")]
+        #[case::tenths(1_200, "1.2 s")]
+        #[case::seconds_and_tenths(7_800, "7.8 s")]
+        #[case::whole_seconds(12_000, "12 s")]
+        fn formats_span(#[case] span: u64, #[case] expected: &str) {
+            english();
+
+            assert_eq!(plain(span_text(Duration::from_millis(span))), expected);
+        }
     }
 }

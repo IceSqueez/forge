@@ -150,32 +150,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_copied_overlay_url_carries_the_full_token_ahead_of_the_identity() {
-        let url = serving(Some(TOKEN)).overlay_url(&OverlayId::new("alerts"));
+    mod overlay_url {
+        use rstest::rstest;
 
-        assert_eq!(
-            url.as_deref(),
-            Some(format!("http://127.0.0.1:9515/overlays/{TOKEN}/alerts/").as_str())
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn the_displayed_overlay_url_never_shows_the_full_token() {
-        let shown = serving(Some(TOKEN))
-            .displayed_overlay_url(&OverlayId::new("alerts"))
-            .expect("a running server offers a URL");
+        #[test]
+        fn copied_url_carries_full_token_before_identity() {
+            let url = serving(Some(TOKEN)).overlay_url(&OverlayId::new("alerts"));
 
-        assert!(!shown.contains(TOKEN), "shown {shown}");
-        assert!(shown.ends_with("/alerts/"), "shown {shown}");
-    }
+            assert_eq!(
+                url.as_deref(),
+                Some(format!("http://127.0.0.1:9515/overlays/{TOKEN}/alerts/").as_str())
+            );
+        }
 
-    #[test]
-    fn no_overlay_url_is_offered_before_the_token_is_known() {
-        let status = serving(None);
-        let id = OverlayId::new("alerts");
+        #[test]
+        fn displayed_url_hides_full_token() {
+            let shown = serving(Some(TOKEN))
+                .displayed_overlay_url(&OverlayId::new("alerts"))
+                .expect("a running server offers a URL");
 
-        assert_eq!(status.overlay_url(&id), None);
-        assert_eq!(status.displayed_overlay_url(&id), None);
+            assert!(!shown.contains(TOKEN), "shown {shown}");
+        }
+
+        #[test]
+        fn displayed_url_ends_with_identity() {
+            let shown = serving(Some(TOKEN))
+                .displayed_overlay_url(&OverlayId::new("alerts"))
+                .expect("a running server offers a URL");
+
+            assert!(shown.ends_with("/alerts/"), "shown {shown}");
+        }
+
+        #[rstest]
+        #[case::copied(ServerStatus::overlay_url)]
+        #[case::displayed(ServerStatus::displayed_overlay_url)]
+        fn returns_none_without_token(
+            #[case] url_of: fn(&ServerStatus, &OverlayId) -> Option<String>,
+        ) {
+            assert_eq!(url_of(&serving(None), &OverlayId::new("alerts")), None);
+        }
     }
 }

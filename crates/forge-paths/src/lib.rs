@@ -152,94 +152,95 @@ mod tests {
         with_env(DATA_DIR_ENV, None, data_dir)
     }
 
-    #[test]
-    fn credentials_key_path_in_uses_the_given_data_dir_without_an_override() {
-        let data_dir = Path::new("/srv/forge-data");
+    mod credentials_key_path_in {
+        use super::*;
 
-        let path = with_credentials_key_env(None, || credentials_key_path_in(data_dir));
+        #[test]
+        fn returns_data_dir_key_file_when_override_unset() {
+            let data_dir = Path::new("/srv/forge-data");
 
-        assert_eq!(path, data_dir.join(CREDENTIALS_KEY_FILE_NAME));
-    }
+            let path = with_credentials_key_env(None, || credentials_key_path_in(data_dir));
 
-    #[test]
-    fn credentials_key_path_in_prefers_the_overridden_file_over_the_data_dir() {
-        let overridden = "/elsewhere/keys/forge.key";
+            assert_eq!(path, data_dir.join(CREDENTIALS_KEY_FILE_NAME));
+        }
 
-        let path = with_credentials_key_env(Some(overridden), || {
-            credentials_key_path_in(Path::new("/srv/forge-data"))
-        });
+        #[test]
+        fn returns_override_file_when_override_set() {
+            let overridden = "/elsewhere/keys/forge.key";
 
-        assert_eq!(path, PathBuf::from(overridden));
-    }
+            let path = with_credentials_key_env(Some(overridden), || {
+                credentials_key_path_in(Path::new("/srv/forge-data"))
+            });
 
-    #[test]
-    fn app_paths_at_a_root_keeps_each_folder_under_its_on_disk_name() {
-        let root = PathBuf::from("/srv/forge data");
-        let paths = AppPaths::at(root.clone());
-
-        for (folder, name) in [
-            (paths.overlays_dir(), "overlays"),
-            (paths.media_dir(), "media"),
-            (paths.assets_dir(), "assets"),
-            (paths.logs_dir(), "logs"),
-            (paths.crashes_dir(), "crashes"),
-            (paths.problem_reports_dir(), "reports"),
-        ] {
-            assert_eq!(folder, root.join(name));
+            assert_eq!(path, PathBuf::from(overridden));
         }
     }
 
-    #[test]
-    fn app_paths_at_a_root_stays_inside_that_root_for_a_relative_one() {
-        let paths = AppPaths::at(PathBuf::from("portable"));
+    mod app_paths_at {
+        use rstest::rstest;
 
-        assert_eq!(paths.data_dir(), Path::new("portable"));
-        assert_eq!(paths.logs_dir(), Path::new("portable").join("logs"));
+        use super::*;
+
+        #[rstest]
+        #[case::overlays(AppPaths::overlays_dir, "overlays")]
+        #[case::media(AppPaths::media_dir, "media")]
+        #[case::assets(AppPaths::assets_dir, "assets")]
+        #[case::logs(AppPaths::logs_dir, "logs")]
+        #[case::crashes(AppPaths::crashes_dir, "crashes")]
+        #[case::problem_reports(AppPaths::problem_reports_dir, "reports")]
+        fn places_folder_under_root(#[case] folder: fn(&AppPaths) -> PathBuf, #[case] name: &str) {
+            let root = PathBuf::from("/srv/forge data");
+
+            let paths = AppPaths::at(root.clone());
+
+            assert_eq!(folder(&paths), root.join(name));
+        }
+
+        #[test]
+        fn keeps_relative_root_relative() {
+            let paths = AppPaths::at(PathBuf::from("portable"));
+
+            assert_eq!(paths.data_dir(), Path::new("portable"));
+        }
     }
 
-    #[test]
-    fn a_data_dir_override_wins_and_an_empty_one_is_ignored() {
-        let overridden = with_env(DATA_DIR_ENV, Some("/srv/forge-data"), data_dir);
-        let empty = with_env(DATA_DIR_ENV, Some(""), data_dir);
+    mod data_dir {
+        use super::*;
 
-        assert_eq!(overridden, PathBuf::from("/srv/forge-data"));
-        assert_eq!(empty, default_data_dir());
-    }
+        #[test]
+        fn returns_override_when_env_set() {
+            let overridden = with_env(DATA_DIR_ENV, Some("/srv/forge-data"), data_dir);
 
-    #[test]
-    fn data_dir_ends_with_app_segment() {
-        let path = default_data_dir();
-        let last = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        assert_eq!(last, app_segment());
-    }
+            assert_eq!(overridden, PathBuf::from("/srv/forge-data"));
+        }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_data_dir_appends_forge_only() {
-        let suffix = default_data_dir()
-            .strip_prefix(base_dirs().data_dir())
-            .unwrap()
-            .to_path_buf();
-        assert_eq!(suffix, PathBuf::from("forge"));
-    }
+        #[test]
+        fn ignores_override_when_env_empty() {
+            let empty = with_env(DATA_DIR_ENV, Some(""), data_dir);
 
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn windows_data_dir_appends_forge_only() {
-        let suffix = default_data_dir()
-            .strip_prefix(base_dirs().data_dir())
-            .unwrap()
-            .to_path_buf();
-        assert_eq!(suffix, PathBuf::from("forge"));
-    }
+            assert_eq!(empty, default_data_dir());
+        }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_data_dir_uses_bundle_id() {
-        let suffix = default_data_dir()
-            .strip_prefix(base_dirs().data_dir())
-            .unwrap()
-            .to_path_buf();
-        assert_eq!(suffix, PathBuf::from(MACOS_BUNDLE_ID));
+        fn suffix_under_platform_data_dir() -> PathBuf {
+            default_data_dir()
+                .strip_prefix(base_dirs().data_dir())
+                .unwrap()
+                .to_path_buf()
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        #[test]
+        fn appends_forge_to_platform_data_dir() {
+            assert_eq!(suffix_under_platform_data_dir(), PathBuf::from("forge"));
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn appends_bundle_id_on_macos() {
+            assert_eq!(
+                suffix_under_platform_data_dir(),
+                PathBuf::from(MACOS_BUNDLE_ID)
+            );
+        }
     }
 }

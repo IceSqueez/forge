@@ -168,7 +168,6 @@ impl MidiClient {
         let (health_tx, health_state) = make_health_state();
         let client = Arc::new(Self {
             id: crate::MIDI_INTEGRATION.id,
-            config: MidiConfig::default(),
             backend: Arc::new(MockMidiBackend::new(vec![], vec![])),
             publisher: Arc::new(NullPublisher),
             health_state,

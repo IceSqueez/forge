@@ -220,7 +220,6 @@ mod tests {
 
     use super::*;
     use crate::client::MidiClient;
-    use crate::config::MidiConfig;
     use crate::error::MidiError;
     use crate::sink::MidiSink;
     use crate::testing::{MockMidiBackend, output_port};
@@ -254,7 +253,6 @@ mod tests {
     fn client_with_output_port(port: &str) -> (Arc<MidiClient>, Arc<MockMidiBackend>) {
         let backend = Arc::new(MockMidiBackend::new(vec![], vec![output_port(port)]));
         let client = MidiClient::start(
-            MidiConfig::default(),
             Arc::new(NullPublisher),
             Arc::clone(&backend) as Arc<dyn crate::backend::MidiBackend>,
         );

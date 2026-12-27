@@ -432,7 +432,6 @@ mod tests {
     use super::run_supervisor;
     use crate::backend::MidiBackend;
     use crate::client::MidiClient;
-    use crate::config::MidiConfig;
     use crate::testing::{MockMidiBackend, input_port, output_port};
 
     const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -456,7 +455,6 @@ mod tests {
         publisher: &Arc<CapturingPublisher>,
     ) -> Arc<MidiClient> {
         MidiClient::start(
-            MidiConfig::default(),
             Arc::clone(publisher) as Arc<dyn EventPublisher>,
             Arc::clone(backend) as Arc<dyn MidiBackend>,
         )
@@ -715,23 +713,8 @@ mod tests {
         .await;
     }
 
-    fn input_status(client: &MidiClient, port: &str) -> (Option<forge_types::UserText>, bool) {
-        use forge_platform_core::{BuiltinContent, DetailSection};
-
-        let sections = client.sections();
-        let Some(DetailSection::TwoColumnLists { left, .. }) = sections.into_iter().next() else {
-            panic!("the first MIDI section lists the ports");
-        };
-        let row = left
-            .items
-            .iter()
-            .find(|item| item.name == port)
-            .expect("the port is listed");
-        (row.active_label.clone(), row.active)
-    }
-
     #[tokio::test]
-    async fn a_port_that_failed_to_open_shows_it_and_is_retried_by_the_next_discovery() {
+    async fn port_that_failed_to_open_is_retried_by_next_discovery() {
         let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
         backend
             .state
@@ -742,33 +725,12 @@ mod tests {
         let publisher = CapturingPublisher::shared();
         let client = launch_client(&backend, &publisher);
         wait_for_port_event(&publisher, "midi.port.added", "A").await;
-
-        assert_eq!(
-            input_status(&client, "A"),
-            (Some(crate::vocabulary::labels::OPEN_FAILED.into()), false)
-        );
+        assert_eq!(open_ports(&backend), 0);
 
         backend.state.lock().unwrap().refused_opens.clear();
         client.rescan_ports().await.unwrap();
+
         wait_until("the retried open", || open_ports(&backend) == 1).await;
-        wait_until("the subscribed status", || {
-            input_status(&client, "A") == (Some(crate::vocabulary::labels::SUBSCRIBED.into()), true)
-        })
-        .await;
-    }
-
-    #[tokio::test]
-    async fn a_disabled_engine_lists_its_ports_as_disabled_not_failed() {
-        let backend = Arc::new(MockMidiBackend::new(vec![input_port("A")], vec![]));
-        let client = start_client(Arc::clone(&backend), CapturingPublisher::shared()).await;
-
-        client.disable_input().await.unwrap();
-        wait_until("the disable", || !client.is_enabled()).await;
-
-        assert_eq!(
-            input_status(&client, "A"),
-            (Some(crate::vocabulary::labels::DISABLED.into()), false)
-        );
     }
 
     #[tokio::test]

@@ -79,7 +79,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn switchable_sink_reaches_only_the_currently_installed_engine() {
         use crate::backend::MidiBackend;
-        use crate::config::MidiConfig;
         use crate::testing::{MockMidiBackend, output_port};
         use forge_events::test_support::NullPublisher;
 
@@ -93,7 +92,6 @@ pub(crate) mod tests {
 
         let before = sink.send_output("Out", &note).await;
         sink.install(MidiClient::start(
-            MidiConfig::default(),
             Arc::new(NullPublisher),
             Arc::clone(&backend) as Arc<dyn MidiBackend>,
         ));

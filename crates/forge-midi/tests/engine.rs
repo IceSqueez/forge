@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use forge_events::test_support::CapturingPublisher;
 use forge_midi::testing::{MockMidiBackend, input_port, output_port};
-use forge_midi::{MidiClient, MidiConfig, MidiError, MidiOutMessage};
+use forge_midi::{MidiClient, MidiError, MidiOutMessage};
 use tokio_stream::StreamExt;
 
 const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -32,11 +32,7 @@ async fn started_engine() -> Engine {
         vec![output_port(SYNTH)],
     ));
     let publisher = CapturingPublisher::shared();
-    let client = MidiClient::start(
-        MidiConfig::default(),
-        Arc::clone(&publisher) as _,
-        Arc::clone(&backend) as _,
-    );
+    let client = MidiClient::start(Arc::clone(&publisher) as _, Arc::clone(&backend) as _);
     let engine = Engine {
         backend,
         publisher,

@@ -48,7 +48,6 @@ forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
 forge-net = { path = "../forge-net" }
 forge-overlay = { path = "../forge-overlay" }
-forge-soundboard = { path = "../forge-soundboard" }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }

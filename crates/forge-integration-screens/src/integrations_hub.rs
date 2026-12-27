@@ -780,6 +780,7 @@ mod tests {
         settle_until_tasks_drain_to, test_backend, test_backend_with_actions_and_triggers,
         toggled_step, trigger_of,
     };
+    use crate::test_support::{LaidOutText, shown_texts};
     use forge_components::Toasts;
     use forge_host::test_support::LiveConnection;
     use forge_integration_lifecycle::LifecycleStates;
@@ -1270,13 +1271,13 @@ mod tests {
         assert_eq!(retried, HashSet::from([twitch(), kick()]));
     }
 
-    struct RefusedObs;
+    struct Refused(&'static str);
 
     #[async_trait::async_trait]
-    impl LiveConnection for RefusedObs {
+    impl LiveConnection for Refused {
         fn connect_failure(&self) -> Option<MessageRef> {
             Some(MessageRef::new(MessageCode::from_static(
-                "obs",
+                self.0,
                 "connect_refused",
             )))
         }
@@ -1286,47 +1287,61 @@ mod tests {
         }
     }
 
-    fn refused_obs_seed() -> ObsInstallSeed {
-        let seed = ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default());
-        seed.install_connection(Arc::new(RefusedObs));
-        seed
+    const OBS_REFUSED: &str =
+        "OBS is not accepting connections. Start OBS and turn on its WebSocket server.";
+    const VTUBE_REFUSED: &str =
+        "VTube Studio is not accepting connections. Start it and turn on the API in its settings.";
+
+    fn vtube() -> IntegrationId {
+        IntegrationId::new("vtube")
     }
 
-    #[gpui::test]
-    fn the_hub_reads_each_integrations_connect_failure_from_its_own_seed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let storage = rt.block_on(sandboxed_provider());
-        let (settings, _writes) = test_backend();
-        let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[twitch(), obs()]);
-        let launch = HubLaunch {
-            supervisor,
-            builtins: BuiltinRegistry::default(),
-            backend: Arc::clone(&storage),
-            sub_actions: Arc::new(owned_sub_actions(&[])),
-            triggers: Arc::new(owned_triggers(&[])),
-            rt_handle: rt.handle().clone(),
-            obs_install_seed: refused_obs_seed(),
-            vtube_install_seed: VTubeInstallSeed::new(
-                forge_vtube::SwitchableVTubeSink::new(),
-                Default::default(),
-            ),
-        };
-        let view = cx.update(|cx| {
-            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
-            let connectivity = cx.new(|_| PlatformConnectivity::default());
-            cx.new(|cx| IntegrationsHubView::new(None, lifecycle, connectivity, launch, cx))
-        });
+    fn shown_hub(obs_refused: bool, vtube_refused: bool) -> Arc<LaidOutText> {
+        shown_texts(move |cx| {
+            let rt = runtime();
+            let storage = rt.block_on(sandboxed_provider());
+            let (settings, _writes) = test_backend();
+            let running = [twitch(), obs(), vtube()];
+            let supervisor = idle_supervisor(&rt, settings.settings_repo(), &running);
+            let obs_install_seed =
+                ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default());
+            if obs_refused {
+                obs_install_seed.install_connection(Arc::new(Refused("obs")));
+            }
+            let vtube_install_seed =
+                VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default());
+            if vtube_refused {
+                vtube_install_seed.install_connection(Arc::new(Refused("vtube")));
+            }
+            let launch = HubLaunch {
+                supervisor,
+                builtins: BuiltinRegistry::default(),
+                backend: Arc::clone(&storage),
+                sub_actions: Arc::new(owned_sub_actions(&[])),
+                triggers: Arc::new(owned_triggers(&[])),
+                rt_handle: rt.handle().clone(),
+                obs_install_seed,
+                vtube_install_seed,
+            };
+            install_presentation(cx);
+            let states = LifecycleStates::from(running.map(|id| (id, LifecycleState::Running)));
+            let (_view, vcx) = cx.add_window_view(|_, cx| {
+                let lifecycle = cx.new(|_| IntegrationLifecycle::new(states));
+                let connectivity = cx.new(|_| PlatformConnectivity::default());
+                IntegrationsHubView::new(None, lifecycle, connectivity, launch, cx)
+            });
+            vcx.run_until_parked();
+        })
+    }
 
-        let codes: Vec<Option<String>> = [obs(), IntegrationId::new("vtube"), twitch()]
-            .iter()
-            .map(|id| {
-                view.read_with(cx, |view, _| {
-                    view.connect_failure_of(id)
-                        .map(|failure| failure.code().name().to_owned())
-                })
-            })
-            .collect();
-
-        assert_eq!(codes, vec![Some("connect_refused".to_owned()), None, None]);
+    #[test]
+    fn connect_failure_without_live_object_shows_on_own_card_only() {
+        for (obs_refused, vtube_refused) in [(true, false), (false, true), (false, false)] {
+            let shown = shown_hub(obs_refused, vtube_refused);
+            assert_eq!(
+                (shown.shows(OBS_REFUSED), shown.shows(VTUBE_REFUSED)),
+                (obs_refused, vtube_refused),
+            );
+        }
     }
 }

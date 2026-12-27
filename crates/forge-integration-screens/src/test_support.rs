@@ -7,6 +7,11 @@ pub fn discord_failure(error: DiscordError) -> RepoFailure {
 
 #[cfg(test)]
 pub(crate) use fixtures::*;
+#[cfg(test)]
+pub(crate) use laid_out_text::*;
+
+#[cfg(test)]
+mod laid_out_text;
 
 #[cfg(test)]
 mod fixtures {

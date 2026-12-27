@@ -92,6 +92,8 @@ pub async fn clear(creds: &dyn CredentialsRepo) -> Result<bool, StorageError> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::client::tests::{CapturingPublisher, MemoryCredentials};
 
@@ -175,6 +177,40 @@ mod tests {
 
             assert_eq!(client.config.endpoint, expected, "{label}");
         }
+    }
+
+    #[rstest]
+    #[case::plain(false)]
+    #[case::secure(true)]
+    #[tokio::test]
+    async fn forget_token_keeps_saved_endpoint(#[case] secure: bool) {
+        let repo = MemoryCredentials::default();
+        store(&repo, "tok-forget", "192.0.2.50", 9123, secure)
+            .await
+            .unwrap();
+
+        forget_token(&repo).await.unwrap();
+
+        let saved = load(&repo).await.unwrap().expect("a stored bundle");
+        assert_eq!(
+            (
+                saved.token.expose(),
+                saved.host.as_str(),
+                saved.port,
+                saved.secure
+            ),
+            ("", "192.0.2.50", 9123, secure)
+        );
+    }
+
+    #[tokio::test]
+    async fn load_and_connect_reports_not_stored_when_token_is_empty() {
+        let repo = Arc::new(MemoryCredentials::default());
+        store(&*repo, "", "192.0.2.50", 9123, false).await.unwrap();
+
+        let outcome = load_and_connect(&*repo, CapturingPublisher::shared(), repo.clone()).await;
+
+        assert!(matches!(outcome, Err(VTubeError::NotStored)));
     }
 
     #[test]

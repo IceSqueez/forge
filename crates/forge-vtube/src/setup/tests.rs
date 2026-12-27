@@ -25,6 +25,8 @@ enum SlotCall {
 struct RecordingSlot {
     live: Mutex<Option<Arc<VTubeClient>>>,
     calls: Mutex<Vec<SlotCall>>,
+    credentials: Arc<MemoryCredentials>,
+    bundle_at_retire: Mutex<Option<String>>,
 }
 
 impl RecordingSlot {
@@ -45,6 +47,7 @@ impl VTubeClientSlot for RecordingSlot {
 
     async fn retire(&self) {
         self.calls.lock_recover().push(SlotCall::Retire);
+        *self.bundle_at_retire.lock_recover() = self.credentials.stored(crate::VTUBE_CREDENTIAL_ID);
         self.live.lock_recover().take();
     }
 
@@ -62,7 +65,10 @@ struct Harness {
 
 fn harness_over(credentials: Arc<MemoryCredentials>) -> Harness {
     let settings = Arc::new(MemorySettings::new());
-    let slot = Arc::new(RecordingSlot::default());
+    let slot = Arc::new(RecordingSlot {
+        credentials: Arc::clone(&credentials),
+        ..RecordingSlot::default()
+    });
     let setup = Arc::new(VTubeSetup::new(
         credentials as Arc<dyn CredentialsRepo>,
         Arc::clone(&settings) as Arc<dyn SettingsRepo>,
@@ -298,6 +304,28 @@ mod stored {
         );
     }
 
+    #[rstest]
+    #[case::saved_token("saved-token", vec![TOKEN.to_owned()])]
+    #[case::removed_token("", vec![])]
+    #[tokio::test]
+    async fn marks_token_stored_only_while_one_is_saved(
+        #[case] token: &str,
+        #[case] expected: Vec<String>,
+    ) {
+        let credentials = Arc::new(MemoryCredentials::default());
+        credentials::store(&*credentials, token, LOOPBACK, 8001, false)
+            .await
+            .unwrap();
+        let harness = harness_over(credentials);
+
+        let stored = harness.setup.stored().await.expect("stored setup");
+
+        assert_eq!(
+            stored.stored_secrets.into_iter().collect::<Vec<_>>(),
+            expected
+        );
+    }
+
     #[tokio::test]
     async fn live_values_carry_saved_flags() {
         let harness = harness();
@@ -325,6 +353,52 @@ mod stored {
                 ),
             ])
         );
+    }
+}
+
+mod forget {
+    use super::*;
+
+    const SAVED_TOKEN: &str = "vts-setup-token-5e1d";
+
+    async fn saved_credentials() -> Arc<MemoryCredentials> {
+        let credentials = Arc::new(MemoryCredentials::default());
+        credentials::store(&*credentials, SAVED_TOKEN, "192.0.2.10", 8010, false)
+            .await
+            .unwrap();
+        credentials
+    }
+
+    #[tokio::test]
+    async fn retires_live_client_before_removing_token() {
+        let credentials = saved_credentials().await;
+        let before = credentials.stored(crate::VTUBE_CREDENTIAL_ID);
+        let harness = harness_over(credentials);
+
+        harness.setup.forget().await.expect("token removed");
+
+        assert_eq!(*harness.slot.bundle_at_retire.lock_recover(), before);
+    }
+
+    #[tokio::test]
+    async fn leaves_no_token_marked_stored() {
+        let harness = harness_over(saved_credentials().await);
+
+        harness.setup.forget().await.expect("token removed");
+
+        let stored = harness.setup.stored().await.expect("stored setup");
+        assert!(stored.stored_secrets.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reports_storage_problem_when_credential_write_fails() {
+        let credentials = saved_credentials().await;
+        credentials.refuse_every_write(true);
+        let harness = harness_over(credentials);
+
+        let outcome = harness.setup.forget().await;
+
+        assert_eq!(outcome, Err(SetupFailure::new(SETUP_PROBLEM_STORAGE)));
     }
 }
 

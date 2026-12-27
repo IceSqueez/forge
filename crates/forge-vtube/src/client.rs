@@ -805,6 +805,18 @@ pub(crate) mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn requests_new_token_when_saved_token_is_empty() {
+        let mut vts = FakeVts::bind().await;
+        let publisher = CapturingPublisher::shared();
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.put("vtube:default", r#"{"token":""}"#);
+        let _client = vts.connect(&publisher, &creds);
+        let mut conn = vts.next_conn(SETTLE).await.unwrap();
+
+        conn.expect("AuthenticationTokenRequest", SETTLE).await;
+    }
+
     fn first_disconnect_reason(publisher: &CapturingPublisher) -> Option<String> {
         publisher
             .events()

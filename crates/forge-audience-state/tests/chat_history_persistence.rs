@@ -399,3 +399,40 @@ mod replay {
         );
     }
 }
+
+mod abandon {
+    use forge_storage::test_support::{ChatHistoryScript, ScriptedChatHistoryRepo};
+    use forge_types::UnifiedChatRow;
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    struct StuckAppends {
+        appending: Arc<Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl ChatHistoryScript for StuckAppends {
+        async fn append_rows(&self, _: &[UnifiedChatRow]) -> Result<(), StorageError> {
+            self.appending.notify_one();
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn stuck_writer_adds_its_rows_to_bus_total() {
+        let bus = bus();
+        let appending = Arc::new(Notify::new());
+        let repo = ScriptedChatHistoryRepo(Arc::new(StuckAppends {
+            appending: Arc::clone(&appending),
+        }));
+        spawn_chat_history_persistence(Arc::clone(&bus), Arc::new(repo), no_settings());
+        bus.publish(chat_event("stuck"));
+        timeout(RECV_TIMEOUT, appending.notified()).await.unwrap();
+
+        bus.shutdown();
+        let given_up = timeout(RECV_TIMEOUT, bus.abandon_flush()).await.unwrap();
+
+        assert_eq!(given_up, 1);
+    }
+}

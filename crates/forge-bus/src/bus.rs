@@ -199,11 +199,6 @@ impl EventBus {
             .store(Arc::new(LaneTable::from_registry(registry)));
     }
 
-    #[cfg(test)]
-    pub(crate) fn lane_of(&self, event: &Event) -> forge_events::DeliveryLane {
-        self.lanes.load().lane_of(event)
-    }
-
     pub fn subscribe(&self) -> EventSubscription {
         self.subscribe_observer(UNNAMED_OBSERVER)
     }

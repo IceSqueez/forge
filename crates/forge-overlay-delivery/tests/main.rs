@@ -1,0 +1,16 @@
+mod chat_avatars;
+mod overlay_card_retention;
+mod overlay_connect_replay;
+mod overlay_event_wiring;
+mod overlay_latest;
+mod overlay_media;
+mod overlay_preview_restore;
+mod overlay_retained_ordering;
+mod overlay_sample_wiring;
+mod overlay_send_step;
+mod overlay_service;
+mod overlay_show_media;
+mod overlay_show_queue;
+mod overlay_show_speech;
+mod overlay_targets;
+mod support;

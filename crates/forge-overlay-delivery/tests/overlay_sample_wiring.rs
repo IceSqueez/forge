@@ -4,7 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod support;
+use crate::support;
 
 use forge_events::Event;
 use std::collections::HashMap;

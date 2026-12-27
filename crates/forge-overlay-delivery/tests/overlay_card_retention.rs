@@ -1,5 +1,5 @@
 #![expect(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-mod support;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 

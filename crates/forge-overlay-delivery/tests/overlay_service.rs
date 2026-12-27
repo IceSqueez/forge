@@ -4,7 +4,7 @@
     clippy::unwrap_used,
     reason = "test fixtures"
 )]
-mod support;
+use crate::support;
 
 use std::collections::BTreeMap;
 use std::fs;

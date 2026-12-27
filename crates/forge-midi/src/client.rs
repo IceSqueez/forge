@@ -142,12 +142,6 @@ impl MidiClient {
         snap.input_ports.iter().map(|p| p.name.clone()).collect()
     }
 
-    #[cfg(test)]
-    pub(crate) fn connected_output_ports(&self) -> Vec<String> {
-        let snap = self.content_state.lock_recover();
-        snap.output_ports.iter().map(|p| p.name.clone()).collect()
-    }
-
     pub fn monitor_stream(&self) -> MidiMonitorStream {
         crate::monitor::subscribe(&self.monitor_tx)
     }

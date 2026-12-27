@@ -121,21 +121,26 @@ fn row_name(label: Option<&str>, kind_name: String) -> String {
 }
 
 #[cfg(test)]
-mod row_name_tests {
-    use super::row_name;
+mod tests {
+    mod row_name {
+        use rstest::rstest;
 
-    #[test]
-    fn a_step_label_names_the_row_unless_it_is_blank() {
-        for (label, expected) in [
-            (
-                Some("Show alert, named cheerer"),
-                "Show alert, named cheerer",
-            ),
-            (Some("  padded  "), "padded"),
-            (Some("   "), "Send to Overlay"),
-            (None, "Send to Overlay"),
-        ] {
-            assert_eq!(row_name(label, "Send to Overlay".to_owned()), expected);
+        use super::super::row_name;
+
+        const KIND_NAME: &str = "Send to Overlay";
+
+        #[rstest]
+        #[case::plain("Show alert, named cheerer", "Show alert, named cheerer")]
+        #[case::padded("  padded  ", "padded")]
+        fn uses_trimmed_label(#[case] label: &str, #[case] expected: &str) {
+            assert_eq!(row_name(Some(label), KIND_NAME.to_owned()), expected);
+        }
+
+        #[rstest]
+        #[case::whitespace(Some("   "))]
+        #[case::none(None)]
+        fn falls_back_to_kind_name_when_label_blank(#[case] label: Option<&str>) {
+            assert_eq!(row_name(label, KIND_NAME.to_owned()), KIND_NAME);
         }
     }
 }

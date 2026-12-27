@@ -259,151 +259,176 @@ mod tests {
         }
     }
 
-    #[test]
-    fn variant_disclosure_reports_a_size_for_every_content_bearing_variant() {
-        let at = instant(0);
-        for (variant, expected) in [
-            (Variant::Int(-7), DisclosedValue::Int(-7)),
-            (Variant::Float(1.5), DisclosedValue::Float(1.5)),
-            (Variant::Bool(true), DisclosedValue::Bool(true)),
-            (Variant::Datetime(at), DisclosedValue::Datetime(at)),
-            (
-                Variant::String("Привіт".to_owned()),
-                DisclosedValue::Text { chars: 6 },
-            ),
-            (
-                Variant::String(String::new()),
-                DisclosedValue::Text { chars: 0 },
-            ),
-            (
-                Variant::Array(vec![Variant::Int(1), Variant::Int(2)]),
-                DisclosedValue::Array { items: 2 },
-            ),
-            (
-                Variant::Array(Vec::new()),
-                DisclosedValue::Array { items: 0 },
-            ),
-            (
-                Variant::Object(map(&[("a", Variant::Bool(false))])),
-                DisclosedValue::Object { entries: 1 },
-            ),
-        ] {
-            assert_eq!(
-                DisclosedValue::from(&variant),
-                expected,
-                "variant {variant:?}"
+    mod disclosed_value {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::cyrillic_string(Variant::String("Привіт".to_owned()), DisclosedValue::Text { chars: 6 })]
+        #[case::empty_string(Variant::String(String::new()), DisclosedValue::Text { chars: 0 })]
+        #[case::array(
+            Variant::Array(vec![Variant::Int(1), Variant::Int(2)]),
+            DisclosedValue::Array { items: 2 }
+        )]
+        #[case::empty_array(Variant::Array(Vec::new()), DisclosedValue::Array { items: 0 })]
+        #[case::object(
+            Variant::Object(map(&[("a", Variant::Bool(false))])),
+            DisclosedValue::Object { entries: 1 }
+        )]
+        fn sizes_content_bearing_variant(
+            #[case] variant: Variant,
+            #[case] expected: DisclosedValue,
+        ) {
+            assert_eq!(DisclosedValue::from(&variant), expected);
+        }
+
+        #[test]
+        fn hides_nested_string_from_debug_rendering() {
+            let deep = Variant::Array(vec![Variant::Object(map(&[(
+                "inner",
+                Variant::Array(vec![Variant::String(SENTINEL.to_owned())]),
+            )]))]);
+
+            let disclosed = DisclosedValue::from(&deep);
+
+            assert!(
+                !format!("{disclosed:?}").contains(SENTINEL),
+                "the debug rendering leaked a nested string: {disclosed:?}",
             );
         }
-    }
 
-    #[test]
-    fn a_string_nested_inside_a_container_is_unreachable_from_any_rendering() {
-        let deep = Variant::Array(vec![Variant::Object(map(&[(
-            "inner",
-            Variant::Array(vec![Variant::String(SENTINEL.to_owned())]),
-        )]))]);
+        #[test]
+        fn displays_nested_container_as_outer_item_count() {
+            let deep = Variant::Array(vec![Variant::Object(map(&[(
+                "inner",
+                Variant::Array(vec![Variant::String(SENTINEL.to_owned())]),
+            )]))]);
 
-        let disclosed = DisclosedValue::from(&deep);
+            assert_eq!(DisclosedValue::from(&deep).to_string(), "array(1)");
+        }
 
-        assert_eq!(disclosed.to_string(), "array(1)");
-        assert!(
-            !format!("{disclosed:?}").contains(SENTINEL),
-            "the debug rendering leaked a nested string: {disclosed:?}",
-        );
-    }
+        #[test]
+        fn datetime_displays_canonical_text() {
+            let at = instant(0);
 
-    #[test]
-    fn datetime_display_uses_the_canonical_datetime_text() {
-        let at = instant(0);
-        assert_eq!(
-            DisclosedValue::Datetime(at).to_string(),
-            datetime_to_text(&at)
-        );
-    }
+            assert_eq!(
+                DisclosedValue::Datetime(at).to_string(),
+                datetime_to_text(&at)
+            );
+        }
 
-    #[test]
-    fn text_display_reports_the_character_count_behind_the_shared_stamp() {
-        for (value, chars) in [("", 0), ("abc", 3), ("Привіт", 6), ("🙂🙂", 2)] {
+        #[rstest]
+        #[case::empty("", 0)]
+        #[case::ascii("abc", 3)]
+        #[case::cyrillic("Привіт", 6)]
+        #[case::emoji("🙂🙂", 2)]
+        fn text_displays_char_count_behind_shared_stamp(#[case] value: &str, #[case] chars: usize) {
             assert_eq!(
                 DisclosedValue::text(value).to_string(),
                 format!("{REDACTION_STAMP} len={chars}>"),
-                "value {value:?}",
             );
         }
     }
 
-    #[test]
-    fn outcome_disclosure_reduces_every_failure_reason_to_a_character_count() {
-        for (outcome, expected) in [
-            (ExecutionOutcome::Success, DisclosedOutcome::Success),
-            (ExecutionOutcome::Cancelled, DisclosedOutcome::Cancelled),
-            (
-                ExecutionOutcome::Failed(forge_types::VerbatimText::new("Привіт").into()),
-                DisclosedOutcome::Failed { reason_chars: 6 },
-            ),
-        ] {
+    mod disclosed_outcome {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::success(ExecutionOutcome::Success, DisclosedOutcome::Success)]
+        #[case::cancelled(ExecutionOutcome::Cancelled, DisclosedOutcome::Cancelled)]
+        #[case::failed(
+            ExecutionOutcome::Failed(forge_types::VerbatimText::new("Привіт").into()),
+            DisclosedOutcome::Failed { reason_chars: 6 }
+        )]
+        fn reduces_failure_reason_to_char_count(
+            #[case] outcome: ExecutionOutcome,
+            #[case] expected: DisclosedOutcome,
+        ) {
             assert_eq!(DisclosedOutcome::from(&outcome), expected);
         }
     }
 
-    #[test]
-    fn step_outcome_disclosure_reduces_failed_and_skipped_reasons_to_character_counts() {
-        for (outcome, expected) in [
-            (SubActionOutcome::Success, DisclosedStepOutcome::Success),
-            (
-                SubActionOutcome::Failed(forge_types::VerbatimText::new("Привіт").into()),
-                DisclosedStepOutcome::Failed { reason_chars: 6 },
-            ),
-            (
-                SubActionOutcome::Skipped(forge_types::VerbatimText::new("ab").into()),
-                DisclosedStepOutcome::Skipped { reason_chars: 2 },
-            ),
-        ] {
+    mod disclosed_step_outcome {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::success(SubActionOutcome::Success, DisclosedStepOutcome::Success)]
+        #[case::failed(
+            SubActionOutcome::Failed(forge_types::VerbatimText::new("Привіт").into()),
+            DisclosedStepOutcome::Failed { reason_chars: 6 }
+        )]
+        #[case::skipped(
+            SubActionOutcome::Skipped(forge_types::VerbatimText::new("ab").into()),
+            DisclosedStepOutcome::Skipped { reason_chars: 2 }
+        )]
+        fn reduces_reason_to_char_count(
+            #[case] outcome: SubActionOutcome,
+            #[case] expected: DisclosedStepOutcome,
+        ) {
             assert_eq!(DisclosedStepOutcome::from(&outcome), expected);
         }
     }
 
-    #[test]
-    fn a_nested_step_discloses_no_position_while_a_top_level_one_keeps_its_index() {
-        for (position, expected) in [
-            (StepPosition::TopLevel(0), Some(0usize)),
-            (StepPosition::TopLevel(7), Some(7)),
-            (StepPosition::Nested, None),
-        ] {
+    mod disclosed_step {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::top_level_first(StepPosition::TopLevel(0), Some(0))]
+        #[case::top_level_seventh(StepPosition::TopLevel(7), Some(7))]
+        #[case::nested(StepPosition::Nested, None)]
+        fn index_follows_position(#[case] position: StepPosition, #[case] expected: Option<usize>) {
             let disclosed = DisclosedStep::from(&SubActionTelemetry {
                 position,
                 ..step(0, "core.log", SubActionOutcome::Success)
             });
-            assert_eq!(disclosed.index, expected, "telemetry position {position:?}");
+
+            assert_eq!(disclosed.index, expected);
         }
     }
 
-    #[test]
-    fn trigger_disclosure_keeps_the_event_id_and_kind_but_sizes_a_quick_action_label() {
-        let event_id = EventId::new();
-        let triggered = DisclosedTrigger::from(&ExecutionMetadata::Trigger {
-            event_id,
-            trigger_kind: Some("twitch.chat".to_owned()),
-        });
-        assert_eq!(
-            triggered,
-            DisclosedTrigger::Event {
+    mod disclosed_trigger {
+        use super::*;
+
+        #[test]
+        fn keeps_event_id_with_trigger_kind() {
+            let event_id = EventId::new();
+
+            let triggered = DisclosedTrigger::from(&ExecutionMetadata::Trigger {
                 event_id,
                 trigger_kind: Some("twitch.chat".to_owned()),
-            },
-        );
+            });
 
-        let quick = DisclosedTrigger::from(&ExecutionMetadata::QuickAction {
-            builtin_id: "twitch".to_owned(),
-            label: SENTINEL.to_owned(),
-        });
-        assert_eq!(
-            quick,
-            DisclosedTrigger::QuickAction {
+            assert_eq!(
+                triggered,
+                DisclosedTrigger::Event {
+                    event_id,
+                    trigger_kind: Some("twitch.chat".to_owned()),
+                },
+            );
+        }
+
+        #[test]
+        fn sizes_quick_action_label() {
+            let quick = DisclosedTrigger::from(&ExecutionMetadata::QuickAction {
                 builtin_id: "twitch".to_owned(),
-                label_chars: SENTINEL.chars().count(),
-            },
-        );
+                label: SENTINEL.to_owned(),
+            });
+
+            assert_eq!(
+                quick,
+                DisclosedTrigger::QuickAction {
+                    builtin_id: "twitch".to_owned(),
+                    label_chars: SENTINEL.chars().count(),
+                },
+            );
+        }
     }
 
     fn context_with_sentinels(action_id: ActionId, event_id: EventId) -> ExecutionContext {
@@ -438,47 +463,51 @@ mod tests {
         }
     }
 
-    #[test]
-    fn run_disclosure_keeps_the_structure_a_reproduction_needs() {
-        let action_id = ActionId::new();
-        let event_id = EventId::new();
+    mod disclosed_run {
+        use super::*;
 
-        let run = DisclosedRun::from(&context_with_sentinels(action_id, event_id));
+        #[test]
+        fn keeps_reproduction_structure() {
+            let action_id = ActionId::new();
+            let event_id = EventId::new();
 
-        assert_eq!(run.action_id, action_id);
-        assert_eq!(
-            run.trigger,
-            DisclosedTrigger::Event {
-                event_id,
-                trigger_kind: Some("twitch.chat".to_owned()),
-            },
-        );
-        assert_eq!(run.started_at, instant(0));
-        assert_eq!(run.completed_at, Some(instant(3)));
-        assert_eq!(
-            run.steps
-                .iter()
-                .map(|s| s.kind.as_str())
-                .collect::<Vec<_>>(),
-            vec!["twitch.send_chat", "core.branch/0/core.log"],
-        );
-        assert_eq!(
-            run.steps.iter().map(|s| s.duration_ms).collect::<Vec<_>>(),
-            vec![42, 42],
-        );
-        assert_eq!(
-            run.arguments.keys().map(String::as_str).collect::<Vec<_>>(),
-            vec!["payload", "user"],
-        );
-    }
+            let run = DisclosedRun::from(&context_with_sentinels(action_id, event_id));
 
-    #[test]
-    fn run_disclosure_carries_no_value_content_from_any_field() {
-        let run = DisclosedRun::from(&context_with_sentinels(ActionId::new(), EventId::new()));
+            assert_eq!(run.action_id, action_id);
+            assert_eq!(
+                run.trigger,
+                DisclosedTrigger::Event {
+                    event_id,
+                    trigger_kind: Some("twitch.chat".to_owned()),
+                },
+            );
+            assert_eq!(run.started_at, instant(0));
+            assert_eq!(run.completed_at, Some(instant(3)));
+            assert_eq!(
+                run.steps
+                    .iter()
+                    .map(|s| s.kind.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["twitch.send_chat", "core.branch/0/core.log"],
+            );
+            assert_eq!(
+                run.steps.iter().map(|s| s.duration_ms).collect::<Vec<_>>(),
+                vec![42, 42],
+            );
+            assert_eq!(
+                run.arguments.keys().map(String::as_str).collect::<Vec<_>>(),
+                vec!["payload", "user"],
+            );
+        }
 
-        assert!(
-            !format!("{run:?}").contains(SENTINEL),
-            "a value reached the disclosed run: {run:?}",
-        );
+        #[test]
+        fn carries_no_value_content() {
+            let run = DisclosedRun::from(&context_with_sentinels(ActionId::new(), EventId::new()));
+
+            assert!(
+                !format!("{run:?}").contains(SENTINEL),
+                "a value reached the disclosed run: {run:?}",
+            );
+        }
     }
 }

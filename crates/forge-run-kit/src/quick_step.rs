@@ -156,49 +156,57 @@ mod tests {
         .map_err(|failure| failure.to_string())
     }
 
-    #[test]
-    fn a_quick_step_settles_ok_only_when_the_step_succeeded() {
-        let rt = runtime();
-        for (kind_id, expected) in [
-            (SUCCEEDS, Ok(())),
-            (FAILS, Err(FAILURE_REASON.to_owned())),
-            (SKIPS, Err(SKIP_REASON.to_owned())),
-        ] {
-            let settled = rt.block_on(async { run(engine(), kind_id).await });
-            assert_eq!(settled, expected, "{kind_id}");
+    mod run_quick_step {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::succeeded(SUCCEEDS, Ok(()))]
+        #[case::failed(FAILS, Err(FAILURE_REASON.to_owned()))]
+        #[case::skipped(SKIPS, Err(SKIP_REASON.to_owned()))]
+        fn settles_with_step_outcome(#[case] kind_id: &str, #[case] expected: Result<(), String>) {
+            let settled = runtime().block_on(async { run(engine(), kind_id).await });
+
+            assert_eq!(settled, expected);
         }
-    }
 
-    #[test]
-    fn a_quick_step_the_stopped_engine_never_ran_settles_as_an_error() {
-        let rt = runtime();
-        let not_accepted = rt.block_on(async {
-            let engine = engine();
-            engine.clone().shutdown();
-            let exited = tokio::time::timeout(ENGINE_EXIT_HANG_GUARD, async {
-                loop {
-                    let outcome = run(engine.clone(), SUCCEEDS).await;
-                    if outcome != Err(EngineError::EngineNoOutcome.to_string()) {
-                        return outcome;
+        #[test]
+        fn fails_with_channel_closed_when_engine_stopped() {
+            let not_accepted = runtime().block_on(async {
+                let engine = engine();
+                engine.clone().shutdown();
+                let exited = tokio::time::timeout(ENGINE_EXIT_HANG_GUARD, async {
+                    loop {
+                        let outcome = run(engine.clone(), SUCCEEDS).await;
+                        if outcome != Err(EngineError::EngineNoOutcome.to_string()) {
+                            return outcome;
+                        }
+                        tokio::task::yield_now().await;
                     }
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await;
-            exited.expect("the stopped engine never closed its intake")
-        });
-        let dropped_from_intake = rt.block_on(async {
-            let engine = engine();
-            engine.clone().shutdown();
-            run(engine, SUCCEEDS).await
-        });
+                })
+                .await;
+                exited.expect("the stopped engine never closed its intake")
+            });
 
-        assert_eq!(
-            (not_accepted, dropped_from_intake),
-            (
-                Err(EngineError::EngineChannelClosed.to_string()),
-                Err(EngineError::EngineNoOutcome.to_string()),
-            )
-        );
+            assert_eq!(
+                not_accepted,
+                Err(EngineError::EngineChannelClosed.to_string())
+            );
+        }
+
+        #[test]
+        fn fails_with_no_outcome_when_dropped_from_intake() {
+            let dropped_from_intake = runtime().block_on(async {
+                let engine = engine();
+                engine.clone().shutdown();
+                run(engine, SUCCEEDS).await
+            });
+
+            assert_eq!(
+                dropped_from_intake,
+                Err(EngineError::EngineNoOutcome.to_string())
+            );
+        }
     }
 }

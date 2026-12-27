@@ -63,7 +63,7 @@ mod tests {
     const RUN_SETTLE: Duration = Duration::from_secs(30);
 
     #[test]
-    fn test_run_dispatch_marks_the_finished_run_as_a_manual_test() {
+    fn marks_finished_run_as_manual_test() {
         let rt = runtime();
         let manual_test = rt.block_on(async {
             let provider = sandboxed_provider().await;

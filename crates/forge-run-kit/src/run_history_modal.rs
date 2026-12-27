@@ -901,38 +901,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_run_names_the_first_integration_that_was_switched_off() {
-        let ctx = run(vec![
+    mod disabled_integration_of {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn returns_first_disabled_integration() {
+            let ctx = run(vec![
+                SubActionOutcome::Success,
+                SubActionOutcome::IntegrationDisabled(IntegrationId::new("obs")),
+                SubActionOutcome::IntegrationDisabled(IntegrationId::new("twitch")),
+            ]);
+
+            assert_eq!(
+                disabled_integration_of(&ctx),
+                Some(&IntegrationId::new("obs"))
+            );
+        }
+
+        #[rstest]
+        #[case::mixed_outcomes(vec![
             SubActionOutcome::Success,
-            SubActionOutcome::IntegrationDisabled(IntegrationId::new("obs")),
-            SubActionOutcome::IntegrationDisabled(IntegrationId::new("twitch")),
-        ]);
-
-        assert_eq!(
-            disabled_integration_of(&ctx),
-            Some(&IntegrationId::new("obs"))
-        );
-    }
-
-    #[test]
-    fn a_run_no_switched_off_integration_touched_names_none() {
-        for (outcomes, case) in [
-            (
-                vec![
-                    SubActionOutcome::Success,
-                    SubActionOutcome::Failed(
-                        forge_types::VerbatimText::new("integration disabled: obs").into(),
-                    ),
-                    SubActionOutcome::Skipped(
-                        forge_types::VerbatimText::new("condition false").into(),
-                    ),
-                ],
-                "failed, skipped and successful steps",
+            SubActionOutcome::Failed(
+                forge_types::VerbatimText::new("integration disabled: obs").into(),
             ),
-            (Vec::new(), "a run with no step telemetry"),
-        ] {
-            assert_eq!(disabled_integration_of(&run(outcomes)), None, "{case}");
+            SubActionOutcome::Skipped(forge_types::VerbatimText::new("condition false").into()),
+        ])]
+        #[case::no_telemetry(Vec::new())]
+        fn returns_none_when_no_integration_disabled(#[case] outcomes: Vec<SubActionOutcome>) {
+            assert_eq!(disabled_integration_of(&run(outcomes)), None);
         }
     }
 
@@ -948,9 +946,7 @@ mod tests {
     const SCAN_STEP_Y: f32 = 6.0;
 
     #[gpui::test]
-    fn clicking_the_switched_off_integration_asks_to_open_that_integration(
-        cx: &mut TestAppContext,
-    ) {
+    fn clicking_disabled_badge_asks_to_open_its_integration(cx: &mut TestAppContext) {
         install_presentation(cx);
         let (modal, vcx) = cx.add_window_view(|_, _| {
             RunHistoryModal::new("Scene", Arc::new(TriggerRegistry::new()))
@@ -998,21 +994,37 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_scheduled_run_names_the_action_that_scheduled_it_or_says_it_is_gone() {
-        install_language(forge_storage::Language::En);
-        let source = ActionId::new();
-        let modal = RunHistoryModal::new("Scene", Arc::new(TriggerRegistry::new()))
-            .with_action_names(HashMap::from([(source, SharedString::from("Raid alert"))]));
-        for (scheduled_by, expected) in [
-            (Some(source), "Scheduled by Raid alert"),
-            (Some(ActionId::new()), "Scheduled by a deleted action"),
-            (None, "Scheduled run"),
-        ] {
-            let label: String = modal
+    mod scheduled_by_label {
+        use rstest::rstest;
+
+        use super::*;
+
+        enum Scheduler {
+            KnownAction,
+            DeletedAction,
+            NoSource,
+        }
+
+        #[rstest]
+        #[case::known_action(Scheduler::KnownAction, "Scheduled by Raid alert")]
+        #[case::deleted_action(Scheduler::DeletedAction, "Scheduled by a deleted action")]
+        #[case::no_source(Scheduler::NoSource, "Scheduled run")]
+        fn names_scheduler(#[case] scheduler: Scheduler, #[case] expected: &str) {
+            install_language(forge_storage::Language::En);
+            let source = ActionId::new();
+            let modal = RunHistoryModal::new("Scene", Arc::new(TriggerRegistry::new()))
+                .with_action_names(HashMap::from([(source, SharedString::from("Raid alert"))]));
+            let scheduled_by = match scheduler {
+                Scheduler::KnownAction => Some(source),
+                Scheduler::DeletedAction => Some(ActionId::new()),
+                Scheduler::NoSource => None,
+            };
+
+            let label = modal
                 .scheduled_by_label(scheduled_by)
                 .replace(FORMAT_ISOLATES, "");
-            assert_eq!(label, expected, "{scheduled_by:?}");
+
+            assert_eq!(label, expected);
         }
     }
 }

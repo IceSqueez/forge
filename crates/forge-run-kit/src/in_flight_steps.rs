@@ -17,44 +17,65 @@ impl InFlightSteps {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn the_same_step_on_the_same_row_is_refused_while_it_runs() {
-        let mut steps = InFlightSteps::default();
+    const ROW: &str = "row-1";
+    const KIND: &str = "obs.scene.switch";
 
-        assert!(steps.try_begin("row-1", "obs.scene.switch"));
-        assert!(!steps.try_begin("row-1", "obs.scene.switch"));
+    fn running_step() -> InFlightSteps {
+        let mut steps = InFlightSteps::default();
+        steps.try_begin(ROW, KIND);
+        steps
     }
 
-    #[test]
-    fn a_running_step_does_not_block_another_row_or_another_step_kind() {
-        let mut steps = InFlightSteps::default();
-        assert!(steps.try_begin("row-1", "obs.scene.switch"));
+    mod try_begin {
+        use super::*;
 
-        assert!(steps.try_begin("row-2", "obs.scene.switch"));
-        assert!(steps.try_begin("row-1", "obs.source.toggle"));
+        #[test]
+        fn admits_idle_step() {
+            assert!(InFlightSteps::default().try_begin(ROW, KIND));
+        }
+
+        #[test]
+        fn refuses_same_step_on_same_row_while_running() {
+            assert!(!running_step().try_begin(ROW, KIND));
+        }
+
+        #[rstest]
+        #[case::other_row("row-2", KIND)]
+        #[case::other_step_kind(ROW, "obs.source.toggle")]
+        fn admits_step_beside_running_one(#[case] row: &str, #[case] kind: &str) {
+            assert!(running_step().try_begin(row, kind));
+        }
     }
 
-    #[test]
-    fn finishing_a_step_admits_it_again_on_that_row() {
-        let mut steps = InFlightSteps::default();
-        steps.try_begin("row-1", "obs.scene.switch");
+    mod finish {
+        use super::*;
 
-        steps.finish("row-1", "obs.scene.switch");
+        #[test]
+        fn readmits_step_on_same_row() {
+            let mut steps = running_step();
 
-        assert!(steps.try_begin("row-1", "obs.scene.switch"));
-    }
+            steps.finish(ROW, KIND);
 
-    #[test]
-    fn finishing_a_step_that_is_not_running_leaves_the_running_ones_blocked() {
-        let mut steps = InFlightSteps::default();
-        steps.try_begin("row-1", "obs.scene.switch");
+            assert!(steps.try_begin(ROW, KIND));
+        }
 
-        steps.finish("row-1", "obs.source.toggle");
-        steps.finish("row-2", "obs.scene.switch");
-        steps.finish("row-9", "never.started");
+        #[rstest]
+        #[case::other_step_kind(ROW, "obs.source.toggle")]
+        #[case::other_row("row-2", KIND)]
+        #[case::never_started("row-9", "never.started")]
+        fn keeps_running_step_blocked_when_finishing_idle_step(
+            #[case] row: &str,
+            #[case] kind: &str,
+        ) {
+            let mut steps = running_step();
 
-        assert!(!steps.try_begin("row-1", "obs.scene.switch"));
+            steps.finish(row, kind);
+
+            assert!(!steps.try_begin(ROW, KIND));
+        }
     }
 }

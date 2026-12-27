@@ -8,23 +8,14 @@ use tokio::sync::watch;
 
 use crate::chat::AtomicConnectionState;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedialPhase {
-    Dialing,
-    BackingOff,
-    Parked,
-}
-
 pub struct AutoReconnectSwitch {
     enabled: watch::Sender<bool>,
-    phase: watch::Sender<RedialPhase>,
 }
 
 impl AutoReconnectSwitch {
     pub fn new(enabled: bool) -> Self {
         Self {
             enabled: watch::Sender::new(enabled),
-            phase: watch::Sender::new(RedialPhase::Dialing),
         }
     }
 
@@ -39,7 +30,6 @@ impl AutoReconnectSwitch {
     pub fn watch(&self) -> AutoReconnectWatch {
         AutoReconnectWatch {
             enabled: self.enabled.subscribe(),
-            phase: self.phase.clone(),
         }
     }
 }
@@ -47,7 +37,6 @@ impl AutoReconnectSwitch {
 #[derive(Clone)]
 pub struct AutoReconnectWatch {
     enabled: watch::Receiver<bool>,
-    phase: watch::Sender<RedialPhase>,
 }
 
 impl AutoReconnectWatch {
@@ -60,10 +49,6 @@ impl AutoReconnectWatch {
             .wait_for(|enabled| *enabled == wanted)
             .await
             .is_ok()
-    }
-
-    fn enter(&self, phase: RedialPhase) {
-        self.phase.send_replace(phase);
     }
 }
 
@@ -125,7 +110,6 @@ pub async fn run_reconnect_loop<S: ReconnectingSession>(
             let delay = backoff.next_delay();
             let wait = if auto_reconnect.is_enabled() {
                 session.retry_scheduled(delay);
-                auto_reconnect.enter(RedialPhase::BackingOff);
                 wait_before_retry(delay, session, &mut auto_reconnect).await
             } else {
                 RetryWait::Disabled
@@ -138,7 +122,6 @@ pub async fn run_reconnect_loop<S: ReconnectingSession>(
                 }
                 RetryWait::Disabled => {
                     session.auto_reconnect_turned_off();
-                    auto_reconnect.enter(RedialPhase::Parked);
                     if !park_until_auto_reconnect(session, &mut auto_reconnect).await {
                         return;
                     }
@@ -147,7 +130,6 @@ pub async fn run_reconnect_loop<S: ReconnectingSession>(
             }
         }
 
-        auto_reconnect.enter(RedialPhase::Dialing);
         match session.attempt(reconnecting).await {
             SessionEnd::Stopped => return,
             SessionEnd::AttemptFailed => reconnecting = true,

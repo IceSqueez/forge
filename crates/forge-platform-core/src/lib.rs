@@ -95,7 +95,7 @@ pub use option_source::{
     BuiltinOptionSource, OptionEntry, OptionHint, OptionListId, OptionListMetadata,
 };
 pub use reconnect::{
-    AutoReconnectSwitch, AutoReconnectWatch, ReconnectingSession, RedialPhase, SessionEnd,
+    AutoReconnectSwitch, AutoReconnectWatch, ReconnectingSession, SessionEnd,
     record_connection_failure, run_reconnect_loop,
 };
 pub use restriction_change::{RestrictionChange, RestrictionTerm};

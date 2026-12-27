@@ -1,10 +1,3 @@
-use forge_hotkey::HotkeyError;
-use forge_ui_base::RepoFailure;
-
-pub fn hotkey_failure(error: &HotkeyError) -> RepoFailure {
-    crate::hotkey_failure::hotkey_failure(error)
-}
-
 #[cfg(test)]
 pub(crate) use fixtures::*;
 

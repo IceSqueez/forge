@@ -42,19 +42,6 @@ impl AutoReconnectSwitch {
             phase: self.phase.clone(),
         }
     }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn reached_phase(&self, wanted: RedialPhase) {
-        if self
-            .phase
-            .subscribe()
-            .wait_for(|phase| *phase == wanted)
-            .await
-            .is_err()
-        {
-            tracing::debug!("the reconnect switch closed before reaching a redial phase");
-        }
-    }
 }
 
 #[derive(Clone)]

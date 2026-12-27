@@ -6,9 +6,9 @@ use std::sync::Arc;
 use forge_components::{InputEvent, ToastKind, Toasts, tr};
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SecretReveal,
-    SetupActionText, SetupDeclaration, SetupFailure, SetupFragment, SetupFragmentTone, SetupGuide,
-    SetupGuideStep, SetupSecret, SetupStep, SetupSuccess, SetupTarget, SetupTargetChoice,
-    SetupTargetTexts, StoredSetup,
+    SetupActionText, SetupDeclaration, SetupFailure, SetupForgetTexts, SetupFragment,
+    SetupFragmentTone, SetupGuide, SetupGuideStep, SetupSecret, SetupStep, SetupSuccess,
+    SetupTarget, SetupTargetChoice, SetupTargetTexts, StoredSetup,
 };
 use forge_storage::Language;
 use forge_types::{IntegrationId, UserText, VerbatimText};
@@ -123,6 +123,39 @@ fn stored_token() -> StoredSetup {
         stored_secrets: BTreeSet::from([TOKEN.to_owned()]),
         target: Some(SAVED_TARGET.to_owned()),
         ..StoredSetup::default()
+    }
+}
+
+const REMOVE_ACTION: &str = "Remove saved password";
+const REMOVE_TITLE: &str = "Remove it now?";
+const REMOVE_BODY: &str = "The app disconnects";
+const REMOVE_DONE: &str = "Password is gone";
+const REMOVE_FAILED: &str = "Password stayed";
+
+fn forget_texts() -> SetupForgetTexts {
+    SetupForgetTexts {
+        action: text(REMOVE_ACTION),
+        title: text(REMOVE_TITLE),
+        body: text(REMOVE_BODY),
+        done: text(REMOVE_DONE),
+        failed: text(REMOVE_FAILED),
+    }
+}
+
+fn worded_declaration() -> SetupDeclaration {
+    SetupDeclaration {
+        forget_texts: Some(forget_texts()),
+        ..target_declaration()
+    }
+}
+
+fn optional_secret_declaration() -> SetupDeclaration {
+    let mut password = token_field(false, SecretReveal::PresenceOnly);
+    password.field.required = false;
+    SetupDeclaration {
+        fields: vec![endpoint_field(HOST), password],
+        forgets: true,
+        ..SetupDeclaration::default()
     }
 }
 
@@ -756,6 +789,66 @@ mod forget {
         );
     }
 
+    fn saved_password() -> StoredSetup {
+        StoredSetup {
+            values: BTreeMap::from([
+                (
+                    HOST.to_owned(),
+                    QuickActionFieldValue::Text("saved-host".to_owned()),
+                ),
+                (
+                    TOKEN.to_owned(),
+                    QuickActionFieldValue::Text("saved-password".to_owned()),
+                ),
+            ]),
+            ..stored_token()
+        }
+    }
+
+    #[gpui::test]
+    fn submit_after_confirmed_forget_sends_blank_secret(cx: &mut TestAppContext) {
+        let mounted = mounted(
+            cx,
+            ScriptedSetup::declaring(optional_secret_declaration()).storing(saved_password()),
+        );
+        mounted.page.update(cx, |page, cx| {
+            page.request_forget(cx);
+            page.confirm_forget(cx);
+        });
+        settle_until(cx, &mounted.rt, |cx| {
+            mounted.page.read_with(cx, |page, _| page.is_idle())
+        });
+
+        mounted.page.update(cx, |page, cx| page.on_submit(cx));
+        settle(cx, &mounted.rt);
+
+        let drafts = mounted.setup.committed_drafts();
+        assert_eq!(
+            drafts
+                .iter()
+                .map(|draft| (draft.text(HOST), draft.text(TOKEN)))
+                .collect::<Vec<_>>(),
+            vec![("saved-host", "")]
+        );
+    }
+
+    #[rstest]
+    #[case::done(Ok(()), REMOVE_DONE)]
+    #[case::failed(Err(SetupFailure::new(text("vault is read-only"))), REMOVE_FAILED)]
+    fn declared_texts_word_forget_status(
+        #[case] outcome: forge_platform_core::SetupOutcome<()>,
+        #[case] expected: &str,
+    ) {
+        let mut cx = TestAppContext::single();
+
+        let mounted = forgetting(
+            &mut cx,
+            ScriptedSetup::declaring(worded_declaration()).forgets_with(outcome),
+        );
+
+        assert_eq!(status_title(&mut cx, &mounted).as_deref(), Some(expected));
+    }
+
     #[gpui::test]
     fn forget_request_without_stored_secret_is_ignored(cx: &mut TestAppContext) {
         let mounted = mounted(cx, ScriptedSetup::declaring(target_declaration()));
@@ -1191,6 +1284,52 @@ pub(super) mod shown {
 
         install_language(Language::En);
         assert!(texts.shows(&tr!("integration_setup_forget_body", service = SCRIPTED)));
+    }
+
+    #[rstest]
+    #[case::secret_stored(stored_token(), true)]
+    #[case::nothing_stored(StoredSetup::default(), false)]
+    fn forget_button_follows_stored_secrets_without_secret_field(
+        #[case] stored: StoredSetup,
+        #[case] expected: bool,
+    ) {
+        let texts = shown_connect(
+            ScriptedSetup::declaring(SetupDeclaration {
+                forgets: true,
+                ..endpoint_declaration()
+            })
+            .storing(stored),
+        );
+
+        assert_eq!(
+            texts.shows(&tr_in_english("integration_setup_forget")),
+            expected
+        );
+    }
+
+    #[test]
+    fn forget_button_renders_declared_action() {
+        let texts =
+            shown_connect(ScriptedSetup::declaring(worded_declaration()).storing(stored_token()));
+
+        assert!(texts.shows(REMOVE_ACTION), "{:?}", texts.lines());
+    }
+
+    #[rstest]
+    #[case::title(REMOVE_TITLE)]
+    #[case::body_over_target_body(REMOVE_BODY)]
+    fn forget_confirm_renders_declared_text(#[case] piece: &str) {
+        assert!(
+            shown_forget_confirm(worded_declaration()).shows(piece),
+            "{piece}"
+        );
+    }
+
+    #[test]
+    fn forget_confirm_without_declared_texts_renders_generic_title() {
+        let texts = shown_forget_confirm(token_declaration(false));
+
+        assert!(texts.shows(&tr_in_english("integration_setup_forget_title")));
     }
 
     fn tr_in_english(key: &str) -> String {

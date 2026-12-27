@@ -2833,6 +2833,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "log",
+ "rstest",
  "serde",
  "serde_json",
  "sys-locale",

@@ -57,66 +57,101 @@ impl QuitTeardown {
 mod tests {
     use super::*;
 
-    fn teardown_with_stuck_blocking_task() -> (QuitTeardown, std::sync::mpsc::Sender<()>) {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .build()
-            .unwrap();
-        let (release, parked) = std::sync::mpsc::channel::<()>();
-        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
-        runtime.spawn_blocking(move || {
-            started_tx.send(()).unwrap();
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "recv returns once the sender is dropped"
-            )]
-            let _ = parked.recv();
-        });
-        started_rx.recv().unwrap();
-        (QuitTeardown(Some(runtime)), release)
-    }
+    mod finish {
+        use super::*;
 
-    #[test]
-    fn finish_abandons_a_stuck_blocking_task_and_silences_logging() {
-        let (teardown, release) = teardown_with_stuck_blocking_task();
-        log::set_max_level(log::LevelFilter::Info);
-        let (finished, returned) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            teardown.finish();
-            finished.send(()).unwrap();
-        });
-
-        returned
-            .recv_timeout(forge_test_support::HANG_GUARD)
-            .expect("finish waited on the stuck task");
-
-        assert!(release.send(()).is_ok(), "the task was not stuck any more");
-        assert_eq!(log::max_level(), log::LevelFilter::Off);
-    }
-
-    #[gpui::test]
-    fn claim_takes_the_runtime_out_of_the_slot_only_on_macos_and_only_once(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let slot = RuntimeSlot::new(
-            tokio::runtime::Builder::new_current_thread()
+        fn teardown_with_stuck_blocking_task() -> (QuitTeardown, std::sync::mpsc::Sender<()>) {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
                 .build()
-                .unwrap(),
-        );
-        cx.update(|cx| cx.set_global(slot.clone()));
+                .unwrap();
+            let (release, parked) = std::sync::mpsc::channel::<()>();
+            let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+            runtime.spawn_blocking(move || {
+                started_tx.send(()).unwrap();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "recv returns once the sender is dropped"
+                )]
+                let _ = parked.recv();
+            });
+            started_rx.recv().unwrap();
+            (QuitTeardown(Some(runtime)), release)
+        }
 
-        let (first, second) = cx.update(|cx| (QuitTeardown::claim(cx), QuitTeardown::claim(cx)));
+        fn finished_past_stuck_task() -> std::sync::mpsc::Sender<()> {
+            let (teardown, release) = teardown_with_stuck_blocking_task();
+            let (finished, returned) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                teardown.finish();
+                finished.send(()).unwrap();
+            });
+            returned
+                .recv_timeout(forge_test_support::HANG_GUARD)
+                .expect("finish waited on the stuck task");
+            release
+        }
 
-        let macos = cfg!(target_os = "macos");
-        assert_eq!(first.0.is_some(), macos);
-        assert!(second.0.is_none());
-        assert_eq!(slot.take().is_some(), !macos);
+        #[test]
+        fn abandons_stuck_blocking_task() {
+            let release = finished_past_stuck_task();
+
+            assert!(release.send(()).is_ok(), "the task was not stuck any more");
+        }
+
+        #[test]
+        fn silences_logging() {
+            log::set_max_level(log::LevelFilter::Info);
+
+            let _release = finished_past_stuck_task();
+
+            assert_eq!(log::max_level(), log::LevelFilter::Off);
+        }
     }
 
-    #[gpui::test]
-    fn claim_without_an_installed_slot_yields_nothing(cx: &mut gpui::TestAppContext) {
-        let claimed = cx.update(|cx| QuitTeardown::claim(cx));
+    mod claim {
+        use super::*;
 
-        assert!(claimed.0.is_none());
+        fn installed_slot(cx: &mut gpui::TestAppContext) -> RuntimeSlot {
+            let slot = RuntimeSlot::new(
+                tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap(),
+            );
+            cx.update(|cx| cx.set_global(slot.clone()));
+            slot
+        }
+
+        #[gpui::test]
+        fn takes_runtime_out_of_slot_only_on_macos(cx: &mut gpui::TestAppContext) {
+            let slot = installed_slot(cx);
+
+            let claimed = cx.update(|cx| QuitTeardown::claim(cx));
+
+            let macos = cfg!(target_os = "macos");
+            assert_eq!(
+                (claimed.0.is_some(), slot.take().is_some()),
+                (macos, !macos)
+            );
+        }
+
+        #[gpui::test]
+        fn second_claim_is_empty(cx: &mut gpui::TestAppContext) {
+            installed_slot(cx);
+
+            let second = cx.update(|cx| {
+                drop(QuitTeardown::claim(cx));
+                QuitTeardown::claim(cx)
+            });
+
+            assert!(second.0.is_none());
+        }
+
+        #[gpui::test]
+        fn yields_nothing_without_installed_slot(cx: &mut gpui::TestAppContext) {
+            let claimed = cx.update(|cx| QuitTeardown::claim(cx));
+
+            assert!(claimed.0.is_none());
+        }
     }
 }

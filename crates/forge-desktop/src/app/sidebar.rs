@@ -720,6 +720,7 @@ mod tests {
     use forge_components::ThemeId;
     use forge_types::IntegrationId;
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use forge_host::declaration_of;
@@ -805,7 +806,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn only_integrations_the_user_wants_on_are_listed(cx: &mut TestAppContext) {
+    fn lists_only_integrations_user_wants_on(cx: &mut TestAppContext) {
         let rows = integration_rows(
             cx,
             states(&[
@@ -827,7 +828,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn each_listed_integration_sits_under_its_own_category_label(cx: &mut TestAppContext) {
+    fn lists_each_integration_under_its_category_label(cx: &mut TestAppContext) {
         let rows = integration_rows(cx, every_integration(LifecycleState::Running));
 
         let mut current_label = None;
@@ -850,53 +851,49 @@ mod tests {
         assert_eq!(checked, declarations().len());
     }
 
-    #[gpui::test]
-    fn a_category_keeps_its_label_only_while_it_holds_an_enabled_integration_or_core_feature(
-        cx: &mut TestAppContext,
-    ) {
-        let core_categories: Vec<&'static str> = IntegrationCategory::DISPLAY_ORDER
+    fn labels_of_categories(include: impl Fn(IntegrationCategory) -> bool) -> Vec<&'static str> {
+        IntegrationCategory::DISPLAY_ORDER
             .iter()
             .filter(|category| {
-                core_features()
-                    .iter()
-                    .any(|feature| feature.category == **category)
-            })
-            .map(|category| category.label_key())
-            .collect();
-        let with_controls: Vec<&'static str> = IntegrationCategory::DISPLAY_ORDER
-            .iter()
-            .filter(|category| {
-                **category == IntegrationCategory::CONTROLS
+                include(**category)
                     || core_features()
                         .iter()
                         .any(|feature| feature.category == **category)
             })
             .map(|category| category.label_key())
-            .collect();
+            .collect()
+    }
 
-        for (states, expected, case) in [
-            (
-                every_integration(LifecycleState::Disabled),
-                core_categories,
-                "nothing enabled",
-            ),
-            (
-                states(&[
-                    ("twitch", LifecycleState::Disabled),
-                    ("midi", LifecycleState::Running),
-                ]),
-                with_controls,
-                "one controls integration enabled",
-            ),
-        ] {
-            let rows = integration_rows(cx, states);
+    fn core_category_labels() -> Vec<&'static str> {
+        labels_of_categories(|_| false)
+    }
 
-            assert_eq!(labels(&rows), expected, "{case}");
-        }
+    fn core_and_controls_labels() -> Vec<&'static str> {
+        labels_of_categories(|category| category == IntegrationCategory::CONTROLS)
+    }
+
+    #[rstest]
+    #[case::nothing_enabled(every_integration(LifecycleState::Disabled), core_category_labels())]
+    #[case::one_controls_integration_enabled(
+        states(&[
+            ("twitch", LifecycleState::Disabled),
+            ("midi", LifecycleState::Running),
+        ]),
+        core_and_controls_labels()
+    )]
+    fn shows_category_label_only_while_it_holds_enabled_integration_or_core_feature(
+        #[case] states: LifecycleStates,
+        #[case] expected: Vec<&'static str>,
+    ) {
+        let mut cx = TestAppContext::single();
+
+        let rows = integration_rows(&mut cx, states);
+
+        assert_eq!(labels(&rows), expected);
     }
 
     #[gpui::test]
-    fn the_hub_link_counts_enabled_out_of_installed_integrations(cx: &mut TestAppContext) {
+    fn hub_link_counts_enabled_out_of_installed_integrations(cx: &mut TestAppContext) {
         let badge = hub_badge(
             cx,
             states(&[

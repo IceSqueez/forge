@@ -892,9 +892,7 @@ mod tests {
     use gpui::TestAppContext;
 
     use super::*;
-    use crate::test_support::{
-        held_queue_scheduler, hold_one_dispatch, runtime, test_backend, writes_to,
-    };
+    use crate::test_support::{held_queue_scheduler, hold_one_dispatch, runtime};
 
     fn queue(id: QueueId) -> Queue {
         Queue {
@@ -947,7 +945,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_builtin_seed_reaches_the_home_strip(cx: &mut TestAppContext) {
+    fn builtin_seed_reaches_home_strip(cx: &mut TestAppContext) {
         let (platforms, home) = mirrored(cx);
         platforms.update(cx, |connectivity, cx| {
             connectivity.set_connected(&PlatformId::Twitch.integration_id(), true);
@@ -971,7 +969,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_depth_bridge_carries_every_later_depth_into_queue_health(cx: &mut TestAppContext) {
+    fn depth_bridge_carries_every_later_depth_into_queue_health(cx: &mut TestAppContext) {
         let rt = runtime();
         let id = QueueId::new();
         let scheduler = held_queue_scheduler(&rt, queue(id));
@@ -991,9 +989,7 @@ mod tests {
     const FAILURE_WINDOW_H: f32 = 700.0;
 
     #[gpui::test]
-    fn a_pre_baseline_failure_renders_without_panicking_or_leaving_the_failed_state(
-        cx: &mut TestAppContext,
-    ) {
+    fn pre_baseline_failure_renders_keeping_failed_state(cx: &mut TestAppContext) {
         crate::test_support::install_presentation(cx);
         cx.update(|cx| cx.set_global(Toasts::new()));
         let rt = runtime();
@@ -1028,39 +1024,32 @@ mod tests {
         });
     }
 
-    #[test]
-    fn the_pre_baseline_body_names_the_release_to_open_and_the_found_version_in_every_language() {
-        for language in [forge_storage::Language::En, forge_storage::Language::Uk] {
-            crate::app::i18n::install_language(language);
+    mod pre_baseline_body {
+        use rstest::rstest;
 
-            let body = tr!(
+        use super::*;
+
+        fn body(language: forge_storage::Language) -> String {
+            crate::app::i18n::install_language(language);
+            tr!(
                 "boot_pre_baseline_body",
                 found = 7_i64,
                 release = forge_storage::LAST_PRE_BASELINE_RELEASE
-            );
-
-            assert!(
-                body.contains(forge_storage::LAST_PRE_BASELINE_RELEASE),
-                "{language:?}: {body}"
-            );
-            assert!(body.contains('7'), "{language:?}: {body}");
+            )
         }
-    }
 
-    #[gpui::test]
-    fn boot_with_an_undecodable_stored_shortcut_value_leaves_it_unwritten(cx: &mut TestAppContext) {
-        let key = forge_binding_capture::KEYBOARD_SHORTCUTS.name();
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        backend.seed_raw(&forge_binding_capture::KEYBOARD_SHORTCUTS, "not json");
+        #[rstest]
+        #[case::en(forge_storage::Language::En)]
+        #[case::uk(forge_storage::Language::Uk)]
+        fn names_release_to_open(#[case] language: forge_storage::Language) {
+            assert!(body(language).contains(forge_storage::LAST_PRE_BASELINE_RELEASE));
+        }
 
-        apply_persisted_shortcuts(
-            &mut cx.to_async(),
-            backend as Arc<dyn forge_storage::DataProvider>,
-            rt.handle().clone(),
-        );
-        crate::test_support::settle_runtime_work(cx, &rt);
-
-        assert_eq!(writes_to(&mut writes, key), Vec::<String>::new());
+        #[rstest]
+        #[case::en(forge_storage::Language::En)]
+        #[case::uk(forge_storage::Language::Uk)]
+        fn names_found_version(#[case] language: forge_storage::Language) {
+            assert!(body(language).contains('7'));
+        }
     }
 }

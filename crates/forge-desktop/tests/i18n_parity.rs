@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
+use rstest::rstest;
+
 fn app_locale_path(locale: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("locales")
@@ -293,38 +295,38 @@ fn variants_by_key(content: &str) -> BTreeMap<String, BTreeSet<String>> {
     by_key
 }
 
-#[test]
-fn every_counted_message_offers_the_plural_categories_its_locale_needs() {
-    for (locale, required) in [
-        ("en", &["[one]", "*[other]"][..]),
-        ("uk", &["[one]", "[few]", "*[other]"][..]),
-    ] {
-        let variants = variants_by_key(&load(locale));
+#[rstest]
+#[case::en("en", &["[one]", "*[other]"])]
+#[case::uk("uk", &["[one]", "[few]", "*[other]"])]
+fn every_counted_message_offers_plural_categories_its_locale_needs(
+    #[case] locale: &str,
+    #[case] required: &[&str],
+) {
+    let variants = variants_by_key(&load(locale));
 
-        assert!(
-            variants.contains_key("overlays_test_delivered")
-                && variants.contains_key("overlays_test_preview_only"),
-            "the parser found no variants for the counted delivery messages, making this vacuous"
-        );
+    assert!(
+        variants.contains_key("overlays_test_delivered")
+            && variants.contains_key("overlays_test_preview_only"),
+        "the parser found no variants for the counted delivery messages, making this vacuous"
+    );
 
-        let mut short = Vec::new();
-        for (key, offered) in &variants {
-            let missing: Vec<&str> = required
-                .iter()
-                .copied()
-                .filter(|token| !offered.contains(*token))
-                .collect();
-            if !missing.is_empty() {
-                short.push(format!("{key}: missing {missing:?} from {offered:?}"));
-            }
+    let mut short = Vec::new();
+    for (key, offered) in &variants {
+        let missing: Vec<&str> = required
+            .iter()
+            .copied()
+            .filter(|token| !offered.contains(*token))
+            .collect();
+        if !missing.is_empty() {
+            short.push(format!("{key}: missing {missing:?} from {offered:?}"));
         }
-
-        assert!(
-            short.is_empty(),
-            "these {locale} messages read wrong for some counts:\n  {}",
-            short.join("\n  ")
-        );
     }
+
+    assert!(
+        short.is_empty(),
+        "these {locale} messages read wrong for some counts:\n  {}",
+        short.join("\n  ")
+    );
 }
 
 fn duplicates(keys: &[String]) -> Vec<String> {
@@ -338,13 +340,13 @@ fn duplicates(keys: &[String]) -> Vec<String> {
     dups
 }
 
-fn assert_identical_key_sets(label: &str, en_content: &str, uk_content: &str, anchor: &str) {
+fn assert_identical_key_sets(en_content: &str, uk_content: &str, anchor: &str) {
     let en_keys = message_keys(en_content);
     let uk_keys = message_keys(uk_content);
 
     assert!(
         en_keys.iter().any(|k| k == anchor),
-        "parser failed to find anchor key `{anchor}` in the en {label} catalog"
+        "parser failed to find anchor key `{anchor}` in the en catalog"
     );
 
     let en: HashSet<&str> = en_keys.iter().map(String::as_str).collect();
@@ -357,58 +359,51 @@ fn assert_identical_key_sets(label: &str, en_content: &str, uk_content: &str, an
 
     assert!(
         en_only.is_empty() && uk_only.is_empty(),
-        "{label} key sets diverge:\n  en-only ({}): {en_only:?}\n  uk-only ({}): {uk_only:?}",
+        "key sets diverge:\n  en-only ({}): {en_only:?}\n  uk-only ({}): {uk_only:?}",
         en_only.len(),
         uk_only.len()
     );
 }
 
-#[test]
-fn en_and_uk_define_identical_app_message_key_sets() {
-    assert_identical_key_sets("app", &load_app("en"), &load_app("uk"), "nav_home");
+#[rstest]
+#[case::app(load_app, "nav_home")]
+#[case::kit(load_kit, "widget_save_saving")]
+fn en_uk_define_identical_key_sets(#[case] load_catalog: fn(&str) -> String, #[case] anchor: &str) {
+    assert_identical_key_sets(&load_catalog("en"), &load_catalog("uk"), anchor);
 }
 
-#[test]
-fn en_and_uk_define_identical_kit_message_key_sets() {
-    assert_identical_key_sets(
-        "kit",
-        &load_kit("en"),
-        &load_kit("uk"),
-        "widget_save_saving",
+#[rstest]
+fn no_message_key_is_defined_twice_within_catalog_file(
+    #[values("en", "uk")] locale: &str,
+    #[values(load_app, load_kit)] load_catalog: fn(&str) -> String,
+) {
+    let dups = duplicates(&message_keys(&load_catalog(locale)));
+
+    assert!(
+        dups.is_empty(),
+        "these keys are defined more than once: {dups:?}"
+    );
+}
+
+#[rstest]
+#[case::en("en")]
+#[case::uk("uk")]
+fn no_message_key_is_shadowed_between_app_kit_catalogs(#[case] locale: &str) {
+    let app: HashSet<String> = message_keys(&load_app(locale)).into_iter().collect();
+    let mut shadowed: Vec<String> = message_keys(&load_kit(locale))
+        .into_iter()
+        .filter(|key| app.contains(key))
+        .collect();
+    shadowed.sort_unstable();
+
+    assert!(
+        shadowed.is_empty(),
+        "app and kit catalogs both define these keys, one silently shadows the other: {shadowed:?}"
     );
 }
 
 #[test]
-fn no_message_key_is_defined_twice_within_a_catalog_file() {
-    for locale in ["en", "uk"] {
-        for (label, content) in [("app", load_app(locale)), ("kit", load_kit(locale))] {
-            let dups = duplicates(&message_keys(&content));
-            assert!(
-                dups.is_empty(),
-                "{locale} {label} catalog defines these keys more than once: {dups:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn no_message_key_is_defined_in_both_the_app_and_kit_catalogs() {
-    for locale in ["en", "uk"] {
-        let app: HashSet<String> = message_keys(&load_app(locale)).into_iter().collect();
-        let mut shadowed: Vec<String> = message_keys(&load_kit(locale))
-            .into_iter()
-            .filter(|key| app.contains(key))
-            .collect();
-        shadowed.sort_unstable();
-        assert!(
-            shadowed.is_empty(),
-            "{locale} app and kit catalogs both define these keys, one silently shadows the other: {shadowed:?}"
-        );
-    }
-}
-
-#[test]
-fn en_and_uk_reference_the_same_placeholders_in_every_message() {
+fn en_uk_reference_same_placeholders_in_every_message() {
     let en = placeholders_by_key(&load("en"));
     let uk = placeholders_by_key(&load("uk"));
 
@@ -591,7 +586,7 @@ fn source_tr_calls() -> BTreeMap<String, BTreeSet<String>> {
 }
 
 #[test]
-fn every_tr_key_used_in_the_source_tree_exists_in_the_catalogs() {
+fn every_tr_key_used_in_source_tree_exists_in_catalogs() {
     let used: BTreeSet<String> = source_tr_calls().into_keys().collect();
 
     assert!(
@@ -610,7 +605,7 @@ fn every_tr_key_used_in_the_source_tree_exists_in_the_catalogs() {
 }
 
 #[test]
-fn every_tr_call_site_passes_exactly_the_arguments_its_message_declares() {
+fn every_tr_call_site_passes_exactly_arguments_its_message_declares() {
     let calls = source_tr_calls();
     let declared = placeholders_by_key(&load("en"));
 
@@ -640,24 +635,15 @@ fn every_tr_call_site_passes_exactly_the_arguments_its_message_declares() {
     );
 }
 
-#[test]
-fn rollback_messages_picked_by_data_outcome_take_the_same_arguments_in_both_locales() {
+#[rstest]
+#[case::rolled_back("update_report_rolled_back")]
+#[case::data_restored("update_report_rolled_back_data_restored")]
+#[case::data_failed("update_report_rolled_back_data_failed")]
+fn runtime_picked_rollback_message_takes_arguments_call_passes(#[case] key: &str) {
     let expected: BTreeSet<String> = ["failed", "reason", "restored"]
         .into_iter()
         .map(str::to_owned)
         .collect();
-    for locale in ["en", "uk"] {
-        let declared = placeholders_by_key(&load(locale));
-        for key in [
-            "update_report_rolled_back",
-            "update_report_rolled_back_data_restored",
-            "update_report_rolled_back_data_failed",
-        ] {
-            assert_eq!(
-                declared.get(key),
-                Some(&expected),
-                "{locale} {key} does not take the arguments the runtime-picked call passes"
-            );
-        }
-    }
+
+    assert_eq!(placeholders_by_key(&load("en")).get(key), Some(&expected));
 }

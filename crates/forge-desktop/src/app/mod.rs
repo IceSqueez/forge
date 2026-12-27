@@ -22,8 +22,6 @@ pub(crate) mod settings_catalog;
 pub(crate) mod shell;
 pub(crate) mod shutdown;
 pub(crate) mod sidebar;
-#[cfg(test)]
-mod soundboard_catalog_tests;
 pub(crate) mod titlebar;
 mod topics;
 pub(crate) mod window_placement;

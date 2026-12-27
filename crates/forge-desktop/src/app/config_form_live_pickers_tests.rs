@@ -19,6 +19,7 @@ use forge_form_kit::{
 use forge_registry::FormField;
 use forge_types::Variant;
 use gpui::{AppContext as _, Context};
+use rstest::rstest;
 
 #[path = "../../../forge-obs/tests/common/mod.rs"]
 mod fake_obs;
@@ -91,7 +92,7 @@ const SAVED_KEY: &str = "target";
 const OBS_SCENES_KEY: &str = "obs.scene_names";
 const VTUBE_HOTKEYS_KEY: &str = "vtube.hotkey_ids";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 enum LetGo {
     Clear,
     DisconnectLive,
@@ -175,40 +176,88 @@ fn studio_with_two_scenes(seen: Seen<'_>) -> Reply {
     }
 }
 
-#[gpui::test]
-fn an_installed_obs_client_fills_the_picker_and_letting_go_empties_it_but_keeps_the_saved_value(
-    cx: &mut TestAppContext,
-) {
-    for let_go in [LetGo::Clear, LetGo::DisconnectLive] {
-        let rt = current_thread_runtime();
-        let builtins = BuiltinRegistry::default();
-        let seed = ObsInstallSeed::new(builtins.clone());
-        let fake = rt.block_on(spawn_fake_obs(
-            completes_every_handshake,
-            Arc::new(studio_with_two_scenes),
-        ));
-        let mut picker = Picker::open(cx, OBS_SCENES_KEY, "Intro", &builtins);
+struct ObsStudio {
+    _fake: fake_obs::FakeObs,
+    rt: Runtime,
+    seed: ObsInstallSeed,
+    picker: Picker,
+    before_install: Vec<ChoiceOption>,
+    installed: Vec<ChoiceOption>,
+}
 
-        let before_install = picker.reload(&rt);
-        let client = rt.block_on(connect_to(&fake, &Recorder::default()));
-        seed.install(client);
-        let installed = picker.reload_until_offered(&rt);
+fn obs_studio_installed(cx: &mut TestAppContext) -> ObsStudio {
+    let rt = current_thread_runtime();
+    let builtins = BuiltinRegistry::default();
+    let seed = ObsInstallSeed::new(builtins.clone());
+    let fake = rt.block_on(spawn_fake_obs(
+        completes_every_handshake,
+        Arc::new(studio_with_two_scenes),
+    ));
+    let mut picker = Picker::open(cx, OBS_SCENES_KEY, "Intro", &builtins);
+    let before_install = picker.reload(&rt);
+    let client = rt.block_on(connect_to(&fake, &Recorder::default()));
+    seed.install(client);
+    let installed = picker.reload_until_offered(&rt);
+    ObsStudio {
+        _fake: fake,
+        rt,
+        seed,
+        picker,
+        before_install,
+        installed,
+    }
+}
+
+impl ObsStudio {
+    fn let_go(&mut self, let_go: LetGo) -> Vec<ChoiceOption> {
         match let_go {
-            LetGo::Clear => seed.clear(),
-            LetGo::DisconnectLive => rt.block_on(seed.disconnect_live()),
+            LetGo::Clear => self.seed.clear(),
+            LetGo::DisconnectLive => self.rt.block_on(self.seed.disconnect_live()),
         }
-        let after = picker.reload(&rt);
+        self.picker.reload(&self.rt)
+    }
+}
+
+mod obs_scene_picker {
+    use super::*;
+
+    #[test]
+    fn fills_with_scene_names_once_client_is_installed() {
+        let mut cx = TestAppContext::single();
+
+        let studio = obs_studio_installed(&mut cx);
 
         assert_eq!(
-            (before_install, installed, after, picker.collected(cx)),
+            (studio.before_install, studio.installed),
             (
                 Vec::new(),
-                vec![pair("Main", "Main"), pair("Intro", "Intro")],
-                Vec::new(),
-                picker.saved.clone(),
-            ),
-            "{let_go:?}"
+                vec![pair("Main", "Main"), pair("Intro", "Intro")]
+            )
         );
+    }
+
+    #[rstest]
+    #[case::clear(LetGo::Clear)]
+    #[case::disconnect_live(LetGo::DisconnectLive)]
+    fn empties_once_client_is_let_go(#[case] let_go: LetGo) {
+        let mut cx = TestAppContext::single();
+        let mut studio = obs_studio_installed(&mut cx);
+
+        let after = studio.let_go(let_go);
+
+        assert_eq!(after, Vec::new());
+    }
+
+    #[rstest]
+    #[case::clear(LetGo::Clear)]
+    #[case::disconnect_live(LetGo::DisconnectLive)]
+    fn keeps_saved_value_once_client_is_let_go(#[case] let_go: LetGo) {
+        let mut cx = TestAppContext::single();
+        let mut studio = obs_studio_installed(&mut cx);
+
+        studio.let_go(let_go);
+
+        assert_eq!(studio.picker.collected(&mut cx), studio.picker.saved);
     }
 }
 
@@ -275,35 +324,81 @@ fn connected_vtube_client(rt: &Runtime) -> Arc<VTubeClient> {
     })
 }
 
-#[gpui::test]
-fn an_installed_vtube_client_fills_the_picker_and_letting_go_empties_it_but_keeps_the_saved_value(
-    cx: &mut TestAppContext,
-) {
-    for let_go in [LetGo::Clear, LetGo::DisconnectLive] {
-        let rt = current_thread_runtime();
-        let builtins = BuiltinRegistry::default();
-        let seed = VTubeInstallSeed::new(builtins.clone());
-        let mut picker = Picker::open(cx, VTUBE_HOTKEYS_KEY, "h-spin", &builtins);
+struct VTubeStudio {
+    rt: Runtime,
+    seed: VTubeInstallSeed,
+    picker: Picker,
+    before_install: Vec<ChoiceOption>,
+    installed: Vec<ChoiceOption>,
+}
 
-        let before_install = picker.reload(&rt);
-        seed.install(connected_vtube_client(&rt));
-        let installed = picker.reload_until_offered(&rt);
+fn vtube_studio_installed(cx: &mut TestAppContext) -> VTubeStudio {
+    let rt = current_thread_runtime();
+    let builtins = BuiltinRegistry::default();
+    let seed = VTubeInstallSeed::new(builtins.clone());
+    let mut picker = Picker::open(cx, VTUBE_HOTKEYS_KEY, "h-spin", &builtins);
+    let before_install = picker.reload(&rt);
+    seed.install(connected_vtube_client(&rt));
+    let installed = picker.reload_until_offered(&rt);
+    VTubeStudio {
+        rt,
+        seed,
+        picker,
+        before_install,
+        installed,
+    }
+}
+
+impl VTubeStudio {
+    fn let_go(&mut self, let_go: LetGo) -> Vec<ChoiceOption> {
         match let_go {
-            LetGo::Clear => seed.clear(),
-            LetGo::DisconnectLive => rt.block_on(seed.disconnect_live()),
+            LetGo::Clear => self.seed.clear(),
+            LetGo::DisconnectLive => self.rt.block_on(self.seed.disconnect_live()),
         }
-        let after = picker.reload(&rt);
+        self.picker.reload(&self.rt)
+    }
+}
+
+mod vtube_hotkey_picker {
+    use super::*;
+
+    #[test]
+    fn fills_with_hotkeys_once_client_is_installed() {
+        let mut cx = TestAppContext::single();
+
+        let studio = vtube_studio_installed(&mut cx);
 
         assert_eq!(
-            (before_install, installed, after, picker.collected(cx)),
+            (studio.before_install, studio.installed),
             (
                 Vec::new(),
-                vec![pair("h-wave", "Wave"), pair("h-spin", "Spin")],
-                Vec::new(),
-                picker.saved.clone(),
-            ),
-            "{let_go:?}"
+                vec![pair("h-wave", "Wave"), pair("h-spin", "Spin")]
+            )
         );
+    }
+
+    #[rstest]
+    #[case::clear(LetGo::Clear)]
+    #[case::disconnect_live(LetGo::DisconnectLive)]
+    fn empties_once_client_is_let_go(#[case] let_go: LetGo) {
+        let mut cx = TestAppContext::single();
+        let mut studio = vtube_studio_installed(&mut cx);
+
+        let after = studio.let_go(let_go);
+
+        assert_eq!(after, Vec::new());
+    }
+
+    #[rstest]
+    #[case::clear(LetGo::Clear)]
+    #[case::disconnect_live(LetGo::DisconnectLive)]
+    fn keeps_saved_value_once_client_is_let_go(#[case] let_go: LetGo) {
+        let mut cx = TestAppContext::single();
+        let mut studio = vtube_studio_installed(&mut cx);
+
+        studio.let_go(let_go);
+
+        assert_eq!(studio.picker.collected(&mut cx), studio.picker.saved);
     }
 }
 
@@ -324,7 +419,7 @@ fn dynamic_select_keys(field: &FormField, out: &mut Vec<(String, &'static str)>,
 }
 
 #[test]
-fn every_obs_and_vtube_sub_action_picker_reaches_the_integration_resolver() {
+fn every_obs_vtube_sub_action_picker_reaches_integration_resolver() {
     let reg = integration_sub_actions();
     let mut declared = Vec::new();
     for runner in reg.all() {

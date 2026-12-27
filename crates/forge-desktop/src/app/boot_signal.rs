@@ -75,38 +75,37 @@ fn refused_variable(error: &PlatformError) -> &'static str {
 mod tests {
     use forge_host::test_support::{console_line, signal_fields};
     use forge_platform_core::EndpointRefusal;
+    use rstest::rstest;
 
     use super::*;
 
-    #[test]
-    fn boot_failure_line_names_the_failure_kind() {
-        for (failure, kind) in [
-            (
-                BootFailure::UpgradeRequired {
-                    expected: 60,
-                    found: 61,
-                },
-                "upgrade_required",
-            ),
-            (BootFailure::PreBaseline { found: 3 }, "pre_baseline"),
-            (
-                BootFailure::Retry {
-                    failure: forge_ui_base::RepoFailure::startup_stopped("database is locked"),
-                },
-                "retry",
-            ),
-        ] {
-            let line = console_line(|| boot_failed(&failure));
-            assert_eq!(
-                signal_fields(&line),
-                format!("signal=readiness outcome=failed failure={kind}"),
-                "{line}"
-            );
-        }
+    #[rstest]
+    #[case::upgrade_required(
+        BootFailure::UpgradeRequired {
+            expected: 60,
+            found: 61,
+        },
+        "upgrade_required"
+    )]
+    #[case::pre_baseline(BootFailure::PreBaseline { found: 3 }, "pre_baseline")]
+    #[case::retry(
+        BootFailure::Retry {
+            failure: forge_ui_base::RepoFailure::startup_stopped("database is locked"),
+        },
+        "retry"
+    )]
+    fn boot_failure_line_names_failure_kind(#[case] failure: BootFailure, #[case] kind: &str) {
+        let line = console_line(|| boot_failed(&failure));
+
+        assert_eq!(
+            signal_fields(&line),
+            format!("signal=readiness outcome=failed failure={kind}"),
+            "{line}"
+        );
     }
 
     #[test]
-    fn override_refusal_line_carries_the_refused_variable_before_the_error() {
+    fn override_refusal_line_carries_refused_variable_before_error() {
         let variable = forge_platform_twitch::endpoint_surfaces::TWITCH_API.env_var();
         let error = PlatformError::EndpointOverrideRefused {
             variable,

@@ -282,7 +282,7 @@ mod tests {
     use super::stream_health;
 
     #[test]
-    fn every_obs_reading_reaches_the_matching_stream_health_field() {
+    fn stream_health_copies_each_obs_reading_into_its_own_field() {
         let reading = stream_health(forge_obs::ObsStreamStats {
             stream_active: true,
             stream_duration: Some(Duration::from_secs(90)),

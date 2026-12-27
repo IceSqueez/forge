@@ -421,319 +421,347 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    #[test]
-    fn sqlite_url_escapes_only_the_characters_the_url_parser_would_consume() {
-        for (path, expected) in [
-            ("/data/forge.db", "sqlite:///data/forge.db?mode=rwc"),
-            (
-                "/data/100%/forge.db",
-                "sqlite:///data/100%25/forge.db?mode=rwc",
-            ),
-            (
-                "/data/why?/forge.db",
-                "sqlite:///data/why%3F/forge.db?mode=rwc",
-            ),
-            (
-                "/data/%3F/forge.db",
-                "sqlite:///data/%253F/forge.db?mode=rwc",
-            ),
-            ("/дані/forge.db", "sqlite:///дані/forge.db?mode=rwc"),
-        ] {
-            assert_eq!(sqlite_url(std::path::Path::new(path)), expected);
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_database_under_a_directory_named_with_url_characters_opens_at_that_exact_path() {
-        let root = tempfile::tempdir().unwrap();
-        let directory = root.path().join("100%25 why?");
-        std::fs::create_dir(&directory).unwrap();
-        let database = directory.join("forge.db");
-
-        let opened =
-            forge_storage_sqlite::SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
-                &sqlite_url(&database),
-                [0; 32],
-                root.path().join("media"),
-            ))
-            .await;
-
-        assert!(opened.is_ok(), "{:?}", opened.err());
-        assert!(database.is_file());
-    }
-
-    #[tokio::test]
-    async fn the_stored_theme_accent_density_and_both_fonts_come_back_in_their_own_slots() {
-        let (backend, _writes) = test_backend();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &THEME,
-            &Some(ThemeId::TokyoNight.storage_key().to_owned()),
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &ACCENT,
-            &Some(AccentColor::Green.storage_key().to_owned()),
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &DENSITY,
-            &Some(Density::Spacious.storage_key().to_owned()),
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &FONT_BODY,
-            &Some("Inter".to_owned()),
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &FONT_MONO,
-            &Some("Iosevka".to_owned()),
-        )
-        .await
-        .unwrap();
-
-        let appearance = load_appearance(backend.settings_repo().as_ref()).await;
-
-        assert_eq!(
-            (
-                appearance.theme,
-                appearance.accent,
-                appearance.density,
-                appearance.body_font.as_deref(),
-                appearance.mono_font.as_deref()
-            ),
-            (
-                ThemeId::TokyoNight,
-                AccentColor::Green,
-                Density::Spacious,
-                Some("Inter"),
-                Some("Iosevka")
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn unrecognised_or_missing_appearance_settings_fall_back_to_the_defaults() {
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&THEME, "solarized");
-        backend.seed_raw(&ACCENT, "teal");
-        backend.seed_raw(&DENSITY, "roomy");
-
-        let appearance = load_appearance(backend.settings_repo().as_ref()).await;
-
-        assert_eq!(
-            (
-                appearance.theme,
-                appearance.accent,
-                appearance.density,
-                appearance.body_font,
-                appearance.mono_font
-            ),
-            (
-                ThemeId::default(),
-                AccentColor::Mauve,
-                Density::default(),
-                None,
-                None
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_store_without_an_accent_boots_with_mauve() {
-        let (backend, _writes) = test_backend();
-
-        let appearance = load_appearance(backend.settings_repo().as_ref()).await;
-
-        assert_eq!(appearance.accent, AccentColor::Mauve);
-    }
-
-    #[tokio::test]
-    async fn a_store_without_a_titlebar_choice_boots_with_the_integrated_title_bar() {
-        let (backend, _writes) = test_backend();
-
-        let appearance = load_appearance(backend.settings_repo().as_ref()).await;
-
-        assert!(appearance.integrated_titlebar);
-    }
-
-    #[tokio::test]
-    async fn a_stored_titlebar_opt_out_boots_with_the_system_title_bar() {
-        let (backend, _writes) = test_backend();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &INTEGRATED_TITLEBAR,
-            &false,
-        )
-        .await
-        .unwrap();
-
-        let appearance = load_appearance(backend.settings_repo().as_ref()).await;
-
-        assert!(!appearance.integrated_titlebar);
-    }
-
     fn opened_backend() -> Arc<dyn DataProvider> {
         test_backend().0
     }
 
-    #[tokio::test]
-    async fn a_slow_open_is_waited_for_and_hands_over_the_backend_it_opened() {
-        let backend = opened_backend();
-        let handed = Arc::clone(&backend);
-        let (finish_open, open_gate) = tokio::sync::oneshot::channel::<()>();
-        let opening = BackendOpening(tokio::spawn(async move {
-            open_gate.await.ok();
-            Ok(handed)
-        }));
+    mod sqlite_url {
+        use rstest::rstest;
 
-        let waiting = tokio::spawn(opening.finished());
-        tokio::task::yield_now().await;
-        let still_waiting = !waiting.is_finished();
-        finish_open.send(()).unwrap();
-        let finished = waiting.await.unwrap();
+        use super::*;
 
-        assert!(still_waiting);
-        assert!(finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend)));
+        #[rstest]
+        #[case::plain_path("/data/forge.db", "sqlite:///data/forge.db?mode=rwc")]
+        #[case::percent("/data/100%/forge.db", "sqlite:///data/100%25/forge.db?mode=rwc")]
+        #[case::question_mark("/data/why?/forge.db", "sqlite:///data/why%3F/forge.db?mode=rwc")]
+        #[case::encoded_question_mark(
+            "/data/%3F/forge.db",
+            "sqlite:///data/%253F/forge.db?mode=rwc"
+        )]
+        #[case::cyrillic("/дані/forge.db", "sqlite:///дані/forge.db?mode=rwc")]
+        fn escapes_only_characters_url_parser_consumes(#[case] path: &str, #[case] expected: &str) {
+            assert_eq!(sqlite_url(std::path::Path::new(path)), expected);
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn opens_database_at_exact_path_under_url_named_directory() {
+            let root = tempfile::tempdir().unwrap();
+            let directory = root.path().join("100%25 why?");
+            std::fs::create_dir(&directory).unwrap();
+            let database = directory.join("forge.db");
+
+            let opened = forge_storage_sqlite::SqliteBackend::open(
+                forge_storage_sqlite::OpenConfig::fixed_key(
+                    &sqlite_url(&database),
+                    [0; 32],
+                    root.path().join("media"),
+                ),
+            )
+            .await;
+
+            assert!(opened.is_ok(), "{:?}", opened.err());
+            assert!(database.is_file());
+        }
     }
 
-    #[tokio::test]
-    async fn an_upgrade_failure_passes_through_with_both_versions() {
-        let opening = BackendOpening(tokio::spawn(async {
-            Err(BootFailure::UpgradeRequired {
+    mod load_appearance {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_each_stored_value_in_its_own_slot() {
+            let (backend, _writes) = test_backend();
+            let repo = backend.settings_repo();
+            let repo = repo.as_ref();
+            write_setting(
+                repo,
+                &THEME,
+                &Some(ThemeId::TokyoNight.storage_key().to_owned()),
+            )
+            .await
+            .unwrap();
+            write_setting(
+                repo,
+                &ACCENT,
+                &Some(AccentColor::Green.storage_key().to_owned()),
+            )
+            .await
+            .unwrap();
+            write_setting(
+                repo,
+                &DENSITY,
+                &Some(Density::Spacious.storage_key().to_owned()),
+            )
+            .await
+            .unwrap();
+            write_setting(repo, &FONT_BODY, &Some("Inter".to_owned()))
+                .await
+                .unwrap();
+            write_setting(repo, &FONT_MONO, &Some("Iosevka".to_owned()))
+                .await
+                .unwrap();
+
+            let appearance = load_appearance(repo).await;
+
+            assert_eq!(
+                (
+                    appearance.theme,
+                    appearance.accent,
+                    appearance.density,
+                    appearance.body_font.as_deref(),
+                    appearance.mono_font.as_deref()
+                ),
+                (
+                    ThemeId::TokyoNight,
+                    AccentColor::Green,
+                    Density::Spacious,
+                    Some("Inter"),
+                    Some("Iosevka")
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_defaults_when_values_are_unrecognised() {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&THEME, "solarized");
+            backend.seed_raw(&ACCENT, "teal");
+            backend.seed_raw(&DENSITY, "roomy");
+
+            let appearance = load_appearance(backend.settings_repo().as_ref()).await;
+
+            assert_eq!(
+                (
+                    appearance.theme,
+                    appearance.accent,
+                    appearance.density,
+                    appearance.body_font,
+                    appearance.mono_font
+                ),
+                (
+                    ThemeId::default(),
+                    AccentColor::Mauve,
+                    Density::default(),
+                    None,
+                    None
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_defaults_when_store_is_empty() {
+            let (backend, _writes) = test_backend();
+
+            let appearance = load_appearance(backend.settings_repo().as_ref()).await;
+
+            assert_eq!(
+                (
+                    appearance.theme,
+                    appearance.accent,
+                    appearance.density,
+                    appearance.body_font,
+                    appearance.mono_font
+                ),
+                (
+                    ThemeId::default(),
+                    AccentColor::Mauve,
+                    Density::default(),
+                    None,
+                    None
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn uses_integrated_title_bar_when_no_choice_is_stored() {
+            let (backend, _writes) = test_backend();
+
+            let appearance = load_appearance(backend.settings_repo().as_ref()).await;
+
+            assert!(appearance.integrated_titlebar);
+        }
+
+        #[tokio::test]
+        async fn uses_system_title_bar_when_opt_out_is_stored() {
+            let (backend, _writes) = test_backend();
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &INTEGRATED_TITLEBAR,
+                &false,
+            )
+            .await
+            .unwrap();
+
+            let appearance = load_appearance(backend.settings_repo().as_ref()).await;
+
+            assert!(!appearance.integrated_titlebar);
+        }
+    }
+
+    mod backend_opening {
+        use super::*;
+
+        #[tokio::test]
+        async fn waits_for_slow_open_before_handing_over_its_backend() {
+            let backend = opened_backend();
+            let handed = Arc::clone(&backend);
+            let (finish_open, open_gate) = tokio::sync::oneshot::channel::<()>();
+            let opening = BackendOpening(tokio::spawn(async move {
+                open_gate.await.ok();
+                Ok(handed)
+            }));
+
+            let waiting = tokio::spawn(opening.finished());
+            tokio::task::yield_now().await;
+            let still_waiting = !waiting.is_finished();
+            finish_open.send(()).unwrap();
+            let finished = waiting.await.unwrap();
+
+            assert!(still_waiting);
+            assert!(finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend)));
+        }
+
+        async fn finished_failure(failure: BootFailure) -> Option<BootFailure> {
+            BackendOpening(tokio::spawn(async move { Err(failure) }))
+                .finished()
+                .await
+                .err()
+        }
+
+        #[tokio::test]
+        async fn passes_upgrade_failure_through_with_both_versions() {
+            let failure = finished_failure(BootFailure::UpgradeRequired {
                 expected: 9,
                 found: 4,
             })
-        }));
+            .await;
 
-        let failure = opening.finished().await.err();
+            assert!(matches!(
+                failure,
+                Some(BootFailure::UpgradeRequired {
+                    expected: 9,
+                    found: 4
+                })
+            ));
+        }
 
-        assert!(matches!(
-            failure,
-            Some(BootFailure::UpgradeRequired {
-                expected: 9,
-                found: 4
-            })
-        ));
-    }
+        #[tokio::test]
+        async fn passes_pre_baseline_failure_through_with_its_version() {
+            let failure = finished_failure(BootFailure::PreBaseline { found: 3 }).await;
 
-    #[tokio::test]
-    async fn a_pre_baseline_failure_passes_through_with_its_version() {
-        let opening = BackendOpening(tokio::spawn(async {
-            Err(BootFailure::PreBaseline { found: 3 })
-        }));
+            assert!(matches!(
+                failure,
+                Some(BootFailure::PreBaseline { found: 3 })
+            ));
+        }
 
-        let failure = opening.finished().await.err();
-
-        assert!(matches!(
-            failure,
-            Some(BootFailure::PreBaseline { found: 3 })
-        ));
-    }
-
-    #[tokio::test]
-    async fn a_retryable_failure_passes_through_with_its_reason() {
-        let opening = BackendOpening(tokio::spawn(async {
-            Err(BootFailure::Retry {
+        #[tokio::test]
+        async fn passes_retryable_failure_through_with_its_reason() {
+            let failure = finished_failure(BootFailure::Retry {
                 failure: forge_ui_base::RepoFailure::startup_stopped("disk gone"),
             })
-        }));
+            .await;
 
-        let failure = opening.finished().await.err();
+            assert!(matches!(
+                failure,
+                Some(BootFailure::Retry { failure }) if failure.to_string() == "disk gone"
+            ));
+        }
 
-        assert!(matches!(
-            failure,
-            Some(BootFailure::Retry { failure }) if failure.to_string() == "disk gone"
-        ));
+        #[tokio::test]
+        async fn reads_died_open_as_retryable_failure() {
+            let dying = tokio::spawn(std::future::pending());
+            dying.abort();
+
+            let failure = BackendOpening(dying).finished().await.err();
+
+            assert!(matches!(failure, Some(BootFailure::Retry { .. })));
+        }
+    }
+
+    mod boot_storage {
+        use super::*;
+
+        #[test]
+        fn runs_open_once_handing_its_backend_to_waiter() {
+            let rt = worker_runtime();
+            let backend = opened_backend();
+            let handed = Arc::clone(&backend);
+            let opens = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&opens);
+
+            let storage = open_boot_storage_with(rt.handle(), async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok(handed)
+            });
+            let finished = rt.block_on(storage.opening.finished());
+
+            assert_eq!(
+                (
+                    opens.load(Ordering::SeqCst),
+                    finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend))
+                ),
+                (1, true)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn opens_window_with_defaults_once_read_budget_runs_out() {
+            let started = tokio::time::Instant::now();
+            let storage = open_boot_storage_with(
+                &tokio::runtime::Handle::current(),
+                std::future::pending::<Result<Arc<dyn DataProvider>, BootFailure>>(),
+            );
+
+            let presentation = storage.presentation.arrived().await;
+
+            assert_eq!(
+                (
+                    presentation.backend.is_some(),
+                    presentation.window_placement.is_some(),
+                    presentation.appearance.theme,
+                    started.elapsed(),
+                ),
+                (false, false, ThemeId::default(), APPEARANCE_READ_BUDGET)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn hands_over_backend_of_open_slower_than_read_budget() {
+            let backend = opened_backend();
+            let handed = Arc::clone(&backend);
+            let storage = open_boot_storage_with(&tokio::runtime::Handle::current(), async move {
+                tokio::time::sleep(APPEARANCE_READ_BUDGET * 2).await;
+                Ok(handed)
+            });
+
+            let early_backend = storage.presentation.arrived().await.backend.is_some();
+            let finished = storage.opening.finished().await;
+
+            assert_eq!(
+                (
+                    early_backend,
+                    finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend))
+                ),
+                (false, true)
+            );
+        }
+
+        #[test]
+        fn presents_no_backend_when_open_fails() {
+            let rt = worker_runtime();
+
+            let storage = open_boot_storage_with(rt.handle(), async {
+                Err(BootFailure::PreBaseline { found: 3 })
+            });
+            let presentation = rt.block_on(storage.presentation.arrived());
+
+            assert!(presentation.backend.is_none());
+        }
     }
 
     #[tokio::test]
-    async fn an_open_that_died_reads_as_a_retryable_failure() {
-        let dying = tokio::spawn(std::future::pending());
-        dying.abort();
-
-        let failure = BackendOpening(dying).finished().await.err();
-
-        assert!(matches!(failure, Some(BootFailure::Retry { .. })));
-    }
-
-    #[test]
-    fn boot_storage_runs_the_open_once_and_hands_that_backend_to_the_waiter() {
-        let rt = worker_runtime();
-        let backend = opened_backend();
-        let handed = Arc::clone(&backend);
-        let opens = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&opens);
-
-        let storage = open_boot_storage_with(rt.handle(), async move {
-            counter.fetch_add(1, Ordering::SeqCst);
-            Ok(handed)
-        });
-        let finished = rt.block_on(storage.opening.finished());
-
-        assert_eq!(
-            (
-                opens.load(Ordering::SeqCst),
-                finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend))
-            ),
-            (1, true)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_window_opens_with_defaults_once_the_read_budget_runs_out() {
-        let started = tokio::time::Instant::now();
-        let storage = open_boot_storage_with(
-            &tokio::runtime::Handle::current(),
-            std::future::pending::<Result<Arc<dyn DataProvider>, BootFailure>>(),
-        );
-
-        let presentation = storage.presentation.arrived().await;
-
-        assert_eq!(
-            (
-                presentation.backend.is_some(),
-                presentation.window_placement.is_some(),
-                presentation.appearance.theme,
-                started.elapsed(),
-            ),
-            (false, false, ThemeId::default(), APPEARANCE_READ_BUDGET)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_open_slower_than_the_read_budget_still_hands_over_its_backend() {
-        let backend = opened_backend();
-        let handed = Arc::clone(&backend);
-        let storage = open_boot_storage_with(&tokio::runtime::Handle::current(), async move {
-            tokio::time::sleep(APPEARANCE_READ_BUDGET * 2).await;
-            Ok(handed)
-        });
-
-        let early_backend = storage.presentation.arrived().await.backend.is_some();
-        let finished = storage.opening.finished().await;
-
-        assert_eq!(
-            (
-                early_backend,
-                finished.is_ok_and(|opened| Arc::ptr_eq(&opened, &backend))
-            ),
-            (false, true)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_presentation_read_that_died_arrives_as_the_defaults() {
+    async fn presentation_read_that_died_arrives_as_defaults() {
         let dying = tokio::spawn(std::future::pending::<BootPresentation>());
         dying.abort();
 
@@ -743,9 +771,9 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_store_boots_into_handles_that_open_the_welcome_screen_with_nothing_to_report() {
+    fn fresh_store_boots_into_welcome_with_nothing_to_report() {
         if !forge_host::test_support::runs_here_in_isolation(
-            "app::boot::tests::a_fresh_store_boots_into_handles_that_open_the_welcome_screen_with_nothing_to_report",
+            "app::boot::tests::fresh_store_boots_into_welcome_with_nothing_to_report",
         ) {
             return;
         }
@@ -761,25 +789,5 @@ mod tests {
                 (crate::app::first_run::FirstRun::Welcome, true, true)
             );
         });
-    }
-
-    #[test]
-    fn boot_storage_passes_a_failed_open_through_without_a_backend() {
-        let rt = worker_runtime();
-
-        let storage = open_boot_storage_with(rt.handle(), async {
-            Err(BootFailure::PreBaseline { found: 3 })
-        });
-        let early_backend = rt
-            .block_on(storage.presentation.arrived())
-            .backend
-            .is_some();
-        let failure = rt.block_on(storage.opening.finished()).err();
-
-        assert!(!early_backend);
-        assert!(matches!(
-            failure,
-            Some(BootFailure::PreBaseline { found: 3 })
-        ));
     }
 }

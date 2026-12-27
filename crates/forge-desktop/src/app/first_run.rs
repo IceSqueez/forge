@@ -81,6 +81,7 @@ pub(crate) fn spawn_record_completed(
 mod tests {
     use forge_storage::test_support::MemorySettings;
     use forge_types::IntegrationId;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{SettingWrite, runtime, test_backend};
@@ -93,101 +94,93 @@ mod tests {
         ])
     }
 
-    #[test]
-    fn the_welcome_shows_only_before_first_run_and_with_everything_off() {
-        for (completed, any_enabled, expected, case) in [
-            (false, false, (FirstRun::Welcome, false), "fresh install"),
-            (
-                false,
-                true,
-                (FirstRun::Completed, true),
-                "upgrade with integrations on",
-            ),
-            (
-                true,
-                false,
-                (FirstRun::Completed, false),
-                "user switched all off later",
-            ),
-            (true, true, (FirstRun::Completed, false), "returning user"),
-        ] {
-            assert_eq!(FirstRun::decide(completed, any_enabled), expected, "{case}");
-        }
+    fn obs_detail() -> Screen {
+        Screen::BuiltinDetail(IntegrationId::new("obs"))
     }
 
-    #[test]
-    fn the_welcome_replaces_only_the_home_screen() {
-        let detail = Screen::BuiltinDetail(IntegrationId::new("obs"));
-        for (first_run, requested, expected) in [
-            (FirstRun::Welcome, Screen::Home, Screen::Welcome),
-            (FirstRun::Welcome, Screen::Chat, Screen::Chat),
-            (FirstRun::Welcome, detail.clone(), detail),
-            (FirstRun::Completed, Screen::Home, Screen::Home),
-        ] {
-            assert_eq!(
-                first_run.opening_screen(requested.clone()),
-                expected,
-                "{first_run:?} opening {requested:?}"
-            );
-        }
+    #[rstest]
+    #[case::fresh_install(false, false, (FirstRun::Welcome, false))]
+    #[case::upgrade_with_integrations_on(false, true, (FirstRun::Completed, true))]
+    #[case::user_switched_all_off_later(true, false, (FirstRun::Completed, false))]
+    #[case::returning_user(true, true, (FirstRun::Completed, false))]
+    fn welcome_shows_only_before_first_run_with_everything_off(
+        #[case] completed: bool,
+        #[case] any_enabled: bool,
+        #[case] expected: (FirstRun, bool),
+    ) {
+        assert_eq!(FirstRun::decide(completed, any_enabled), expected);
     }
 
-    #[test]
-    fn resolving_records_completion_only_for_an_install_that_already_uses_integrations() {
-        let rt = runtime();
-        let flag = (FIRST_RUN_COMPLETED.name().to_owned(), "true".to_owned());
-        for (stored, state, expected, writes, case) in [
-            (
-                None,
-                LifecycleState::Running,
-                FirstRun::Completed,
-                vec![flag.clone()],
-                "integrations on, no flag yet",
-            ),
-            (
-                Some("true"),
-                LifecycleState::Disabled,
-                FirstRun::Completed,
-                Vec::new(),
-                "flag already stored",
-            ),
-            (
-                None,
-                LifecycleState::Disabled,
-                FirstRun::Welcome,
-                Vec::new(),
-                "fresh install",
-            ),
-        ] {
+    #[rstest]
+    #[case::welcome_home(FirstRun::Welcome, Screen::Home, Screen::Welcome)]
+    #[case::welcome_chat(FirstRun::Welcome, Screen::Chat, Screen::Chat)]
+    #[case::welcome_detail(FirstRun::Welcome, obs_detail(), obs_detail())]
+    #[case::completed_home(FirstRun::Completed, Screen::Home, Screen::Home)]
+    fn welcome_replaces_only_home_screen(
+        #[case] first_run: FirstRun,
+        #[case] requested: Screen,
+        #[case] expected: Screen,
+    ) {
+        assert_eq!(first_run.opening_screen(requested), expected);
+    }
+
+    mod resolve_first_run {
+        use super::*;
+
+        fn completion_flag() -> Vec<SettingWrite> {
+            vec![(FIRST_RUN_COMPLETED.name().to_owned(), "true".to_owned())]
+        }
+
+        #[rstest]
+        #[case::integrations_on_without_flag(
+            None,
+            LifecycleState::Running,
+            FirstRun::Completed,
+            completion_flag()
+        )]
+        #[case::flag_already_stored(
+            Some("true"),
+            LifecycleState::Disabled,
+            FirstRun::Completed,
+            Vec::new()
+        )]
+        #[case::fresh_install(None, LifecycleState::Disabled, FirstRun::Welcome, Vec::new())]
+        fn records_completion_only_for_install_already_using_integrations(
+            #[case] stored: Option<&str>,
+            #[case] state: LifecycleState,
+            #[case] expected: FirstRun,
+            #[case] writes: Vec<SettingWrite>,
+        ) {
+            let rt = runtime();
             let (settings, mut rx) = test_backend();
             if let Some(value) = stored {
                 settings.seed_raw(&FIRST_RUN_COMPLETED, value);
             }
 
-            let resolved = rt.block_on(resolve_first_run(
+            let resolved = rt.block_on(super::super::resolve_first_run(
                 settings.settings_repo().as_ref(),
                 &states(state),
             ));
 
             let written: Vec<SettingWrite> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-            assert_eq!((resolved, written), (expected, writes), "{case}");
+            assert_eq!((resolved, written), (expected, writes));
         }
-    }
 
-    #[test]
-    fn an_unreadable_first_run_flag_skips_the_welcome_without_writing() {
-        let rt = runtime();
-        let settings = MemorySettings::new();
-        settings.fail_reads(true);
+        #[test]
+        fn skips_welcome_without_writing_when_flag_is_unreadable() {
+            let rt = runtime();
+            let settings = MemorySettings::new();
+            settings.fail_reads(true);
 
-        let resolved = rt.block_on(resolve_first_run(
-            &settings,
-            &states(LifecycleState::Disabled),
-        ));
+            let resolved = rt.block_on(super::super::resolve_first_run(
+                &settings,
+                &states(LifecycleState::Disabled),
+            ));
 
-        assert_eq!(
-            (resolved, settings.write_log()),
-            (FirstRun::Completed, Vec::new())
-        );
+            assert_eq!(
+                (resolved, settings.write_log()),
+                (FirstRun::Completed, Vec::new())
+            );
+        }
     }
 }

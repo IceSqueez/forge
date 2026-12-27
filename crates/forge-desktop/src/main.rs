@@ -614,6 +614,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use forge_update::CANDIDATE_FLAG;
+    use rstest::rstest;
 
     use forge_update::exit_code::{RAISED_RUNNING_INSTANCE, STARTUP_FAILURE};
 
@@ -674,237 +675,215 @@ mod tests {
         child.id()
     }
 
-    #[test]
-    fn a_claim_on_a_free_data_directory_holds_the_lock() {
-        if is_claim_child() {
-            assert_eq!(
-                claim_instance().map(|claim| claim.instance_lock.is_some()),
-                Ok(true)
+    mod claim {
+        use super::*;
+
+        #[test]
+        fn holds_lock_on_free_data_directory() {
+            if is_claim_child() {
+                assert_eq!(
+                    claim_instance().map(|claim| claim.instance_lock.is_some()),
+                    Ok(true)
+                );
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+
+            run_as_claim_child("claim::holds_lock_on_free_data_directory", data.path());
+        }
+
+        #[test]
+        fn starts_without_lock_when_lock_file_is_unusable() {
+            if is_claim_child() {
+                assert_eq!(
+                    claim_instance().map(|claim| claim.instance_lock.is_some()),
+                    Ok(false)
+                );
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+            std::fs::create_dir(data.path().join("forge.lock")).unwrap();
+
+            run_as_claim_child(
+                "claim::starts_without_lock_when_lock_file_is_unusable",
+                data.path(),
             );
-            return;
         }
-        let data = tempfile::tempdir().unwrap();
 
-        run_as_claim_child(
-            "a_claim_on_a_free_data_directory_holds_the_lock",
-            data.path(),
-        );
-    }
+        #[test]
+        fn fails_startup_when_restore_cannot_settle() {
+            if is_claim_child() {
+                assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+            std::fs::create_dir(data.path().join(forge_transfer::RESTORE_MARKER_FILE)).unwrap();
 
-    #[test]
-    fn a_claim_with_no_usable_lock_file_starts_without_the_lock() {
-        if is_claim_child() {
-            assert_eq!(
-                claim_instance().map(|claim| claim.instance_lock.is_some()),
-                Ok(false)
+            run_as_claim_child(
+                "claim::fails_startup_when_restore_cannot_settle",
+                data.path(),
             );
-            return;
         }
-        let data = tempfile::tempdir().unwrap();
-        std::fs::create_dir(data.path().join("forge.lock")).unwrap();
 
-        run_as_claim_child(
-            "a_claim_with_no_usable_lock_file_starts_without_the_lock",
-            data.path(),
-        );
-    }
+        #[test]
+        fn fails_startup_when_held_lock_has_no_instance_answering() {
+            if is_claim_child() {
+                assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+            let _lock = holding_the_lock(data.path());
 
-    #[test]
-    fn a_data_directory_that_cannot_settle_a_restore_is_a_startup_failure() {
-        if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        std::fs::create_dir(data.path().join(forge_transfer::RESTORE_MARKER_FILE)).unwrap();
-
-        run_as_claim_child(
-            "a_data_directory_that_cannot_settle_a_restore_is_a_startup_failure",
-            data.path(),
-        );
-    }
-
-    #[test]
-    fn a_held_lock_with_no_instance_answering_is_a_startup_failure() {
-        if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(STARTUP_FAILURE));
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        let _lock = holding_the_lock(data.path());
-
-        run_as_claim_child(
-            "a_held_lock_with_no_instance_answering_is_a_startup_failure",
-            data.path(),
-        );
-    }
-
-    #[test]
-    fn a_held_lock_with_a_running_instance_raises_it_and_exits_cleanly() {
-        if is_claim_child() {
-            assert_eq!(claim_instance().err(), Some(RAISED_RUNNING_INSTANCE));
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        let _lock = holding_the_lock(data.path());
-        let rt = crate::test_support::worker_runtime();
-        let _serving = rt.enter();
-        let mut requests = instance_raise::listen(data.path()).unwrap();
-
-        run_as_claim_child(
-            "a_held_lock_with_a_running_instance_raises_it_and_exits_cleanly",
-            data.path(),
-        );
-
-        assert_eq!(rt.block_on(requests.recv()), Some(()));
-    }
-
-    #[test]
-    fn a_relaunch_that_finds_another_instance_running_refuses_to_start() {
-        if is_claim_child() {
-            let previous = an_exited_process();
-            assert_eq!(
-                await_previous_then_claim(previous).err(),
-                Some(STARTUP_FAILURE)
+            run_as_claim_child(
+                "claim::fails_startup_when_held_lock_has_no_instance_answering",
+                data.path(),
             );
-            return;
         }
-        let data = tempfile::tempdir().unwrap();
-        let _lock = holding_the_lock(data.path());
 
-        run_as_claim_child(
-            "a_relaunch_that_finds_another_instance_running_refuses_to_start",
-            data.path(),
-        );
-    }
+        #[test]
+        fn raises_running_instance_exiting_cleanly() {
+            if is_claim_child() {
+                assert_eq!(claim_instance().err(), Some(RAISED_RUNNING_INSTANCE));
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+            let _lock = holding_the_lock(data.path());
+            let rt = crate::test_support::worker_runtime();
+            let _serving = rt.enter();
+            let mut requests = instance_raise::listen(data.path()).unwrap();
 
-    fn parse(args: &[&str]) -> Result<StartupRequest, String> {
-        parse_startup_request(args.iter().map(|arg| (*arg).to_owned()))
-            .map_err(|error| error.to_string())
-    }
+            run_as_claim_child(
+                "claim::raises_running_instance_exiting_cleanly",
+                data.path(),
+            );
 
-    fn opened(args: &[&str]) -> Option<Screen> {
-        match parse(args) {
-            Ok(StartupRequest::Open(screen)) => Some(screen),
-            _ => None,
+            assert_eq!(rt.block_on(requests.recv()), Some(()));
+        }
+
+        #[test]
+        fn relaunch_refuses_to_start_while_another_instance_runs() {
+            if is_claim_child() {
+                let previous = an_exited_process();
+                assert_eq!(
+                    await_previous_then_claim(previous).err(),
+                    Some(STARTUP_FAILURE)
+                );
+                return;
+            }
+            let data = tempfile::tempdir().unwrap();
+            let _lock = holding_the_lock(data.path());
+
+            run_as_claim_child(
+                "claim::relaunch_refuses_to_start_while_another_instance_runs",
+                data.path(),
+            );
         }
     }
 
-    #[test]
-    fn the_update_candidate_flag_starts_exactly_as_if_it_were_absent() {
-        let name = Screen::accepted_cli_names()[0];
-        for (with_flag, without_flag) in [
-            (vec![CANDIDATE_FLAG], vec![]),
-            (
-                vec![CANDIDATE_FLAG, FLAG_SCREEN, name],
-                vec![FLAG_SCREEN, name],
-            ),
-            (
-                vec![FLAG_SCREEN, name, CANDIDATE_FLAG],
-                vec![FLAG_SCREEN, name],
-            ),
-        ] {
-            let expected = opened(&without_flag);
+    mod startup_request {
+        use super::*;
+
+        fn parse(args: &[&str]) -> Result<StartupRequest, String> {
+            parse_startup_request(args.iter().map(|arg| (*arg).to_owned()))
+                .map_err(|error| error.to_string())
+        }
+
+        fn opened(args: &[&str]) -> Option<Screen> {
+            match parse(args) {
+                Ok(StartupRequest::Open(screen)) => Some(screen),
+                _ => None,
+            }
+        }
+
+        fn screen_name() -> &'static str {
+            Screen::accepted_cli_names()[0]
+        }
+
+        fn assert_opens_as_if_absent(with_flag: &[&str], without_flag: &[&str]) {
+            let expected = opened(without_flag);
             assert!(expected.is_some(), "baseline {without_flag:?} did not open");
-            assert_eq!(opened(&with_flag), expected, "for {with_flag:?}");
+            assert_eq!(opened(with_flag), expected);
         }
-    }
 
-    #[test]
-    fn arguments_other_than_the_candidate_flag_still_fail_as_unrecognized() {
-        for (args, offending) in [
-            (
-                vec!["--forge-update-candidates"],
-                "--forge-update-candidates",
-            ),
-            (
-                vec!["--forge-update-candidate=1"],
-                "--forge-update-candidate=1",
-            ),
-            (vec!["--FORGE-UPDATE-CANDIDATE"], "--FORGE-UPDATE-CANDIDATE"),
-            (
-                vec!["--forge-update-supervisor"],
-                "--forge-update-supervisor",
-            ),
-            (vec![CANDIDATE_FLAG, "--bogus"], "--bogus"),
-        ] {
+        #[rstest]
+        #[case::alone(vec![CANDIDATE_FLAG], vec![])]
+        #[case::before_screen(
+            vec![CANDIDATE_FLAG, FLAG_SCREEN, screen_name()],
+            vec![FLAG_SCREEN, screen_name()]
+        )]
+        #[case::after_screen(
+            vec![FLAG_SCREEN, screen_name(), CANDIDATE_FLAG],
+            vec![FLAG_SCREEN, screen_name()]
+        )]
+        fn update_candidate_flag_opens_as_if_absent(
+            #[case] with_flag: Vec<&str>,
+            #[case] without_flag: Vec<&str>,
+        ) {
+            assert_opens_as_if_absent(&with_flag, &without_flag);
+        }
+
+        #[rstest]
+        #[case::pid_alone(vec![PREVIOUS_INSTANCE_FLAG, "4242"], vec![])]
+        #[case::non_pid_value(vec![PREVIOUS_INSTANCE_FLAG, "not-a-pid"], vec![])]
+        #[case::before_screen(
+            vec![PREVIOUS_INSTANCE_FLAG, "4242", FLAG_SCREEN, screen_name()],
+            vec![FLAG_SCREEN, screen_name()]
+        )]
+        #[case::after_screen(
+            vec![FLAG_SCREEN, screen_name(), PREVIOUS_INSTANCE_FLAG, "4242"],
+            vec![FLAG_SCREEN, screen_name()]
+        )]
+        fn restore_relaunch_flag_with_value_opens_as_if_absent(
+            #[case] with_flag: Vec<&str>,
+            #[case] without_flag: Vec<&str>,
+        ) {
+            assert_opens_as_if_absent(&with_flag, &without_flag);
+        }
+
+        #[rstest]
+        #[case::plural_flag(vec!["--forge-update-candidates"], "--forge-update-candidates")]
+        #[case::flag_with_value(vec!["--forge-update-candidate=1"], "--forge-update-candidate=1")]
+        #[case::upper_case_flag(vec!["--FORGE-UPDATE-CANDIDATE"], "--FORGE-UPDATE-CANDIDATE")]
+        #[case::supervisor_flag(vec!["--forge-update-supervisor"], "--forge-update-supervisor")]
+        #[case::unknown_after_candidate(vec![CANDIDATE_FLAG, "--bogus"], "--bogus")]
+        fn near_candidate_arguments_fail_as_unrecognized(
+            #[case] args: Vec<&str>,
+            #[case] offending: &str,
+        ) {
             let message = parse(&args).err();
+
             assert!(
                 message
                     .as_deref()
                     .is_some_and(|m| m.contains("unrecognized") && m.contains(offending)),
-                "{args:?} gave {message:?}"
+                "{message:?}"
             );
         }
-    }
 
-    #[test]
-    fn the_restore_relaunch_flag_and_its_value_start_as_if_absent() {
-        let name = Screen::accepted_cli_names()[0];
-        for (with_flag, without_flag) in [
-            (vec![PREVIOUS_INSTANCE_FLAG, "4242"], vec![]),
-            (vec![PREVIOUS_INSTANCE_FLAG, "not-a-pid"], vec![]),
-            (
-                vec![PREVIOUS_INSTANCE_FLAG, "4242", FLAG_SCREEN, name],
-                vec![FLAG_SCREEN, name],
-            ),
-            (
-                vec![FLAG_SCREEN, name, PREVIOUS_INSTANCE_FLAG, "4242"],
-                vec![FLAG_SCREEN, name],
-            ),
-        ] {
-            let expected = opened(&without_flag);
-            assert!(expected.is_some(), "baseline {without_flag:?} did not open");
-            assert_eq!(opened(&with_flag), expected, "for {with_flag:?}");
+        #[rstest]
+        #[case::screen_without_value(vec![FLAG_SCREEN], "--screen requires a value".to_owned())]
+        #[case::select_without_value(vec![FLAG_SELECT], "--select requires a value".to_owned())]
+        #[case::restore_relaunch_without_value(
+            vec![PREVIOUS_INSTANCE_FLAG],
+            format!("{PREVIOUS_INSTANCE_FLAG} requires a value")
+        )]
+        #[case::select_without_screen(vec![FLAG_SELECT, "42"], "--select requires --screen".to_owned())]
+        #[case::unknown_argument(vec!["--nope"], "unrecognized argument: --nope".to_owned())]
+        fn usage_error_prints_exact_line_user_sees(
+            #[case] args: Vec<&str>,
+            #[case] expected: String,
+        ) {
+            assert_eq!(parse(&args).err(), Some(expected));
         }
-    }
 
-    #[test]
-    fn the_restore_relaunch_flag_without_a_value_is_a_usage_error() {
-        let message = parse(&[
-            FLAG_SCREEN,
-            Screen::accepted_cli_names()[0],
-            PREVIOUS_INSTANCE_FLAG,
-        ])
-        .err();
+        #[test]
+        fn invalid_screen_name_prints_router_reason_unchanged() {
+            let reason = Screen::parse_cli("no-such-screen")
+                .err()
+                .unwrap()
+                .to_string();
 
-        assert!(
-            message.as_deref().is_some_and(
-                |m| m.contains(PREVIOUS_INSTANCE_FLAG) && m.contains("requires a value")
-            ),
-            "{message:?}"
-        );
-    }
-
-    #[test]
-    fn startup_usage_errors_print_the_exact_line_the_user_sees() {
-        for (args, expected) in [
-            (vec![FLAG_SCREEN], "--screen requires a value".to_owned()),
-            (vec![FLAG_SELECT], "--select requires a value".to_owned()),
-            (
-                vec![PREVIOUS_INSTANCE_FLAG],
-                format!("{PREVIOUS_INSTANCE_FLAG} requires a value"),
-            ),
-            (
-                vec![FLAG_SELECT, "42"],
-                "--select requires --screen".to_owned(),
-            ),
-            (vec!["--nope"], "unrecognized argument: --nope".to_owned()),
-        ] {
-            assert_eq!(parse(&args).err().as_deref(), Some(expected.as_str()));
+            assert_eq!(parse(&[FLAG_SCREEN, "no-such-screen"]).err(), Some(reason));
         }
-    }
-
-    #[test]
-    fn an_invalid_screen_name_prints_the_router_reason_unchanged() {
-        let reason = Screen::parse_cli("no-such-screen")
-            .err()
-            .unwrap()
-            .to_string();
-
-        assert_eq!(
-            parse(&[FLAG_SCREEN, "no-such-screen"]).err().as_deref(),
-            Some(reason.as_str())
-        );
     }
 }

@@ -83,6 +83,7 @@ unic-langid = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+rstest = { workspace = true }
 forge-speech-types = { path = "../forge-speech-types" }
 ulid = { workspace = true }
 forge-types = { path = "../forge-types", features = ["test-support"] }

@@ -609,169 +609,209 @@ impl Migration {
     }
 }
 
-#[tokio::test]
-async fn importing_a_setup_makes_the_target_configuration_equal_the_source() {
-    let m = source_and_target().await;
+mod import {
+    use super::*;
 
-    m.import().await.unwrap();
+    #[tokio::test]
+    async fn makes_target_configuration_equal_source() {
+        let m = source_and_target().await;
 
-    assert_eq!(config_of(&m.target).await, config_of(&m.source).await);
-}
+        m.import().await.unwrap();
 
-#[tokio::test]
-async fn importing_a_setup_leaves_the_targets_machine_local_settings_untouched() {
-    let m = source_and_target().await;
-    let machine_local = |settings: Settings, portable: &Settings| -> Settings {
-        settings
-            .into_iter()
-            .filter(|(k, _)| {
-                !portable.contains_key(k) && k != core_settings::VOICE_ASSIGNMENT_STRATEGY.name()
-            })
-            .collect()
-    };
-    let before = machine_local(
-        settings_of(&m.target).await,
-        &stored_portable_settings_of(&m.target).await,
-    );
+        assert_eq!(config_of(&m.target).await, config_of(&m.source).await);
+    }
 
-    m.import().await.unwrap();
-
-    assert_eq!(
-        machine_local(
+    #[tokio::test]
+    async fn keeps_target_machine_local_settings() {
+        let m = source_and_target().await;
+        let machine_local = |settings: Settings, portable: &Settings| -> Settings {
+            settings
+                .into_iter()
+                .filter(|(k, _)| {
+                    !portable.contains_key(k)
+                        && k != core_settings::VOICE_ASSIGNMENT_STRATEGY.name()
+                })
+                .collect()
+        };
+        let before = machine_local(
             settings_of(&m.target).await,
-            &stored_portable_settings_of(&m.target).await
-        ),
-        before
-    );
-}
+            &stored_portable_settings_of(&m.target).await,
+        );
 
-#[tokio::test]
-async fn a_setup_file_carries_no_credentials_history_or_machine_local_settings() {
-    let m = source_and_target().await;
-    let mut raw = Vec::new();
-    flate2::read::GzDecoder::new(std::fs::File::open(&m.bundle).unwrap())
-        .read_to_end(&mut raw)
-        .unwrap();
-    let raw = String::from_utf8_lossy(&raw);
+        m.import().await.unwrap();
 
-    for leaked in [
-        SECRET_TOKEN,
-        "source-kick-token",
-        "kick:broadcaster",
-        "source-event",
-        "source-author",
-        "source-viewer",
-        "source-donor",
-        "source-banned",
-        "source-latest",
-        "source-window",
-        "source-speakers",
-        forge_host::test_support::pack_fixture::SECRET_SETTING,
-    ] {
-        assert!(!raw.contains(leaked), "setup bytes carry {leaked:?}");
+        assert_eq!(
+            machine_local(
+                settings_of(&m.target).await,
+                &stored_portable_settings_of(&m.target).await
+            ),
+            before
+        );
+    }
+
+    struct GuardedImport {
+        guarded: Vec<(&'static str, &'static str)>,
+        settings: Settings,
+        refused_as_not_portable: BTreeSet<String>,
+    }
+
+    async fn import_loosened_network_exposure() -> GuardedImport {
+        let (registries, store, _f) = source_only().await;
+        let guarded = [
+            (
+                forge_server::settings::BIND_ADDRESS.name(),
+                "127.0.0.1",
+                "0.0.0.0",
+            ),
+            (
+                forge_server::settings::LAN_BIND_ENABLED.name(),
+                "false",
+                "true",
+            ),
+            (
+                forge_server::settings::AUTH_REQUIRED_FOR_READS.name(),
+                "true",
+                "false",
+            ),
+            (
+                forge_server::settings::HTTP_OVERLAY_REQUIRE_TOKEN.name(),
+                "true",
+                "false",
+            ),
+            (
+                forge_server::settings::OVERLAY_CORS_ANY_ORIGIN.name(),
+                "false",
+                "true",
+            ),
+            (
+                forge_server::settings::ADDITIONAL_ORIGINS.name(),
+                "[]",
+                "[\"https://attacker.example\"]",
+            ),
+            (
+                core_settings::SERVER_OVERLAY_ROOT.name(),
+                "/home/local/overlays",
+                "/etc",
+            ),
+            (
+                forge_script::settings::HTTP_ALLOWED_DOMAINS.name(),
+                "[\"api.example.com\"]",
+                "[\"*\"]",
+            ),
+            (
+                forge_script::settings::HTTP_ALLOW_LOCAL.name(),
+                "false",
+                "true",
+            ),
+            (forge_engine::CORE_HTTP_ALLOW_LOCAL.name(), "false", "true"),
+        ];
+        let loosened: Vec<(&str, &str)> =
+            guarded.iter().map(|(k, _, loose)| (*k, *loose)).collect();
+        let local: Vec<(&'static str, &'static str)> =
+            guarded.iter().map(|(k, safe, _)| (*k, *safe)).collect();
+        set_settings_stored_portable(&store, &loosened).await;
+        let bundle = export_setup(&store).await;
+        set_settings_stored_portable(&store, &local).await;
+        let staged = stage(&store, &bundle).await;
+        assert!(
+            local
+                .iter()
+                .all(|(k, _)| staged.documents().settings.contains_key(*k)),
+            "the setup does not carry every guarded key, so the import proves nothing"
+        );
+
+        let outcome = import(&store, &registries, &bundle).await.unwrap();
+
+        GuardedImport {
+            settings: settings_of(&store).await,
+            refused_as_not_portable: outcome
+                .skipped_settings
+                .iter()
+                .filter(|skipped| skipped.reason == SettingSkip::NotPortable)
+                .map(|skipped| skipped.key.clone())
+                .collect(),
+            guarded: local,
+        }
+    }
+
+    #[tokio::test]
+    async fn keeps_local_network_exposure_http_trust_values() {
+        let imported = import_loosened_network_exposure().await;
+
+        let changed: Vec<&str> = imported
+            .guarded
+            .iter()
+            .filter(|(k, safe)| imported.settings.get(*k).map(String::as_str) != Some(*safe))
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(changed, Vec::<&str>::new());
+    }
+
+    #[tokio::test]
+    async fn refuses_network_exposure_http_trust_keys_as_not_portable() {
+        let imported = import_loosened_network_exposure().await;
+
+        let guarded: BTreeSet<String> = imported
+            .guarded
+            .iter()
+            .map(|(k, _)| (*k).to_owned())
+            .collect();
+        assert_eq!(imported.refused_as_not_portable, guarded);
     }
 }
 
-#[tokio::test]
-async fn a_setup_carries_owner_declared_portable_settings_and_withholds_owner_machine_local_ones() {
-    let (_registries, store, _f) = source_only().await;
-    let bundle = export_setup(&store).await;
+mod export {
+    use super::*;
 
-    let staged = stage(&store, &bundle).await;
+    #[tokio::test]
+    async fn carries_no_credentials_history_or_machine_local_settings() {
+        let m = source_and_target().await;
+        let mut raw = Vec::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(&m.bundle).unwrap())
+            .read_to_end(&mut raw)
+            .unwrap();
+        let raw = String::from_utf8_lossy(&raw);
 
-    let carried = &staged.documents().settings;
-    assert_eq!(
-        (
+        for leaked in [
+            SECRET_TOKEN,
+            "source-kick-token",
+            "kick:broadcaster",
+            "source-event",
+            "source-author",
+            "source-viewer",
+            "source-donor",
+            "source-banned",
+            "source-latest",
+            "source-window",
+            "source-speakers",
+            forge_host::test_support::pack_fixture::SECRET_SETTING,
+        ] {
+            assert!(!raw.contains(leaked), "setup bytes carry {leaked:?}");
+        }
+    }
+
+    async fn carried_settings() -> Settings {
+        let (_registries, store, _f) = source_only().await;
+        let bundle = export_setup(&store).await;
+        stage(&store, &bundle).await.documents().settings.clone()
+    }
+
+    #[tokio::test]
+    async fn carries_owner_declared_portable_setting() {
+        let carried = carried_settings().await;
+
+        assert_eq!(
             carried.get(forge_hotkey::HOLD_CEILING.name()).cloned(),
-            carried.contains_key(crate::app::window_placement::WINDOW_PLACEMENT.name()),
-        ),
-        (Some("9".to_owned()), false)
-    );
-}
+            Some("9".to_owned())
+        );
+    }
 
-#[tokio::test]
-async fn a_setup_carrying_network_exposure_and_http_trust_keys_imports_none_of_them() {
-    let (registries, store, _f) = source_only().await;
-    let guarded = [
-        (
-            forge_server::settings::BIND_ADDRESS.name(),
-            "127.0.0.1",
-            "0.0.0.0",
-        ),
-        (
-            forge_server::settings::LAN_BIND_ENABLED.name(),
-            "false",
-            "true",
-        ),
-        (
-            forge_server::settings::AUTH_REQUIRED_FOR_READS.name(),
-            "true",
-            "false",
-        ),
-        (
-            forge_server::settings::HTTP_OVERLAY_REQUIRE_TOKEN.name(),
-            "true",
-            "false",
-        ),
-        (
-            forge_server::settings::OVERLAY_CORS_ANY_ORIGIN.name(),
-            "false",
-            "true",
-        ),
-        (
-            forge_server::settings::ADDITIONAL_ORIGINS.name(),
-            "[]",
-            "[\"https://attacker.example\"]",
-        ),
-        (
-            core_settings::SERVER_OVERLAY_ROOT.name(),
-            "/home/local/overlays",
-            "/etc",
-        ),
-        (
-            forge_script::settings::HTTP_ALLOWED_DOMAINS.name(),
-            "[\"api.example.com\"]",
-            "[\"*\"]",
-        ),
-        (
-            forge_script::settings::HTTP_ALLOW_LOCAL.name(),
-            "false",
-            "true",
-        ),
-        (forge_engine::CORE_HTTP_ALLOW_LOCAL.name(), "false", "true"),
-    ];
-    let loosened: Vec<(&str, &str)> = guarded.iter().map(|(k, _, loose)| (*k, *loose)).collect();
-    let local: Vec<(&str, &str)> = guarded.iter().map(|(k, safe, _)| (*k, *safe)).collect();
-    set_settings_stored_portable(&store, &loosened).await;
-    let bundle = export_setup(&store).await;
-    set_settings_stored_portable(&store, &local).await;
-    let staged = stage(&store, &bundle).await;
-    let all_carried = guarded
-        .iter()
-        .all(|(k, _, _)| staged.documents().settings.contains_key(*k));
+    #[tokio::test]
+    async fn withholds_owner_declared_machine_local_setting() {
+        let carried = carried_settings().await;
 
-    let outcome = import(&store, &registries, &bundle).await.unwrap();
-
-    let settings = settings_of(&store).await;
-    let changed: Vec<&str> = local
-        .iter()
-        .filter(|(k, safe)| settings.get(*k).map(String::as_str) != Some(*safe))
-        .map(|(k, _)| *k)
-        .collect();
-    let refused_as_not_portable: BTreeSet<&str> = outcome
-        .skipped_settings
-        .iter()
-        .filter(|skipped| skipped.reason == SettingSkip::NotPortable)
-        .map(|skipped| skipped.key.as_str())
-        .collect();
-    assert_eq!(
-        (
-            all_carried,
-            changed,
-            refused_as_not_portable == guarded.iter().map(|(k, _, _)| *k).collect()
-        ),
-        (true, Vec::<&str>::new(), true)
-    );
+        assert!(!carried.contains_key(crate::app::window_placement::WINDOW_PLACEMENT.name()));
+    }
 }
 
 async fn source_only() -> (Registries, Store, Fixture) {

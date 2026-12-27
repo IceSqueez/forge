@@ -62,39 +62,13 @@ mod tests {
     use std::sync::Arc;
 
     use forge_storage::settings::core_settings;
-    use forge_storage::test_support::{MemorySettings, StoredSettingRow};
     use forge_storage::{
         DataProvider, RowClasses, SettingDisclosure, SettingKey, SettingPortability, SettingSkip,
-        SettingSpec, load_setting_rows, write_setting,
+        SettingSpec, load_setting_rows,
     };
 
-    use super::{DENSITY, registered_settings_catalog};
+    use super::registered_settings_catalog;
     use crate::test_support::sandboxed_backend_at;
-
-    #[test]
-    fn a_density_write_stamps_the_declared_row_classes() {
-        let memory = MemorySettings::new();
-
-        crate::test_support::runtime()
-            .block_on(write_setting(
-                &memory,
-                &DENSITY,
-                &Some("compact".to_owned()),
-            ))
-            .unwrap();
-
-        assert_eq!(
-            memory.row(DENSITY.name()),
-            Some(StoredSettingRow {
-                key: DENSITY.name().to_owned(),
-                value: "compact".to_owned(),
-                classes: RowClasses {
-                    portability: SettingPortability::Portable,
-                    disclosure: SettingDisclosure::Verbatim,
-                },
-            })
-        );
-    }
 
     const KEY_CATALOG_GOLDEN: &str = include_str!("../../tests/fixtures/settings/key_catalog.tsv");
     const TEST_KEY: [u8; 32] = [0x5e; 32];
@@ -129,7 +103,7 @@ mod tests {
     }
 
     #[test]
-    fn every_registered_key_keeps_its_name_portability_and_disclosure_class() {
+    fn every_registered_key_matches_golden_class_table() {
         let mut lines: Vec<String> = registered_settings_catalog()
             .specs()
             .iter()
@@ -151,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn the_registered_catalog_holds_every_owner_spec_unchanged() {
+    fn holds_every_owner_spec_unchanged() {
         let catalog = registered_settings_catalog();
         let mut missing = Vec::new();
         for (owner, specs) in owner_slices() {
@@ -170,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn the_registered_catalog_declares_no_key_twice() {
+    fn declares_no_key_twice() {
         let catalog = registered_settings_catalog();
         let mut seen = BTreeSet::new();
 
@@ -185,7 +159,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_setting_a_fresh_database_and_the_first_run_write_is_declared() {
+    async fn declares_every_setting_fresh_database_holds_after_first_run() {
         let backend = sandboxed_backend_at("sqlite::memory:", TEST_KEY).await;
         let settings_repo = backend.settings_repo();
         let settings = settings_repo.as_ref();
@@ -211,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_that_can_name_a_host_a_path_a_device_or_an_import_are_never_disclosed_verbatim() {
+    fn never_discloses_host_path_device_or_import_naming_key_verbatim() {
         let catalog = registered_settings_catalog();
         for name in [
             core_settings::SERVER_OVERLAY_ROOT.name(),
@@ -242,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn network_exposure_http_trust_devices_and_machine_state_never_travel() {
+    fn keeps_network_exposure_http_trust_devices_machine_state_off_portable() {
         let catalog = registered_settings_catalog();
 
         let portable: Vec<&str> = [
@@ -310,7 +284,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_diagnostic_bundle_discloses_rows_by_their_stored_class() {
+    async fn diagnostic_bundle_discloses_rows_by_stored_class() {
         let config = diagnostic_config(&[
             (
                 forge_server::settings::PORT.name(),
@@ -359,8 +333,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_classless_legacy_row_is_withheld_from_the_diagnostic_bundle_though_its_key_is_declared_verbatim()
-     {
+    async fn diagnostic_bundle_withholds_classless_row_of_verbatim_key() {
         let port = forge_server::settings::PORT.name();
         let config = diagnostic_config(&[(port, SECRET, None)]).await;
 

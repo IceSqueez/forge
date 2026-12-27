@@ -9,6 +9,7 @@ use forge_ui_base::{
 };
 
 use crate::app::i18n::{app_catalogs, install_language};
+use rstest::rstest;
 
 const PROBE_EN: &str = "msg-probe-count = { $count ->\n    [one] { $count } item\n   *[other] { $count } items\n}\nmsg-probe-when = At { $when }\nmsg-probe-took = Took { $span }\nmsg-probe-service = Via { $service }\nmsg-probe-site = On { $site }\nmsg-probe-raw = Said { $text }\nmsg-probe-ratio = Ratio { $ratio }\nmsg-probe-plain = Plain\n";
 
@@ -44,26 +45,44 @@ fn primary(message: &MessageRef) -> String {
     plain(&resolve_message(message).primary)
 }
 
-#[test]
-fn integration_and_platform_args_render_brand_names() {
+#[rstest]
+#[case::integration_arg(
+    MessageRef::new(MessageCode::from_static("probe", "service"))
+        .with_arg("service", IntegrationId::from_static("discord")),
+    "Via Discord"
+)]
+#[case::platform_arg(
+    MessageRef::new(MessageCode::from_static("probe", "site")).with_arg("site", PlatformId::YouTube),
+    "On YouTube"
+)]
+fn brand_arg_renders_brand_name(#[case] message: MessageRef, #[case] expected: &str) {
     install(Language::En);
-    let integration = MessageRef::new(MessageCode::from_static("probe", "service"))
-        .with_arg("service", IntegrationId::from_static("discord"));
-    let platform = MessageRef::new(MessageCode::from_static("probe", "site"))
-        .with_arg("site", PlatformId::YouTube);
 
-    assert_eq!(
-        (primary(&integration), primary(&platform)),
-        ("Via Discord".to_owned(), "On YouTube".to_owned())
-    );
+    assert_eq!(primary(&message), expected);
 }
 
 fn raw(arg: impl Into<MessageArg>) -> String {
     primary(&MessageRef::new(MessageCode::from_static("probe", "raw")).with_arg("text", arg))
 }
 
+fn time_format_field(key: &str) -> MessageArg {
+    MessageArg::StepFields {
+        kind: "core.time.format".to_owned(),
+        keys: vec![key.to_owned()],
+    }
+}
+
+#[rstest]
+#[case::labelled("format_string", "Said Date pattern")]
+#[case::unlabelled("no_such_field", "Said no_such_field")]
+fn step_field_renders_short_label_falling_back_to_key(#[case] key: &str, #[case] expected: &str) {
+    install(Language::En);
+
+    assert_eq!(raw(time_format_field(key)), expected);
+}
+
 #[test]
-fn step_fields_render_each_key_by_its_short_label_or_by_the_key_when_it_has_none() {
+fn step_fields_render_joined_in_declared_order() {
     install(Language::En);
 
     let rendered = raw(MessageArg::StepFields {
@@ -81,18 +100,17 @@ fn step_fields_render_each_key_by_its_short_label_or_by_the_key_when_it_has_none
     );
 }
 
-#[test]
-fn the_test_donation_label_resolves_in_the_active_language() {
+#[rstest]
+#[case::en(Language::En, "Send test donation")]
+#[case::uk(Language::Uk, "Надіслати тестовий донат")]
+fn donation_quick_action_label_resolves_in_active_language(
+    #[case] language: Language,
+    #[case] expected: &str,
+) {
     let label =
         forge_platform_core::test_donation_quick_action(&IntegrationId::new("donatello")).label;
 
-    install_language(Language::En);
-    let english = user_text_string(&label);
-    install_language(Language::Uk);
-    let ukrainian = user_text_string(&label);
+    install_language(language);
 
-    assert_eq!(
-        (english.as_str(), ukrainian.as_str()),
-        ("Send test donation", "Надіслати тестовий донат")
-    );
+    assert_eq!(user_text_string(&label), expected);
 }

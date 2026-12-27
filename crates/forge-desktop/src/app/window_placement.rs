@@ -283,6 +283,8 @@ impl WindowPlacementRecorder {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const PRIMARY_ID: u64 = 1;
@@ -356,325 +358,222 @@ mod tests {
         })
     }
 
-    #[test]
-    fn restore_with_honored_origin_places_window_on_its_saved_display() {
-        let partly_off_right_x = PRIMARY_WIDTH - WINDOW_WIDTH / 2.0;
-        let one_pixel_overlap_x = PRIMARY_WIDTH - 1.0;
-        let flush_right_x = PRIMARY_WIDTH - WINDOW_WIDTH;
-        let oversized_width = SECONDARY_WIDTH + WINDOW_WIDTH;
-        let oversized_height = SECONDARY_HEIGHT + WINDOW_HEIGHT;
-        let cases = [
-            (
-                "inside the secondary display keeps exact bounds",
-                windowed(
-                    rect(2000.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(SECONDARY_UUID),
+    fn window_at(x: f32, y: f32) -> Bounds<Pixels> {
+        rect(x, y, WINDOW_WIDTH, WINDOW_HEIGHT)
+    }
+
+    mod restore_with_honored_origin {
+        use super::*;
+
+        #[rstest]
+        #[case::inside_secondary_display_keeps_exact_bounds(
+            windowed(window_at(2000.0, 100.0), Some(SECONDARY_UUID)),
+            restored_windowed(window_at(2000.0, 100.0), SECONDARY_ID)
+        )]
+        #[case::partly_off_right_edge_is_pulled_back(
+            windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH / 2.0, 100.0), Some(PRIMARY_UUID)),
+            restored_windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH, 100.0), PRIMARY_ID)
+        )]
+        #[case::one_pixel_overlap_restores_on_display(
+            windowed(window_at(PRIMARY_WIDTH - 1.0, 100.0), Some(PRIMARY_UUID)),
+            restored_windowed(window_at(PRIMARY_WIDTH - WINDOW_WIDTH, 100.0), PRIMARY_ID)
+        )]
+        #[case::under_top_bar_is_pushed_into_visible_area(
+            windowed(window_at(100.0, 0.0), Some(PRIMARY_UUID)),
+            restored_windowed(window_at(100.0, PRIMARY_TOP_BAR), PRIMARY_ID)
+        )]
+        #[case::partly_off_top_left_corner_is_pulled_back(
+            windowed(window_at(-100.0, -100.0), Some(PRIMARY_UUID)),
+            restored_windowed(window_at(0.0, PRIMARY_TOP_BAR), PRIMARY_ID)
+        )]
+        #[case::larger_than_visible_area_is_fitted(
+            windowed(
+                rect(
+                    PRIMARY_WIDTH,
+                    0.0,
+                    SECONDARY_WIDTH + WINDOW_WIDTH,
+                    SECONDARY_HEIGHT + WINDOW_HEIGHT
                 ),
-                restored_windowed(
-                    rect(2000.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    SECONDARY_ID,
-                ),
+                Some(SECONDARY_UUID)
             ),
-            (
-                "partly off the right edge is pulled back inside",
-                windowed(
-                    rect(partly_off_right_x, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-                restored_windowed(
-                    rect(flush_right_x, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    PRIMARY_ID,
-                ),
-            ),
-            (
-                "one pixel of overlap still restores on the display",
-                windowed(
-                    rect(one_pixel_overlap_x, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-                restored_windowed(
-                    rect(flush_right_x, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    PRIMARY_ID,
-                ),
-            ),
-            (
-                "under the top bar is pushed down into the visible area",
-                windowed(
-                    rect(100.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-                restored_windowed(
-                    rect(100.0, PRIMARY_TOP_BAR, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    PRIMARY_ID,
-                ),
-            ),
-            (
-                "partly off the top left corner is pulled back inside",
-                windowed(
-                    rect(-100.0, -100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-                restored_windowed(
-                    rect(0.0, PRIMARY_TOP_BAR, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    PRIMARY_ID,
-                ),
-            ),
-            (
-                "larger than the visible area is fitted to it",
-                windowed(
-                    rect(PRIMARY_WIDTH, 0.0, oversized_width, oversized_height),
-                    Some(SECONDARY_UUID),
-                ),
-                restored_windowed(
-                    rect(PRIMARY_WIDTH, 0.0, SECONDARY_WIDTH, SECONDARY_HEIGHT),
-                    SECONDARY_ID,
-                ),
-            ),
-        ];
-        for (name, saved, expected) in cases {
-            assert_eq!(
-                restore_placement(&saved, &two_displays(), true),
-                expected,
-                "{name}"
-            );
+            restored_windowed(
+                rect(PRIMARY_WIDTH, 0.0, SECONDARY_WIDTH, SECONDARY_HEIGHT),
+                SECONDARY_ID
+            )
+        )]
+        fn places_window_on_its_saved_display(
+            #[case] saved: WindowPlacement,
+            #[case] expected: Option<RestoredPlacement>,
+        ) {
+            assert_eq!(restore_placement(&saved, &two_displays(), true), expected);
+        }
+
+        #[rstest]
+        #[case::rect_on_other_display(windowed(window_at(2000.0, 100.0), Some(PRIMARY_UUID)))]
+        #[case::rect_only_touches_saved_display_edge(windowed(
+            window_at(PRIMARY_WIDTH, 100.0),
+            Some(PRIMARY_UUID)
+        ))]
+        #[case::saved_display_disconnected(windowed(window_at(100.0, 100.0), Some(UNKNOWN_UUID)))]
+        #[case::no_saved_display(windowed(window_at(100.0, 100.0), None))]
+        fn rejects_unplaceable_saved_display(#[case] saved: WindowPlacement) {
+            assert_eq!(restore_placement(&saved, &two_displays(), true), None);
         }
     }
 
-    #[test]
-    fn restore_with_honored_origin_rejects_unplaceable_saved_display() {
-        let cases = [
-            (
-                "rect lies on another display than the saved one",
-                windowed(
-                    rect(2000.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-            ),
-            (
-                "rect only touches the saved display edge",
-                windowed(
-                    rect(PRIMARY_WIDTH, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-            ),
-            (
-                "saved display is no longer connected",
-                windowed(
-                    rect(100.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(UNKNOWN_UUID),
-                ),
-            ),
-            (
-                "no saved display",
-                windowed(rect(100.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT), None),
-            ),
-        ];
-        for (name, saved) in cases {
-            assert_eq!(
-                restore_placement(&saved, &two_displays(), true),
-                None,
-                "{name}"
-            );
-        }
-    }
+    mod restore_without_honored_origin {
+        use super::*;
 
-    #[test]
-    fn restore_without_honored_origin_zeroes_origin_and_fits_size() {
-        let wider_than_primary = PRIMARY_WIDTH + WINDOW_WIDTH / 2.0;
-        let taller_than_primary = PRIMARY_HEIGHT;
-        let primary_visible_height = PRIMARY_HEIGHT - PRIMARY_TOP_BAR;
-        let cases = [
-            (
-                "saved display bounds the size, not the first display",
-                windowed(
-                    rect(2000.0, 300.0, wider_than_primary, taller_than_primary),
-                    Some(SECONDARY_UUID),
-                ),
-                two_displays(),
-                rect(0.0, 0.0, wider_than_primary, taller_than_primary),
-            ),
-            (
-                "unknown saved display falls back to the first display",
-                windowed(
-                    rect(500.0, 300.0, wider_than_primary, taller_than_primary),
-                    Some(UNKNOWN_UUID),
-                ),
-                two_displays(),
-                rect(0.0, 0.0, PRIMARY_WIDTH, primary_visible_height),
-            ),
-            (
-                "no saved display falls back to the first display",
-                windowed(
-                    rect(500.0, 300.0, wider_than_primary, taller_than_primary),
-                    None,
-                ),
-                two_displays(),
-                rect(0.0, 0.0, PRIMARY_WIDTH, primary_visible_height),
-            ),
-            (
-                "fitting size keeps the saved size",
-                windowed(
-                    rect(500.0, 300.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-                    Some(PRIMARY_UUID),
-                ),
-                two_displays(),
-                rect(0.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-            ),
-            (
-                "no displays keeps the saved size",
-                windowed(
-                    rect(500.0, 300.0, wider_than_primary, taller_than_primary),
-                    Some(PRIMARY_UUID),
-                ),
-                Vec::new(),
-                rect(0.0, 0.0, wider_than_primary, taller_than_primary),
-            ),
-        ];
-        for (name, saved, displays, expected) in cases {
+        const WIDER_THAN_PRIMARY: f32 = PRIMARY_WIDTH + WINDOW_WIDTH / 2.0;
+        const TALLER_THAN_PRIMARY: f32 = PRIMARY_HEIGHT;
+        const PRIMARY_VISIBLE_HEIGHT: f32 = PRIMARY_HEIGHT - PRIMARY_TOP_BAR;
+
+        fn oversized_at(x: f32, display_uuid: Option<&str>) -> WindowPlacement {
+            windowed(
+                rect(x, 300.0, WIDER_THAN_PRIMARY, TALLER_THAN_PRIMARY),
+                display_uuid,
+            )
+        }
+
+        #[rstest]
+        #[case::saved_display_bounds_size(
+            oversized_at(2000.0, Some(SECONDARY_UUID)),
+            two_displays(),
+            rect(0.0, 0.0, WIDER_THAN_PRIMARY, TALLER_THAN_PRIMARY)
+        )]
+        #[case::unknown_saved_display_falls_back_to_first_display(
+            oversized_at(500.0, Some(UNKNOWN_UUID)),
+            two_displays(),
+            rect(0.0, 0.0, PRIMARY_WIDTH, PRIMARY_VISIBLE_HEIGHT)
+        )]
+        #[case::no_saved_display_falls_back_to_first_display(
+            oversized_at(500.0, None),
+            two_displays(),
+            rect(0.0, 0.0, PRIMARY_WIDTH, PRIMARY_VISIBLE_HEIGHT)
+        )]
+        #[case::fitting_size_is_kept(
+            windowed(window_at(500.0, 300.0), Some(PRIMARY_UUID)),
+            two_displays(),
+            rect(0.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT)
+        )]
+        #[case::no_displays_keeps_saved_size(
+            oversized_at(500.0, Some(PRIMARY_UUID)),
+            Vec::new(),
+            rect(0.0, 0.0, WIDER_THAN_PRIMARY, TALLER_THAN_PRIMARY)
+        )]
+        fn zeroes_origin_fitting_size(
+            #[case] saved: WindowPlacement,
+            #[case] displays: Vec<DisplayArea>,
+            #[case] expected: Bounds<Pixels>,
+        ) {
             assert_eq!(
                 restore_placement(&saved, &displays, false),
                 Some(RestoredPlacement {
                     bounds: WindowBounds::Windowed(expected),
                     display_id: None,
-                }),
-                "{name}"
+                })
             );
         }
     }
 
-    #[test]
-    fn restore_rejects_non_finite_or_non_positive_geometry() {
-        let valid = windowed(
-            rect(100.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT),
-            Some(PRIMARY_UUID),
-        );
-        let cases = [
-            (
-                "nan x",
-                WindowPlacement {
-                    x: f32::NAN,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "infinite y",
-                WindowPlacement {
-                    y: f32::INFINITY,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "nan width",
-                WindowPlacement {
-                    width: f32::NAN,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "infinite height",
-                WindowPlacement {
-                    height: f32::INFINITY,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "negative infinite width",
-                WindowPlacement {
-                    width: f32::NEG_INFINITY,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "zero width",
-                WindowPlacement {
-                    width: 0.0,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "zero height",
-                WindowPlacement {
-                    height: 0.0,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "negative width",
-                WindowPlacement {
-                    width: -1.0,
-                    ..valid.clone()
-                },
-            ),
-            (
-                "negative height",
-                WindowPlacement {
-                    height: -1.0,
-                    ..valid.clone()
-                },
-            ),
-        ];
-        for (name, saved) in cases {
-            for origin_honored in [true, false] {
-                assert_eq!(
-                    restore_placement(&saved, &two_displays(), origin_honored),
-                    None,
-                    "{name}, origin_honored={origin_honored}"
-                );
-            }
-        }
-    }
+    mod restore_placement {
+        use super::*;
 
-    #[test]
-    fn restore_maps_each_mode_to_its_window_bounds_variant() {
-        let bounds = rect(100.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT);
-        let cases = [
-            (WindowMode::Windowed, WindowBounds::Windowed(bounds)),
-            (WindowMode::Maximized, WindowBounds::Maximized(bounds)),
-            (WindowMode::Fullscreen, WindowBounds::Fullscreen(bounds)),
-        ];
-        for (mode, expected) in cases {
-            let saved = placement(mode, bounds, Some(PRIMARY_UUID));
-            let restored =
-                restore_placement(&saved, &two_displays(), true).map(|restored| restored.bounds);
-            assert_eq!(restored, Some(expected), "{mode:?}");
+        fn valid() -> WindowPlacement {
+            windowed(window_at(100.0, 100.0), Some(PRIMARY_UUID))
         }
-    }
 
-    #[test]
-    fn capture_then_restore_round_trips_every_window_bounds_variant() {
-        let bounds = rect(2000.0, 100.0, WINDOW_WIDTH, WINDOW_HEIGHT);
-        for original in [
-            WindowBounds::Windowed(bounds),
-            WindowBounds::Maximized(bounds),
-            WindowBounds::Fullscreen(bounds),
-        ] {
-            let captured = WindowPlacement::capture(original, Some(SECONDARY_UUID.to_string()));
+        #[rstest]
+        fn rejects_non_finite_or_non_positive_geometry(
+            #[values(
+                WindowPlacement { x: f32::NAN, ..valid() },
+                WindowPlacement { y: f32::INFINITY, ..valid() },
+                WindowPlacement { width: f32::NAN, ..valid() },
+                WindowPlacement { height: f32::INFINITY, ..valid() },
+                WindowPlacement { width: f32::NEG_INFINITY, ..valid() },
+                WindowPlacement { width: 0.0, ..valid() },
+                WindowPlacement { height: 0.0, ..valid() },
+                WindowPlacement { width: -1.0, ..valid() },
+                WindowPlacement { height: -1.0, ..valid() }
+            )]
+            saved: WindowPlacement,
+            #[values(true, false)] origin_honored: bool,
+        ) {
             assert_eq!(
-                restore_placement(&captured, &two_displays(), true),
+                super::super::restore_placement(&saved, &two_displays(), origin_honored),
+                None
+            );
+        }
+
+        #[rstest]
+        #[case::windowed(WindowMode::Windowed, WindowBounds::Windowed)]
+        #[case::maximized(WindowMode::Maximized, WindowBounds::Maximized)]
+        #[case::fullscreen(WindowMode::Fullscreen, WindowBounds::Fullscreen)]
+        fn maps_mode_to_its_window_bounds_variant(
+            #[case] mode: WindowMode,
+            #[case] variant: fn(Bounds<Pixels>) -> WindowBounds,
+        ) {
+            let bounds = window_at(100.0, 100.0);
+            let saved = placement(mode, bounds, Some(PRIMARY_UUID));
+
+            let restored = super::super::restore_placement(&saved, &two_displays(), true)
+                .map(|restored| restored.bounds);
+
+            assert_eq!(restored, Some(variant(bounds)));
+        }
+
+        #[rstest]
+        #[case::windowed(WindowBounds::Windowed)]
+        #[case::maximized(WindowBounds::Maximized)]
+        #[case::fullscreen(WindowBounds::Fullscreen)]
+        fn round_trips_captured_window_bounds(#[case] variant: fn(Bounds<Pixels>) -> WindowBounds) {
+            let original = variant(window_at(2000.0, 100.0));
+
+            let captured = WindowPlacement::capture(original, Some(SECONDARY_UUID.to_string()));
+
+            assert_eq!(
+                super::super::restore_placement(&captured, &two_displays(), true),
                 Some(RestoredPlacement {
                     bounds: original,
                     display_id: Some(DisplayId::new(SECONDARY_ID)),
-                }),
-                "{original:?}"
+                })
             );
         }
     }
 
-    #[test]
-    fn placement_json_uses_snake_case_mode_and_round_trips() {
-        let bounds = rect(-1280.0, 50.5, WINDOW_WIDTH, WINDOW_HEIGHT);
-        let cases = [
-            (WindowMode::Windowed, "windowed", Some(PRIMARY_UUID)),
-            (WindowMode::Maximized, "maximized", None),
-            (WindowMode::Fullscreen, "fullscreen", Some(SECONDARY_UUID)),
-        ];
-        for (mode, wire_name, display_uuid) in cases {
-            let saved = placement(mode, bounds, display_uuid);
-            let json = serde_json::to_value(&saved).expect("placement serializes");
-            assert_eq!(json["mode"], wire_name, "{mode:?}");
+    mod placement_json {
+        use super::*;
+
+        fn saved(mode: WindowMode, display_uuid: Option<&str>) -> WindowPlacement {
+            placement(
+                mode,
+                rect(-1280.0, 50.5, WINDOW_WIDTH, WINDOW_HEIGHT),
+                display_uuid,
+            )
+        }
+
+        #[rstest]
+        #[case::windowed(WindowMode::Windowed, "windowed")]
+        #[case::maximized(WindowMode::Maximized, "maximized")]
+        #[case::fullscreen(WindowMode::Fullscreen, "fullscreen")]
+        fn writes_snake_case_mode(#[case] mode: WindowMode, #[case] wire_name: &str) {
+            let json = serde_json::to_value(saved(mode, None)).expect("placement serializes");
+
+            assert_eq!(json["mode"], wire_name);
+        }
+
+        #[rstest]
+        #[case::windowed_on_primary(WindowMode::Windowed, Some(PRIMARY_UUID))]
+        #[case::maximized_without_display(WindowMode::Maximized, None)]
+        #[case::fullscreen_on_secondary(WindowMode::Fullscreen, Some(SECONDARY_UUID))]
+        fn round_trips(#[case] mode: WindowMode, #[case] display_uuid: Option<&str>) {
+            let original = saved(mode, display_uuid);
+            let json = serde_json::to_value(&original).expect("placement serializes");
+
             let back: WindowPlacement =
                 serde_json::from_value(json).expect("placement deserializes");
-            assert_eq!(back, saved, "{mode:?}");
+
+            assert_eq!(back, original);
         }
     }
 }

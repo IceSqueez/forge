@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn escape_only_dismisses_the_dialog(cx: &mut TestAppContext) {
+    fn escape_only_dismisses(cx: &mut TestAppContext) {
         let (heard, vcx) = open_dialog(cx);
 
         vcx.simulate_keystrokes("escape");
@@ -125,7 +125,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_click_outside_the_card_only_dismisses_the_dialog(cx: &mut TestAppContext) {
+    fn click_outside_card_only_dismisses(cx: &mut TestAppContext) {
         let (heard, vcx) = open_dialog(cx);
 
         vcx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());
@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_dialog_offers_keep_editing_save_and_discard(cx: &mut TestAppContext) {
+    fn offers_keep_editing_save_discard(cx: &mut TestAppContext) {
         let (heard, vcx) = open_dialog(cx);
 
         let mut y = 0.0;

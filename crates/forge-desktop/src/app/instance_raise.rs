@@ -169,58 +169,65 @@ mod endpoint {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use tokio::io::{AsyncWriteExt as _, duplex};
 
     use super::*;
 
-    #[tokio::test]
-    async fn the_exact_request_is_a_raise() {
-        let (mut client, server) = duplex(RAISE_REQUEST.len());
-        client.write_all(RAISE_REQUEST).await.unwrap();
+    mod read_raise_request {
+        use super::*;
 
-        assert!(read_raise_request(server).await);
-    }
+        #[tokio::test]
+        async fn raises_on_exact_request() {
+            let (mut client, server) = duplex(RAISE_REQUEST.len());
+            client.write_all(RAISE_REQUEST).await.unwrap();
 
-    #[tokio::test]
-    async fn anything_but_the_exact_request_is_no_raise() {
-        for sent in [
-            &b"forge-raisE\n"[..],
-            &b"GET / HTTP/1.1\r\n"[..],
-            &b"forge-raise"[..],
-            &[][..],
-        ] {
+            assert!(super::super::read_raise_request(server).await);
+        }
+
+        #[rstest]
+        #[case::wrong_case(b"forge-raisE\n")]
+        #[case::http_request(b"GET / HTTP/1.1\r\n")]
+        #[case::missing_newline(b"forge-raise")]
+        #[case::empty(b"")]
+        #[tokio::test]
+        async fn ignores_anything_but_exact_request(#[case] sent: &[u8]) {
             let (mut client, server) = duplex(64);
             client.write_all(sent).await.unwrap();
             drop(client);
 
-            assert!(!read_raise_request(server).await, "{sent:?}");
+            assert!(!super::super::read_raise_request(server).await);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn gives_up_on_silent_client_at_read_timeout() {
+            let (mut client, server) = duplex(64);
+            client.write_all(&RAISE_REQUEST[..1]).await.unwrap();
+            let started = tokio::time::Instant::now();
+
+            let raised = super::super::read_raise_request(server).await;
+
+            assert!(!raised);
+            assert_eq!(started.elapsed(), REQUEST_READ_TIMEOUT);
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_client_that_stays_silent_is_given_up_on_at_the_read_timeout() {
-        let (mut client, server) = duplex(64);
-        client.write_all(&RAISE_REQUEST[..1]).await.unwrap();
-        let started = tokio::time::Instant::now();
-
-        let raised = read_raise_request(server).await;
-
-        assert!(!raised);
-        assert_eq!(started.elapsed(), REQUEST_READ_TIMEOUT);
-    }
-
     #[test]
-    fn a_raise_is_not_forwarded_once_nobody_listens() {
+    fn raise_is_not_forwarded_once_nobody_listens() {
         let (requests, listener) = mpsc::unbounded_channel();
+        let forwarded_while_listening = forward_request(&requests);
 
-        assert!(forward_request(&requests));
         drop(listener);
-        assert!(!forward_request(&requests));
+
+        assert_eq!(
+            (forwarded_while_listening, forward_request(&requests)),
+            (true, false)
+        );
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_second_launch_reaches_the_listener_past_a_leftover_socket_file() {
+    async fn second_launch_reaches_listener_past_leftover_socket_file() {
         let data_dir = tempfile::tempdir().unwrap();
         std::fs::write(data_dir.path().join("forge.sock"), b"").unwrap();
         let mut requests = listen(data_dir.path()).unwrap();
@@ -235,7 +242,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn asking_with_no_running_instance_fails() {
+    fn asking_fails_without_running_instance() {
         let data_dir = tempfile::tempdir().unwrap();
 
         assert!(ask_running_instance(data_dir.path()).is_err());

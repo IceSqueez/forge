@@ -110,6 +110,7 @@ mod tests {
     use forge_storage::Language;
     use forge_transfer::{RESTORE_MARKER_FILE, RestoreRollback, restore_staging_root};
     use gpui::TestAppContext;
+    use rstest::rstest;
     use std::path::PathBuf;
     use std::time::Duration;
     use tempfile::TempDir;
@@ -139,10 +140,6 @@ mod tests {
         })
     }
 
-    fn kinds(toasts: &[(ToastKind, String)]) -> Vec<ToastKind> {
-        toasts.iter().map(|(kind, _)| *kind).collect()
-    }
-
     fn data_dir_with_marker(marker: &str) -> TempDir {
         let data = TempDir::new().unwrap();
         std::fs::write(data.path().join(RESTORE_MARKER_FILE), marker).unwrap();
@@ -150,125 +147,140 @@ mod tests {
         data
     }
 
-    #[test]
-    fn unavailable_lock_defers_a_pending_restore_and_keeps_its_marker() {
-        let data = data_dir_with_marker(r#"{"format":1,"staging":"staged"}"#);
+    mod unavailable_lock {
+        use super::*;
 
-        let outcome = settle_pending_restore(data.path(), false).unwrap();
+        #[test]
+        fn defers_pending_restore_keeping_its_marker() {
+            let data = data_dir_with_marker(r#"{"format":1,"staging":"staged"}"#);
 
-        assert_eq!(
-            (outcome, data.path().join(RESTORE_MARKER_FILE).is_file()),
-            (
-                RestoreOutcome::Deferred {
-                    reason: RestoreDeferral::InstanceLockUnavailable
-                },
-                true
-            )
-        );
-    }
+            let outcome = settle_pending_restore(data.path(), false).unwrap();
 
-    #[test]
-    fn unavailable_lock_leaves_staging_the_marker_does_not_name_in_place() {
-        let data = data_dir_with_marker(r#"{"format":1,"staging":"staged"}"#);
-        let unmarked = restore_staging_root(data.path()).join("older");
-        std::fs::create_dir_all(&unmarked).unwrap();
+            assert_eq!(
+                (outcome, data.path().join(RESTORE_MARKER_FILE).is_file()),
+                (
+                    RestoreOutcome::Deferred {
+                        reason: RestoreDeferral::InstanceLockUnavailable
+                    },
+                    true
+                )
+            );
+        }
 
-        settle_pending_restore(data.path(), false).unwrap();
+        #[test]
+        fn leaves_staging_marker_does_not_name_in_place() {
+            let data = data_dir_with_marker(r#"{"format":1,"staging":"staged"}"#);
+            let unmarked = restore_staging_root(data.path()).join("older");
+            std::fs::create_dir_all(&unmarked).unwrap();
 
-        assert!(unmarked.is_dir());
-    }
+            settle_pending_restore(data.path(), false).unwrap();
 
-    #[test]
-    fn unavailable_lock_without_a_marker_reports_nothing_pending() {
-        let data = TempDir::new().unwrap();
+            assert!(unmarked.is_dir());
+        }
 
-        let outcome = settle_pending_restore(data.path(), false).unwrap();
+        #[test]
+        fn reports_nothing_pending_without_marker() {
+            let data = TempDir::new().unwrap();
 
-        assert_eq!(outcome, RestoreOutcome::NonePending);
-    }
+            let outcome = settle_pending_restore(data.path(), false).unwrap();
 
-    #[test]
-    fn acquired_lock_settles_the_pending_restore() {
-        let data = data_dir_with_marker("not json");
-
-        let outcome = settle_pending_restore(data.path(), true).unwrap();
-
-        assert_eq!(
-            outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::MarkerUnreadable
-            }
-        );
-    }
-
-    #[gpui::test]
-    fn each_settled_restore_raises_one_sticky_toast_of_its_severity(cx: &mut TestAppContext) {
-        for (outcome, expected) in [
-            (RestoreOutcome::NonePending, vec![]),
-            (
-                RestoreOutcome::Applied {
-                    pre_restore_snapshot: PathBuf::from("/data/backups/pre-restore"),
-                },
-                vec![ToastKind::Success],
-            ),
-            (
-                RestoreOutcome::RolledBack {
-                    reason: RestoreRollback::Interrupted,
-                },
-                vec![ToastKind::Error],
-            ),
-            (
-                RestoreOutcome::Deferred {
-                    reason: RestoreDeferral::UpdateInProgress,
-                },
-                vec![ToastKind::Warn],
-            ),
-        ] {
-            let label = format!("{outcome:?}");
-            assert_eq!(kinds(&toasts_after_boot(cx, outcome)), expected, "{label}");
+            assert_eq!(outcome, RestoreOutcome::NonePending);
         }
     }
 
-    #[gpui::test]
-    fn the_applied_toast_names_the_pre_restore_snapshot(cx: &mut TestAppContext) {
-        let toasts = toasts_after_boot(
-            cx,
+    mod acquired_lock {
+        use super::*;
+
+        #[test]
+        fn rolls_back_unreadable_marker() {
+            let data = data_dir_with_marker("not json");
+
+            let outcome = settle_pending_restore(data.path(), true).unwrap();
+
+            assert_eq!(
+                outcome,
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::MarkerUnreadable
+                }
+            );
+        }
+    }
+
+    mod boot_toast {
+        use super::*;
+
+        #[rstest]
+        #[case::none_pending(RestoreOutcome::NonePending, vec![])]
+        #[case::applied(
             RestoreOutcome::Applied {
-                pre_restore_snapshot: PathBuf::from("/data/backups/forge-pre-restore-xyz"),
+                pre_restore_snapshot: PathBuf::from("/data/backups/pre-restore"),
             },
-        );
-
-        assert!(toasts[0].1.contains("forge-pre-restore-xyz"), "{toasts:?}");
-    }
-
-    #[gpui::test]
-    fn a_failed_rollback_shows_the_underlying_error(cx: &mut TestAppContext) {
-        let toasts = toasts_after_boot(
-            cx,
+            vec![ToastKind::Success]
+        )]
+        #[case::rolled_back(
             RestoreOutcome::RolledBack {
-                reason: RestoreRollback::Failed {
-                    error: "disk full while swapping".to_owned(),
+                reason: RestoreRollback::Interrupted,
+            },
+            vec![ToastKind::Error]
+        )]
+        #[case::deferred(
+            RestoreOutcome::Deferred {
+                reason: RestoreDeferral::UpdateInProgress,
+            },
+            vec![ToastKind::Warn]
+        )]
+        fn kind_matches_outcome(#[case] outcome: RestoreOutcome, #[case] expected: Vec<ToastKind>) {
+            let mut cx = TestAppContext::single();
+
+            let kinds: Vec<ToastKind> = toasts_after_boot(&mut cx, outcome)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect();
+
+            assert_eq!(kinds, expected);
+        }
+
+        #[gpui::test]
+        fn names_pre_restore_snapshot_when_applied(cx: &mut TestAppContext) {
+            let toasts = toasts_after_boot(
+                cx,
+                RestoreOutcome::Applied {
+                    pre_restore_snapshot: PathBuf::from("/data/backups/forge-pre-restore-xyz"),
                 },
-            },
-        );
+            );
 
-        assert!(
-            toasts[0].1.contains("disk full while swapping"),
-            "{toasts:?}"
-        );
-    }
+            assert!(toasts[0].1.contains("forge-pre-restore-xyz"), "{toasts:?}");
+        }
 
-    #[gpui::test]
-    fn the_boot_outcome_is_reported_only_once(cx: &mut TestAppContext) {
-        toasts_after_boot(
-            cx,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::StagingMissing,
-            },
-        );
+        #[gpui::test]
+        fn shows_underlying_error_when_rollback_failed(cx: &mut TestAppContext) {
+            let toasts = toasts_after_boot(
+                cx,
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::Failed {
+                        error: "disk full while swapping".to_owned(),
+                    },
+                },
+            );
 
-        cx.update(raise_boot_restore_toast);
+            assert!(
+                toasts[0].1.contains("disk full while swapping"),
+                "{toasts:?}"
+            );
+        }
 
-        assert_eq!(cx.update(|cx| cx.global::<Toasts>().items().len()), 1);
+        #[gpui::test]
+        fn raises_only_once(cx: &mut TestAppContext) {
+            toasts_after_boot(
+                cx,
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::StagingMissing,
+                },
+            );
+
+            cx.update(raise_boot_restore_toast);
+
+            assert_eq!(cx.update(|cx| cx.global::<Toasts>().items().len()), 1);
+        }
     }
 }

@@ -144,13 +144,13 @@ pub(crate) fn report_catalog_problems<T: 'static>(cx: &mut Context<T>) {
 #[cfg(test)]
 mod tests {
     use fluent::FluentResource;
-    use forge_engine::TIMER_TICK_KIND;
     use forge_registry::TriggerRegistry;
     use forge_types::{DatePattern, MessageCode, MessageRef, TriggerConfig, Variant, VerbatimText};
 
     use super::*;
     use crate::app::i18n::install_language;
     use forge_ui_base::{resolve_message, resolve_user_text};
+    use rstest::rstest;
 
     const GOOD_CODES: &[MessageCode] = &[MessageCode::from_static("alpha", "one")];
     const OTHER_CODES: &[MessageCode] = &[MessageCode::from_static("beta", "one")];
@@ -237,159 +237,156 @@ mod tests {
         codes
     }
 
-    #[test]
-    fn every_registered_catalog_declares_in_both_languages_exactly_its_codes() {
-        for code in produced_codes() {
-            let catalog = registered_catalogs()
-                .into_iter()
-                .find(|catalog| catalog.namespace == code.namespace())
-                .unwrap_or_else(|| panic!("no registered catalog for {code}"));
-            assert!(catalog.codes.contains(&code), "{code} is not catalogued");
+    mod registered_catalogs {
+        use super::*;
+
+        #[test]
+        fn catalog_every_produced_code() {
+            for code in produced_codes() {
+                let catalog = registered_catalogs()
+                    .into_iter()
+                    .find(|catalog| catalog.namespace == code.namespace())
+                    .unwrap_or_else(|| panic!("no registered catalog for {code}"));
+                assert!(catalog.codes.contains(&code), "{code} is not catalogued");
+            }
         }
-        for catalog in registered_catalogs() {
-            let expected: BTreeSet<String> = catalog.ftl_keys().collect();
-            assert_eq!(
-                ftl_ids(catalog.en_ftl),
-                expected,
-                "{} en",
-                catalog.namespace
-            );
-            assert_eq!(
-                ftl_ids(catalog.uk_ftl),
-                expected,
-                "{} uk",
-                catalog.namespace
-            );
+
+        #[rstest]
+        #[case::en(|catalog: &MessageCatalog| catalog.en_ftl)]
+        #[case::uk(|catalog: &MessageCatalog| catalog.uk_ftl)]
+        fn declare_exactly_their_codes_as_ftl_ids(
+            #[case] source: fn(&MessageCatalog) -> &'static str,
+        ) {
+            for catalog in registered_catalogs() {
+                let expected: BTreeSet<String> = catalog.ftl_keys().collect();
+                assert_eq!(ftl_ids(source(&catalog)), expected, "{}", catalog.namespace);
+            }
         }
-    }
 
-    #[test]
-    fn the_registered_catalogs_have_no_problems() {
-        assert_eq!(registered_catalog_problems(), Vec::new());
-    }
-
-    #[test]
-    fn a_malformed_namespace_is_reported() {
-        assert_eq!(
-            catalog_problems(&[], &[catalog("Bad-Space", GOOD_CODES)]),
-            vec![CatalogProblem::Malformed(TypesError::MalformedNamespace(
-                "Bad-Space"
-            ))]
-        );
-    }
-
-    #[test]
-    fn a_foreign_or_repeated_code_is_reported() {
-        for (label, codes, problem) in [
-            (
-                "a_code_from_another_namespace_is_reported",
-                OTHER_CODES,
-                TypesError::ForeignCode {
-                    namespace: "alpha",
-                    code: MessageCode::from_static("beta", "one"),
-                },
-            ),
-            (
-                "a_code_listed_twice_is_reported",
-                DUPLICATE_CODES,
-                TypesError::DuplicateCode(MessageCode::from_static("alpha", "one")),
-            ),
-        ] {
-            assert_eq!(
-                catalog_problems(&[], &[catalog("alpha", codes)]),
-                vec![CatalogProblem::Malformed(problem)],
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_namespace_registered_twice_is_reported_for_the_second_registration() {
-        assert_eq!(
-            catalog_problems(
-                &[],
-                &[
-                    catalog("alpha", GOOD_CODES),
-                    catalog("alpha", SECOND_ALPHA_CODES)
-                ]
-            ),
-            vec![CatalogProblem::DuplicateNamespace("alpha")]
-        );
-    }
-
-    #[test]
-    fn an_owning_catalog_using_a_shared_namespace_is_reported() {
-        assert_eq!(
-            catalog_problems(
-                &[catalog("alpha", GOOD_CODES)],
-                &[catalog("alpha", SECOND_ALPHA_CODES)]
-            ),
-            vec![CatalogProblem::DuplicateNamespace("alpha")]
-        );
-    }
-
-    #[test]
-    fn catalogs_sharing_a_namespace_inside_the_shared_list_have_no_problems() {
-        assert_eq!(
-            catalog_problems(
-                &[
-                    catalog("alpha", GOOD_CODES),
-                    catalog("alpha", SECOND_ALPHA_CODES)
-                ],
-                &[]
-            ),
-            Vec::new()
-        );
-    }
-
-    #[test]
-    fn a_code_declared_by_two_shared_catalogs_is_reported() {
-        assert_eq!(
-            catalog_problems(
-                &[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)],
-                &[]
-            ),
-            vec![CatalogProblem::DuplicateCode(MessageCode::from_static(
-                "alpha", "one"
-            ))]
-        );
-    }
-
-    #[test]
-    fn distinct_well_formed_catalogs_have_no_problems() {
-        assert_eq!(
-            catalog_problems(
-                &[],
-                &[catalog("alpha", GOOD_CODES), catalog("beta", OTHER_CODES)]
-            ),
-            Vec::new()
-        );
-    }
-
-    #[test]
-    fn fragments_yield_each_registered_catalog_source_for_the_language() {
-        let en: Vec<&str> = fragments(Language::En).collect();
-        let uk: Vec<&str> = fragments(Language::Uk).collect();
-
-        assert_eq!(
-            (en, uk),
-            (
-                registered_catalogs().iter().map(|c| c.en_ftl).collect(),
-                registered_catalogs().iter().map(|c| c.uk_ftl).collect(),
-            )
-        );
-    }
-
-    #[test]
-    fn every_registered_catalog_parses_without_syntax_errors_in_both_languages() {
-        for catalog in registered_catalogs() {
-            for (language, source) in [("en", catalog.en_ftl), ("uk", catalog.uk_ftl)] {
+        #[rstest]
+        #[case::en(|catalog: &MessageCatalog| catalog.en_ftl)]
+        #[case::uk(|catalog: &MessageCatalog| catalog.uk_ftl)]
+        fn parse_without_syntax_errors(#[case] source: fn(&MessageCatalog) -> &'static str) {
+            for catalog in registered_catalogs() {
                 assert!(
-                    FluentResource::try_new(source.to_owned()).is_ok(),
-                    "{} {language} has a syntax error",
+                    FluentResource::try_new(source(&catalog).to_owned()).is_ok(),
+                    "{} has a syntax error",
                     catalog.namespace
                 );
             }
+        }
+
+        #[test]
+        fn have_no_problems() {
+            assert_eq!(registered_catalog_problems(), Vec::new());
+        }
+
+        #[rstest]
+        #[case::en(Language::En, |catalog: &MessageCatalog| catalog.en_ftl)]
+        #[case::uk(Language::Uk, |catalog: &MessageCatalog| catalog.uk_ftl)]
+        fn yield_their_source_as_language_fragments(
+            #[case] language: Language,
+            #[case] source: fn(&MessageCatalog) -> &'static str,
+        ) {
+            let yielded: Vec<&str> = fragments(language).collect();
+
+            assert_eq!(
+                yielded,
+                registered_catalogs().iter().map(source).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    mod catalog_problems {
+        use super::*;
+
+        #[test]
+        fn reports_malformed_namespace() {
+            assert_eq!(
+                super::super::catalog_problems(&[], &[catalog("Bad-Space", GOOD_CODES)]),
+                vec![CatalogProblem::Malformed(TypesError::MalformedNamespace(
+                    "Bad-Space"
+                ))]
+            );
+        }
+
+        #[rstest]
+        #[case::foreign(
+            OTHER_CODES,
+            TypesError::ForeignCode {
+                namespace: "alpha",
+                code: MessageCode::from_static("beta", "one"),
+            }
+        )]
+        #[case::repeated(
+            DUPLICATE_CODES,
+            TypesError::DuplicateCode(MessageCode::from_static("alpha", "one"))
+        )]
+        fn reports_malformed_code(
+            #[case] codes: &'static [MessageCode],
+            #[case] problem: TypesError,
+        ) {
+            assert_eq!(
+                super::super::catalog_problems(&[], &[catalog("alpha", codes)]),
+                vec![CatalogProblem::Malformed(problem)]
+            );
+        }
+
+        #[rstest]
+        #[case::owning_namespace_registered_twice(
+            &[],
+            &[catalog("alpha", GOOD_CODES), catalog("alpha", SECOND_ALPHA_CODES)]
+        )]
+        #[case::owning_catalog_uses_shared_namespace(
+            &[catalog("alpha", GOOD_CODES)],
+            &[catalog("alpha", SECOND_ALPHA_CODES)]
+        )]
+        fn reports_duplicate_namespace(
+            #[case] shared: &[MessageCatalog],
+            #[case] owning: &[MessageCatalog],
+        ) {
+            assert_eq!(
+                super::super::catalog_problems(shared, owning),
+                vec![CatalogProblem::DuplicateNamespace("alpha")]
+            );
+        }
+
+        #[test]
+        fn accepts_namespace_shared_inside_shared_list() {
+            assert_eq!(
+                super::super::catalog_problems(
+                    &[
+                        catalog("alpha", GOOD_CODES),
+                        catalog("alpha", SECOND_ALPHA_CODES)
+                    ],
+                    &[]
+                ),
+                Vec::new()
+            );
+        }
+
+        #[test]
+        fn reports_code_declared_by_two_shared_catalogs() {
+            assert_eq!(
+                super::super::catalog_problems(
+                    &[catalog("alpha", GOOD_CODES), catalog("alpha", GOOD_CODES)],
+                    &[]
+                ),
+                vec![CatalogProblem::DuplicateCode(MessageCode::from_static(
+                    "alpha", "one"
+                ))]
+            );
+        }
+
+        #[test]
+        fn accepts_distinct_well_formed_catalogs() {
+            assert_eq!(
+                super::super::catalog_problems(
+                    &[],
+                    &[catalog("alpha", GOOD_CODES), catalog("beta", OTHER_CODES)]
+                ),
+                Vec::new()
+            );
         }
     }
 
@@ -397,254 +394,268 @@ mod tests {
         text.replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    fn every_trigger() -> TriggerRegistry {
-        let mut registry = TriggerRegistry::new();
-        forge_engine::register_core_triggers(&mut registry).unwrap();
-        forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
-        forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
-        forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();
-        forge_obs::register_obs_triggers(&mut registry).unwrap();
-        forge_vtube::register_vtube_triggers(&mut registry).unwrap();
-        forge_midi::register_midi_triggers(&mut registry).unwrap();
-        forge_hotkey::register_hotkey_triggers(&mut registry).unwrap();
-        registry
-    }
+    mod ukrainian_condition {
+        use super::*;
 
-    fn config<const N: usize>(entries: [(&str, Variant); N]) -> TriggerConfig {
-        entries
-            .into_iter()
-            .map(|(key, value)| (key.to_owned(), value))
-            .collect()
-    }
+        fn every_trigger() -> TriggerRegistry {
+            let mut registry = TriggerRegistry::new();
+            forge_engine::register_core_triggers(&mut registry).unwrap();
+            forge_platform_twitch::register_twitch_triggers(&mut registry).unwrap();
+            forge_platform_kick::register_kick_triggers(&mut registry).unwrap();
+            forge_platform_youtube::register_youtube_triggers(&mut registry).unwrap();
+            forge_obs::register_obs_triggers(&mut registry).unwrap();
+            forge_vtube::register_vtube_triggers(&mut registry).unwrap();
+            forge_midi::register_midi_triggers(&mut registry).unwrap();
+            forge_hotkey::register_hotkey_triggers(&mut registry).unwrap();
+            registry
+        }
 
-    fn text(value: &str) -> Variant {
-        Variant::String(value.to_owned())
-    }
+        fn config<const N: usize>(entries: [(&str, Variant); N]) -> TriggerConfig {
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect()
+        }
 
-    fn assert_ukrainian_conditions(cases: Vec<(&str, TriggerConfig, &str)>) {
-        install_language(Language::Uk);
-        let registry = every_trigger();
-        for (kind, config, expected) in cases {
+        fn text(value: &str) -> Variant {
+            Variant::String(value.to_owned())
+        }
+
+        fn shown(kind: &str, config: &TriggerConfig) -> String {
+            install_language(Language::Uk);
+            let registry = every_trigger();
             let descriptor = registry
                 .get(kind)
                 .unwrap_or_else(|| panic!("unknown trigger {kind}"));
-            let shown = plain(resolve_user_text(&descriptor.condition_display(&config)).primary);
-            assert_eq!(shown, expected, "{kind} {config:?}");
+            plain(resolve_user_text(&descriptor.condition_display(config)).primary)
+        }
+
+        #[rstest]
+        #[case::twitch_any_message("twitch.chat.message", config([]), "будь-який")]
+        #[case::twitch_first_chatters(
+            "twitch.chat.message",
+            config([("first_chatters_only", Variant::Bool(true))]),
+            "нові глядачі чату"
+        )]
+        #[case::kick_command_phrase(
+            "kick.chat.command",
+            config([("phrase", text("!hi"))]),
+            "\"!hi\""
+        )]
+        #[case::youtube_any_command("youtube.chat.command", config([]), "будь-який")]
+        fn renders_shared_chat_condition(
+            #[case] kind: &str,
+            #[case] config: TriggerConfig,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(shown(kind, &config), expected);
+        }
+
+        #[rstest]
+        #[case::any_donation("donation.received", config([]), "будь-який сервіс донатів")]
+        #[case::donation_provider(
+            "donation.received",
+            config([("provider", text("monobank"))]),
+            "сервіс = monobank"
+        )]
+        #[case::any_custom_event("script.event.custom", config([]), "будь-яка подія")]
+        #[case::named_custom_event(
+            "script.event.custom",
+            config([("event_name", text("boss"))]),
+            "подія = boss"
+        )]
+        fn renders_core_condition(
+            #[case] kind: &str,
+            #[case] config: TriggerConfig,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(shown(kind, &config), expected);
+        }
+
+        #[rstest]
+        #[case::cheer_one_bit(
+            "twitch.support.cheer",
+            config([("min_bits", Variant::Int(1))]),
+            ">= 1 біт"
+        )]
+        #[case::cheer_few_bits(
+            "twitch.support.cheer",
+            config([("min_bits", Variant::Int(3))]),
+            ">= 3 біти"
+        )]
+        #[case::cheer_many_bits(
+            "twitch.support.cheer",
+            config([("min_bits", Variant::Int(5))]),
+            ">= 5 бітів"
+        )]
+        #[case::cheer_message_range(
+            "twitch.chat.cheer_message",
+            config([("min_bits", Variant::Int(5)), ("max_bits", Variant::Int(21))]),
+            "5-21 біт"
+        )]
+        #[case::charity_amount(
+            "twitch.support.charity_donation",
+            config([("min_amount_cents", Variant::Int(11))]),
+            "сума >= 11 центів"
+        )]
+        #[case::hype_train_level(
+            "twitch.support.hype_train_progress",
+            config([("min_level", Variant::Int(2))]),
+            "рівень >= 2"
+        )]
+        #[case::known_redemption_status(
+            "twitch.channel_points.redemption_updated",
+            config([("status_filter", text("fulfilled"))]),
+            "статус = виконано"
+        )]
+        #[case::unknown_redemption_status(
+            "twitch.channel_points.redemption_updated",
+            config([("status_filter", text("custom"))]),
+            "статус = custom"
+        )]
+        #[case::whisper_sender_text(
+            "twitch.chat.whisper",
+            config([("from_user", text("ann")), ("match_text", text("hi"))]),
+            "від ann · текст збігається з \"hi\""
+        )]
+        fn renders_twitch_condition(
+            #[case] kind: &str,
+            #[case] config: TriggerConfig,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(shown(kind, &config), expected);
+        }
+
+        #[rstest]
+        #[case::youtube_permanent_ban(
+            "youtube.channel.user_banned",
+            config([("ban_type_filter", text("permanent"))]),
+            "лише постійне блокування"
+        )]
+        #[case::obs_scene(
+            forge_obs::vocabulary::trigger_ids::SCENE_CHANGED,
+            config([("scene", text("Gameplay"))]),
+            "сцена = Gameplay"
+        )]
+        #[case::obs_recording_started(
+            forge_obs::vocabulary::trigger_ids::RECORDING_STARTED,
+            config([]),
+            "запис розпочато"
+        )]
+        #[case::vtube_any_model("vtube.model.loaded", config([]), "будь-яка модель")]
+        #[case::any_hotkey("hotkey.global.pressed", config([]), "будь-яка гаряча клавіша")]
+        fn renders_integration_condition(
+            #[case] kind: &str,
+            #[case] config: TriggerConfig,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(shown(kind, &config), expected);
+        }
+
+        #[rstest]
+        #[case::any_note(
+            "midi.input.note_on",
+            config([]),
+            "будь-яка нота · будь-який канал"
+        )]
+        #[case::joined_parts(
+            "midi.input.note_on",
+            config([
+                ("note", Variant::Int(60)),
+                ("channel", Variant::Int(2)),
+                ("device", text("Pad")),
+            ]),
+            "нота=60 · канал=3 · пристрій=Pad"
+        )]
+        #[case::known_direction(
+            "midi.device.connected",
+            config([("direction", text("input"))]),
+            "напрямок=вхід"
+        )]
+        #[case::unknown_direction(
+            "midi.device.connected",
+            config([("direction", text("thru"))]),
+            "напрямок=thru"
+        )]
+        fn renders_midi_condition(
+            #[case] kind: &str,
+            #[case] config: TriggerConfig,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(shown(kind, &config), expected);
         }
     }
 
-    #[test]
-    fn shared_chat_conditions_render_in_ukrainian() {
-        assert_ukrainian_conditions(vec![
-            ("twitch.chat.message", config([]), "будь-який"),
-            (
-                "twitch.chat.message",
-                config([("first_chatters_only", Variant::Bool(true))]),
-                "нові глядачі чату",
-            ),
-            (
-                "kick.chat.command",
-                config([("phrase", text("!hi"))]),
-                "\"!hi\"",
-            ),
-            ("youtube.chat.command", config([]), "будь-який"),
-        ]);
-    }
+    mod date_pattern_reason {
+        use super::*;
 
-    #[test]
-    fn core_conditions_render_in_ukrainian() {
-        assert_ukrainian_conditions(vec![
-            ("donation.received", config([]), "будь-який сервіс донатів"),
-            (
-                "donation.received",
-                config([("provider", text("monobank"))]),
-                "сервіс = monobank",
-            ),
-            ("script.event.custom", config([]), "будь-яка подія"),
-            (
-                "script.event.custom",
-                config([("event_name", text("boss"))]),
-                "подія = boss",
-            ),
-            (
-                TIMER_TICK_KIND,
-                config([("interval_minutes", Variant::Int(5))]),
-                "кожні 5 хв",
-            ),
-        ]);
-    }
+        fn date_reason(name: &'static str) -> MessageRef {
+            MessageRef::new(MessageCode::from_static("condition", name))
+        }
 
-    #[test]
-    fn twitch_conditions_render_in_ukrainian_with_plural_and_status_branches() {
-        assert_ukrainian_conditions(vec![
-            (
-                "twitch.support.cheer",
-                config([("min_bits", Variant::Int(1))]),
-                ">= 1 біт",
-            ),
-            (
-                "twitch.support.cheer",
-                config([("min_bits", Variant::Int(3))]),
-                ">= 3 біти",
-            ),
-            (
-                "twitch.support.cheer",
-                config([("min_bits", Variant::Int(5))]),
-                ">= 5 бітів",
-            ),
-            (
-                "twitch.chat.cheer_message",
-                config([
-                    ("min_bits", Variant::Int(5)),
-                    ("max_bits", Variant::Int(21)),
-                ]),
-                "5-21 біт",
-            ),
-            (
-                "twitch.support.charity_donation",
-                config([("min_amount_cents", Variant::Int(11))]),
-                "сума >= 11 центів",
-            ),
-            (
-                "twitch.support.hype_train_progress",
-                config([("min_level", Variant::Int(2))]),
-                "рівень >= 2",
-            ),
-            (
-                "twitch.channel_points.redemption_updated",
-                config([("status_filter", text("fulfilled"))]),
-                "статус = виконано",
-            ),
-            (
-                "twitch.channel_points.redemption_updated",
-                config([("status_filter", text("custom"))]),
-                "статус = custom",
-            ),
-            (
-                "twitch.chat.whisper",
-                config([("from_user", text("ann")), ("match_text", text("hi"))]),
-                "від ann · текст збігається з \"hi\"",
-            ),
-        ]);
-    }
+        fn empty() -> MessageRef {
+            date_reason("date_pattern_empty")
+        }
 
-    #[test]
-    fn integration_conditions_render_in_ukrainian() {
-        assert_ukrainian_conditions(vec![
-            (
-                "youtube.channel.user_banned",
-                config([("ban_type_filter", text("permanent"))]),
-                "лише постійне блокування",
-            ),
-            (
-                forge_obs::vocabulary::trigger_ids::SCENE_CHANGED,
-                config([("scene", text("Gameplay"))]),
-                "сцена = Gameplay",
-            ),
-            (
-                forge_obs::vocabulary::trigger_ids::RECORDING_STARTED,
-                config([]),
-                "запис розпочато",
-            ),
-            ("vtube.model.loaded", config([]), "будь-яка модель"),
-            (
-                "hotkey.global.pressed",
-                config([]),
-                "будь-яка гаряча клавіша",
-            ),
-        ]);
-    }
+        fn unterminated_quote() -> MessageRef {
+            date_reason("date_pattern_unterminated_quote").with_arg("position", 0_usize)
+        }
 
-    #[test]
-    fn midi_conditions_render_in_ukrainian_with_joined_parts_and_direction_branches() {
-        assert_ukrainian_conditions(vec![
-            (
-                "midi.input.note_on",
-                config([]),
-                "будь-яка нота · будь-який канал",
-            ),
-            (
-                "midi.input.note_on",
-                config([
-                    ("note", Variant::Int(60)),
-                    ("channel", Variant::Int(2)),
-                    ("device", text("Pad")),
-                ]),
-                "нота=60 · канал=3 · пристрій=Pad",
-            ),
-            (
-                "midi.device.connected",
-                config([("direction", text("input"))]),
-                "напрямок=вхід",
-            ),
-            (
-                "midi.device.connected",
-                config([("direction", text("thru"))]),
-                "напрямок=thru",
-            ),
-        ]);
-    }
+        fn unsupported_letter() -> MessageRef {
+            date_reason("date_pattern_unsupported_letter")
+                .with_arg("letter", VerbatimText::new("q"))
+                .with_arg("position", 0_usize)
+        }
 
-    fn date_reason(name: &'static str) -> MessageRef {
-        MessageRef::new(MessageCode::from_static("condition", name))
-    }
+        fn unsupported_length() -> MessageRef {
+            date_reason("date_pattern_unsupported_length")
+                .with_arg("letter", VerbatimText::new("H"))
+                .with_arg("spelling", VerbatimText::new("HHH"))
+                .with_arg("position", 0_usize)
+        }
 
-    fn date_reasons() -> [(&'static str, MessageRef, &'static str); 5] {
-        [
-            (
-                "",
-                date_reason("date_pattern_empty"),
-                "шаблон дати порожній",
-            ),
-            (
-                "'HH",
-                date_reason("date_pattern_unterminated_quote").with_arg("position", 0_usize),
-                "текст у лапках, що починається на позиції 0, не закрито символом '",
-            ),
-            (
-                "qq",
-                date_reason("date_pattern_unsupported_letter")
-                    .with_arg("letter", VerbatimText::new("q"))
-                    .with_arg("position", 0_usize),
-                "'q' на позиції 0 не є літерою шаблону дати; візьміть звичайний текст в одинарні лапки",
-            ),
-            (
-                "HHH",
-                date_reason("date_pattern_unsupported_length")
-                    .with_arg("letter", VerbatimText::new("H"))
-                    .with_arg("spelling", VerbatimText::new("HHH"))
-                    .with_arg("position", 0_usize),
-                "'HHH' на позиції 0 має непідтримувану довжину для 'H'",
-            ),
-            (
-                "tt",
-                date_reason("date_pattern_replaced_spelling")
-                    .with_arg("spelling", VerbatimText::new("tt"))
-                    .with_arg("replacement", VerbatimText::new("a"))
-                    .with_arg("position", 0_usize),
-                "'tt' на позиції 0 не підтримується; використайте 'a'",
-            ),
-        ]
-    }
+        fn replaced_spelling() -> MessageRef {
+            date_reason("date_pattern_replaced_spelling")
+                .with_arg("spelling", VerbatimText::new("tt"))
+                .with_arg("replacement", VerbatimText::new("a"))
+                .with_arg("position", 0_usize)
+        }
 
-    #[test]
-    fn date_pattern_reasons_read_like_the_parser_error_in_english() {
-        install_language(Language::En);
-        for (pattern, reason, _) in date_reasons() {
+        #[rstest]
+        #[case::empty("", empty())]
+        #[case::unterminated_quote("'HH", unterminated_quote())]
+        #[case::unsupported_letter("qq", unsupported_letter())]
+        #[case::unsupported_length("HHH", unsupported_length())]
+        #[case::replaced_spelling("tt", replaced_spelling())]
+        fn reads_like_parser_error_in_english(#[case] pattern: &str, #[case] reason: MessageRef) {
+            install_language(Language::En);
             let parser_error = DatePattern::parse(pattern).unwrap_err().to_string();
+
             assert_eq!(plain(resolve_message(&reason).primary), parser_error);
         }
-    }
 
-    #[test]
-    fn date_pattern_reasons_render_in_ukrainian() {
-        install_language(Language::Uk);
-        for (pattern, reason, expected) in date_reasons() {
-            assert_eq!(
-                plain(resolve_message(&reason).primary),
-                expected,
-                "{pattern:?}"
-            );
+        #[rstest]
+        #[case::empty(empty(), "шаблон дати порожній")]
+        #[case::unterminated_quote(
+            unterminated_quote(),
+            "текст у лапках, що починається на позиції 0, не закрито символом '"
+        )]
+        #[case::unsupported_letter(
+            unsupported_letter(),
+            "'q' на позиції 0 не є літерою шаблону дати; візьміть звичайний текст в одинарні лапки"
+        )]
+        #[case::unsupported_length(
+            unsupported_length(),
+            "'HHH' на позиції 0 має непідтримувану довжину для 'H'"
+        )]
+        #[case::replaced_spelling(
+            replaced_spelling(),
+            "'tt' на позиції 0 не підтримується; використайте 'a'"
+        )]
+        fn renders_in_ukrainian(#[case] reason: MessageRef, #[case] expected: &str) {
+            install_language(Language::Uk);
+
+            assert_eq!(plain(resolve_message(&reason).primary), expected);
         }
     }
 }

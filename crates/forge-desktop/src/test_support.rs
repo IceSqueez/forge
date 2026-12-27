@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use forge_types::{ActionId, EventId};
 
 pub(crate) use forge_host::test_support::{
-    SettingWrite, held_queue_scheduler, paused_runtime, pump, runtime, test_backend,
-    worker_runtime, writes_to,
+    SettingWrite, held_queue_scheduler, paused_runtime, pump, runtime, test_backend, worker_runtime,
 };
 pub(crate) use forge_integration_lifecycle::test_support::start_failure;
 pub(crate) use forge_ui_base::test_support::{
@@ -62,167 +61,163 @@ pub(crate) fn hold_one_dispatch(
     pump(rt);
 }
 
-#[gpui::test]
-fn a_quiet_runtime_proves_slow_blocking_work_and_its_awaiting_task_finished(
-    cx: &mut gpui::TestAppContext,
-) {
-    let rt = runtime();
-    let finished = Arc::new(AtomicUsize::new(0));
-    let recorded = Arc::clone(&finished);
-    rt.spawn(async move {
-        tokio::task::spawn_blocking(|| std::thread::sleep(std::time::Duration::from_millis(20)))
-            .await
-            .expect("first job");
-        tokio::task::spawn_blocking(move || recorded.store(1, Ordering::SeqCst))
-            .await
-            .expect("second job");
-    });
+mod settle_runtime_work {
+    use super::*;
 
-    settle_runtime_work(cx, &rt);
-
-    assert_eq!(finished.load(Ordering::SeqCst), 1);
-}
-
-#[gpui::test]
-fn a_quiet_runtime_lets_a_chain_longer_than_any_pump_run_to_its_end(cx: &mut gpui::TestAppContext) {
-    const NESTED_SPAWNS: usize = 300;
-
-    fn descend(depth: usize, bottom: Arc<AtomicUsize>) {
-        tokio::spawn(async move {
-            tokio::task::yield_now().await;
-            if depth == 0 {
-                bottom.store(1, Ordering::SeqCst);
-            } else {
-                descend(depth - 1, bottom);
-            }
-        });
-    }
-
-    let rt = runtime();
-    let reached_the_bottom = Arc::new(AtomicUsize::new(0));
-    {
-        let _entered = rt.enter();
-        descend(NESTED_SPAWNS, Arc::clone(&reached_the_bottom));
-    }
-
-    settle_runtime_work(cx, &rt);
-
-    assert_eq!(reached_the_bottom.load(Ordering::SeqCst), 1);
-}
-
-#[gpui::test]
-fn a_task_parked_on_a_gate_does_not_keep_the_runtime_from_going_quiet(
-    cx: &mut gpui::TestAppContext,
-) {
-    let rt = runtime();
-    let (gate, gated) = tokio::sync::oneshot::channel::<()>();
-    let waiting = rt.spawn(gated);
-
-    settle_runtime_work(cx, &rt);
-
-    assert!(!waiting.is_finished());
-    drop(gate);
-}
-
-const BLOCKING_HOPS: usize = 5;
-const SLOW_BLOCKING_JOB: std::time::Duration = std::time::Duration::from_millis(20);
-
-#[gpui::test]
-fn a_quiet_paused_runtime_proves_a_detached_slow_blocking_job_finished(
-    cx: &mut gpui::TestAppContext,
-) {
-    let rt = paused_runtime();
-    let finished = Arc::new(AtomicUsize::new(0));
-    let recorded = Arc::clone(&finished);
-    drop(rt.spawn_blocking(move || {
-        std::thread::sleep(SLOW_BLOCKING_JOB);
-        recorded.store(1, Ordering::SeqCst);
-    }));
-
-    settle_paused_runtime_work(cx, &rt);
-
-    assert_eq!(finished.load(Ordering::SeqCst), 1);
-}
-
-#[gpui::test]
-fn a_quiet_runtime_proves_every_blocking_hop_of_a_task_that_stays_alive_finished(
-    cx: &mut gpui::TestAppContext,
-) {
-    let rt = runtime();
-    let hops = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&hops);
-    let (gate, gated) = tokio::sync::oneshot::channel::<()>();
-    rt.spawn(async move {
-        for _ in 0..BLOCKING_HOPS {
-            let hop = Arc::clone(&counted);
-            tokio::task::spawn_blocking(move || {
-                std::thread::sleep(SLOW_BLOCKING_JOB);
-                hop.fetch_add(1, Ordering::SeqCst);
+    #[gpui::test]
+    fn waits_for_slow_blocking_work_awaited_by_task(cx: &mut gpui::TestAppContext) {
+        let rt = runtime();
+        let finished = Arc::new(AtomicUsize::new(0));
+        let recorded = Arc::clone(&finished);
+        rt.spawn(async move {
+            tokio::task::spawn_blocking(|| {
+                std::thread::sleep(std::time::Duration::from_millis(20))
             })
             .await
-            .expect("hop");
-        }
-        drop(gated.await);
-    });
+            .expect("first job");
+            tokio::task::spawn_blocking(move || recorded.store(1, Ordering::SeqCst))
+                .await
+                .expect("second job");
+        });
 
-    settle_runtime_work(cx, &rt);
+        settle_runtime_work(cx, &rt);
 
-    assert_eq!(hops.load(Ordering::SeqCst), BLOCKING_HOPS);
-    drop(gate);
-}
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+    }
 
-#[gpui::test]
-fn a_quiet_runtime_lets_an_exchange_between_the_ui_and_a_live_task_run_to_its_end(
-    cx: &mut gpui::TestAppContext,
-) {
-    const EXCHANGES: usize = 5;
+    #[gpui::test]
+    fn runs_spawn_chain_longer_than_any_pump_to_its_end(cx: &mut gpui::TestAppContext) {
+        const NESTED_SPAWNS: usize = 300;
 
-    let rt = runtime();
-    let (ask, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let (answer, mut answered) = tokio::sync::mpsc::unbounded_channel::<()>();
-    rt.spawn(async move {
-        while asked.recv().await.is_some() {
-            if answer.send(()).is_err() {
-                break;
-            }
-        }
-    });
-    let exchanged = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&exchanged);
-    cx.update(|cx| {
-        cx.spawn(async move |_| {
-            for _ in 0..EXCHANGES {
-                if ask.send(()).is_err() || answered.recv().await.is_none() {
-                    return;
+        fn descend(depth: usize, bottom: Arc<AtomicUsize>) {
+            tokio::spawn(async move {
+                tokio::task::yield_now().await;
+                if depth == 0 {
+                    bottom.store(1, Ordering::SeqCst);
+                } else {
+                    descend(depth - 1, bottom);
                 }
-                counted.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+
+        let rt = runtime();
+        let reached_the_bottom = Arc::new(AtomicUsize::new(0));
+        {
+            let _entered = rt.enter();
+            descend(NESTED_SPAWNS, Arc::clone(&reached_the_bottom));
+        }
+
+        settle_runtime_work(cx, &rt);
+
+        assert_eq!(reached_the_bottom.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn returns_while_task_stays_parked_on_gate(cx: &mut gpui::TestAppContext) {
+        let rt = runtime();
+        let (gate, gated) = tokio::sync::oneshot::channel::<()>();
+        let waiting = rt.spawn(gated);
+
+        settle_runtime_work(cx, &rt);
+
+        assert!(!waiting.is_finished());
+        drop(gate);
+    }
+
+    const BLOCKING_HOPS: usize = 5;
+    const SLOW_BLOCKING_JOB: std::time::Duration = std::time::Duration::from_millis(20);
+
+    #[gpui::test]
+    fn waits_for_detached_slow_blocking_job_on_paused_runtime(cx: &mut gpui::TestAppContext) {
+        let rt = paused_runtime();
+        let finished = Arc::new(AtomicUsize::new(0));
+        let recorded = Arc::clone(&finished);
+        drop(rt.spawn_blocking(move || {
+            std::thread::sleep(SLOW_BLOCKING_JOB);
+            recorded.store(1, Ordering::SeqCst);
+        }));
+
+        settle_paused_runtime_work(cx, &rt);
+
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn waits_for_every_blocking_hop_of_task_that_stays_alive(cx: &mut gpui::TestAppContext) {
+        let rt = runtime();
+        let hops = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&hops);
+        let (gate, gated) = tokio::sync::oneshot::channel::<()>();
+        rt.spawn(async move {
+            for _ in 0..BLOCKING_HOPS {
+                let hop = Arc::clone(&counted);
+                tokio::task::spawn_blocking(move || {
+                    std::thread::sleep(SLOW_BLOCKING_JOB);
+                    hop.fetch_add(1, Ordering::SeqCst);
+                })
+                .await
+                .expect("hop");
             }
-            std::future::pending::<()>().await;
-        })
-        .detach();
-    });
+            drop(gated.await);
+        });
 
-    settle_runtime_work(cx, &rt);
+        settle_runtime_work(cx, &rt);
 
-    assert_eq!(exchanged.load(Ordering::SeqCst), EXCHANGES);
-}
+        assert_eq!(hops.load(Ordering::SeqCst), BLOCKING_HOPS);
+        drop(gate);
+    }
 
-#[gpui::test]
-fn a_blocking_job_waiting_on_a_runtime_task_settles_instead_of_deadlocking(
-    cx: &mut gpui::TestAppContext,
-) {
-    let rt = runtime();
-    let finished = Arc::new(AtomicUsize::new(0));
-    let recorded = Arc::clone(&finished);
-    let (reply, replied) = tokio::sync::oneshot::channel();
-    rt.spawn(async move { reply.send(()) });
-    let handle = rt.handle().clone();
-    drop(rt.spawn_blocking(move || {
-        handle.block_on(replied).expect("reply");
-        recorded.store(1, Ordering::SeqCst);
-    }));
+    #[gpui::test]
+    fn runs_ui_live_task_exchange_to_its_end(cx: &mut gpui::TestAppContext) {
+        const EXCHANGES: usize = 5;
 
-    settle_runtime_work(cx, &rt);
+        let rt = runtime();
+        let (ask, mut asked) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let (answer, mut answered) = tokio::sync::mpsc::unbounded_channel::<()>();
+        rt.spawn(async move {
+            while asked.recv().await.is_some() {
+                if answer.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        let exchanged = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&exchanged);
+        cx.update(|cx| {
+            cx.spawn(async move |_| {
+                for _ in 0..EXCHANGES {
+                    if ask.send(()).is_err() || answered.recv().await.is_none() {
+                        return;
+                    }
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+                std::future::pending::<()>().await;
+            })
+            .detach();
+        });
 
-    assert_eq!(finished.load(Ordering::SeqCst), 1);
+        settle_runtime_work(cx, &rt);
+
+        assert_eq!(exchanged.load(Ordering::SeqCst), EXCHANGES);
+    }
+
+    #[gpui::test]
+    fn settles_blocking_job_waiting_on_runtime_task_without_deadlock(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let rt = runtime();
+        let finished = Arc::new(AtomicUsize::new(0));
+        let recorded = Arc::clone(&finished);
+        let (reply, replied) = tokio::sync::oneshot::channel();
+        rt.spawn(async move { reply.send(()) });
+        let handle = rt.handle().clone();
+        drop(rt.spawn_blocking(move || {
+            handle.block_on(replied).expect("reply");
+            recorded.store(1, Ordering::SeqCst);
+        }));
+
+        settle_runtime_work(cx, &rt);
+
+        assert_eq!(finished.load(Ordering::SeqCst), 1);
+    }
 }

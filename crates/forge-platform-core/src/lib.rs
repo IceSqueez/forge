@@ -1,3 +1,4 @@
+mod account_roles;
 mod auth;
 mod ban_list;
 mod builtin;
@@ -33,6 +34,12 @@ pub mod test_support;
 mod timestamp;
 mod viewer_avatars;
 mod viewer_step;
+pub use account_roles::{
+    AccountRoleDeclaration, AccountRoleFailure, AccountRoleId, AccountRoleOperation,
+    AccountRoleOutcome, AccountRoleRemediation, AccountRoleSignIn, AccountRoleState,
+    AccountRoleStatus, AccountRoleTexts, AccountRolesSignal, AccountRolesSnapshot,
+    AccountRolesWatch, AccountSenderLine, IntegrationAccountRoles,
+};
 pub use ban_list::{
     BanDuration, BanEntry, BanListOutcome, BanListSource, BanListUnavailable, BanPage,
     BanPageToken, RestrictionStatusOutcome, UnbanAbility, UnbanRefusal, ViewerRestriction,

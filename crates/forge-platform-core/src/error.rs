@@ -11,6 +11,7 @@ pub enum DeviceAuthEnd {
     Cancelled,
     Denied,
     Expired,
+    Refused,
 }
 
 #[derive(Debug, Error)]

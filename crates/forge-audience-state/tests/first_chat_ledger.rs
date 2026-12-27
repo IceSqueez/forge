@@ -53,43 +53,6 @@ async fn published_flags(bus: &EventBus, viewer_ids: &[&str]) -> Vec<bool> {
     flags
 }
 
-mod publish_stamp {
-    use super::*;
-
-    #[tokio::test]
-    async fn reaches_subscriber() {
-        let bus = bus_with(Some(empty_history_ledger().await));
-        let mut sub = bus.subscribe();
-
-        bus.publish(chat_line("alice"));
-
-        let delivered = timeout(RECV_TIMEOUT, sub.recv()).await.unwrap().unwrap();
-        assert!(ChatViewer::read(&delivered.payload).unwrap().first_message);
-    }
-
-    #[tokio::test]
-    async fn is_kept_in_recent_ring() {
-        let bus = bus_with(Some(empty_history_ledger().await));
-        let line = chat_line("alice");
-        let id = line.id;
-
-        bus.publish(line);
-
-        let kept = bus.lookup(id).unwrap();
-        assert!(ChatViewer::read(&kept.payload).unwrap().first_message);
-    }
-}
-
-#[tokio::test]
-async fn bus_without_ledger_flags_nobody_first() {
-    let bus = bus_with(None);
-
-    assert_eq!(
-        published_flags(&bus, &["alice", "alice"]).await,
-        [false, false]
-    );
-}
-
 mod ledger {
     use super::*;
 

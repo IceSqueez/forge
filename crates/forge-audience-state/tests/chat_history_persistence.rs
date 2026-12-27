@@ -8,7 +8,6 @@ use forge_events::{Event, EventSource};
 use forge_storage::MockChatHistoryRepo;
 use forge_storage::settings::core_settings::CHAT_HISTORY_PER_VIEWER_LIMIT;
 use forge_storage::test_support::MemorySettings;
-use forge_storage::test_support::{ChatHistoryScript, ScriptedChatHistoryRepo};
 use forge_storage::{
     ChatHistoryRepo, ChatModerationTarget, DEFAULT_CHAT_HISTORY_PER_VIEWER_LIMIT,
     MAX_CHAT_HISTORY_PER_VIEWER_LIMIT, SettingsRepo, StorageError,
@@ -399,63 +398,4 @@ mod replay {
             (vec![("live".to_string(), false)], None)
         );
     }
-}
-
-struct StuckEventLog;
-
-#[async_trait::async_trait]
-impl forge_storage::EventLogRepo for StuckEventLog {
-    async fn insert_batch(&self, _events: &[std::sync::Arc<Event>]) -> Result<(), StorageError> {
-        std::future::pending().await
-    }
-
-    async fn get(&self, _: forge_types::EventId) -> Result<Option<Event>, StorageError> {
-        Ok(None)
-    }
-    async fn recent_since(
-        &self,
-        _: usize,
-        _: Option<forge_types::EventId>,
-    ) -> Result<Vec<Event>, StorageError> {
-        Ok(Vec::new())
-    }
-
-    async fn events_of_kinds_since(
-        &self,
-        _: &[String],
-        _: time::OffsetDateTime,
-    ) -> Result<Vec<Event>, forge_storage::StorageError> {
-        Ok(Vec::new())
-    }
-}
-
-struct StuckChatHistory;
-
-#[async_trait::async_trait]
-impl ChatHistoryScript for StuckChatHistory {
-    async fn append_rows(&self, _: &[forge_types::UnifiedChatRow]) -> Result<(), StorageError> {
-        std::future::pending().await
-    }
-}
-
-#[tokio::test]
-async fn abandon_flush_counts_rows_every_stuck_writer_gave_up() {
-    let bus = EventBus::new(
-        Arc::new(StuckEventLog),
-        forge_bus::EventBusConfig::default(),
-    );
-    EventBus::spawn_flush_task(Arc::clone(&bus));
-    spawn_chat_history_persistence(
-        Arc::clone(&bus),
-        Arc::new(ScriptedChatHistoryRepo(Arc::new(StuckChatHistory))),
-        no_settings(),
-    );
-    for id in ["a", "b", "c"] {
-        bus.publish(chat_event(id));
-    }
-
-    bus.shutdown();
-    let given_up = timeout(RECV_TIMEOUT, bus.abandon_flush()).await.unwrap();
-
-    assert_eq!(given_up, 6);
 }

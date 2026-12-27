@@ -187,6 +187,7 @@ fn unquote(text: &str) -> Option<(String, usize)> {
 mod tests {
     use super::*;
     use forge_platform_twitch::vocabulary::trigger_ids::CHAT_COMMAND;
+    use rstest::rstest;
 
     fn parsed(line: &str) -> Option<LogRecord> {
         LogRecord::parse(PathBuf::from("forge.log.2026-09-13"), line)
@@ -199,89 +200,91 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn file_layer_lines_yield_level_target_and_the_trailing_fields() {
-        let cases = [
-            (
-                r#"2026-09-13T10:00:00.123456Z DEBUG forge::trigger: command trigger did not fire event=01K4Z instance=01K50 kind=twitch.chat.command reason="phrase_mismatch""#,
-                "DEBUG",
-                "forge::trigger",
-                fields(&[
-                    ("event", "01K4Z"),
-                    ("instance", "01K50"),
-                    ("kind", CHAT_COMMAND),
-                    ("reason", "phrase_mismatch"),
-                ]),
-            ),
-            (
-                "2026-09-13T10:00:00.1Z  INFO forge_desktop: file logging enabled path=~/.local/share/forge/logs",
-                "INFO",
-                "forge_desktop",
-                fields(&[("path", "~/.local/share/forge/logs")]),
-            ),
-            (
-                r#"2026-09-13T10:00:00Z  WARN boot{attempt=1 mode="safe run"}: forge::server: bind retry: a=b in prose arg_count=2 note="said \"hi\" to лісоруб\tthen\u{1b}left""#,
-                "WARN",
-                "forge::server",
-                fields(&[
-                    ("arg_count", "2"),
-                    ("note", "said \"hi\" to лісоруб\tthen\u{1b}left"),
-                ]),
-            ),
-            (
-                "2026-09-13T10:00:00Z ERROR forge::trigger: reason=cooldown mentioned in prose only",
-                "ERROR",
-                "forge::trigger",
-                BTreeMap::new(),
-            ),
-            (
-                "2026-09-13T10:00:00Z TRACE forge::command: viewer=\"a b\"",
-                "TRACE",
-                "forge::command",
-                fields(&[("viewer", "a b")]),
-            ),
-        ];
-        for (line, level, target, expected_fields) in cases {
-            let record = parsed(line).unwrap_or_else(|| panic!("not a record: {line}"));
+    mod parse {
+        use super::*;
+
+        #[rstest]
+        #[case::quoted_reason(
+            r#"2026-09-13T10:00:00.123456Z DEBUG forge::trigger: command trigger did not fire event=01K4Z instance=01K50 kind=twitch.chat.command reason="phrase_mismatch""#,
+            "DEBUG",
+            "forge::trigger",
+            fields(&[
+                ("event", "01K4Z"),
+                ("instance", "01K50"),
+                ("kind", CHAT_COMMAND),
+                ("reason", "phrase_mismatch"),
+            ])
+        )]
+        #[case::padded_level(
+            "2026-09-13T10:00:00.1Z  INFO forge_desktop: file logging enabled path=~/.local/share/forge/logs",
+            "INFO",
+            "forge_desktop",
+            fields(&[("path", "~/.local/share/forge/logs")])
+        )]
+        #[case::span_prefix_with_escapes(
+            r#"2026-09-13T10:00:00Z  WARN boot{attempt=1 mode="safe run"}: forge::server: bind retry: a=b in prose arg_count=2 note="said \"hi\" to лісоруб\tthen\u{1b}left""#,
+            "WARN",
+            "forge::server",
+            fields(&[
+                ("arg_count", "2"),
+                ("note", "said \"hi\" to лісоруб\tthen\u{1b}left"),
+            ])
+        )]
+        #[case::pair_in_prose_only(
+            "2026-09-13T10:00:00Z ERROR forge::trigger: reason=cooldown mentioned in prose only",
+            "ERROR",
+            "forge::trigger",
+            BTreeMap::new()
+        )]
+        #[case::quoted_value_with_space(
+            "2026-09-13T10:00:00Z TRACE forge::command: viewer=\"a b\"",
+            "TRACE",
+            "forge::command",
+            fields(&[("viewer", "a b")])
+        )]
+        fn yields_record(
+            #[case] line: &str,
+            #[case] level: &str,
+            #[case] target: &str,
+            #[case] expected_fields: BTreeMap<String, String>,
+        ) {
+            let record = parsed(line).unwrap();
             assert_eq!(
                 (
                     record.level.as_str(),
                     record.target.as_str(),
                     &record.fields
                 ),
-                (level, target, &expected_fields),
-                "{line}"
+                (level, target, &expected_fields)
             );
         }
-    }
 
-    #[test]
-    fn lines_without_the_file_layer_shape_are_not_records() {
-        for line in [
-            "",
-            "   continuation of a multi-line message",
-            "2026-09-13T10:00:00Z NOTICE forge::trigger: x=1",
-            "2026-09-13T10:00:00Z DEBUG no target here x=1",
-            "thread 'main' panicked at src/main.rs:1:1:",
-        ] {
-            assert!(parsed(line).is_none(), "{line:?}");
+        #[rstest]
+        #[case::empty("")]
+        #[case::continuation("   continuation of a multi-line message")]
+        #[case::unknown_level("2026-09-13T10:00:00Z NOTICE forge::trigger: x=1")]
+        #[case::no_target("2026-09-13T10:00:00Z DEBUG no target here x=1")]
+        #[case::panic_line("thread 'main' panicked at src/main.rs:1:1:")]
+        fn yields_none(#[case] line: &str) {
+            assert!(parsed(line).is_none());
         }
     }
 
-    #[test]
-    fn a_record_holds_fields_only_when_every_expected_pair_is_equal() {
-        let record = parsed(
-            r#"2026-09-13T10:00:00Z DEBUG forge::trigger: command matched phrase="!ping" arg_count=0"#,
-        )
-        .unwrap();
-        for (expected, held) in [
-            (fields(&[("phrase", "!ping")]), true),
-            (fields(&[("phrase", "!ping"), ("arg_count", "0")]), true),
-            (fields(&[("phrase", "!Ping")]), false),
-            (fields(&[("phrase", "\"!ping\"")]), false),
-            (fields(&[("viewer", "alice")]), false),
-        ] {
-            assert_eq!(record.has_fields(&expected), held, "{expected:?}");
+    mod holds_fields {
+        use super::*;
+
+        #[rstest]
+        #[case::one_equal_pair(fields(&[("phrase", "!ping")]), true)]
+        #[case::every_pair_equal(fields(&[("phrase", "!ping"), ("arg_count", "0")]), true)]
+        #[case::case_differs(fields(&[("phrase", "!Ping")]), false)]
+        #[case::quotes_kept(fields(&[("phrase", "\"!ping\"")]), false)]
+        #[case::absent_key(fields(&[("viewer", "alice")]), false)]
+        fn verdict(#[case] expected: BTreeMap<String, String>, #[case] held: bool) {
+            let record = parsed(
+                r#"2026-09-13T10:00:00Z DEBUG forge::trigger: command matched phrase="!ping" arg_count=0"#,
+            )
+            .unwrap();
+            assert_eq!(record.has_fields(&expected), held);
         }
     }
 }

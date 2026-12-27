@@ -100,6 +100,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use rstest::rstest;
 
     fn response(text: &str) -> (Option<String>, ResponseOutcome) {
         match classify(text) {
@@ -114,54 +115,52 @@ mod tests {
         value.as_object().cloned().unwrap()
     }
 
-    #[test]
-    fn responses_split_into_correlation_id_and_outcome() {
-        let cases: [(&str, Option<&str>, ResponseOutcome); 5] = [
-            (
-                r#"{"id":"emu-1","status":"ok","authenticated":true}"#,
-                Some("emu-1"),
-                Ok(fields(json!({ "authenticated": true }))),
-            ),
-            (
-                r#"{"id":"emu-2","status":"ok"}"#,
-                Some("emu-2"),
-                Ok(Map::new()),
-            ),
-            (
-                r#"{"id":null,"status":"error","error":{"code":"INVALID_PAYLOAD","message":"unknown variant"}}"#,
-                None,
-                Err(Refusal {
-                    code: Some("INVALID_PAYLOAD".to_owned()),
-                    message: "unknown variant".to_owned(),
-                }),
-            ),
-            (
-                r#"{"status":"error","error":{"message":"no code"}}"#,
-                None,
-                Err(Refusal {
-                    code: None,
-                    message: "no code".to_owned(),
-                }),
-            ),
-            (
-                r#"{"id":"emu-3","status":"error","error":{"code":"X"}}"#,
-                Some("emu-3"),
-                Err(Refusal {
-                    code: Some("X".to_owned()),
-                    message: r#"{"code":"X"}"#.to_owned(),
-                }),
-            ),
-        ];
-        for (text, expected_id, expected_outcome) in cases {
+    mod response {
+        use super::*;
+
+        #[rstest]
+        #[case::ok_with_fields(
+            r#"{"id":"emu-1","status":"ok","authenticated":true}"#,
+            Some("emu-1"),
+            Ok(fields(json!({ "authenticated": true })))
+        )]
+        #[case::ok_without_fields(r#"{"id":"emu-2","status":"ok"}"#, Some("emu-2"), Ok(Map::new()))]
+        #[case::error_with_null_id(
+            r#"{"id":null,"status":"error","error":{"code":"INVALID_PAYLOAD","message":"unknown variant"}}"#,
+            None,
+            Err(Refusal {
+                code: Some("INVALID_PAYLOAD".to_owned()),
+                message: "unknown variant".to_owned(),
+            })
+        )]
+        #[case::error_without_code(
+            r#"{"status":"error","error":{"message":"no code"}}"#,
+            None,
+            Err(Refusal { code: None, message: "no code".to_owned() })
+        )]
+        #[case::error_without_message(
+            r#"{"id":"emu-3","status":"error","error":{"code":"X"}}"#,
+            Some("emu-3"),
+            Err(Refusal { code: Some("X".to_owned()), message: r#"{"code":"X"}"#.to_owned() })
+        )]
+        fn yields_correlation_id_with_outcome(
+            #[case] text: &str,
+            #[case] expected_id: Option<&str>,
+            #[case] expected_outcome: ResponseOutcome,
+        ) {
             let (id, outcome) = response(text);
-            assert_eq!(id.as_deref(), expected_id, "{text}");
-            assert_eq!(outcome, expected_outcome, "{text}");
+            assert_eq!((id.as_deref(), outcome), (expected_id, expected_outcome));
         }
     }
 
-    #[test]
-    fn a_drop_notice_carries_the_lost_event_count() {
-        for count in [0_u64, 1, u64::MAX] {
+    mod drop_notice {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0)]
+        #[case::one(1)]
+        #[case::max(u64::MAX)]
+        fn carries_lost_count(#[case] count: u64) {
             let text = json!({ "dropped": count }).to_string();
             assert!(
                 matches!(classify(&text), InboundFrame::Observation(Observation::Dropped(n)) if n == count),
@@ -170,20 +169,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn malformed_frames_surface_as_undecodable_carrying_the_raw_frame() {
-        for text in [
-            "not json",
-            "[1,2]",
-            r#""ok""#,
-            r#"{"id":"emu-1","status":"maybe"}"#,
-            r#"{"id":5,"status":"ok"}"#,
-            r#"{"dropped":-1}"#,
-            r#"{"dropped":"3"}"#,
-            r#"{"frame":"reload"}"#,
-            r#"{"timeStamp":"2026-09-13T12:00:00Z","event":{"source":"twitch"},"data":{}}"#,
-            "{}",
-        ] {
+    mod decode {
+        use super::*;
+
+        #[rstest]
+        #[case::not_json("not json")]
+        #[case::array("[1,2]")]
+        #[case::string(r#""ok""#)]
+        #[case::unknown_status(r#"{"id":"emu-1","status":"maybe"}"#)]
+        #[case::numeric_id(r#"{"id":5,"status":"ok"}"#)]
+        #[case::negative_drop_count(r#"{"dropped":-1}"#)]
+        #[case::text_drop_count(r#"{"dropped":"3"}"#)]
+        #[case::unknown_frame(r#"{"frame":"reload"}"#)]
+        #[case::push_without_type(
+            r#"{"timeStamp":"2026-09-13T12:00:00Z","event":{"source":"twitch"},"data":{}}"#
+        )]
+        #[case::empty_object("{}")]
+        fn marks_undecodable(#[case] text: &str) {
             assert!(
                 matches!(
                     classify(text),

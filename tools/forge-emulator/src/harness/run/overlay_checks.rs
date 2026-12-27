@@ -177,6 +177,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use rstest::rstest;
 
     fn expected(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
@@ -193,177 +194,190 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_plain_string_frame_carrying_every_expected_value_passes() {
-        let (verdict, _) = verdict_for(
-            "Alert Box",
-            vec![frame(
-                json!({ "headline": "alice raised an alert", "subline": "via !alert" }),
-            )],
-            &expected(&[
-                ("headline", "alice raised an alert"),
-                ("subline", "via !alert"),
-            ]),
-        );
-
-        assert_eq!(verdict, Verdict::Passed);
-    }
-
-    #[test]
-    fn the_field_bug_shape_fails_as_tagged_rather_than_as_a_plain_mismatch() {
-        let (verdict, evidence) = verdict_for(
-            "Alert Box",
-            vec![frame(json!({
-                "headline": { "type": "string", "value": "alice raised an alert" },
-                "subline": { "type": "string", "value": "via !alert" },
-            }))],
-            &expected(&[("headline", "alice raised an alert")]),
-        );
-
-        assert!(
-            matches!(&verdict, Verdict::Failed(FailureCause::TaggedOverlayValue { pointers })
-                if pointers == &["/headline".to_owned(), "/subline".to_owned()]),
-            "got {verdict:?}"
-        );
-        let Evidence::Overlay(overlay) = evidence else {
-            panic!("a content failure must carry the frames the page received");
-        };
-        assert_eq!(
-            overlay.frames[0].content["headline"]["value"],
-            json!("alice raised an alert"),
-            "the report must show the raw frame, not a normalized one"
-        );
-    }
-
-    #[test]
-    fn a_tagged_value_outside_the_expected_keys_still_fails_the_whole_frame() {
-        let (verdict, _) = verdict_for(
-            "Goal Bar",
-            vec![frame(json!({
-                "label": "Sub goal",
-                "value": { "type": "int", "value": 42 },
-            }))],
-            &expected(&[("label", "Sub goal")]),
-        );
-
-        assert!(
-            matches!(&verdict, Verdict::Failed(FailureCause::TaggedOverlayValue { pointers })
-                if pointers == &["/value".to_owned()]),
-            "a key the scenario does not name still renders on the page; got {verdict:?}"
-        );
-    }
-
-    #[test]
-    fn the_wait_outlasts_a_tagged_frame_and_settles_on_the_clean_one_after_it() {
-        let received = |content: Value| ReceivedFrame {
-            arrived: Instant::now(),
-            raw: json!({ "frame": "content", "content": content }),
-        };
-        let wanted = expected(&[("label", "Sub goal")]);
-        let tagged = received(json!({
-            "label": "Sub goal",
-            "value": { "type": "int", "value": 42 },
-        }));
-        let clean = received(json!({ "label": "Sub goal", "value": 42 }));
-
-        assert!(!has_passing_frame(std::slice::from_ref(&tagged), &wanted));
-        assert!(has_passing_frame(&[tagged, clean], &wanted));
-    }
-
-    #[test]
-    fn tagged_shapes_are_found_at_every_depth_and_never_in_a_plain_object() {
-        for (content, expected_pointers, label) in [
-            (
-                json!({ "items": [{ "type": "int", "value": 1 }] }),
-                vec!["/items/0".to_owned()],
-                "a tagged element inside an array",
-            ),
-            (
-                json!({ "a/b": { "type": "bool", "value": true } }),
-                vec!["/a~1b".to_owned()],
-                "a content key holding a pointer separator",
-            ),
-            (
-                json!({ "headline": "type and value", "meta": { "type": "note" } }),
-                Vec::new(),
-                "an object carrying only one of the two tag keys",
-            ),
-            (
-                json!({ "headline": "plain" }),
-                Vec::new(),
-                "the shape a fixed forge sends",
-            ),
-        ] {
-            assert_eq!(tagged_pointers(&content), expected_pointers, "{label}");
-        }
-    }
-
-    #[test]
-    fn a_missing_or_non_string_value_is_reported_as_the_key_that_differs() {
-        for (content, differing, label) in [
-            (json!({}), vec!["headline"], "a frame the key never reached"),
-            (
-                json!({ "headline": 42 }),
-                vec!["headline"],
-                "a number where the page needs text",
-            ),
-            (
-                json!({ "headline": "other wording" }),
-                vec!["headline"],
-                "text the run did not expand to",
-            ),
-            (
-                json!({ "headline": "expected" }),
-                Vec::<&str>::new(),
-                "the value the scenario pins",
-            ),
-        ] {
-            assert_eq!(
-                mismatched_keys(&content, &expected(&[("headline", "expected")])),
-                differing
-                    .iter()
-                    .map(|key| (*key).to_owned())
-                    .collect::<Vec<String>>(),
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_window_with_no_content_frame_at_all_reports_none_observed() {
-        let (verdict, evidence) =
-            verdict_for("Alert Box", Vec::new(), &expected(&[("headline", "x")]));
-
-        assert_eq!(
-            verdict,
-            Verdict::Failed(FailureCause::NoOverlayContent { observed: 0 })
-        );
-        let Evidence::Overlay(overlay) = evidence else {
-            panic!("the failure must still name the overlay it watched");
-        };
-        assert_eq!(overlay.overlay, "Alert Box");
-        assert!(overlay.frames.is_empty());
-    }
-
-    #[test]
-    fn the_closest_frame_is_the_one_whose_differences_are_reported() {
-        let (_, evidence) = verdict_for(
-            "Alert Box",
-            vec![
-                frame(json!({ "headline": "wrong", "subline": "wrong" })),
-                frame(json!({ "headline": "right", "subline": "wrong" })),
-            ],
-            &expected(&[("headline", "right"), ("subline", "right")]),
-        );
-
+    fn overlay_evidence(evidence: Evidence) -> OverlayEvidence {
         let Evidence::Overlay(overlay) = evidence else {
             panic!("expected overlay evidence");
         };
-        assert_eq!(overlay.mismatched, ["subline".to_owned()]);
-        assert_eq!(
-            overlay.frames.len(),
-            2,
-            "every content frame in the window belongs in the report"
-        );
+        overlay
+    }
+
+    mod content {
+        use super::*;
+
+        #[test]
+        fn passes_on_plain_frame_with_expected_values() {
+            let (verdict, _) = verdict_for(
+                "Alert Box",
+                vec![frame(
+                    json!({ "headline": "alice raised an alert", "subline": "via !alert" }),
+                )],
+                &expected(&[
+                    ("headline", "alice raised an alert"),
+                    ("subline", "via !alert"),
+                ]),
+            );
+
+            assert_eq!(verdict, Verdict::Passed);
+        }
+
+        fn tagged_alert_frame() -> ReceivedContent {
+            frame(json!({
+                "headline": { "type": "string", "value": "alice raised an alert" },
+                "subline": { "type": "string", "value": "via !alert" },
+            }))
+        }
+
+        #[rstest]
+        #[case::expected_key_tagged(
+            tagged_alert_frame(),
+            "headline",
+            "alice raised an alert",
+            &["/headline", "/subline"]
+        )]
+        #[case::other_key_tagged(
+            frame(json!({ "label": "Sub goal", "value": { "type": "int", "value": 42 } })),
+            "label",
+            "Sub goal",
+            &["/value"]
+        )]
+        fn fails_as_tagged(
+            #[case] received: ReceivedContent,
+            #[case] key: &str,
+            #[case] value: &str,
+            #[case] tagged: &[&str],
+        ) {
+            let (verdict, _) = verdict_for("Overlay", vec![received], &expected(&[(key, value)]));
+
+            let pointers: Vec<String> = tagged.iter().map(|p| (*p).to_owned()).collect();
+            assert_eq!(
+                verdict,
+                Verdict::Failed(FailureCause::TaggedOverlayValue { pointers })
+            );
+        }
+
+        #[test]
+        fn reports_raw_tagged_frame() {
+            let (_, evidence) = verdict_for(
+                "Alert Box",
+                vec![tagged_alert_frame()],
+                &expected(&[("headline", "alice raised an alert")]),
+            );
+
+            assert_eq!(
+                overlay_evidence(evidence).frames[0].content["headline"]["value"],
+                json!("alice raised an alert")
+            );
+        }
+
+        #[rstest]
+        #[case::missing(json!({}))]
+        #[case::non_string(json!({ "headline": 42 }))]
+        #[case::other_text(json!({ "headline": "other wording" }))]
+        fn reports_differing_key(#[case] content: Value) {
+            assert_eq!(
+                mismatched_keys(&content, &expected(&[("headline", "expected")])),
+                ["headline".to_owned()]
+            );
+        }
+
+        #[test]
+        fn reports_no_key_for_pinned_value() {
+            let content = json!({ "headline": "expected" });
+            assert!(mismatched_keys(&content, &expected(&[("headline", "expected")])).is_empty());
+        }
+
+        #[test]
+        fn reports_zero_observed_without_frames() {
+            let (verdict, _) =
+                verdict_for("Alert Box", Vec::new(), &expected(&[("headline", "x")]));
+
+            assert_eq!(
+                verdict,
+                Verdict::Failed(FailureCause::NoOverlayContent { observed: 0 })
+            );
+        }
+
+        #[test]
+        fn names_watched_overlay_without_frames() {
+            let (_, evidence) =
+                verdict_for("Alert Box", Vec::new(), &expected(&[("headline", "x")]));
+
+            let overlay = overlay_evidence(evidence);
+            assert_eq!(
+                (overlay.overlay.as_str(), overlay.frames.len()),
+                ("Alert Box", 0)
+            );
+        }
+
+        fn near_miss_evidence() -> OverlayEvidence {
+            let (_, evidence) = verdict_for(
+                "Alert Box",
+                vec![
+                    frame(json!({ "headline": "wrong", "subline": "wrong" })),
+                    frame(json!({ "headline": "right", "subline": "wrong" })),
+                ],
+                &expected(&[("headline", "right"), ("subline", "right")]),
+            );
+            overlay_evidence(evidence)
+        }
+
+        #[test]
+        fn reports_differences_of_closest_frame() {
+            assert_eq!(near_miss_evidence().mismatched, ["subline".to_owned()]);
+        }
+
+        #[test]
+        fn reports_every_frame_in_window() {
+            assert_eq!(near_miss_evidence().frames.len(), 2);
+        }
+    }
+
+    mod passing_frame {
+        use super::*;
+
+        fn received(content: Value) -> ReceivedFrame {
+            ReceivedFrame {
+                arrived: Instant::now(),
+                raw: json!({ "frame": "content", "content": content }),
+            }
+        }
+
+        fn tagged() -> ReceivedFrame {
+            received(json!({
+                "label": "Sub goal",
+                "value": { "type": "int", "value": 42 },
+            }))
+        }
+
+        #[test]
+        fn is_absent_for_tagged_frame_alone() {
+            let wanted = expected(&[("label", "Sub goal")]);
+            assert!(!has_passing_frame(&[tagged()], &wanted));
+        }
+
+        #[test]
+        fn is_found_in_clean_frame_after_tagged_one() {
+            let wanted = expected(&[("label", "Sub goal")]);
+            let clean = received(json!({ "label": "Sub goal", "value": 42 }));
+            assert!(has_passing_frame(&[tagged(), clean], &wanted));
+        }
+    }
+
+    mod tagged {
+        use super::*;
+
+        #[rstest]
+        #[case::array_element(json!({ "items": [{ "type": "int", "value": 1 }] }), "/items/0")]
+        #[case::key_with_pointer_separator(json!({ "a/b": { "type": "bool", "value": true } }), "/a~1b")]
+        fn found_at_depth(#[case] content: Value, #[case] pointer: &str) {
+            assert_eq!(tagged_pointers(&content), [pointer.to_owned()]);
+        }
+
+        #[rstest]
+        #[case::one_tag_key(json!({ "headline": "type and value", "meta": { "type": "note" } }))]
+        #[case::plain_strings(json!({ "headline": "plain" }))]
+        fn absent_in_plain_object(#[case] content: Value) {
+            assert!(tagged_pointers(&content).is_empty());
+        }
     }
 }

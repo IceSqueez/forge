@@ -14,10 +14,14 @@ pub fn free_loopback_port() -> Result<u16, EmulatorError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn probed_port_is_bindable_on_loopback_once_released() {
-        let port = free_loopback_port().unwrap();
-        assert_ne!(port, 0);
-        assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    mod free_loopback_port {
+        use super::*;
+
+        #[test]
+        fn probed_port_is_bindable_on_loopback_once_released() {
+            let port = free_loopback_port().unwrap();
+            assert_ne!(port, 0);
+            assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+        }
     }
 }

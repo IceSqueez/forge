@@ -525,6 +525,7 @@ mod tests {
     use super::*;
     use crate::harness::scenario::parse_scenario;
     use forge_events::{ActionStarted, TRIGGER_BLOCKED_KIND, TypedEvent};
+    use rstest::rstest;
 
     fn step(status: StepStatus) -> StepOutcome {
         StepOutcome {
@@ -538,65 +539,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn run_verdict_needs_every_step_passed_and_forge_alive_until_teardown() {
+    mod run_verdict {
+        use super::*;
         use StepStatus::{Failed, Interrupted, NotRun, Passed};
-        for (statuses, exited, expected) in [
-            (vec![Passed, Passed], false, ScenarioVerdict::Passed),
-            (vec![Passed, Passed], true, ScenarioVerdict::Failed),
-            (vec![Passed, Failed, NotRun], false, ScenarioVerdict::Failed),
-            (
-                vec![Passed, Interrupted, NotRun],
-                false,
-                ScenarioVerdict::Interrupted,
-            ),
-            (
-                vec![Passed, Interrupted, NotRun],
-                true,
-                ScenarioVerdict::Interrupted,
-            ),
-        ] {
-            let steps: Vec<StepOutcome> = statuses.iter().copied().map(step).collect();
-            assert_eq!(
-                verdict(&steps, exited),
-                expected,
-                "{statuses:?} exited={exited}"
-            );
+
+        #[rstest]
+        #[case::all_passed(vec![Passed, Passed], false, ScenarioVerdict::Passed)]
+        #[case::forge_exited(vec![Passed, Passed], true, ScenarioVerdict::Failed)]
+        #[case::step_failed(vec![Passed, Failed, NotRun], false, ScenarioVerdict::Failed)]
+        #[case::interrupted(vec![Passed, Interrupted, NotRun], false, ScenarioVerdict::Interrupted)]
+        #[case::interrupted_after_exit(
+            vec![Passed, Interrupted, NotRun],
+            true,
+            ScenarioVerdict::Interrupted
+        )]
+        fn from(
+            #[case] statuses: Vec<StepStatus>,
+            #[case] exited: bool,
+            #[case] expected: ScenarioVerdict,
+        ) {
+            let steps: Vec<StepOutcome> = statuses.into_iter().map(step).collect();
+            assert_eq!(verdict(&steps, exited), expected);
         }
     }
 
-    #[test]
-    fn subscription_covers_each_expected_kind_once_across_all_steps_with_any_source() {
-        let scenario = parse_scenario(
-            Path::new("inline.json"),
-            r#"{
-              "name": "n", "purpose": "p", "fixture": {},
-              "steps": [
-                { "do": { "forge_ready": { "within_ms": 1000 } },
-                  "expect": [
-                    { "event": { "source": "core", "kind": "action.start", "within_ms": 10 } },
-                    { "event_absent": { "kind": "trigger.blocked", "window_ms": 10 } }
-                  ] },
-                { "do": { "pause": { "ms": 1, "reason": "r" } },
-                  "expect": [
-                    { "event": { "kind": "action.start", "within_ms": 10 } },
-                    { "log_line": { "target": "forge::trigger", "fields": { "reason": "x" }, "within_ms": 10 } }
-                  ] }
-              ]
-            }"#,
-        )
-        .unwrap();
-        let kinds: Vec<(Option<forge_events::EventSource>, Option<String>)> =
-            subscription_filters(&scenario)
-                .into_iter()
-                .map(|filter| (filter.source, filter.kind))
-                .collect();
-        assert_eq!(
-            kinds,
-            [
-                (None, Some(ActionStarted::KIND.to_owned())),
-                (None, Some(TRIGGER_BLOCKED_KIND.to_owned())),
-            ]
-        );
+    mod subscription {
+        use super::*;
+
+        #[test]
+        fn covers_each_expected_kind_once() {
+            let scenario = parse_scenario(
+                Path::new("inline.json"),
+                r#"{
+                  "name": "n", "purpose": "p", "fixture": {},
+                  "steps": [
+                    { "do": { "forge_ready": { "within_ms": 1000 } },
+                      "expect": [
+                        { "event": { "source": "core", "kind": "action.start", "within_ms": 10 } },
+                        { "event_absent": { "kind": "trigger.blocked", "window_ms": 10 } }
+                      ] },
+                    { "do": { "pause": { "ms": 1, "reason": "r" } },
+                      "expect": [
+                        { "event": { "kind": "action.start", "within_ms": 10 } },
+                        { "log_line": { "target": "forge::trigger", "fields": { "reason": "x" }, "within_ms": 10 } }
+                      ] }
+                  ]
+                }"#,
+            )
+            .unwrap();
+            let kinds: Vec<(Option<forge_events::EventSource>, Option<String>)> =
+                subscription_filters(&scenario)
+                    .into_iter()
+                    .map(|filter| (filter.source, filter.kind))
+                    .collect();
+            assert_eq!(
+                kinds,
+                [
+                    (None, Some(ActionStarted::KIND.to_owned())),
+                    (None, Some(TRIGGER_BLOCKED_KIND.to_owned())),
+                ]
+            );
+        }
     }
 }

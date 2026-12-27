@@ -308,10 +308,12 @@ mod tests {
     use std::os::unix::process::ExitStatusExt;
 
     use super::*;
+    use rstest::rstest;
 
     const OVERRIDE_LINE: &str = "2026-10-28T10:00:00.000000Z ERROR platform endpoint override refused; exiting signal=startup_refused outcome=endpoint_override_refused variable=FORGE_TWITCH_API_BASE_URL error=endpoint override FORGE_TWITCH_API_BASE_URL refused: host is not 127.0.0.0/8, ::1 or localhost";
     const ALREADY_RUNNING_LINE: &str = "2026-10-28T10:00:00.000000Z ERROR another forge instance is already running for this data directory; exiting signal=startup_refused outcome=already_running";
     const BOOT_FAILED_LINE: &str = "2026-10-28T10:00:00.000000Z ERROR boot failed signal=readiness outcome=failed failure=pre_baseline";
+    const OVERRIDE_LINE_WITHOUT_SIGNAL: &str = "2026-10-28T10:00:00.000000Z ERROR platform endpoint override refused; exiting error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed";
 
     fn exit_code(code: i32) -> ExitStatus {
         ExitStatus::from_raw(code << 8)
@@ -324,78 +326,75 @@ mod tests {
         output
     }
 
-    #[test]
-    fn exit_one_after_an_override_refusal_names_the_refused_variable() {
-        let classified = classify_exit(
-            exit_code(FORGE_STARTUP_FAILURE_STATUS),
-            &output_with(OVERRIDE_LINE),
-        );
-        assert!(
-            matches!(&classified, EmulatorError::EndpointOverrideRefused { variable, line }
-                if variable == "FORGE_TWITCH_API_BASE_URL" && line == OVERRIDE_LINE),
-            "got {classified:?}"
-        );
-    }
+    mod classify_exit {
+        use super::*;
 
-    #[test]
-    fn exit_one_after_an_already_running_refusal_is_its_own_failure_class() {
-        let classified = classify_exit(
-            exit_code(FORGE_STARTUP_FAILURE_STATUS),
-            &output_with(ALREADY_RUNNING_LINE),
-        );
-        assert!(
-            matches!(&classified, EmulatorError::AlreadyRunning { line } if line == ALREADY_RUNNING_LINE),
-            "got {classified:?}"
-        );
-    }
-
-    #[test]
-    fn other_exits_are_early_exits_carrying_code_and_tails() {
-        for (status, line) in [
-            (exit_code(2), OVERRIDE_LINE),
-            (ExitStatus::from_raw(9), ALREADY_RUNNING_LINE),
-            (exit_code(FORGE_STARTUP_FAILURE_STATUS), BOOT_FAILED_LINE),
-            (
+        #[test]
+        fn names_refused_variable_after_override_refusal() {
+            let classified = classify_exit(
                 exit_code(FORGE_STARTUP_FAILURE_STATUS),
-                "2026-10-28T10:00:00.000000Z ERROR platform endpoint override refused; exiting error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed",
-            ),
-        ] {
+                &output_with(OVERRIDE_LINE),
+            );
+            assert!(
+                matches!(&classified, EmulatorError::EndpointOverrideRefused { variable, line }
+                    if variable == "FORGE_TWITCH_API_BASE_URL" && line == OVERRIDE_LINE),
+                "got {classified:?}"
+            );
+        }
+
+        #[test]
+        fn reports_already_running_after_already_running_refusal() {
+            let classified = classify_exit(
+                exit_code(FORGE_STARTUP_FAILURE_STATUS),
+                &output_with(ALREADY_RUNNING_LINE),
+            );
+            assert!(
+                matches!(&classified, EmulatorError::AlreadyRunning { line } if line == ALREADY_RUNNING_LINE),
+                "got {classified:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::other_code_after_override_refusal(exit_code(2), OVERRIDE_LINE)]
+        #[case::signal_after_already_running(ExitStatus::from_raw(9), ALREADY_RUNNING_LINE)]
+        #[case::startup_failure_after_boot_failure(
+            exit_code(FORGE_STARTUP_FAILURE_STATUS),
+            BOOT_FAILED_LINE
+        )]
+        #[case::startup_failure_without_signal(
+            exit_code(FORGE_STARTUP_FAILURE_STATUS),
+            OVERRIDE_LINE_WITHOUT_SIGNAL
+        )]
+        fn early_exit(#[case] status: ExitStatus, #[case] line: &str) {
             let classified = classify_exit(status, &output_with(line));
             assert!(
                 matches!(&classified, EmulatorError::ForgeExited { code, stderr_tail, stdout_tail, .. }
                     if *code == status.code() && stderr_tail == "stderr detail" && stdout_tail == line),
-                "{status}: got {classified:?}"
+                "got {classified:?}"
             );
         }
     }
 
-    #[test]
-    fn transient_connection_failures_are_retried_and_refusals_are_not() {
-        for (error, retried) in [
-            (
-                EmulatorError::Connect {
-                    reason: "refused".to_owned(),
-                },
-                true,
-            ),
-            (EmulatorError::ConnectTimeout, true),
-            (EmulatorError::ConnectionClosed, true),
-            (EmulatorError::RequestTimeout { request: "auth" }, true),
-            (
-                EmulatorError::AuthRefused {
-                    message: "bad token".to_owned(),
-                },
-                false,
-            ),
-            (
-                EmulatorError::UnexpectedResponse {
-                    request: "auth",
-                    reason: "shape".to_owned(),
-                },
-                false,
-            ),
-        ] {
-            assert_eq!(is_not_listening_yet(&error), retried, "{error:?}");
+    mod readiness {
+        use super::*;
+
+        #[rstest]
+        #[case::connect(EmulatorError::Connect { reason: "refused".to_owned() })]
+        #[case::connect_timeout(EmulatorError::ConnectTimeout)]
+        #[case::connection_closed(EmulatorError::ConnectionClosed)]
+        #[case::request_timeout(EmulatorError::RequestTimeout { request: "auth" })]
+        fn retries_transient_connection_failure(#[case] error: EmulatorError) {
+            assert!(is_not_listening_yet(&error));
+        }
+
+        #[rstest]
+        #[case::auth_refused(EmulatorError::AuthRefused { message: "bad token".to_owned() })]
+        #[case::unexpected_response(EmulatorError::UnexpectedResponse {
+            request: "auth",
+            reason: "shape".to_owned(),
+        })]
+        fn stops_on_refusal(#[case] error: EmulatorError) {
+            assert!(!is_not_listening_yet(&error));
         }
     }
 }

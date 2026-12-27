@@ -107,46 +107,57 @@ impl Redactions {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn a_secret_containing_another_is_replaced_whole() {
-        let redactions = Redactions::new(["abc".to_owned(), "abcdef".to_owned()]);
-        assert_eq!(
-            redactions.scrub("x abcdef y abc"),
-            "x <redacted> y <redacted>"
-        );
+    mod redact {
+        use super::*;
+
+        #[test]
+        fn replaces_secret_containing_another_whole() {
+            let redactions = Redactions::new(["abc".to_owned(), "abcdef".to_owned()]);
+            assert_eq!(
+                redactions.scrub("x abcdef y abc"),
+                "x <redacted> y <redacted>"
+            );
+        }
+
+        #[test]
+        fn ignores_empty_secret() {
+            let redactions = Redactions::new([String::new()]);
+            assert_eq!(redactions.scrub("plain"), "plain");
+        }
     }
 
-    #[test]
-    fn an_empty_secret_is_ignored_rather_than_redacting_between_every_character() {
-        let redactions = Redactions::new([String::new()]);
-        assert_eq!(redactions.scrub("plain"), "plain");
+    mod redact_json {
+        use super::*;
+
+        #[rstest]
+        #[case::nested_string(
+            json!({ "headers": [ "Bearer s3cret-token" ] }),
+            json!({ "headers": [ "Bearer <redacted>" ] })
+        )]
+        #[case::object_key(
+            json!({ "s3cret-token": { "count": 1, "flag": true, "none": null } }),
+            json!({ "<redacted>": { "count": 1, "flag": true, "none": null } })
+        )]
+        fn scrubs_secret_in(#[case] mut value: Value, #[case] expected: Value) {
+            let redactions = Redactions::new(["s3cret-token".to_owned()]);
+            redactions.scrub_value(&mut value);
+            assert_eq!(value, expected);
+        }
     }
 
-    #[test]
-    fn secrets_inside_nested_strings_and_object_keys_are_scrubbed() {
-        let redactions = Redactions::new(["s3cret-token".to_owned()]);
-        let mut value = json!({
-            "headers": [ "Bearer s3cret-token" ],
-            "s3cret-token": { "count": 1, "flag": true, "none": null },
-        });
-        redactions.scrub_value(&mut value);
-        assert_eq!(
-            value,
-            json!({
-                "headers": [ "Bearer <redacted>" ],
-                "<redacted>": { "count": 1, "flag": true, "none": null },
-            })
-        );
-    }
+    mod debug {
+        use super::*;
 
-    #[test]
-    fn debug_output_never_carries_a_secret() {
-        let redactions = Redactions::new(["debug-visible-secret".to_owned()]);
-        let rendered = format!("{redactions:?}");
-        assert!(!rendered.contains("debug-visible-secret"), "{rendered}");
+        #[test]
+        fn omits_secrets() {
+            let redactions = Redactions::new(["debug-visible-secret".to_owned()]);
+            let rendered = format!("{redactions:?}");
+            assert!(!rendered.contains("debug-visible-secret"), "{rendered}");
+        }
     }
 }

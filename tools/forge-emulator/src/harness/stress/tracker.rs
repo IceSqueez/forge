@@ -301,6 +301,7 @@ mod tests {
     use super::*;
     use forge_events::{CommandMatched, TimerTick, TypedEvent};
     use forge_platform_twitch::vocabulary::event_kinds::CHANNEL_CHAT_MESSAGE;
+    use rstest::rstest;
 
     const CHAT_ACTION: usize = 0;
     const COMMAND_ACTION: usize = 1;
@@ -337,158 +338,260 @@ mod tests {
         core(ACTION_DONE, json!({ "outcome": outcome }), cause)
     }
 
-    #[test]
-    fn a_full_chain_is_timed_from_injection_on_every_leg_in_the_injected_phase() {
-        let mut tracker = tracker();
-        let t0 = Instant::now();
-        tracker.injected(0, 0, 3, t0);
-        let chat = twitch_event("hi ~q0~");
-        tracker.on_event(&chat, t0 + Duration::from_millis(5));
-        let started = start("Chat Message", chat.id);
-        tracker.on_event(&started, t0 + Duration::from_millis(20));
-        tracker.on_event(&done(started.id, "success"), t0 + Duration::from_millis(70));
-        tracker.on_frame(
-            0,
-            &json!({ "content": { "message": "hi ~q0~" } }),
-            t0 + Duration::from_millis(90),
-        );
+    mod latency {
+        use super::*;
 
-        let leg = |action, leg| tracker.latencies(3, action, leg).map(<[u32]>::to_vec);
-        assert_eq!(leg(None, Leg::Ingest), Some(vec![5]));
-        assert_eq!(leg(Some(CHAT_ACTION), Leg::Start), Some(vec![20]));
-        assert_eq!(leg(Some(CHAT_ACTION), Leg::Done), Some(vec![70]));
-        assert_eq!(leg(None, Leg::Frame(0)), Some(vec![90]));
-        assert_eq!(tracker.uncorrelated, 0);
-    }
-
-    #[test]
-    fn an_action_started_through_an_intermediate_event_still_traces_to_its_injection() {
-        let mut tracker = tracker();
-        let t0 = Instant::now();
-        tracker.injected(0, 1, 0, t0);
-        let chat = twitch_event("!hype ~q0~");
-        tracker.on_event(&chat, t0);
-        let matched = core(CommandMatched::KIND, json!({}), chat.id);
-        tracker.on_event(&matched, t0);
-        tracker.on_event(
-            &start("Hype Command", matched.id),
-            t0 + Duration::from_millis(3),
-        );
-
-        assert_eq!(
+        fn full_chain() -> Tracker {
+            let mut tracker = tracker();
+            let t0 = Instant::now();
+            tracker.injected(0, 0, 3, t0);
+            let chat = twitch_event("hi ~q0~");
+            tracker.on_event(&chat, t0 + Duration::from_millis(5));
+            let started = start("Chat Message", chat.id);
+            tracker.on_event(&started, t0 + Duration::from_millis(20));
+            tracker.on_event(&done(started.id, "success"), t0 + Duration::from_millis(70));
+            tracker.on_frame(
+                0,
+                &json!({ "content": { "message": "hi ~q0~" } }),
+                t0 + Duration::from_millis(90),
+            );
             tracker
-                .latencies(0, Some(COMMAND_ACTION), Leg::Start)
-                .map(<[u32]>::to_vec),
-            Some(vec![3])
-        );
-    }
-
-    #[test]
-    fn unfinished_work_is_split_into_queued_and_in_flight() {
-        let mut tracker = tracker();
-        let t0 = Instant::now();
-        for seq in 0..3 {
-            tracker.injected(seq, 0, 0, t0);
         }
-        tracker.injected(3, 1, 0, t0);
-        let chat = twitch_event("~q0~");
-        tracker.on_event(&chat, t0);
-        let started = start("Chat Message", chat.id);
-        tracker.on_event(&started, t0);
-        let second = twitch_event("~q1~");
-        tracker.on_event(&second, t0);
-        let started_second = start("Chat Message", second.id);
-        tracker.on_event(&started_second, t0);
-        tracker.on_event(&done(started_second.id, "failed"), t0);
 
-        assert_eq!(tracker.expected(CHAT_ACTION), 4);
-        assert_eq!(tracker.expected(COMMAND_ACTION), 1);
-        assert_eq!(tracker.unstarted(CHAT_ACTION), 2);
-        assert_eq!(tracker.in_flight(CHAT_ACTION), 1);
-        assert_eq!(tracker.counts(CHAT_ACTION).failed, 1);
-    }
-
-    #[test]
-    fn a_skip_counts_against_the_action_whose_id_was_learned_before_any_start() {
-        let mut tracker = tracker();
-        tracker.injected(0, 0, 0, Instant::now());
-        tracker.learn_action_id("01CHAT".to_owned(), "Chat Message");
-        let chat = twitch_event("~q0~");
-        tracker.on_event(
-            &core(
-                ACTION_SKIPPED,
-                json!({ "action_id": "01CHAT", "reason": "queue_pending_overflow" }),
-                chat.id,
-            ),
-            Instant::now(),
-        );
-
-        assert_eq!(
-            tracker
-                .counts(CHAT_ACTION)
-                .skipped
-                .get("queue_pending_overflow"),
-            Some(&1)
-        );
-        assert_eq!(tracker.unstarted(CHAT_ACTION), 0);
-    }
-
-    #[test]
-    fn effects_that_cannot_be_traced_are_counted_rather_than_misattributed() {
-        let mut tracker = tracker();
-        let t0 = Instant::now();
-        tracker.injected(0, 0, 0, t0);
-        let foreign = Event::new(EventSource::Core, TimerTick::KIND, json!({}));
-        tracker.on_event(&start("Chat Message", foreign.id), t0);
-        tracker.on_event(&done(EventId::new(), "success"), t0);
-        tracker.on_event(
-            &core(
-                ACTION_SKIPPED,
-                json!({ "action_id": "never-seen" }),
-                foreign.id,
-            ),
-            t0,
-        );
-        tracker.on_reply(Some(&json!({ "message": "thanks ~q99~" })), t0);
-
-        assert_eq!(tracker.uncorrelated, 4);
-        assert!(
-            tracker
-                .latencies(0, Some(CHAT_ACTION), Leg::Start)
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_dropped_notice_on_a_page_is_counted_against_that_page() {
-        let mut tracker = Tracker::new(Vec::new(), Vec::new(), 2);
-        tracker.on_frame(1, &json!({ "dropped": 40 }), Instant::now());
-        tracker.on_frame(1, &json!({ "dropped": 2 }), Instant::now());
-
-        assert_eq!(tracker.page_dropped, vec![0, 42]);
-        assert_eq!(tracker.frames, vec![0, 0]);
-    }
-
-    #[test]
-    fn a_frame_without_a_marker_is_ignored() {
-        let mut tracker = tracker();
-        tracker.injected(0, 0, 0, Instant::now());
-        tracker.on_frame(
-            0,
-            &json!({ "content": { "message": "retained" } }),
-            Instant::now(),
-        );
-
-        assert_eq!(tracker.frames, vec![0]);
-        assert_eq!(tracker.uncorrelated, 0);
-    }
-
-    #[test]
-    fn nearest_rank_percentiles_over_an_unsorted_sample() {
-        let samples = [50, 10, 40, 20, 30];
-        for (pct, expected) in [(0.0, 10), (20.0, 10), (50.0, 30), (95.0, 50), (100.0, 50)] {
-            assert_eq!(percentile(&samples, pct), Some(expected), "p{pct}");
+        #[rstest]
+        #[case::ingest(None, Leg::Ingest, 5)]
+        #[case::start(Some(CHAT_ACTION), Leg::Start, 20)]
+        #[case::done(Some(CHAT_ACTION), Leg::Done, 70)]
+        #[case::frame(None, Leg::Frame(0), 90)]
+        fn times_leg_from_injection(
+            #[case] action: Option<usize>,
+            #[case] leg: Leg,
+            #[case] expected_ms: u32,
+        ) {
+            assert_eq!(
+                full_chain().latencies(3, action, leg).map(<[u32]>::to_vec),
+                Some(vec![expected_ms])
+            );
         }
-        assert_eq!(percentile(&[], 50.0), None);
+
+        #[test]
+        fn correlates_every_effect_of_full_chain() {
+            assert_eq!(full_chain().uncorrelated, 0);
+        }
+    }
+
+    mod trace {
+        use super::*;
+
+        #[test]
+        fn follows_intermediate_event_to_injection() {
+            let mut tracker = tracker();
+            let t0 = Instant::now();
+            tracker.injected(0, 1, 0, t0);
+            let chat = twitch_event("!hype ~q0~");
+            tracker.on_event(&chat, t0);
+            let matched = core(CommandMatched::KIND, json!({}), chat.id);
+            tracker.on_event(&matched, t0);
+            tracker.on_event(
+                &start("Hype Command", matched.id),
+                t0 + Duration::from_millis(3),
+            );
+
+            assert_eq!(
+                tracker
+                    .latencies(0, Some(COMMAND_ACTION), Leg::Start)
+                    .map(<[u32]>::to_vec),
+                Some(vec![3])
+            );
+        }
+    }
+
+    mod unfinished {
+        use super::*;
+
+        fn partly_run() -> Tracker {
+            let mut tracker = tracker();
+            let t0 = Instant::now();
+            for seq in 0..3 {
+                tracker.injected(seq, 0, 0, t0);
+            }
+            tracker.injected(3, 1, 0, t0);
+            let chat = twitch_event("~q0~");
+            tracker.on_event(&chat, t0);
+            let started = start("Chat Message", chat.id);
+            tracker.on_event(&started, t0);
+            let second = twitch_event("~q1~");
+            tracker.on_event(&second, t0);
+            let started_second = start("Chat Message", second.id);
+            tracker.on_event(&started_second, t0);
+            tracker.on_event(&done(started_second.id, "failed"), t0);
+            tracker
+        }
+
+        #[test]
+        fn expects_each_injection_per_action() {
+            let tracker = partly_run();
+            assert_eq!(
+                (
+                    tracker.expected(CHAT_ACTION),
+                    tracker.expected(COMMAND_ACTION)
+                ),
+                (4, 1)
+            );
+        }
+
+        #[test]
+        fn counts_queued() {
+            assert_eq!(partly_run().unstarted(CHAT_ACTION), 2);
+        }
+
+        #[test]
+        fn counts_in_flight() {
+            assert_eq!(partly_run().in_flight(CHAT_ACTION), 1);
+        }
+
+        #[test]
+        fn counts_failed_outcome() {
+            assert_eq!(partly_run().counts(CHAT_ACTION).failed, 1);
+        }
+    }
+
+    mod skip {
+        use super::*;
+
+        #[test]
+        fn counts_against_action_known_before_start() {
+            let mut tracker = tracker();
+            tracker.injected(0, 0, 0, Instant::now());
+            tracker.learn_action_id("01CHAT".to_owned(), "Chat Message");
+            let chat = twitch_event("~q0~");
+            tracker.on_event(
+                &core(
+                    ACTION_SKIPPED,
+                    json!({ "action_id": "01CHAT", "reason": "queue_pending_overflow" }),
+                    chat.id,
+                ),
+                Instant::now(),
+            );
+
+            assert_eq!(
+                tracker
+                    .counts(CHAT_ACTION)
+                    .skipped
+                    .get("queue_pending_overflow"),
+                Some(&1)
+            );
+            assert_eq!(tracker.unstarted(CHAT_ACTION), 0);
+        }
+    }
+
+    mod untraced {
+        use super::*;
+
+        fn foreign() -> Event {
+            Event::new(EventSource::Core, TimerTick::KIND, json!({}))
+        }
+
+        fn traced_tracker() -> Tracker {
+            let mut tracker = tracker();
+            tracker.injected(0, 0, 0, Instant::now());
+            tracker
+        }
+
+        fn start_with_foreign_cause(tracker: &mut Tracker) {
+            tracker.on_event(&start("Chat Message", foreign().id), Instant::now());
+        }
+
+        fn done_with_unknown_cause(tracker: &mut Tracker) {
+            tracker.on_event(&done(EventId::new(), "success"), Instant::now());
+        }
+
+        fn skip_of_unknown_action(tracker: &mut Tracker) {
+            tracker.on_event(
+                &core(
+                    ACTION_SKIPPED,
+                    json!({ "action_id": "never-seen" }),
+                    foreign().id,
+                ),
+                Instant::now(),
+            );
+        }
+
+        fn reply_with_unknown_marker(tracker: &mut Tracker) {
+            tracker.on_reply(Some(&json!({ "message": "thanks ~q99~" })), Instant::now());
+        }
+
+        #[rstest]
+        #[case::start_with_foreign_cause(start_with_foreign_cause)]
+        #[case::done_with_unknown_cause(done_with_unknown_cause)]
+        #[case::skip_of_unknown_action(skip_of_unknown_action)]
+        #[case::reply_with_unknown_marker(reply_with_unknown_marker)]
+        fn counted(#[case] observe: fn(&mut Tracker)) {
+            let mut tracker = traced_tracker();
+            observe(&mut tracker);
+            assert_eq!(tracker.uncorrelated, 1);
+        }
+
+        #[test]
+        fn never_times_foreign_start() {
+            let mut tracker = traced_tracker();
+            start_with_foreign_cause(&mut tracker);
+            assert!(
+                tracker
+                    .latencies(0, Some(CHAT_ACTION), Leg::Start)
+                    .is_none()
+            );
+        }
+    }
+
+    mod page_drops {
+        use super::*;
+
+        #[test]
+        fn count_against_page() {
+            let mut tracker = Tracker::new(Vec::new(), Vec::new(), 2);
+            tracker.on_frame(1, &json!({ "dropped": 40 }), Instant::now());
+            tracker.on_frame(1, &json!({ "dropped": 2 }), Instant::now());
+
+            assert_eq!(tracker.page_dropped, vec![0, 42]);
+            assert_eq!(tracker.frames, vec![0, 0]);
+        }
+    }
+
+    mod frames {
+        use super::*;
+
+        #[test]
+        fn ignores_frame_without_marker() {
+            let mut tracker = tracker();
+            tracker.injected(0, 0, 0, Instant::now());
+            tracker.on_frame(
+                0,
+                &json!({ "content": { "message": "retained" } }),
+                Instant::now(),
+            );
+
+            assert_eq!(tracker.frames, vec![0]);
+            assert_eq!(tracker.uncorrelated, 0);
+        }
+    }
+
+    mod percentile {
+        use super::*;
+
+        #[rstest]
+        #[case::p0(0.0, 10)]
+        #[case::p20(20.0, 10)]
+        #[case::p50(50.0, 30)]
+        #[case::p95(95.0, 50)]
+        #[case::p100(100.0, 50)]
+        fn uses_nearest_rank(#[case] pct: f64, #[case] expected: u32) {
+            assert_eq!(percentile(&[50, 10, 40, 20, 30], pct), Some(expected));
+        }
+
+        #[test]
+        fn is_none_for_empty_sample() {
+            assert_eq!(percentile(&[], 50.0), None);
+        }
     }
 }

@@ -100,6 +100,7 @@ mod tests {
     use super::*;
     use crate::fixture::{SeedReport, SeededOverlay, SeededServer};
     use forge_overlay::kinds::alert;
+    use rstest::rstest;
 
     fn seed(overlays: Vec<SeededOverlay>) -> SeedReport {
         SeedReport {
@@ -125,48 +126,73 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_scenarys_display_name_resolves_to_the_identity_the_repository_minted() {
-        let index = OverlayIndex::from_seed(&seed(vec![
+    fn index() -> OverlayIndex {
+        OverlayIndex::from_seed(&seed(vec![
             overlay("Alert Box", "alert-box"),
             overlay("Sub Goal", "sub-goal-2"),
-        ]));
-
-        assert_eq!(index.resolve("Sub Goal"), Some("sub-goal-2"));
-        assert_eq!(index.resolve("sub-goal-2"), None);
-        assert_eq!(index.resolve("Missing"), None);
+        ]))
     }
 
-    #[tokio::test]
-    async fn opening_an_overlay_the_seed_never_created_is_refused_before_any_connection() {
-        let pages = OverlayPages::for_seed(&seed(Vec::new())).expect("a non-zero server port");
+    mod resolve {
+        use super::*;
 
-        let refusal = pages.open_page("Alert Box", Duration::from_millis(1)).await;
+        #[test]
+        fn returns_minted_identity_for_display_name() {
+            assert_eq!(index().resolve("Sub Goal"), Some("sub-goal-2"));
+        }
 
-        assert!(
-            matches!(&refusal, Err(EmulatorError::OverlayNotSeeded { overlay }) if overlay == "Alert Box"),
-            "got {refusal:?}"
-        );
+        #[rstest]
+        #[case::minted_identity("sub-goal-2")]
+        #[case::unseeded_name("Missing")]
+        fn returns_none_for(#[case] name: &str) {
+            assert_eq!(index().resolve(name), None);
+        }
     }
 
-    #[test]
-    fn an_overlay_with_no_page_open_marks_at_zero_rather_than_being_absent() {
-        let pages = OverlayPages::for_seed(&seed(vec![overlay("Alert Box", "alert-box")]))
-            .expect("a non-zero server port");
+    mod open {
+        use super::*;
 
-        assert_eq!(pages.marks().of("Alert Box"), 0);
-        assert!(pages.page("Alert Box").is_none());
+        #[tokio::test]
+        async fn refuses_overlay_absent_from_seed() {
+            let pages = OverlayPages::for_seed(&seed(Vec::new())).expect("a non-zero server port");
+
+            let refusal = pages.open_page("Alert Box", Duration::from_millis(1)).await;
+
+            assert!(
+                matches!(&refusal, Err(EmulatorError::OverlayNotSeeded { overlay }) if overlay == "Alert Box"),
+                "got {refusal:?}"
+            );
+        }
     }
 
-    #[test]
-    fn a_reopened_page_is_read_from_its_first_frame_not_from_where_the_old_page_stopped() {
-        let mut marks = OverlayMarks(HashMap::from([
-            ("Last Donation".to_owned(), 3),
-            ("Alert Box".to_owned(), 5),
-        ]));
+    mod mark {
+        use super::*;
 
-        marks.reopened("Last Donation");
+        fn unopened_pages() -> OverlayPages {
+            OverlayPages::for_seed(&seed(vec![overlay("Alert Box", "alert-box")]))
+                .expect("a non-zero server port")
+        }
 
-        assert_eq!((marks.of("Last Donation"), marks.of("Alert Box")), (0, 5));
+        #[test]
+        fn is_zero_without_open_page() {
+            assert_eq!(unopened_pages().marks().of("Alert Box"), 0);
+        }
+
+        #[test]
+        fn has_no_page_before_open() {
+            assert!(unopened_pages().page("Alert Box").is_none());
+        }
+
+        #[test]
+        fn restarts_at_first_frame_after_reopen() {
+            let mut marks = OverlayMarks(HashMap::from([
+                ("Last Donation".to_owned(), 3),
+                ("Alert Box".to_owned(), 5),
+            ]));
+
+            marks.reopened("Last Donation");
+
+            assert_eq!((marks.of("Last Donation"), marks.of("Alert Box")), (0, 5));
+        }
     }
 }

@@ -41,48 +41,46 @@ impl ControlEndpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn loopback_hosts_build_the_versioned_control_url() {
-        for (host, port, expected) in [
-            ("127.0.0.1", 8081, "ws://127.0.0.1:8081/ws/v1/"),
-            ("127.10.0.1", 1, "ws://127.10.0.1:1/ws/v1/"),
-            ("localhost", 65535, "ws://localhost:65535/ws/v1/"),
-            ("LocalHost", 8081, "ws://localhost:8081/ws/v1/"),
-            ("::1", 8081, "ws://[::1]:8081/ws/v1/"),
-            ("[::1]", 8081, "ws://[::1]:8081/ws/v1/"),
-        ] {
-            let endpoint = ControlEndpoint::loopback(host, port)
-                .unwrap_or_else(|e| panic!("{host}:{port} refused: {e}"));
-            assert_eq!(endpoint.url(), expected, "host {host:?}");
+    mod control_url {
+        use super::*;
+
+        #[rstest]
+        #[case::ipv4_loopback("127.0.0.1", 8081, "ws://127.0.0.1:8081/ws/v1/")]
+        #[case::ipv4_loopback_range("127.10.0.1", 1, "ws://127.10.0.1:1/ws/v1/")]
+        #[case::localhost_max_port("localhost", 65535, "ws://localhost:65535/ws/v1/")]
+        #[case::localhost_mixed_case("LocalHost", 8081, "ws://localhost:8081/ws/v1/")]
+        #[case::ipv6_loopback("::1", 8081, "ws://[::1]:8081/ws/v1/")]
+        #[case::bracketed_ipv6_loopback("[::1]", 8081, "ws://[::1]:8081/ws/v1/")]
+        fn builds_versioned_url_for(#[case] host: &str, #[case] port: u16, #[case] expected: &str) {
+            let endpoint = ControlEndpoint::loopback(host, port).unwrap();
+            assert_eq!(endpoint.url(), expected);
         }
-    }
 
-    #[test]
-    fn non_loopback_hosts_are_refused_before_any_connection() {
-        for host in [
-            "192.0.2.1",
-            "0.0.0.0",
-            "::",
-            "::ffff:127.0.0.1",
-            "example.com",
-            "localhost.example.com",
-            "127.0.0.1.example.com",
-            "",
-        ] {
+        #[rstest]
+        #[case::documentation_address("192.0.2.1")]
+        #[case::ipv4_unspecified("0.0.0.0")]
+        #[case::ipv6_unspecified("::")]
+        #[case::ipv4_mapped_loopback("::ffff:127.0.0.1")]
+        #[case::public_name("example.com")]
+        #[case::localhost_subdomain("localhost.example.com")]
+        #[case::loopback_ip_subdomain("127.0.0.1.example.com")]
+        #[case::empty("")]
+        fn refuses_host(#[case] host: &str) {
             let refusal = ControlEndpoint::loopback(host, 8081);
             assert!(
                 matches!(&refusal, Err(EmulatorError::NonLoopbackHost { host: echoed }) if echoed == host),
-                "expected refusal for {host:?}, got {refusal:?}"
+                "got {refusal:?}"
             );
         }
-    }
 
-    #[test]
-    fn port_zero_is_refused() {
-        assert!(matches!(
-            ControlEndpoint::loopback("127.0.0.1", 0),
-            Err(EmulatorError::ZeroPort)
-        ));
+        #[test]
+        fn refuses_port_zero() {
+            assert!(matches!(
+                ControlEndpoint::loopback("127.0.0.1", 0),
+                Err(EmulatorError::ZeroPort)
+            ));
+        }
     }
 }

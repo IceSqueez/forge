@@ -21,33 +21,37 @@ pub fn find_marker(text: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn a_marker_embedded_anywhere_in_text_yields_its_sequence() {
-        for seq in [0, 7, u64::MAX] {
+    mod marker {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0)]
+        #[case::small(7)]
+        #[case::max(u64::MAX)]
+        fn yields_sequence_from(#[case] seq: u64) {
             let text = format!("gg {} wp", marker(seq));
-            assert_eq!(find_marker(&text), Some(seq), "{text}");
+            assert_eq!(find_marker(&text), Some(seq));
         }
-    }
 
-    #[test]
-    fn malformed_markers_yield_nothing() {
-        for text in [
-            "",
-            "~q~",
-            "~q12",
-            "~qx1~",
-            "q12~",
-            "~ q12~",
-            "~q99999999999999999999~",
-        ] {
-            assert_eq!(find_marker(text), None, "{text:?}");
+        #[rstest]
+        #[case::empty("")]
+        #[case::no_digits("~q~")]
+        #[case::unterminated("~q12")]
+        #[case::non_digit("~qx1~")]
+        #[case::no_opening_tilde("q12~")]
+        #[case::space_after_tilde("~ q12~")]
+        #[case::overflowing_sequence("~q99999999999999999999~")]
+        fn yields_none_for(#[case] text: &str) {
+            assert_eq!(find_marker(text), None);
         }
-    }
 
-    #[test]
-    fn a_malformed_marker_does_not_hide_a_well_formed_one_after_it() {
-        assert_eq!(find_marker("~q~q41~"), Some(41));
-        assert_eq!(find_marker("~q1x ~q2~"), Some(2));
+        #[rstest]
+        #[case::shared_tilde("~q~q41~", 41)]
+        #[case::separate_word("~q1x ~q2~", 2)]
+        fn finds_well_formed_marker_after_malformed_one(#[case] text: &str, #[case] seq: u64) {
+            assert_eq!(find_marker(text), Some(seq));
+        }
     }
 }

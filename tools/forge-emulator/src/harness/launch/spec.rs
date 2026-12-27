@@ -145,6 +145,7 @@ mod tests {
 
     use forge_platform_kick::{KICK_CLIENT_ID_ENV, KICK_CLIENT_SECRET_ENV};
     use forge_platform_twitch::TWITCH_CLIENT_ID_ENV;
+    use rstest::rstest;
 
     use super::*;
     use crate::fixture::DATA_DIR_VARIABLE;
@@ -179,148 +180,153 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn only_allowlisted_session_variables_are_inherited() {
-        let data = tempfile::tempdir().unwrap();
-        let spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        let env = configured(
-            &spec,
-            &[
-                ("WAYLAND_DISPLAY", "wayland-1"),
-                ("HYPRLAND_INSTANCE_SIGNATURE", "sig"),
-                (KICK_CLIENT_SECRET_ENV, "real-secret"),
-                ("FORGE_YOUTUBE_API_BASE_URL", "http://127.0.0.1:9"),
-                ("CARGO_HOME", "/home/user/.cargo"),
-                ("SSH_AUTH_SOCK", "/run/user/1000/ssh"),
-            ],
-        );
-        assert_eq!(
-            env.get("WAYLAND_DISPLAY").map(String::as_str),
-            Some("wayland-1")
-        );
-        assert_eq!(
-            env.get("HYPRLAND_INSTANCE_SIGNATURE").map(String::as_str),
-            Some("sig")
-        );
-        for leaked in [
-            KICK_CLIENT_SECRET_ENV,
-            "FORGE_YOUTUBE_API_BASE_URL",
-            "CARGO_HOME",
-            "SSH_AUTH_SOCK",
-        ] {
-            assert!(!env.contains_key(leaked), "{leaked} leaked into {env:?}");
-        }
+    fn scratch_spec(data: &tempfile::TempDir) -> LaunchSpec {
+        spec(data.path(), PathBuf::from("/scratch/home"))
     }
 
-    #[test]
-    fn home_and_xdg_bases_point_into_the_scratch_home_over_inherited_values() {
-        let data = tempfile::tempdir().unwrap();
-        let spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        let env = configured(
-            &spec,
-            &[
-                ("HOME", "/home/user"),
-                ("XDG_DATA_HOME", "/home/user/.local/share"),
-                ("XDG_CONFIG_HOME", "/home/user/.config"),
-            ],
-        );
-        for (variable, expected) in [
-            ("HOME", "/scratch/home"),
-            ("XDG_DATA_HOME", "/scratch/home/.local/share"),
-            ("XDG_CONFIG_HOME", "/scratch/home/.config"),
-            ("XDG_CACHE_HOME", "/scratch/home/.cache"),
-            ("XDG_STATE_HOME", "/scratch/home/.local/state"),
-        ] {
+    mod environment {
+        use super::*;
+
+        const SESSION: &[(&str, &str)] = &[
+            ("WAYLAND_DISPLAY", "wayland-1"),
+            ("HYPRLAND_INSTANCE_SIGNATURE", "sig"),
+            (KICK_CLIENT_SECRET_ENV, "real-secret"),
+            ("FORGE_YOUTUBE_API_BASE_URL", "http://127.0.0.1:9"),
+            ("CARGO_HOME", "/home/user/.cargo"),
+            ("SSH_AUTH_SOCK", "/run/user/1000/ssh"),
+        ];
+
+        #[rstest]
+        #[case::wayland_display("WAYLAND_DISPLAY", "wayland-1")]
+        #[case::hyprland_signature("HYPRLAND_INSTANCE_SIGNATURE", "sig")]
+        fn inherits_allowlisted_variables(#[case] variable: &str, #[case] expected: &str) {
+            let data = tempfile::tempdir().unwrap();
+            let env = configured(&scratch_spec(&data), SESSION);
+            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+        }
+
+        #[rstest]
+        #[case::kick_client_secret(KICK_CLIENT_SECRET_ENV)]
+        #[case::endpoint_override("FORGE_YOUTUBE_API_BASE_URL")]
+        #[case::toolchain_home("CARGO_HOME")]
+        #[case::ssh_agent("SSH_AUTH_SOCK")]
+        fn drops_other_variables(#[case] variable: &str) {
+            let data = tempfile::tempdir().unwrap();
+            let env = configured(&scratch_spec(&data), SESSION);
+            assert!(!env.contains_key(variable), "{env:?}");
+        }
+
+        #[rstest]
+        #[case::home("HOME", "/scratch/home")]
+        #[case::xdg_data_home("XDG_DATA_HOME", "/scratch/home/.local/share")]
+        #[case::xdg_config_home("XDG_CONFIG_HOME", "/scratch/home/.config")]
+        #[case::xdg_cache_home("XDG_CACHE_HOME", "/scratch/home/.cache")]
+        #[case::xdg_state_home("XDG_STATE_HOME", "/scratch/home/.local/state")]
+        fn points_into_scratch_home(#[case] variable: &str, #[case] expected: &str) {
+            let data = tempfile::tempdir().unwrap();
+            let env = configured(
+                &scratch_spec(&data),
+                &[
+                    ("HOME", "/home/user"),
+                    ("XDG_DATA_HOME", "/home/user/.local/share"),
+                    ("XDG_CONFIG_HOME", "/home/user/.config"),
+                ],
+            );
+            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+        }
+
+        #[rstest]
+        #[case::twitch_client_id(TWITCH_CLIENT_ID_ENV, "fixtureclient")]
+        #[case::endpoint_override("FORGE_TWITCH_API_BASE_URL", "http://127.0.0.1:1")]
+        #[case::log_directives("RUST_LOG", DEFAULT_LOG_DIRECTIVES)]
+        #[case::no_color("NO_COLOR", "1")]
+        fn sets_launch_variable(#[case] variable: &str, #[case] expected: &str) {
+            let data = tempfile::tempdir().unwrap();
+            let env = configured(&scratch_spec(&data), &[]);
+            assert_eq!(env.get(variable).map(String::as_str), Some(expected));
+        }
+
+        #[test]
+        fn sets_data_dir_variable() {
+            let data = tempfile::tempdir().unwrap();
+            let spec = scratch_spec(&data);
+            let env = configured(&spec, &[]);
             assert_eq!(
-                env.get(variable).map(String::as_str),
-                Some(expected),
-                "{variable}"
+                env.get(DATA_DIR_VARIABLE).map(String::as_str),
+                spec.data_dir.path().to_str()
+            );
+        }
+
+        #[test]
+        fn omits_client_id_without_twitch_account() {
+            let data = tempfile::tempdir().unwrap();
+            let mut spec = scratch_spec(&data);
+            spec.twitch_client_id = None;
+            let env = configured(&spec, &[(TWITCH_CLIENT_ID_ENV, "inherited")]);
+            assert!(!env.contains_key(TWITCH_CLIENT_ID_ENV), "{env:?}");
+        }
+
+        #[test]
+        fn takes_kick_client_from_fixture() {
+            let data = tempfile::tempdir().unwrap();
+            let mut spec = scratch_spec(&data);
+            spec.kick_client = Some(KickClient {
+                client_id: "fixturekick".to_owned(),
+                client_secret: "fixture-kick-secret".to_owned(),
+            });
+            let env = configured(
+                &spec,
+                &[
+                    (KICK_CLIENT_ID_ENV, "real-id"),
+                    (KICK_CLIENT_SECRET_ENV, "real-secret"),
+                ],
+            );
+            assert_eq!(
+                (
+                    env.get(KICK_CLIENT_ID_ENV).map(String::as_str),
+                    env.get(KICK_CLIENT_SECRET_ENV).map(String::as_str),
+                ),
+                (Some("fixturekick"), Some("fixture-kick-secret"))
             );
         }
     }
 
-    #[test]
-    fn fixture_directory_client_id_overrides_and_log_directives_are_set() {
-        let data = tempfile::tempdir().unwrap();
-        let spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        let env = configured(&spec, &[]);
-        let data_dir = spec.data_dir.path().to_str().unwrap();
-        for (variable, expected) in [
-            (DATA_DIR_VARIABLE, data_dir),
-            (TWITCH_CLIENT_ID_ENV, "fixtureclient"),
-            ("FORGE_TWITCH_API_BASE_URL", "http://127.0.0.1:1"),
-            ("RUST_LOG", DEFAULT_LOG_DIRECTIVES),
-            ("NO_COLOR", "1"),
-        ] {
-            assert_eq!(
-                env.get(variable).map(String::as_str),
-                Some(expected),
-                "{variable}"
-            );
+    mod kick_client {
+        use super::*;
+
+        #[test]
+        fn debug_omits_secret() {
+            let client = KickClient {
+                client_id: "fixturekick".to_owned(),
+                client_secret: "fixture-kick-secret".to_owned(),
+            };
+            let rendered = format!("{client:?}");
+            assert!(!rendered.contains("fixture-kick-secret"), "{rendered}");
         }
     }
 
-    #[test]
-    fn launch_without_a_twitch_account_sets_no_client_id() {
-        let data = tempfile::tempdir().unwrap();
-        let mut spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        spec.twitch_client_id = None;
-        let env = configured(&spec, &[(TWITCH_CLIENT_ID_ENV, "inherited")]);
-        assert!(!env.contains_key(TWITCH_CLIENT_ID_ENV), "{env:?}");
-    }
+    mod validate {
+        use super::*;
 
-    #[test]
-    fn kick_client_credentials_come_from_the_fixture_over_inherited_values() {
-        let data = tempfile::tempdir().unwrap();
-        let mut spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        spec.kick_client = Some(KickClient {
-            client_id: "fixturekick".to_owned(),
-            client_secret: "fixture-kick-secret".to_owned(),
-        });
-        let env = configured(
-            &spec,
-            &[
-                (KICK_CLIENT_ID_ENV, "real-id"),
-                (KICK_CLIENT_SECRET_ENV, "real-secret"),
-            ],
-        );
-        assert_eq!(
-            (
-                env.get(KICK_CLIENT_ID_ENV).map(String::as_str),
-                env.get(KICK_CLIENT_SECRET_ENV).map(String::as_str),
-            ),
-            (Some("fixturekick"), Some("fixture-kick-secret"))
-        );
-    }
+        #[test]
+        fn refuses_override_names_outside_forge_surfaces() {
+            let data = tempfile::tempdir().unwrap();
+            let mut spec = scratch_spec(&data);
+            spec.endpoint_overrides = vec![("LD_PRELOAD", "/tmp/evil.so".to_owned())];
+            assert!(matches!(
+                spec.validate(),
+                Err(EmulatorError::InvalidLaunch { reason }) if reason.contains("LD_PRELOAD")
+            ));
+        }
 
-    #[test]
-    fn kick_client_debug_output_never_carries_the_secret() {
-        let client = KickClient {
-            client_id: "fixturekick".to_owned(),
-            client_secret: "fixture-kick-secret".to_owned(),
-        };
-        let rendered = format!("{client:?}");
-        assert!(!rendered.contains("fixture-kick-secret"), "{rendered}");
-    }
-
-    #[test]
-    fn override_names_outside_the_forge_surfaces_are_refused() {
-        let data = tempfile::tempdir().unwrap();
-        let mut spec = spec(data.path(), PathBuf::from("/scratch/home"));
-        spec.endpoint_overrides = vec![("LD_PRELOAD", "/tmp/evil.so".to_owned())];
-        assert!(matches!(
-            spec.validate(),
-            Err(EmulatorError::InvalidLaunch { reason }) if reason.contains("LD_PRELOAD")
-        ));
-    }
-
-    #[test]
-    fn relative_scratch_home_is_refused() {
-        let data = tempfile::tempdir().unwrap();
-        let spec = spec(data.path(), PathBuf::from("scratch/home"));
-        assert!(matches!(
-            spec.validate(),
-            Err(EmulatorError::InvalidLaunch { .. })
-        ));
+        #[test]
+        fn refuses_relative_scratch_home() {
+            let data = tempfile::tempdir().unwrap();
+            let spec = spec(data.path(), PathBuf::from("scratch/home"));
+            assert!(matches!(
+                spec.validate(),
+                Err(EmulatorError::InvalidLaunch { .. })
+            ));
+        }
     }
 }

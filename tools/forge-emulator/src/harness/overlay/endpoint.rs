@@ -42,23 +42,37 @@ impl PageEndpoint {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_page_is_addressed_exactly_as_the_browser_source_that_forge_generated_would_be() {
-        let endpoint = PageEndpoint::loopback(41234, "fgo_page").expect("a non-zero port");
-
-        assert_eq!(endpoint.origin(), "http://127.0.0.1:41234");
-        assert_eq!(
-            endpoint.config_url("alert-box"),
-            "http://127.0.0.1:41234/overlays/fgo_page/alert-box/config.json"
-        );
-        assert_eq!(endpoint.socket_url(), "ws://127.0.0.1:41234/ws/v1/");
+    fn endpoint() -> PageEndpoint {
+        PageEndpoint::loopback(41234, "fgo_page").expect("a non-zero port")
     }
 
-    #[test]
-    fn port_zero_is_refused() {
-        assert!(matches!(
-            PageEndpoint::loopback(0, "fgo_page"),
-            Err(EmulatorError::ZeroPort)
-        ));
+    mod page_address {
+        use super::*;
+
+        #[test]
+        fn origin_matches_generated_browser_source() {
+            assert_eq!(endpoint().origin(), "http://127.0.0.1:41234");
+        }
+
+        #[test]
+        fn config_url_matches_generated_browser_source() {
+            assert_eq!(
+                endpoint().config_url("alert-box"),
+                "http://127.0.0.1:41234/overlays/fgo_page/alert-box/config.json"
+            );
+        }
+
+        #[test]
+        fn socket_url_matches_generated_browser_source() {
+            assert_eq!(endpoint().socket_url(), "ws://127.0.0.1:41234/ws/v1/");
+        }
+
+        #[test]
+        fn refuses_port_zero() {
+            assert!(matches!(
+                PageEndpoint::loopback(0, "fgo_page"),
+                Err(EmulatorError::ZeroPort)
+            ));
+        }
     }
 }

@@ -89,53 +89,51 @@ mod tests {
         )
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_matching_line_written_inside_the_window_passes() {
-        let dir = tempfile::tempdir().unwrap();
-        let tail = LogTail::from_now(dir.path());
-        let writer_dir = dir.path().to_owned();
-        tokio::spawn(async move {
-            tokio::time::sleep(WITHIN / 2).await;
-            append(&writer_dir, &decision("forge::trigger", "phrase_mismatch"));
-        });
+    mod log_line {
+        use super::*;
 
-        let (verdict, _) =
-            observe_log_line(tail, Instant::now() + WITHIN, &declined("phrase_mismatch")).await;
+        #[tokio::test(start_paused = true)]
+        async fn passes_on_match_inside_window() {
+            let dir = tempfile::tempdir().unwrap();
+            let tail = LogTail::from_now(dir.path());
+            let writer_dir = dir.path().to_owned();
+            tokio::spawn(async move {
+                tokio::time::sleep(WITHIN / 2).await;
+                append(&writer_dir, &decision("forge::trigger", "phrase_mismatch"));
+            });
 
-        assert_eq!(verdict, Verdict::Passed);
-    }
+            let (verdict, _) =
+                observe_log_line(tail, Instant::now() + WITHIN, &declined("phrase_mismatch")).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn lines_on_the_target_with_other_values_fail_as_near_misses() {
-        let dir = tempfile::tempdir().unwrap();
-        let tail = LogTail::from_now(dir.path());
-        append(dir.path(), &decision("forge::trigger", "cooldown"));
-        append(dir.path(), &decision("forge::command", "phrase_mismatch"));
+            assert_eq!(verdict, Verdict::Passed);
+        }
 
-        let (verdict, evidence) =
-            observe_log_line(tail, Instant::now() + WITHIN, &declined("phrase_mismatch")).await;
+        async fn observe_other_values() -> (Verdict, Evidence) {
+            let dir = tempfile::tempdir().unwrap();
+            let tail = LogTail::from_now(dir.path());
+            append(dir.path(), &decision("forge::trigger", "cooldown"));
+            append(dir.path(), &decision("forge::command", "phrase_mismatch"));
+            observe_log_line(tail, Instant::now() + WITHIN, &declined("phrase_mismatch")).await
+        }
 
-        assert_eq!(verdict, Verdict::Failed(FailureCause::NoLogLine));
-        let Evidence::Log(evidence) = evidence else {
-            panic!("log evidence expected");
-        };
-        let near: Vec<&str> = evidence
-            .near_misses
-            .iter()
-            .map(|record| record.fields["reason"].as_str())
-            .collect();
-        assert_eq!(near, ["cooldown"]);
-    }
+        #[tokio::test(start_paused = true)]
+        async fn fails_on_other_values() {
+            let (verdict, _) = observe_other_values().await;
+            assert_eq!(verdict, Verdict::Failed(FailureCause::NoLogLine));
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_line_already_logged_before_the_step_does_not_count() {
-        let dir = tempfile::tempdir().unwrap();
-        append(dir.path(), &decision("forge::trigger", "phrase_mismatch"));
-        let tail = LogTail::from_now(dir.path());
-
-        let (verdict, _) =
-            observe_log_line(tail, Instant::now() + WITHIN, &declined("phrase_mismatch")).await;
-
-        assert_eq!(verdict, Verdict::Failed(FailureCause::NoLogLine));
+        #[tokio::test(start_paused = true)]
+        async fn lists_near_misses_on_target() {
+            let (_, evidence) = observe_other_values().await;
+            let Evidence::Log(evidence) = evidence else {
+                panic!("log evidence expected");
+            };
+            let near: Vec<&str> = evidence
+                .near_misses
+                .iter()
+                .map(|record| record.fields["reason"].as_str())
+                .collect();
+            assert_eq!(near, ["cooldown"]);
+        }
     }
 }

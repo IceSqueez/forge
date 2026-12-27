@@ -139,146 +139,171 @@ pub fn assess_hyprland_clients(json: &[u8]) -> Result<(), EmulatorError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn assess(json: &str) -> Result<(), EmulatorError> {
         assess_hyprland_clients(json.as_bytes())
     }
 
-    #[test]
-    fn desktop_without_a_game_is_cleared() {
-        for json in [
-            "[]",
-            r#"[{"class": "com.mitchellh.ghostty", "fullscreen": 0}]"#,
-            r#"[{"class": "firefox", "fullscreen": 1}]"#,
-            r#"[{"class": null, "fullscreen": null}, {}]"#,
-            r#"[{"class": "kitty", "fullscreen": false}]"#,
-            r#"[{"class": "my_steam_app_notes", "fullscreen": 0}]"#,
-            r#"[{"class": "Gamescope", "fullscreen": 0}]"#,
-        ] {
-            assert!(assess(json).is_ok(), "expected clearance for {json}");
+    fn refused_windows(json: &str) -> String {
+        match assess(json) {
+            Err(EmulatorError::GameInProgress { windows }) => windows,
+            other => panic!("expected a game refusal, got {other:?}"),
         }
     }
 
-    #[test]
-    fn fullscreen_mode_two_is_the_lowest_refused_mode() {
-        for (mode, refused) in [("1", false), ("1.9", false), ("2", true), ("3", true)] {
+    mod verdict {
+        use super::*;
+
+        #[rstest]
+        #[case::no_windows("[]")]
+        #[case::terminal(r#"[{"class": "com.mitchellh.ghostty", "fullscreen": 0}]"#)]
+        #[case::maximised_browser(r#"[{"class": "firefox", "fullscreen": 1}]"#)]
+        #[case::null_fields(r#"[{"class": null, "fullscreen": null}, {}]"#)]
+        #[case::boolean_not_fullscreen(r#"[{"class": "kitty", "fullscreen": false}]"#)]
+        #[case::steam_app_infix(r#"[{"class": "my_steam_app_notes", "fullscreen": 0}]"#)]
+        #[case::capitalised_gamescope(r#"[{"class": "Gamescope", "fullscreen": 0}]"#)]
+        fn clears_desktop(#[case] json: &str) {
+            assert!(assess(json).is_ok());
+        }
+
+        #[rstest]
+        #[case::one_cleared("1", false)]
+        #[case::just_under_two_cleared("1.9", false)]
+        #[case::two_refused("2", true)]
+        #[case::three_refused("3", true)]
+        fn fullscreen_mode(#[case] mode: &str, #[case] refused: bool) {
             let json = format!(r#"[{{"class": "mpv", "fullscreen": {mode}}}]"#);
             assert_eq!(
                 matches!(assess(&json), Err(EmulatorError::GameInProgress { .. })),
-                refused,
-                "fullscreen {mode}"
+                refused
             );
         }
-    }
 
-    #[test]
-    fn game_classes_and_boolean_fullscreen_are_refused_naming_each_window_once() {
-        let json = r#"[
-            {"class": "steam_app_570", "fullscreen": 0},
-            {"class": "gamescope", "fullscreen": 0},
-            {"class": "steam_app_570", "fullscreen": 2},
-            {"class": "legacy-player", "fullscreen": true},
-            {"class": "kitty", "fullscreen": 0}
-        ]"#;
-        let refusal = assess(json);
-        assert!(
-            matches!(&refusal, Err(EmulatorError::GameInProgress { windows })
-                if windows == "gamescope, legacy-player, steam_app_570"),
-            "got {refusal:?}"
-        );
-    }
+        #[rstest]
+        #[case::steam_app("steam_app_570")]
+        #[case::gamescope("gamescope")]
+        fn refuses_game_class(#[case] class: &str) {
+            let json = format!(r#"[{{"class": "{class}", "fullscreen": 0}}]"#);
+            assert_eq!(refused_windows(&json), class);
+        }
 
-    #[test]
-    fn shapes_the_predicate_cannot_evaluate_fail_closed() {
-        for json in [
-            "",
-            "not json",
-            r#"{"class": "kitty"}"#,
-            r#"["kitty"]"#,
-            r#"[{"class": 7, "fullscreen": 0}]"#,
-            r#"[{"class": "kitty", "fullscreen": "2"}]"#,
-        ] {
+        #[test]
+        fn refuses_boolean_fullscreen() {
+            let json = r#"[{"class": "legacy-player", "fullscreen": true}]"#;
+            assert_eq!(refused_windows(json), "legacy-player");
+        }
+
+        #[test]
+        fn names_each_window_once() {
+            let json = r#"[
+                {"class": "steam_app_570", "fullscreen": 0},
+                {"class": "gamescope", "fullscreen": 0},
+                {"class": "steam_app_570", "fullscreen": 2},
+                {"class": "legacy-player", "fullscreen": true},
+                {"class": "kitty", "fullscreen": 0}
+            ]"#;
+            assert_eq!(
+                refused_windows(json),
+                "gamescope, legacy-player, steam_app_570"
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::not_json("not json")]
+        #[case::object_not_list(r#"{"class": "kitty"}"#)]
+        #[case::string_entry(r#"["kitty"]"#)]
+        #[case::numeric_class(r#"[{"class": 7, "fullscreen": 0}]"#)]
+        #[case::text_fullscreen(r#"[{"class": "kitty", "fullscreen": "2"}]"#)]
+        fn fails_closed_on(#[case] json: &str) {
             let refusal = assess(json);
             assert!(
                 matches!(refusal, Err(EmulatorError::GameStateUnreadable { .. })),
-                "{json:?}: got {refusal:?}"
+                "got {refusal:?}"
             );
         }
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn a_guard_allowed_over_a_game_never_runs_the_probe_that_would_refuse() {
-        let probe = HyprlandProbe::command(
-            "/bin/sh",
-            vec![
-                "-c".into(),
-                r#"printf '[{"class":"steam_app_570","fullscreen":2}]'"#.into(),
-                "sh".into(),
-            ],
-        );
+    mod allowed_guard {
+        use super::*;
 
-        let guarded = GameGuard::probing(probe.clone()).ensure_no_game().await;
-        assert!(
-            matches!(guarded, Err(EmulatorError::GameInProgress { .. })),
-            "got {guarded:?}"
-        );
-        let allowed = GameGuard::probing(probe)
-            .allow_over_game()
-            .ensure_no_game()
-            .await;
-        assert!(allowed.is_ok(), "got {allowed:?}");
+        fn shell_probe(script: String) -> HyprlandProbe {
+            HyprlandProbe::command("/bin/sh", vec!["-c".into(), script.into(), "sh".into()])
+        }
+
+        #[tokio::test]
+        async fn clears_over_game() {
+            let probe =
+                shell_probe(r#"printf '[{"class":"steam_app_570","fullscreen":2}]'"#.to_owned());
+            let allowed = GameGuard::probing(probe)
+                .allow_over_game()
+                .ensure_no_game()
+                .await;
+            assert!(allowed.is_ok(), "got {allowed:?}");
+        }
+
+        #[tokio::test]
+        async fn never_runs_probe() {
+            let dir = tempfile::tempdir().unwrap();
+            let marker = dir.path().join("probe-ran");
+            let probe = shell_probe(format!("touch '{}'; printf '[]'", marker.display()));
+            GameGuard::probing(probe)
+                .allow_over_game()
+                .ensure_no_game()
+                .await
+                .unwrap();
+            assert!(!marker.exists());
+        }
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn probe_refuses_when_hyprctl_fails_or_cannot_run() {
-        let failing = HyprlandProbe::command(
+    mod probe {
+        use super::*;
+
+        #[rstest]
+        #[case::hyprctl_fails(HyprlandProbe::command(
             "/bin/sh",
-            vec![
-                "-c".into(),
-                "echo no socket >&2; exit 3".into(),
-                "sh".into(),
-            ],
-        );
-        let missing = HyprlandProbe::command("/nonexistent/hyprctl", Vec::new());
-        for probe in [failing, missing] {
+            vec!["-c".into(), "echo no socket >&2; exit 3".into(), "sh".into()],
+        ))]
+        #[case::hyprctl_missing(HyprlandProbe::command("/nonexistent/hyprctl", Vec::new()))]
+        #[tokio::test]
+        async fn refuses_when(#[case] probe: HyprlandProbe) {
             let refusal = probe.ensure_no_game().await;
             assert!(
                 matches!(refusal, Err(EmulatorError::GameStateUnreadable { .. })),
-                "{probe:?}: got {refusal:?}"
+                "got {refusal:?}"
             );
         }
-    }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn probe_that_never_answers_is_refused_at_its_deadline() {
-        let probe = HyprlandProbe::command(
-            "/bin/sh",
-            vec!["-c".into(), "exec sleep 30".into(), "sh".into()],
-        )
-        .with_deadline(Duration::from_millis(200));
-        let refusal = tokio::time::timeout(Duration::from_secs(10), probe.ensure_no_game())
-            .await
-            .expect("probe deadline is enforced");
-        assert!(matches!(
-            refusal,
-            Err(EmulatorError::GameStateUnreadable { .. })
-        ));
-    }
+        #[tokio::test]
+        async fn refuses_at_deadline_when_silent() {
+            let probe = HyprlandProbe::command(
+                "/bin/sh",
+                vec!["-c".into(), "exec sleep 30".into(), "sh".into()],
+            )
+            .with_deadline(Duration::from_millis(200));
+            let refusal = tokio::time::timeout(Duration::from_secs(10), probe.ensure_no_game())
+                .await
+                .expect("probe deadline is enforced");
+            assert!(matches!(
+                refusal,
+                Err(EmulatorError::GameStateUnreadable { .. })
+            ));
+        }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn probe_passes_the_clients_query_to_hyprctl() {
-        let probe = HyprlandProbe::command(
-            "/bin/sh",
-            vec![
-                "-c".into(),
-                r#"[ "$1 $2" = "clients -j" ] && printf '[]' || exit 9"#.into(),
-                "sh".into(),
-            ],
-        );
-        assert!(probe.ensure_no_game().await.is_ok());
+        #[tokio::test]
+        async fn passes_clients_query_to_hyprctl() {
+            let probe = HyprlandProbe::command(
+                "/bin/sh",
+                vec![
+                    "-c".into(),
+                    r#"[ "$1 $2" = "clients -j" ] && printf '[]' || exit 9"#.into(),
+                    "sh".into(),
+                ],
+            );
+            assert!(probe.ensure_no_game().await.is_ok());
+        }
     }
 }

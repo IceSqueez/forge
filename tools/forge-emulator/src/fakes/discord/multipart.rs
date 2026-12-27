@@ -82,6 +82,7 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn part(name: &str, file_name: Option<&str>, data: &[u8]) -> FormPart {
         FormPart {
@@ -91,42 +92,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn boundary_is_read_from_a_multipart_content_type_only() {
-        for (content_type, expected) in [
-            ("multipart/form-data; boundary=abc123", Some("abc123")),
-            (
-                "Multipart/Form-Data; charset=utf-8; boundary=\"q-b\"",
-                Some("q-b"),
-            ),
-            ("multipart/form-data; boundary=", None),
-            ("multipart/form-data", None),
-            ("application/json; boundary=abc", None),
-        ] {
-            assert_eq!(boundary(content_type), expected, "{content_type}");
+    mod boundary {
+        use super::*;
+
+        #[rstest]
+        #[case::plain("multipart/form-data; boundary=abc123", "abc123")]
+        #[case::quoted_mixed_case("Multipart/Form-Data; charset=utf-8; boundary=\"q-b\"", "q-b")]
+        fn is_read_from(#[case] content_type: &str, #[case] expected: &str) {
+            assert_eq!(boundary(content_type), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty_value("multipart/form-data; boundary=")]
+        #[case::missing_parameter("multipart/form-data")]
+        #[case::non_multipart_type("application/json; boundary=abc")]
+        fn is_none_for(#[case] content_type: &str) {
+            assert_eq!(boundary(content_type), None);
         }
     }
 
-    #[test]
-    fn form_parts_split_text_and_file_fields_keeping_binary_data_intact() {
-        let body = b"--XB\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n{\"content\":\"hi\"}\r\n--XB\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"clip.png\"\r\nContent-Type: image/png\r\n\r\n\x00\r\n\xff\r\n--XB--\r\n";
-        assert_eq!(
-            form_parts("XB", body),
-            [
-                part("payload_json", None, b"{\"content\":\"hi\"}"),
-                part("files[0]", Some("clip.png"), b"\x00\r\n\xff"),
-            ]
-        );
-    }
+    mod form_parts {
+        use super::*;
 
-    #[test]
-    fn form_parts_of_a_body_without_the_boundary_is_empty() {
-        assert!(form_parts("XB", b"{\"content\":\"hi\"}").is_empty());
-    }
+        #[test]
+        fn splits_text_with_file_fields_keeping_binary_intact() {
+            let body = b"--XB\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n{\"content\":\"hi\"}\r\n--XB\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"clip.png\"\r\nContent-Type: image/png\r\n\r\n\x00\r\n\xff\r\n--XB--\r\n";
+            assert_eq!(
+                form_parts("XB", body),
+                [
+                    part("payload_json", None, b"{\"content\":\"hi\"}"),
+                    part("files[0]", Some("clip.png"), b"\x00\r\n\xff"),
+                ]
+            );
+        }
 
-    #[test]
-    fn form_parts_stop_at_a_truncated_body_keeping_the_complete_parts() {
-        let body = b"--XB\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--XB\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n2";
-        assert_eq!(form_parts("XB", body), [part("a", None, b"1")]);
+        #[test]
+        fn is_empty_when_body_lacks_boundary() {
+            assert!(form_parts("XB", b"{\"content\":\"hi\"}").is_empty());
+        }
+
+        #[test]
+        fn stops_at_truncated_body_keeping_complete_parts() {
+            let body = b"--XB\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--XB\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n2";
+            assert_eq!(form_parts("XB", body), [part("a", None, b"1")]);
+        }
     }
 }

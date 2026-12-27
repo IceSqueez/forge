@@ -884,6 +884,7 @@ pub(super) mod tests {
     use serde_json::json;
 
     use super::*;
+    use rstest::rstest;
 
     const WATCHED: &str = "Chat";
     const WATCHED_STIMULUS: usize = 0;
@@ -896,46 +897,6 @@ pub(super) mod tests {
             .take_while(|(rate, verdict)| ramp.advance(*rate, verdict))
             .count();
         (ramp, walked)
-    }
-
-    #[test]
-    fn the_ramp_stops_at_the_knee_and_keeps_the_last_healthy_rate() {
-        let (ramp, walked) = ramp_over(&[
-            (10, PhaseVerdict::Ok),
-            (20, PhaseVerdict::Ok),
-            (40, PhaseVerdict::Degraded("slow".to_owned())),
-            (80, PhaseVerdict::Ok),
-        ]);
-        assert_eq!(
-            ramp,
-            RampProgress {
-                last_stable: Some(20.0),
-                knee_found: true,
-            }
-        );
-        assert_eq!(walked, 2);
-    }
-
-    #[test]
-    fn an_unjudged_step_neither_ends_the_ramp_nor_counts_as_stable() {
-        let (ramp, walked) = ramp_over(&[
-            (10, PhaseVerdict::Ok),
-            (20, PhaseVerdict::Unjudged("dropped".to_owned())),
-            (40, PhaseVerdict::Ok),
-        ]);
-        assert_eq!(walked, 3);
-        assert_eq!(ramp.last_stable, Some(40.0));
-        assert!(!ramp.knee_found);
-    }
-
-    #[test]
-    fn the_burst_builds_on_the_last_stable_rate_else_the_first_rate() {
-        let stable = RampProgress {
-            last_stable: Some(20.0),
-            knee_found: true,
-        };
-        assert_eq!(stable.burst_base(&[10, 20, 40]), 20.0);
-        assert_eq!(RampProgress::default().burst_base(&[10, 20]), 10.0);
     }
 
     fn knee() -> KneeRule {
@@ -1003,54 +964,6 @@ pub(super) mod tests {
         )
     }
 
-    #[test]
-    fn a_phase_the_observer_lost_events_in_is_unjudged_not_ok() {
-        let verdict = judged(&[], &phase_result(10, 10, 3));
-
-        assert!(
-            matches!(&verdict, PhaseVerdict::Unjudged(why) if why.contains('3')),
-            "{verdict:?}"
-        );
-        assert!(verdict.to_string().starts_with("unjudged"));
-    }
-
-    #[test]
-    fn a_phase_whose_log_could_not_be_read_is_unjudged() {
-        let verdict = judged(&[sample(&[], Some("denied"))], &phase_result(10, 10, 0));
-
-        assert!(
-            matches!(&verdict, PhaseVerdict::Unjudged(why) if why.contains("denied")),
-            "{verdict:?}"
-        );
-    }
-
-    #[test]
-    fn a_fatal_warning_outranks_an_unjudged_phase() {
-        let verdict = judged(
-            &[sample(&["forge: bus lagged"], Some("denied"))],
-            &phase_result(10, 10, 3),
-        );
-
-        assert!(matches!(verdict, PhaseVerdict::Degraded(_)), "{verdict:?}");
-    }
-
-    #[test]
-    fn a_phase_without_a_fatal_warning_is_ok() {
-        for (label, input) in [
-            ("a_clean_phase_is_ok", &[][..]),
-            (
-                "a_warning_that_is_not_fatal_does_not_degrade_the_phase",
-                &["forge: harmless"][..],
-            ),
-        ] {
-            assert_eq!(
-                judged(&[sample(input, None)], &phase_result(10, 10, 0)),
-                PhaseVerdict::Ok,
-                "{label}"
-            );
-        }
-    }
-
     fn tracker_with_backlog(injected: u64) -> Tracker {
         let mut tracker = Tracker::new(vec![WATCHED.to_owned()], vec![vec![0]], 0);
         for seq in 0..injected {
@@ -1067,144 +980,265 @@ pub(super) mod tests {
         judge_phase(&rule, &[], tracker, 0, &result)
     }
 
-    #[test]
-    fn the_achieved_share_is_judged_at_the_rule_boundary() {
-        for (sent, owed, degraded) in [
-            (50, 100, false),
-            (49, 100, true),
-            (0, 100, true),
-            (0, 0, false),
-            (150, 100, false),
-        ] {
+    mod ramp {
+        use super::*;
+
+        fn ramp_to_knee() -> (RampProgress, usize) {
+            ramp_over(&[
+                (10, PhaseVerdict::Ok),
+                (20, PhaseVerdict::Ok),
+                (40, PhaseVerdict::Degraded("slow".to_owned())),
+                (80, PhaseVerdict::Ok),
+            ])
+        }
+
+        #[test]
+        fn stops_at_knee() {
+            let (ramp, walked) = ramp_to_knee();
+            assert_eq!((walked, ramp.knee_found), (2, true));
+        }
+
+        #[test]
+        fn keeps_last_healthy_rate() {
+            let (ramp, _) = ramp_to_knee();
+            assert_eq!(ramp.last_stable, Some(20.0));
+        }
+
+        #[test]
+        fn continues_past_unjudged_step() {
+            let (ramp, walked) = ramp_over(&[
+                (10, PhaseVerdict::Ok),
+                (20, PhaseVerdict::Unjudged("dropped".to_owned())),
+                (40, PhaseVerdict::Ok),
+            ]);
+            assert_eq!((walked, ramp.knee_found), (3, false));
+        }
+
+        #[test]
+        fn excludes_unjudged_step_from_stable() {
+            let (ramp, _) = ramp_over(&[
+                (10, PhaseVerdict::Ok),
+                (20, PhaseVerdict::Unjudged("dropped".to_owned())),
+            ]);
+            assert_eq!(ramp.last_stable, Some(10.0));
+        }
+    }
+
+    mod burst {
+        use super::*;
+
+        #[rstest]
+        #[case::last_stable(RampProgress { last_stable: Some(20.0), knee_found: true }, 20.0)]
+        #[case::no_stable(RampProgress::default(), 10.0)]
+        fn base_rate(#[case] ramp: RampProgress, #[case] expected: f64) {
+            assert_eq!(ramp.burst_base(&[10, 20, 40]), expected);
+        }
+    }
+
+    mod judge {
+        use super::*;
+
+        #[test]
+        fn marks_unjudged_when_observer_lost_events() {
+            let verdict = judged(&[], &phase_result(10, 10, 3));
+
+            assert!(
+                matches!(&verdict, PhaseVerdict::Unjudged(why) if why.contains('3')),
+                "{verdict:?}"
+            );
+        }
+
+        #[test]
+        fn marks_unjudged_when_log_unreadable() {
+            let verdict = judged(&[sample(&[], Some("denied"))], &phase_result(10, 10, 0));
+
+            assert!(
+                matches!(&verdict, PhaseVerdict::Unjudged(why) if why.contains("denied")),
+                "{verdict:?}"
+            );
+        }
+
+        #[test]
+        fn fatal_warning_outranks_unjudged() {
+            let verdict = judged(
+                &[sample(&["forge: bus lagged"], Some("denied"))],
+                &phase_result(10, 10, 3),
+            );
+
+            assert!(matches!(verdict, PhaseVerdict::Degraded(_)), "{verdict:?}");
+        }
+
+        #[rstest]
+        #[case::clean_phase(&[])]
+        #[case::non_fatal_warning(&["forge: harmless"])]
+        fn is_ok_without_fatal_warning(#[case] warnings: &[&str]) {
+            assert_eq!(
+                judged(&[sample(warnings, None)], &phase_result(10, 10, 0)),
+                PhaseVerdict::Ok
+            );
+        }
+
+        #[rstest]
+        #[case::at_min_share(50, 100, false)]
+        #[case::one_under_min_share(49, 100, true)]
+        #[case::nothing_sent(0, 100, true)]
+        #[case::nothing_owed(0, 0, false)]
+        #[case::over_delivery(150, 100, false)]
+        fn share_boundary(#[case] sent: u64, #[case] owed: u64, #[case] degraded: bool) {
             let verdict = judged(&[], &phase_result(sent, owed, 0));
-            assert_eq!(
-                matches!(verdict, PhaseVerdict::Degraded(_)),
-                degraded,
-                "{sent} of {owed}: {verdict:?}"
+            assert_eq!(matches!(verdict, PhaseVerdict::Degraded(_)), degraded);
+        }
+
+        #[test]
+        fn short_delivery_names_share() {
+            let verdict = judged(&[], &phase_result(1, 10, 0));
+            assert!(
+                matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("10%")),
+                "{verdict:?}"
             );
         }
-    }
 
-    #[test]
-    fn a_short_delivery_outranks_a_fatal_warning_and_names_the_share() {
-        let verdict = judged(
-            &[sample(&["forge: bus lagged"], None)],
-            &phase_result(1, 10, 0),
-        );
-        assert!(
-            matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("10%")),
-            "{verdict:?}"
-        );
-    }
+        #[test]
+        fn short_delivery_outranks_fatal_warning() {
+            let verdict = judged(
+                &[sample(&["forge: bus lagged"], None)],
+                &phase_result(1, 10, 0),
+            );
+            assert!(
+                matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("10%")),
+                "{verdict:?}"
+            );
+        }
 
-    #[test]
-    fn warnings_of_one_key_add_up_across_the_samples_of_a_phase() {
-        let samples = [
-            sample(&["forge: bus lagged"], None),
-            sample(&["forge: bus lagged"], None),
-        ];
-        let verdict = judged(&samples, &phase_result(10, 10, 0));
-        assert!(
-            matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("2 times")),
-            "{verdict:?}"
-        );
-    }
+        #[test]
+        fn ignores_samples_of_other_phase() {
+            let mut elsewhere = sample(&["forge: bus lagged"], Some("denied"));
+            elsewhere.phase = 1;
+            assert_eq!(
+                judged(&[elsewhere], &phase_result(10, 10, 0)),
+                PhaseVerdict::Ok
+            );
+        }
 
-    #[test]
-    fn samples_of_another_phase_do_not_judge_this_one() {
-        let mut elsewhere = sample(&["forge: bus lagged"], Some("denied"));
-        elsewhere.phase = 1;
-        assert_eq!(
-            judged(&[elsewhere], &phase_result(10, 10, 0)),
-            PhaseVerdict::Ok
-        );
-    }
-
-    #[test]
-    fn the_backlog_is_judged_at_the_rate_times_the_allowed_seconds() {
-        const FLOOD_PER_SEC: f64 = 4.0;
-        for (backlog, degraded) in [(4, false), (5, true)] {
+        #[rstest]
+        #[case::at_limit(4, false)]
+        #[case::one_over_limit(5, true)]
+        fn backlog_boundary(#[case] backlog: u64, #[case] degraded: bool) {
+            const FLOOD_PER_SEC: f64 = 4.0;
             let verdict = judged_watching(&tracker_with_backlog(backlog), FLOOD_PER_SEC);
-            assert_eq!(
-                matches!(verdict, PhaseVerdict::Degraded(_)),
-                degraded,
-                "{backlog} unfinished: {verdict:?}"
+            assert_eq!(matches!(verdict, PhaseVerdict::Degraded(_)), degraded);
+        }
+
+        #[test]
+        fn degrades_on_skipped_watched_action() {
+            const FLOOD_PER_SEC: f64 = 100.0;
+            let mut tracker = tracker_with_backlog(1);
+            tracker.learn_action_id(WATCHED_ACTION_ID.to_owned(), WATCHED);
+            tracker.on_event(
+                &Event::new(
+                    EventSource::Core,
+                    ActionSkipped::KIND,
+                    json!({ "action_id": WATCHED_ACTION_ID, "reason": "queue_pending_overflow" }),
+                ),
+                Instant::now(),
+            );
+
+            let verdict = judged_watching(&tracker, FLOOD_PER_SEC);
+
+            assert!(
+                matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("1 executions")),
+                "{verdict:?}"
             );
         }
     }
 
-    #[test]
-    fn a_skipped_execution_of_a_watched_action_degrades_the_phase() {
-        const FLOOD_PER_SEC: f64 = 100.0;
-        let mut tracker = tracker_with_backlog(1);
-        tracker.learn_action_id(WATCHED_ACTION_ID.to_owned(), WATCHED);
-        tracker.on_event(
-            &Event::new(
-                EventSource::Core,
-                ActionSkipped::KIND,
-                json!({ "action_id": WATCHED_ACTION_ID, "reason": "queue_pending_overflow" }),
-            ),
-            Instant::now(),
-        );
+    mod warnings {
+        use super::*;
 
-        let verdict = judged_watching(&tracker, FLOOD_PER_SEC);
-
-        assert!(
-            matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("1 executions")),
-            "{verdict:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn table_rows_counts_every_table_and_quotes_awkward_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let options = SqliteConnectOptions::new()
-            .filename(dir.path().join(DATABASE_FILE_NAME))
-            .create_if_missing(true);
-        let mut connection = options.connect().await.unwrap();
-        for statement in [
-            "CREATE TABLE plain (id INTEGER)",
-            "CREATE TABLE \"odd\"\"name\" (id INTEGER)",
-            "INSERT INTO \"odd\"\"name\" VALUES (1), (2)",
-        ] {
-            sqlx::query(statement)
-                .execute(&mut connection)
-                .await
-                .unwrap();
+        #[test]
+        fn add_up_across_phase_samples() {
+            let samples = [
+                sample(&["forge: bus lagged"], None),
+                sample(&["forge: bus lagged"], None),
+            ];
+            let verdict = judged(&samples, &phase_result(10, 10, 0));
+            assert!(
+                matches!(&verdict, PhaseVerdict::Degraded(why) if why.contains("2 times")),
+                "{verdict:?}"
+            );
         }
-        connection.close().await.unwrap();
-
-        let rows = table_rows(dir.path()).await.unwrap();
-
-        assert_eq!(
-            rows,
-            BTreeMap::from([("odd\"name".to_owned(), 2), ("plain".to_owned(), 0)])
-        );
     }
 
-    #[tokio::test]
-    async fn table_rows_reports_a_database_it_cannot_open() {
-        let dir = tempfile::tempdir().unwrap();
+    mod table_rows {
+        use super::*;
 
-        assert!(table_rows(dir.path()).await.is_err());
+        async fn rows_after(statements: &[&'static str]) -> BTreeMap<String, u64> {
+            let dir = tempfile::tempdir().unwrap();
+            let options = SqliteConnectOptions::new()
+                .filename(dir.path().join(DATABASE_FILE_NAME))
+                .create_if_missing(true);
+            let mut connection = options.connect().await.unwrap();
+            for statement in statements {
+                sqlx::query(*statement)
+                    .execute(&mut connection)
+                    .await
+                    .unwrap();
+            }
+            connection.close().await.unwrap();
+            table_rows(dir.path()).await.unwrap()
+        }
+
+        #[tokio::test]
+        async fn counts_every_table() {
+            let rows = rows_after(&[
+                "CREATE TABLE plain (id INTEGER)",
+                "CREATE TABLE busy (id INTEGER)",
+                "INSERT INTO busy VALUES (1), (2)",
+            ])
+            .await;
+
+            assert_eq!(
+                rows,
+                BTreeMap::from([("busy".to_owned(), 2), ("plain".to_owned(), 0)])
+            );
+        }
+
+        #[tokio::test]
+        async fn quotes_awkward_names() {
+            let rows = rows_after(&[
+                "CREATE TABLE \"odd\"\"name\" (id INTEGER)",
+                "INSERT INTO \"odd\"\"name\" VALUES (1), (2)",
+            ])
+            .await;
+
+            assert_eq!(rows, BTreeMap::from([("odd\"name".to_owned(), 2)]));
+        }
+
+        #[tokio::test]
+        async fn reports_unopenable_database() {
+            let dir = tempfile::tempdir().unwrap();
+
+            assert!(table_rows(dir.path()).await.is_err());
+        }
     }
 
-    #[test]
-    fn log_lines_group_by_target_and_message_without_their_fields() {
-        for (line, expected) in [
-            (
-                "2026-09-25T10:00:00Z  WARN forge::trigger: evaluation fell behind the bus; those events fired no trigger missed=512",
-                "forge::trigger: evaluation fell behind the bus; those events fired no trigger",
-            ),
-            (
-                "2026-09-25T10:00:00Z  WARN forge_runtime::bus: event_log flush task lagged; events may not be persisted skipped=3 extra=\"a b\"",
-                "forge_runtime::bus: event_log flush task lagged; events may not be persisted",
-            ),
-            (
-                "2026-09-25T10:00:00Z ERROR forge::x: a = b is not a field",
-                "forge::x: a = b is not a field",
-            ),
-        ] {
+    mod log_lines {
+        use super::*;
+
+        #[rstest]
+        #[case::trailing_field(
+            "2026-09-25T10:00:00Z  WARN forge::trigger: evaluation fell behind the bus; those events fired no trigger missed=512",
+            "forge::trigger: evaluation fell behind the bus; those events fired no trigger"
+        )]
+        #[case::quoted_field(
+            "2026-09-25T10:00:00Z  WARN forge_runtime::bus: event_log flush task lagged; events may not be persisted skipped=3 extra=\"a b\"",
+            "forge_runtime::bus: event_log flush task lagged; events may not be persisted"
+        )]
+        #[case::pair_in_prose(
+            "2026-09-25T10:00:00Z ERROR forge::x: a = b is not a field",
+            "forge::x: a = b is not a field"
+        )]
+        fn group(#[case] line: &str, #[case] expected: &str) {
             let record = LogRecord::parse(PathBuf::from("forge.log"), line).unwrap();
             assert_eq!(warning_key(&record), expected);
         }

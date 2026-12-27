@@ -323,23 +323,37 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn a_failed_write_closes_the_ledger_and_releases_waiting_requests() {
-        let ledger = Arc::new(Mutex::new(Ledger::default()));
-        let (reply, response) = oneshot::channel();
-        lock(&ledger).pending.push_back(PendingRequest {
-            id: "emu-1".to_owned(),
-            reply,
-        });
-        let (outbound, outbound_rx) = mpsc::unbounded_channel();
-        let failing = Box::pin(sink::unfold((), |(), _: Message| async {
-            Err::<(), ()>(())
-        }));
+    mod failed_write {
+        use super::*;
 
-        outbound.send(Message::Text("frame".into())).unwrap();
-        write_frames(failing, outbound_rx, Arc::clone(&ledger)).await;
+        async fn write_into_failing_sink()
+        -> (Arc<Mutex<Ledger>>, oneshot::Receiver<ResponseOutcome>) {
+            let ledger = Arc::new(Mutex::new(Ledger::default()));
+            let (reply, response) = oneshot::channel();
+            lock(&ledger).pending.push_back(PendingRequest {
+                id: "emu-1".to_owned(),
+                reply,
+            });
+            let (outbound, outbound_rx) = mpsc::unbounded_channel();
+            let failing = Box::pin(sink::unfold((), |(), _: Message| async {
+                Err::<(), ()>(())
+            }));
 
-        assert!(lock(&ledger).closed);
-        assert!(response.await.is_err());
+            outbound.send(Message::Text("frame".into())).unwrap();
+            write_frames(failing, outbound_rx, Arc::clone(&ledger)).await;
+            (ledger, response)
+        }
+
+        #[tokio::test]
+        async fn closes_ledger() {
+            let (ledger, _response) = write_into_failing_sink().await;
+            assert!(lock(&ledger).closed);
+        }
+
+        #[tokio::test]
+        async fn releases_waiting_requests() {
+            let (_ledger, response) = write_into_failing_sink().await;
+            assert!(response.await.is_err());
+        }
     }
 }

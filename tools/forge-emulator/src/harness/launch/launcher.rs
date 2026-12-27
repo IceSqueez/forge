@@ -140,36 +140,57 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_launch_points_the_three_emote_providers_at_the_loopback_fake() {
-        let emotes = FakeEmotes::start().await.unwrap();
-        let caller = vec![(TWITCH_API.env_var(), "http://127.0.0.1:1".to_owned())];
-        let merged: BTreeMap<&str, String> =
-            with_emote_overrides(&caller, &emotes).into_iter().collect();
-        for surface in ENDPOINT_SURFACES {
-            let url = merged.get(surface.env_var()).map(String::as_str);
-            assert!(
-                url.is_some_and(|url| url.starts_with(LOOPBACK_ORIGIN)),
-                "{}: {url:?}",
-                surface.env_var()
-            );
-        }
-        let data = tempfile::tempdir().unwrap();
-        let spec = spec_with(data.path(), with_emote_overrides(&caller, &emotes));
-        assert!(spec.validate().is_ok(), "{:?}", spec.validate());
-        emotes.shutdown().await;
+    fn caller_twitch_override() -> Vec<(&'static str, String)> {
+        vec![(TWITCH_API.env_var(), "http://127.0.0.1:1".to_owned())]
     }
 
-    #[tokio::test]
-    async fn a_caller_override_of_an_emote_provider_is_kept_over_the_fake() {
-        let emotes = FakeEmotes::start().await.unwrap();
-        let caller = vec![(SEVEN_TV_API.env_var(), "http://127.0.0.1:9".to_owned())];
-        let seven_tv: Vec<String> = with_emote_overrides(&caller, &emotes)
-            .into_iter()
-            .filter(|(variable, _)| *variable == SEVEN_TV_API.env_var())
-            .map(|(_, url)| url)
-            .collect();
-        assert_eq!(seven_tv, ["http://127.0.0.1:9"]);
-        emotes.shutdown().await;
+    mod emote_overrides {
+        use super::*;
+
+        #[tokio::test]
+        async fn point_every_provider_at_loopback_fake() {
+            let emotes = FakeEmotes::start().await.unwrap();
+            let merged: BTreeMap<&str, String> =
+                with_emote_overrides(&caller_twitch_override(), &emotes)
+                    .into_iter()
+                    .collect();
+            emotes.shutdown().await;
+            let off_loopback: Vec<&str> = ENDPOINT_SURFACES
+                .iter()
+                .map(|surface| surface.env_var())
+                .filter(|variable| {
+                    !merged
+                        .get(variable)
+                        .is_some_and(|url| url.starts_with(LOOPBACK_ORIGIN))
+                })
+                .collect();
+            assert!(off_loopback.is_empty(), "{off_loopback:?}");
+        }
+
+        #[tokio::test]
+        async fn pass_validation() {
+            let emotes = FakeEmotes::start().await.unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let spec = spec_with(
+                data.path(),
+                with_emote_overrides(&caller_twitch_override(), &emotes),
+            );
+            let validated = spec.validate();
+            emotes.shutdown().await;
+            assert!(validated.is_ok(), "{validated:?}");
+        }
+
+        #[tokio::test]
+        async fn keep_caller_override() {
+            let emotes = FakeEmotes::start().await.unwrap();
+            let caller = vec![(SEVEN_TV_API.env_var(), "http://127.0.0.1:9".to_owned())];
+            let seven_tv: Vec<String> = with_emote_overrides(&caller, &emotes)
+                .into_iter()
+                .filter(|(variable, _)| *variable == SEVEN_TV_API.env_var())
+                .map(|(_, url)| url)
+                .collect();
+            emotes.shutdown().await;
+            assert_eq!(seven_tv, ["http://127.0.0.1:9"]);
+        }
     }
 }

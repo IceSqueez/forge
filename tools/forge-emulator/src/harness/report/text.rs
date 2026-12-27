@@ -96,56 +96,78 @@ fn longest_backtick_run(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn code_span_outgrows_the_backticks_inside_it() {
-        for (text, expected) in [
-            ("plain", "`plain`"),
-            ("a`b", "``a`b``"),
-            ("`edge`", "`` `edge` ``"),
-            ("", "` `"),
-        ] {
-            assert_eq!(code(text), expected, "{text:?}");
+    mod code_span {
+        use super::*;
+
+        #[rstest]
+        #[case::plain("plain", "`plain`")]
+        #[case::inner_backtick("a`b", "``a`b``")]
+        #[case::edge_backticks("`edge`", "`` `edge` ``")]
+        fn outgrows_inner_backticks(#[case] text: &str, #[case] expected: &str) {
+            assert_eq!(code(text), expected);
+        }
+
+        #[test]
+        fn renders_empty_text() {
+            assert_eq!(code(""), "` `");
         }
     }
 
-    #[test]
-    fn fence_outgrows_a_fence_inside_the_body() {
-        assert_eq!(
-            fence("text", "before\n````\nafter\n"),
-            "`````text\nbefore\n````\nafter\n`````\n"
-        );
-    }
+    mod fence {
+        use super::*;
 
-    #[test]
-    fn clip_keeps_text_at_the_limit_and_cuts_one_past_it_on_a_char_boundary() {
-        assert_eq!(clip("ab\u{e9}", 3), "ab\u{e9}");
-        assert_eq!(clip("ab\u{e9}d", 3), "ab\u{e9}...");
-    }
-
-    #[test]
-    fn span_reads_whole_seconds_as_seconds_and_everything_else_in_milliseconds() {
-        for (ms, expected) in [
-            (0, "0 ms"),
-            (999, "999 ms"),
-            (1000, "1s"),
-            (1001, "1001 ms"),
-            (2000, "2s"),
-        ] {
-            assert_eq!(span_ms(ms), expected, "{ms}");
+        #[test]
+        fn outgrows_inner_fence() {
+            assert_eq!(
+                fence("text", "before\n````\nafter\n"),
+                "`````text\nbefore\n````\nafter\n`````\n"
+            );
         }
     }
 
-    #[test]
-    fn shell_word_quotes_only_words_the_shell_would_split_or_expand() {
-        for (word, expected) in [
-            ("/tmp/run-1/scenario.json", "/tmp/run-1/scenario.json"),
-            ("/tmp/my scenarios/a.json", "'/tmp/my scenarios/a.json'"),
-            ("it's", "'it'\\''s'"),
-            ("info,forge=debug", "info,forge=debug"),
-            ("$HOME", "'$HOME'"),
-        ] {
-            assert_eq!(shell_word(word), expected, "{word:?}");
+    mod clip {
+        use super::*;
+
+        #[rstest]
+        #[case::at_limit_kept("ab\u{e9}", "ab\u{e9}")]
+        #[case::one_past_cut_on_char_boundary("ab\u{e9}d", "ab\u{e9}...")]
+        fn at_limit(#[case] text: &str, #[case] expected: &str) {
+            assert_eq!(clip(text, 3), expected);
+        }
+    }
+
+    mod span {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(0, "0 ms")]
+        #[case::under_second(999, "999 ms")]
+        #[case::whole_second(1000, "1s")]
+        #[case::just_over_second(1001, "1001 ms")]
+        #[case::whole_seconds(2000, "2s")]
+        fn renders(#[case] ms: u64, #[case] expected: &str) {
+            assert_eq!(span_ms(ms), expected);
+        }
+    }
+
+    mod shell_word {
+        use super::*;
+
+        #[rstest]
+        #[case::space("/tmp/my scenarios/a.json", "'/tmp/my scenarios/a.json'")]
+        #[case::single_quote("it's", "'it'\\''s'")]
+        #[case::variable("$HOME", "'$HOME'")]
+        fn quotes(#[case] word: &str, #[case] expected: &str) {
+            assert_eq!(shell_word(word), expected);
+        }
+
+        #[rstest]
+        #[case::path("/tmp/run-1/scenario.json")]
+        #[case::log_directives("info,forge=debug")]
+        fn leaves_plain(#[case] word: &str) {
+            assert_eq!(shell_word(word), word);
         }
     }
 }

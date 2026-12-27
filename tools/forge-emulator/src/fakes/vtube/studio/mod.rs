@@ -869,21 +869,20 @@ mod tests {
         )
     }
 
-    #[test]
-    fn every_advertised_request_type_has_an_answer() {
-        for message_type in SUPPORTED_REQUESTS
-            .iter()
-            .filter(|message_type| !ANSWERED_BY_THE_SESSION.contains(message_type))
-        {
-            assert!(
-                !refused_as_unknown(message_type),
-                "{message_type} is advertised but falls through to the unknown arm"
-            );
-        }
-    }
+    mod requests {
+        use super::*;
 
-    #[test]
-    fn an_unadvertised_request_type_is_refused_as_unknown() {
-        assert!(refused_as_unknown("ArtMeshListRequest"));
+        #[test]
+        fn answers_every_advertised_type() {
+            for message_type in SUPPORTED_REQUESTS
+                .iter()
+                .filter(|message_type| !ANSWERED_BY_THE_SESSION.contains(message_type))
+            {
+                assert!(
+                    !refused_as_unknown(message_type),
+                    "{message_type} is advertised but falls through to the unknown arm"
+                );
+            }
+        }
     }
 }

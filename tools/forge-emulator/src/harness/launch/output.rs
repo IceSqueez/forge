@@ -152,121 +152,142 @@ impl CapturedOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn texts(output: &CapturedOutput) -> Vec<String> {
         output.lines().into_iter().map(|line| line.text).collect()
     }
 
-    #[test]
-    fn output_at_capacity_keeps_every_line() {
-        let output = CapturedOutput::with_capacity(3);
-        for text in ["a", "b", "c"] {
-            output.push(OutputStream::Stdout, text);
+    mod capacity {
+        use super::*;
+
+        #[rstest]
+        #[case::at_capacity(&["a", "b", "c"], &["a", "b", "c"], 0)]
+        #[case::one_over(&["a", "b", "c", "d"], &["b", "c", "d"], 1)]
+        fn keeps_lines(#[case] pushed: &[&str], #[case] kept: &[&str], #[case] dropped: u64) {
+            let output = CapturedOutput::with_capacity(3);
+            for text in pushed {
+                output.push(OutputStream::Stdout, text);
+            }
+            assert_eq!(texts(&output), kept);
+            assert_eq!(output.dropped(), dropped);
         }
-        assert_eq!(texts(&output), ["a", "b", "c"]);
-        assert_eq!(output.dropped(), 0);
     }
 
-    #[test]
-    fn output_one_over_capacity_drops_the_oldest_line() {
-        let output = CapturedOutput::with_capacity(3);
-        for text in ["a", "b", "c", "d"] {
-            output.push(OutputStream::Stdout, text);
+    mod tail {
+        use super::*;
+
+        #[test]
+        fn is_per_stream_in_arrival_order() {
+            let output = CapturedOutput::new();
+            for (stream, text) in [
+                (OutputStream::Stderr, "e1"),
+                (OutputStream::Stdout, "o1"),
+                (OutputStream::Stderr, "e2"),
+                (OutputStream::Stderr, "e3"),
+            ] {
+                output.push(stream, text);
+            }
+            assert_eq!(output.tail(OutputStream::Stderr, 2), ["e2", "e3"]);
+            assert_eq!(output.tail(OutputStream::Stdout, 5), ["o1"]);
         }
-        assert_eq!(texts(&output), ["b", "c", "d"]);
-        assert_eq!(output.dropped(), 1);
     }
 
-    #[test]
-    fn tail_is_per_stream_in_arrival_order() {
-        let output = CapturedOutput::new();
-        for (stream, text) in [
-            (OutputStream::Stderr, "e1"),
-            (OutputStream::Stdout, "o1"),
-            (OutputStream::Stderr, "e2"),
-            (OutputStream::Stderr, "e3"),
-        ] {
-            output.push(stream, text);
+    mod signals {
+        use super::*;
+
+        #[test]
+        fn classifies_coloured_bind_failure_as_taken_port() {
+            let output = CapturedOutput::new();
+            output.push(
+                OutputStream::Stdout,
+                "\u{1b}[2m2026-10-28T10:00:00.468045Z\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m server failed to start, leaving it off \u{1b}[3msignal\u{1b}[0m\u{1b}[2m=\u{1b}[0mserver_bind \u{1b}[3moutcome\u{1b}[0m\u{1b}[2m=\u{1b}[0mfailed \u{1b}[3mcause\u{1b}[0m\u{1b}[2m=\u{1b}[0maddress_unavailable \u{1b}[3maddr\u{1b}[0m\u{1b}[2m=\u{1b}[0m127.0.0.1:40647 \u{1b}[3mport\u{1b}[0m\u{1b}[2m=\u{1b}[0m40647 \u{1b}[3merror\u{1b}[0m\u{1b}[2m=\u{1b}[0mcould not bind to 127.0.0.1:40647: Address already in use (os error 98)\n",
+            );
+            assert_eq!(
+                output.boot_stop().map(|(stop, _)| stop),
+                Some(BootStop::ServerPortTaken)
+            );
         }
-        assert_eq!(output.tail(OutputStream::Stderr, 2), ["e2", "e3"]);
-        assert_eq!(output.tail(OutputStream::Stdout, 5), ["o1"]);
+
+        #[test]
+        fn remembers_first_boot_stop_after_its_line_is_evicted() {
+            let refusal = "ERROR platform endpoint override refused; exiting signal=startup_refused outcome=endpoint_override_refused variable=FORGE_TWITCH_API_BASE_URL error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed";
+            let output = CapturedOutput::with_capacity(1);
+            output.push(
+                OutputStream::Stdout,
+                &format!("\u{1b}[31m{refusal}\u{1b}[0m\r\n"),
+            );
+            output.push(
+                OutputStream::Stdout,
+                "ERROR boot failed signal=readiness outcome=failed failure=retry",
+            );
+            assert_eq!(
+                output.boot_stop(),
+                Some((
+                    BootStop::EndpointOverrideRefused {
+                        variable: "FORGE_TWITCH_API_BASE_URL".to_owned()
+                    },
+                    refusal.to_owned()
+                ))
+            );
+        }
     }
 
-    #[test]
-    fn coloured_console_bind_failure_on_stdout_is_a_taken_port() {
-        let output = CapturedOutput::new();
-        output.push(
-            OutputStream::Stdout,
-            "\u{1b}[2m2026-10-28T10:00:00.468045Z\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m server failed to start, leaving it off \u{1b}[3msignal\u{1b}[0m\u{1b}[2m=\u{1b}[0mserver_bind \u{1b}[3moutcome\u{1b}[0m\u{1b}[2m=\u{1b}[0mfailed \u{1b}[3mcause\u{1b}[0m\u{1b}[2m=\u{1b}[0maddress_unavailable \u{1b}[3maddr\u{1b}[0m\u{1b}[2m=\u{1b}[0m127.0.0.1:40647 \u{1b}[3mport\u{1b}[0m\u{1b}[2m=\u{1b}[0m40647 \u{1b}[3merror\u{1b}[0m\u{1b}[2m=\u{1b}[0mcould not bind to 127.0.0.1:40647: Address already in use (os error 98)\n",
-        );
-        assert_eq!(
-            output.boot_stop().map(|(stop, _)| stop),
-            Some(BootStop::ServerPortTaken)
-        );
+    mod capture {
+        use super::*;
+
+        async fn captured(pipe: &'static [u8]) -> Vec<String> {
+            let output = CapturedOutput::new();
+            output.clone().capture(OutputStream::Stderr, pipe).await;
+            texts(&output)
+        }
+
+        #[tokio::test]
+        async fn splits_lines() {
+            assert_eq!(
+                captured(b"first\r\nsecond\nunterminated").await,
+                ["first", "second", "unterminated"]
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_lines_with_invalid_utf8() {
+            assert_eq!(captured(b"bad \xff byte\n").await, ["bad \u{fffd} byte"]);
+        }
     }
 
-    #[test]
-    fn first_boot_stop_is_remembered_after_its_line_is_evicted() {
-        let refusal = "ERROR platform endpoint override refused; exiting signal=startup_refused outcome=endpoint_override_refused variable=FORGE_TWITCH_API_BASE_URL error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed";
-        let output = CapturedOutput::with_capacity(1);
-        output.push(
-            OutputStream::Stdout,
-            &format!("\u{1b}[31m{refusal}\u{1b}[0m\r\n"),
-        );
-        output.push(
-            OutputStream::Stdout,
-            "ERROR boot failed signal=readiness outcome=failed failure=retry",
-        );
-        assert_eq!(
-            output.boot_stop(),
-            Some((
-                BootStop::EndpointOverrideRefused {
-                    variable: "FORGE_TWITCH_API_BASE_URL".to_owned()
-                },
-                refusal.to_owned()
-            ))
-        );
-    }
+    mod wait_for {
+        use super::*;
 
-    #[tokio::test]
-    async fn capture_splits_lines_and_survives_invalid_utf8() {
-        let output = CapturedOutput::new();
-        let pipe: &[u8] = b"first\r\nbad \xff byte\nunterminated";
-        output.clone().capture(OutputStream::Stderr, pipe).await;
-        assert_eq!(
-            texts(&output),
-            ["first", "bad \u{fffd} byte", "unterminated"]
-        );
-    }
+        #[tokio::test]
+        async fn wakes_on_line_pushed_while_parked() {
+            let output = CapturedOutput::new();
+            let pusher = output.clone();
+            let waiter = tokio::spawn(async move {
+                output
+                    .wait_for("ready line", Duration::from_secs(10), |lines| {
+                        lines.iter().position(|line| line.text == "ready")
+                    })
+                    .await
+            });
+            tokio::task::yield_now().await;
+            pusher.push(OutputStream::Stdout, "noise");
+            pusher.push(OutputStream::Stdout, "ready");
+            assert_eq!(waiter.await.unwrap().unwrap(), 1);
+        }
 
-    #[tokio::test]
-    async fn wait_for_wakes_on_a_line_pushed_while_it_is_parked() {
-        let output = CapturedOutput::new();
-        let pusher = output.clone();
-        let waiter = tokio::spawn(async move {
-            output
-                .wait_for("ready line", Duration::from_secs(10), |lines| {
-                    lines.iter().position(|line| line.text == "ready")
+        #[tokio::test]
+        async fn times_out_when_no_line_matches() {
+            let output = CapturedOutput::new();
+            output.push(OutputStream::Stdout, "noise");
+            let outcome = output
+                .wait_for("absent line", Duration::from_millis(20), |lines| {
+                    lines.iter().find(|line| line.text == "absent").map(drop)
                 })
-                .await
-        });
-        tokio::task::yield_now().await;
-        pusher.push(OutputStream::Stdout, "noise");
-        pusher.push(OutputStream::Stdout, "ready");
-        assert_eq!(waiter.await.unwrap().unwrap(), 1);
-    }
-
-    #[tokio::test]
-    async fn wait_for_times_out_when_no_line_matches() {
-        let output = CapturedOutput::new();
-        output.push(OutputStream::Stdout, "noise");
-        let outcome = output
-            .wait_for("absent line", Duration::from_millis(20), |lines| {
-                lines.iter().find(|line| line.text == "absent").map(drop)
-            })
-            .await;
-        assert!(
-            matches!(outcome, Err(EmulatorError::WaitTimeout { what }) if what == "absent line")
-        );
+                .await;
+            assert!(
+                matches!(outcome, Err(EmulatorError::WaitTimeout { what }) if what == "absent line")
+            );
+        }
     }
 }

@@ -328,6 +328,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use rstest::rstest;
 
     const WINDOW_MS: u64 = 1_000;
 
@@ -427,276 +428,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn at_least_passes_on_matches_arriving_by_the_deadline_and_names_the_gap_otherwise() {
-        let cases: Vec<(&str, u32, Timeline, usize, Verdict)> = vec![
-            (
-                "match exactly at the deadline",
-                1,
-                Timeline::new(vec![(WINDOW_MS, chat("!ping"))]),
-                0,
-                Verdict::Passed,
-            ),
-            (
-                "match one millisecond late",
-                1,
-                Timeline::new(vec![(WINDOW_MS + 1, chat("!ping"))]),
-                0,
-                Verdict::Failed(FailureCause::NotObserved {
-                    needed: 1,
-                    observed: 0,
-                }),
-            ),
-            (
-                "one match short of the count",
-                2,
-                Timeline::new(vec![(10, chat("!ping"))]),
-                0,
-                Verdict::Failed(FailureCause::NotObserved {
-                    needed: 2,
-                    observed: 1,
-                }),
-            ),
-            (
-                "match belongs to an earlier step",
-                1,
-                Timeline::new(vec![(10, chat("!ping")), (20, chat("other"))]),
-                1,
-                Verdict::Failed(FailureCause::NotObserved {
-                    needed: 1,
-                    observed: 0,
-                }),
-            ),
-            (
-                "server dropped events and nothing matched",
-                1,
-                Timeline::new(vec![(10, dropped(3))]),
-                0,
-                Verdict::Failed(FailureCause::StreamGap {
-                    dropped: 3,
-                    undecodable: 0,
-                }),
-            ),
-            (
-                "a drop cannot fabricate a match that did arrive",
-                1,
-                Timeline::new(vec![(10, dropped(3)), (20, chat("!ping"))]),
-                0,
-                Verdict::Passed,
-            ),
-            (
-                "connection closed before the deadline",
-                1,
-                Timeline::new(vec![]).closed_at(100),
-                0,
-                Verdict::Failed(FailureCause::StreamClosed),
-            ),
-        ];
-        for (label, needed, timeline, from, expected) in cases {
-            let expectation = chat_expectation(json!({ "at_least": needed }));
-            let assessment = assessed(&timeline, from, &expectation);
-            assert_eq!(assessment.verdict, expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn exactly_passes_only_on_the_exact_count_with_an_unbroken_open_stream() {
-        let cases: Vec<(&str, Timeline, Verdict)> = vec![
-            (
-                "exact count",
-                Timeline::new(vec![(10, chat("!ping")), (WINDOW_MS, chat("!ping"))]),
-                Verdict::Passed,
-            ),
-            (
-                "one too many",
-                Timeline::new(vec![
-                    (10, chat("!ping")),
-                    (20, chat("!ping")),
-                    (30, chat("!ping")),
-                ]),
-                Verdict::Failed(FailureCause::WrongCount {
-                    expected: 2,
-                    observed: 3,
-                }),
-            ),
-            (
-                "one too few",
-                Timeline::new(vec![(10, chat("!ping"))]),
-                Verdict::Failed(FailureCause::WrongCount {
-                    expected: 2,
-                    observed: 1,
-                }),
-            ),
-            (
-                "the extra match arrives after the deadline",
-                Timeline::new(vec![
-                    (10, chat("!ping")),
-                    (20, chat("!ping")),
-                    (WINDOW_MS + 1, chat("!ping")),
-                ]),
-                Verdict::Passed,
-            ),
-            (
-                "exact count but a frame was garbled",
-                Timeline::new(vec![
-                    (10, chat("!ping")),
-                    (15, garbled()),
-                    (20, chat("!ping")),
-                ]),
-                Verdict::Failed(FailureCause::StreamGap {
-                    dropped: 0,
-                    undecodable: 1,
-                }),
-            ),
-            (
-                "exact count but a drop notice trails the deadline",
-                Timeline::new(vec![
-                    (10, chat("!ping")),
-                    (20, chat("!ping")),
-                    (WINDOW_MS + 5, dropped(1)),
-                ]),
-                Verdict::Failed(FailureCause::StreamGap {
-                    dropped: 1,
-                    undecodable: 0,
-                }),
-            ),
-            (
-                "too many is decisive even across a drop",
-                Timeline::new(vec![
-                    (10, chat("!ping")),
-                    (20, dropped(4)),
-                    (30, chat("!ping")),
-                    (40, chat("!ping")),
-                ]),
-                Verdict::Failed(FailureCause::WrongCount {
-                    expected: 2,
-                    observed: 3,
-                }),
-            ),
-            (
-                "exact count but the connection closed inside the window",
-                Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))]).closed_at(500),
-                Verdict::Failed(FailureCause::StreamClosed),
-            ),
-            (
-                "exact count and the connection closed after the window",
-                Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))])
-                    .closed_at(WINDOW_MS + 1),
-                Verdict::Passed,
-            ),
-        ];
-        let expectation = chat_expectation(json!({ "exactly": 2 }));
-        for (label, timeline, expected) in cases {
-            let assessment = assessed(&timeline, 0, &expectation);
-            assert_eq!(assessment.verdict, expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn failed_match_reports_late_matches_and_same_kind_near_misses_with_their_mismatches() {
-        let wrong_source = Observation::Event(Event::new(
-            EventSource::Kick,
-            "chat.message",
-            json!({ "message": "!ping" }),
-        ));
-        let other_kind = Observation::Event(Event::new(
-            EventSource::Twitch,
-            "command.matched",
-            json!({ "message": "!ping" }),
-        ));
-        let timeline = Timeline::new(vec![
-            (10, chat("!pong")),
-            (20, wrong_source),
-            (30, other_kind),
-            (WINDOW_MS + 50, chat("!ping")),
-        ]);
-        let assessment = assessed(&timeline, 0, &chat_expectation(json!({ "at_least": 1 })));
-
-        let Evidence::Events(evidence) = assessment.evidence else {
-            panic!("event evidence expected");
-        };
-        let mismatches: Vec<Vec<String>> = evidence
-            .near_misses
-            .iter()
-            .map(|miss| miss.mismatched.clone())
-            .collect();
-        assert_eq!(
-            mismatches,
-            [vec!["/message".to_owned()], vec!["source".to_owned()]]
-        );
-        assert_eq!(evidence.late.len(), 1);
-    }
-
-    #[test]
-    fn single_count_pass_names_the_first_match() {
-        let timeline = Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))]);
-        let first = match &timeline.entries[0].observation {
-            Observation::Event(event) => event.id,
-            other => panic!("{other:?}"),
-        };
-        let assessment = assessed(&timeline, 0, &chat_expectation(json!({ "at_least": 1 })));
-        assert_eq!(assessment.matched.map(|found| found.event.id), Some(first));
-    }
-
-    #[test]
-    fn absence_holds_only_over_a_complete_window_without_a_match() {
-        let pattern = absent(json!({
-            "kind": "chat.message",
-            "payload": { "/message": { "equals": "!ping" } },
-            "window_ms": WINDOW_MS,
-        }));
-        let cases: Vec<(&str, Timeline, usize, Verdict)> = vec![
-            (
-                "nothing observed",
-                Timeline::new(vec![(10, chat("other"))]),
-                0,
-                Verdict::Passed,
-            ),
-            (
-                "match inside the window",
-                Timeline::new(vec![(WINDOW_MS, chat("!ping"))]),
-                0,
-                Verdict::Failed(FailureCause::Present { observed: 1 }),
-            ),
-            (
-                "match after the window",
-                Timeline::new(vec![(WINDOW_MS + 1, chat("!ping"))]),
-                0,
-                Verdict::Passed,
-            ),
-            (
-                "match from an earlier step",
-                Timeline::new(vec![(10, chat("!ping"))]),
-                1,
-                Verdict::Passed,
-            ),
-            (
-                "server dropped events",
-                Timeline::new(vec![(10, dropped(2))]),
-                0,
-                Verdict::Failed(FailureCause::StreamGap {
-                    dropped: 2,
-                    undecodable: 0,
-                }),
-            ),
-            (
-                "connection closed inside the window",
-                Timeline::new(vec![]).closed_at(10),
-                0,
-                Verdict::Failed(FailureCause::StreamClosed),
-            ),
-        ];
-        for (label, timeline, from, expected) in cases {
-            let assessment = assess_absence(
-                &timeline.view(),
-                timeline.window(from),
-                &pattern,
-                timeline.clock(),
-            );
-            assert_eq!(assessment.verdict, expected, "{label}");
-        }
-    }
-
     fn event_with_cause(kind: &str, caused_by: Option<EventId>) -> Event {
         let mut event = Event::new(EventSource::Core, kind, json!({}));
         event.caused_by = caused_by;
@@ -718,83 +449,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn causation_requires_the_effect_to_carry_the_cause_id_directly() {
-        let chat = event_with_cause("chat.message", None);
-        let matched = event_with_cause("command.matched", Some(chat.id));
-        let started = event_with_cause("action.start", Some(matched.id));
-        let uncaused = event_with_cause("action.start", None);
-        let causation = |effect: &str, cause: &str| Causation {
-            effect: effect.to_owned(),
-            cause: cause.to_owned(),
-        };
-        let cases = [
-            (causation("matched", "chat"), Verdict::Passed),
-            (
-                causation("started", "chat"),
-                Verdict::Failed(FailureCause::WrongCause {
-                    expected: chat.id,
-                    actual: Some(matched.id),
-                }),
-            ),
-            (
-                causation("uncaused", "chat"),
-                Verdict::Failed(FailureCause::WrongCause {
-                    expected: chat.id,
-                    actual: None,
-                }),
-            ),
-            (
-                causation("missing", "chat"),
-                Verdict::Failed(FailureCause::UnresolvedName {
-                    name: "missing".to_owned(),
-                }),
-            ),
-            (
-                causation("matched", "missing"),
-                Verdict::Failed(FailureCause::UnresolvedName {
-                    name: "missing".to_owned(),
-                }),
-            ),
-        ];
-        let names = named(&[
-            ("chat", &chat),
-            ("matched", &matched),
-            ("started", &started),
-            ("uncaused", &uncaused),
-        ]);
-        let timeline = Timeline::new(vec![]);
-        for (causation, expected) in cases {
-            let assessment =
-                assess_causation(&timeline.view(), &names, &causation, timeline.clock());
-            assert_eq!(assessment.verdict, expected, "{causation:?}");
-        }
-    }
-
-    #[test]
-    fn causation_evidence_walks_the_observed_ancestors_nearest_first() {
-        let chat = event_with_cause("chat.message", None);
-        let matched = event_with_cause("command.matched", Some(chat.id));
-        let started = event_with_cause("action.start", Some(matched.id));
-        let timeline = Timeline::new(vec![
-            (10, Observation::Event(chat.clone())),
-            (20, Observation::Event(matched.clone())),
-            (30, Observation::Event(started.clone())),
-        ]);
-        let names = named(&[("started", &started), ("chat", &chat)]);
-        let causation = Causation {
-            effect: "started".to_owned(),
-            cause: "chat".to_owned(),
-        };
-        let assessment = assess_causation(&timeline.view(), &names, &causation, timeline.clock());
-
-        let Evidence::Causation(evidence) = assessment.evidence else {
-            panic!("causation evidence expected");
-        };
-        let chain: Vec<EventId> = evidence.chain.iter().map(|link| link.event.id).collect();
-        assert_eq!(chain, [matched.id, chat.id]);
-    }
-
     fn record_after(journal: &Journal, delay: Duration, observation: Observation) {
         let journal = journal.clone();
         tokio::spawn(async move {
@@ -810,141 +464,464 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn at_least_returns_as_soon_as_its_count_is_reached() {
-        let journal = Journal::new();
-        let started = Instant::now();
-        let window = live_window(&journal, started);
-        record_after(&journal, ms(10), chat("!ping"));
-
-        let assessment = observe_event(
-            &journal,
-            window,
-            &chat_expectation(json!({ "at_least": 1 })),
-            RunClock::starting_now(),
-        )
-        .await;
-
-        assert_eq!(assessment.verdict, Verdict::Passed);
-        assert!(
-            started.elapsed() < ms(WINDOW_MS),
-            "waited {:?}",
-            started.elapsed()
-        );
+    fn first_event_id(timeline: &Timeline) -> EventId {
+        match &timeline.entries[0].observation {
+            Observation::Event(event) => event.id,
+            other => panic!("{other:?}"),
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn exactly_waits_out_the_full_window_before_passing() {
-        let journal = Journal::new();
-        let started = Instant::now();
-        let window = live_window(&journal, started);
-        journal.record(chat("!ping"));
+    mod at_least {
+        use super::*;
 
-        let assessment = observe_event(
-            &journal,
-            window,
-            &chat_expectation(json!({ "exactly": 1 })),
-            RunClock::starting_now(),
-        )
-        .await;
-
-        assert_eq!(assessment.verdict, Verdict::Passed);
-        assert!(
-            started.elapsed() >= ms(WINDOW_MS),
-            "waited {:?}",
-            started.elapsed()
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn exactly_fails_on_a_surplus_match_just_before_the_deadline() {
-        let journal = Journal::new();
-        let window = live_window(&journal, Instant::now());
-        journal.record(chat("!ping"));
-        record_after(&journal, ms(WINDOW_MS - 1), chat("!ping"));
-
-        let assessment = observe_event(
-            &journal,
-            window,
-            &chat_expectation(json!({ "exactly": 1 })),
-            RunClock::starting_now(),
-        )
-        .await;
-
-        assert_eq!(
-            assessment.verdict,
-            Verdict::Failed(FailureCause::WrongCount {
-                expected: 1,
-                observed: 2
-            })
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn absence_waits_out_the_full_window_before_passing() {
-        let journal = Journal::new();
-        let started = Instant::now();
-        let pattern = absent(json!({ "kind": "trigger.blocked", "window_ms": WINDOW_MS }));
-
-        let assessment = observe_absence(
-            &journal,
-            live_window(&journal, started),
-            &pattern,
-            RunClock::starting_now(),
-        )
-        .await;
-
-        assert_eq!(assessment.verdict, Verdict::Passed);
-        assert!(
-            started.elapsed() >= ms(WINDOW_MS),
-            "waited {:?}",
-            started.elapsed()
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn absence_fails_on_a_match_in_the_last_millisecond_of_the_window() {
-        let journal = Journal::new();
-        let window = live_window(&journal, Instant::now());
-        let pattern = absent(json!({ "kind": "chat.message", "window_ms": WINDOW_MS }));
-        record_after(&journal, ms(WINDOW_MS - 1), chat("late"));
-
-        let assessment =
-            observe_absence(&journal, window, &pattern, RunClock::starting_now()).await;
-
-        assert_eq!(
-            assessment.verdict,
-            Verdict::Failed(FailureCause::Present { observed: 1 })
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_closing_journal_ends_the_wait_as_a_closed_stream() {
-        let journal = Journal::new();
-        let started = Instant::now();
-        let window = live_window(&journal, started);
-        let closer = journal.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(ms(10)).await;
-            closer.close();
-        });
-
-        let assessment = observe_event(
-            &journal,
-            window,
-            &chat_expectation(json!({ "at_least": 1 })),
-            RunClock::starting_now(),
-        )
-        .await;
-
-        assert_eq!(
-            assessment.verdict,
+        #[rstest]
+        #[case::match_at_deadline(1, Timeline::new(vec![(WINDOW_MS, chat("!ping"))]), 0, Verdict::Passed)]
+        #[case::match_one_millisecond_late(
+            1,
+            Timeline::new(vec![(WINDOW_MS + 1, chat("!ping"))]),
+            0,
+            Verdict::Failed(FailureCause::NotObserved { needed: 1, observed: 0 })
+        )]
+        #[case::one_match_short(
+            2,
+            Timeline::new(vec![(10, chat("!ping"))]),
+            0,
+            Verdict::Failed(FailureCause::NotObserved { needed: 2, observed: 1 })
+        )]
+        #[case::match_from_earlier_step(
+            1,
+            Timeline::new(vec![(10, chat("!ping")), (20, chat("other"))]),
+            1,
+            Verdict::Failed(FailureCause::NotObserved { needed: 1, observed: 0 })
+        )]
+        #[case::drop_without_match(
+            1,
+            Timeline::new(vec![(10, dropped(3))]),
+            0,
+            Verdict::Failed(FailureCause::StreamGap { dropped: 3, undecodable: 0 })
+        )]
+        #[case::drop_before_arrived_match(
+            1,
+            Timeline::new(vec![(10, dropped(3)), (20, chat("!ping"))]),
+            0,
+            Verdict::Passed
+        )]
+        #[case::closed_before_deadline(
+            1,
+            Timeline::new(vec![]).closed_at(100),
+            0,
             Verdict::Failed(FailureCause::StreamClosed)
-        );
-        assert!(
-            started.elapsed() < ms(WINDOW_MS),
-            "waited {:?}",
-            started.elapsed()
-        );
+        )]
+        fn verdict(
+            #[case] needed: u32,
+            #[case] timeline: Timeline,
+            #[case] from: usize,
+            #[case] expected: Verdict,
+        ) {
+            let expectation = chat_expectation(json!({ "at_least": needed }));
+            assert_eq!(assessed(&timeline, from, &expectation).verdict, expected);
+        }
+
+        #[test]
+        fn names_first_match_on_single_count() {
+            let timeline = Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))]);
+            let assessment = assessed(&timeline, 0, &chat_expectation(json!({ "at_least": 1 })));
+            assert_eq!(
+                assessment.matched.map(|found| found.event.id),
+                Some(first_event_id(&timeline))
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn returns_as_soon_as_count_is_reached() {
+            let journal = Journal::new();
+            let started = Instant::now();
+            let window = live_window(&journal, started);
+            record_after(&journal, ms(10), chat("!ping"));
+
+            let assessment = observe_event(
+                &journal,
+                window,
+                &chat_expectation(json!({ "at_least": 1 })),
+                RunClock::starting_now(),
+            )
+            .await;
+
+            assert_eq!(assessment.verdict, Verdict::Passed);
+            assert!(
+                started.elapsed() < ms(WINDOW_MS),
+                "waited {:?}",
+                started.elapsed()
+            );
+        }
+    }
+
+    mod exactly {
+        use super::*;
+
+        #[rstest]
+        #[case::exact_count(
+            Timeline::new(vec![(10, chat("!ping")), (WINDOW_MS, chat("!ping"))]),
+            Verdict::Passed
+        )]
+        #[case::one_too_many(
+            Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping")), (30, chat("!ping"))]),
+            Verdict::Failed(FailureCause::WrongCount { expected: 2, observed: 3 })
+        )]
+        #[case::one_too_few(
+            Timeline::new(vec![(10, chat("!ping"))]),
+            Verdict::Failed(FailureCause::WrongCount { expected: 2, observed: 1 })
+        )]
+        #[case::extra_match_after_deadline(
+            Timeline::new(vec![
+                (10, chat("!ping")),
+                (20, chat("!ping")),
+                (WINDOW_MS + 1, chat("!ping")),
+            ]),
+            Verdict::Passed
+        )]
+        #[case::garbled_frame(
+            Timeline::new(vec![(10, chat("!ping")), (15, garbled()), (20, chat("!ping"))]),
+            Verdict::Failed(FailureCause::StreamGap { dropped: 0, undecodable: 1 })
+        )]
+        #[case::drop_notice_after_deadline(
+            Timeline::new(vec![
+                (10, chat("!ping")),
+                (20, chat("!ping")),
+                (WINDOW_MS + 5, dropped(1)),
+            ]),
+            Verdict::Failed(FailureCause::StreamGap { dropped: 1, undecodable: 0 })
+        )]
+        #[case::surplus_across_drop(
+            Timeline::new(vec![
+                (10, chat("!ping")),
+                (20, dropped(4)),
+                (30, chat("!ping")),
+                (40, chat("!ping")),
+            ]),
+            Verdict::Failed(FailureCause::WrongCount { expected: 2, observed: 3 })
+        )]
+        #[case::closed_inside_window(
+            Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))]).closed_at(500),
+            Verdict::Failed(FailureCause::StreamClosed)
+        )]
+        #[case::closed_after_window(
+            Timeline::new(vec![(10, chat("!ping")), (20, chat("!ping"))]).closed_at(WINDOW_MS + 1),
+            Verdict::Passed
+        )]
+        fn verdict(#[case] timeline: Timeline, #[case] expected: Verdict) {
+            let expectation = chat_expectation(json!({ "exactly": 2 }));
+            assert_eq!(assessed(&timeline, 0, &expectation).verdict, expected);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn waits_out_full_window() {
+            let journal = Journal::new();
+            let started = Instant::now();
+            let window = live_window(&journal, started);
+            journal.record(chat("!ping"));
+
+            let assessment = observe_event(
+                &journal,
+                window,
+                &chat_expectation(json!({ "exactly": 1 })),
+                RunClock::starting_now(),
+            )
+            .await;
+
+            assert_eq!(assessment.verdict, Verdict::Passed);
+            assert!(
+                started.elapsed() >= ms(WINDOW_MS),
+                "waited {:?}",
+                started.elapsed()
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn fails_on_surplus_match_before_deadline() {
+            let journal = Journal::new();
+            let window = live_window(&journal, Instant::now());
+            journal.record(chat("!ping"));
+            record_after(&journal, ms(WINDOW_MS - 1), chat("!ping"));
+
+            let assessment = observe_event(
+                &journal,
+                window,
+                &chat_expectation(json!({ "exactly": 1 })),
+                RunClock::starting_now(),
+            )
+            .await;
+
+            assert_eq!(
+                assessment.verdict,
+                Verdict::Failed(FailureCause::WrongCount {
+                    expected: 1,
+                    observed: 2
+                })
+            );
+        }
+    }
+
+    mod failed_match {
+        use super::*;
+
+        fn failed_evidence() -> EventEvidence {
+            let wrong_source = Observation::Event(Event::new(
+                EventSource::Kick,
+                "chat.message",
+                json!({ "message": "!ping" }),
+            ));
+            let other_kind = Observation::Event(Event::new(
+                EventSource::Twitch,
+                "command.matched",
+                json!({ "message": "!ping" }),
+            ));
+            let timeline = Timeline::new(vec![
+                (10, chat("!pong")),
+                (20, wrong_source),
+                (30, other_kind),
+                (WINDOW_MS + 50, chat("!ping")),
+            ]);
+            let assessment = assessed(&timeline, 0, &chat_expectation(json!({ "at_least": 1 })));
+            let Evidence::Events(evidence) = assessment.evidence else {
+                panic!("event evidence expected");
+            };
+            evidence
+        }
+
+        #[test]
+        fn reports_late_matches() {
+            assert_eq!(failed_evidence().late.len(), 1);
+        }
+
+        #[test]
+        fn reports_near_misses_with_mismatches() {
+            let mismatches: Vec<Vec<String>> = failed_evidence()
+                .near_misses
+                .iter()
+                .map(|miss| miss.mismatched.clone())
+                .collect();
+            assert_eq!(
+                mismatches,
+                [vec!["/message".to_owned()], vec!["source".to_owned()]]
+            );
+        }
+    }
+
+    mod absence {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_observed(Timeline::new(vec![(10, chat("other"))]), 0, Verdict::Passed)]
+        #[case::match_inside_window(
+            Timeline::new(vec![(WINDOW_MS, chat("!ping"))]),
+            0,
+            Verdict::Failed(FailureCause::Present { observed: 1 })
+        )]
+        #[case::match_after_window(
+            Timeline::new(vec![(WINDOW_MS + 1, chat("!ping"))]),
+            0,
+            Verdict::Passed
+        )]
+        #[case::match_from_earlier_step(Timeline::new(vec![(10, chat("!ping"))]), 1, Verdict::Passed)]
+        #[case::dropped_events(
+            Timeline::new(vec![(10, dropped(2))]),
+            0,
+            Verdict::Failed(FailureCause::StreamGap { dropped: 2, undecodable: 0 })
+        )]
+        #[case::closed_inside_window(
+            Timeline::new(vec![]).closed_at(10),
+            0,
+            Verdict::Failed(FailureCause::StreamClosed)
+        )]
+        fn verdict(#[case] timeline: Timeline, #[case] from: usize, #[case] expected: Verdict) {
+            let pattern = absent(json!({
+                "kind": "chat.message",
+                "payload": { "/message": { "equals": "!ping" } },
+                "window_ms": WINDOW_MS,
+            }));
+            let assessment = assess_absence(
+                &timeline.view(),
+                timeline.window(from),
+                &pattern,
+                timeline.clock(),
+            );
+            assert_eq!(assessment.verdict, expected);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn waits_out_full_window() {
+            let journal = Journal::new();
+            let started = Instant::now();
+            let pattern = absent(json!({ "kind": "trigger.blocked", "window_ms": WINDOW_MS }));
+
+            let assessment = observe_absence(
+                &journal,
+                live_window(&journal, started),
+                &pattern,
+                RunClock::starting_now(),
+            )
+            .await;
+
+            assert_eq!(assessment.verdict, Verdict::Passed);
+            assert!(
+                started.elapsed() >= ms(WINDOW_MS),
+                "waited {:?}",
+                started.elapsed()
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn fails_on_match_in_last_millisecond() {
+            let journal = Journal::new();
+            let window = live_window(&journal, Instant::now());
+            let pattern = absent(json!({ "kind": "chat.message", "window_ms": WINDOW_MS }));
+            record_after(&journal, ms(WINDOW_MS - 1), chat("late"));
+
+            let assessment =
+                observe_absence(&journal, window, &pattern, RunClock::starting_now()).await;
+
+            assert_eq!(
+                assessment.verdict,
+                Verdict::Failed(FailureCause::Present { observed: 1 })
+            );
+        }
+    }
+
+    mod causation {
+        use super::*;
+
+        struct Chain {
+            chat: Event,
+            matched: Event,
+            names: NamedEvents,
+        }
+
+        fn chain() -> Chain {
+            let chat = event_with_cause("chat.message", None);
+            let matched = event_with_cause("command.matched", Some(chat.id));
+            let started = event_with_cause("action.start", Some(matched.id));
+            let uncaused = event_with_cause("action.start", None);
+            let names = named(&[
+                ("chat", &chat),
+                ("matched", &matched),
+                ("started", &started),
+                ("uncaused", &uncaused),
+            ]);
+            Chain {
+                chat,
+                matched,
+                names,
+            }
+        }
+
+        fn verdict_of(chain: &Chain, effect: &str, cause: &str) -> Verdict {
+            let causation = Causation {
+                effect: effect.to_owned(),
+                cause: cause.to_owned(),
+            };
+            let timeline = Timeline::new(vec![]);
+            assess_causation(&timeline.view(), &chain.names, &causation, timeline.clock()).verdict
+        }
+
+        #[test]
+        fn passes_on_direct_cause() {
+            assert_eq!(verdict_of(&chain(), "matched", "chat"), Verdict::Passed);
+        }
+
+        #[test]
+        fn fails_on_indirect_cause() {
+            let chain = chain();
+            assert_eq!(
+                verdict_of(&chain, "started", "chat"),
+                Verdict::Failed(FailureCause::WrongCause {
+                    expected: chain.chat.id,
+                    actual: Some(chain.matched.id),
+                })
+            );
+        }
+
+        #[test]
+        fn fails_on_uncaused_effect() {
+            let chain = chain();
+            assert_eq!(
+                verdict_of(&chain, "uncaused", "chat"),
+                Verdict::Failed(FailureCause::WrongCause {
+                    expected: chain.chat.id,
+                    actual: None,
+                })
+            );
+        }
+
+        #[rstest]
+        #[case::effect("missing", "chat")]
+        #[case::cause("matched", "missing")]
+        fn fails_on_unresolved_name(#[case] effect: &str, #[case] cause: &str) {
+            assert_eq!(
+                verdict_of(&chain(), effect, cause),
+                Verdict::Failed(FailureCause::UnresolvedName {
+                    name: "missing".to_owned(),
+                })
+            );
+        }
+
+        #[test]
+        fn evidence_lists_ancestors_nearest_first() {
+            let chat = event_with_cause("chat.message", None);
+            let matched = event_with_cause("command.matched", Some(chat.id));
+            let started = event_with_cause("action.start", Some(matched.id));
+            let timeline = Timeline::new(vec![
+                (10, Observation::Event(chat.clone())),
+                (20, Observation::Event(matched.clone())),
+                (30, Observation::Event(started.clone())),
+            ]);
+            let names = named(&[("started", &started), ("chat", &chat)]);
+            let causation = Causation {
+                effect: "started".to_owned(),
+                cause: "chat".to_owned(),
+            };
+            let assessment =
+                assess_causation(&timeline.view(), &names, &causation, timeline.clock());
+
+            let Evidence::Causation(evidence) = assessment.evidence else {
+                panic!("causation evidence expected");
+            };
+            let chain: Vec<EventId> = evidence.chain.iter().map(|link| link.event.id).collect();
+            assert_eq!(chain, [matched.id, chat.id]);
+        }
+    }
+
+    mod observe {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_wait_as_closed_stream_when_journal_closes() {
+            let journal = Journal::new();
+            let started = Instant::now();
+            let window = live_window(&journal, started);
+            let closer = journal.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(ms(10)).await;
+                closer.close();
+            });
+
+            let assessment = observe_event(
+                &journal,
+                window,
+                &chat_expectation(json!({ "at_least": 1 })),
+                RunClock::starting_now(),
+            )
+            .await;
+
+            assert_eq!(
+                assessment.verdict,
+                Verdict::Failed(FailureCause::StreamClosed)
+            );
+            assert!(
+                started.elapsed() < ms(WINDOW_MS),
+                "waited {:?}",
+                started.elapsed()
+            );
+        }
     }
 }

@@ -155,8 +155,11 @@ pub fn due(per_second: f64, elapsed_ms: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::super::marker::find_marker;
     use super::*;
+    use rstest::rstest;
 
     fn stimulus(kind: StimulusKind, weight: Option<u32>, per_minute: Option<u32>) -> Stimulus {
         Stimulus {
@@ -172,142 +175,169 @@ mod tests {
         (0..count).map(|_| mix.next_pick().unwrap()).collect()
     }
 
-    #[test]
-    fn every_prefix_of_the_flood_holds_each_stimulus_within_one_of_its_share() {
-        let stimuli = [
-            stimulus(StimulusKind::Chat, Some(97), None),
-            stimulus(StimulusKind::Command, Some(3), None),
-        ];
-        let mut mix = FloodMix::new(&stimuli);
-        let sequence = picks(&mut mix, 1_000);
-        for prefix in 1..=sequence.len() {
-            let commands = sequence[..prefix].iter().filter(|pick| **pick == 1).count() as f64;
-            let share = prefix as f64 * 3.0 / 100.0;
-            assert!(
-                (commands - share).abs() <= 1.0,
-                "prefix {prefix}: {commands} commands"
-            );
+    fn notification(kind: StimulusKind, account: &TwitchAccount) -> Value {
+        match delivery(&stimulus(kind, Some(1), None), 5, 10, account) {
+            Delivery::Notification { event, .. } => event,
+            other => panic!("{kind:?} delivered {other:?}"),
         }
     }
 
-    #[test]
-    fn steady_stimuli_are_never_picked_for_the_flood() {
-        let stimuli = [
-            stimulus(StimulusKind::Follow, None, Some(60)),
-            stimulus(StimulusKind::Chat, Some(1), None),
-        ];
-        let mut mix = FloodMix::new(&stimuli);
-        assert!(picks(&mut mix, 50).iter().all(|pick| *pick == 1));
-    }
+    mod flood {
+        use super::*;
 
-    #[test]
-    fn a_flood_with_no_weighted_stimulus_picks_nothing() {
-        let mut mix = FloodMix::new(&[stimulus(StimulusKind::Follow, None, Some(6))]);
-        assert_eq!(mix.next_pick(), None);
-    }
+        #[test]
+        fn keeps_each_stimulus_within_one_of_share() {
+            let stimuli = [
+                stimulus(StimulusKind::Chat, Some(97), None),
+                stimulus(StimulusKind::Command, Some(3), None),
+            ];
+            let mut mix = FloodMix::new(&stimuli);
+            let sequence = picks(&mut mix, 1_000);
+            for prefix in 1..=sequence.len() {
+                let commands = sequence[..prefix].iter().filter(|pick| **pick == 1).count() as f64;
+                let share = prefix as f64 * 3.0 / 100.0;
+                assert!(
+                    (commands - share).abs() <= 1.0,
+                    "prefix {prefix}: {commands} commands"
+                );
+            }
+        }
 
-    #[test]
-    fn owed_events_follow_the_rate_and_round_down() {
-        for (per_second, elapsed_ms, owed) in [
-            (50.0, 0, 0),
-            (50.0, 1_000, 50),
-            (1.0, 999, 0),
-            (1.0, 1_000, 1),
-            (0.2, 5_000, 1),
-            (0.0, 10_000, 0),
-            (-5.0, 10_000, 0),
-            (f64::NAN, 10_000, 0),
-            (f64::INFINITY, 10_000, 0),
-        ] {
-            assert_eq!(
-                due(per_second, elapsed_ms),
-                owed,
-                "{per_second}/s at {elapsed_ms} ms"
-            );
+        #[test]
+        fn never_picks_steady_stimulus() {
+            let stimuli = [
+                stimulus(StimulusKind::Follow, None, Some(60)),
+                stimulus(StimulusKind::Chat, Some(1), None),
+            ];
+            let mut mix = FloodMix::new(&stimuli);
+            assert!(picks(&mut mix, 50).iter().all(|pick| *pick == 1));
+        }
+
+        #[test]
+        fn picks_nothing_without_weighted_stimulus() {
+            let mut mix = FloodMix::new(&[stimulus(StimulusKind::Follow, None, Some(6))]);
+            assert_eq!(mix.next_pick(), None);
         }
     }
 
-    #[test]
-    fn senders_cycle_through_exactly_the_configured_crowd() {
-        let chat = stimulus(StimulusKind::Chat, Some(1), None);
-        let account = TwitchAccount::default();
-        let user = |seq| match delivery(&chat, seq, 3, &account) {
-            Delivery::Chat { viewer, .. } => viewer.user_id,
-            other => panic!("chat stimulus delivered {other:?}"),
-        };
-        let first_cycle: Vec<String> = (0..3).map(user).collect();
-        let distinct: std::collections::HashSet<&String> = first_cycle.iter().collect();
-        assert_eq!(distinct.len(), 3);
-        assert_eq!((3..6).map(user).collect::<Vec<_>>(), first_cycle);
+    mod owed {
+        use super::*;
+
+        #[rstest]
+        #[case::at_start(50.0, 0, 0)]
+        #[case::full_second(50.0, 1_000, 50)]
+        #[case::just_under_one_event(1.0, 999, 0)]
+        #[case::exactly_one_event(1.0, 1_000, 1)]
+        #[case::fractional_rate(0.2, 5_000, 1)]
+        fn rounds_down(#[case] per_second: f64, #[case] elapsed_ms: u64, #[case] owed: u64) {
+            assert_eq!(due(per_second, elapsed_ms), owed);
+        }
+
+        #[rstest]
+        #[case::zero(0.0)]
+        #[case::negative(-5.0)]
+        #[case::nan(f64::NAN)]
+        #[case::infinite(f64::INFINITY)]
+        fn is_zero_for_rate(#[case] per_second: f64) {
+            assert_eq!(due(per_second, 10_000), 0);
+        }
     }
 
-    #[test]
-    fn the_same_sequence_always_yields_the_same_delivery() {
-        let account = TwitchAccount::default();
-        for kind in [StimulusKind::Chat, StimulusKind::Reward] {
+    mod senders {
+        use super::*;
+
+        fn user(seq: u64) -> String {
+            let chat = stimulus(StimulusKind::Chat, Some(1), None);
+            match delivery(&chat, seq, 3, &TwitchAccount::default()) {
+                Delivery::Chat { viewer, .. } => viewer.user_id,
+                other => panic!("chat stimulus delivered {other:?}"),
+            }
+        }
+
+        #[test]
+        fn are_distinct_within_crowd() {
+            let first_cycle: std::collections::HashSet<String> = (0..3).map(user).collect();
+            assert_eq!(first_cycle.len(), 3);
+        }
+
+        #[test]
+        fn cycle_through_configured_crowd() {
+            let first_cycle: Vec<String> = (0..3).map(user).collect();
+            assert_eq!((3..6).map(user).collect::<Vec<_>>(), first_cycle);
+        }
+    }
+
+    mod delivery {
+        use super::*;
+
+        #[rstest]
+        #[case::chat(StimulusKind::Chat)]
+        #[case::reward(StimulusKind::Reward)]
+        fn is_deterministic_for(#[case] kind: StimulusKind) {
+            let account = TwitchAccount::default();
             let definition = stimulus(kind, Some(1), None);
             assert_eq!(
                 delivery(&definition, 42, 100, &account),
                 delivery(&definition, 42, 100, &account)
             );
         }
-    }
 
-    #[test]
-    fn every_kind_carries_its_sequence_marker_where_an_action_can_render_it() {
-        let account = TwitchAccount::default();
-        for kind in [
-            StimulusKind::Chat,
-            StimulusKind::Command,
-            StimulusKind::Follow,
-            StimulusKind::Subscribe,
-            StimulusKind::Cheer,
-            StimulusKind::Reward,
-        ] {
+        #[rstest]
+        #[case::chat(StimulusKind::Chat)]
+        #[case::command(StimulusKind::Command)]
+        #[case::follow(StimulusKind::Follow)]
+        #[case::subscribe(StimulusKind::Subscribe)]
+        #[case::cheer(StimulusKind::Cheer)]
+        #[case::reward(StimulusKind::Reward)]
+        fn carries_marker(#[case] kind: StimulusKind) {
+            let account = TwitchAccount::default();
             let traced = match delivery(&stimulus(kind, Some(1), None), 1234, 10, &account) {
                 Delivery::Chat { text, .. } => text,
                 Delivery::Notification { event, .. } => {
                     event["user_name"].as_str().unwrap().to_owned()
                 }
             };
-            assert_eq!(find_marker(&traced), Some(1234), "{kind:?}: {traced}");
+            assert_eq!(find_marker(&traced), Some(1234), "{traced}");
+        }
+
+        #[test]
+        fn command_starts_with_phrase() {
+            let command = stimulus(StimulusKind::Command, Some(1), None);
+            let Delivery::Chat { text, .. } = delivery(&command, 9, 10, &TwitchAccount::default())
+            else {
+                panic!("command delivered as a notification");
+            };
+            assert!(text.starts_with("!hype "), "{text}");
         }
     }
 
-    #[test]
-    fn a_command_delivery_starts_with_its_phrase_so_the_command_trigger_matches() {
-        let command = stimulus(StimulusKind::Command, Some(1), None);
-        let Delivery::Chat { text, .. } = delivery(&command, 9, 10, &TwitchAccount::default())
-        else {
-            panic!("command delivered as a notification");
-        };
-        assert!(text.starts_with("!hype "), "{text}");
-    }
+    mod notification {
+        use super::*;
 
-    #[test]
-    fn notifications_name_the_seeded_broadcaster_and_the_trigger_config_values() {
-        let account = TwitchAccount::default();
-        let event = |kind| match delivery(&stimulus(kind, Some(1), None), 5, 10, &account) {
-            Delivery::Notification { event, .. } => event,
-            other => panic!("{kind:?} delivered {other:?}"),
-        };
-        for kind in [
-            StimulusKind::Follow,
-            StimulusKind::Subscribe,
-            StimulusKind::Cheer,
-            StimulusKind::Reward,
-        ] {
+        #[rstest]
+        #[case::follow(StimulusKind::Follow)]
+        #[case::subscribe(StimulusKind::Subscribe)]
+        #[case::cheer(StimulusKind::Cheer)]
+        #[case::reward(StimulusKind::Reward)]
+        fn names_seeded_broadcaster(#[case] kind: StimulusKind) {
+            let account = TwitchAccount::default();
             assert_eq!(
-                event(kind)["broadcaster_user_id"],
-                account.user_id.as_str(),
-                "{kind:?}"
+                notification(kind, &account)["broadcaster_user_id"],
+                account.user_id.as_str()
             );
         }
-        assert_eq!(
-            event(StimulusKind::Reward)["reward"]["id"],
-            STRESS_REWARD_ID
-        );
-        assert_eq!(event(StimulusKind::Cheer)["bits"], STRESS_CHEER_BITS);
-        assert_eq!(event(StimulusKind::Subscribe)["tier"], STRESS_SUB_TIER);
+
+        #[rstest]
+        #[case::reward_id(StimulusKind::Reward, "/reward/id", json!(STRESS_REWARD_ID))]
+        #[case::cheer_bits(StimulusKind::Cheer, "/bits", json!(STRESS_CHEER_BITS))]
+        #[case::sub_tier(StimulusKind::Subscribe, "/tier", json!(STRESS_SUB_TIER))]
+        fn carries_trigger_config_value(
+            #[case] kind: StimulusKind,
+            #[case] pointer: &str,
+            #[case] expected: Value,
+        ) {
+            let event = notification(kind, &TwitchAccount::default());
+            assert_eq!(event.pointer(pointer), Some(&expected));
+        }
     }
 }

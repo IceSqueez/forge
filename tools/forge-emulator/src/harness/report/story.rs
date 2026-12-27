@@ -495,15 +495,20 @@ fn crowd_story(crowd: &Crowd) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn the_short_mute_label_names_the_direction_of_the_change() {
-        for (muted, expected) in [(true, "muting"), (false, "unmuting")] {
+    mod mute_label {
+        use super::*;
+
+        #[rstest]
+        #[case::muting(true, "muting")]
+        #[case::unmuting(false, "unmuting")]
+        fn names_direction(#[case] muted: bool, #[case] expected: &str) {
             let action = StepAction::ObsInputMute {
                 input: "Mic".to_owned(),
                 muted,
             };
-            assert!(step_short(&action).starts_with(expected), "muted={muted}");
+            assert!(step_short(&action).starts_with(expected));
         }
     }
 }

@@ -65,90 +65,118 @@ mod tests {
     use std::ffi::OsStr;
 
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn fresh_accepts_an_empty_directory_as_its_canonical_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let dotted = dir.path().join(".");
-        let data_dir = ForgeDataDir::fresh(&dotted).unwrap();
-        assert_eq!(data_dir.path(), dir.path().canonicalize().unwrap());
-    }
+    mod fresh {
+        use super::*;
 
-    #[test]
-    fn fresh_refuses_a_directory_holding_any_entry() {
-        for entry in [forge_storage::DATABASE_FILE_NAME, ".hidden"] {
+        #[test]
+        fn returns_canonical_path_for_empty_directory() {
+            let dir = tempfile::tempdir().unwrap();
+            let dotted = dir.path().join(".");
+            let data_dir = ForgeDataDir::fresh(&dotted).unwrap();
+            assert_eq!(data_dir.path(), dir.path().canonicalize().unwrap());
+        }
+
+        #[rstest]
+        #[case::database_file(forge_storage::DATABASE_FILE_NAME)]
+        #[case::hidden_file(".hidden")]
+        fn refuses_directory_holding(#[case] entry: &str) {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join(entry), b"").unwrap();
             let refusal = ForgeDataDir::fresh(dir.path());
             assert!(
                 matches!(refusal, Err(EmulatorError::DataDirNotEmpty { .. })),
-                "entry {entry}: got {refusal:?}"
+                "got {refusal:?}"
             );
         }
-    }
 
-    #[test]
-    fn fresh_refuses_a_missing_path_and_a_regular_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("file");
-        std::fs::write(&file, b"").unwrap();
-        for path in [dir.path().join("missing"), file] {
+        #[rstest]
+        #[case::missing(false)]
+        #[case::regular_file(true)]
+        fn refuses_path(#[case] create_file: bool) {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("entry");
+            if create_file {
+                std::fs::write(&path, b"").unwrap();
+            }
             let refusal = ForgeDataDir::fresh(&path);
             assert!(
                 matches!(&refusal, Err(EmulatorError::DataDir { path: echoed, .. }) if *echoed == path),
-                "{}: got {refusal:?}",
-                path.display()
+                "got {refusal:?}"
             );
         }
     }
 
-    #[test]
-    fn forge_environment_without_a_data_directory_is_refused() {
-        for data_dir in [None, Some(OsString::new())] {
-            let refusal = ForgeDataDir::from_forge_environment(data_dir.clone(), None);
+    mod forge_environment {
+        use super::*;
+
+        #[rstest]
+        #[case::unset(None)]
+        #[case::empty(Some(OsString::new()))]
+        fn refuses_data_dir(#[case] data_dir: Option<OsString>) {
+            let refusal = ForgeDataDir::from_forge_environment(data_dir, None);
             assert!(
                 matches!(refusal, Err(EmulatorError::DataDirUnset { .. })),
-                "{data_dir:?}: got {refusal:?}"
+                "got {refusal:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_key_file_override() {
+            let dir = tempfile::tempdir().unwrap();
+            let refusal = ForgeDataDir::from_forge_environment(
+                Some(dir.path().as_os_str().to_owned()),
+                Some(OsString::from("/elsewhere/credentials-key")),
+            );
+            assert!(matches!(
+                refusal,
+                Err(EmulatorError::KeyFileOverride { .. })
+            ));
+        }
+
+        #[test]
+        fn refuses_relative_data_dir() {
+            let refusal =
+                ForgeDataDir::from_forge_environment(Some(OsString::from("relative/dir")), None);
+            assert!(
+                matches!(&refusal, Err(EmulatorError::DataDir { reason, .. }) if reason.contains("absolute")),
+                "got {refusal:?}"
             );
         }
     }
 
-    #[test]
-    fn forge_environment_with_a_key_file_override_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let refusal = ForgeDataDir::from_forge_environment(
-            Some(dir.path().as_os_str().to_owned()),
-            Some(OsString::from("/elsewhere/credentials-key")),
-        );
-        assert!(matches!(
-            refusal,
-            Err(EmulatorError::KeyFileOverride { .. })
-        ));
-    }
+    mod configure {
+        use super::*;
 
-    #[test]
-    fn forge_environment_with_a_relative_directory_is_refused() {
-        let refusal =
-            ForgeDataDir::from_forge_environment(Some(OsString::from("relative/dir")), None);
-        assert!(
-            matches!(&refusal, Err(EmulatorError::DataDir { reason, .. }) if reason.contains("absolute")),
-            "got {refusal:?}"
-        );
-    }
+        fn configured_envs(data_dir: &ForgeDataDir) -> Vec<(OsString, Option<OsString>)> {
+            let mut command = tokio::process::Command::new("forge");
+            command.env(KEY_FILE_VARIABLE, "/elsewhere/credentials-key");
+            data_dir.configure(&mut command);
+            command
+                .as_std()
+                .get_envs()
+                .map(|(key, value)| (key.to_owned(), value.map(OsStr::to_owned)))
+                .collect()
+        }
 
-    #[test]
-    fn configured_command_names_the_directory_and_drops_the_key_file_override() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_dir = ForgeDataDir::fresh(dir.path()).unwrap();
-        let mut command = tokio::process::Command::new("forge");
-        command.env(KEY_FILE_VARIABLE, "/elsewhere/credentials-key");
-        data_dir.configure(&mut command);
+        #[test]
+        fn sets_data_dir_variable() {
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = ForgeDataDir::fresh(dir.path()).unwrap();
+            let envs = configured_envs(&data_dir);
+            assert!(envs.contains(&(
+                OsString::from(DATA_DIR_VARIABLE),
+                Some(data_dir.path().as_os_str().to_owned())
+            )));
+        }
 
-        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.as_std().get_envs().collect();
-        assert!(envs.contains(&(
-            OsStr::new(DATA_DIR_VARIABLE),
-            Some(data_dir.path().as_os_str())
-        )));
-        assert!(envs.contains(&(OsStr::new(KEY_FILE_VARIABLE), None)));
+        #[test]
+        fn removes_key_file_override() {
+            let dir = tempfile::tempdir().unwrap();
+            let data_dir = ForgeDataDir::fresh(dir.path()).unwrap();
+            let envs = configured_envs(&data_dir);
+            assert!(envs.contains(&(OsString::from(KEY_FILE_VARIABLE), None)));
+        }
     }
 }

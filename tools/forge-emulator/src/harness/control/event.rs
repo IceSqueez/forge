@@ -60,8 +60,7 @@ mod tests {
     use forge_events::{ActionDone, TypedEvent};
     use forge_platform_twitch::vocabulary::event_kinds::CHANNEL_CHAT_MESSAGE;
     use forge_types::PlatformId;
-
-    type Mutation = fn(&mut Value);
+    use rstest::rstest;
 
     fn push_frame(event: &Event) -> Value {
         let mut envelope = json!({
@@ -80,8 +79,8 @@ mod tests {
         })
     }
 
-    fn sample_events() -> Vec<Event> {
-        let root = Event {
+    fn platform_root() -> Event {
+        Event {
             id: EventId::new(),
             source: EventSource::Twitch,
             kind: CHANNEL_CHAT_MESSAGE.to_owned(),
@@ -92,20 +91,26 @@ mod tests {
             causation_depth: 0,
             severity: Default::default(),
             data_origin: DataOrigin::Platform(PlatformId::Twitch),
-        };
-        let replayed_effect = Event {
+        }
+    }
+
+    fn replayed_effect() -> Event {
+        Event {
             id: EventId::new(),
             source: EventSource::YouTube,
             kind: ActionDone::KIND.to_owned(),
             timestamp: datetime!(2026-09-13 12:00:00.123456789 UTC),
             payload: Value::Null,
-            caused_by: Some(root.id),
+            caused_by: Some(EventId::new()),
             replay: true,
             causation_depth: 0,
             severity: Default::default(),
             data_origin: DataOrigin::Platform(PlatformId::YouTube),
-        };
-        let local_root = Event {
+        }
+    }
+
+    fn local_root() -> Event {
+        Event {
             id: EventId::new(),
             source: EventSource::Core,
             kind: ActionDone::KIND.to_owned(),
@@ -116,59 +121,62 @@ mod tests {
             causation_depth: 0,
             severity: Default::default(),
             data_origin: DataOrigin::Local,
-        };
-        let unattributed_effect = Event {
-            caused_by: Some(local_root.id),
-            id: EventId::new(),
-            data_origin: DataOrigin::Unattributed,
-            ..local_root.clone()
-        };
-        vec![root, replayed_effect, local_root, unattributed_effect]
-    }
-
-    #[test]
-    fn push_and_history_shapes_decode_to_the_same_event() {
-        for event in sample_events() {
-            let expected = serde_json::to_value(&event).unwrap();
-
-            let from_push = decode_push(push_frame(&event)).expect("push frame decodes");
-            let from_history =
-                decode_history_entry(expected.clone()).expect("history entry decodes");
-
-            assert_eq!(serde_json::to_value(&from_push).unwrap(), expected, "push");
-            assert_eq!(
-                serde_json::to_value(&from_history).unwrap(),
-                expected,
-                "history"
-            );
         }
     }
 
-    #[test]
-    fn push_frames_missing_or_malformed_envelope_fields_are_rejected() {
-        let valid = push_frame(&sample_events()[0]);
-        let mutations: [(&str, Mutation); 6] = [
-            ("empty timestamp", |f| f["timeStamp"] = json!("")),
-            ("unknown source", |f| f["event"]["source"] = json!("trovo")),
-            ("snake_case kind key", |f| {
-                let kind = f["event"]["type"].take();
-                f["event"]["kind"] = kind;
-                f["event"].as_object_mut().unwrap().remove("type");
-            }),
-            ("missing id", |f| {
-                f["event"].as_object_mut().unwrap().remove("id");
-            }),
-            ("non-ulid cause", |f| {
-                f["event"]["causedBy"] = json!("not-an-id")
-            }),
-            ("missing data", |f| {
-                f.as_object_mut().unwrap().remove("data");
-            }),
-        ];
-        for (label, mutate) in mutations {
-            let mut frame = valid.clone();
+    fn unattributed_effect() -> Event {
+        Event {
+            caused_by: Some(EventId::new()),
+            data_origin: DataOrigin::Unattributed,
+            ..local_root()
+        }
+    }
+
+    fn via_push_frame(event: &Event) -> Event {
+        decode_push(push_frame(event)).unwrap()
+    }
+
+    fn via_history_entry(event: &Event) -> Event {
+        decode_history_entry(serde_json::to_value(event).unwrap()).unwrap()
+    }
+
+    mod decode {
+        use super::*;
+
+        #[rstest]
+        fn yields_event_from(
+            #[values(via_push_frame, via_history_entry)] decode: fn(&Event) -> Event,
+            #[values(
+                platform_root(),
+                replayed_effect(),
+                local_root(),
+                unattributed_effect()
+            )]
+            event: Event,
+        ) {
+            let expected = serde_json::to_value(&event).unwrap();
+            assert_eq!(serde_json::to_value(decode(&event)).unwrap(), expected);
+        }
+
+        #[rstest]
+        #[case::empty_timestamp(|f: &mut Value| f["timeStamp"] = json!(""))]
+        #[case::unknown_source(|f: &mut Value| f["event"]["source"] = json!("trovo"))]
+        #[case::snake_case_kind_key(|f: &mut Value| {
+            let kind = f["event"]["type"].take();
+            f["event"]["kind"] = kind;
+            f["event"].as_object_mut().unwrap().remove("type");
+        })]
+        #[case::missing_id(|f: &mut Value| {
+            f["event"].as_object_mut().unwrap().remove("id");
+        })]
+        #[case::non_ulid_cause(|f: &mut Value| f["event"]["causedBy"] = json!("not-an-id"))]
+        #[case::missing_data(|f: &mut Value| {
+            f.as_object_mut().unwrap().remove("data");
+        })]
+        fn rejects_push_frame(#[case] mutate: fn(&mut Value)) {
+            let mut frame = push_frame(&platform_root());
             mutate(&mut frame);
-            assert!(decode_push(frame).is_err(), "{label} decoded");
+            assert!(decode_push(frame).is_err());
         }
     }
 }

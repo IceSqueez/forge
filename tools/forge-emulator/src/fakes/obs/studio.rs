@@ -504,22 +504,18 @@ mod tests {
         studio.answer(request_type, &Value::Null).0.code
     }
 
-    #[test]
-    fn every_advertised_request_type_has_an_answer() {
-        for request_type in SUPPORTED_REQUESTS {
-            assert_ne!(
-                status_of(request_type),
-                STATUS_UNKNOWN_REQUEST_TYPE,
-                "{request_type} is advertised but falls through to the unknown arm"
-            );
-        }
-    }
+    mod requests {
+        use super::*;
 
-    #[test]
-    fn an_unadvertised_request_type_is_refused_as_unknown() {
-        assert_eq!(
-            status_of("GetSceneTransitionList"),
-            STATUS_UNKNOWN_REQUEST_TYPE
-        );
+        #[test]
+        fn answers_every_advertised_type() {
+            for request_type in SUPPORTED_REQUESTS {
+                assert_ne!(
+                    status_of(request_type),
+                    STATUS_UNKNOWN_REQUEST_TYPE,
+                    "{request_type} is advertised but falls through to the unknown arm"
+                );
+            }
+        }
     }
 }

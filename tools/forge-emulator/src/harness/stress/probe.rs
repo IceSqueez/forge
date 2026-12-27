@@ -105,53 +105,63 @@ pub fn load_average() -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn cpu_ticks_are_counted_after_a_command_name_holding_spaces_and_parentheses() {
-        let stat = "4242 (forge (main) x) S 1 2 3 4 5 6 7 8 9 10 250 50 0 0 20 0 90";
-        assert_eq!(stat_cpu_ticks(stat), Some(300));
-    }
+    mod stat {
+        use super::*;
 
-    #[test]
-    fn truncated_or_garbled_stat_lines_yield_no_ticks() {
-        for stat in [
-            "",
-            "4242 forge S 1",
-            "4242 (forge) S 1 2 3",
-            "4242 (forge) S 1 2 3 4 5 6 7 8 9 10 x 50",
-        ] {
-            assert_eq!(stat_cpu_ticks(stat), None, "{stat:?}");
+        #[test]
+        fn counts_ticks_after_parenthesised_command_name() {
+            let stat = "4242 (forge (main) x) S 1 2 3 4 5 6 7 8 9 10 250 50 0 0 20 0 90";
+            assert_eq!(stat_cpu_ticks(stat), Some(300));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::no_parentheses("4242 forge S 1")]
+        #[case::truncated("4242 (forge) S 1 2 3")]
+        #[case::non_numeric_ticks("4242 (forge) S 1 2 3 4 5 6 7 8 9 10 x 50")]
+        fn yields_no_ticks_for(#[case] stat: &str) {
+            assert_eq!(stat_cpu_ticks(stat), None);
         }
     }
 
-    #[test]
-    fn smaps_rollup_fields_are_read_by_exact_name() {
-        let rollup = "Rss:              265812 kB\nPss_Anon:          79000 kB\nAnonymous:         81044 kB\n";
-        assert_eq!(numeric_field(rollup, "Rss:"), Some(265_812));
-        assert_eq!(numeric_field(rollup, "Anonymous:"), Some(81_044));
-        assert_eq!(numeric_field(rollup, "Swap:"), None);
+    mod smaps {
+        use super::*;
+
+        const ROLLUP: &str = "Rss:              265812 kB\nPss_Anon:          79000 kB\nAnonymous:         81044 kB\n";
+
+        #[rstest]
+        #[case::rss("Rss:", Some(265_812))]
+        #[case::anonymous_not_pss_anon("Anonymous:", Some(81_044))]
+        #[case::absent("Swap:", None)]
+        fn reads_field(#[case] name: &str, #[case] expected: Option<u64>) {
+            assert_eq!(numeric_field(ROLLUP, name), expected);
+        }
     }
 
-    #[test]
-    fn one_second_of_ticks_over_one_second_is_one_full_core() {
-        let ticks = CLOCK_TICKS_PER_SEC as u64;
-        assert_eq!(cpu_percent(Some(0), Some(ticks), 1_000), Some(100.0));
-        assert_eq!(cpu_percent(Some(0), Some(ticks * 3), 1_000), Some(300.0));
-    }
+    mod cpu_percent {
+        use super::*;
 
-    #[test]
-    fn cpu_percent_is_unknown_without_two_ordered_readings_over_time() {
-        for (before, after, elapsed) in [
-            (None, Some(5), 1_000),
-            (Some(5), None, 1_000),
-            (Some(9), Some(5), 1_000),
-            (Some(5), Some(9), 0),
-        ] {
-            assert_eq!(
-                cpu_percent(before, after, elapsed),
-                None,
-                "{before:?} {after:?} {elapsed}"
-            );
+        #[rstest]
+        #[case::one_core(1, 100.0)]
+        #[case::three_cores(3, 300.0)]
+        fn from_ticks(#[case] cores: u64, #[case] expected: f64) {
+            let ticks = CLOCK_TICKS_PER_SEC as u64 * cores;
+            assert_eq!(cpu_percent(Some(0), Some(ticks), 1_000), Some(expected));
+        }
+
+        #[rstest]
+        #[case::no_first_reading(None, Some(5), 1_000)]
+        #[case::no_second_reading(Some(5), None, 1_000)]
+        #[case::readings_out_of_order(Some(9), Some(5), 1_000)]
+        #[case::no_elapsed_time(Some(5), Some(9), 0)]
+        fn is_unknown_for(
+            #[case] before: Option<u64>,
+            #[case] after: Option<u64>,
+            #[case] elapsed: u64,
+        ) {
+            assert_eq!(cpu_percent(before, after, elapsed), None);
         }
     }
 }

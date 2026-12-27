@@ -512,34 +512,7 @@ mod tests {
     use super::*;
     use forge_overlay::kinds::alert;
     use forge_platform_twitch::vocabulary::trigger_ids::SUPPORT_SUBSCRIBER;
-
-    #[test]
-    fn empty_command_phrase_is_refused_naming_its_action() {
-        let mut fixture = Fixture::chat_command_mvp();
-        fixture.chat_commands.push(ChatCommand {
-            phrase: String::new(),
-            action_name: "Silent".to_owned(),
-            steps: Vec::new(),
-            queue: None,
-        });
-        let refusal = fixture.validate();
-        assert!(
-            matches!(&refusal, Err(EmulatorError::InvalidFixture { reason }) if reason.contains("`Silent`")),
-            "got {refusal:?}"
-        );
-    }
-
-    #[test]
-    fn single_character_phrase_is_accepted() {
-        let mut fixture = Fixture::default();
-        fixture.chat_commands.push(ChatCommand {
-            phrase: "!".to_owned(),
-            action_name: "Bang".to_owned(),
-            steps: Vec::new(),
-            queue: None,
-        });
-        assert!(fixture.validate().is_ok());
-    }
+    use rstest::rstest;
 
     fn overlay(display_name: &str) -> OverlayFixture {
         OverlayFixture {
@@ -580,95 +553,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn overlay_declarations_that_no_step_could_address_are_refused() {
-        for (fixture, expected, label) in [
-            (
-                Fixture {
-                    overlays: vec![overlay("   ")],
-                    ..Fixture::default()
-                },
-                "blank display name",
-                "an overlay with nothing to call it by",
-            ),
-            (
-                Fixture {
-                    overlays: vec![OverlayFixture {
-                        kind_id: String::new(),
-                        ..overlay("Alert Box")
-                    }],
-                    ..Fixture::default()
-                },
-                "names no overlay type",
-                "an overlay with no type to render it",
-            ),
-            (
-                Fixture {
-                    overlays: vec![overlay("Alert Box"), overlay("Alert Box")],
-                    ..Fixture::default()
-                },
-                "both named",
-                "two overlays sharing one name",
-            ),
-            (
-                Fixture {
-                    overlays: vec![overlay("Alert Box")],
-                    chat_commands: vec![sends_to("Goal Bar")],
-                    ..Fixture::default()
-                },
-                "does not declare",
-                "a chat command step addressing an overlay nothing seeds",
-            ),
-            (
-                Fixture {
-                    overlays: vec![overlay("Alert Box")],
-                    event_triggers: vec![event_trigger_sending_to("Goal Bar")],
-                    ..Fixture::default()
-                },
-                "does not declare",
-                "an event trigger step addressing an overlay nothing seeds",
-            ),
-            (
-                Fixture {
-                    event_triggers: vec![EventTrigger {
-                        trigger_kind: "  ".to_owned(),
-                        ..event_trigger_sending_to("Alert Box")
-                    }],
-                    ..Fixture::default()
-                },
-                "names no trigger kind",
-                "an event trigger with no descriptor to fire it",
-            ),
-        ] {
-            let refusal = fixture.validate();
-            assert!(
-                matches!(&refusal, Err(EmulatorError::InvalidFixture { reason }) if reason.contains(expected)),
-                "{label}: got {refusal:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_step_addressing_a_declared_overlay_is_accepted() {
-        let fixture = Fixture {
-            overlays: vec![overlay("Alert Box")],
-            chat_commands: vec![sends_to("Alert Box")],
-            ..Fixture::default()
-        };
-
-        assert!(fixture.validate().is_ok());
-    }
-
-    #[test]
-    fn a_step_that_names_no_overlay_yet_is_left_for_forge_to_refuse_at_run_time() {
-        let fixture = Fixture {
-            chat_commands: vec![sends_to("   ")],
-            ..Fixture::default()
-        };
-
-        assert!(fixture.validate().is_ok());
-    }
-
     fn on_queue(queue: Option<&str>, queues: Vec<QueueFixture>) -> Fixture {
         let mut command = sends_to("   ");
         command.queue = queue.map(str::to_owned);
@@ -686,132 +570,218 @@ mod tests {
         }
     }
 
-    #[test]
-    fn queues_no_action_could_run_on_unambiguously_are_refused() {
-        for (fixture, expected, label) in [
-            (
-                on_queue(None, vec![queue(" ", 1)]),
-                "blank name",
-                "a queue with no name",
-            ),
-            (
-                on_queue(None, vec![queue("Alerts", 0)]),
-                "concurrency 0",
-                "a queue that never runs",
-            ),
-            (
-                on_queue(None, vec![queue("Alerts", 1), queue("Alerts", 4)]),
-                "both named `Alerts`",
-                "two queues sharing a name",
-            ),
-            (
-                on_queue(None, vec![queue(DEFAULT_QUEUE_NAME, 2)]),
-                "both named `Default`",
-                "a queue shadowing the built-in one",
-            ),
-            (
-                on_queue(Some("Alerts"), Vec::new()),
-                "runs on queue `Alerts`, which the fixture does not declare",
-                "an action on a queue nothing seeds",
-            ),
-        ] {
-            let refusal = fixture.validate();
-            assert!(
-                matches!(&refusal, Err(EmulatorError::InvalidFixture { reason }) if reason.contains(expected)),
-                "{label}: got {refusal:?}"
-            );
+    fn assert_refused_with(fixture: &Fixture, expected: &str) {
+        let refusal = fixture.validate();
+        assert!(
+            matches!(&refusal, Err(EmulatorError::InvalidFixture { reason }) if reason.contains(expected)),
+            "got {refusal:?}"
+        );
+    }
+
+    mod chat_command {
+        use super::*;
+
+        #[test]
+        fn refuses_empty_phrase_naming_action() {
+            let mut fixture = Fixture::chat_command_mvp();
+            fixture.chat_commands.push(ChatCommand {
+                phrase: String::new(),
+                action_name: "Silent".to_owned(),
+                steps: Vec::new(),
+                queue: None,
+            });
+            assert_refused_with(&fixture, "`Silent`");
+        }
+
+        #[test]
+        fn accepts_single_character_phrase() {
+            let mut fixture = Fixture::default();
+            fixture.chat_commands.push(ChatCommand {
+                phrase: "!".to_owned(),
+                action_name: "Bang".to_owned(),
+                steps: Vec::new(),
+                queue: None,
+            });
+            assert!(fixture.validate().is_ok());
         }
     }
 
-    #[test]
-    fn an_action_may_name_the_built_in_queue_or_a_declared_one() {
-        for fixture in [
-            on_queue(Some(DEFAULT_QUEUE_NAME), Vec::new()),
-            on_queue(Some("Alerts"), vec![queue("Alerts", 1)]),
-        ] {
+    mod validate {
+        use super::*;
+
+        #[rstest]
+        #[case::blank_overlay_name(
+            Fixture { overlays: vec![overlay("   ")], ..Fixture::default() },
+            "blank display name"
+        )]
+        #[case::missing_overlay_kind(
+            Fixture {
+                overlays: vec![OverlayFixture { kind_id: String::new(), ..overlay("Alert Box") }],
+                ..Fixture::default()
+            },
+            "names no overlay type"
+        )]
+        #[case::duplicate_overlay_name(
+            Fixture { overlays: vec![overlay("Alert Box"), overlay("Alert Box")], ..Fixture::default() },
+            "both named"
+        )]
+        #[case::chat_command_undeclared_overlay(
+            Fixture {
+                overlays: vec![overlay("Alert Box")],
+                chat_commands: vec![sends_to("Goal Bar")],
+                ..Fixture::default()
+            },
+            "does not declare"
+        )]
+        #[case::event_trigger_undeclared_overlay(
+            Fixture {
+                overlays: vec![overlay("Alert Box")],
+                event_triggers: vec![event_trigger_sending_to("Goal Bar")],
+                ..Fixture::default()
+            },
+            "does not declare"
+        )]
+        #[case::blank_trigger_kind(
+            Fixture {
+                event_triggers: vec![EventTrigger {
+                    trigger_kind: "  ".to_owned(),
+                    ..event_trigger_sending_to("Alert Box")
+                }],
+                ..Fixture::default()
+            },
+            "names no trigger kind"
+        )]
+        fn refuses(#[case] fixture: Fixture, #[case] expected: &str) {
+            assert_refused_with(&fixture, expected);
+        }
+
+        #[test]
+        fn accepts_step_addressing_declared_overlay() {
+            let fixture = Fixture {
+                overlays: vec![overlay("Alert Box")],
+                chat_commands: vec![sends_to("Alert Box")],
+                ..Fixture::default()
+            };
+
+            assert!(fixture.validate().is_ok());
+        }
+
+        #[test]
+        fn accepts_overlay_send_without_target() {
+            let fixture = Fixture {
+                chat_commands: vec![sends_to("   ")],
+                ..Fixture::default()
+            };
+
+            assert!(fixture.validate().is_ok());
+        }
+    }
+
+    mod queues {
+        use super::*;
+
+        #[rstest]
+        #[case::blank_name(on_queue(None, vec![queue(" ", 1)]), "blank name")]
+        #[case::zero_concurrency(on_queue(None, vec![queue("Alerts", 0)]), "concurrency 0")]
+        #[case::duplicate_name(
+            on_queue(None, vec![queue("Alerts", 1), queue("Alerts", 4)]),
+            "both named `Alerts`"
+        )]
+        #[case::shadows_built_in(
+            on_queue(None, vec![queue(DEFAULT_QUEUE_NAME, 2)]),
+            "both named `Default`"
+        )]
+        #[case::undeclared(
+            on_queue(Some("Alerts"), Vec::new()),
+            "runs on queue `Alerts`, which the fixture does not declare"
+        )]
+        fn refused(#[case] fixture: Fixture, #[case] expected: &str) {
+            assert_refused_with(&fixture, expected);
+        }
+
+        #[rstest]
+        #[case::built_in_queue(on_queue(Some(DEFAULT_QUEUE_NAME), Vec::new()))]
+        #[case::declared_queue(on_queue(Some("Alerts"), vec![queue("Alerts", 1)]))]
+        fn action_accepts(#[case] fixture: Fixture) {
             assert!(fixture.validate().is_ok(), "{fixture:?}");
         }
     }
 
-    #[test]
-    fn unknown_fixture_fields_are_rejected_rather_than_ignored() {
-        for json in [
-            r#"{"twich": {}}"#,
-            r#"{"twitch": {"client_secret": "x"}}"#,
-            r#"{"chat_commands": [{"phrase": "!a", "action_name": "A", "cooldown": 5}]}"#,
-            r#"{"overlays": [{"display_name": "A", "kind_id": "overlay.alert", "enabled": true}]}"#,
-            r#"{"event_triggers": [{"trigger_kind": "twitch.support.subscriber", "action_name": "A", "cooldown": 5}]}"#,
-            r#"{"event_triggers": [{"kind_id": "twitch.support.subscriber", "action_name": "A"}]}"#,
-        ] {
-            assert!(
-                serde_json::from_str::<Fixture>(json).is_err(),
-                "expected rejection for {json}"
-            );
+    mod parse {
+        use super::*;
+
+        #[rstest]
+        #[case::top_level(r#"{"twich": {}}"#)]
+        #[case::twitch(r#"{"twitch": {"client_secret": "x"}}"#)]
+        #[case::chat_commands(
+            r#"{"chat_commands": [{"phrase": "!a", "action_name": "A", "cooldown": 5}]}"#
+        )]
+        #[case::overlays(
+            r#"{"overlays": [{"display_name": "A", "kind_id": "overlay.alert", "enabled": true}]}"#
+        )]
+        #[case::event_triggers(
+            r#"{"event_triggers": [{"trigger_kind": "twitch.support.subscriber", "action_name": "A", "cooldown": 5}]}"#
+        )]
+        #[case::event_trigger_kind_alias(
+            r#"{"event_triggers": [{"kind_id": "twitch.support.subscriber", "action_name": "A"}]}"#
+        )]
+        fn rejects_unknown_field_in(#[case] json: &str) {
+            assert!(serde_json::from_str::<Fixture>(json).is_err());
         }
     }
 
-    #[test]
-    fn partial_twitch_account_fills_the_remaining_fields_with_fakes() {
-        let fixture: Fixture = serde_json::from_str(r#"{"twitch": {"login": "alice"}}"#).unwrap();
-        let account = fixture.twitch.unwrap();
-        assert_eq!(account.login, "alice");
-        assert_eq!(account.client_id, TwitchAccount::default().client_id);
+    mod twitch_account {
+        use super::*;
+
+        #[test]
+        fn fills_missing_fields_with_fakes() {
+            let fixture: Fixture =
+                serde_json::from_str(r#"{"twitch": {"login": "alice"}}"#).unwrap();
+            let account = fixture.twitch.unwrap();
+            assert_eq!(account.login, "alice");
+            assert_eq!(account.client_id, TwitchAccount::default().client_id);
+        }
     }
 
-    #[test]
-    fn debug_output_of_every_connection_and_account_hides_its_secrets() {
-        const SECRET: &str = "s3cret-value";
-        let secret = || SECRET.to_owned();
-        let rendered = [
-            format!(
-                "{:?}",
-                ObsConnection {
-                    password: secret(),
-                    port: 1
-                }
-            ),
-            format!(
-                "{:?}",
-                VTubeConnection {
-                    token: secret(),
-                    port: 1
-                }
-            ),
-            format!(
-                "{:?}",
-                DiscordWebhook {
-                    name: "hook".to_owned(),
-                    url: secret()
-                }
-            ),
-            format!(
-                "{:?}",
-                TwitchAccount {
-                    access_token: secret(),
-                    ..TwitchAccount::default()
-                }
-            ),
-            format!(
-                "{:?}",
-                YouTubeAccount {
-                    access_token: secret(),
-                    refresh_token: secret(),
-                    ..YouTubeAccount::default()
-                }
-            ),
-            format!(
-                "{:?}",
-                KickAccount {
-                    client_secret: secret(),
-                    access_token: secret(),
-                    refresh_token: secret(),
-                    ..KickAccount::default()
-                }
-            ),
-        ];
+    mod debug {
+        use super::*;
 
-        for text in rendered {
-            assert!(!text.contains(SECRET), "{text}");
+        const SECRET: &str = "s3cret-value";
+
+        fn secret() -> String {
+            SECRET.to_owned()
+        }
+
+        #[rstest]
+        #[case::obs(format!("{:?}", ObsConnection { password: secret(), port: 1 }))]
+        #[case::vtube(format!("{:?}", VTubeConnection { token: secret(), port: 1 }))]
+        #[case::discord(format!(
+            "{:?}",
+            DiscordWebhook { name: "hook".to_owned(), url: secret() }
+        ))]
+        #[case::twitch(format!(
+            "{:?}",
+            TwitchAccount { access_token: secret(), ..TwitchAccount::default() }
+        ))]
+        #[case::youtube(format!(
+            "{:?}",
+            YouTubeAccount {
+                access_token: secret(),
+                refresh_token: secret(),
+                ..YouTubeAccount::default()
+            }
+        ))]
+        #[case::kick(format!(
+            "{:?}",
+            KickAccount {
+                client_secret: secret(),
+                access_token: secret(),
+                refresh_token: secret(),
+                ..KickAccount::default()
+            }
+        ))]
+        fn omits_secret_of(#[case] rendered: String) {
+            assert!(!rendered.contains(SECRET), "{rendered}");
         }
     }
 }

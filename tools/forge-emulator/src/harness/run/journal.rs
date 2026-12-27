@@ -169,35 +169,39 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pushed_copy_of_a_seeded_event_is_recorded_once() {
-        let journal = Journal::new();
-        let seeded = event(false);
-        journal.seed(vec![seeded.clone()]);
-        journal.record(Observation::Event(seeded.clone()));
-        journal.record(Observation::Event(event(false)));
+    mod seed {
+        use super::*;
 
-        assert_eq!(journal.len(), 2);
-    }
+        #[test]
+        fn records_pushed_copy_once() {
+            let journal = Journal::new();
+            let seeded = event(false);
+            journal.seed(vec![seeded.clone()]);
+            journal.record(Observation::Event(seeded.clone()));
+            journal.record(Observation::Event(event(false)));
 
-    #[test]
-    fn replay_of_a_seeded_event_is_still_recorded() {
-        let journal = Journal::new();
-        let seeded = event(false);
-        journal.seed(vec![seeded.clone()]);
-        let mut replayed = seeded;
-        replayed.replay = true;
-        journal.record(Observation::Event(replayed));
+            assert_eq!(journal.len(), 2);
+        }
 
-        assert_eq!(journal.len(), 2);
-    }
+        #[test]
+        fn records_replay_of_seeded_event() {
+            let journal = Journal::new();
+            let seeded = event(false);
+            journal.seed(vec![seeded.clone()]);
+            let mut replayed = seeded;
+            replayed.replay = true;
+            journal.record(Observation::Event(replayed));
 
-    #[test]
-    fn seeding_the_same_event_twice_keeps_one_entry() {
-        let journal = Journal::new();
-        let seeded = event(false);
-        journal.seed(vec![seeded.clone(), seeded]);
+            assert_eq!(journal.len(), 2);
+        }
 
-        assert_eq!(journal.len(), 1);
+        #[test]
+        fn keeps_one_entry_for_repeated_event() {
+            let journal = Journal::new();
+            let seeded = event(false);
+            journal.seed(vec![seeded.clone(), seeded]);
+
+            assert_eq!(journal.len(), 1);
+        }
     }
 }

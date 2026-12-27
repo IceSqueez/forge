@@ -180,68 +180,128 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn tail_from_now_reads_only_lines_appended_after_it_started() {
-        let dir = tempfile::tempdir().unwrap();
-        append(dir.path(), TODAY, &line("before"));
-        let mut tail = LogTail::from_now(dir.path());
-        append(dir.path(), TODAY, &line("after"));
+    mod from_now {
+        use super::*;
 
-        assert_eq!(reasons(&tail.poll().unwrap()), ["after"]);
-        assert!(tail.poll().unwrap().is_empty());
+        #[test]
+        fn skips_existing_lines() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, &line("before"));
+            let mut tail = LogTail::from_now(dir.path());
+
+            assert!(tail.poll().unwrap().is_empty());
+        }
+
+        #[test]
+        fn reads_appended_lines() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, &line("before"));
+            let mut tail = LogTail::from_now(dir.path());
+            append(dir.path(), TODAY, &line("after"));
+
+            assert_eq!(reasons(&tail.poll().unwrap()), ["after"]);
+        }
+
+        #[test]
+        fn never_rereads_polled_lines() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut tail = LogTail::from_now(dir.path());
+            append(dir.path(), TODAY, &line("after"));
+            tail.poll().unwrap();
+
+            assert!(tail.poll().unwrap().is_empty());
+        }
+
+        #[test]
+        fn reads_unfinished_line_whole_once_ended() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, &line("before"));
+            let unfinished = line("straddling");
+            let (head, rest) = unfinished.split_at(30);
+            append(dir.path(), TODAY, head);
+            let mut tail = LogTail::from_now(dir.path());
+
+            assert!(tail.poll().unwrap().is_empty());
+            append(dir.path(), TODAY, rest);
+            assert_eq!(reasons(&tail.poll().unwrap()), ["straddling"]);
+        }
     }
 
-    #[test]
-    fn a_line_unfinished_when_the_tail_starts_is_read_whole_once_it_ends() {
-        let dir = tempfile::tempdir().unwrap();
-        append(dir.path(), TODAY, &line("before"));
-        let unfinished = line("straddling");
-        let (head, rest) = unfinished.split_at(30);
-        append(dir.path(), TODAY, head);
-        let mut tail = LogTail::from_now(dir.path());
+    mod rotation {
+        use super::*;
 
-        assert!(tail.poll().unwrap().is_empty());
-        append(dir.path(), TODAY, rest);
-        assert_eq!(reasons(&tail.poll().unwrap()), ["straddling"]);
+        #[test]
+        fn reads_new_file_from_start() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, &line("old"));
+            let mut tail = LogTail::from_now(dir.path());
+            append(dir.path(), TOMORROW, &line("rotated"));
+
+            assert_eq!(reasons(&tail.poll().unwrap()), ["rotated"]);
+        }
+
+        #[test]
+        fn ignores_unrelated_file() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, &line("old"));
+            let mut tail = LogTail::from_now(dir.path());
+            append(dir.path(), "unrelated.txt", &line("ignored"));
+
+            assert!(tail.poll().unwrap().is_empty());
+        }
     }
 
-    #[test]
-    fn a_log_file_rotated_in_after_the_tail_started_is_read_from_its_start() {
-        let dir = tempfile::tempdir().unwrap();
-        append(dir.path(), TODAY, &line("old"));
-        let mut tail = LogTail::from_now(dir.path());
-        append(dir.path(), TOMORROW, &line("rotated"));
-        append(dir.path(), "unrelated.txt", &line("ignored"));
+    mod start_offset {
+        use super::*;
 
-        assert_eq!(reasons(&tail.poll().unwrap()), ["rotated"]);
+        fn tail_with_unreadable_start(root: &Path) -> (LogTail, PathBuf) {
+            let logs = root.join(forge_paths::LOGS_DIR_NAME);
+            std::fs::write(&logs, "a file where the directory belongs").unwrap();
+            let tail = LogTail::from_now(&logs);
+            std::fs::remove_file(&logs).unwrap();
+            std::fs::create_dir(&logs).unwrap();
+            append(&logs, TODAY, &line("before"));
+            (tail, logs)
+        }
+
+        #[test]
+        fn fails_when_unreadable() {
+            let root = tempfile::tempdir().unwrap();
+            let (mut tail, _) = tail_with_unreadable_start(root.path());
+
+            assert!(tail.poll().is_err());
+        }
+
+        #[test]
+        fn reads_from_file_start_after_failure() {
+            let root = tempfile::tempdir().unwrap();
+            let (mut tail, _) = tail_with_unreadable_start(root.path());
+            assert!(tail.poll().is_err());
+
+            assert_eq!(reasons(&tail.poll().unwrap()), ["before"]);
+        }
     }
 
-    #[test]
-    fn a_tail_that_could_not_read_its_start_fails_instead_of_counting_older_lines() {
-        let root = tempfile::tempdir().unwrap();
-        let logs = root.path().join(forge_paths::LOGS_DIR_NAME);
-        std::fs::write(&logs, "a file where the directory belongs").unwrap();
-        let mut tail = LogTail::from_now(&logs);
-        std::fs::remove_file(&logs).unwrap();
-        std::fs::create_dir(&logs).unwrap();
-        append(&logs, TODAY, &line("before"));
+    mod read {
+        use super::*;
 
-        assert!(tail.poll().is_err());
-        assert_eq!(reasons(&tail.poll().unwrap()), ["before"]);
+        #[test]
+        fn yields_no_lines_for_missing_directory() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut tail = LogTail::from_now(&dir.path().join(forge_paths::LOGS_DIR_NAME));
+            assert!(tail.poll().unwrap().is_empty());
+        }
     }
 
-    #[test]
-    fn missing_log_directory_yields_no_lines_rather_than_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut tail = LogTail::from_now(&dir.path().join(forge_paths::LOGS_DIR_NAME));
-        assert!(tail.poll().unwrap().is_empty());
-    }
+    mod newest_lines {
+        use super::*;
 
-    #[test]
-    fn newest_lines_are_the_last_complete_lines_of_the_newest_file() {
-        let dir = tempfile::tempdir().unwrap();
-        append(dir.path(), TODAY, "old day\n");
-        append(dir.path(), TOMORROW, "one\ntwo\nthree\npartial");
-        assert_eq!(newest_lines(dir.path(), 2), ["two", "three"]);
+        #[test]
+        fn are_last_complete_lines_of_newest_file() {
+            let dir = tempfile::tempdir().unwrap();
+            append(dir.path(), TODAY, "old day\n");
+            append(dir.path(), TOMORROW, "one\ntwo\nthree\npartial");
+            assert_eq!(newest_lines(dir.path(), 2), ["two", "three"]);
+        }
     }
 }

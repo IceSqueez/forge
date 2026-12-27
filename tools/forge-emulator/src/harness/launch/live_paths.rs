@@ -51,6 +51,7 @@ fn resolved(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn live() -> LivePaths {
         LivePaths {
@@ -59,87 +60,62 @@ mod tests {
         }
     }
 
-    #[test]
-    fn scratch_paths_apart_from_the_live_ones_are_accepted() {
-        for (label, data_dir, home_dir) in [
-            (
-                "scratch_directories_apart_from_the_live_ones_are_accepted",
-                "/nonexistent-run/attempt-1/data",
-                "/nonexistent-run/attempt-1/home",
-            ),
-            (
-                "scratch_home_inside_the_real_home_is_accepted",
-                "/nonexistent-user/runs/data",
-                "/nonexistent-user/runs/home",
-            ),
-        ] {
-            let refusal = live().refuse_overlap(Path::new(data_dir), Path::new(home_dir));
-            assert!(refusal.is_ok(), "{label}: got {refusal:?}");
-        }
-    }
+    mod guard {
+        use super::*;
 
-    #[test]
-    fn data_directory_overlapping_the_live_one_is_refused() {
-        for data_dir in [
-            "/nonexistent-user/.local/share/forge",
-            "/nonexistent-user/.local/share/forge/nested",
-            "/nonexistent-user/.local/share",
-        ] {
+        #[rstest]
+        #[case::apart_from_live_paths(
+            "/nonexistent-run/attempt-1/data",
+            "/nonexistent-run/attempt-1/home"
+        )]
+        #[case::home_inside_real_home("/nonexistent-user/runs/data", "/nonexistent-user/runs/home")]
+        fn accepts_scratch_path(#[case] data_dir: &str, #[case] home_dir: &str) {
+            let refusal = live().refuse_overlap(Path::new(data_dir), Path::new(home_dir));
+            assert!(refusal.is_ok(), "got {refusal:?}");
+        }
+
+        #[rstest]
+        #[case::equal("/nonexistent-user/.local/share/forge")]
+        #[case::nested("/nonexistent-user/.local/share/forge/nested")]
+        #[case::ancestor("/nonexistent-user/.local/share")]
+        fn refuses_data_dir(#[case] data_dir: &str) {
             let refusal = live().refuse_overlap(Path::new(data_dir), Path::new("/scratch/home"));
             assert!(
                 matches!(&refusal, Err(EmulatorError::LiveDataDir { path }) if path == Path::new(data_dir)),
-                "{data_dir}: got {refusal:?}"
+                "got {refusal:?}"
             );
         }
-    }
 
-    #[test]
-    fn scratch_home_equal_to_or_above_the_real_home_is_refused() {
-        for home in ["/nonexistent-user", "/"] {
+        #[rstest]
+        #[case::equal("/nonexistent-user")]
+        #[case::ancestor("/")]
+        fn refuses_scratch_home(#[case] home: &str) {
             let refusal = live().refuse_overlap(Path::new("/scratch/data"), Path::new(home));
             assert!(
                 matches!(refusal, Err(EmulatorError::LiveHome { .. })),
-                "{home}: got {refusal:?}"
+                "got {refusal:?}"
             );
         }
-    }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_path_not_created_yet_under_a_symlink_to_the_live_directory_is_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let real = root.path().join("share/forge");
-        std::fs::create_dir_all(&real).unwrap();
-        let alias = root.path().join("alias");
-        std::os::unix::fs::symlink(&real, &alias).unwrap();
-        let live = LivePaths {
-            data_dir: real,
-            home: PathBuf::from("/nonexistent-user"),
-        };
-        let refusal =
-            live.refuse_overlap(&alias.join("attempt-1/data"), Path::new("/scratch/home"));
-        assert!(
-            matches!(refusal, Err(EmulatorError::LiveDataDir { .. })),
-            "got {refusal:?}"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_alias_of_the_live_data_directory_is_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let real = root.path().join("share/forge");
-        std::fs::create_dir_all(&real).unwrap();
-        let alias = root.path().join("alias");
-        std::os::unix::fs::symlink(&real, &alias).unwrap();
-        let live = LivePaths {
-            data_dir: real,
-            home: PathBuf::from("/nonexistent-user"),
-        };
-        let refusal = live.refuse_overlap(&alias, Path::new("/scratch/home"));
-        assert!(
-            matches!(refusal, Err(EmulatorError::LiveDataDir { .. })),
-            "got {refusal:?}"
-        );
+        #[cfg(unix)]
+        #[rstest]
+        #[case::alias("")]
+        #[case::uncreated_child("attempt-1/data")]
+        fn refuses_symlinked_data_dir(#[case] below_alias: &str) {
+            let root = tempfile::tempdir().unwrap();
+            let real = root.path().join("share/forge");
+            std::fs::create_dir_all(&real).unwrap();
+            let alias = root.path().join("alias");
+            std::os::unix::fs::symlink(&real, &alias).unwrap();
+            let live = LivePaths {
+                data_dir: real,
+                home: PathBuf::from("/nonexistent-user"),
+            };
+            let refusal = live.refuse_overlap(&alias.join(below_alias), Path::new("/scratch/home"));
+            assert!(
+                matches!(refusal, Err(EmulatorError::LiveDataDir { .. })),
+                "got {refusal:?}"
+            );
+        }
     }
 }

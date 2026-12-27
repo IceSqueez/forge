@@ -78,52 +78,48 @@ pub struct SeededEventTrigger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_overlay::kinds::alert;
+    use rstest::rstest;
 
-    #[test]
-    fn debug_output_never_carries_the_bearer_token() {
+    const SECRET: &str = "s3cret-value";
+
+    fn server_with_bearer_token() -> String {
         let server = SeededServer {
             port: 40000,
-            bearer_token: "secret-bearer-value".to_owned(),
-            overlay_token: "fgo_secret-overlay-token".to_owned(),
+            bearer_token: SECRET.to_owned(),
+            overlay_token: "fgo_other".to_owned(),
         };
-        let rendered = format!("{server:?}");
-        assert!(!rendered.contains("secret-bearer-value"), "{rendered}");
-        assert!(!rendered.contains("fgo_secret-overlay-token"), "{rendered}");
+        format!("{server:?}")
     }
 
-    #[test]
-    fn debug_output_never_carries_an_overlay_page_credential() {
+    fn server_with_overlay_token() -> String {
+        let server = SeededServer {
+            port: 40000,
+            bearer_token: "other".to_owned(),
+            overlay_token: SECRET.to_owned(),
+        };
+        format!("{server:?}")
+    }
+
+    fn overlay_with_credential() -> String {
         let overlay = SeededOverlay {
             id: "alert-box".to_owned(),
             display_name: "Alert Box".to_owned(),
-            kind_id: alert::KIND_ID.to_owned(),
-            credential: "secret-overlay-credential".to_owned(),
-        };
-        let rendered = format!("{overlay:?}");
-        assert!(
-            !rendered.contains("secret-overlay-credential"),
-            "{rendered}"
-        );
-    }
-
-    #[test]
-    fn debug_output_of_seeded_records_hides_their_secrets() {
-        const SECRET: &str = "s3cret-value";
-        let server = SeededServer {
-            port: 1,
-            bearer_token: SECRET.to_owned(),
-            overlay_token: SECRET.to_owned(),
-        };
-        let overlay = SeededOverlay {
-            id: "id".to_owned(),
-            display_name: "name".to_owned(),
             kind_id: "kind".to_owned(),
             credential: SECRET.to_owned(),
         };
+        format!("{overlay:?}")
+    }
 
-        let text = format!("{server:?} {overlay:?}");
+    mod debug {
+        use super::*;
 
-        assert!(!text.contains(SECRET), "{text}");
+        #[rstest]
+        #[case::server_bearer_token(server_with_bearer_token)]
+        #[case::server_overlay_token(server_with_overlay_token)]
+        #[case::overlay_credential(overlay_with_credential)]
+        fn omits_secret(#[case] render: fn() -> String) {
+            let rendered = render();
+            assert!(!rendered.contains(SECRET), "{rendered}");
+        }
     }
 }

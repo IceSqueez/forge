@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::fakes::twitch::{CredentialCheck, RecordedSession, RecordedSubscription};
     use forge_platform_twitch::vocabulary::topics;
+    use rstest::rstest;
 
     fn request(method: &str, path: &str, modeled: bool) -> RecordedRequest {
         RecordedRequest {
@@ -160,98 +161,131 @@ mod tests {
         serde_json::from_value(spec).unwrap()
     }
 
-    #[test]
-    fn request_count_holds_inclusively_between_its_bounds() {
-        let ledger = Ledger {
-            requests: vec![
-                request("POST", SUBSCRIPTION_PATH, true),
-                request("POST", SUBSCRIPTION_PATH, true),
-                request("GET", SUBSCRIPTION_PATH, true),
-                request("POST", "/helix/eventsub/subscriptions/extra", false),
-            ],
-            ..Ledger::default()
-        };
-        let path = SUBSCRIPTION_PATH;
-        for (spec, holds) in [
-            (json!({ "method": "POST", "path": path, "min": 2 }), true),
-            (json!({ "method": "POST", "path": path, "min": 3 }), false),
-            (json!({ "method": "POST", "path": path, "max": 2 }), true),
-            (json!({ "method": "POST", "path": path, "max": 1 }), false),
-            (json!({ "path": path, "min": 3, "max": 3 }), true),
-            (json!({ "method": "DELETE", "path": path, "max": 0 }), true),
-        ] {
-            let (verdict, _) = assess_request_count(&ledger, &count(spec.clone()));
-            assert_eq!(verdict == Verdict::Passed, holds, "{spec}");
+    mod request_count {
+        use super::*;
+
+        fn ledger() -> Ledger {
+            Ledger {
+                requests: vec![
+                    request("POST", SUBSCRIPTION_PATH, true),
+                    request("POST", SUBSCRIPTION_PATH, true),
+                    request("GET", SUBSCRIPTION_PATH, true),
+                    request("POST", "/helix/eventsub/subscriptions/extra", false),
+                ],
+                ..Ledger::default()
+            }
+        }
+
+        #[rstest]
+        #[case::at_min(json!({ "method": "POST", "path": SUBSCRIPTION_PATH, "min": 2 }), true)]
+        #[case::one_under_min(json!({ "method": "POST", "path": SUBSCRIPTION_PATH, "min": 3 }), false)]
+        #[case::at_max(json!({ "method": "POST", "path": SUBSCRIPTION_PATH, "max": 2 }), true)]
+        #[case::one_over_max(json!({ "method": "POST", "path": SUBSCRIPTION_PATH, "max": 1 }), false)]
+        #[case::any_method_exact(json!({ "path": SUBSCRIPTION_PATH, "min": 3, "max": 3 }), true)]
+        #[case::unseen_method_at_zero(json!({ "method": "DELETE", "path": SUBSCRIPTION_PATH, "max": 0 }), true)]
+        fn verdict(#[case] spec: Value, #[case] holds: bool) {
+            let (verdict, _) = assess_request_count(&ledger(), &count(spec));
+            assert_eq!(verdict == Verdict::Passed, holds);
         }
     }
 
-    #[test]
-    fn unmodeled_requests_fail_the_run_and_are_listed_as_evidence() {
-        let ledger = Ledger {
-            requests: vec![
-                request("GET", "/helix/users", true),
-                request("GET", "/helix/channels", false),
-            ],
-            ..Ledger::default()
-        };
-        let (verdict, evidence) = assess_no_unexpected_requests(&ledger);
+    mod unmodeled {
+        use super::*;
 
-        assert_eq!(
-            verdict,
-            Verdict::Failed(FailureCause::UnexpectedRequests { count: 1 })
-        );
-        let Evidence::Ledger(excerpt) = evidence else {
-            panic!("ledger evidence expected");
-        };
-        let paths: Vec<&str> = excerpt.requests.iter().map(|r| r.path.as_str()).collect();
-        assert_eq!(paths, ["/helix/channels"]);
+        fn ledger() -> Ledger {
+            Ledger {
+                requests: vec![
+                    request("GET", "/helix/users", true),
+                    request("GET", "/helix/channels", false),
+                ],
+                ..Ledger::default()
+            }
+        }
+
+        #[test]
+        fn fails_check() {
+            let (verdict, _) = assess_no_unexpected_requests(&ledger());
+            assert_eq!(
+                verdict,
+                Verdict::Failed(FailureCause::UnexpectedRequests { count: 1 })
+            );
+        }
+
+        #[test]
+        fn lists_requests_as_evidence() {
+            let (_, evidence) = assess_no_unexpected_requests(&ledger());
+            let Evidence::Ledger(excerpt) = evidence else {
+                panic!("ledger evidence expected");
+            };
+            let paths: Vec<&str> = excerpt.requests.iter().map(|r| r.path.as_str()).collect();
+            assert_eq!(paths, ["/helix/channels"]);
+        }
     }
 
-    #[test]
-    fn only_a_subscription_on_a_live_session_with_a_matching_version_is_held() {
-        let ledger = Ledger {
-            sessions: vec![session("closed", false), session("live", true)],
-            subscriptions: vec![
-                subscription("closed", topics::CHANNEL_FOLLOW),
-                subscription("live", topics::CHANNEL_CHAT_MESSAGE),
-            ],
-            ..Ledger::default()
-        };
-        for (subscription_type, version, held) in [
-            (topics::CHANNEL_CHAT_MESSAGE, None, true),
-            (topics::CHANNEL_CHAT_MESSAGE, Some("1"), true),
-            (topics::CHANNEL_CHAT_MESSAGE, Some("2"), false),
-            (topics::CHANNEL_FOLLOW, None, false),
-            (topics::CHANNEL_RAID, None, false),
-        ] {
+    mod subscription {
+        use super::*;
+
+        #[rstest]
+        #[case::live_any_version(topics::CHANNEL_CHAT_MESSAGE, None, true)]
+        #[case::live_matching_version(topics::CHANNEL_CHAT_MESSAGE, Some("1"), true)]
+        #[case::live_other_version(topics::CHANNEL_CHAT_MESSAGE, Some("2"), false)]
+        #[case::closed_session(topics::CHANNEL_FOLLOW, None, false)]
+        #[case::never_subscribed(topics::CHANNEL_RAID, None, false)]
+        fn held(
+            #[case] subscription_type: &str,
+            #[case] version: Option<&str>,
+            #[case] expected: bool,
+        ) {
+            let ledger = Ledger {
+                sessions: vec![session("closed", false), session("live", true)],
+                subscriptions: vec![
+                    subscription("closed", topics::CHANNEL_FOLLOW),
+                    subscription("live", topics::CHANNEL_CHAT_MESSAGE),
+                ],
+                ..Ledger::default()
+            };
             assert_eq!(
                 holds_live_subscription(&ledger, subscription_type, version),
-                held,
-                "{subscription_type} {version:?}"
+                expected
             );
         }
     }
 
-    #[test]
-    fn live_types_names_each_type_once_and_drops_the_ones_only_a_closed_session_held() {
-        let ledger = Ledger {
-            requests: Vec::new(),
-            subscriptions: vec![
-                subscription("gone", topics::CHANNEL_RAID),
-                subscription("live", topics::CHANNEL_CHAT_MESSAGE),
-                subscription("live", topics::CHANNEL_SUBSCRIBE),
-                subscription("successor", topics::CHANNEL_CHAT_MESSAGE),
-            ],
-            sessions: vec![
-                session("gone", false),
-                session("live", true),
-                session("successor", true),
-            ],
-        };
+    mod live_types {
+        use super::*;
 
-        assert_eq!(
-            live_subscription_types(&ledger),
-            [topics::CHANNEL_CHAT_MESSAGE, topics::CHANNEL_SUBSCRIBE]
-        );
+        #[test]
+        fn names_each_type_once() {
+            let ledger = Ledger {
+                subscriptions: vec![
+                    subscription("live", topics::CHANNEL_CHAT_MESSAGE),
+                    subscription("successor", topics::CHANNEL_CHAT_MESSAGE),
+                ],
+                sessions: vec![session("live", true), session("successor", true)],
+                ..Ledger::default()
+            };
+
+            assert_eq!(
+                live_subscription_types(&ledger),
+                [topics::CHANNEL_CHAT_MESSAGE]
+            );
+        }
+
+        #[test]
+        fn drops_types_of_closed_sessions() {
+            let ledger = Ledger {
+                subscriptions: vec![
+                    subscription("gone", topics::CHANNEL_RAID),
+                    subscription("live", topics::CHANNEL_SUBSCRIBE),
+                ],
+                sessions: vec![session("gone", false), session("live", true)],
+                ..Ledger::default()
+            };
+
+            assert_eq!(
+                live_subscription_types(&ledger),
+                [topics::CHANNEL_SUBSCRIBE]
+            );
+        }
     }
 }

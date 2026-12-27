@@ -145,6 +145,7 @@ pub(crate) fn strip_ansi(line: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     const STAMP: &str = "2026-10-28T10:00:00.000000Z";
 
@@ -156,133 +157,130 @@ mod tests {
         line("ERROR", "server failed to start, leaving it off", fields)
     }
 
-    #[test]
-    fn only_a_taken_port_is_a_retryable_bind_failure_and_every_other_unbound_server_stops_readiness()
-     {
-        for (fields, expected) in [
-            (
-                "signal=server_bind outcome=bound addr=127.0.0.1:40000 port=40000",
-                None,
-            ),
-            (
-                "signal=server_bind outcome=failed cause=address_unavailable addr=127.0.0.1:40000 port=40000 error=could not bind to 127.0.0.1:40000: Address already in use (os error 98)",
-                Some(BootStop::ServerPortTaken),
-            ),
-            (
-                "signal=server_bind outcome=failed cause=lan_bind_disabled addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: server.lan_bind_enabled is false",
-                Some(BootStop::ServerNotStarted),
-            ),
-            (
-                "signal=server_bind outcome=failed cause=lan_bind_unauthenticated addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: bearer token missing",
-                Some(BootStop::ServerNotStarted),
-            ),
-            (
-                "signal=server_bind outcome=failed cause=other addr=127.0.0.1:40000 port=40000 error=storage error: locked",
-                Some(BootStop::ServerNotStarted),
-            ),
-            (
-                "signal=server_bind outcome=disabled",
-                Some(BootStop::ServerNotStarted),
-            ),
-            (
-                "signal=server_bind outcome=invalid_address bind_address=not an address",
-                Some(BootStop::ServerNotStarted),
-            ),
-            (
-                "signal=server_bind outcome=settings_unavailable error=database is locked",
-                Some(BootStop::ServerNotStarted),
-            ),
-            ("signal=server_bind outcome=rebinding", None),
-        ] {
-            assert_eq!(boot_stop(&bind_line(fields)), expected, "{fields}");
+    mod server_unbound {
+        use super::*;
+
+        #[rstest]
+        #[case::bound(
+            "signal=server_bind outcome=bound addr=127.0.0.1:40000 port=40000",
+            None
+        )]
+        #[case::port_taken(
+            "signal=server_bind outcome=failed cause=address_unavailable addr=127.0.0.1:40000 port=40000 error=could not bind to 127.0.0.1:40000: Address already in use (os error 98)",
+            Some(BootStop::ServerPortTaken)
+        )]
+        #[case::lan_bind_disabled(
+            "signal=server_bind outcome=failed cause=lan_bind_disabled addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: server.lan_bind_enabled is false",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::lan_bind_unauthenticated(
+            "signal=server_bind outcome=failed cause=lan_bind_unauthenticated addr=0.0.0.0:40000 port=40000 error=refusing to bind to 0.0.0.0:40000: bearer token missing",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::other_cause(
+            "signal=server_bind outcome=failed cause=other addr=127.0.0.1:40000 port=40000 error=storage error: locked",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::disabled(
+            "signal=server_bind outcome=disabled",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::invalid_address(
+            "signal=server_bind outcome=invalid_address bind_address=not an address",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::settings_unavailable(
+            "signal=server_bind outcome=settings_unavailable error=database is locked",
+            Some(BootStop::ServerNotStarted)
+        )]
+        #[case::rebinding("signal=server_bind outcome=rebinding", None)]
+        fn classifies(#[case] fields: &str, #[case] expected: Option<BootStop>) {
+            assert_eq!(boot_stop(&bind_line(fields)), expected);
         }
     }
 
-    #[test]
-    fn readiness_and_startup_refusal_signals_carry_their_kind() {
-        for (fields, expected) in [
-            ("signal=readiness outcome=ready", None),
-            (
-                "signal=readiness outcome=failed failure=upgrade_required",
-                Some(BootStop::BootFailed {
-                    failure: "upgrade_required".to_owned(),
-                }),
-            ),
-            (
-                "signal=startup_refused outcome=already_running",
-                Some(BootStop::AlreadyRunning),
-            ),
-            (
-                "signal=startup_refused outcome=endpoint_override_refused variable=FORGE_TWITCH_EVENTSUB_WS_URL error=endpoint override FORGE_TWITCH_EVENTSUB_WS_URL refused: host is not 127.0.0.0/8, ::1 or localhost",
-                Some(BootStop::EndpointOverrideRefused {
-                    variable: "FORGE_TWITCH_EVENTSUB_WS_URL".to_owned(),
-                }),
-            ),
-        ] {
+    mod signal {
+        use super::*;
+
+        #[rstest]
+        #[case::ready("signal=readiness outcome=ready", None)]
+        #[case::boot_failed(
+            "signal=readiness outcome=failed failure=upgrade_required",
+            Some(BootStop::BootFailed { failure: "upgrade_required".to_owned() })
+        )]
+        #[case::already_running(
+            "signal=startup_refused outcome=already_running",
+            Some(BootStop::AlreadyRunning)
+        )]
+        #[case::endpoint_override_refused(
+            "signal=startup_refused outcome=endpoint_override_refused variable=FORGE_TWITCH_EVENTSUB_WS_URL error=endpoint override FORGE_TWITCH_EVENTSUB_WS_URL refused: host is not 127.0.0.0/8, ::1 or localhost",
+            Some(BootStop::EndpointOverrideRefused {
+                variable: "FORGE_TWITCH_EVENTSUB_WS_URL".to_owned(),
+            })
+        )]
+        fn carries_kind(#[case] fields: &str, #[case] expected: Option<BootStop>) {
+            assert_eq!(boot_stop(&line("ERROR", "boot", fields)), expected);
+        }
+
+        #[test]
+        fn reads_fields_only_from_leading_run() {
             assert_eq!(
-                boot_stop(&line("ERROR", "boot", fields)),
-                expected,
-                "{fields}"
+                boot_stop(&line(
+                    "ERROR",
+                    "platform endpoint override refused; exiting",
+                    "signal=startup_refused outcome=endpoint_override_refused variable=FORGE_KICK_API_BASE_URL error=bad value variable=FORGE_OTHER outcome=already_running",
+                )),
+                Some(BootStop::EndpointOverrideRefused {
+                    variable: "FORGE_KICK_API_BASE_URL".to_owned(),
+                })
             );
         }
-    }
 
-    #[test]
-    fn signal_fields_are_read_only_from_the_leading_field_run_and_never_from_the_error_text() {
-        assert_eq!(
-            boot_stop(&line(
-                "ERROR",
-                "platform endpoint override refused; exiting",
-                "signal=startup_refused outcome=endpoint_override_refused variable=FORGE_KICK_API_BASE_URL error=bad value variable=FORGE_OTHER outcome=already_running",
-            )),
-            Some(BootStop::EndpointOverrideRefused {
-                variable: "FORGE_KICK_API_BASE_URL".to_owned(),
-            })
-        );
-    }
-
-    #[test]
-    fn lines_that_do_not_open_their_fields_with_a_complete_signal_are_ignored() {
-        for text in [
-            bind_line(
-                "error=could not bind to 127.0.0.1:1: in use signal=server_bind outcome=failed cause=address_unavailable",
-            ),
-            line(
-                " WARN",
-                "chat message relayed",
-                "user=viewer text=signal=server_bind outcome=failed cause=address_unavailable",
-            ),
-            line(
-                "ERROR",
-                "platform endpoint override refused; exiting",
-                "error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed",
-            ),
-            line(
-                "ERROR",
-                "refused",
-                "signal=startup_refused outcome=endpoint_override_refused error=x",
-            ),
-            line("ERROR", "boot failed", "signal=readiness outcome=failed"),
-            line("ERROR", "boot failed", "signal=readiness"),
-            line("ERROR", "x", "signal=telemetry outcome=failed"),
-            String::new(),
-        ] {
-            assert_eq!(boot_stop(&text), None, "{text:?}");
+        #[rstest]
+        #[case::signal_after_error(bind_line(
+            "error=could not bind to 127.0.0.1:1: in use signal=server_bind outcome=failed cause=address_unavailable",
+        ))]
+        #[case::signal_inside_chat_text(line(
+            " WARN",
+            "chat message relayed",
+            "user=viewer text=signal=server_bind outcome=failed cause=address_unavailable",
+        ))]
+        #[case::no_signal_field(line(
+            "ERROR",
+            "platform endpoint override refused; exiting",
+            "error=endpoint override FORGE_TWITCH_API_BASE_URL refused: malformed",
+        ))]
+        #[case::override_refusal_without_variable(line(
+            "ERROR",
+            "refused",
+            "signal=startup_refused outcome=endpoint_override_refused error=x",
+        ))]
+        #[case::boot_failure_without_kind(line(
+            "ERROR",
+            "boot failed",
+            "signal=readiness outcome=failed"
+        ))]
+        #[case::readiness_without_outcome(line("ERROR", "boot failed", "signal=readiness"))]
+        #[case::unknown_signal(line("ERROR", "x", "signal=telemetry outcome=failed"))]
+        #[case::empty(String::new())]
+        fn ignores_line(#[case] text: String) {
+            assert_eq!(boot_stop(&text), None);
         }
     }
 
-    #[test]
-    fn ansi_colour_sequences_are_removed_and_other_text_kept() {
-        for (raw, plain) in [
-            (
-                "\u{1b}[2m2026\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m done",
-                "2026 ERROR done",
-            ),
-            ("no escapes, ünïcode", "no escapes, ünïcode"),
-            ("lone \u{1b} escape", "lone \u{1b} escape"),
-            ("truncated \u{1b}[31", "truncated "),
-        ] {
-            assert_eq!(strip_ansi(raw), plain, "{raw:?}");
+    mod strip_ansi {
+        use super::*;
+
+        #[rstest]
+        #[case::colour_sequences(
+            "\u{1b}[2m2026\u{1b}[0m \u{1b}[31mERROR\u{1b}[0m done",
+            "2026 ERROR done"
+        )]
+        #[case::plain_unicode("no escapes, ünïcode", "no escapes, ünïcode")]
+        #[case::lone_escape("lone \u{1b} escape", "lone \u{1b} escape")]
+        #[case::truncated_sequence("truncated \u{1b}[31", "truncated ")]
+        fn returns(#[case] raw: &str, #[case] plain: &str) {
+            assert_eq!(strip_ansi(raw), plain);
         }
     }
 }

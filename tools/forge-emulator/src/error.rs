@@ -267,18 +267,22 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_failed_teardown_keeps_the_exit_code_of_the_first_failure() {
-        assert_eq!(abandoned().exit_code(), EXIT_ALREADY_RUNNING);
-    }
+    mod teardown_failure {
+        use super::*;
 
-    #[test]
-    fn a_failed_teardown_reports_both_failures() {
-        let text = abandoned().to_string();
+        #[test]
+        fn keeps_exit_code_of_first_failure() {
+            assert_eq!(abandoned().exit_code(), EXIT_ALREADY_RUNNING);
+        }
 
-        assert!(
-            text.contains("cause line") && text.contains("teardown reason"),
-            "{text}"
-        );
+        #[test]
+        fn reports_both_failures() {
+            let text = abandoned().to_string();
+
+            assert!(
+                text.contains("cause line") && text.contains("teardown reason"),
+                "{text}"
+            );
+        }
     }
 }

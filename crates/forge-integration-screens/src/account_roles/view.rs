@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, Radius,
     Spacing, card_shell, design_rems, divider, error_row, ghost_button_with_icon, icon,
@@ -9,8 +11,8 @@ use forge_platform_core::{
     AccountRoleState, AccountRoleStatus, AccountSenderLine,
 };
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Pixels, Rems, Render, Rgba, Window, div, prelude::*,
-    px,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, Pixels, Rems, Render, Rgba, SharedString,
+    Window, div, prelude::*, px,
 };
 
 use super::{AccountRolesView, RoleProblem, RoleProgress, RoleTask, text};
@@ -22,6 +24,14 @@ const STATUS_DOT: Rems = design_rems(7.0);
 const INLINE_GLYPH: Rems = design_rems(13.0);
 const VALUE_LABEL_W: Rems = design_rems(110.0);
 const NOTE_WASH: f32 = 0.08;
+
+fn operation_element_id(role: &AccountRoleId, key: &str) -> ElementId {
+    let role_scope = ElementId::NamedChild(
+        Arc::new(ElementId::from("account-role-operation")),
+        SharedString::from(role.to_string()),
+    );
+    ElementId::NamedChild(Arc::new(role_scope), SharedString::from(key.to_owned()))
+}
 
 static ABSENT_STATUS: AccountRoleStatus = AccountRoleStatus {
     state: AccountRoleState::Absent,
@@ -276,13 +286,12 @@ impl AccountRolesView {
         density: Density,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (position, operation) = frame
+        let operation = frame
             .role
             .operations
             .iter()
-            .enumerate()
-            .find(|(_, operation)| operation.key == remediation.operation)?;
-        let button = self.operation_button(frame, position, operation, palette, density, cx);
+            .find(|operation| operation.key == remediation.operation)?;
+        let button = self.operation_button(frame, operation, palette, density, cx);
         Some(
             note_box(palette.info, palette, density)
                 .child(icon(Icon::Shield, INLINE_GLYPH, palette.info))
@@ -303,7 +312,6 @@ impl AccountRolesView {
     fn operation_button(
         &self,
         frame: &RoleFrame<'_>,
-        position: usize,
         operation: &AccountRoleOperation,
         palette: &ForgePalette,
         density: Density,
@@ -317,12 +325,12 @@ impl AccountRolesView {
         });
         let role = frame.role.id.clone();
         let key = operation.key.clone();
-        let id = frame.index * frame.role.operations.len() + position;
+        let id = operation_element_id(&role, &key);
         secondary_button(label, palette)
             .density(density)
             .busy(running)
             .on_click(
-                ("account-role-operation", id),
+                id,
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.run_operation(&role, &key, cx)),
             )
             .into_any_element()

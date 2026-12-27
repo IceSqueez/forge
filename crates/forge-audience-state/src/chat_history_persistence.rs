@@ -710,7 +710,8 @@ mod tests {
         .await;
 
         let unwritten = bus
-            .loss_report()
+            .watch_loss()
+            .current()
             .into_iter()
             .find(|entry| entry.consumer == CHAT_HISTORY)
             .map(|entry| entry.loss.unwritten);
@@ -852,7 +853,8 @@ mod tests {
     }
 
     fn unwritten(bus: &EventBus) -> Option<u64> {
-        bus.loss_report()
+        bus.watch_loss()
+            .current()
             .into_iter()
             .find(|entry| entry.consumer == CHAT_HISTORY)
             .map(|entry| entry.loss.unwritten)

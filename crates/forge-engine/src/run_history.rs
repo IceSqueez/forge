@@ -173,7 +173,8 @@ mod tests {
     }
 
     fn run_history_loss(bus: &EventBus) -> LossCount {
-        bus.loss_report()
+        bus.watch_loss()
+            .current()
             .into_iter()
             .find(|entry| entry.consumer == RUN_HISTORY)
             .map(|entry| entry.loss)

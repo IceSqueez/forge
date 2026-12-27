@@ -1058,7 +1058,8 @@ mod tests {
             let (bus, _repo) = flush_with_failing_first_batch().await;
 
             let unwritten: u64 = bus
-                .loss_report()
+                .watch_loss()
+                .current()
                 .iter()
                 .filter(|entry| entry.consumer == EVENT_LOG)
                 .map(|entry| entry.loss.unwritten)
@@ -1284,7 +1285,8 @@ mod tests {
     }
 
     fn observer_loss(bus: &EventBus, consumer: &str) -> Option<u64> {
-        bus.loss_report()
+        bus.watch_loss()
+            .current()
             .into_iter()
             .find(|entry| entry.consumer == consumer && entry.tier == DeliveryTier::Observer)
             .map(|entry| entry.loss.skipped)

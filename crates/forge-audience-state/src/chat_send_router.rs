@@ -921,7 +921,8 @@ mod tests {
             let (bus, _observer, _call) = served_after_flood().await;
 
             let router_loss = bus
-                .loss_report()
+                .watch_loss()
+                .current()
                 .into_iter()
                 .find(|row| row.consumer == CHAT_SEND_ROUTER)
                 .map(|row| row.loss.skipped);

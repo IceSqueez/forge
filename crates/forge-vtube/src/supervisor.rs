@@ -227,13 +227,13 @@ async fn authenticate_with_token(
         _ => return Err(unexpected_reply(AUTHENTICATION_RESPONSE, &msg)),
     };
 
-    if let Err(error) = crate::credentials::clear(creds).await {
-        tracing::warn!(%error, "rejected vtube token could not be cleared");
+    if let Err(error) = crate::credentials::forget_token(creds).await {
+        tracing::warn!(%error, "rejected vtube token could not be removed");
     }
     tracing::warn!(
         endpoint,
         reason = %rejection,
-        "VTube Studio token rejected; cleared stored credential"
+        "VTube Studio token rejected; removed stored token"
     );
     Err(VTubeError::TokenRejected)
 }

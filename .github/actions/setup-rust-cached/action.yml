@@ -1,5 +1,5 @@
 name: Setup Rust with cache
-description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies (CI test jobs and manual runs), lint and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
+description: Install toolchain from rust-toolchain.toml. Cache keys are split by build shape; the default dev-<os> holds test-build dependencies (CI test jobs and manual runs), lint, clippy and emulator jobs pass their own shared-key. On Linux runners, installs the gpui + cpal system libraries needed to build and link forge-desktop.
 
 inputs:
   shared-key:

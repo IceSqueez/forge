@@ -108,6 +108,7 @@ jobs:
       - name: Build
         shell: bash
         env:
+          CARGO_BUILD_WARNINGS: deny
           # Compile-time platform secrets - empty values fall back to runtime env or shipped-without-default UX.
           FORGE_TWITCH_CLIENT_ID: ${{ secrets.FORGE_TWITCH_CLIENT_ID }}
           FORGE_YOUTUBE_CLIENT_ID: ${{ secrets.FORGE_YOUTUBE_CLIENT_ID }}

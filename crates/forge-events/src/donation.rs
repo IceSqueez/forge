@@ -111,8 +111,8 @@ mod tests {
         }
 
         #[rstest]
-        #[case::live(DonationOrigin::Live, false)]
-        #[case::test(DonationOrigin::Test, true)]
+        #[case::live_origin(DonationOrigin::Live, false)]
+        #[case::test_origin(DonationOrigin::Test, true)]
         fn flags_only_test_donation_as_test(#[case] origin: DonationOrigin, #[case] is_test: bool) {
             let announced = DonationReceived::announce(
                 &donation(Donor::Named(DONOR_NAME.to_owned()), origin),

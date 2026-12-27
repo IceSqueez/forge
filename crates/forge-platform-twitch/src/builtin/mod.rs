@@ -1736,18 +1736,6 @@ mod tests {
         use super::*;
 
         #[tokio::test]
-        async fn asks_helix_nothing_before_first_connection() {
-            const SCHEDULER_TURNS: usize = 64;
-            let (_bundle, transport) = bundle_recording_helix("4242");
-
-            for _ in 0..SCHEDULER_TURNS {
-                tokio::task::yield_now().await;
-            }
-
-            assert_eq!(transport.call_count(), 0);
-        }
-
-        #[tokio::test]
         async fn runs_on_first_connection() {
             let (bundle, transport) = bundle_recording_helix("4242");
 

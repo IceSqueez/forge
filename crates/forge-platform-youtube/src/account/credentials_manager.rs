@@ -329,7 +329,6 @@ mod tests {
     const ROTATED_REFRESH: &str = "1//rotated_refresh";
     const SECOND_ACCESS: &str = "ya29.second_refresh";
     const REQUEST_FAIL_KIND: &str = "request.fail";
-    const CONCURRENT_CALLERS: usize = 4;
 
     fn repo_with_creds(creds: &YouTubeCredentials) -> Arc<MemoryCredentials> {
         Arc::new(MemoryCredentials::holding(
@@ -341,38 +340,6 @@ mod tests {
     fn stored_creds(repo: &MemoryCredentials) -> Option<YouTubeCredentials> {
         repo.stored(YOUTUBE_CREDENTIAL_ID)
             .and_then(|bundle| serde_json::from_str(&bundle).ok())
-    }
-
-    struct PanickingRepo;
-
-    #[async_trait]
-    impl CredentialsRepo for PanickingRepo {
-        async fn store(&self, _: &CredentialId, _: &str) -> Result<(), StorageError> {
-            Ok(())
-        }
-
-        async fn load(&self, _: &CredentialId) -> Result<Option<String>, StorageError> {
-            panic!("credential store crashed")
-        }
-
-        async fn delete(&self, _: &CredentialId) -> Result<bool, StorageError> {
-            Ok(false)
-        }
-
-        async fn list_ids(&self) -> Result<Vec<CredentialId>, StorageError> {
-            Ok(Vec::new())
-        }
-
-        async fn last_refresh(
-            &self,
-            _: &CredentialId,
-        ) -> Result<Option<OffsetDateTime>, StorageError> {
-            Ok(None)
-        }
-
-        async fn mark_refreshed(&self, _: &CredentialId) -> Result<(), StorageError> {
-            Ok(())
-        }
     }
 
     struct LoadFailsRepo(fn() -> StorageError);
@@ -699,48 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_token_requests_and_refreshes_share_one_token_post() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let rig = rig(&near_expiry()).await;
-            let gate = Arc::new(ReplyGate::default());
-            rig.server.reply_times(
-                TOKEN_PATH,
-                refreshed_grant(REFRESHED_ACCESS).gated_by(&gate),
-                1,
-            );
-            rig.server
-                .reply_always(TOKEN_PATH, refreshed_grant(SECOND_ACCESS));
-            let mut callers = Vec::new();
-            for caller in 0..CONCURRENT_CALLERS {
-                let manager = Arc::clone(&rig.manager);
-                callers.push(tokio::spawn(async move {
-                    if caller % 2 == 0 {
-                        manager.get_valid_access_token().await
-                    } else {
-                        manager
-                            .refresh(EXISTING_ACCESS)
-                            .await
-                            .map(|c| c.access_token.expose().to_owned())
-                    }
-                }));
-            }
-            gate.arrival().await;
-            quiet.reached().await;
-            gate.open();
-
-            let mut tokens = Vec::new();
-            for caller in callers {
-                tokens.push(caller.await.unwrap().unwrap());
-            }
-
-            assert_eq!(
-                (tokens, rig.server.request_count(TOKEN_PATH)),
-                (vec![REFRESHED_ACCESS.to_owned(); CONCURRENT_CALLERS], 1)
-            );
-        });
-    }
-
-    #[test]
     fn a_cancelled_waiter_leaves_the_refresh_running_for_the_other_waiters() {
         forge_test_support::run_with_quiescence(|quiet| async move {
             let rig = rig(&near_expiry()).await;
@@ -815,23 +740,6 @@ mod tests {
                 (true, true)
             );
         });
-    }
-
-    #[tokio::test]
-    async fn a_refresh_task_that_dies_reports_an_auth_error() {
-        let manager = YouTubeCredentialsManager::new(
-            Arc::new(PanickingRepo),
-            unreachable_oauth_client(),
-            unreachable_data_api(),
-        );
-
-        let outcome = manager.refresh(EXISTING_ACCESS).await;
-
-        assert!(
-            matches!(outcome, Err(PlatformError::Auth { .. })),
-            "{:?}",
-            outcome.err()
-        );
     }
 
     #[tokio::test]

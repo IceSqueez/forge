@@ -462,6 +462,10 @@ pub(crate) async fn build_integrations(
             forge_platform_twitch::TWITCH_INTEGRATION.id,
             twitch.device_code_sign_in(),
         );
+        pre_connection.register_account_roles(
+            forge_platform_twitch::TWITCH_INTEGRATION.id,
+            twitch.account_roles(),
+        );
         platform_credentials.twitch = Some(twitch.credentials_manager());
         parked_revokers.extend(
             twitch

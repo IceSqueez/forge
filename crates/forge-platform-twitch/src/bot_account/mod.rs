@@ -1,5 +1,8 @@
 mod login;
 mod moderator;
+mod role_port;
+mod role_snapshot;
+mod sign_in_port;
 mod validate;
 
 use forge_types::RecoverRwLock;
@@ -7,12 +10,13 @@ use std::sync::{Arc, RwLock};
 
 use forge_events::{EventPublisher, EventSource, TypedEvent};
 use forge_net::Gateway;
+use forge_platform_core::AccountRolesSignal;
 use forge_storage::CredentialsRepo;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::auth::TwitchAuthFlow;
-use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load_at};
+use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load, load_at};
 use crate::credentials_manager::TwitchCredentialsManager;
 use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
 use crate::oauth_client::TwitchOAuthClient;
@@ -20,6 +24,7 @@ use crate::vocabulary::BotStatusChanged;
 use validate::{TokenValidator, TokenVerdict};
 
 pub use moderator::BotModerator;
+pub(crate) use role_port::TwitchAccountRoles;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BotStatus {
@@ -65,6 +70,7 @@ struct BotState {
     user_id: Option<String>,
     token_rejected: bool,
     moderator: BotModerator,
+    streamer_login: Option<String>,
 }
 
 pub struct TwitchBotAccount {
@@ -79,6 +85,7 @@ pub struct TwitchBotAccount {
     broadcaster_transport: Arc<dyn HelixTransport>,
     pending_flow: tokio::sync::Mutex<Option<TwitchAuthFlow>>,
     login_cancel: std::sync::Mutex<CancellationToken>,
+    roles: AccountRolesSignal,
 }
 
 impl TwitchBotAccount {
@@ -115,10 +122,16 @@ impl TwitchBotAccount {
                 user_id: None,
                 token_rejected: false,
                 moderator: BotModerator::Unknown,
+                streamer_login: None,
             }),
             broadcaster_transport,
             pending_flow: tokio::sync::Mutex::new(None),
             login_cancel: std::sync::Mutex::new(CancellationToken::new()),
+            roles: AccountRolesSignal::new(role_snapshot::roles_snapshot(
+                &BotStatus::NotConnected,
+                BotModerator::Unknown,
+                None,
+            )),
         })
     }
 
@@ -135,6 +148,7 @@ impl TwitchBotAccount {
     }
 
     pub async fn sync_status(&self) {
+        self.refresh_streamer_login().await;
         let stored = match load_at(self.repo.as_ref(), TWITCH_BOT_CREDENTIAL_ID).await {
             Ok(stored) => stored,
             Err(e) => {
@@ -245,7 +259,45 @@ impl TwitchBotAccount {
         }
     }
 
+    async fn refresh_streamer_login(&self) {
+        let streamer_login = match load(self.repo.as_ref()).await {
+            Ok(stored) => stored
+                .map(|stored| stored.login)
+                .filter(|login| !login.is_empty()),
+            Err(e) => {
+                warn!(error = %e, "streamer credential unreadable");
+                return;
+            }
+        };
+        self.set_streamer_login(streamer_login);
+    }
+
+    fn set_streamer_login(&self, streamer_login: Option<String>) {
+        let changed = {
+            let mut guard = self.state.write_recover();
+            let changed = guard.streamer_login != streamer_login;
+            guard.streamer_login = streamer_login;
+            changed
+        };
+        if changed {
+            self.publish_roles();
+        }
+    }
+
+    fn publish_roles(&self) {
+        let snapshot = {
+            let guard = self.state.read_recover();
+            role_snapshot::roles_snapshot(
+                &guard.status,
+                guard.moderator,
+                guard.streamer_login.as_deref(),
+            )
+        };
+        self.roles.update(|current| *current = snapshot);
+    }
+
     fn publish_status(&self) {
+        self.publish_roles();
         let (status, moderator) = {
             let guard = self.state.read_recover();
             (guard.status.clone(), guard.moderator)

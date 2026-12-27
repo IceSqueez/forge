@@ -24,17 +24,21 @@ impl From<PlatformError> for TwitchError {
 impl TwitchBotAccount {
     pub async fn begin_login(&self) -> Result<DeviceCodeInfo, TwitchError> {
         self.cancel_login();
-        let mut flow = TwitchAuthFlow::new(
+        let mut flow = self.new_flow();
+        let info = flow.start().await?;
+        *self.pending_flow.lock().await = Some(flow);
+        Ok(info)
+    }
+
+    pub(super) fn new_flow(&self) -> TwitchAuthFlow {
+        TwitchAuthFlow::new(
             self.oauth.clone(),
             self.helix.clone(),
             TwitchAuthFlowConfig {
                 role: TwitchAccountRole::Bot,
                 ..TwitchAuthFlowConfig::default()
             },
-        );
-        let info = flow.start().await?;
-        *self.pending_flow.lock().await = Some(flow);
-        Ok(info)
+        )
     }
 
     pub async fn await_login(&self) -> Result<BotStatus, TwitchError> {

@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use forge_events::EventPublisher;
 use forge_net::{Gateway, RateLimiter, TokenBucketRateLimiter};
-use forge_platform_core::{ChatPlatform, DeviceCodeSignIn, PlatformEndpoints, ViewerAvatarSource};
+use forge_platform_core::{
+    ChatPlatform, DeviceCodeSignIn, IntegrationAccountRoles, PlatformEndpoints, ViewerAvatarSource,
+};
 use forge_registry::SubActionRegistry;
 use forge_storage::{CredentialsRepo, StorageError, has_credentials_for};
 use forge_types::IntegrationId;
@@ -10,7 +12,7 @@ use forge_types::IntegrationId;
 use crate::account::broadcaster::{BroadcasterIdentity, BroadcasterSlot};
 use crate::account::identity::SelfIdentity;
 use crate::auth::TwitchSignIn;
-use crate::bot_account::TwitchBotAccount;
+use crate::bot_account::{TwitchAccountRoles, TwitchBotAccount};
 use crate::builtin::TwitchIntegrationBundle;
 use crate::chat_platform::TwitchPlatform;
 use crate::config::{ClientSettings, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
@@ -114,6 +116,10 @@ impl TwitchAssembly {
 
     pub fn bot(&self) -> Arc<TwitchBotAccount> {
         Arc::clone(&self.bot)
+    }
+
+    pub fn account_roles(&self) -> Arc<dyn IntegrationAccountRoles> {
+        Arc::new(TwitchAccountRoles::new(Arc::clone(&self.bot)))
     }
 
     pub fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {

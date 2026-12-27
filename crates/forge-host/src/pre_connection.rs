@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use forge_platform_core::{
-    ConnectFailureSource, DeviceCodeSignIn, IntegrationSetup, LoopbackSignIn,
+    ConnectFailureSource, DeviceCodeSignIn, IntegrationAccountRoles, IntegrationSetup,
+    LoopbackSignIn,
 };
 use forge_types::{IntegrationId, MessageRef};
 
@@ -12,6 +13,7 @@ pub struct PreConnectionPorts {
     loopback_sign_ins: HashMap<IntegrationId, Arc<dyn LoopbackSignIn>>,
     connect_failures: HashMap<IntegrationId, Arc<dyn ConnectFailureSource>>,
     setups: HashMap<IntegrationId, Arc<dyn IntegrationSetup>>,
+    account_roles: HashMap<IntegrationId, Arc<dyn IntegrationAccountRoles>>,
 }
 
 impl PreConnectionPorts {
@@ -43,6 +45,14 @@ impl PreConnectionPorts {
         self.setups.insert(id, setup);
     }
 
+    pub(crate) fn register_account_roles(
+        &mut self,
+        id: IntegrationId,
+        roles: Arc<dyn IntegrationAccountRoles>,
+    ) {
+        self.account_roles.insert(id, roles);
+    }
+
     pub fn device_code_sign_in(&self, id: &IntegrationId) -> Option<Arc<dyn DeviceCodeSignIn>> {
         self.device_code_sign_ins.get(id).cloned()
     }
@@ -57,5 +67,9 @@ impl PreConnectionPorts {
 
     pub fn setup(&self, id: &IntegrationId) -> Option<Arc<dyn IntegrationSetup>> {
         self.setups.get(id).cloned()
+    }
+
+    pub fn account_roles(&self, id: &IntegrationId) -> Option<Arc<dyn IntegrationAccountRoles>> {
+        self.account_roles.get(id).cloned()
     }
 }

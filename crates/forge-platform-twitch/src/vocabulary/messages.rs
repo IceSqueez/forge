@@ -149,6 +149,8 @@ const MODERATOR_CHANGE_REFUSED: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "moderator_change_refused");
 const MODERATOR_CHANGE_UNAVAILABLE: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "moderator_change_unavailable");
+const BOT_FALLBACK_ACTIVE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "bot_fallback_active");
 
 pub(crate) const CONDITION_ANY_SHARED_CHAT_MESSAGE: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "condition_any_shared_chat_message");
@@ -281,6 +283,7 @@ pub const TWITCH_MESSAGES: MessageCatalog = MessageCatalog {
         MODERATOR_CHANGE_BOT_VIP,
         MODERATOR_CHANGE_REFUSED,
         MODERATOR_CHANGE_UNAVAILABLE,
+        BOT_FALLBACK_ACTIVE,
         WHISPER_PATTERN_INVALID,
         CONDITION_ANY_SHARED_CHAT_MESSAGE,
         CONDITION_BITS_BETWEEN,
@@ -412,6 +415,24 @@ pub const TWITCH_MESSAGES: MessageCatalog = MessageCatalog {
         labels::WINDOW_SECONDS,
         labels::WINNING_OUTCOME,
         labels::SUBSCRIPTION_DROPPED,
+        labels::BOT_SECTION_TITLE,
+        labels::BOT_INTRO,
+        labels::BOT_CONNECT,
+        labels::BOT_PRIVATE_WINDOW_HINT,
+        labels::BOT_SIGNING_IN,
+        labels::BOT_NOT_CONNECTED,
+        labels::BOT_SIGN_IN_NEEDED,
+        labels::BOT_REAUTH_DETAIL,
+        labels::BOT_SIGN_IN_AGAIN,
+        labels::BOT_DISCONNECT,
+        labels::BOT_DISCONNECTING,
+        labels::BOT_MAKE_MODERATOR,
+        labels::BOT_MAKING_MODERATOR,
+        labels::BOT_NOT_MODERATOR_NOTE,
+        labels::STREAMER_REAUTHORIZE,
+        labels::SENT_AS,
+        labels::SENT_AS_BOT,
+        labels::SENT_AS_STREAMER,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
@@ -643,6 +664,10 @@ pub(crate) fn moderator_change_refused(reason: &str) -> MessageRef {
 
 pub(crate) fn moderator_change_unavailable(reason: UserText) -> MessageRef {
     MessageRef::new(MODERATOR_CHANGE_UNAVAILABLE).with_arg(REASON_ARG, reason)
+}
+
+pub(crate) fn bot_fallback_active(streamer_login: &str) -> MessageRef {
+    MessageRef::new(BOT_FALLBACK_ACTIVE).with_arg(LOGIN_ARG, VerbatimText::new(streamer_login))
 }
 
 pub(crate) fn permission_denied(detail: &str) -> MessageRef {

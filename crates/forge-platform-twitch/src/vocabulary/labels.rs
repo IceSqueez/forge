@@ -195,3 +195,37 @@ pub(crate) const SUBSCRIPTION_DROPPED: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "label_subscription_dropped");
 pub(crate) const WINNING_OUTCOME: MessageCode =
     MessageCode::from_static(PLATFORM_ID, "label_winning_outcome");
+pub(crate) const BOT_SECTION_TITLE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_section_title");
+pub(crate) const BOT_INTRO: MessageCode = MessageCode::from_static(PLATFORM_ID, "label_bot_intro");
+pub(crate) const BOT_CONNECT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_connect");
+pub(crate) const BOT_PRIVATE_WINDOW_HINT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_private_window_hint");
+pub(crate) const BOT_SIGNING_IN: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_signing_in");
+pub(crate) const BOT_NOT_CONNECTED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_not_connected");
+pub(crate) const BOT_SIGN_IN_NEEDED: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_sign_in_needed");
+pub(crate) const BOT_REAUTH_DETAIL: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_reauth_detail");
+pub(crate) const BOT_SIGN_IN_AGAIN: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_sign_in_again");
+pub(crate) const BOT_DISCONNECT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_disconnect");
+pub(crate) const BOT_DISCONNECTING: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_disconnecting");
+pub(crate) const BOT_MAKE_MODERATOR: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_make_moderator");
+pub(crate) const BOT_MAKING_MODERATOR: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_making_moderator");
+pub(crate) const BOT_NOT_MODERATOR_NOTE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_bot_not_moderator_note");
+pub(crate) const STREAMER_REAUTHORIZE: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_streamer_reauthorize");
+pub(crate) const SENT_AS: MessageCode = MessageCode::from_static(PLATFORM_ID, "label_sent_as");
+pub(crate) const SENT_AS_BOT: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_sent_as_bot");
+pub(crate) const SENT_AS_STREAMER: MessageCode =
+    MessageCode::from_static(PLATFORM_ID, "label_sent_as_streamer");

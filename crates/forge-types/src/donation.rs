@@ -137,19 +137,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn named_trims_the_name_and_maps_a_blank_name_to_anonymous() {
-        for (raw, expected) in [
-            ("  Alice ", Donor::Named("Alice".to_owned())),
-            ("", Donor::Anonymous),
-            (" \t ", Donor::Anonymous),
-        ] {
-            assert_eq!(Donor::named(raw), expected, "raw {raw:?}");
+    mod donor_named {
+        use super::*;
+
+        #[test]
+        fn trims_surrounding_whitespace() {
+            assert_eq!(Donor::named("  Alice "), Donor::Named("Alice".to_owned()));
+        }
+
+        #[rstest::rstest]
+        #[case::empty("")]
+        #[case::whitespace(" \t ")]
+        fn returns_anonymous_when_name_is_blank(#[case] raw: &str) {
+            assert_eq!(Donor::named(raw), Donor::Anonymous);
         }
     }
 
     #[test]
-    fn debug_of_a_donation_never_prints_the_donor_name_or_message() {
+    fn debug_of_donation_never_prints_donor_name_or_message() {
         let rendered = format!("{:?}", donation(Donor::Named(DONOR_NAME.to_owned())));
         assert!(
             !rendered.contains(DONOR_NAME) && !rendered.contains(MESSAGE),

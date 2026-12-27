@@ -15,11 +15,14 @@ pub fn to_lower_hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::to_lower_hex;
 
-    #[test]
-    fn renders_every_byte_as_two_lowercase_digits() {
-        assert_eq!(to_lower_hex(&[]), "");
-        assert_eq!(to_lower_hex(&[0x00, 0x0f, 0xa5, 0xff]), "000fa5ff");
+    #[rstest]
+    #[case::empty(&[], "")]
+    #[case::mixed_bytes(&[0x00, 0x0f, 0xa5, 0xff], "000fa5ff")]
+    fn renders_every_byte_as_two_lowercase_digits(#[case] bytes: &[u8], #[case] expected: &str) {
+        assert_eq!(to_lower_hex(bytes), expected);
     }
 }

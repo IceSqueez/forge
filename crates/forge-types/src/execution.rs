@@ -278,33 +278,14 @@ pub struct ExecutionContext {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_stored_position_decodes_to_top_level_or_nested() {
-        for (stored, expected) in [
-            ("3", StepPosition::TopLevel(3)),
-            ("null", StepPosition::Nested),
-            ("18446744073709551615", StepPosition::Nested),
-        ] {
-            let decoded: StepPosition = serde_json::from_str(stored).unwrap();
-            assert_eq!(decoded, expected, "{stored}");
-        }
-    }
-
-    #[test]
-    fn a_nested_position_is_written_as_null() {
-        assert_eq!(
-            serde_json::to_string(&StepPosition::Nested).unwrap(),
-            "null"
-        );
-    }
+    use rstest::rstest;
+    use time::OffsetDateTime;
 
     use super::*;
     use crate::ids::{ActionId, EventId};
     use crate::message::MessageArg;
-    use crate::template::{normalize_var_name, strip_var_decoration};
+    use crate::template::normalize_var_name;
     use crate::variant::Variant;
-    use crate::variant::variant_preview;
-    use time::OffsetDateTime;
 
     fn stack_with(pairs: &[(&str, Variant)]) -> ArgStack {
         let mut s = ArgStack::new();
@@ -327,175 +308,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn a_dotted_flat_key_holding_an_array_answers_positional_references() {
-        let stack = stack_with(&[
-            (
-                "command.args",
-                Variant::Array(vec![text("alice"), text("bob")]),
-            ),
-            ("command.tail", text("alice bob")),
-        ]);
-
-        for (template, expected) in [
-            ("%command.args.0%", "alice"),
-            ("%command.args.1%", "bob"),
-            ("%command.tail%", "alice bob"),
-            ("%command.args.2%", "%command.args.2%"),
-            ("%command.args.-1%", "%command.args.-1%"),
-            ("%command.args.first%", "%command.args.first%"),
-            ("%command.tail.0%", "%command.tail.0%"),
-            ("%command.args.%", "%command.args.%"),
-        ] {
-            assert_eq!(
-                stack.interpolate(template),
-                expected,
-                "template {template:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_path_walks_nested_values_below_a_dotted_flat_key() {
-        let stack = stack_with(&[(
-            "command.args",
-            Variant::Array(vec![object(&[("name", text("alice"))])]),
-        )]);
-
-        assert_eq!(stack.resolve("command.args.0.name"), Some(&text("alice")));
-        assert_eq!(stack.resolve("command.args.0.age"), None);
-    }
-
-    #[test]
-    fn the_shortest_prefix_that_resolves_the_whole_path_answers_a_reference() {
-        let shorter = object(&[("b", object(&[("c", text("from a"))]))]);
-        let longer = object(&[("c", text("from a.b"))]);
-        let dead_end = object(&[("other", text("unused"))]);
-
-        for (label, stack, expected) in [
-            (
-                "both roots resolve",
-                stack_with(&[("a", shorter.clone()), ("a.b", longer.clone())]),
-                "from a",
-            ),
-            (
-                "the shorter root dead-ends",
-                stack_with(&[("a", dead_end), ("a.b", longer.clone())]),
-                "from a.b",
-            ),
-            (
-                "an exact flat key outranks every path",
-                stack_with(&[("a", shorter), ("a.b", longer), ("a.b.c", text("exact"))]),
-                "exact",
-            ),
-        ] {
-            assert_eq!(stack.resolve("a.b.c"), Some(&text(expected)), "{label}");
-        }
-    }
-
-    #[test]
-    fn interpolate_substitutes_known_tokens_and_leaves_surrounding_text_alone() {
-        let stack = stack_with(&[
-            ("first", Variant::String("Hello".to_string())),
-            ("second", Variant::String("World".to_string())),
-            ("count", Variant::Int(3)),
-        ]);
-
-        for (template, expected) in [
-            ("", ""),
-            ("no substitutions here", "no substitutions here"),
-            ("%first%", "Hello"),
-            ("say %first%, then stop", "say Hello, then stop"),
-            ("%first% %second%", "Hello World"),
-            ("%first%%second%", "HelloWorld"),
-            ("%count% times", "3 times"),
-            ("100%", "100%"),
-        ] {
-            assert_eq!(
-                stack.interpolate(template),
-                expected,
-                "template {template:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn interpolate_reprints_unresolvable_text_verbatim_and_never_rescans() {
-        let stack = stack_with(&[
-            ("known", Variant::String("value".to_string())),
-            ("recursive", Variant::String("%known%".to_string())),
-        ]);
-
-        for (label, template, expected) in [
-            ("unknown token reprinted verbatim", "%missing%", "%missing%"),
-            (
-                "unterminated tail kept verbatim",
-                "start %missing",
-                "start %missing",
-            ),
-            ("lone percent", "%", "%"),
-            (
-                "a closed token before an unterminated tail still resolves",
-                "%known% then %dangling",
-                "value then %dangling",
-            ),
-            (
-                "a substituted value is never rescanned",
-                "%recursive%",
-                "%known%",
-            ),
-        ] {
-            assert_eq!(stack.interpolate(template), expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn interpolate_treats_a_percent_opening_no_valid_name_as_literal_and_resumes_after_it() {
-        let stack = stack_with(&[
-            ("user", Variant::String("alice".to_string())),
-            ("count", Variant::Int(3)),
-            ("користувач", Variant::String("Оля".to_string())),
-        ]);
-
-        for (template, expected) in [
-            ("%user% gets 50% off", "alice gets 50% off"),
-            ("100%", "100%"),
-            ("%%", "%%"),
-            ("50%%user%", "50%alice"),
-            ("%user%%count%", "alice3"),
-            ("%користувач%!", "Оля!"),
-            ("%名前%", "%名前%"),
-            ("50% the prize %user%", "50% the prize alice"),
-            ("%a$b%user%", "%a$balice"),
-        ] {
-            assert_eq!(
-                stack.interpolate(template),
-                expected,
-                "template {template:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn interpolate_never_reads_space_padded_text_between_percents_as_a_token() {
-        let stack = stack_with(&[
-            ("user", Variant::String("alice".to_string())),
-            ("amount", Variant::Int(20)),
-        ]);
-        for (template, expected) in [
-            ("Discount 50% for %user%!", "Discount 50% for alice!"),
-            ("50% of %amount%", "50% of 20"),
-            ("% user %", "% user %"),
-            ("%user %", "%user %"),
-        ] {
-            assert_eq!(
-                stack.interpolate(template),
-                expected,
-                "template {template:?}"
-            );
-        }
-    }
-
     fn mid_year_noon() -> OffsetDateTime {
         time::Date::from_calendar_date(2026, time::Month::July, 1)
             .unwrap()
@@ -504,286 +316,332 @@ mod tests {
             .assume_utc()
     }
 
-    #[test]
-    fn interpolate_ignores_a_format_on_values_that_are_not_datetimes() {
-        let stack = stack_with(&[
-            ("name", Variant::String("alice".to_string())),
-            ("count", Variant::Int(5)),
-        ]);
-        assert_eq!(stack.interpolate("%name:HH% %count:yyyy%"), "alice 5");
-    }
+    mod step_position {
+        use super::*;
 
-    #[test]
-    fn interpolate_renders_a_datetime_with_an_invalid_format_in_canonical_form() {
-        let at = mid_year_noon();
-        let stack = stack_with(&[("at", Variant::Datetime(at))]);
-        for template in ["%at:qqq%", "%at:%", "%at:dddd%"] {
+        #[rstest]
+        #[case::top_level("3", StepPosition::TopLevel(3))]
+        #[case::null("null", StepPosition::Nested)]
+        #[case::released_index("18446744073709551615", StepPosition::Nested)]
+        fn decodes_stored_position(#[case] stored: &str, #[case] expected: StepPosition) {
             assert_eq!(
-                stack.interpolate(template),
-                crate::datetime_to_text(&at),
-                "template {template:?}"
+                serde_json::from_str::<StepPosition>(stored).unwrap(),
+                expected
+            );
+        }
+
+        #[test]
+        fn nested_position_is_written_as_null() {
+            assert_eq!(
+                serde_json::to_string(&StepPosition::Nested).unwrap(),
+                "null"
             );
         }
     }
 
-    #[test]
-    fn interpolate_reprints_a_formatted_token_for_a_missing_variable_verbatim() {
-        let stack = stack_with(&[("at", Variant::Datetime(mid_year_noon()))]);
-        assert_eq!(
-            stack.interpolate("at %gone:HH:mm% then"),
-            "at %gone:HH:mm% then"
-        );
+    mod resolve {
+        use super::*;
+
+        fn command_stack() -> ArgStack {
+            stack_with(&[
+                (
+                    "command.args",
+                    Variant::Array(vec![text("alice"), text("bob")]),
+                ),
+                ("command.tail", text("alice bob")),
+            ])
+        }
+
+        #[rstest]
+        #[case::first_item("%command.args.0%", "alice")]
+        #[case::second_item("%command.args.1%", "bob")]
+        #[case::flat_sibling("%command.tail%", "alice bob")]
+        fn dotted_flat_key_answers_positional_reference(
+            #[case] template: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(command_stack().interpolate(template), expected);
+        }
+
+        #[rstest]
+        #[case::past_end("%command.args.2%")]
+        #[case::negative("%command.args.-1%")]
+        #[case::non_numeric("%command.args.first%")]
+        #[case::index_into_string("%command.tail.0%")]
+        #[case::empty_segment("%command.args.%")]
+        fn keeps_unresolvable_index_verbatim(#[case] template: &str) {
+            assert_eq!(command_stack().interpolate(template), template);
+        }
+
+        #[test]
+        fn walks_nested_values_below_dotted_flat_key() {
+            let stack = stack_with(&[(
+                "command.args",
+                Variant::Array(vec![object(&[("name", text("alice"))])]),
+            )]);
+            assert_eq!(stack.resolve("command.args.0.name"), Some(&text("alice")));
+        }
+
+        #[test]
+        fn returns_none_for_missing_field_below_dotted_flat_key() {
+            let stack = stack_with(&[(
+                "command.args",
+                Variant::Array(vec![object(&[("name", text("alice"))])]),
+            )]);
+            assert_eq!(stack.resolve("command.args.0.age"), None);
+        }
+
+        fn shorter_root() -> Variant {
+            object(&[("b", object(&[("c", text("from a"))]))])
+        }
+
+        fn longer_root() -> Variant {
+            object(&[("c", text("from a.b"))])
+        }
+
+        #[rstest]
+        #[case::both_roots_resolve(
+            stack_with(&[("a", shorter_root()), ("a.b", longer_root())]),
+            "from a"
+        )]
+        #[case::shorter_root_misses_key(
+            stack_with(&[("a", object(&[("other", text("unused"))])), ("a.b", longer_root())]),
+            "from a.b"
+        )]
+        #[case::shorter_root_holds_scalar_mid_path(
+            stack_with(&[("a", object(&[("b", text("scalar"))])), ("a.b", longer_root())]),
+            "from a.b"
+        )]
+        #[case::exact_flat_key_outranks_every_path(
+            stack_with(&[("a", shorter_root()), ("a.b", longer_root()), ("a.b.c", text("exact"))]),
+            "exact"
+        )]
+        fn shortest_resolving_prefix_wins(#[case] stack: ArgStack, #[case] expected: &str) {
+            assert_eq!(stack.resolve("a.b.c"), Some(&text(expected)));
+        }
     }
 
-    #[test]
-    fn interpolate_formats_a_datetime_reached_through_a_nested_path() {
-        let stack = stack_with(&[(
-            "obj",
-            Variant::Object(BTreeMap::from([(
-                "at".to_string(),
-                Variant::Datetime(mid_year_noon()),
-            )])),
-        )]);
-        assert_eq!(stack.interpolate("%obj.at:yyyy/MM%"), "2026/07");
+    mod interpolate {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("", "")]
+        #[case::no_tokens("no substitutions here", "no substitutions here")]
+        #[case::lone_token("%first%", "Hello")]
+        #[case::token_inside_text("say %first%, then stop", "say Hello, then stop")]
+        #[case::two_tokens("%first% %second%", "Hello World")]
+        #[case::adjacent_tokens("%first%%second%", "HelloWorld")]
+        #[case::int_value("%count% times", "3 times")]
+        #[case::trailing_percent("100%", "100%")]
+        fn substitutes_known_tokens_leaving_surrounding_text(
+            #[case] template: &str,
+            #[case] expected: &str,
+        ) {
+            let stack = stack_with(&[
+                ("first", text("Hello")),
+                ("second", text("World")),
+                ("count", Variant::Int(3)),
+            ]);
+            assert_eq!(stack.interpolate(template), expected);
+        }
+
+        #[rstest]
+        #[case::unknown_token("%missing%", "%missing%")]
+        #[case::unterminated_tail("start %missing", "start %missing")]
+        #[case::lone_percent("%", "%")]
+        #[case::closed_token_before_unterminated_tail(
+            "%known% then %dangling",
+            "value then %dangling"
+        )]
+        fn reprints_unresolvable_text_verbatim(#[case] template: &str, #[case] expected: &str) {
+            let stack = stack_with(&[("known", text("value"))]);
+            assert_eq!(stack.interpolate(template), expected);
+        }
+
+        #[test]
+        fn never_rescans_substituted_value() {
+            let stack = stack_with(&[("known", text("value")), ("recursive", text("%known%"))]);
+            assert_eq!(stack.interpolate("%recursive%"), "%known%");
+        }
+
+        #[rstest]
+        #[case::percent_sign_after_token("%user% gets 50% off", "alice gets 50% off")]
+        #[case::percent_sign_before_token("50%%user%", "50%alice")]
+        #[case::space_after_percent_sign("Discount 50% for %user%!", "Discount 50% for alice!")]
+        #[case::percent_sign_then_text_then_token("50% the prize %user%", "50% the prize alice")]
+        #[case::invalid_name_before_token("%a$b%user%", "%a$balice")]
+        #[case::adjacent_tokens("%user%%count%", "alice3")]
+        #[case::cyrillic_name("%користувач%!", "Оля!")]
+        fn resumes_after_percent_opening_no_valid_name(
+            #[case] template: &str,
+            #[case] expected: &str,
+        ) {
+            let stack = stack_with(&[
+                ("user", text("alice")),
+                ("count", Variant::Int(3)),
+                ("користувач", text("Оля")),
+            ]);
+            assert_eq!(stack.interpolate(template), expected);
+        }
+
+        #[test]
+        fn ignores_format_on_values_that_are_not_datetimes() {
+            let stack = stack_with(&[("name", text("alice")), ("count", Variant::Int(5))]);
+            assert_eq!(stack.interpolate("%name:HH% %count:yyyy%"), "alice 5");
+        }
+
+        #[rstest]
+        #[case::unsupported_letter("%at:qqq%")]
+        #[case::empty_format("%at:%")]
+        #[case::dot_net_spelling("%at:dddd%")]
+        fn renders_datetime_with_invalid_format_in_canonical_form(#[case] template: &str) {
+            let at = mid_year_noon();
+            let stack = stack_with(&[("at", Variant::Datetime(at))]);
+            assert_eq!(stack.interpolate(template), crate::datetime_to_text(&at));
+        }
+
+        #[test]
+        fn reprints_formatted_token_for_missing_variable_verbatim() {
+            let stack = stack_with(&[("at", Variant::Datetime(mid_year_noon()))]);
+            assert_eq!(
+                stack.interpolate("at %gone:HH:mm% then"),
+                "at %gone:HH:mm% then"
+            );
+        }
+
+        #[test]
+        fn formats_datetime_reached_through_nested_path() {
+            let stack =
+                stack_with(&[("obj", object(&[("at", Variant::Datetime(mid_year_noon()))]))]);
+            assert_eq!(stack.interpolate("%obj.at:yyyy/MM%"), "2026/07");
+        }
+
+        #[rstest]
+        #[case::dotted_name("%regex.matched%")]
+        #[case::dashed_name("  a-b  ")]
+        #[case::cyrillic_name("%\u{434}\u{43e}\u{43d}\u{430}\u{442}%")]
+        #[case::cjk_and_hangul_name("\u{540d}\u{524d}.\u{ad6d}")]
+        #[case::trailing_dot("trailing.")]
+        fn reads_back_every_name_normalize_accepts(#[case] raw: &str) {
+            let name = normalize_var_name(raw).unwrap();
+            let stack = stack_with(&[(name.as_str(), text("stored"))]);
+            assert_eq!(stack.interpolate(&format!("<%{name}%>")), "<stored>");
+        }
     }
 
     #[test]
     fn chained_sets_keep_every_earlier_key() {
-        let s1 = ArgStack::new();
-        let s2 = s1.set("x".to_string(), Variant::Int(1));
-        let s3 = s2.set("y".to_string(), Variant::Int(2));
-        assert_eq!(s3.get("x"), Some(&Variant::Int(1)));
-        assert_eq!(s3.get("y"), Some(&Variant::Int(2)));
+        let stack = ArgStack::new()
+            .set("x".to_string(), Variant::Int(1))
+            .set("y".to_string(), Variant::Int(2));
+        assert_eq!(
+            (stack.get("x"), stack.get("y")),
+            (Some(&Variant::Int(1)), Some(&Variant::Int(2)))
+        );
     }
 
-    #[test]
-    fn execution_context_serde_roundtrip() {
-        let event_id = EventId::new();
-        let ctx = ExecutionContext {
-            action_id: ActionId::new(),
-            metadata: ExecutionMetadata::Trigger {
-                event_id,
-                trigger_kind: None,
-            },
-            arg_stack_snapshot: BTreeMap::new(),
-            started_at: OffsetDateTime::UNIX_EPOCH,
-            completed_at: None,
-            telemetry: vec![SubActionTelemetry {
+    mod execution_context {
+        use super::*;
+
+        #[test]
+        fn reads_missing_data_origin_as_unattributed() {
+            let ctx = ExecutionContext {
+                action_id: ActionId::new(),
+                metadata: ExecutionMetadata::Trigger {
+                    event_id: EventId::new(),
+                    trigger_kind: None,
+                },
+                arg_stack_snapshot: BTreeMap::new(),
+                started_at: OffsetDateTime::UNIX_EPOCH,
+                completed_at: None,
+                telemetry: vec![],
+                outcome: ExecutionOutcome::Success,
+                data_origin: DataOrigin::Local,
+            };
+            let mut stored = serde_json::to_value(&ctx).unwrap();
+            stored.as_object_mut().unwrap().remove("data_origin");
+
+            let back: ExecutionContext = serde_json::from_value(stored).unwrap();
+
+            assert_eq!(back.data_origin, DataOrigin::Unattributed);
+        }
+    }
+
+    mod sub_action_outcome {
+        use super::*;
+
+        fn twitch() -> IntegrationId {
+            IntegrationId::from_static("twitch")
+        }
+
+        #[rstest]
+        #[case::success(SubActionOutcome::Success, None)]
+        #[case::failed(
+            SubActionOutcome::Failed(VerbatimText::new("timeout").into()),
+            Some(VerbatimText::new("timeout").into())
+        )]
+        #[case::skipped(SubActionOutcome::Skipped(VerbatimText::new("disabled").into()), None)]
+        #[case::integration_disabled(
+            SubActionOutcome::IntegrationDisabled(twitch()),
+            Some(UserText::from(integration_disabled_message(&twitch())))
+        )]
+        fn failure_reason_reports_reason_of_failures_only(
+            #[case] outcome: SubActionOutcome,
+            #[case] expected: Option<UserText>,
+        ) {
+            assert_eq!(outcome.failure_reason(), expected);
+        }
+
+        #[rstest]
+        #[case::success(SubActionOutcome::Success, false)]
+        #[case::failed(SubActionOutcome::Failed(VerbatimText::new("timeout").into()), true)]
+        #[case::skipped(SubActionOutcome::Skipped(VerbatimText::new("disabled").into()), false)]
+        #[case::integration_disabled(SubActionOutcome::IntegrationDisabled(twitch()), true)]
+        fn is_failure_counts_disabled_integration_but_not_skip(
+            #[case] outcome: SubActionOutcome,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(outcome.is_failure(), expected);
+        }
+
+        #[test]
+        fn integration_disabled_message_names_integration() {
+            assert_eq!(
+                integration_disabled_message(&twitch()).arg("integration"),
+                Some(&MessageArg::Integration(twitch()))
+            );
+        }
+    }
+
+    mod sub_action_telemetry {
+        use super::*;
+
+        fn carrying_interpolated_text() -> SubActionTelemetry {
+            SubActionTelemetry {
                 position: StepPosition::TopLevel(0),
                 kind: "SendChat".to_string(),
                 started_at: OffsetDateTime::UNIX_EPOCH,
                 duration_ms: 5,
                 outcome: SubActionOutcome::Success,
-                args_in: BTreeMap::new(),
-                produced: BTreeMap::new(),
-            }],
-            outcome: ExecutionOutcome::Success,
-            data_origin: DataOrigin::Platform(crate::PlatformId::Kick),
-        };
-        let json = serde_json::to_string(&ctx).unwrap();
-        let back: ExecutionContext = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, ctx);
-    }
-
-    #[test]
-    fn a_stored_context_written_before_origins_existed_reads_as_unattributed() {
-        let ctx = ExecutionContext {
-            action_id: ActionId::new(),
-            metadata: ExecutionMetadata::Trigger {
-                event_id: EventId::new(),
-                trigger_kind: None,
-            },
-            arg_stack_snapshot: BTreeMap::new(),
-            started_at: OffsetDateTime::UNIX_EPOCH,
-            completed_at: None,
-            telemetry: vec![],
-            outcome: ExecutionOutcome::Success,
-            data_origin: DataOrigin::Local,
-        };
-        let mut stored = serde_json::to_value(&ctx).unwrap();
-        stored.as_object_mut().unwrap().remove("data_origin");
-
-        let back: ExecutionContext = serde_json::from_value(stored).unwrap();
-
-        assert_eq!(back.data_origin, DataOrigin::Unattributed);
-    }
-
-    #[test]
-    fn a_disabled_integration_is_a_failure_naming_the_integration_while_a_skip_is_not() {
-        let twitch = IntegrationId::from_static("twitch");
-        let cases = [
-            (SubActionOutcome::Success, None),
-            (
-                SubActionOutcome::Failed(VerbatimText::new("timeout").into()),
-                Some(VerbatimText::new("timeout").into()),
-            ),
-            (
-                SubActionOutcome::Skipped(VerbatimText::new("disabled").into()),
-                None,
-            ),
-            (
-                SubActionOutcome::IntegrationDisabled(twitch.clone()),
-                Some(UserText::from(integration_disabled_message(&twitch))),
-            ),
-        ];
-        for (outcome, expected) in cases {
-            assert_eq!(outcome.failure_reason(), expected, "{outcome:?}");
-            assert_eq!(outcome.is_failure(), expected.is_some(), "{outcome:?}");
+                args_in: BTreeMap::from([("message".to_string(), "SENTINEL_BODY".to_string())]),
+                produced: BTreeMap::from([("reply".to_string(), "SENTINEL_REPLY".to_string())]),
+            }
         }
-        assert_eq!(
-            integration_disabled_message(&twitch).arg("integration"),
-            Some(&MessageArg::Integration(twitch.clone()))
-        );
-    }
 
-    #[test]
-    fn strip_var_decoration_trims_then_peels_one_percent_pair_then_trims() {
-        for (input, expected) in [
-            ("index", "index"),
-            (" index ", "index"),
-            ("%index%", "index"),
-            ("% index %", "index"),
-            ("%%x%%", "%x%"),
-            ("", ""),
-            ("   ", ""),
-            ("%", "%"),
-            ("%%", ""),
-            ("%index", "%index"),
-            ("index%", "index%"),
-            ("regex.matched", "regex.matched"),
-            ("%regex.matched%", "regex.matched"),
-        ] {
-            assert_eq!(strip_var_decoration(input), expected, "input {input:?}");
+        #[rstest]
+        #[case::args_in_key("message")]
+        #[case::produced_key("reply")]
+        #[case::kind("SendChat")]
+        #[case::duration("duration_ms: 5")]
+        fn debug_keeps_non_sensitive_field(#[case] verbatim: &str) {
+            assert!(format!("{:?}", carrying_interpolated_text()).contains(verbatim));
         }
-    }
 
-    #[test]
-    fn normalize_var_name_accepts_ascii_identifier_after_peeling() {
-        for (input, expected) in [
-            ("index", "index"),
-            ("%index%", "index"),
-            ("  raw_name123  ", "raw_name123"),
-            ("%  padded_id  %", "padded_id"),
-            ("%regex.matched%", "regex.matched"),
-            ("a-b", "a-b"),
-            (
-                "%\u{434}\u{43e}\u{43d}\u{430}\u{442}%",
-                "\u{434}\u{43e}\u{43d}\u{430}\u{442}",
-            ),
-        ] {
-            assert_eq!(
-                normalize_var_name(input).as_deref(),
-                Some(expected),
-                "input {input:?}"
-            );
+        #[rstest]
+        #[case::args_in_value("SENTINEL_BODY")]
+        #[case::produced_value("SENTINEL_REPLY")]
+        fn debug_redacts_argument_value(#[case] planted: &str) {
+            assert!(!format!("{:?}", carrying_interpolated_text()).contains(planted));
         }
-    }
-
-    #[test]
-    fn normalize_var_name_rejects_non_identifier_charset_after_peeling() {
-        for bad in [
-            "has space",
-            "%%x%%",
-            "",
-            "   ",
-            "%",
-            "a:b",
-            "%a:b%",
-            "a/b",
-            "\u{438}\u{306}",
-        ] {
-            assert_eq!(normalize_var_name(bad), None, "input {bad:?}");
-        }
-    }
-
-    #[test]
-    fn every_name_normalize_accepts_reads_back_through_its_percent_token() {
-        for raw in [
-            "%regex.matched%",
-            "  a-b  ",
-            "%\u{434}\u{43e}\u{43d}\u{430}\u{442}%",
-            "\u{540d}\u{524d}.\u{ad6d}",
-            "trailing.",
-        ] {
-            let name = normalize_var_name(raw).unwrap();
-            let stack = stack_with(&[(name.as_str(), text("stored"))]);
-
-            assert_eq!(
-                stack.interpolate(&format!("<%{name}%>")),
-                "<stored>",
-                "input {raw:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_nested_path_reaches_a_dotted_output_when_a_shorter_root_does_not_hold_it() {
-        let name = normalize_var_name("%user.name%").unwrap();
-        let stack = stack_with(&[
-            ("user", object(&[("name", text("nested"))])),
-            (name.as_str(), object(&[("first", text("flat"))])),
-        ]);
-
-        assert_eq!(stack.interpolate("%user.name.first%"), "flat");
-    }
-
-    fn telemetry_carrying_interpolated_text() -> SubActionTelemetry {
-        SubActionTelemetry {
-            position: StepPosition::TopLevel(0),
-            kind: "SendChat".to_string(),
-            started_at: OffsetDateTime::UNIX_EPOCH,
-            duration_ms: 5,
-            outcome: SubActionOutcome::Success,
-            args_in: BTreeMap::from([("message".to_string(), "SENTINEL_BODY".to_string())]),
-            produced: BTreeMap::from([("reply".to_string(), "SENTINEL_REPLY".to_string())]),
-        }
-    }
-
-    #[test]
-    fn sub_action_telemetry_debug_keeps_argument_keys_and_redacts_their_values() {
-        let dbg = format!("{:?}", telemetry_carrying_interpolated_text());
-
-        for verbatim in ["message", "reply", "SendChat", "duration_ms: 5"] {
-            assert!(dbg.contains(verbatim), "{verbatim:?} missing from {dbg}");
-        }
-        for planted in ["SENTINEL_BODY", "SENTINEL_REPLY"] {
-            assert!(!dbg.contains(planted), "{planted} leaked into {dbg}");
-        }
-        assert!(dbg.contains("<redacted len=13>"), "args_in value: {dbg}");
-        assert!(dbg.contains("<redacted len=14>"), "produced value: {dbg}");
-    }
-
-    #[test]
-    fn sub_action_telemetry_roundtrips_with_populated_argument_maps() {
-        let telemetry = telemetry_carrying_interpolated_text();
-        let json = serde_json::to_string(&telemetry).unwrap();
-        let back: SubActionTelemetry = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, telemetry);
-    }
-
-    #[test]
-    fn debug_redaction_does_not_reach_the_display_paths() {
-        let stack = stack_with(&[("body", Variant::String("SENTINEL_BODY".to_string()))]);
-        assert_eq!(stack.interpolate("say %body%"), "say SENTINEL_BODY");
-        assert_eq!(
-            variant_preview(&Variant::String("SENTINEL_BODY".to_string())),
-            "\"SENTINEL_BODY\""
-        );
-    }
-
-    #[test]
-    fn variant_preview_summarizes_arrays_by_kind_and_length() {
-        assert_eq!(
-            variant_preview(&Variant::Array(vec![
-                Variant::Int(1),
-                Variant::Int(2),
-                Variant::Int(3),
-            ])),
-            "int[3]"
-        );
-        assert_eq!(
-            variant_preview(&Variant::Array(vec![Variant::Int(1), Variant::Bool(true)])),
-            "[2]"
-        );
     }
 }

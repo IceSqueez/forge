@@ -91,75 +91,80 @@ impl<'a> Iterator for TemplatePieces<'a> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn variable_references_yields_only_names_of_valid_tokens_in_order() {
-        for (template, expected) in [
-            ("%user% gets 50% off", vec!["user"]),
-            ("50%%user%", vec!["user"]),
-            ("% user %", vec![]),
-            ("Discount 50% for %user%!", vec!["user"]),
-            ("%a%%b%", vec!["a", "b"]),
-            ("%user% then %dangling", vec!["user"]),
-            ("50% the prize %user%", vec!["user"]),
-            ("%名前%", vec!["名前"]),
-            ("100%", vec![]),
-            ("%%", vec![]),
-            ("", vec![]),
-            ("%t:HH:mm% for %user%", vec!["t", "user"]),
-            ("%a.b:yyyy%", vec!["a.b"]),
-        ] {
-            assert_eq!(
-                variable_references(template).collect::<Vec<_>>(),
-                expected,
-                "template {template:?}"
-            );
+    #[rstest]
+    #[case::percent_sign_after_token("%user% gets 50% off", vec!["user"])]
+    #[case::percent_sign_before_token("50%%user%", vec!["user"])]
+    #[case::space_padded_name("% user %", vec![])]
+    #[case::trailing_space_in_name("%user %", vec![])]
+    #[case::space_after_percent_sign("Discount 50% for %user%!", vec!["user"])]
+    #[case::adjacent_tokens("%a%%b%", vec!["a", "b"])]
+    #[case::unterminated_tail("%user% then %dangling", vec!["user"])]
+    #[case::percent_sign_then_text_then_token("50% the prize %user%", vec!["user"])]
+    #[case::cjk_name("%名前%", vec!["名前"])]
+    #[case::trailing_percent("100%", vec![])]
+    #[case::double_percent("%%", vec![])]
+    #[case::empty("", vec![])]
+    #[case::formatted_token("%t:HH:mm% for %user%", vec!["t", "user"])]
+    #[case::formatted_dotted_token("%a.b:yyyy%", vec!["a.b"])]
+    fn variable_references_yields_names_of_valid_tokens_in_order(
+        #[case] template: &str,
+        #[case] expected: Vec<&str>,
+    ) {
+        assert_eq!(variable_references(template).collect::<Vec<_>>(), expected);
+    }
+
+    mod template_pieces {
+        use super::*;
+
+        type Reference<'a> = (&'a str, Option<&'a str>, &'a str);
+
+        fn references(template: &str) -> Vec<Reference<'_>> {
+            TemplatePieces::new(template)
+                .filter_map(|piece| match piece {
+                    TemplatePiece::Reference { name, format, raw } => Some((name, format, raw)),
+                    TemplatePiece::Literal(_) => None,
+                })
+                .collect()
         }
-    }
 
-    fn references(template: &str) -> Vec<(&str, Option<&str>, &str)> {
-        TemplatePieces::new(template)
-            .filter_map(|piece| match piece {
-                TemplatePiece::Reference { name, format, raw } => Some((name, format, raw)),
-                TemplatePiece::Literal(_) => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn template_pieces_split_a_formatted_token_at_its_first_colon() {
-        for (template, expected) in [
-            ("%t:HH:mm%", vec![("t", Some("HH:mm"), "%t:HH:mm%")]),
-            ("%a.b:yyyy%", vec![("a.b", Some("yyyy"), "%a.b:yyyy%")]),
-            ("%a:%", vec![("a", Some(""), "%a:%")]),
-            ("%a:b%user%", vec![("a", Some("b"), "%a:b%")]),
-            ("%user%", vec![("user", None, "%user%")]),
-            (
-                "at %t:H% by %user%",
-                vec![("t", Some("H"), "%t:H%"), ("user", None, "%user%")],
-            ),
-        ] {
-            assert_eq!(references(template), expected, "template {template:?}");
+        #[rstest]
+        #[case::colon_inside_format("%t:HH:mm%", vec![("t", Some("HH:mm"), "%t:HH:mm%")])]
+        #[case::dotted_name("%a.b:yyyy%", vec![("a.b", Some("yyyy"), "%a.b:yyyy%")])]
+        #[case::empty_format("%a:%", vec![("a", Some(""), "%a:%")])]
+        #[case::closes_at_next_percent("%a:b%user%", vec![("a", Some("b"), "%a:b%")])]
+        #[case::unformatted("%user%", vec![("user", None, "%user%")])]
+        #[case::formatted_then_unformatted(
+            "at %t:H% by %user%",
+            vec![("t", Some("H"), "%t:H%"), ("user", None, "%user%")]
+        )]
+        fn split_formatted_token_at_its_first_colon(
+            #[case] template: &str,
+            #[case] expected: Vec<Reference<'_>>,
+        ) {
+            assert_eq!(references(template), expected);
         }
-    }
 
-    #[test]
-    fn template_pieces_keep_a_colon_body_literal_when_the_name_part_is_invalid() {
-        for template in ["%:x%", "%a b:x%", "% a:x%", "%a$b:x%", "%:%"] {
-            assert_eq!(references(template), vec![], "template {template:?}");
+        #[rstest]
+        #[case::empty_name("%:x%")]
+        #[case::space_in_name("%a b:x%")]
+        #[case::leading_space("% a:x%")]
+        #[case::symbol_in_name("%a$b:x%")]
+        #[case::colon_only("%:%")]
+        fn keep_colon_body_literal_when_name_part_is_invalid(#[case] template: &str) {
+            assert_eq!(references(template), vec![]);
         }
-    }
 
-    #[test]
-    fn template_pieces_reassemble_into_the_original_template() {
-        for template in [
-            "%t:HH:mm% done",
-            "%a:b%user%",
-            "%a b:x%user%",
-            "%:x% 50% %a:%",
-            "tail %open:HH",
-        ] {
+        #[rstest]
+        #[case::formatted_token("%t:HH:mm% done")]
+        #[case::token_after_formatted_token("%a:b%user%")]
+        #[case::invalid_name_then_token("%a b:x%user%")]
+        #[case::mixed_literals("%:x% 50% %a:%")]
+        #[case::unterminated_tail("tail %open:HH")]
+        fn reassemble_into_original_template(#[case] template: &str) {
             let rebuilt: String = TemplatePieces::new(template)
                 .map(|piece| match piece {
                     TemplatePiece::Literal(text) => text,
@@ -170,21 +175,84 @@ mod tests {
         }
     }
 
-    #[test]
-    fn is_variable_reference_accepts_letters_digits_underscore_dot_and_dash_only() {
-        for name in [
-            "user",
-            "user.name",
-            "a-b",
-            "a_b",
-            "1st",
-            "名前",
-            "користувач",
-        ] {
-            assert!(is_variable_reference(name), "expected accept for {name:?}");
+    mod is_variable_reference {
+        use super::*;
+
+        #[rstest]
+        #[case::letters("user")]
+        #[case::dot("user.name")]
+        #[case::dash("a-b")]
+        #[case::underscore("a_b")]
+        #[case::leading_digit("1st")]
+        #[case::cjk("名前")]
+        #[case::cyrillic("користувач")]
+        fn accepts_name(#[case] name: &str) {
+            assert!(is_variable_reference(name));
         }
-        for name in ["", "a b", " user", "a$b", "a!", "a/b"] {
-            assert!(!is_variable_reference(name), "expected reject for {name:?}");
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::inner_space("a b")]
+        #[case::leading_space(" user")]
+        #[case::dollar("a$b")]
+        #[case::bang("a!")]
+        #[case::slash("a/b")]
+        fn rejects_name(#[case] name: &str) {
+            assert!(!is_variable_reference(name));
+        }
+    }
+
+    #[rstest]
+    #[case::bare("index", "index")]
+    #[case::padded(" index ", "index")]
+    #[case::percent_pair("%index%", "index")]
+    #[case::padded_inside_percent_pair("% index %", "index")]
+    #[case::double_percent_pair("%%x%%", "%x%")]
+    #[case::empty("", "")]
+    #[case::blank("   ", "")]
+    #[case::lone_percent("%", "%")]
+    #[case::empty_percent_pair("%%", "")]
+    #[case::leading_percent_only("%index", "%index")]
+    #[case::trailing_percent_only("index%", "index%")]
+    #[case::dotted("regex.matched", "regex.matched")]
+    #[case::dotted_in_percent_pair("%regex.matched%", "regex.matched")]
+    fn strip_var_decoration_trims_then_peels_one_percent_pair_then_trims(
+        #[case] input: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(strip_var_decoration(input), expected);
+    }
+
+    mod normalize_var_name {
+        use super::*;
+
+        #[rstest]
+        #[case::bare("index", "index")]
+        #[case::percent_pair("%index%", "index")]
+        #[case::padded("  raw_name123  ", "raw_name123")]
+        #[case::padded_inside_percent_pair("%  padded_id  %", "padded_id")]
+        #[case::dotted("%regex.matched%", "regex.matched")]
+        #[case::dashed("a-b", "a-b")]
+        #[case::cyrillic(
+            "%\u{434}\u{43e}\u{43d}\u{430}\u{442}%",
+            "\u{434}\u{43e}\u{43d}\u{430}\u{442}"
+        )]
+        fn accepts_identifier_after_peeling(#[case] input: &str, #[case] expected: &str) {
+            assert_eq!(normalize_var_name(input).as_deref(), Some(expected));
+        }
+
+        #[rstest]
+        #[case::inner_space("has space")]
+        #[case::double_percent_pair("%%x%%")]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::lone_percent("%")]
+        #[case::colon("a:b")]
+        #[case::colon_in_percent_pair("%a:b%")]
+        #[case::slash("a/b")]
+        #[case::combining_mark("\u{438}\u{306}")]
+        fn rejects_non_identifier_after_peeling(#[case] input: &str) {
+            assert_eq!(normalize_var_name(input), None);
         }
     }
 }

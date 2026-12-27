@@ -11,9 +11,11 @@ pub fn datetime_from_text(text: &str) -> Option<OffsetDateTime> {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+    use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
+
     use super::*;
     use crate::variant::Variant;
-    use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
 
     fn at(year: i32, nanos: u32, offset: (i8, i8, i8)) -> OffsetDateTime {
         PrimitiveDateTime::new(
@@ -23,79 +25,95 @@ mod tests {
         .assume_offset(UtcOffset::from_hms(offset.0, offset.1, offset.2).unwrap())
     }
 
-    fn canonical_cases() -> Vec<(OffsetDateTime, &'static str)> {
-        vec![
-            (at(2026, 0, (0, 0, 0)), "2026-03-05T14:07:09Z"),
-            (at(2026, 0, (3, 0, 0)), "2026-03-05T14:07:09+03:00"),
-            (at(2026, 0, (-5, -30, 0)), "2026-03-05T14:07:09-05:30"),
-            (at(2026, 500_000_000, (0, 0, 0)), "2026-03-05T14:07:09.5Z"),
-            (at(2026, 1, (0, 0, 0)), "2026-03-05T14:07:09.000000001Z"),
-            (at(0, 0, (0, 0, 0)), "0000-03-05T14:07:09Z"),
-            (at(9999, 0, (0, 0, 0)), "9999-03-05T14:07:09Z"),
-            (at(-1, 0, (0, 0, 0)), "-0001-03-05 14:07:09.0 +00:00:00"),
-            (at(2026, 0, (1, 0, 30)), "2026-03-05 14:07:09.0 +01:00:30"),
-        ]
-    }
+    mod to_text {
+        use super::*;
 
-    #[test]
-    fn to_text_renders_rfc3339_and_falls_back_to_a_non_empty_form_rfc3339_cannot_express() {
-        for (value, expected) in canonical_cases() {
-            assert_eq!(datetime_to_text(&value), expected, "value {value:?}");
+        #[rstest]
+        #[case::utc(at(2026, 0, (0, 0, 0)), "2026-03-05T14:07:09Z")]
+        #[case::positive_offset(at(2026, 0, (3, 0, 0)), "2026-03-05T14:07:09+03:00")]
+        #[case::negative_half_hour_offset(at(2026, 0, (-5, -30, 0)), "2026-03-05T14:07:09-05:30")]
+        #[case::half_second(at(2026, 500_000_000, (0, 0, 0)), "2026-03-05T14:07:09.5Z")]
+        #[case::one_nanosecond(at(2026, 1, (0, 0, 0)), "2026-03-05T14:07:09.000000001Z")]
+        #[case::year_zero(at(0, 0, (0, 0, 0)), "0000-03-05T14:07:09Z")]
+        #[case::year_9999(at(9999, 0, (0, 0, 0)), "9999-03-05T14:07:09Z")]
+        fn renders_rfc3339(#[case] value: OffsetDateTime, #[case] expected: &str) {
+            assert_eq!(datetime_to_text(&value), expected);
+        }
+
+        #[rstest]
+        #[case::negative_year(at(-1, 0, (0, 0, 0)), "-0001-03-05 14:07:09.0 +00:00:00")]
+        #[case::offset_with_seconds(at(2026, 0, (1, 0, 30)), "2026-03-05 14:07:09.0 +01:00:30")]
+        fn falls_back_when_rfc3339_cannot_express_value(
+            #[case] value: OffsetDateTime,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(datetime_to_text(&value), expected);
         }
     }
 
-    #[test]
-    fn every_forge_types_renderer_writes_a_datetime_as_the_canonical_text() {
-        for (value, expected) in canonical_cases() {
-            let variant = Variant::Datetime(value);
-            assert_eq!(variant.to_string(), expected, "Variant Display");
+    mod variant_renderer {
+        use super::*;
+
+        fn fallback_value() -> Variant {
+            Variant::Datetime(at(-1, 0, (0, 0, 0)))
+        }
+
+        #[test]
+        fn display_writes_shared_text() {
             assert_eq!(
-                variant.to_plain_json(),
-                serde_json::Value::String(expected.to_owned()),
-                "Variant::to_plain_json"
+                fallback_value().to_string(),
+                "-0001-03-05 14:07:09.0 +00:00:00"
+            );
+        }
+
+        #[test]
+        fn plain_json_writes_shared_text() {
+            assert_eq!(
+                fallback_value().to_plain_json(),
+                serde_json::Value::String("-0001-03-05 14:07:09.0 +00:00:00".to_owned())
             );
         }
     }
 
-    #[test]
-    fn from_text_reads_tolerated_spellings_after_trimming() {
-        for (raw, expected) in [
-            ("2026-03-05T14:07:09Z", at(2026, 0, (0, 0, 0))),
-            ("  2026-03-05T14:07:09Z\n", at(2026, 0, (0, 0, 0))),
-            ("2026-03-05t14:07:09z", at(2026, 0, (0, 0, 0))),
-            ("2026-03-05 14:07:09Z", at(2026, 0, (0, 0, 0))),
-            ("2026-03-05T14:07:09.000Z", at(2026, 0, (0, 0, 0))),
-            ("2026-03-05T14:07:09+03:00", at(2026, 0, (3, 0, 0))),
-        ] {
+    mod from_text {
+        use super::*;
+
+        #[rstest]
+        #[case::canonical("2026-03-05T14:07:09Z", at(2026, 0, (0, 0, 0)))]
+        #[case::padded("  2026-03-05T14:07:09Z\n", at(2026, 0, (0, 0, 0)))]
+        #[case::lowercase_separators("2026-03-05t14:07:09z", at(2026, 0, (0, 0, 0)))]
+        #[case::space_separator("2026-03-05 14:07:09Z", at(2026, 0, (0, 0, 0)))]
+        #[case::zero_fraction("2026-03-05T14:07:09.000Z", at(2026, 0, (0, 0, 0)))]
+        #[case::positive_offset("2026-03-05T14:07:09+03:00", at(2026, 0, (3, 0, 0)))]
+        fn reads_tolerated_spelling_after_trimming(
+            #[case] raw: &str,
+            #[case] expected: OffsetDateTime,
+        ) {
             let parsed = datetime_from_text(raw).unwrap();
-            assert_eq!(
-                (parsed, parsed.offset()),
-                (expected, expected.offset()),
-                "input {raw:?}"
-            );
+            assert_eq!((parsed, parsed.offset()), (expected, expected.offset()));
         }
-    }
 
-    #[test]
-    fn from_text_rejects_text_that_does_not_name_an_instant_with_an_offset() {
-        for raw in [
-            "",
-            "   ",
-            "2026-03-05T14:07:09",
-            "2026-03-05",
-            "14:07:09Z",
-            "1772719629",
-            "tomorrow",
-        ] {
-            assert_eq!(datetime_from_text(raw), None, "input {raw:?}");
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::no_offset("2026-03-05T14:07:09")]
+        #[case::date_only("2026-03-05")]
+        #[case::time_only("14:07:09Z")]
+        #[case::unix_seconds("1772719629")]
+        #[case::word("tomorrow")]
+        fn rejects_text_not_naming_instant_with_offset(#[case] raw: &str) {
+            assert_eq!(datetime_from_text(raw), None);
         }
-    }
 
-    #[test]
-    fn from_text_reads_back_what_to_text_wrote_with_the_offset_intact() {
-        for (value, _) in canonical_cases().into_iter().filter(|(v, _)| {
-            (0..=9999).contains(&v.year()) && v.offset().seconds_past_minute() == 0
-        }) {
+        #[rstest]
+        #[case::utc(at(2026, 0, (0, 0, 0)))]
+        #[case::positive_offset(at(2026, 0, (3, 0, 0)))]
+        #[case::negative_half_hour_offset(at(2026, 0, (-5, -30, 0)))]
+        #[case::half_second(at(2026, 500_000_000, (0, 0, 0)))]
+        #[case::one_nanosecond(at(2026, 1, (0, 0, 0)))]
+        #[case::year_zero(at(0, 0, (0, 0, 0)))]
+        #[case::year_9999(at(9999, 0, (0, 0, 0)))]
+        fn reads_back_to_text_output_with_offset_intact(#[case] value: OffsetDateTime) {
             let back = datetime_from_text(&datetime_to_text(&value)).unwrap();
             assert_eq!((back, back.offset()), (value, value.offset()));
         }

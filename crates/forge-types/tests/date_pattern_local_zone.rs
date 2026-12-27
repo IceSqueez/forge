@@ -49,9 +49,9 @@ fn local_zone_follows_kyiv_fall_back_on_last_october_sunday() {
 }
 
 #[test]
-fn local_zone_renders_a_negative_half_hour_offset() {
+fn local_zone_renders_negative_half_hour_offset() {
     if !in_child_zone(
-        "local_zone_renders_a_negative_half_hour_offset",
+        "local_zone_renders_negative_half_hour_offset",
         "America/St_Johns",
     ) {
         return;
@@ -63,8 +63,8 @@ fn local_zone_renders_a_negative_half_hour_offset() {
 }
 
 #[test]
-fn local_zone_ignores_the_input_offset() {
-    if !in_child_zone("local_zone_ignores_the_input_offset", "Europe/Kyiv") {
+fn local_zone_ignores_input_offset() {
+    if !in_child_zone("local_zone_ignores_input_offset", "Europe/Kyiv") {
         return;
     }
     let tokyo =
@@ -73,8 +73,8 @@ fn local_zone_ignores_the_input_offset() {
 }
 
 #[test]
-fn utc_zone_ignores_the_system_zone() {
-    if !in_child_zone("utc_zone_ignores_the_system_zone", "Europe/Kyiv") {
+fn utc_zone_ignores_system_zone() {
+    if !in_child_zone("utc_zone_ignores_system_zone", "Europe/Kyiv") {
         return;
     }
     let rendered = DatePattern::parse(FULL_PATTERN).unwrap().format(
@@ -86,18 +86,28 @@ fn utc_zone_ignores_the_system_zone() {
 }
 
 #[test]
-fn local_zone_falls_back_to_utc_outside_the_supported_range() {
+fn local_zone_renders_last_supported_instant_in_local_time() {
     if !in_child_zone(
-        "local_zone_falls_back_to_utc_outside_the_supported_range",
+        "local_zone_renders_last_supported_instant_in_local_time",
+        "Europe/Kyiv",
+    ) {
+        return;
+    }
+    assert_eq!(
+        local(FULL_PATTERN, utc(9999, Month::December, 30, (21, 0, 0))),
+        "9999-12-30 23:00:00 +02:00"
+    );
+}
+
+#[test]
+fn local_zone_falls_back_to_utc_outside_supported_range() {
+    if !in_child_zone(
+        "local_zone_falls_back_to_utc_outside_supported_range",
         "Europe/Kyiv",
     ) {
         return;
     }
     for (instant, expected) in [
-        (
-            utc(9999, Month::December, 30, (21, 0, 0)),
-            "9999-12-30 23:00:00 +02:00",
-        ),
         (
             utc(9999, Month::December, 31, (23, 0, 0)),
             "9999-12-31 23:00:00 +00:00",
@@ -112,9 +122,9 @@ fn local_zone_falls_back_to_utc_outside_the_supported_range() {
 }
 
 #[test]
-fn parse_text_in_the_local_zone_reads_kyiv_civil_time_and_keeps_its_offset() {
+fn parse_text_in_local_zone_reads_kyiv_civil_time_with_its_offset() {
     if !in_child_zone(
-        "parse_text_in_the_local_zone_reads_kyiv_civil_time_and_keeps_its_offset",
+        "parse_text_in_local_zone_reads_kyiv_civil_time_with_its_offset",
         "Europe/Kyiv",
     ) {
         return;
@@ -141,7 +151,10 @@ fn parse_text_in_the_local_zone_reads_kyiv_civil_time_and_keeps_its_offset() {
         let parsed = pattern
             .parse_text(text, PatternZone::Local, NamesLanguage::En)
             .unwrap();
-        assert_eq!(parsed, instant, "{text}");
-        assert_eq!(parsed.offset().whole_hours(), offset_hours, "{text}");
+        assert_eq!(
+            (parsed, parsed.offset().whole_hours()),
+            (instant, offset_hours),
+            "{text}"
+        );
     }
 }

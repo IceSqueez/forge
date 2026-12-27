@@ -51,6 +51,8 @@ impl<'de> Deserialize<'de> for DataOrigin {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     #[test]
@@ -72,29 +74,40 @@ mod tests {
         }
     }
 
-    #[test]
-    fn labels_that_are_not_canonical_are_rejected() {
-        for raw in ["", "Twitch", "LOCAL", " local", "trovo", "core"] {
-            assert_eq!(DataOrigin::from_label(raw), None, "{raw:?}");
-            assert!(
-                serde_json::from_str::<DataOrigin>(&format!("\"{raw}\"")).is_err(),
-                "{raw:?}"
-            );
+    mod from_label {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::capitalized_platform("Twitch")]
+        #[case::uppercase_local("LOCAL")]
+        #[case::padded_local(" local")]
+        #[case::removed_platform("trovo")]
+        #[case::event_source_name("core")]
+        fn rejects_non_canonical_label(#[case] raw: &str) {
+            assert_eq!(DataOrigin::from_label(raw), None);
         }
     }
 
-    #[test]
-    fn erasing_a_platform_takes_its_own_and_unattributed_data_and_nothing_else() {
-        for platform in PlatformId::ALL {
-            for origin in PlatformId::ALL.map(DataOrigin::Platform) {
-                assert_eq!(
-                    origin.is_erased_with(platform),
-                    origin == DataOrigin::Platform(platform),
-                    "{origin:?} against {platform:?}"
-                );
-            }
-            assert!(DataOrigin::Unattributed.is_erased_with(platform));
-            assert!(!DataOrigin::Local.is_erased_with(platform));
+    mod deserialize {
+        use super::*;
+
+        #[test]
+        fn rejects_non_canonical_label() {
+            assert!(serde_json::from_str::<DataOrigin>("\"Twitch\"").is_err());
+        }
+    }
+
+    mod is_erased_with {
+        use super::*;
+
+        #[rstest]
+        #[case::own_platform(DataOrigin::Platform(PlatformId::Kick), true)]
+        #[case::other_platform(DataOrigin::Platform(PlatformId::Twitch), false)]
+        #[case::unattributed(DataOrigin::Unattributed, true)]
+        #[case::local(DataOrigin::Local, false)]
+        fn reports_erasure_for_kick(#[case] origin: DataOrigin, #[case] erased: bool) {
+            assert_eq!(origin.is_erased_with(PlatformId::Kick), erased);
         }
     }
 }

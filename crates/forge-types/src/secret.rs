@@ -75,46 +75,38 @@ mod tests {
         value: Secret,
     }
 
-    #[test]
-    fn every_family_member_debug_names_its_type_around_the_bare_marker() {
-        for (rendered, name) in [
-            (format!("{:?}", Secret::new(SENTINEL)), "Secret"),
-            (format!("{:?}", OAuthToken::new(SENTINEL)), "OAuthToken"),
-            (
-                format!("{:?}", ClipCapability::new(SENTINEL)),
-                "ClipCapability",
-            ),
-            (
-                format!("{:?}", OverlayCredential::new(SENTINEL)),
-                "OverlayCredential",
-            ),
-            (format!("{:?}", RemoteClipId::new(SENTINEL)), "RemoteClipId"),
-        ] {
-            assert_eq!(rendered, format!("{name}(<redacted>)"));
-        }
+    #[rstest::rstest]
+    #[case::secret(format!("{:?}", Secret::new(SENTINEL)), "Secret")]
+    #[case::oauth_token(format!("{:?}", OAuthToken::new(SENTINEL)), "OAuthToken")]
+    #[case::clip_capability(format!("{:?}", ClipCapability::new(SENTINEL)), "ClipCapability")]
+    #[case::overlay_credential(
+        format!("{:?}", OverlayCredential::new(SENTINEL)),
+        "OverlayCredential"
+    )]
+    #[case::remote_clip_id(format!("{:?}", RemoteClipId::new(SENTINEL)), "RemoteClipId")]
+    fn debug_names_type_around_bare_marker(#[case] rendered: String, #[case] name: &str) {
+        assert_eq!(rendered, format!("{name}(<redacted>)"));
     }
 
-    #[test]
-    fn a_stored_field_keeps_the_exact_bytes_of_a_plain_string_across_escapes_and_unicode() {
-        for stored in [
-            r#"{"value":"plain"}"#,
-            r#"{"value":""}"#,
-            r#"{"value":"quote\" back\\ line\n"}"#,
-            r#"{"value":"токен-🔑"}"#,
-        ] {
-            let parsed: StoredField = serde_json::from_str(stored).expect("a saved field loads");
+    mod stored_field {
+        use super::*;
 
-            assert_eq!(serde_json::to_string(&parsed).expect("serialize"), stored);
+        #[rstest::rstest]
+        #[case::plain(r#"{"value":"plain"}"#)]
+        #[case::empty(r#"{"value":""}"#)]
+        #[case::escapes(r#"{"value":"quote\" back\\ line\n"}"#)]
+        #[case::unicode(r#"{"value":"токен-🔑"}"#)]
+        fn keeps_exact_bytes_of_plain_string(#[case] stored: &str) {
+            let parsed: StoredField = serde_json::from_str(stored).unwrap();
+            assert_eq!(serde_json::to_string(&parsed).unwrap(), stored);
         }
-    }
 
-    #[test]
-    fn a_stored_field_that_is_not_a_string_is_refused() {
-        for stored in [r#"{"value":42}"#, r#"{"value":null}"#, r#"{"value":["x"]}"#] {
-            assert!(
-                serde_json::from_str::<StoredField>(stored).is_err(),
-                "{stored}"
-            );
+        #[rstest::rstest]
+        #[case::number(r#"{"value":42}"#)]
+        #[case::null(r#"{"value":null}"#)]
+        #[case::array(r#"{"value":["x"]}"#)]
+        fn refuses_value_that_is_not_string(#[case] stored: &str) {
+            assert!(serde_json::from_str::<StoredField>(stored).is_err());
         }
     }
 }

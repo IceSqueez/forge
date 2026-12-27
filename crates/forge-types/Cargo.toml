@@ -21,6 +21,7 @@ ulid = { workspace = true }
 
 [dev-dependencies]
 forge-types = { path = ".", features = ["test-support"] }
+rstest = { workspace = true }
 
 [features]
 test-support = []

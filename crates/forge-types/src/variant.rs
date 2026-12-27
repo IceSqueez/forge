@@ -401,8 +401,10 @@ pub fn variant_preview(value: &Variant) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rstest::rstest;
     use serde_json::json;
+
+    use super::*;
 
     fn nested_arrays(depth: u8) -> serde_json::Value {
         let mut value = json!("leaf");
@@ -418,133 +420,6 @@ mod tests {
 
     fn object_of(len: usize) -> serde_json::Value {
         serde_json::Value::Object((0..len).map(|i| (i.to_string(), json!(i))).collect())
-    }
-
-    #[test]
-    fn float_rejects_non_finite_values_naming_the_reason() {
-        for (value, expected) in [
-            (f64::NAN, "NaN"),
-            (f64::INFINITY, "infinite"),
-            (f64::NEG_INFINITY, "infinite"),
-        ] {
-            assert!(
-                matches!(
-                    Variant::float(value),
-                    Err(TypesError::InvalidFloat { reason }) if reason == expected
-                ),
-                "{value}"
-            );
-        }
-    }
-
-    #[test]
-    fn float_accepts_finite_value() {
-        let v = Variant::float(1.5).unwrap();
-        assert_eq!(v.as_float(), Some(1.5));
-    }
-
-    #[test]
-    fn serde_roundtrip_each_variant() {
-        let mut obj_map = BTreeMap::new();
-        obj_map.insert("x".to_owned(), Variant::Int(99));
-        for v in [
-            Variant::Int(42),
-            Variant::float(1.25).unwrap(),
-            Variant::Bool(false),
-            Variant::String("hello".into()),
-            Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH),
-            Variant::Array(vec![Variant::Int(1), Variant::Bool(true)]),
-            Variant::Object(obj_map),
-        ] {
-            let json = serde_json::to_string(&v).unwrap();
-            let back: Variant = serde_json::from_str(&json).unwrap();
-            assert_eq!(v, back);
-        }
-    }
-
-    #[test]
-    fn serde_format_is_adjacently_tagged() {
-        let v = Variant::Int(7);
-        let json = serde_json::to_value(&v).unwrap();
-        assert_eq!(json["type"], "int");
-        assert_eq!(json["value"], 7);
-    }
-
-    #[test]
-    fn from_json_null_returns_error() {
-        assert!(matches!(
-            Variant::from_json(json!(null)),
-            Err(TypesError::NullNotSupported)
-        ));
-    }
-
-    #[test]
-    fn from_json_string_stays_string_not_promoted() {
-        let v = Variant::from_json(json!("2026-05-16T00:00:00Z")).unwrap();
-        assert!(
-            v.is_string(),
-            "RFC3339-looking strings must NOT be promoted to Datetime"
-        );
-    }
-
-    #[test]
-    fn from_json_roundtrip_via_to_json() {
-        let original = Variant::Array(vec![
-            Variant::Int(1),
-            Variant::String("test".into()),
-            Variant::Bool(false),
-        ]);
-        let json = original.to_json();
-        let back = Variant::from_json(json).unwrap();
-        assert_eq!(original, back);
-    }
-
-    #[test]
-    fn from_json_rejects_a_value_one_past_the_depth_and_size_limits() {
-        for (label, value) in [
-            ("depth", nested_arrays(MAX_DEPTH + 1)),
-            ("array length", array_of(MAX_COLLECTION_LEN + 1)),
-            ("object keys", object_of(MAX_COLLECTION_LEN + 1)),
-        ] {
-            assert!(
-                matches!(
-                    Variant::from_json(value),
-                    Err(TypesError::JsonConversion(_))
-                ),
-                "{label} over the limit must fail"
-            );
-        }
-    }
-
-    #[test]
-    fn from_json_accepts_a_value_sitting_exactly_on_the_depth_and_size_limits() {
-        for (label, value) in [
-            ("depth", nested_arrays(MAX_DEPTH)),
-            ("array length", array_of(MAX_COLLECTION_LEN)),
-            ("object keys", object_of(MAX_COLLECTION_LEN)),
-        ] {
-            assert!(
-                Variant::from_json(value).is_ok(),
-                "{label} at the limit must be accepted"
-            );
-        }
-    }
-
-    #[test]
-    fn from_plain_json_enforces_the_same_depth_and_size_limits_as_the_tagged_form() {
-        for (label, value) in [
-            ("depth", nested_arrays(MAX_DEPTH + 1)),
-            ("array length", array_of(MAX_COLLECTION_LEN + 1)),
-            ("object keys", object_of(MAX_COLLECTION_LEN + 1)),
-        ] {
-            assert!(
-                matches!(
-                    Variant::from_plain_json(value),
-                    Err(TypesError::JsonConversion(_))
-                ),
-                "{label} over the limit must fail in the plain form too"
-            );
-        }
     }
 
     fn tagged_array(len: usize) -> serde_json::Value {
@@ -574,184 +449,245 @@ mod tests {
         value
     }
 
-    #[test]
-    fn tagged_collections_obey_the_same_size_limit_as_plain_ones() {
-        for (name, at_limit, over_limit) in [
-            (
-                "array",
-                tagged_array(MAX_COLLECTION_LEN),
-                tagged_array(MAX_COLLECTION_LEN + 1),
-            ),
-            (
-                "object",
-                tagged_object(MAX_COLLECTION_LEN),
-                tagged_object(MAX_COLLECTION_LEN + 1),
-            ),
-        ] {
-            assert!(Variant::from_json(at_limit).is_ok(), "{name} at the limit");
-            assert!(
-                matches!(
-                    Variant::from_json(over_limit),
-                    Err(TypesError::JsonConversion(_))
-                ),
-                "{name} over the limit"
-            );
-        }
+    fn is_conversion_error(result: Result<Variant, TypesError>) -> bool {
+        matches!(result, Err(TypesError::JsonConversion(_)))
     }
 
-    #[test]
-    fn tagged_nesting_past_the_depth_limit_is_refused() {
-        assert!(matches!(
-            Variant::from_json(nested_tagged_arrays(MAX_DEPTH + 1)),
-            Err(TypesError::JsonConversion(_))
-        ));
+    fn object(fields: &[(&str, Variant)]) -> Variant {
+        Variant::Object(
+            fields
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
+                .collect(),
+        )
     }
 
-    #[test]
-    fn a_value_on_the_depth_limit_survives_a_tagged_round_trip() {
-        let value = nested_variant_arrays(MAX_DEPTH);
-
-        assert_eq!(Variant::from_json(value.to_json()).unwrap(), value);
-    }
-
-    #[test]
-    fn an_object_with_type_and_value_keys_survives_a_tagged_round_trip() {
-        let value = Variant::Object(BTreeMap::from([
-            ("type".to_owned(), Variant::String("array".to_owned())),
-            ("value".to_owned(), Variant::Int(7)),
-        ]));
-
-        assert_eq!(Variant::from_json(value.to_json()).unwrap(), value);
-    }
-
-    #[test]
-    fn a_malformed_tagged_pair_is_refused() {
-        for bad in [
-            json!({ "type": "array", "value": 1 }),
-            json!({ "type": "object", "value": [] }),
-            json!({ "type": "unheard_of", "value": 1 }),
-        ] {
-            assert!(
-                matches!(
-                    Variant::from_json(bad.clone()),
-                    Err(TypesError::JsonConversion(_))
-                ),
-                "{bad}"
-            );
-        }
-    }
-
-    #[test]
-    fn from_plain_json_keeps_a_type_value_pair_as_a_plain_object() {
-        let tagged = json!({ "type": "int", "value": 7 });
-
+    #[rstest]
+    #[case::nan(f64::NAN, "NaN")]
+    #[case::positive_infinity(f64::INFINITY, "infinite")]
+    #[case::negative_infinity(f64::NEG_INFINITY, "infinite")]
+    fn float_rejects_non_finite_value_naming_reason(
+        #[case] value: f64,
+        #[case] expected: &'static str,
+    ) {
         assert_eq!(
-            Variant::from_json(tagged.clone()).unwrap(),
-            Variant::Int(7),
-            "the tagged form is the wire encoding from_json decodes"
-        );
-
-        let plain = Variant::from_plain_json(tagged).unwrap();
-        let map = plain.as_object().unwrap();
-        assert_eq!(map.get("type"), Some(&Variant::String("int".into())));
-        assert_eq!(map.get("value"), Some(&Variant::Int(7)));
-    }
-
-    #[test]
-    fn from_plain_json_keeps_a_type_value_pair_plain_below_the_top_level() {
-        let value = json!({
-            "payload": [{ "type": "datetime", "value": "1970-01-01T00:00:00Z" }]
-        });
-
-        let parsed = Variant::from_plain_json(value).unwrap();
-        let inner = &parsed.as_object().unwrap()["payload"].as_array().unwrap()[0];
-
-        assert!(
-            inner.is_object(),
-            "the plain form must not decode a tag it meets at depth: {inner:?}"
+            Variant::float(value),
+            Err(TypesError::InvalidFloat { reason: expected })
         );
     }
 
-    #[test]
-    fn from_plain_json_rejects_null_wherever_it_appears() {
-        for value in [json!(null), json!([1, null]), json!({ "a": { "b": null } })] {
-            assert!(
-                matches!(
-                    Variant::from_plain_json(value.clone()),
-                    Err(TypesError::NullNotSupported)
-                ),
-                "value {value}"
-            );
-        }
-    }
+    mod tagged_json {
+        use super::*;
 
-    #[test]
-    fn from_plain_json_reads_whole_numbers_as_int_and_everything_else_as_float() {
-        for (raw, expected) in [
-            ("0", Variant::Int(0)),
-            ("-3", Variant::Int(-3)),
-            ("9223372036854775807", Variant::Int(i64::MAX)),
-            ("-9223372036854775808", Variant::Int(i64::MIN)),
-            ("1.0", Variant::float(1.0).unwrap()),
-            ("-0.5", Variant::float(-0.5).unwrap()),
-            ("1e3", Variant::float(1000.0).unwrap()),
-            (
-                "9223372036854775808",
-                Variant::float(9223372036854775808.0).unwrap(),
-            ),
-        ] {
-            let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        #[rstest]
+        #[case::int(Variant::Int(42), json!({ "type": "int", "value": 42 }))]
+        #[case::float(Variant::float(1.25).unwrap(), json!({ "type": "float", "value": 1.25 }))]
+        #[case::bool(Variant::Bool(false), json!({ "type": "bool", "value": false }))]
+        #[case::string(Variant::String("hello".into()), json!({ "type": "string", "value": "hello" }))]
+        #[case::datetime(
+            Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH),
+            json!({ "type": "datetime", "value": "1970-01-01T00:00:00Z" })
+        )]
+        #[case::array(
+            Variant::Array(vec![Variant::Int(1), Variant::Bool(true)]),
+            json!({ "type": "array", "value": [
+                { "type": "int", "value": 1 },
+                { "type": "bool", "value": true },
+            ] })
+        )]
+        #[case::object(
+            object(&[("x", Variant::Int(99))]),
+            json!({ "type": "object", "value": { "x": { "type": "int", "value": 99 } } })
+        )]
+        fn each_kind_round_trips_through_adjacently_tagged_wire_shape(
+            #[case] value: Variant,
+            #[case] wire: serde_json::Value,
+        ) {
             assert_eq!(
-                Variant::from_plain_json(value).unwrap(),
-                expected,
-                "input {raw}"
+                (value.to_json(), Variant::from_json(wire.clone()).unwrap()),
+                (wire, value)
+            );
+        }
+
+        #[test]
+        fn from_json_rejects_null() {
+            assert_eq!(
+                Variant::from_json(json!(null)),
+                Err(TypesError::NullNotSupported)
+            );
+        }
+
+        #[test]
+        fn from_json_keeps_rfc3339_looking_string_as_string() {
+            assert_eq!(
+                Variant::from_json(json!("2026-05-16T00:00:00Z")),
+                Ok(Variant::String("2026-05-16T00:00:00Z".into()))
+            );
+        }
+
+        #[rstest]
+        #[case::depth(nested_arrays(MAX_DEPTH))]
+        #[case::array_length(array_of(MAX_COLLECTION_LEN))]
+        #[case::object_keys(object_of(MAX_COLLECTION_LEN))]
+        #[case::tagged_array_length(tagged_array(MAX_COLLECTION_LEN))]
+        #[case::tagged_object_keys(tagged_object(MAX_COLLECTION_LEN))]
+        fn from_json_accepts_value_exactly_on_limit(#[case] value: serde_json::Value) {
+            assert!(Variant::from_json(value).is_ok());
+        }
+
+        #[rstest]
+        #[case::depth(nested_arrays(MAX_DEPTH + 1))]
+        #[case::array_length(array_of(MAX_COLLECTION_LEN + 1))]
+        #[case::object_keys(object_of(MAX_COLLECTION_LEN + 1))]
+        #[case::tagged_array_length(tagged_array(MAX_COLLECTION_LEN + 1))]
+        #[case::tagged_object_keys(tagged_object(MAX_COLLECTION_LEN + 1))]
+        #[case::tagged_depth(nested_tagged_arrays(MAX_DEPTH + 1))]
+        fn from_json_rejects_value_one_past_limit(#[case] value: serde_json::Value) {
+            assert!(is_conversion_error(Variant::from_json(value)));
+        }
+
+        #[test]
+        fn value_on_depth_limit_survives_round_trip() {
+            let value = nested_variant_arrays(MAX_DEPTH);
+            assert_eq!(Variant::from_json(value.to_json()).unwrap(), value);
+        }
+
+        #[test]
+        fn object_with_type_and_value_keys_survives_round_trip() {
+            let value = object(&[
+                ("type", Variant::String("array".to_owned())),
+                ("value", Variant::Int(7)),
+            ]);
+            assert_eq!(Variant::from_json(value.to_json()).unwrap(), value);
+        }
+
+        #[rstest]
+        #[case::array_tag_on_scalar(json!({ "type": "array", "value": 1 }))]
+        #[case::object_tag_on_array(json!({ "type": "object", "value": [] }))]
+        #[case::unknown_tag(json!({ "type": "unheard_of", "value": 1 }))]
+        fn from_json_refuses_malformed_tagged_pair(#[case] bad: serde_json::Value) {
+            assert!(is_conversion_error(Variant::from_json(bad)));
+        }
+    }
+
+    mod plain_json {
+        use super::*;
+
+        #[rstest]
+        #[case::depth(nested_arrays(MAX_DEPTH + 1))]
+        #[case::array_length(array_of(MAX_COLLECTION_LEN + 1))]
+        #[case::object_keys(object_of(MAX_COLLECTION_LEN + 1))]
+        fn from_plain_json_rejects_value_one_past_limit(#[case] value: serde_json::Value) {
+            assert!(is_conversion_error(Variant::from_plain_json(value)));
+        }
+
+        #[test]
+        fn from_plain_json_keeps_type_value_pair_as_plain_object() {
+            assert_eq!(
+                Variant::from_plain_json(json!({ "type": "int", "value": 7 })),
+                Ok(object(&[
+                    ("type", Variant::String("int".into())),
+                    ("value", Variant::Int(7)),
+                ]))
+            );
+        }
+
+        #[test]
+        fn from_plain_json_keeps_type_value_pair_plain_below_top_level() {
+            let value = json!({
+                "payload": [{ "type": "datetime", "value": "1970-01-01T00:00:00Z" }]
+            });
+
+            let parsed = Variant::from_plain_json(value).unwrap();
+            let inner = &parsed.as_object().unwrap()["payload"].as_array().unwrap()[0];
+
+            assert!(inner.is_object(), "{inner:?}");
+        }
+
+        #[rstest]
+        #[case::top_level(json!(null))]
+        #[case::array_item(json!([1, null]))]
+        #[case::nested_field(json!({ "a": { "b": null } }))]
+        fn from_plain_json_rejects_null_wherever_it_appears(#[case] value: serde_json::Value) {
+            assert_eq!(
+                Variant::from_plain_json(value),
+                Err(TypesError::NullNotSupported)
+            );
+        }
+
+        #[rstest]
+        #[case::zero("0", 0)]
+        #[case::negative("-3", -3)]
+        #[case::largest("9223372036854775807", i64::MAX)]
+        #[case::smallest("-9223372036854775808", i64::MIN)]
+        fn from_plain_json_reads_whole_numbers_as_int(#[case] raw: &str, #[case] expected: i64) {
+            let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(Variant::from_plain_json(value), Ok(Variant::Int(expected)));
+        }
+
+        #[rstest]
+        #[case::integral_fraction("1.0", 1.0)]
+        #[case::negative_fraction("-0.5", -0.5)]
+        #[case::exponent("1e3", 1000.0)]
+        #[case::past_i64("9223372036854775808", 9223372036854775808.0)]
+        fn from_plain_json_reads_other_numbers_as_float(#[case] raw: &str, #[case] expected: f64) {
+            let value: serde_json::Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(Variant::from_plain_json(value), Variant::float(expected));
+        }
+
+        #[test]
+        fn value_without_datetime_survives_round_trip() {
+            let tagged_looking = object(&[
+                ("type", Variant::String("int".into())),
+                ("value", Variant::Int(7)),
+            ]);
+            let original = object(&[
+                ("count", Variant::Int(-1)),
+                ("ratio", Variant::float(0.25).unwrap()),
+                ("label", Variant::String("1970-01-01T00:00:00Z".into())),
+                (
+                    "nested",
+                    Variant::Array(vec![
+                        Variant::Bool(false),
+                        tagged_looking,
+                        Variant::Array(vec![]),
+                    ]),
+                ),
+            ]);
+
+            assert_eq!(
+                Variant::from_plain_json(original.to_plain_json()).unwrap(),
+                original
+            );
+        }
+
+        #[test]
+        fn datetime_comes_back_from_round_trip_as_its_rfc3339_string() {
+            let original = Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH);
+
+            assert_eq!(
+                Variant::from_plain_json(original.to_plain_json()).unwrap(),
+                Variant::String("1970-01-01T00:00:00Z".into())
             );
         }
     }
 
-    #[test]
-    fn a_value_without_a_datetime_survives_a_plain_json_round_trip() {
-        let mut tagged_looking = BTreeMap::new();
-        tagged_looking.insert("type".to_owned(), Variant::String("int".into()));
-        tagged_looking.insert("value".to_owned(), Variant::Int(7));
+    mod variant_kind {
+        use super::*;
 
-        let mut root = BTreeMap::new();
-        root.insert("count".to_owned(), Variant::Int(-1));
-        root.insert("ratio".to_owned(), Variant::float(0.25).unwrap());
-        root.insert(
-            "label".to_owned(),
-            Variant::String("1970-01-01T00:00:00Z".into()),
-        );
-        root.insert(
-            "nested".to_owned(),
-            Variant::Array(vec![
-                Variant::Bool(false),
-                Variant::Object(tagged_looking),
-                Variant::Array(vec![]),
-            ]),
-        );
-        let original = Variant::Object(root);
-
-        assert_eq!(
-            Variant::from_plain_json(original.to_plain_json()).unwrap(),
-            original
-        );
-    }
-
-    #[test]
-    fn a_datetime_comes_back_from_a_plain_json_round_trip_as_its_rfc3339_string() {
-        let original = Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH);
-
-        assert_eq!(
-            Variant::from_plain_json(original.to_plain_json()).unwrap(),
-            Variant::String("1970-01-01T00:00:00Z".into()),
-            "plain JSON carries no type tag, so the caller has to re-parse timestamps itself"
-        );
-    }
-
-    #[test]
-    fn variant_kind_display_and_from_str_round_trip_through_its_serde_name() {
-        for kind in VariantKind::ALL {
+        #[rstest]
+        fn display_parses_back_through_from_str_as_serde_name(
+            #[values(
+                VariantKind::Int,
+                VariantKind::Float,
+                VariantKind::Bool,
+                VariantKind::String,
+                VariantKind::Datetime,
+                VariantKind::Array,
+                VariantKind::Object
+            )]
+            kind: VariantKind,
+        ) {
             let serde_name = serde_json::to_value(kind).unwrap();
 
             assert_eq!(
@@ -759,100 +695,129 @@ mod tests {
                     serde_name.as_str(),
                     kind.to_string().parse::<VariantKind>().ok()
                 ),
-                (Some(kind.to_string().as_str()), Some(kind)),
-                "kind {kind:?}"
+                (Some(kind.to_string().as_str()), Some(kind))
+            );
+        }
+
+        #[rstest]
+        #[case::uppercase("INT")]
+        #[case::capitalized("Float")]
+        #[case::uppercase_bool("BOOL")]
+        #[case::unknown_binary("binary")]
+        #[case::unknown_number("number")]
+        #[case::empty("")]
+        #[case::leading_space(" int")]
+        #[case::trailing_space("int ")]
+        fn from_str_rejects_non_canonical_name_echoing_input(#[case] name: &str) {
+            assert_eq!(
+                name.parse::<VariantKind>(),
+                Err(TypesError::UnknownTypeTag(name.to_owned()))
             );
         }
     }
 
-    #[test]
-    fn variant_kind_from_str_rejects_non_canonical_names_echoing_the_input() {
-        for name in [
-            "INT", "Float", "BOOL", "binary", "number", "", " int", "int ",
-        ] {
-            let parsed = name.parse::<VariantKind>();
+    mod display {
+        use super::*;
 
-            assert!(
-                matches!(&parsed, Err(TypesError::UnknownTypeTag(tag)) if tag == name),
-                "name {name:?}: {parsed:?}"
+        #[rstest]
+        #[case::array(Variant::Array(vec![Variant::Int(1), Variant::Int(2)]), "[2 items]")]
+        #[case::object(object(&[("a", Variant::Int(1))]), "{1 keys}")]
+        fn shows_collection_item_or_key_count(#[case] value: Variant, #[case] expected: &str) {
+            assert_eq!(value.to_string(), expected);
+        }
+
+        #[test]
+        fn renders_string_verbatim() {
+            assert_eq!(
+                Variant::String("SENTINEL_BODY".into()).to_string(),
+                "SENTINEL_BODY"
             );
         }
     }
 
-    #[test]
-    fn collections_display_as_their_item_or_key_count() {
-        let arr = Variant::Array(vec![Variant::Int(1), Variant::Int(2)]);
-        assert_eq!(arr.to_string(), "[2 items]");
+    mod display_scalar {
+        use super::*;
 
-        let mut map = BTreeMap::new();
-        map.insert("a".to_owned(), Variant::Int(1));
-        let obj = Variant::Object(map);
-        assert_eq!(obj.to_string(), "{1 keys}");
-    }
+        #[rstest]
+        #[case::positive_int(Variant::Int(42), "42")]
+        #[case::negative_int(Variant::Int(-7), "-7")]
+        #[case::float(Variant::float(1.5).unwrap(), "1.5")]
+        #[case::true_bool(Variant::Bool(true), "true")]
+        #[case::false_bool(Variant::Bool(false), "false")]
+        #[case::string(Variant::String("hello world".into()), "hello world")]
+        #[case::datetime(
+            Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH),
+            "1970-01-01T00:00:00Z"
+        )]
+        fn renders_scalar_verbatim(#[case] value: Variant, #[case] expected: &str) {
+            assert_eq!(display_scalar(&value), expected);
+        }
 
-    #[test]
-    fn display_scalar_renders_scalars_verbatim_and_containers_as_summary() {
-        let mut obj = BTreeMap::new();
-        obj.insert("a".to_owned(), Variant::Int(1));
-        obj.insert("b".to_owned(), Variant::Int(2));
-        let cases: Vec<(Variant, &str)> = vec![
-            (Variant::Int(42), "42"),
-            (Variant::Int(-7), "-7"),
-            (Variant::float(1.5).unwrap(), "1.5"),
-            (Variant::Bool(true), "true"),
-            (Variant::Bool(false), "false"),
-            (Variant::String("hello world".into()), "hello world"),
-            (
-                Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH),
-                "1970-01-01T00:00:00Z",
-            ),
-            (
-                Variant::Array(vec![Variant::Int(1), Variant::Int(2), Variant::Int(3)]),
-                "int[3]",
-            ),
-            (
-                Variant::Array(vec![Variant::Int(1), Variant::Bool(true)]),
-                "[2]",
-            ),
-            (Variant::Array(vec![]), "[0]"),
-            (Variant::Object(obj), "object{2}"),
-            (Variant::Object(BTreeMap::new()), "object{0}"),
-        ];
-        for (value, expected) in cases {
-            assert_eq!(display_scalar(&value), expected, "value {value:?}");
+        #[rstest]
+        #[case::uniform_array(
+            Variant::Array(vec![Variant::Int(1), Variant::Int(2), Variant::Int(3)]),
+            "int[3]"
+        )]
+        #[case::mixed_array(Variant::Array(vec![Variant::Int(1), Variant::Bool(true)]), "[2]")]
+        #[case::empty_array(Variant::Array(vec![]), "[0]")]
+        #[case::object(object(&[("a", Variant::Int(1)), ("b", Variant::Int(2))]), "object{2}")]
+        #[case::empty_object(Variant::Object(BTreeMap::new()), "object{0}")]
+        fn summarizes_container(#[case] value: Variant, #[case] expected: &str) {
+            assert_eq!(display_scalar(&value), expected);
         }
     }
 
-    #[test]
-    fn debug_renders_the_string_arm_as_a_length_and_leaves_the_other_arms_verbatim() {
-        let mut obj = BTreeMap::new();
-        obj.insert("k".to_owned(), Variant::String("SENTINEL_BODY".into()));
-        let cases: Vec<(Variant, &str)> = vec![
-            (Variant::Int(42), "Variant::Int(42)"),
-            (Variant::float(1.25).unwrap(), "Variant::Float(1.25)"),
-            (Variant::Bool(true), "Variant::Bool(true)"),
-            (
-                Variant::String("SENTINEL_BODY".into()),
-                "Variant::String(<redacted len=13>)",
-            ),
-            (
-                Variant::Array(vec![Variant::String("SENTINEL_BODY".into())]),
-                "Variant::Array([1 items])",
-            ),
-            (Variant::Object(obj), "Variant::Object({1 keys})"),
-        ];
-        for (value, expected) in cases {
+    mod variant_preview {
+        use super::*;
+
+        #[test]
+        fn summarizes_array_as_kind_with_length() {
+            assert_eq!(
+                variant_preview(&Variant::Array(vec![Variant::Int(1), Variant::Int(2)])),
+                "int[2]"
+            );
+        }
+
+        #[test]
+        fn quotes_single_line_string_verbatim() {
+            assert_eq!(
+                variant_preview(&Variant::String("SENTINEL_BODY".to_string())),
+                "\"SENTINEL_BODY\""
+            );
+        }
+    }
+
+    mod debug {
+        use super::*;
+
+        #[test]
+        fn shows_string_arm_as_length() {
+            assert_eq!(
+                format!("{:?}", Variant::String("SENTINEL_BODY".into())),
+                "Variant::String(<redacted len=13>)"
+            );
+        }
+
+        #[rstest]
+        #[case::int(Variant::Int(42), "Variant::Int(42)")]
+        #[case::float(Variant::float(1.25).unwrap(), "Variant::Float(1.25)")]
+        #[case::bool(Variant::Bool(true), "Variant::Bool(true)")]
+        #[case::array(
+            Variant::Array(vec![Variant::String("SENTINEL_BODY".into())]),
+            "Variant::Array([1 items])"
+        )]
+        #[case::object(
+            object(&[("k", Variant::String("SENTINEL_BODY".into()))]),
+            "Variant::Object({1 keys})"
+        )]
+        fn shows_other_arm_verbatim(#[case] value: Variant, #[case] expected: &str) {
             assert_eq!(format!("{value:?}"), expected);
         }
 
-        let datetime = format!("{:?}", Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH));
-        assert!(datetime.contains("1970-01-01"), "{datetime}");
-    }
-
-    #[test]
-    fn string_arm_is_a_length_in_debug_but_verbatim_in_display() {
-        let value = Variant::String("SENTINEL_BODY".into());
-        assert_eq!(value.to_string(), "SENTINEL_BODY");
-        assert!(!format!("{value:?}").contains("SENTINEL_BODY"));
+        #[test]
+        fn shows_datetime_arm_verbatim() {
+            let rendered = format!("{:?}", Variant::Datetime(time::OffsetDateTime::UNIX_EPOCH));
+            assert!(rendered.contains("1970-01-01"), "{rendered}");
+        }
     }
 }

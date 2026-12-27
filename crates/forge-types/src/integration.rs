@@ -50,6 +50,8 @@ impl fmt::Display for IntegrationId {
 mod tests {
     use std::collections::HashSet;
 
+    use rstest::rstest;
+
     use super::*;
 
     struct Disabled(HashSet<&'static str>);
@@ -60,24 +62,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_chat_platform_counts_as_enabled_until_twitch_youtube_and_kick_are_all_disabled() {
-        for (disabled, expected) in [
-            (&[][..], true),
-            (&["obs"][..], true),
-            (&["youtube", "kick"][..], true),
-            (&["twitch", "kick"][..], true),
-            (&["twitch", "youtube"][..], true),
-            (&["twitch", "youtube", "obs", "vtube"][..], true),
-            (&["twitch", "youtube", "kick"][..], false),
-            (&["twitch", "youtube", "kick", "obs"][..], false),
-        ] {
+    mod any_chat_platform_enabled {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_disabled(&[], true)]
+        #[case::only_non_chat_disabled(&["obs"], true)]
+        #[case::twitch_left(&["youtube", "kick"], true)]
+        #[case::youtube_left(&["twitch", "kick"], true)]
+        #[case::kick_left(&["twitch", "youtube"], true)]
+        #[case::kick_left_beside_disabled_non_chat(&["twitch", "youtube", "obs", "vtube"], true)]
+        #[case::every_chat_platform(&["twitch", "youtube", "kick"], false)]
+        #[case::every_chat_platform_and_non_chat(&["twitch", "youtube", "kick", "obs"], false)]
+        fn returns_false_only_when_every_chat_platform_is_disabled(
+            #[case] disabled: &[&'static str],
+            #[case] expected: bool,
+        ) {
             let availability = Disabled(disabled.iter().copied().collect());
-            assert_eq!(
-                availability.any_chat_platform_enabled(),
-                expected,
-                "disabled {disabled:?}"
-            );
+            assert_eq!(availability.any_chat_platform_enabled(), expected);
         }
     }
 }

@@ -160,6 +160,8 @@ impl fmt::Display for MoneyAmount {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn uah() -> CurrencyCode {
@@ -170,158 +172,186 @@ mod tests {
         MoneyAmount::parse_decimal(text, uah()).map(|amount| amount.micros())
     }
 
-    #[test]
-    fn currency_code_accepts_three_ascii_letters_uppercased_and_trimmed() {
-        for (raw, canonical) in [
-            ("UAH", "UAH"),
-            ("uah", "UAH"),
-            ("eUr", "EUR"),
-            (" usd ", "USD"),
-        ] {
+    mod currency_code {
+        use super::*;
+
+        #[rstest]
+        #[case::uppercase("UAH", "UAH")]
+        #[case::lowercase("uah", "UAH")]
+        #[case::mixed_case("eUr", "EUR")]
+        #[case::padded(" usd ", "USD")]
+        fn parse_canonicalizes_three_ascii_letters(#[case] raw: &str, #[case] canonical: &str) {
             assert_eq!(
                 CurrencyCode::parse(raw).map(|code| code.as_str().to_owned()),
-                Ok(canonical.to_owned()),
-                "raw {raw:?}"
+                Ok(canonical.to_owned())
             );
         }
-    }
 
-    #[test]
-    fn currency_code_rejects_anything_but_three_ascii_letters_echoing_the_input() {
-        for raw in ["", "UA", "UAHH", "UAH1", "12A", "U A", "ÄBC", "грн"] {
+        #[rstest]
+        #[case::empty("")]
+        #[case::two_letters("UA")]
+        #[case::four_letters("UAHH")]
+        #[case::trailing_digit("UAH1")]
+        #[case::leading_digits("12A")]
+        #[case::inner_space("U A")]
+        #[case::non_ascii_latin("ÄBC")]
+        #[case::cyrillic("грн")]
+        fn parse_rejects_anything_but_three_ascii_letters_echoing_input(#[case] raw: &str) {
             assert_eq!(
                 CurrencyCode::parse(raw),
-                Err(TypesError::InvalidCurrency(raw.to_owned())),
-                "raw {raw:?}"
+                Err(TypesError::InvalidCurrency(raw.to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn currency_code_deserialization_applies_the_same_validation_as_parse() {
-        assert_eq!(
-            serde_json::from_str::<CurrencyCode>("\"uah\"")
-                .map(|code| code.to_string())
-                .ok(),
-            Some("UAH".to_owned())
-        );
-        assert!(serde_json::from_str::<CurrencyCode>("\"UAH1\"").is_err());
-    }
+        #[test]
+        fn deserialize_canonicalizes_like_parse() {
+            assert_eq!(
+                serde_json::from_str::<CurrencyCode>("\"uah\"")
+                    .map(|code| code.to_string())
+                    .ok(),
+                Some("UAH".to_owned())
+            );
+        }
 
-    #[test]
-    fn parse_decimal_converts_whole_and_fractional_amounts_to_micros() {
-        for (text, micros) in [
-            ("100", 100_000_000),
-            ("100.5", 100_500_000),
-            ("0.000001", 1),
-            ("0", 0),
-            ("007.25", 7_250_000),
-            (" 12 ", 12_000_000),
-            ("18446744073709.551615", u64::MAX),
-        ] {
-            assert_eq!(micros_of(text), Ok(micros), "text {text:?}");
+        #[test]
+        fn deserialize_rejects_like_parse() {
+            assert!(serde_json::from_str::<CurrencyCode>("\"UAH1\"").is_err());
         }
     }
 
-    #[test]
-    fn parse_decimal_rejects_malformed_numbers_echoing_the_input() {
-        for text in [
-            "", " ", ".5", "5.", "-1", "+1", "1,5", "1.2.3", "1 000", "abc", "1e3", "١٢",
-        ] {
+    mod parse_decimal {
+        use super::*;
+
+        #[rstest]
+        #[case::whole("100", 100_000_000)]
+        #[case::one_fraction_digit("100.5", 100_500_000)]
+        #[case::smallest("0.000001", 1)]
+        #[case::zero("0", 0)]
+        #[case::leading_zeros("007.25", 7_250_000)]
+        #[case::padded(" 12 ", 12_000_000)]
+        #[case::largest("18446744073709.551615", u64::MAX)]
+        #[case::six_fraction_digits("1.123456", 1_123_456)]
+        fn converts_amount_to_micros(#[case] text: &str, #[case] micros: u64) {
+            assert_eq!(micros_of(text), Ok(micros));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank(" ")]
+        #[case::no_integral_part(".5")]
+        #[case::no_fraction_after_dot("5.")]
+        #[case::negative("-1")]
+        #[case::explicit_plus("+1")]
+        #[case::comma_separator("1,5")]
+        #[case::two_dots("1.2.3")]
+        #[case::digit_grouping("1 000")]
+        #[case::letters("abc")]
+        #[case::exponent("1e3")]
+        #[case::arabic_indic_digits("١٢")]
+        fn rejects_malformed_number_echoing_input(#[case] text: &str) {
             assert_eq!(
                 micros_of(text),
-                Err(TypesError::InvalidAmount(text.to_owned())),
-                "text {text:?}"
+                Err(TypesError::InvalidAmount(text.to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn parse_decimal_accepts_six_fraction_digits_and_rejects_seven() {
-        assert_eq!(micros_of("1.123456"), Ok(1_123_456));
-        assert_eq!(
-            micros_of("1.1234567"),
-            Err(TypesError::TooPrecise("1.1234567".to_owned()))
-        );
-    }
-
-    #[test]
-    fn parse_decimal_reports_overflow_past_the_largest_representable_amount() {
-        for text in [
-            "18446744073709.551616",
-            "18446744073710",
-            "99999999999999999999999",
-        ] {
+        #[test]
+        fn rejects_seven_fraction_digits_as_too_precise() {
             assert_eq!(
-                micros_of(text),
-                Err(TypesError::MoneyOverflow),
-                "text {text:?}"
+                micros_of("1.1234567"),
+                Err(TypesError::TooPrecise("1.1234567".to_owned()))
             );
+        }
+
+        #[rstest]
+        #[case::one_micro_past_largest("18446744073709.551616")]
+        #[case::whole_past_largest("18446744073710")]
+        #[case::far_past_largest("99999999999999999999999")]
+        fn reports_overflow_past_largest_representable_amount(#[case] text: &str) {
+            assert_eq!(micros_of(text), Err(TypesError::MoneyOverflow));
         }
     }
 
-    #[test]
-    fn from_minor_units_scales_by_the_currency_exponent() {
-        for (minor, exponent, micros) in [(100, 0, 100_000_000), (1250, 2, 12_500_000), (5, 6, 5)] {
+    mod from_minor_units {
+        use super::*;
+
+        #[rstest]
+        #[case::exponent_zero(100, 0, 100_000_000)]
+        #[case::exponent_two(1250, 2, 12_500_000)]
+        #[case::exponent_six(5, 6, 5)]
+        fn scales_by_currency_exponent(
+            #[case] minor: u64,
+            #[case] exponent: u32,
+            #[case] micros: u64,
+        ) {
             assert_eq!(
                 MoneyAmount::from_minor_units(minor, exponent, uah()).map(|amount| amount.micros()),
-                Ok(micros),
-                "minor {minor} exponent {exponent}"
+                Ok(micros)
             );
         }
-    }
 
-    #[test]
-    fn from_minor_units_rejects_an_exponent_finer_than_micros() {
-        assert_eq!(
-            MoneyAmount::from_minor_units(1, 7, uah()),
-            Err(TypesError::UnsupportedExponent(7))
-        );
-    }
-
-    #[test]
-    fn from_minor_units_reports_overflow_when_scaling_exceeds_u64() {
-        assert_eq!(
-            MoneyAmount::from_minor_units(u64::MAX, 2, uah()),
-            Err(TypesError::MoneyOverflow)
-        );
-    }
-
-    #[test]
-    fn formatted_drops_an_integral_fraction_and_shows_at_least_two_fraction_digits() {
-        for (micros, shown) in [
-            (100_000_000, "\u{20b4}100"),
-            (0, "\u{20b4}0"),
-            (12_500_000, "\u{20b4}12.50"),
-            (12_050_000, "\u{20b4}12.05"),
-            (125_000, "\u{20b4}0.125"),
-            (1, "\u{20b4}0.000001"),
-            (1_123_456, "\u{20b4}1.123456"),
-        ] {
+        #[test]
+        fn rejects_exponent_finer_than_micros() {
             assert_eq!(
-                MoneyAmount::from_micros(micros, uah()).formatted(),
-                shown,
-                "micros {micros}"
+                MoneyAmount::from_minor_units(1, 7, uah()),
+                Err(TypesError::UnsupportedExponent(7))
+            );
+        }
+
+        #[test]
+        fn reports_overflow_when_scaling_exceeds_u64() {
+            assert_eq!(
+                MoneyAmount::from_minor_units(u64::MAX, 2, uah()),
+                Err(TypesError::MoneyOverflow)
             );
         }
     }
 
-    #[test]
-    fn format_money_shows_the_currency_the_amount_came_in() {
-        for (micros, currency, shown) in [
-            (10_000_000, "USD", "$10"),
-            (12_500_000, "USD", "$12.50"),
-            (100_000_000, "UAH", "\u{20b4}100"),
-            (5_000_000, "EUR", "\u{20ac}5"),
-            (5_000_000, "GBP", "\u{a3}5"),
-            (1_000_000_000, "JPY", "\u{a5}1000"),
-            (1_250_000, "KWD", "1.25 KWD"),
-            (10_000_000, "CAD", "10 CAD"),
-            (10_000_000, " usd ", "$10"),
-            (10_000_000, "", "10"),
-        ] {
-            assert_eq!(format_money(micros, currency), shown, "{currency}");
+    mod format_money {
+        use super::*;
+
+        #[rstest]
+        #[case::hundred(100_000_000, "100")]
+        #[case::zero(0, "0")]
+        fn drops_integral_fraction(#[case] micros: u64, #[case] shown: &str) {
+            assert_eq!(format_money(micros, ""), shown);
         }
+
+        #[rstest]
+        #[case::one_significant_digit(12_500_000, "12.50")]
+        #[case::leading_zero_fraction(12_050_000, "12.05")]
+        #[case::three_digits(125_000, "0.125")]
+        #[case::smallest(1, "0.000001")]
+        #[case::six_digits(1_123_456, "1.123456")]
+        fn shows_at_least_two_fraction_digits(#[case] micros: u64, #[case] shown: &str) {
+            assert_eq!(format_money(micros, ""), shown);
+        }
+
+        #[rstest]
+        #[case::dollar(10_000_000, "USD", "$10")]
+        #[case::hryvnia(100_000_000, "UAH", "\u{20b4}100")]
+        #[case::euro(5_000_000, "EUR", "\u{20ac}5")]
+        #[case::pound(5_000_000, "GBP", "\u{a3}5")]
+        #[case::yen(1_000_000_000, "JPY", "\u{a5}1000")]
+        #[case::code_without_symbol(1_250_000, "KWD", "1.25 KWD")]
+        #[case::code_without_symbol_whole(10_000_000, "CAD", "10 CAD")]
+        #[case::padded_lowercase_code(10_000_000, " usd ", "$10")]
+        #[case::no_currency(10_000_000, "", "10")]
+        fn shows_currency_amount_came_in(
+            #[case] micros: u64,
+            #[case] currency: &str,
+            #[case] shown: &str,
+        ) {
+            assert_eq!(format_money(micros, currency), shown);
+        }
+    }
+
+    #[test]
+    fn formatted_shows_amount_in_own_currency() {
+        assert_eq!(
+            MoneyAmount::from_micros(12_500_000, uah()).formatted(),
+            "\u{20b4}12.50"
+        );
     }
 
     #[test]

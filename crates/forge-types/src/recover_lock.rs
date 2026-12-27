@@ -46,7 +46,7 @@ mod tests {
     }
 
     #[test]
-    fn mutex_serves_the_value_left_by_a_panicking_holder() {
+    fn mutex_serves_value_left_by_panicking_holder() {
         let lock = poisoned_mutex(7);
 
         assert!(lock.lock().is_err());
@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn rwlock_accepts_writes_and_serves_reads_after_a_panicking_holder() {
+    fn rwlock_serves_write_made_after_panicking_holder() {
         let lock = Arc::new(RwLock::new(1u32));
         let holder = Arc::clone(&lock);
         let outcome = std::thread::spawn(move || {

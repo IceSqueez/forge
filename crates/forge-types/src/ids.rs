@@ -57,15 +57,17 @@ pub const DEFAULT_QUEUE_ID: QueueId = QueueId(Ulid::nil());
 mod tests {
     use super::*;
 
-    #[test]
-    fn event_id_new_is_unique() {
-        let a = EventId::new();
-        let b = EventId::new();
-        assert_ne!(a, b);
-    }
+    mod event_id {
+        use super::*;
 
-    #[test]
-    fn event_id_displays_as_a_parseable_ulid() {
-        assert!(ulid::Ulid::from_string(&EventId::new().to_string()).is_ok());
+        #[test]
+        fn new_returns_distinct_ids() {
+            assert_ne!(EventId::new(), EventId::new());
+        }
+
+        #[test]
+        fn displays_as_parseable_ulid() {
+            assert!(ulid::Ulid::from_string(&EventId::new().to_string()).is_ok());
+        }
     }
 }

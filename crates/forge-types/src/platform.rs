@@ -72,109 +72,130 @@ pub fn unknown_chat_target_message(target: &str) -> MessageRef {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn platform_id_wire_strings_match_protocol_contract() {
-        for (variant, expected_wire) in [
-            (PlatformId::Twitch, "twitch"),
-            (PlatformId::YouTube, "youtube"),
-            (PlatformId::Kick, "kick"),
-        ] {
-            let json = serde_json::to_string(&variant).unwrap();
+    mod platform_id {
+        use super::*;
+
+        #[rstest]
+        fn serde_uses_canonical_id(
+            #[values(PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick)]
+            platform: PlatformId,
+        ) {
+            let json = serde_json::to_string(&platform).unwrap();
             assert_eq!(
-                json,
-                format!("\"{expected_wire}\""),
-                "{variant:?} serializes to wrong wire string"
-            );
-            let back: PlatformId = serde_json::from_str(&json).unwrap();
-            assert_eq!(
-                back, variant,
-                "deserializing {json} did not yield {variant:?}"
+                (
+                    json.clone(),
+                    serde_json::from_str::<PlatformId>(&json).unwrap()
+                ),
+                (format!("\"{}\"", platform.as_str()), platform)
             );
         }
-    }
 
-    #[test]
-    fn from_wire_accepts_any_case_and_padding_and_rejects_everything_else() {
-        for (raw, expected) in [
-            ("Twitch", Some(PlatformId::Twitch)),
-            (" KICK\t", Some(PlatformId::Kick)),
-            ("YouTube", Some(PlatformId::YouTube)),
-            ("youtube", Some(PlatformId::YouTube)),
-            ("", None),
-            ("   ", None),
-            ("twitc", None),
-            ("twitch2", None),
-            ("tw itch", None),
-        ] {
-            assert_eq!(PlatformId::from_wire(raw), expected, "raw {raw:?}");
+        #[rstest]
+        #[case::capitalized("Twitch", PlatformId::Twitch)]
+        #[case::padded_uppercase(" KICK\t", PlatformId::Kick)]
+        #[case::camel_case("YouTube", PlatformId::YouTube)]
+        #[case::canonical("youtube", PlatformId::YouTube)]
+        fn from_wire_accepts_padded_id_in_any_case(
+            #[case] raw: &str,
+            #[case] expected: PlatformId,
+        ) {
+            assert_eq!(PlatformId::from_wire(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::truncated("twitc")]
+        #[case::suffixed("twitch2")]
+        #[case::inner_space("tw itch")]
+        fn from_wire_rejects_unknown_id(#[case] raw: &str) {
+            assert_eq!(PlatformId::from_wire(raw), None);
+        }
+
+        #[rstest]
+        #[case::twitch("twitch", PlatformId::Twitch)]
+        #[case::youtube("youtube", PlatformId::YouTube)]
+        #[case::kick("kick", PlatformId::Kick)]
+        fn from_canonical_accepts_exact_id(#[case] raw: &str, #[case] expected: PlatformId) {
+            assert_eq!(PlatformId::from_canonical(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::capitalized("Twitch")]
+        #[case::uppercase("KICK")]
+        #[case::leading_space(" twitch")]
+        #[case::trailing_newline("kick\n")]
+        #[case::underscored("you_tube")]
+        #[case::empty("")]
+        #[case::removed_platform("trovo")]
+        fn from_canonical_rejects_inexact_id(#[case] raw: &str) {
+            assert_eq!(PlatformId::from_canonical(raw), None);
         }
     }
 
-    #[test]
-    fn parse_accepts_only_exact_canonical_ids() {
-        for (raw, expected) in [
-            ("twitch", Some(PlatformId::Twitch)),
-            ("youtube", Some(PlatformId::YouTube)),
-            ("kick", Some(PlatformId::Kick)),
-            ("Twitch", None),
-            ("KICK", None),
-            (" twitch", None),
-            ("kick\n", None),
-            ("you_tube", None),
-            ("", None),
-            ("trovo", None),
-        ] {
-            assert_eq!(PlatformId::from_canonical(raw), expected, "raw {raw:?}");
+    mod resolve_chat_target {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank(" \t")]
+        fn reads_blank_as_broadcast(#[case] raw: &str) {
+            assert_eq!(resolve_chat_target(raw), Ok(None));
         }
-    }
 
-    #[test]
-    fn resolve_chat_target_reads_blank_as_broadcast_and_normalizes_known_platforms() {
-        for (raw, expected) in [
-            ("", None),
-            (" \t", None),
-            ("Twitch", Some(PlatformId::Twitch)),
-            ("  YOUTUBE ", Some(PlatformId::YouTube)),
-            ("kick", Some(PlatformId::Kick)),
-        ] {
-            assert_eq!(resolve_chat_target(raw), Ok(expected), "raw {raw:?}");
+        #[rstest]
+        #[case::capitalized("Twitch", PlatformId::Twitch)]
+        #[case::padded_uppercase("  YOUTUBE ", PlatformId::YouTube)]
+        #[case::canonical("kick", PlatformId::Kick)]
+        fn normalizes_known_platform(#[case] raw: &str, #[case] expected: PlatformId) {
+            assert_eq!(resolve_chat_target(raw), Ok(Some(expected)));
         }
-    }
 
-    #[test]
-    fn resolve_chat_target_rejects_unknown_names_listing_every_valid_target() {
-        let reason = resolve_chat_target(" myspace ").unwrap_err();
+        #[test]
+        fn rejects_unknown_name_echoing_trimmed_target() {
+            let reason = resolve_chat_target(" myspace ").unwrap_err();
+            assert_eq!(
+                (reason.code(), reason.arg("target")),
+                (
+                    &UNKNOWN_CHAT_TARGET,
+                    Some(&crate::MessageArg::Verbatim(VerbatimText::new("myspace")))
+                )
+            );
+        }
 
-        assert_eq!(
-            (reason.code(), reason.arg("target")),
-            (
-                &UNKNOWN_CHAT_TARGET,
-                Some(&crate::MessageArg::Verbatim(VerbatimText::new("myspace")))
-            )
-        );
-        let Some(crate::MessageArg::Verbatim(listed)) = reason.arg("valid") else {
-            panic!("expected a verbatim list of valid targets: {reason:?}");
-        };
-        for valid in ["twitch", "youtube", "kick"] {
+        #[rstest]
+        fn rejection_lists_every_valid_target(#[values("twitch", "youtube", "kick")] valid: &str) {
+            let reason = resolve_chat_target(" myspace ").unwrap_err();
+            let Some(crate::MessageArg::Verbatim(listed)) = reason.arg("valid") else {
+                panic!("expected a verbatim list of valid targets: {reason:?}");
+            };
             assert!(listed.as_str().contains(valid), "{}", listed.as_str());
         }
     }
 
-    #[test]
-    fn requested_chat_target_trims_padding_and_reads_blank_as_broadcast() {
-        for (raw, expected) in [
-            ("twitch", Some("twitch")),
-            ("  kick \t", Some("kick")),
-            ("\r\nyoutube\n", Some("youtube")),
-            ("my chat", Some("my chat")),
-            ("", None),
-            ("   ", None),
-            ("\t\r\n", None),
-            ("\u{3000}\u{a0}", None),
-        ] {
-            assert_eq!(requested_chat_target(raw), expected, "raw {raw:?}");
+    mod requested_chat_target {
+        use super::*;
+
+        #[rstest]
+        #[case::bare("twitch", "twitch")]
+        #[case::spaces_and_tab("  kick \t", "kick")]
+        #[case::line_breaks("\r\nyoutube\n", "youtube")]
+        #[case::inner_space_kept("my chat", "my chat")]
+        fn trims_padding(#[case] raw: &str, #[case] expected: &str) {
+            assert_eq!(requested_chat_target(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::control_whitespace("\t\r\n")]
+        #[case::unicode_whitespace("\u{3000}\u{a0}")]
+        fn reads_blank_as_broadcast(#[case] raw: &str) {
+            assert_eq!(requested_chat_target(raw), None);
         }
     }
 }

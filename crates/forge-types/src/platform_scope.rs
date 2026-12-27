@@ -23,41 +23,39 @@ impl PlatformScope {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn any_matches_every_source() {
-        assert!(PlatformScope::Any.matches(Some(PlatformId::Twitch)));
-        assert!(PlatformScope::Any.matches(None));
+    fn twitch_only() -> PlatformScope {
+        PlatformScope::Only(BTreeSet::from([PlatformId::Twitch]))
     }
 
-    #[test]
-    fn only_matches_listed_platform() {
-        let mut set = BTreeSet::new();
-        set.insert(PlatformId::Twitch);
-        let scope = PlatformScope::Only(set);
-        assert!(scope.matches(Some(PlatformId::Twitch)));
-        assert!(!scope.matches(Some(PlatformId::YouTube)));
-        assert!(!scope.matches(None));
+    #[rstest]
+    #[case::platform_source(Some(PlatformId::Twitch))]
+    #[case::platformless_source(None)]
+    fn any_matches_every_source(#[case] platform: Option<PlatformId>) {
+        assert!(PlatformScope::Any.matches(platform));
     }
 
-    #[test]
-    fn any_serde_roundtrip() {
-        let scope = PlatformScope::Any;
-        let json = serde_json::to_string(&scope).unwrap();
-        assert_eq!(json, r#""any""#);
-        let back: PlatformScope = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, PlatformScope::Any);
+    #[rstest]
+    #[case::listed(Some(PlatformId::Twitch), true)]
+    #[case::unlisted(Some(PlatformId::YouTube), false)]
+    #[case::platformless_source(None, false)]
+    fn only_matches_listed_platform(#[case] platform: Option<PlatformId>, #[case] expected: bool) {
+        assert_eq!(twitch_only().matches(platform), expected);
     }
 
-    #[test]
-    fn only_serde_roundtrip() {
-        let mut set = BTreeSet::new();
-        set.insert(PlatformId::Twitch);
-        let scope = PlatformScope::Only(set);
-        let json = serde_json::to_string(&scope).unwrap();
-        assert_eq!(json, r#"{"only":["twitch"]}"#);
-        let back: PlatformScope = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, scope);
+    #[rstest]
+    #[case::any(PlatformScope::Any, serde_json::json!("any"))]
+    #[case::only(twitch_only(), serde_json::json!({ "only": ["twitch"] }))]
+    fn serializes_to_wire_shape(#[case] scope: PlatformScope, #[case] wire: serde_json::Value) {
+        assert_eq!(
+            (
+                serde_json::to_value(&scope).unwrap(),
+                serde_json::from_value::<PlatformScope>(wire.clone()).unwrap()
+            ),
+            (wire, scope)
+        );
     }
 }

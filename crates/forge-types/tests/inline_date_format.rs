@@ -20,9 +20,9 @@ fn stack_at(at: OffsetDateTime) -> ArgStack {
 }
 
 #[test]
-fn interpolate_formats_a_datetime_in_the_system_local_zone() {
+fn interpolate_formats_datetime_in_system_local_zone() {
     if !in_child_zone(
-        "interpolate_formats_a_datetime_in_the_system_local_zone",
+        "interpolate_formats_datetime_in_system_local_zone",
         "Europe/Kyiv",
     ) {
         return;
@@ -34,12 +34,12 @@ fn interpolate_formats_a_datetime_in_the_system_local_zone() {
 }
 
 #[test]
-fn interpolate_uses_ukrainian_genitive_and_nominative_month_names_on_a_uk_stack() {
+fn interpolate_uses_stack_names_language() {
     assert_eq!(
         stack_at(mid_october_noon_utc())
             .with_names_language(NamesLanguage::Uk)
-            .interpolate("%at:d MMMM% / %at:LLLL%"),
-        "15 жовтня / жовтень"
+            .interpolate("%at:MMMM%"),
+        "жовтня"
     );
 }
 
@@ -52,7 +52,7 @@ fn interpolate_defaults_to_english_month_names() {
 }
 
 #[test]
-fn stacks_in_different_languages_interpolate_side_by_side_without_a_leak() {
+fn stacks_in_different_languages_interpolate_side_by_side_without_leak() {
     let at = mid_october_noon_utc();
     let english = std::thread::spawn(move || {
         (0..1_000)
@@ -68,6 +68,8 @@ fn stacks_in_different_languages_interpolate_side_by_side_without_a_leak() {
             })
             .all(|text| text == "жовтень")
     });
-    assert!(english.join().unwrap());
-    assert!(ukrainian.join().unwrap());
+    assert_eq!(
+        (english.join().unwrap(), ukrainian.join().unwrap()),
+        (true, true)
+    );
 }

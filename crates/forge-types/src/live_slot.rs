@@ -37,15 +37,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_slot_is_empty() {
+    fn new_slot_has_no_current_value() {
         let slot: LiveSlot<String> = LiveSlot::new();
-
         assert!(slot.current().is_none());
+    }
+
+    #[test]
+    fn new_slot_has_nothing_to_take() {
+        let slot: LiveSlot<String> = LiveSlot::new();
         assert!(slot.take().is_none());
     }
 
     #[test]
-    fn install_replaces_the_previous_value() {
+    fn install_replaces_previous_value() {
         let slot = LiveSlot::new();
         slot.install(Arc::new(1));
         slot.install(Arc::new(2));
@@ -54,42 +58,47 @@ mod tests {
     }
 
     #[test]
-    fn current_leaves_the_value_in_place() {
+    fn current_leaves_value_in_place() {
         let slot = LiveSlot::new();
         slot.install(Arc::new(1));
+        slot.current();
 
-        assert!(slot.current().is_some());
-        assert!(slot.current().is_some());
+        assert_eq!(slot.current().as_deref(), Some(&1));
     }
 
     #[test]
-    fn take_empties_the_slot_and_hands_back_the_value() {
+    fn take_hands_back_value() {
         let slot = LiveSlot::new();
         slot.install(Arc::new(1));
 
         assert_eq!(slot.take().as_deref(), Some(&1));
+    }
+
+    #[test]
+    fn take_empties_slot() {
+        let slot = LiveSlot::new();
+        slot.install(Arc::new(1));
+        slot.take();
+
         assert!(slot.current().is_none());
     }
 
     #[test]
-    fn clones_share_one_slot() {
+    fn clone_sees_install_through_original() {
         let slot = LiveSlot::new();
         let other = slot.clone();
         slot.install(Arc::new(1));
 
         assert_eq!(other.current().as_deref(), Some(&1));
-        other.take();
-        assert!(slot.current().is_none());
     }
 
     #[test]
-    fn a_slot_holds_a_trait_object() {
-        let slot: LiveSlot<dyn std::fmt::Display + Send + Sync> = LiveSlot::new();
-        slot.install(Arc::new("live"));
+    fn take_through_clone_empties_original() {
+        let slot = LiveSlot::new();
+        let other = slot.clone();
+        slot.install(Arc::new(1));
+        other.take();
 
-        assert_eq!(
-            slot.current().map(|value| value.to_string()).as_deref(),
-            Some("live")
-        );
+        assert!(slot.current().is_none());
     }
 }

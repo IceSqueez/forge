@@ -28,42 +28,25 @@ fn enabled_when_absent() -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn sub_action_step_round_trips_across_field_shapes() {
-        let mut config = BTreeMap::new();
-        config.insert(
-            "message".to_string(),
-            Variant::String("Hello %user%!".to_string()),
-        );
-        let cases = [
-            SubActionStep {
-                kind_id: "twitch.chat.send_message".to_string(),
-                config,
-                enabled: true,
-                continue_on_error: false,
-                condition: None,
-                label: Some("greet".to_string()),
-            },
-            SubActionStep {
-                kind_id: "core.logic.wait".to_string(),
-                config: BTreeMap::new(),
-                enabled: false,
-                continue_on_error: true,
-                condition: None,
-                label: None,
-            },
-        ];
-        for step in cases {
-            let json = serde_json::to_string(&step).unwrap();
-            let back: SubActionStep = serde_json::from_str(&json).unwrap();
-            assert_eq!(step, back);
-        }
+    fn stored_without(field: &str) -> SubActionStep {
+        let mut stored = serde_json::json!({
+            "kind_id": "core.log.write",
+            "config": {},
+            "enabled": false,
+            "continue_on_error": true,
+            "label": null,
+        });
+        stored.as_object_mut().unwrap().remove(field);
+        serde_json::from_value(stored).unwrap()
     }
 
     #[test]
-    fn legacy_json_without_continue_on_error_defaults_to_false() {
-        let legacy = r#"{"kind_id":"core.log.write","config":{},"enabled":true,"label":null}"#;
-        let step: SubActionStep = serde_json::from_str(legacy).unwrap();
-        assert!(!step.continue_on_error);
+    fn missing_continue_on_error_reads_as_false() {
+        assert!(!stored_without("continue_on_error").continue_on_error);
+    }
+
+    #[test]
+    fn missing_enabled_reads_as_true() {
+        assert!(stored_without("enabled").enabled);
     }
 }

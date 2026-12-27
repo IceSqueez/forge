@@ -28,47 +28,29 @@ impl fmt::Debug for RedactedText {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn placeholder_debug_shapes_are_pinned() {
-        assert_eq!(REDACTION_MARKER, "<redacted>");
-        assert_eq!(format!("{Redacted:?}"), "<redacted>");
+    #[rstest]
+    #[case::marker(REDACTION_MARKER.to_owned())]
+    #[case::bare_placeholder(format!("{Redacted:?}"))]
+    #[case::empty_text(format!("{:?}", RedactedText::new("")))]
+    #[case::cyrillic_text(format!("{:?}", RedactedText::new("Привіт")))]
+    fn placeholder_rendering_opens_with_shared_stamp(#[case] rendering: String) {
+        assert!(rendering.starts_with(REDACTION_STAMP), "{rendering:?}");
+    }
+
+    #[rstest]
+    #[case::empty("", 0)]
+    #[case::ascii("plain ascii", 11)]
+    #[case::cyrillic("Привіт", 6)]
+    #[case::emoji("🙂🙂", 2)]
+    #[case::combining_mark("e\u{0301}", 2)]
+    fn redacted_text_length_counts_characters_not_bytes(#[case] input: &str, #[case] chars: usize) {
         assert_eq!(
-            format!("{:?}", RedactedText::new("abc")),
-            "<redacted len=3>"
+            format!("{:?}", RedactedText::new(input)),
+            format!("<redacted len={chars}>")
         );
-    }
-
-    #[test]
-    fn every_placeholder_rendering_opens_with_the_shared_stamp() {
-        for rendering in [
-            REDACTION_MARKER.to_owned(),
-            format!("{Redacted:?}"),
-            format!("{:?}", RedactedText::new("")),
-            format!("{:?}", RedactedText::new("Привіт")),
-        ] {
-            assert!(
-                rendering.starts_with(REDACTION_STAMP),
-                "{rendering:?} does not open with {REDACTION_STAMP:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn redacted_text_length_counts_characters_not_bytes() {
-        for (input, chars) in [
-            ("", 0),
-            ("plain ascii", 11),
-            ("Привіт", 6),
-            ("🙂🙂", 2),
-            ("e\u{0301}", 2),
-        ] {
-            assert_eq!(
-                format!("{:?}", RedactedText::new(input)),
-                format!("<redacted len={chars}>"),
-                "input {input:?}"
-            );
-        }
     }
 }

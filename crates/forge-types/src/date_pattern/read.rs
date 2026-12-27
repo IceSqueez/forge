@@ -345,6 +345,7 @@ fn in_system_zone(civil_time: PrimitiveDateTime) -> Result<OffsetDateTime, Types
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use time::{Date, Month, OffsetDateTime, UtcOffset};
 
     use crate::date_pattern::{DatePattern, NamesLanguage, PatternZone, TypesError};
@@ -375,481 +376,505 @@ mod tests {
         read_in(pattern, text, NamesLanguage::En)
     }
 
-    #[test]
-    fn numeric_fields_read_padded_and_minimal_spellings() {
-        for (pattern, text, expected) in [
-            (
-                "yyyy-MM-dd HH:mm:ss",
-                "2026-03-07 04:05:09",
-                at(2026, Month::March, 7, (4, 5, 9), 0),
-            ),
-            (
-                "y-M-d H:m:s",
-                "2026-3-7 4:5:9",
-                at(2026, Month::March, 7, (4, 5, 9), 0),
-            ),
-            (
-                "y-M-d H:m:s",
-                "2026-12-31 23:59:58",
-                at(2026, Month::December, 31, (23, 59, 58), 0),
-            ),
-            ("y.M.d", "7.1.2", day(7, Month::January, 2)),
-            ("y.M.d", "9999.1.2", day(9999, Month::January, 2)),
-            ("dd.MM.yyyy", "07.03.2026", day(2026, Month::March, 7)),
-        ] {
-            assert_eq!(read(pattern, text), Ok(expected), "{pattern:?} on {text:?}");
+    fn mismatch_position(result: Result<OffsetDateTime, TypesError>) -> Option<usize> {
+        match result {
+            Err(TypesError::DateTextMismatch { position, .. }) => Some(position),
+            _ => None,
         }
     }
 
-    #[test]
-    fn padded_fields_reject_a_single_digit() {
-        for (pattern, text, position) in [
-            ("yyyy-MM-dd", "2026-3-07", 5),
-            ("yyyy-MM-dd", "2026-03-7", 8),
-            ("yyyy-MM-dd HH", "2026-03-07 4", 11),
-            ("yyyy", "202", 0),
-        ] {
-            assert!(
-                matches!(read(pattern, text), Err(TypesError::DateTextMismatch { position: p, .. }) if p == position),
-                "{pattern:?} on {text:?}: {:?}",
-                read(pattern, text)
-            );
-        }
+    fn read_with_offset(text: &str) -> (OffsetDateTime, i32) {
+        let parsed = read("yyyy-MM-dd'T'HH:mmxxx", text).unwrap();
+        (parsed, parsed.offset().whole_seconds())
     }
 
-    #[test]
-    fn two_digit_year_lands_in_the_two_thousands() {
-        for (text, year) in [("00", 2000), ("26", 2026), ("99", 2099)] {
+    mod numeric_field {
+        use super::*;
+
+        #[rstest]
+        #[case::padded("yyyy-MM-dd HH:mm:ss", "2026-03-07 04:05:09", at(2026, Month::March, 7, (4, 5, 9), 0))]
+        #[case::minimal("y-M-d H:m:s", "2026-3-7 4:5:9", at(2026, Month::March, 7, (4, 5, 9), 0))]
+        #[case::minimal_with_two_digits(
+            "y-M-d H:m:s",
+            "2026-12-31 23:59:58",
+            at(2026, Month::December, 31, (23, 59, 58), 0)
+        )]
+        #[case::minimal_single_digit_year("y.M.d", "7.1.2", day(7, Month::January, 2))]
+        #[case::minimal_four_digit_year("y.M.d", "9999.1.2", day(9999, Month::January, 2))]
+        #[case::day_first("dd.MM.yyyy", "07.03.2026", day(2026, Month::March, 7))]
+        fn reads_spelling(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(read(pattern, text), Ok(expected));
+        }
+
+        #[rstest]
+        #[case::month("yyyy-MM-dd", "2026-3-07", 5)]
+        #[case::day("yyyy-MM-dd", "2026-03-7", 8)]
+        #[case::hour("yyyy-MM-dd HH", "2026-03-07 4", 11)]
+        #[case::short_year("yyyy", "202", 0)]
+        fn padded_field_rejects_single_digit(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] position: usize,
+        ) {
+            assert_eq!(mismatch_position(read(pattern, text)), Some(position));
+        }
+
+        #[rstest]
+        #[case::zero("00", 2000)]
+        #[case::current("26", 2026)]
+        #[case::last("99", 2099)]
+        fn two_digit_year_lands_in_two_thousands(#[case] text: &str, #[case] year: i32) {
             assert_eq!(
                 read("dd.MM.yy", &format!("01.01.{text}")),
-                Ok(day(year, Month::January, 1)),
-                "yy {text}"
+                Ok(day(year, Month::January, 1))
             );
         }
     }
 
-    #[test]
-    fn fraction_reads_exactly_its_digit_count_as_leading_nanosecond_digits() {
-        for (fraction, text, nanos) in [
-            ("S", "1", 100_000_000),
-            ("SSS", "123", 123_000_000),
-            ("SSS", "005", 5_000_000),
-            ("SSSSSS", "123456", 123_456_000),
-            ("SSSSSSSSS", "000000001", 1),
-            ("SSSSSSSSS", "999999999", 999_999_999),
-        ] {
+    mod fraction {
+        use super::*;
+
+        #[rstest]
+        #[case::one_digit("S", "1", 100_000_000)]
+        #[case::millis("SSS", "123", 123_000_000)]
+        #[case::millis_with_leading_zeros("SSS", "005", 5_000_000)]
+        #[case::micros("SSSSSS", "123456", 123_456_000)]
+        #[case::smallest_nanos("SSSSSSSSS", "000000001", 1)]
+        #[case::largest_nanos("SSSSSSSSS", "999999999", 999_999_999)]
+        fn reads_digit_count_as_leading_nanosecond_digits(
+            #[case] fraction: &str,
+            #[case] text: &str,
+            #[case] nanos: u32,
+        ) {
             let pattern = format!("yyyy-MM-dd HH:mm:ss.{fraction}");
             assert_eq!(
                 read(&pattern, &format!("2026-03-07 04:05:09.{text}")),
-                Ok(at(2026, Month::March, 7, (4, 5, 9), nanos)),
-                "{fraction} on {text}"
+                Ok(at(2026, Month::March, 7, (4, 5, 9), nanos))
             );
         }
-    }
 
-    #[test]
-    fn fraction_with_fewer_digits_than_letters_is_a_mismatch() {
-        assert!(matches!(
-            read("yyyy-MM-dd.SSS", "2026-03-07.12"),
-            Err(TypesError::DateTextMismatch { position: 11, .. })
-        ));
-    }
-
-    #[test]
-    fn offset_reads_signed_hours_minutes_and_the_utc_designator() {
-        let pattern = "yyyy-MM-dd'T'HH:mmxxx";
-        for (text, utc_hm, offset_seconds) in [
-            ("2026-03-07T12:00+02:00", (10, 0), 7_200),
-            ("2026-03-07T12:00-03:30", (15, 30), -12_600),
-            ("2026-03-07T12:00+00:00", (12, 0), 0),
-            ("2026-03-07T12:00Z", (12, 0), 0),
-            ("2026-03-07T12:00z", (12, 0), 0),
-        ] {
-            let parsed = read(pattern, text).unwrap();
+        #[test]
+        fn fewer_digits_than_letters_is_mismatch() {
             assert_eq!(
-                parsed,
-                at(2026, Month::March, 7, (utc_hm.0, utc_hm.1, 0), 0),
-                "{text}"
-            );
-            assert_eq!(parsed.offset().whole_seconds(), offset_seconds, "{text}");
-        }
-    }
-
-    #[test]
-    fn offset_without_sign_or_colon_is_a_mismatch() {
-        for (text, position) in [
-            ("2026-03-07 02:00", 11),
-            ("2026-03-07 +0200", 14),
-            ("2026-03-07 +2:00", 12),
-            ("2026-03-07 ", 11),
-        ] {
-            assert!(
-                matches!(read("yyyy-MM-dd xxx", text), Err(TypesError::DateTextMismatch { position: p, .. }) if p == position),
-                "{text:?}: {:?}",
-                read("yyyy-MM-dd xxx", text)
+                mismatch_position(read("yyyy-MM-dd.SSS", "2026-03-07.12")),
+                Some(11)
             );
         }
     }
 
-    #[test]
-    fn offset_in_the_text_wins_over_the_requested_zone() {
-        let pattern = DatePattern::parse("yyyy-MM-dd HH:mm xxx").unwrap();
-        for zone in [PatternZone::Utc, PatternZone::Local] {
-            let parsed = pattern
+    mod offset {
+        use super::*;
+
+        #[rstest]
+        #[case::positive("2026-03-07T12:00+02:00", (10, 0), 7_200)]
+        #[case::negative_half_hour("2026-03-07T12:00-03:30", (15, 30), -12_600)]
+        #[case::zero("2026-03-07T12:00+00:00", (12, 0), 0)]
+        fn reads_signed_hours_minutes(
+            #[case] text: &str,
+            #[case] utc_hm: (u8, u8),
+            #[case] offset_seconds: i32,
+        ) {
+            assert_eq!(
+                read_with_offset(text),
+                (
+                    at(2026, Month::March, 7, (utc_hm.0, utc_hm.1, 0), 0),
+                    offset_seconds
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::uppercase("2026-03-07T12:00Z")]
+        #[case::lowercase("2026-03-07T12:00z")]
+        fn reads_utc_designator(#[case] text: &str) {
+            assert_eq!(
+                read_with_offset(text),
+                (at(2026, Month::March, 7, (12, 0, 0), 0), 0)
+            );
+        }
+
+        #[rstest]
+        #[case::unsigned("2026-03-07 02:00", 11)]
+        #[case::without_colon("2026-03-07 +0200", 14)]
+        #[case::single_digit_hour("2026-03-07 +2:00", 12)]
+        #[case::missing("2026-03-07 ", 11)]
+        fn without_sign_or_colon_is_mismatch(#[case] text: &str, #[case] position: usize) {
+            assert_eq!(
+                mismatch_position(read("yyyy-MM-dd xxx", text)),
+                Some(position)
+            );
+        }
+
+        #[rstest]
+        fn in_text_wins_over_requested_zone(
+            #[values(PatternZone::Utc, PatternZone::Local)] zone: PatternZone,
+        ) {
+            let parsed = DatePattern::parse("yyyy-MM-dd HH:mm xxx")
+                .unwrap()
                 .parse_text("2026-03-07 12:00 +05:30", zone, NamesLanguage::En)
                 .unwrap();
-            assert_eq!(parsed, at(2026, Month::March, 7, (6, 30, 0), 0), "{zone:?}");
-            assert_eq!(parsed.offset().whole_seconds(), 19_800, "{zone:?}");
-        }
-    }
-
-    #[test]
-    fn text_without_an_offset_in_the_utc_zone_is_read_as_utc() {
-        let parsed = read("yyyy-MM-dd HH:mm", "2026-03-07 12:00").unwrap();
-        assert_eq!(parsed.offset(), UtcOffset::UTC);
-    }
-
-    #[test]
-    fn every_month_name_reads_back_in_every_spelling_and_language() {
-        for language in [NamesLanguage::En, NamesLanguage::Uk] {
-            for spelling in ["MMM", "MMMM", "LLL", "LLLL"] {
-                let pattern = DatePattern::parse(&format!("d {spelling} yyyy")).unwrap();
-                for month in 1..=12u8 {
-                    let value = day(2026, Month::try_from(month).unwrap(), 1);
-                    let text = pattern.format(value, PatternZone::Utc, language);
-                    assert_eq!(
-                        pattern.parse_text(&text, PatternZone::Utc, language),
-                        Ok(value),
-                        "{language:?} {spelling} {text:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn every_weekday_name_is_consumed_in_every_spelling_and_language() {
-        for language in [NamesLanguage::En, NamesLanguage::Uk] {
-            for spelling in ["EEE", "EEEE", "ccc", "cccc"] {
-                let pattern = DatePattern::parse(&format!("{spelling}, dd.MM.yyyy")).unwrap();
-                for day_of_month in 2..=8u8 {
-                    let value = day(2026, Month::March, day_of_month);
-                    let text = pattern.format(value, PatternZone::Utc, language);
-                    assert_eq!(
-                        pattern.parse_text(&text, PatternZone::Utc, language),
-                        Ok(value),
-                        "{language:?} {spelling} {text:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_weekday_that_contradicts_the_date_is_refused_in_every_language() {
-        for (text, language) in [
-            ("Mon, 03.03.2026", NamesLanguage::En),
-            ("Wed, 03.03.2026", NamesLanguage::En),
-            ("пн, 03.03.2026", NamesLanguage::Uk),
-        ] {
             assert_eq!(
-                read_in("EEE, dd.MM.yyyy", text, language),
-                Err(TypesError::WeekdayMismatch),
-                "{text:?}"
+                (parsed, parsed.offset().whole_seconds()),
+                (at(2026, Month::March, 7, (6, 30, 0), 0), 19_800)
             );
         }
-    }
 
-    #[test]
-    fn a_weekday_is_compared_only_after_the_date_is_known_to_exist() {
-        assert_eq!(
-            read("EEE, dd.MM.yyyy", "Mon, 31.02.2026"),
-            Err(TypesError::DateOutOfRange)
-        );
-    }
-
-    #[test]
-    fn ukrainian_month_field_accepts_every_form_width_and_english() {
-        for text in [
-            "15 жовтня 2026",
-            "15 жовтень 2026",
-            "15 жовт. 2026",
-            "15 October 2026",
-            "15 Oct 2026",
-        ] {
-            assert_eq!(
-                read_in("d MMMM yyyy", text, NamesLanguage::Uk),
-                Ok(day(2026, Month::October, 15)),
-                "{text:?}"
-            );
+        #[test]
+        fn absent_from_text_reads_as_utc_in_utc_zone() {
+            let parsed = read("yyyy-MM-dd HH:mm", "2026-03-07 12:00").unwrap();
+            assert_eq!(parsed.offset(), UtcOffset::UTC);
         }
     }
 
-    #[test]
-    fn english_month_field_rejects_ukrainian_names() {
-        let result = read_in("d MMMM yyyy", "15 жовтня 2026", NamesLanguage::En);
-        assert!(
-            matches!(
-                result,
-                Err(TypesError::DateTextMismatch { position: 3, .. })
-            ),
-            "{result:?}"
-        );
-    }
+    mod names {
+        use super::*;
 
-    #[test]
-    fn names_take_the_longest_matching_candidate() {
-        for (pattern, text, language, expected) in [
-            (
-                "d MMM yyyy",
-                "1 March 2026",
-                NamesLanguage::En,
-                day(2026, Month::March, 1),
-            ),
-            (
-                "d MMMM yyyy",
-                "1 листопада 2026",
-                NamesLanguage::Uk,
-                day(2026, Month::November, 1),
-            ),
-            (
-                "d MMMM yyyy",
-                "1 листопад 2026",
-                NamesLanguage::Uk,
-                day(2026, Month::November, 1),
-            ),
-            (
-                "d MMMM yyyy",
-                "1 червня 2026",
-                NamesLanguage::Uk,
-                day(2026, Month::June, 1),
-            ),
-            (
-                "EEE dd.MM.yyyy",
-                "середа 04.03.2026",
-                NamesLanguage::Uk,
-                day(2026, Month::March, 4),
-            ),
-            (
-                "EEEE dd.MM.yyyy",
-                "пʼятниця 06.03.2026",
-                NamesLanguage::Uk,
-                day(2026, Month::March, 6),
-            ),
-        ] {
-            assert_eq!(
-                read_in(pattern, text, language),
-                Ok(expected),
-                "{pattern:?} on {text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn names_and_literals_match_case_insensitively() {
-        for (pattern, text, language, expected) in [
-            (
-                "d MMMM yyyy",
-                "15 OCTOBER 2026",
-                NamesLanguage::En,
-                day(2026, Month::October, 15),
-            ),
-            (
-                "d MMMM yyyy",
-                "15 ЖОВТНЯ 2026",
-                NamesLanguage::Uk,
-                day(2026, Month::October, 15),
-            ),
-            (
-                "yyyy-MM-dd h:mm a",
-                "2026-03-07 3:00 pm",
-                NamesLanguage::En,
-                at(2026, Month::March, 7, (15, 0, 0), 0),
-            ),
-            (
-                "yyyy-MM-dd'T'HH:mm",
-                "2026-03-07t04:05",
-                NamesLanguage::En,
-                at(2026, Month::March, 7, (4, 5, 0), 0),
-            ),
-            (
-                "yyyy-MM-dd 'о' HH",
-                "2026-03-07 О 04",
-                NamesLanguage::Uk,
-                at(2026, Month::March, 7, (4, 0, 0), 0),
-            ),
-        ] {
-            assert_eq!(
-                read_in(pattern, text, language),
-                Ok(expected),
-                "{pattern:?} on {text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn twelve_hour_clock_maps_twelve_am_to_midnight_and_twelve_pm_to_noon() {
-        for (text, language, hour) in [
-            ("12:30 AM", NamesLanguage::En, 0),
-            ("1:30 AM", NamesLanguage::En, 1),
-            ("11:30 AM", NamesLanguage::En, 11),
-            ("12:30 PM", NamesLanguage::En, 12),
-            ("1:30 PM", NamesLanguage::En, 13),
-            ("11:30 PM", NamesLanguage::En, 23),
-            ("12:30 дп", NamesLanguage::Uk, 0),
-            ("12:30 пп", NamesLanguage::Uk, 12),
-            ("11:30 PM", NamesLanguage::Uk, 23),
-        ] {
-            assert_eq!(
-                read_in("yyyy-MM-dd h:mm a", &format!("2026-03-07 {text}"), language),
-                Ok(at(2026, Month::March, 7, (hour, 30, 0), 0)),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn twelve_hour_field_outside_one_to_twelve_is_out_of_range() {
-        for text in ["2026-03-07 0:30 AM", "2026-03-07 13:30 PM"] {
-            assert_eq!(
-                read("yyyy-MM-dd h:mm a", text),
-                Err(TypesError::DateOutOfRange),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn twelve_hour_field_without_a_day_period_is_rejected() {
-        assert_eq!(
-            read("yyyy-MM-dd h:mm", "2026-03-07 3:00"),
-            Err(TypesError::HourWithoutPeriod)
-        );
-    }
-
-    #[test]
-    fn missing_time_fields_default_to_midnight() {
-        assert_eq!(
-            read("dd.MM.yyyy HH", "07.03.2026 05"),
-            Ok(at(2026, Month::March, 7, (5, 0, 0), 0))
-        );
-    }
-
-    #[test]
-    fn pattern_without_year_month_and_day_is_missing_a_date() {
-        for (pattern, text) in [
-            ("HH:mm", "12:30"),
-            ("yyyy-MM", "2026-03"),
-            ("MM-dd", "03-07"),
-            ("yyyy dd", "2026 07"),
-        ] {
-            assert_eq!(
-                read(pattern, text),
-                Err(TypesError::MissingDate),
-                "{pattern}"
-            );
-        }
-    }
-
-    #[test]
-    fn impossible_dates_and_times_are_out_of_range() {
-        for (pattern, text) in [
-            ("dd.MM.yyyy", "31.02.2026"),
-            ("dd.MM.yyyy", "29.02.2026"),
-            ("dd.MM.yyyy", "00.03.2026"),
-            ("dd.MM.yyyy", "07.13.2026"),
-            ("dd.MM.yyyy", "07.00.2026"),
-            ("dd.MM.yyyy HH:mm", "07.03.2026 24:00"),
-            ("dd.MM.yyyy HH:mm", "07.03.2026 12:60"),
-            ("dd.MM.yyyy HH:mm:ss", "07.03.2026 12:00:60"),
-            ("dd.MM.yyyy xxx", "07.03.2026 +26:00"),
-            ("d.M.y", "1.1.123456"),
-        ] {
-            assert_eq!(
-                read(pattern, text),
-                Err(TypesError::DateOutOfRange),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn last_valid_day_of_a_month_is_accepted() {
-        for (text, expected) in [
-            ("28.02.2026", day(2026, Month::February, 28)),
-            ("29.02.2028", day(2028, Month::February, 29)),
-            ("31.12.2026", day(2026, Month::December, 31)),
-        ] {
-            assert_eq!(read("dd.MM.yyyy", text), Ok(expected), "{text}");
-        }
-    }
-
-    #[test]
-    fn text_left_after_the_pattern_is_trailing_text_at_its_char_position() {
-        for (pattern, text, language, position) in [
-            ("yyyy-MM-dd", "2026-03-07 extra", NamesLanguage::En, 10),
-            ("yyyy-MM-dd", "2026-03-07Z", NamesLanguage::En, 10),
-            ("d MMMM yyyy", "15 жовтня 2026р", NamesLanguage::Uk, 14),
-        ] {
-            assert_eq!(
-                read_in(pattern, text, language),
-                Err(TypesError::TrailingText { position }),
-                "{text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn mismatch_reports_the_char_position_and_what_was_expected() {
-        assert_eq!(
-            read("yyyy-MM-dd", "2026/03/07"),
-            Err(TypesError::DateTextMismatch {
-                expected: "'-'".to_owned(),
-                position: 4,
-            })
-        );
-    }
-
-    #[test]
-    fn mismatch_position_counts_chars_after_cyrillic_text() {
-        assert!(matches!(
-            read_in("d MMMM yyyy", "15 жовтня x026", NamesLanguage::Uk),
-            Err(TypesError::DateTextMismatch { position: 10, .. })
-        ));
-    }
-
-    #[test]
-    fn unknown_name_and_empty_text_are_mismatches() {
-        for (pattern, text, position) in [
-            ("d MMMM yyyy", "1 Smarch 2026", 2),
-            ("EEEE dd.MM.yyyy", "Funday 07.03.2026", 0),
-            ("yyyy-MM-dd h a", "2026-03-07 3 noon", 13),
-            ("yyyy-MM-dd", "", 0),
-        ] {
-            assert!(
-                matches!(read(pattern, text), Err(TypesError::DateTextMismatch { position: p, .. }) if p == position),
-                "{pattern:?} on {text:?}: {:?}",
-                read(pattern, text)
-            );
-        }
-    }
-
-    #[test]
-    fn format_then_parse_text_round_trips_a_full_utc_instant() {
-        let pattern = DatePattern::parse("EEEE, d MMMM yyyy h:mm:ss.SSSSSSSSS a xxx").unwrap();
-        for language in [NamesLanguage::En, NamesLanguage::Uk] {
-            for value in [
-                at(2026, Month::October, 20, (14, 35, 59), 999_999_999),
-                at(2000, Month::January, 1, (0, 0, 0), 0),
-                at(2028, Month::February, 29, (12, 0, 0), 1),
-            ] {
+        #[rstest]
+        fn month_reads_back_in_every_spelling(
+            #[values(NamesLanguage::En, NamesLanguage::Uk)] language: NamesLanguage,
+            #[values("MMM", "MMMM", "LLL", "LLLL")] spelling: &str,
+        ) {
+            let pattern = DatePattern::parse(&format!("d {spelling} yyyy")).unwrap();
+            for month in 1..=12u8 {
+                let value = day(2026, Month::try_from(month).unwrap(), 1);
                 let text = pattern.format(value, PatternZone::Utc, language);
                 assert_eq!(
                     pattern.parse_text(&text, PatternZone::Utc, language),
                     Ok(value),
-                    "{language:?} {text:?}"
+                    "{text:?}"
                 );
             }
         }
+
+        #[rstest]
+        fn weekday_is_consumed_in_every_spelling(
+            #[values(NamesLanguage::En, NamesLanguage::Uk)] language: NamesLanguage,
+            #[values("EEE", "EEEE", "ccc", "cccc")] spelling: &str,
+        ) {
+            let pattern = DatePattern::parse(&format!("{spelling}, dd.MM.yyyy")).unwrap();
+            for day_of_month in 2..=8u8 {
+                let value = day(2026, Month::March, day_of_month);
+                let text = pattern.format(value, PatternZone::Utc, language);
+                assert_eq!(
+                    pattern.parse_text(&text, PatternZone::Utc, language),
+                    Ok(value),
+                    "{text:?}"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::english_monday("Mon, 03.03.2026", NamesLanguage::En)]
+        #[case::english_wednesday("Wed, 03.03.2026", NamesLanguage::En)]
+        #[case::ukrainian_monday("пн, 03.03.2026", NamesLanguage::Uk)]
+        fn weekday_contradicting_date_is_refused(
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+        ) {
+            assert_eq!(
+                read_in("EEE, dd.MM.yyyy", text, language),
+                Err(TypesError::WeekdayMismatch)
+            );
+        }
+
+        #[test]
+        fn weekday_is_compared_only_after_date_is_known_to_exist() {
+            assert_eq!(
+                read("EEE, dd.MM.yyyy", "Mon, 31.02.2026"),
+                Err(TypesError::DateOutOfRange)
+            );
+        }
+
+        #[rstest]
+        #[case::genitive("15 жовтня 2026")]
+        #[case::nominative("15 жовтень 2026")]
+        #[case::abbreviated("15 жовт. 2026")]
+        #[case::english_wide("15 October 2026")]
+        #[case::english_abbreviated("15 Oct 2026")]
+        fn ukrainian_month_field_accepts_any_ukrainian_or_english_spelling(#[case] text: &str) {
+            assert_eq!(
+                read_in("d MMMM yyyy", text, NamesLanguage::Uk),
+                Ok(day(2026, Month::October, 15))
+            );
+        }
+
+        #[test]
+        fn english_month_field_rejects_ukrainian_names() {
+            assert_eq!(
+                mismatch_position(read_in("d MMMM yyyy", "15 жовтня 2026", NamesLanguage::En)),
+                Some(3)
+            );
+        }
+
+        #[rstest]
+        #[case::wide_english_under_abbreviated_letter(
+            "d MMM yyyy",
+            "1 March 2026",
+            NamesLanguage::En,
+            day(2026, Month::March, 1)
+        )]
+        #[case::ukrainian_genitive(
+            "d MMMM yyyy",
+            "1 листопада 2026",
+            NamesLanguage::Uk,
+            day(2026, Month::November, 1)
+        )]
+        #[case::ukrainian_nominative_prefix_of_genitive(
+            "d MMMM yyyy",
+            "1 листопад 2026",
+            NamesLanguage::Uk,
+            day(2026, Month::November, 1)
+        )]
+        #[case::ukrainian_june(
+            "d MMMM yyyy",
+            "1 червня 2026",
+            NamesLanguage::Uk,
+            day(2026, Month::June, 1)
+        )]
+        #[case::wide_ukrainian_weekday_under_abbreviated_letter(
+            "EEE dd.MM.yyyy",
+            "середа 04.03.2026",
+            NamesLanguage::Uk,
+            day(2026, Month::March, 4)
+        )]
+        #[case::ukrainian_weekday_with_apostrophe(
+            "EEEE dd.MM.yyyy",
+            "пʼятниця 06.03.2026",
+            NamesLanguage::Uk,
+            day(2026, Month::March, 6)
+        )]
+        fn take_longest_matching_candidate(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(read_in(pattern, text, language), Ok(expected));
+        }
+
+        #[rstest]
+        #[case::english_month(
+            "d MMMM yyyy",
+            "15 OCTOBER 2026",
+            NamesLanguage::En,
+            day(2026, Month::October, 15)
+        )]
+        #[case::ukrainian_month(
+            "d MMMM yyyy",
+            "15 ЖОВТНЯ 2026",
+            NamesLanguage::Uk,
+            day(2026, Month::October, 15)
+        )]
+        #[case::day_period(
+            "yyyy-MM-dd h:mm a",
+            "2026-03-07 3:00 pm",
+            NamesLanguage::En,
+            at(2026, Month::March, 7, (15, 0, 0), 0)
+        )]
+        fn match_case_insensitively(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(read_in(pattern, text, language), Ok(expected));
+        }
+    }
+
+    mod literal {
+        use super::*;
+
+        #[rstest]
+        #[case::latin(
+            "yyyy-MM-dd'T'HH:mm",
+            "2026-03-07t04:05",
+            NamesLanguage::En,
+            at(2026, Month::March, 7, (4, 5, 0), 0)
+        )]
+        #[case::cyrillic(
+            "yyyy-MM-dd 'о' HH",
+            "2026-03-07 О 04",
+            NamesLanguage::Uk,
+            at(2026, Month::March, 7, (4, 0, 0), 0)
+        )]
+        fn matches_case_insensitively(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(read_in(pattern, text, language), Ok(expected));
+        }
+    }
+
+    mod twelve_hour_clock {
+        use super::*;
+
+        #[rstest]
+        #[case::twelve_am_is_midnight("12:30 AM", NamesLanguage::En, 0)]
+        #[case::one_am("1:30 AM", NamesLanguage::En, 1)]
+        #[case::eleven_am("11:30 AM", NamesLanguage::En, 11)]
+        #[case::twelve_pm_is_noon("12:30 PM", NamesLanguage::En, 12)]
+        #[case::one_pm("1:30 PM", NamesLanguage::En, 13)]
+        #[case::eleven_pm("11:30 PM", NamesLanguage::En, 23)]
+        #[case::ukrainian_twelve_am_is_midnight("12:30 дп", NamesLanguage::Uk, 0)]
+        #[case::ukrainian_twelve_pm_is_noon("12:30 пп", NamesLanguage::Uk, 12)]
+        #[case::english_period_on_ukrainian_stack("11:30 PM", NamesLanguage::Uk, 23)]
+        fn maps_hour_with_day_period_to_clock_hour(
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+            #[case] hour: u8,
+        ) {
+            assert_eq!(
+                read_in("yyyy-MM-dd h:mm a", &format!("2026-03-07 {text}"), language),
+                Ok(at(2026, Month::March, 7, (hour, 30, 0), 0))
+            );
+        }
+
+        #[rstest]
+        #[case::zero("2026-03-07 0:30 AM")]
+        #[case::thirteen("2026-03-07 13:30 PM")]
+        fn hour_outside_one_to_twelve_is_out_of_range(#[case] text: &str) {
+            assert_eq!(
+                read("yyyy-MM-dd h:mm a", text),
+                Err(TypesError::DateOutOfRange)
+            );
+        }
+
+        #[test]
+        fn hour_without_day_period_is_rejected() {
+            assert_eq!(
+                read("yyyy-MM-dd h:mm", "2026-03-07 3:00"),
+                Err(TypesError::HourWithoutPeriod)
+            );
+        }
+    }
+
+    mod missing_fields {
+        use super::*;
+
+        #[test]
+        fn time_defaults_to_midnight() {
+            assert_eq!(
+                read("dd.MM.yyyy HH", "07.03.2026 05"),
+                Ok(at(2026, Month::March, 7, (5, 0, 0), 0))
+            );
+        }
+
+        #[rstest]
+        #[case::time_only("HH:mm", "12:30")]
+        #[case::no_day("yyyy-MM", "2026-03")]
+        #[case::no_year("MM-dd", "03-07")]
+        #[case::no_month("yyyy dd", "2026 07")]
+        fn date_without_year_month_or_day_is_missing_date(
+            #[case] pattern: &str,
+            #[case] text: &str,
+        ) {
+            assert_eq!(read(pattern, text), Err(TypesError::MissingDate));
+        }
+    }
+
+    mod range {
+        use super::*;
+
+        #[rstest]
+        #[case::february_thirty_first("dd.MM.yyyy", "31.02.2026")]
+        #[case::february_twenty_ninth_in_common_year("dd.MM.yyyy", "29.02.2026")]
+        #[case::day_zero("dd.MM.yyyy", "00.03.2026")]
+        #[case::month_thirteen("dd.MM.yyyy", "07.13.2026")]
+        #[case::month_zero("dd.MM.yyyy", "07.00.2026")]
+        #[case::hour_twenty_four("dd.MM.yyyy HH:mm", "07.03.2026 24:00")]
+        #[case::minute_sixty("dd.MM.yyyy HH:mm", "07.03.2026 12:60")]
+        #[case::second_sixty("dd.MM.yyyy HH:mm:ss", "07.03.2026 12:00:60")]
+        #[case::offset_twenty_six_hours("dd.MM.yyyy xxx", "07.03.2026 +26:00")]
+        #[case::six_digit_year("d.M.y", "1.1.123456")]
+        fn impossible_value_is_out_of_range(#[case] pattern: &str, #[case] text: &str) {
+            assert_eq!(read(pattern, text), Err(TypesError::DateOutOfRange));
+        }
+
+        #[rstest]
+        #[case::february_in_common_year("28.02.2026", day(2026, Month::February, 28))]
+        #[case::february_in_leap_year("29.02.2028", day(2028, Month::February, 29))]
+        #[case::december("31.12.2026", day(2026, Month::December, 31))]
+        fn last_valid_day_of_month_is_accepted(
+            #[case] text: &str,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(read("dd.MM.yyyy", text), Ok(expected));
+        }
+    }
+
+    mod errors {
+        use super::*;
+
+        #[rstest]
+        #[case::word("yyyy-MM-dd", "2026-03-07 extra", NamesLanguage::En, 10)]
+        #[case::offset_designator("yyyy-MM-dd", "2026-03-07Z", NamesLanguage::En, 10)]
+        #[case::after_cyrillic("d MMMM yyyy", "15 жовтня 2026р", NamesLanguage::Uk, 14)]
+        fn leftover_text_is_trailing_text_at_its_char_position(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] language: NamesLanguage,
+            #[case] position: usize,
+        ) {
+            assert_eq!(
+                read_in(pattern, text, language),
+                Err(TypesError::TrailingText { position })
+            );
+        }
+
+        #[test]
+        fn mismatch_names_expected_literal_at_char_position() {
+            assert_eq!(
+                read("yyyy-MM-dd", "2026/03/07"),
+                Err(TypesError::DateTextMismatch {
+                    expected: "'-'".to_owned(),
+                    position: 4,
+                })
+            );
+        }
+
+        #[test]
+        fn mismatch_position_counts_chars_after_cyrillic_text() {
+            assert_eq!(
+                mismatch_position(read_in("d MMMM yyyy", "15 жовтня x026", NamesLanguage::Uk)),
+                Some(10)
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_month_name("d MMMM yyyy", "1 Smarch 2026", 2)]
+        #[case::unknown_weekday_name("EEEE dd.MM.yyyy", "Funday 07.03.2026", 0)]
+        #[case::unknown_day_period("yyyy-MM-dd h a", "2026-03-07 3 noon", 13)]
+        #[case::empty_text("yyyy-MM-dd", "", 0)]
+        fn unreadable_text_is_mismatch(
+            #[case] pattern: &str,
+            #[case] text: &str,
+            #[case] position: usize,
+        ) {
+            assert_eq!(mismatch_position(read(pattern, text)), Some(position));
+        }
+    }
+
+    #[rstest]
+    fn format_then_parse_text_round_trips_full_utc_instant(
+        #[values(NamesLanguage::En, NamesLanguage::Uk)] language: NamesLanguage,
+        #[values(
+            at(2026, Month::October, 20, (14, 35, 59), 999_999_999),
+            at(2000, Month::January, 1, (0, 0, 0), 0),
+            at(2028, Month::February, 29, (12, 0, 0), 1)
+        )]
+        value: OffsetDateTime,
+    ) {
+        let pattern = DatePattern::parse("EEEE, d MMMM yyyy h:mm:ss.SSSSSSSSS a xxx").unwrap();
+        let text = pattern.format(value, PatternZone::Utc, language);
+        assert_eq!(
+            pattern.parse_text(&text, PatternZone::Utc, language),
+            Ok(value)
+        );
     }
 }

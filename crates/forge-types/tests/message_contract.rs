@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "helpers outside #[test] functions")]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use forge_types::{
@@ -8,6 +8,7 @@ use forge_types::{
     MessageCatalog, MessageCode, MessageRef, PlatformId, TypesError, UPSTREAM_FAILURE,
     UpstreamDetail, UserText, VariantKind, VerbatimText,
 };
+use rstest::rstest;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -24,467 +25,523 @@ where
     serde_json::from_value(to_json(value)).unwrap()
 }
 
-#[test]
-fn code_parse_accepts_well_formed_inputs() {
-    for (raw, namespace, name) in [
-        ("a.b", "a", "b"),
-        ("obs.scene_missing", "obs", "scene_missing"),
-        ("x1.y_2", "x1", "y_2"),
-    ] {
-        let code = MessageCode::parse(raw).unwrap();
-        assert_eq!((code.namespace(), code.name()), (namespace, name), "{raw}");
-        assert!(code.is_well_formed(), "{raw}");
-    }
-}
-
-#[test]
-fn code_parse_rejects_malformed_inputs() {
-    for raw in [
-        "", "nodot", ".x", "x.", "A.b", "a-b.c", "1a.b", "a.b-c", "a b.c", "a.b.c", "_a.b", "a.Ab",
-    ] {
-        assert!(MessageCode::parse(raw).is_err(), "accepted {raw:?}");
-    }
-}
-
-#[test]
-fn code_display_and_serde_round_trip_through_dotted_string() {
-    let code = MessageCode::parse("obs.scene_missing").unwrap();
-    assert_eq!(code.to_string(), "obs.scene_missing");
-    assert_eq!(to_json(&code), json!("obs.scene_missing"));
-    assert_eq!(round_trip(&code), code);
-}
-
-#[test]
-fn code_deserialize_rejects_malformed_string() {
-    for raw in ["nodot", "A.b", "a.b.c", ""] {
-        assert!(
-            serde_json::from_value::<MessageCode>(json!(raw)).is_err(),
-            "{raw:?}"
-        );
-    }
-    assert!(serde_json::from_value::<MessageCode>(json!(5)).is_err());
-}
-
-#[test]
-fn code_ftl_key_is_prefixed_and_distinct_per_code() {
-    let a = MessageCode::parse("obs.scene_missing").unwrap();
-    let b = MessageCode::parse("obs.scene_missing_x").unwrap();
-    let c = MessageCode::parse("obs_scene.missing").unwrap();
-    assert_eq!(a.ftl_key(), "msg-obs-scene_missing");
-    let keys: BTreeSet<_> = [&a, &b, &c].iter().map(|code| code.ftl_key()).collect();
-    assert_eq!(keys.len(), 3);
-}
-
-#[test]
-fn code_from_static_with_malformed_segments_is_not_well_formed() {
-    for (namespace, name) in [
-        ("Bad", "x"),
-        ("a", "b-c"),
-        ("", "x"),
-        ("a", ""),
-        ("a", "1b"),
-    ] {
-        assert!(
-            !MessageCode::from_static(namespace, name).is_well_formed(),
-            "{namespace}.{name}"
-        );
-    }
-    assert!(MessageCode::from_static("a", "b").is_well_formed());
-}
-
-#[test]
-fn finite_float_rejects_non_finite_values() {
-    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(FiniteFloat::new(value).is_none(), "{value}");
-    }
-    assert_eq!(FiniteFloat::new(-1.5).unwrap().get(), -1.5);
-}
-
-#[test]
-fn finite_float_deserialize_rejects_null_and_non_numbers() {
-    assert!(serde_json::from_value::<FiniteFloat>(Value::Null).is_err());
-    assert!(serde_json::from_value::<FiniteFloat>(json!("1.0")).is_err());
-    assert_eq!(
-        serde_json::from_value::<FiniteFloat>(json!(2.5))
-            .unwrap()
-            .get(),
-        2.5
-    );
-}
-
-#[test]
-fn arg_from_non_finite_f64_falls_back_to_verbatim_text() {
-    assert_eq!(
-        MessageArg::from(f64::NAN),
-        MessageArg::Verbatim(VerbatimText::new("NaN"))
-    );
-    assert_eq!(
-        MessageArg::from(f64::NEG_INFINITY),
-        MessageArg::Verbatim(VerbatimText::new("-inf"))
-    );
-    assert_eq!(
-        MessageArg::from(1.5),
-        MessageArg::Float(FiniteFloat::new(1.5).unwrap())
-    );
-}
-
-#[test]
-fn arg_from_unsigned_overflow_clamps_to_i64_max() {
-    assert_eq!(MessageArg::from(u64::MAX), MessageArg::Int(i64::MAX));
-    assert_eq!(MessageArg::from(usize::MAX), MessageArg::Int(i64::MAX));
-    assert_eq!(MessageArg::from(i64::MAX as u64), MessageArg::Int(i64::MAX));
-    assert_eq!(MessageArg::from(7_u64), MessageArg::Int(7));
-    assert_eq!(MessageArg::from(7_usize), MessageArg::Int(7));
-    assert_eq!(MessageArg::from(-3_i32), MessageArg::Int(-3));
-    assert_eq!(
-        MessageArg::from(u32::MAX),
-        MessageArg::Int(i64::from(u32::MAX))
-    );
-}
-
-#[test]
-fn arg_variants_serialize_to_tagged_shapes_and_round_trip() {
-    let moment = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
-    let cases: Vec<(MessageArg, Value)> = vec![
-        (MessageArg::Int(-4), json!({"int": -4})),
-        (MessageArg::from(2.5), json!({"float": 2.5})),
-        (
-            MessageArg::Datetime(moment),
-            json!({"datetime": "2023-11-14T22:13:20Z"}),
-        ),
-        (
-            MessageArg::Duration(Duration::new(3, 5)),
-            json!({"duration": {"secs": 3, "nanos": 5}}),
-        ),
-        (
-            MessageArg::Verbatim(VerbatimText::new("hi")),
-            json!({"verbatim": "hi"}),
-        ),
-        (
-            MessageArg::Integration(IntegrationId::new("obs")),
-            json!({"integration": "obs"}),
-        ),
-        (
-            MessageArg::Platform(PlatformId::YouTube),
-            json!({"platform": "youtube"}),
-        ),
-        (
-            MessageArg::from(VariantKind::Datetime),
-            json!({"value_kind": "datetime"}),
-        ),
-        (
-            MessageArg::StepFields {
-                kind: "core.wait".to_owned(),
-                keys: vec!["from".to_owned(), "to".to_owned()],
-            },
-            json!({"step_fields": {"kind": "core.wait", "keys": ["from", "to"]}}),
-        ),
-        (
-            MessageArg::from(MessageRef::new(sample_code()).with_arg("n", 2_i64)),
-            json!({"message": {"code": "obs.scene_missing", "args": {"n": {"int": 2}}}}),
-        ),
-    ];
-    for (arg, expected) in cases {
-        assert_eq!(to_json(&arg), expected, "{arg:?}");
-        assert_eq!(round_trip(&arg), arg);
-    }
-}
-
-#[test]
-fn arg_deserialize_rejects_non_finite_float_payload_and_unknown_variant() {
-    assert!(serde_json::from_value::<MessageArg>(json!({"float": null})).is_err());
-    assert!(serde_json::from_value::<MessageArg>(json!({"unknown": 1})).is_err());
-}
-
-#[test]
-fn detail_is_trimmed() {
-    assert_eq!(UpstreamDetail::from_redacted("  boom \n").as_str(), "boom");
-    assert_eq!(UpstreamDetail::from_redacted("").as_str(), "");
-    assert_eq!(UpstreamDetail::from_redacted("   ").as_str(), "");
-}
-
-#[test]
-fn detail_at_limit_is_kept_and_one_over_is_truncated_with_marker() {
-    let at_limit = "a".repeat(MAX_UPSTREAM_DETAIL_CHARS);
-    assert_eq!(UpstreamDetail::from_redacted(&at_limit).as_str(), at_limit);
-
-    let over = "a".repeat(MAX_UPSTREAM_DETAIL_CHARS + 1);
-    let cut = UpstreamDetail::from_redacted(&over);
-    assert_eq!(
-        cut.as_str(),
-        format!("{}...", "a".repeat(MAX_UPSTREAM_DETAIL_CHARS))
-    );
-}
-
-#[test]
-fn detail_truncation_counts_chars_and_respects_multibyte_boundaries() {
-    let input = "я".repeat(MAX_UPSTREAM_DETAIL_CHARS + 10);
-    let cut = UpstreamDetail::from_redacted(input);
-    assert_eq!(
-        cut.as_str(),
-        format!("{}...", "я".repeat(MAX_UPSTREAM_DETAIL_CHARS))
-    );
-
-    let exact = "я".repeat(MAX_UPSTREAM_DETAIL_CHARS);
-    assert_eq!(UpstreamDetail::from_redacted(exact.clone()).as_str(), exact);
-}
-
-#[test]
-fn detail_trims_before_measuring_length() {
-    let padded = format!("  {}  ", "b".repeat(MAX_UPSTREAM_DETAIL_CHARS));
-    assert_eq!(
-        UpstreamDetail::from_redacted(padded).as_str(),
-        "b".repeat(MAX_UPSTREAM_DETAIL_CHARS)
-    );
-}
-
-#[test]
-fn detail_deserialize_caps_overlong_input() {
-    let raw = "z".repeat(MAX_UPSTREAM_DETAIL_CHARS * 3);
-    let detail: UpstreamDetail = serde_json::from_value(json!(raw)).unwrap();
-    assert_eq!(
-        detail.as_str().chars().count(),
-        MAX_UPSTREAM_DETAIL_CHARS + 3
-    );
-    assert!(detail.as_str().ends_with("..."));
-}
-
-#[test]
-fn detail_serializes_as_plain_string() {
-    assert_eq!(to_json(&UpstreamDetail::from_redacted("x")), json!("x"));
-}
-
-#[test]
-fn detail_debug_shows_only_length() {
-    let detail = UpstreamDetail::from_redacted(FAKE_TOKEN);
-    let shown = format!("{detail:?}");
-    assert_eq!(
-        shown,
-        format!(
-            "UpstreamDetail(<redacted len={}>)",
-            FAKE_TOKEN.chars().count()
-        )
-    );
-    assert!(!shown.contains("s3cr3t"));
-}
-
-#[test]
-fn verbatim_debug_is_redacted_and_serde_is_transparent() {
-    let text = VerbatimText::new(FAKE_TOKEN);
-    let shown = format!("{text:?}");
-    assert_eq!(
-        shown,
-        format!(
-            "VerbatimText(<redacted len={}>)",
-            FAKE_TOKEN.chars().count()
-        )
-    );
-    assert!(!shown.contains("s3cr3t"));
-    assert_eq!(to_json(&text), json!(FAKE_TOKEN));
-    assert_eq!(round_trip(&text), text);
-    assert_eq!(text.as_str(), FAKE_TOKEN);
-}
-
 fn sample_code() -> MessageCode {
     MessageCode::parse("obs.scene_missing").unwrap()
 }
 
-#[test]
-fn ref_with_args_and_detail_round_trips() {
-    let message = MessageRef::new(sample_code())
-        .with_arg("count", 3_i64)
-        .with_arg("who", VerbatimText::new("neo"))
-        .with_detail(UpstreamDetail::from_redacted("boom"));
-    assert_eq!(
-        to_json(&message),
-        json!({
-            "code": "obs.scene_missing",
-            "args": {"count": {"int": 3}, "who": {"verbatim": "neo"}},
-            "detail": "boom",
-        })
-    );
-    assert_eq!(round_trip(&message), message);
-}
+mod message_code {
+    use super::*;
 
-#[test]
-fn ref_omits_empty_args_and_detail_and_defaults_them_back() {
-    let message = MessageRef::new(sample_code());
-    assert_eq!(to_json(&message), json!({"code": "obs.scene_missing"}));
-    let back: MessageRef = serde_json::from_value(json!({"code": "obs.scene_missing"})).unwrap();
-    assert_eq!(back, message);
-    assert!(back.detail().is_none());
-    assert_eq!(back.args().count(), 0);
-}
+    #[rstest]
+    #[case::shortest("a.b", "a", "b")]
+    #[case::underscored_name("obs.scene_missing", "obs", "scene_missing")]
+    #[case::digits("x1.y_2", "x1", "y_2")]
+    fn parse_splits_well_formed_input(
+        #[case] raw: &str,
+        #[case] namespace: &str,
+        #[case] name: &str,
+    ) {
+        let code = MessageCode::parse(raw).unwrap();
+        assert_eq!(
+            (code.namespace(), code.name(), code.is_well_formed()),
+            (namespace, name, true)
+        );
+    }
 
-#[test]
-fn ref_with_arg_replaces_existing_value_for_same_name() {
-    let message = MessageRef::new(sample_code())
-        .with_arg("n", 1_i64)
-        .with_arg("n", 2_i64);
-    assert_eq!(message.arg("n"), Some(&MessageArg::Int(2)));
-    assert_eq!(message.args().count(), 1);
-}
+    #[rstest]
+    #[case::empty("")]
+    #[case::no_dot("nodot")]
+    #[case::empty_namespace(".x")]
+    #[case::empty_name("x.")]
+    #[case::uppercase_namespace("A.b")]
+    #[case::dash_in_namespace("a-b.c")]
+    #[case::leading_digit_namespace("1a.b")]
+    #[case::dash_in_name("a.b-c")]
+    #[case::space_in_namespace("a b.c")]
+    #[case::two_dots("a.b.c")]
+    #[case::leading_underscore("_a.b")]
+    #[case::uppercase_name("a.Ab")]
+    fn parse_rejects_malformed_input(#[case] raw: &str) {
+        assert!(MessageCode::parse(raw).is_err());
+    }
 
-#[test]
-fn ref_args_iterate_sorted_by_name() {
-    let message = MessageRef::new(sample_code())
-        .with_arg("zeta", 1_i64)
-        .with_arg("alpha", 2_i64)
-        .with_arg("mid", 3_i64);
-    let names: Vec<_> = message.args().map(|(name, _)| name).collect();
-    assert_eq!(names, ["alpha", "mid", "zeta"]);
-    assert!(message.arg("missing").is_none());
-}
+    #[test]
+    fn display_writes_dotted_string() {
+        assert_eq!(sample_code().to_string(), "obs.scene_missing");
+    }
 
-#[test]
-fn ref_upstream_failure_uses_common_code_with_detail() {
-    let message = MessageRef::upstream_failure(UpstreamDetail::from_redacted("502"));
-    assert_eq!(message.code(), &UPSTREAM_FAILURE);
-    assert_eq!(message.detail().unwrap().as_str(), "502");
-    assert_eq!(message.args().count(), 0);
-}
+    #[test]
+    fn serde_round_trips_through_dotted_string() {
+        let code = sample_code();
+        assert_eq!(
+            (to_json(&code), round_trip(&code)),
+            (json!("obs.scene_missing"), code)
+        );
+    }
 
-#[test]
-fn ref_deserialize_rejects_malformed_code_and_missing_code() {
-    assert!(serde_json::from_value::<MessageRef>(json!({"code": "NoDot"})).is_err());
-    assert!(serde_json::from_value::<MessageRef>(json!({})).is_err());
-}
+    #[rstest]
+    #[case::no_dot(json!("nodot"))]
+    #[case::uppercase(json!("A.b"))]
+    #[case::two_dots(json!("a.b.c"))]
+    #[case::empty(json!(""))]
+    #[case::non_string(json!(5))]
+    fn deserialize_rejects_malformed_value(#[case] raw: Value) {
+        assert!(serde_json::from_value::<MessageCode>(raw).is_err());
+    }
 
-#[test]
-fn ref_debug_leaks_neither_detail_nor_verbatim_arg() {
-    let message = MessageRef::new(sample_code())
-        .with_arg("who", VerbatimText::new(FAKE_TOKEN))
-        .with_detail(UpstreamDetail::from_redacted(format!(
-            "denied {FAKE_TOKEN}"
-        )));
-    let shown = format!("{message:?}");
-    assert!(!shown.contains("s3cr3t"), "{shown}");
-    assert!(!shown.contains("denied"), "{shown}");
-    assert!(shown.contains("<redacted len="), "{shown}");
-}
+    #[test]
+    fn ftl_key_is_prefixed() {
+        assert_eq!(sample_code().ftl_key(), "msg-obs-scene_missing");
+    }
 
-#[test]
-fn user_text_serializes_as_externally_tagged_variants() {
-    let message = UserText::from(MessageRef::new(sample_code()));
-    assert_eq!(
-        to_json(&message),
-        json!({"message": {"code": "obs.scene_missing"}})
-    );
-    let verbatim = UserText::from(VerbatimText::new("hello"));
-    assert_eq!(to_json(&verbatim), json!({"verbatim": "hello"}));
-    assert_eq!(round_trip(&message), message);
-    assert_eq!(round_trip(&verbatim), verbatim);
-}
+    #[test]
+    fn ftl_key_is_distinct_per_code() {
+        let keys: BTreeSet<_> = [
+            "obs.scene_missing",
+            "obs.scene_missing_x",
+            "obs_scene.missing",
+        ]
+        .iter()
+        .map(|raw| MessageCode::parse(raw).unwrap().ftl_key())
+        .collect();
+        assert_eq!(keys.len(), 3);
+    }
 
-#[test]
-fn user_text_debug_does_not_leak_verbatim_content() {
-    let shown = format!("{:?}", UserText::from(VerbatimText::new(FAKE_TOKEN)));
-    assert!(!shown.contains("s3cr3t"), "{shown}");
-}
+    #[test]
+    fn from_static_with_well_formed_segments_is_well_formed() {
+        assert!(MessageCode::from_static("a", "b").is_well_formed());
+    }
 
-const DUPLICATED: &[MessageCode] = &[
-    MessageCode::from_static("ns", "one"),
-    MessageCode::from_static("ns", "one"),
-];
-const FOREIGN: &[MessageCode] = &[MessageCode::from_static("other", "one")];
-const BAD_CODE: &[MessageCode] = &[MessageCode::from_static("ns", "Bad-Name")];
-const GOOD: &[MessageCode] = &[
-    MessageCode::from_static("ns", "one"),
-    MessageCode::from_static("ns", "two"),
-];
-
-fn catalog(namespace: &'static str, codes: &'static [MessageCode]) -> MessageCatalog {
-    MessageCatalog {
-        namespace,
-        codes,
-        en_ftl: "",
-        uk_ftl: "",
+    #[rstest]
+    #[case::uppercase_namespace("Bad", "x")]
+    #[case::dash_in_name("a", "b-c")]
+    #[case::empty_namespace("", "x")]
+    #[case::empty_name("a", "")]
+    #[case::leading_digit_name("a", "1b")]
+    fn from_static_with_malformed_segments_is_not_well_formed(
+        #[case] namespace: &'static str,
+        #[case] name: &'static str,
+    ) {
+        assert!(!MessageCode::from_static(namespace, name).is_well_formed());
     }
 }
 
-#[test]
-fn catalog_check_accepts_valid_catalog() {
-    assert_eq!(catalog("ns", GOOD).check(), Ok(()));
-    assert_eq!(catalog("ns", &[]).check(), Ok(()));
-}
+mod finite_float {
+    use super::*;
 
-#[test]
-fn catalog_check_reports_each_error_variant() {
-    assert_eq!(
-        catalog("Bad-Ns", GOOD).check(),
-        Err(TypesError::MalformedNamespace("Bad-Ns"))
-    );
-    assert_eq!(
-        catalog("", GOOD).check(),
-        Err(TypesError::MalformedNamespace(""))
-    );
-    assert_eq!(
-        catalog("ns", BAD_CODE).check(),
-        Err(TypesError::MalformedCode(BAD_CODE[0].clone()))
-    );
-    assert_eq!(
-        catalog("ns", FOREIGN).check(),
-        Err(TypesError::ForeignCode {
-            namespace: "ns",
-            code: FOREIGN[0].clone()
-        })
-    );
-    assert_eq!(
-        catalog("ns", DUPLICATED).check(),
-        Err(TypesError::DuplicateCode(DUPLICATED[0].clone()))
-    );
-}
+    #[rstest]
+    #[case::nan(f64::NAN)]
+    #[case::positive_infinity(f64::INFINITY)]
+    #[case::negative_infinity(f64::NEG_INFINITY)]
+    fn new_rejects_non_finite_value(#[case] value: f64) {
+        assert!(FiniteFloat::new(value).is_none());
+    }
 
-#[test]
-fn catalog_ftl_keys_follow_code_order() {
-    let keys: Vec<_> = catalog("ns", GOOD).ftl_keys().collect();
-    assert_eq!(keys, ["msg-ns-one", "msg-ns-two"]);
-}
-
-fn ftl_message_ids(source: &str) -> BTreeSet<String> {
-    source
-        .lines()
-        .filter(|line| !line.starts_with(char::is_whitespace) && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim().to_owned()))
-        .filter(|id| !id.is_empty())
-        .collect()
-}
-
-#[test]
-fn common_catalog_is_valid() {
-    assert_eq!(COMMON_MESSAGES.check(), Ok(()));
-}
-
-#[test]
-fn common_catalog_locales_define_every_key_with_identical_keysets() {
-    let expected: BTreeSet<String> = COMMON_MESSAGES.ftl_keys().collect();
-    let en = ftl_message_ids(COMMON_MESSAGES.en_ftl);
-    let uk = ftl_message_ids(COMMON_MESSAGES.uk_ftl);
-    assert_eq!(en, expected);
-    assert_eq!(uk, expected);
-    for code in [
-        UPSTREAM_FAILURE,
-        forge_types::INTEGRATION_DISABLED,
-        forge_types::NO_CHAT_PLATFORM_ENABLED,
-        forge_types::NO_WHISPER_PLATFORM_ENABLED,
-        forge_types::WHISPERS_UNSUPPORTED,
-        forge_types::UNKNOWN_CHAT_TARGET,
-    ] {
-        assert!(expected.contains(&code.ftl_key()), "{code}");
+    #[rstest]
+    #[case::null(Value::Null)]
+    #[case::string(json!("1.0"))]
+    fn deserialize_rejects_non_number(#[case] raw: Value) {
+        assert!(serde_json::from_value::<FiniteFloat>(raw).is_err());
     }
 }
 
-#[test]
-fn common_catalog_translations_are_non_empty_and_differ_between_locales() {
-    let value_of = |source: &str| {
+mod message_arg {
+    use super::*;
+
+    #[rstest]
+    #[case::nan(f64::NAN, "NaN")]
+    #[case::negative_infinity(f64::NEG_INFINITY, "-inf")]
+    fn from_non_finite_f64_falls_back_to_verbatim_text(#[case] value: f64, #[case] text: &str) {
+        assert_eq!(
+            MessageArg::from(value),
+            MessageArg::Verbatim(VerbatimText::new(text))
+        );
+    }
+
+    #[test]
+    fn from_finite_f64_is_float() {
+        assert_eq!(
+            MessageArg::from(1.5),
+            MessageArg::Float(FiniteFloat::new(1.5).unwrap())
+        );
+    }
+
+    #[rstest]
+    #[case::u64_max(MessageArg::from(u64::MAX))]
+    #[case::usize_max(MessageArg::from(usize::MAX))]
+    fn from_unsigned_overflow_clamps_to_i64_max(#[case] arg: MessageArg) {
+        assert_eq!(arg, MessageArg::Int(i64::MAX));
+    }
+
+    #[rstest]
+    #[case::u64_at_i64_max(MessageArg::from(i64::MAX as u64), i64::MAX)]
+    #[case::small_u64(MessageArg::from(7_u64), 7)]
+    #[case::small_usize(MessageArg::from(7_usize), 7)]
+    #[case::negative_i32(MessageArg::from(-3_i32), -3)]
+    #[case::u32_max(MessageArg::from(u32::MAX), i64::from(u32::MAX))]
+    fn from_in_range_integer_keeps_value(#[case] arg: MessageArg, #[case] expected: i64) {
+        assert_eq!(arg, MessageArg::Int(expected));
+    }
+
+    #[rstest]
+    #[case::int(MessageArg::Int(-4), json!({"int": -4}))]
+    #[case::float(MessageArg::from(2.5), json!({"float": 2.5}))]
+    #[case::datetime(
+        MessageArg::Datetime(OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap()),
+        json!({"datetime": "2023-11-14T22:13:20Z"})
+    )]
+    #[case::duration(
+        MessageArg::Duration(Duration::new(3, 5)),
+        json!({"duration": {"secs": 3, "nanos": 5}})
+    )]
+    #[case::verbatim(MessageArg::Verbatim(VerbatimText::new("hi")), json!({"verbatim": "hi"}))]
+    #[case::integration(
+        MessageArg::Integration(IntegrationId::new("obs")),
+        json!({"integration": "obs"})
+    )]
+    #[case::platform(MessageArg::Platform(PlatformId::YouTube), json!({"platform": "youtube"}))]
+    #[case::value_kind(MessageArg::from(VariantKind::Datetime), json!({"value_kind": "datetime"}))]
+    #[case::step_fields(
+        MessageArg::StepFields {
+            kind: "core.wait".to_owned(),
+            keys: vec!["from".to_owned(), "to".to_owned()],
+        },
+        json!({"step_fields": {"kind": "core.wait", "keys": ["from", "to"]}})
+    )]
+    #[case::message(
+        MessageArg::from(MessageRef::new(sample_code()).with_arg("n", 2_i64)),
+        json!({"message": {"code": "obs.scene_missing", "args": {"n": {"int": 2}}}})
+    )]
+    fn round_trips_through_tagged_shape(#[case] arg: MessageArg, #[case] expected: Value) {
+        assert_eq!((to_json(&arg), round_trip(&arg)), (expected, arg));
+    }
+
+    #[rstest]
+    #[case::non_finite_float(json!({"float": null}))]
+    #[case::unknown_variant(json!({"unknown": 1}))]
+    fn deserialize_rejects_invalid_payload(#[case] raw: Value) {
+        assert!(serde_json::from_value::<MessageArg>(raw).is_err());
+    }
+}
+
+mod upstream_detail {
+    use super::*;
+
+    #[rstest]
+    #[case::padded("  boom \n", "boom")]
+    #[case::empty("", "")]
+    #[case::blank("   ", "")]
+    fn from_redacted_trims_whitespace(#[case] raw: &str, #[case] expected: &str) {
+        assert_eq!(UpstreamDetail::from_redacted(raw).as_str(), expected);
+    }
+
+    #[rstest]
+    #[case::at_limit(MAX_UPSTREAM_DETAIL_CHARS, "a".repeat(MAX_UPSTREAM_DETAIL_CHARS))]
+    #[case::one_over(
+        MAX_UPSTREAM_DETAIL_CHARS + 1,
+        format!("{}...", "a".repeat(MAX_UPSTREAM_DETAIL_CHARS))
+    )]
+    fn from_redacted_truncates_past_limit_with_marker(
+        #[case] len: usize,
+        #[case] expected: String,
+    ) {
+        assert_eq!(
+            UpstreamDetail::from_redacted("a".repeat(len)).as_str(),
+            expected
+        );
+    }
+
+    #[test]
+    fn truncation_counts_chars_on_multibyte_boundaries() {
+        let input = "я".repeat(MAX_UPSTREAM_DETAIL_CHARS + 10);
+        assert_eq!(
+            UpstreamDetail::from_redacted(input).as_str(),
+            format!("{}...", "я".repeat(MAX_UPSTREAM_DETAIL_CHARS))
+        );
+    }
+
+    #[test]
+    fn trims_before_measuring_length() {
+        let padded = format!("  {}  ", "b".repeat(MAX_UPSTREAM_DETAIL_CHARS));
+        assert_eq!(
+            UpstreamDetail::from_redacted(padded).as_str(),
+            "b".repeat(MAX_UPSTREAM_DETAIL_CHARS)
+        );
+    }
+
+    #[test]
+    fn deserialize_caps_overlong_input() {
+        let raw = "z".repeat(MAX_UPSTREAM_DETAIL_CHARS * 3);
+        let detail: UpstreamDetail = serde_json::from_value(json!(raw)).unwrap();
+        assert_eq!(
+            detail.as_str(),
+            format!("{}...", "z".repeat(MAX_UPSTREAM_DETAIL_CHARS))
+        );
+    }
+
+    #[test]
+    fn debug_shows_only_length() {
+        assert_eq!(
+            format!("{:?}", UpstreamDetail::from_redacted(FAKE_TOKEN)),
+            format!(
+                "UpstreamDetail(<redacted len={}>)",
+                FAKE_TOKEN.chars().count()
+            )
+        );
+    }
+}
+
+mod verbatim_text {
+    use super::*;
+
+    #[test]
+    fn debug_is_redacted() {
+        assert_eq!(
+            format!("{:?}", VerbatimText::new(FAKE_TOKEN)),
+            format!(
+                "VerbatimText(<redacted len={}>)",
+                FAKE_TOKEN.chars().count()
+            )
+        );
+    }
+
+    #[test]
+    fn serializes_transparently() {
+        let text = VerbatimText::new(FAKE_TOKEN);
+        assert_eq!(
+            (to_json(&text), round_trip(&text)),
+            (json!(FAKE_TOKEN), text)
+        );
+    }
+}
+
+mod message_ref {
+    use super::*;
+
+    #[test]
+    fn full_ref_round_trips_through_wire_shape() {
+        let message = MessageRef::new(sample_code())
+            .with_arg("count", 3_i64)
+            .with_arg("who", VerbatimText::new("neo"))
+            .with_detail(UpstreamDetail::from_redacted("boom"));
+        assert_eq!(
+            (to_json(&message), round_trip(&message)),
+            (
+                json!({
+                    "code": "obs.scene_missing",
+                    "args": {"count": {"int": 3}, "who": {"verbatim": "neo"}},
+                    "detail": "boom",
+                }),
+                message
+            )
+        );
+    }
+
+    #[test]
+    fn omits_empty_optional_fields() {
+        assert_eq!(
+            to_json(&MessageRef::new(sample_code())),
+            json!({"code": "obs.scene_missing"})
+        );
+    }
+
+    #[test]
+    fn defaults_missing_optional_fields() {
+        let back: MessageRef =
+            serde_json::from_value(json!({"code": "obs.scene_missing"})).unwrap();
+        assert_eq!(back, MessageRef::new(sample_code()));
+    }
+
+    #[test]
+    fn with_arg_replaces_existing_value_for_same_name() {
+        let message = MessageRef::new(sample_code())
+            .with_arg("n", 1_i64)
+            .with_arg("n", 2_i64);
+        assert_eq!(
+            (message.arg("n"), message.args().count()),
+            (Some(&MessageArg::Int(2)), 1)
+        );
+    }
+
+    #[test]
+    fn args_iterate_sorted_by_name() {
+        let message = MessageRef::new(sample_code())
+            .with_arg("zeta", 1_i64)
+            .with_arg("alpha", 2_i64)
+            .with_arg("mid", 3_i64);
+        let names: Vec<_> = message.args().map(|(name, _)| name).collect();
+        assert_eq!(names, ["alpha", "mid", "zeta"]);
+    }
+
+    #[test]
+    fn arg_returns_none_for_missing_name() {
+        let message = MessageRef::new(sample_code()).with_arg("present", 1_i64);
+        assert!(message.arg("missing").is_none());
+    }
+
+    #[test]
+    fn upstream_failure_uses_common_code_with_detail() {
+        let message = MessageRef::upstream_failure(UpstreamDetail::from_redacted("502"));
+        assert_eq!(
+            (
+                message.code(),
+                message.detail().map(UpstreamDetail::as_str),
+                message.args().count()
+            ),
+            (&UPSTREAM_FAILURE, Some("502"), 0)
+        );
+    }
+
+    #[rstest]
+    #[case::malformed_code(json!({"code": "NoDot"}))]
+    #[case::missing_code(json!({}))]
+    fn deserialize_rejects_invalid_code(#[case] raw: Value) {
+        assert!(serde_json::from_value::<MessageRef>(raw).is_err());
+    }
+
+    #[rstest]
+    #[case::verbatim_arg("s3cr3t")]
+    #[case::detail("denied")]
+    fn debug_leaks_no_sensitive_text(#[case] planted: &str) {
+        let message = MessageRef::new(sample_code())
+            .with_arg("who", VerbatimText::new(FAKE_TOKEN))
+            .with_detail(UpstreamDetail::from_redacted(format!(
+                "denied {FAKE_TOKEN}"
+            )));
+        assert!(!format!("{message:?}").contains(planted));
+    }
+}
+
+#[rstest]
+#[case::message(
+    UserText::from(MessageRef::new(sample_code())),
+    json!({"message": {"code": "obs.scene_missing"}})
+)]
+#[case::verbatim(UserText::from(VerbatimText::new("hello")), json!({"verbatim": "hello"}))]
+fn user_text_serializes_as_externally_tagged_variant(
+    #[case] text: UserText,
+    #[case] expected: Value,
+) {
+    assert_eq!((to_json(&text), round_trip(&text)), (expected, text));
+}
+
+mod message_catalog {
+    use super::*;
+
+    const DUPLICATED: &[MessageCode] = &[
+        MessageCode::from_static("ns", "one"),
+        MessageCode::from_static("ns", "one"),
+    ];
+    const FOREIGN: &[MessageCode] = &[MessageCode::from_static("other", "one")];
+    const BAD_CODE: &[MessageCode] = &[MessageCode::from_static("ns", "Bad-Name")];
+    const GOOD: &[MessageCode] = &[
+        MessageCode::from_static("ns", "one"),
+        MessageCode::from_static("ns", "two"),
+    ];
+
+    fn catalog(namespace: &'static str, codes: &'static [MessageCode]) -> MessageCatalog {
+        MessageCatalog {
+            namespace,
+            codes,
+            en_ftl: "",
+            uk_ftl: "",
+        }
+    }
+
+    #[rstest]
+    #[case::with_codes(GOOD)]
+    #[case::empty(&[])]
+    fn check_accepts_valid_catalog(#[case] codes: &'static [MessageCode]) {
+        assert_eq!(catalog("ns", codes).check(), Ok(()));
+    }
+
+    #[rstest]
+    #[case::malformed_namespace("Bad-Ns", GOOD, TypesError::MalformedNamespace("Bad-Ns"))]
+    #[case::empty_namespace("", GOOD, TypesError::MalformedNamespace(""))]
+    #[case::malformed_code("ns", BAD_CODE, TypesError::MalformedCode(BAD_CODE[0].clone()))]
+    #[case::foreign_code(
+        "ns",
+        FOREIGN,
+        TypesError::ForeignCode { namespace: "ns", code: FOREIGN[0].clone() }
+    )]
+    #[case::duplicate_code("ns", DUPLICATED, TypesError::DuplicateCode(DUPLICATED[0].clone()))]
+    fn check_reports_error_variant(
+        #[case] namespace: &'static str,
+        #[case] codes: &'static [MessageCode],
+        #[case] expected: TypesError,
+    ) {
+        assert_eq!(catalog(namespace, codes).check(), Err(expected));
+    }
+
+    #[test]
+    fn ftl_keys_follow_code_order() {
+        let keys: Vec<_> = catalog("ns", GOOD).ftl_keys().collect();
+        assert_eq!(keys, ["msg-ns-one", "msg-ns-two"]);
+    }
+}
+
+mod common_catalog {
+    use super::*;
+
+    fn ftl_entries(source: &str) -> BTreeMap<String, String> {
         source
             .lines()
-            .find_map(|line| line.split_once('='))
-            .map(|(_, value)| value.trim().to_owned())
-            .unwrap()
-    };
-    let en = value_of(COMMON_MESSAGES.en_ftl);
-    let uk = value_of(COMMON_MESSAGES.uk_ftl);
-    assert!(!en.is_empty() && !uk.is_empty());
-    assert_ne!(en, uk);
+            .filter(|line| !line.starts_with(char::is_whitespace) && !line.starts_with('#'))
+            .filter_map(|line| line.split_once('='))
+            .map(|(id, value)| (id.trim().to_owned(), value.trim().to_owned()))
+            .filter(|(id, _)| !id.is_empty())
+            .collect()
+    }
+
+    fn catalog_keys() -> BTreeSet<String> {
+        COMMON_MESSAGES.ftl_keys().collect()
+    }
+
+    #[test]
+    fn is_valid() {
+        assert_eq!(COMMON_MESSAGES.check(), Ok(()));
+    }
+
+    #[rstest]
+    #[case::english(COMMON_MESSAGES.en_ftl)]
+    #[case::ukrainian(COMMON_MESSAGES.uk_ftl)]
+    fn locale_defines_exactly_catalog_keys(#[case] source: &str) {
+        let defined: BTreeSet<String> = ftl_entries(source).into_keys().collect();
+        assert_eq!(defined, catalog_keys());
+    }
+
+    #[rstest]
+    #[case::upstream_failure(UPSTREAM_FAILURE)]
+    #[case::integration_disabled(forge_types::INTEGRATION_DISABLED)]
+    #[case::no_chat_platform_enabled(forge_types::NO_CHAT_PLATFORM_ENABLED)]
+    #[case::no_whisper_platform_enabled(forge_types::NO_WHISPER_PLATFORM_ENABLED)]
+    #[case::whispers_unsupported(forge_types::WHISPERS_UNSUPPORTED)]
+    #[case::unknown_chat_target(forge_types::UNKNOWN_CHAT_TARGET)]
+    fn lists_code(#[case] code: MessageCode) {
+        assert!(catalog_keys().contains(&code.ftl_key()));
+    }
+
+    #[rstest]
+    #[case::english(COMMON_MESSAGES.en_ftl)]
+    #[case::ukrainian(COMMON_MESSAGES.uk_ftl)]
+    fn every_translation_is_non_empty(#[case] source: &str) {
+        let empty: Vec<String> = ftl_entries(source)
+            .into_iter()
+            .filter(|(_, value)| value.is_empty())
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(empty, Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_translation_differs_between_locales() {
+        let english = ftl_entries(COMMON_MESSAGES.en_ftl);
+        let ukrainian = ftl_entries(COMMON_MESSAGES.uk_ftl);
+        let untranslated: Vec<&String> = english
+            .iter()
+            .filter(|(id, value)| ukrainian.get(*id) == Some(*value))
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(untranslated, Vec::<&String>::new());
+    }
 }

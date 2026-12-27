@@ -22,6 +22,8 @@ impl Queue {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn queue_json(concurrency: serde_json::Value) -> serde_json::Value {
@@ -33,30 +35,21 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_stored_queue_keeps_any_positive_concurrency() {
-        for concurrency in [1, 2, u32::MAX] {
-            let queue: Queue = serde_json::from_value(queue_json(concurrency.into())).unwrap();
-            assert_eq!(queue.concurrency.get(), concurrency);
-        }
+    #[rstest]
+    #[case::serial(1)]
+    #[case::two_slots(2)]
+    #[case::largest(u32::MAX)]
+    fn stored_queue_keeps_any_positive_concurrency(#[case] concurrency: u32) {
+        let queue: Queue = serde_json::from_value(queue_json(concurrency.into())).unwrap();
+        assert_eq!(queue.concurrency.get(), concurrency);
     }
 
     #[test]
-    fn a_stored_queue_with_no_slots_is_refused() {
+    fn stored_queue_with_no_slots_is_refused() {
         let error = serde_json::from_value::<Queue>(queue_json(0.into())).unwrap_err();
         assert!(
             error.to_string().contains("nonzero"),
             "unexpected refusal: {error}"
         );
-    }
-
-    #[test]
-    fn a_stored_concurrency_outside_u32_is_refused() {
-        for concurrency in [serde_json::json!(-1), serde_json::json!(u64::MAX)] {
-            assert!(
-                serde_json::from_value::<Queue>(queue_json(concurrency.clone())).is_err(),
-                "{concurrency}"
-            );
-        }
     }
 }

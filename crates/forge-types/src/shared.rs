@@ -46,48 +46,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn load_snapshot_is_frozen_while_later_store_swaps_subsequent_loads() {
+    fn snapshot_is_frozen_after_store() {
         let shared = Shared::new(vec![1, 2, 3]);
         let snapshot = shared.load();
 
         shared.store(vec![9, 9]);
 
-        assert_eq!(
-            *snapshot,
-            vec![1, 2, 3],
-            "old snapshot must not observe the store"
-        );
-        assert_eq!(
-            *shared.load(),
-            vec![9, 9],
-            "a fresh load must observe the store"
-        );
+        assert_eq!(*snapshot, vec![1, 2, 3]);
     }
 
     #[test]
-    fn store_arc_keeps_the_callers_arc_identity() {
+    fn load_after_store_sees_new_value() {
+        let shared = Shared::new(vec![1, 2, 3]);
+
+        shared.store(vec![9, 9]);
+
+        assert_eq!(*shared.load(), vec![9, 9]);
+    }
+
+    #[test]
+    fn store_arc_keeps_callers_arc_identity() {
         let shared = Shared::new(0u32);
         let arc = Arc::new(42u32);
 
         shared.store_arc(Arc::clone(&arc));
 
-        assert!(
-            Arc::ptr_eq(&shared.load(), &arc),
-            "store_arc must publish the exact Arc, not wrap the value in a new allocation",
-        );
+        assert!(Arc::ptr_eq(&shared.load(), &arc));
     }
 
     #[test]
-    fn clones_share_one_cell_so_a_store_through_one_is_seen_by_the_other() {
-        let a = Shared::new(1u32);
-        let b = a.clone();
+    fn clone_sees_store_through_original() {
+        let original = Shared::new(1u32);
+        let clone = original.clone();
         let published = Arc::new(7u32);
 
-        a.store_arc(Arc::clone(&published));
+        original.store_arc(Arc::clone(&published));
 
-        assert!(
-            Arc::ptr_eq(&b.load(), &published),
-            "a clone must alias the same cell, not a detached copy",
-        );
+        assert!(Arc::ptr_eq(&clone.load(), &published));
     }
 }

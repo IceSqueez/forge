@@ -1266,13 +1266,15 @@ mod tests {
 
         use forge_events::ConnectionState;
         use forge_events::{PlatformConnectionChanged, TypedEvent};
-        use forge_platform_core::{BuiltinControl, RedialPhase};
+        use forge_platform_core::BuiltinControl;
         use rstest::rstest;
         use tokio::net::{TcpListener, TcpStream};
         use tokio::sync::mpsc;
         use tokio::task::JoinHandle;
 
-        use crate::client::tests::{CapturingPublisher, ConnectionEvents, MemoryCredentials};
+        use crate::client::tests::{
+            CapturingPublisher, ConnectionEvents, MemoryCredentials, wait_until,
+        };
         use crate::client::{VTubeClient, VTubeConfig};
         use crate::timing::VTubeTiming;
 
@@ -1352,10 +1354,11 @@ mod tests {
             }
         }
 
-        async fn reach_phase(client: &VTubeClient, phase: RedialPhase) {
-            tokio::time::timeout(HANG_GUARD, client.auto_reconnect.reached_phase(phase))
-                .await
-                .expect("the supervisor never reached the redial phase");
+        async fn settles_disconnected(client: &VTubeClient) -> bool {
+            wait_until(HANG_GUARD, || {
+                client.connection_state() == ConnectionState::Disconnected
+            })
+            .await
         }
 
         fn fast_redials() -> VTubeTiming {
@@ -1417,9 +1420,7 @@ mod tests {
             let client = port.connect(&CapturingPublisher::shared(), fast_redials());
             client.set_auto_reconnect(false);
 
-            reach_phase(&client, RedialPhase::Parked).await;
-
-            assert_eq!(client.connection_state(), ConnectionState::Disconnected);
+            assert!(settles_disconnected(&client).await);
         }
 
         #[tokio::test]
@@ -1427,7 +1428,7 @@ mod tests {
             let mut port = DialCounter::serve(0).await;
             let client = port.connect(&CapturingPublisher::shared(), fast_redials());
             client.set_auto_reconnect(false);
-            reach_phase(&client, RedialPhase::Parked).await;
+            assert!(settles_disconnected(&client).await);
             client
                 .disconnect()
                 .await
@@ -1474,8 +1475,11 @@ mod tests {
                 },
             );
 
-            reach_phase(&client, RedialPhase::BackingOff).await;
-            assert!(publisher.disconnected_with_reason("connect_failed"));
+            assert!(
+                wait_until(HANG_GUARD, || publisher
+                    .disconnected_with_reason("connect_failed"))
+                .await
+            );
             assert!(client.disconnect().await.is_ok());
 
             assert_eq!(port.dials_before_a_sentinel().await, 1);

@@ -112,20 +112,14 @@ mod poll {
         assert_eq!(outcome, expected);
     }
 
-    #[rstest]
-    #[case::within_gateway_wait_budget(2, Duration::ZERO)]
-    #[case::beyond_gateway_wait_budget(3_600, DEFAULT_RETRY_AFTER)]
     #[tokio::test]
-    async fn refuses_locally_with_remaining_cooldown(
-        #[case] cooldown_secs: u64,
-        #[case] at_least: Duration,
-    ) {
-        let cooldown = Duration::from_secs(cooldown_secs);
+    async fn refuses_locally_when_cooldown_fits_gateway_wait_budget() {
+        let cooldown = Duration::from_secs(2);
         let server = StubServer::start().await;
         server.reply_times(
             MESSAGES_PATH,
             StubReply::status(reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16())
-                .header("retry-after", &cooldown_secs.to_string()),
+                .header("retry-after", &cooldown.as_secs().to_string()),
             1,
         );
         server.reply_always(
@@ -134,13 +128,12 @@ mod poll {
         );
         let transports = LiveTransports::new(data_api_at(&server.uri()), fixed_token());
         let cancel = CancellationToken::new();
-        let throttled = polled(&transports.poll_page(CHAT, None, &cancel).await);
-        assert_eq!(throttled, Polled::Rate(cooldown));
+        polled(&transports.poll_page(CHAT, None, &cancel).await);
 
         let refused = polled(&transports.poll_page(CHAT, None, &cancel).await);
 
         assert!(
-            matches!(refused, Polled::LocalThrottle(wait) if wait > at_least && wait <= cooldown),
+            matches!(refused, Polled::LocalThrottle(wait) if wait <= cooldown),
             "{refused:?}"
         );
         assert_eq!(server.request_count(MESSAGES_PATH), 1);

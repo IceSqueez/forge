@@ -191,6 +191,10 @@ impl TwitchAuthFlow {
         }
     }
 
+    pub(crate) fn client_id(&self) -> &str {
+        self.oauth.client_id()
+    }
+
     pub async fn start(&mut self) -> Result<DeviceCodeInfo, PlatformError> {
         let authorization = self.oauth.request_device_code(self.scopes).await?;
         let lifetime = self

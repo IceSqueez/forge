@@ -8,10 +8,12 @@ use forge_platform_core::{
 use forge_storage::CredentialsRepo;
 use tokio_util::sync::CancellationToken;
 
-use crate::auth::{TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn};
+use crate::auth::{TWITCH_BROADCASTER_SCOPES, TWITCH_CLIENT_ID_ENV, TwitchAuthFlow, TwitchSignIn};
 use crate::credentials;
 use crate::vocabulary::PLATFORM_ID;
 use crate::vocabulary::messages;
+
+const CLIENT_ID_LOG_PREFIX_CHARS: usize = 6;
 
 pub(crate) struct BroadcasterDeviceCodeSignIn {
     sign_in: TwitchSignIn,
@@ -48,6 +50,7 @@ struct BroadcasterDeviceCodeAttempt {
 #[async_trait]
 impl DeviceCodeAttempt for BroadcasterDeviceCodeAttempt {
     async fn start(&mut self) -> Result<DeviceCodePrompt, PlatformError> {
+        log_sign_in_start(self.flow.client_id());
         let info = self.flow.start().await?;
         Ok(DeviceCodePrompt {
             user_code: info.user_code,
@@ -81,4 +84,17 @@ impl DeviceCodeAttempt for BroadcasterDeviceCodeAttempt {
         );
         Ok(())
     }
+}
+
+fn log_sign_in_start(client_id: &str) {
+    let source = if std::env::var(TWITCH_CLIENT_ID_ENV).is_ok_and(|value| !value.is_empty()) {
+        "runtime env"
+    } else {
+        "compiled default"
+    };
+    tracing::info!(
+        source,
+        id_prefix = %client_id.chars().take(CLIENT_ID_LOG_PREFIX_CHARS).collect::<String>(),
+        "starting twitch device flow",
+    );
 }

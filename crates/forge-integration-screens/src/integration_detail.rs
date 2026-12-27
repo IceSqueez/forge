@@ -18,6 +18,7 @@ use self::state::{
 use crate::builtin_sections::{
     SectionHooks, SectionRefresh, SectionStepRun, StepClick, content_sections, health_grid,
 };
+use crate::collection_links::ItemLinkSource;
 use crate::connect_flow::ConnectFlow;
 use crate::integration_quick_actions::{
     QuickActionServices, QuickActionsPanel, QuickActionsPanelEvent,
@@ -86,6 +87,11 @@ impl IntegrationDetail {
             action_engine: services.action_engine.clone(),
             history: Arc::clone(&services.history),
             trigger_registry: Arc::clone(&services.trigger_registry),
+            item_links: ItemLinkSource {
+                actions: Arc::clone(&services.actions),
+                sub_actions: Arc::clone(&services.sub_actions),
+                triggers: Arc::clone(&services.trigger_registry),
+            },
         };
         let quick_source = ports.quick_action_source();
         let display_name = shown.display_name.clone();
@@ -135,6 +141,13 @@ impl IntegrationDetail {
         match event {
             QuickActionsPanelEvent::Ran => self.reload(cx),
             QuickActionsPanelEvent::Navigate(screen) => self.navigate_to(screen.clone(), cx),
+            QuickActionsPanelEvent::CollectionItemCreated => self.request_enabled(),
+        }
+    }
+
+    fn request_enabled(&self) {
+        if let Some(slot) = &self.services.slot {
+            slot.request_enable();
         }
     }
 

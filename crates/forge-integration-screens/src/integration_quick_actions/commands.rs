@@ -177,8 +177,9 @@ impl QuickActionsPanel {
             return;
         };
         let rt_handle = self.services.rt_handle.clone();
+        let links = self.services.item_links.clone();
         let manager =
-            cx.new(|cx| CollectionManager::new(capability, metadata, accent, rt_handle, cx));
+            cx.new(|cx| CollectionManager::new(capability, metadata, accent, rt_handle, links, cx));
         self.modals._collection_manager_sub =
             Some(cx.subscribe(&manager, Self::on_collection_manager_event));
         self.modals.collection_manager = Some(manager);
@@ -196,6 +197,10 @@ impl QuickActionsPanel {
                 self.close_collection_manager();
                 cx.notify();
             }
+            CollectionManagerEvent::Created => {
+                cx.emit(QuickActionsPanelEvent::CollectionItemCreated)
+            }
+            CollectionManagerEvent::OperationRan => cx.emit(QuickActionsPanelEvent::Ran),
         }
     }
 

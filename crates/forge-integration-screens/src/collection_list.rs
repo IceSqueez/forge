@@ -3,13 +3,16 @@ use gpui::Rems;
 use std::collections::HashSet;
 
 use forge_components::{
-    ActivePresentation, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, badge, icon,
-    icon_button, spinner, toggle, tooltip_builder, tr,
+    ActivePresentation, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, MenuPlacement, badge,
+    icon, icon_button, menu_button, menu_item, spinner, toggle, tooltip_builder, tr,
 };
 use forge_platform_core::{CollectionItem, CollectionItemAccess, CollectionItemId};
 use gpui::{
-    AnyElement, App, ClickEvent, Context, EventEmitter, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, EventEmitter, Pixels, Point, SharedString, Window, div,
+    prelude::*, px,
 };
+
+use crate::collection_links::LinkedActions;
 
 use forge_components::{FONT_FIELD, failure_note, failure_with_retry, field_frame};
 use forge_ui_base::RepoFailure;
@@ -24,6 +27,8 @@ const TITLE_GAP: Rems = design_rems(2.0);
 const REASON_GAP: Rems = design_rems(5.0);
 const REASON_FONT: Rems = design_rems(11.0);
 const EMPTY_FONT: Rems = design_rems(12.5);
+const LINKED_INLINE_LIMIT: usize = 42;
+const LINKED_JOIN: &str = ", ";
 
 pub(crate) enum CollectionListEvent {
     Edit(CollectionItemId),
@@ -32,6 +37,10 @@ pub(crate) enum CollectionListEvent {
         item: CollectionItemId,
         toggle: String,
         on: bool,
+    },
+    Operation {
+        item: CollectionItemId,
+        operation: String,
     },
     Retry,
 }
@@ -49,11 +58,28 @@ struct ToggleColumn {
     label: String,
 }
 
+pub(crate) struct RowOperation {
+    pub(crate) key: String,
+    pub(crate) idle: String,
+    pub(crate) busy: String,
+}
+
+#[derive(Default)]
+struct RowMenu {
+    open: Option<CollectionItemId>,
+    click_pos: Option<Point<Pixels>>,
+}
+
 pub(crate) struct CollectionList {
     toggles: Vec<ToggleColumn>,
+    operations: Vec<RowOperation>,
     items: Vec<CollectionItem>,
     load: ListLoad,
     busy: HashSet<CollectionItemId>,
+    running: HashSet<(CollectionItemId, String)>,
+    links: Option<LinkedActions>,
+    empty: Option<String>,
+    menu: RowMenu,
 }
 
 impl EventEmitter<CollectionListEvent> for CollectionList {}
@@ -65,10 +91,66 @@ impl CollectionList {
                 .into_iter()
                 .map(|(key, label)| ToggleColumn { key, label })
                 .collect(),
+            operations: Vec::new(),
             items: Vec::new(),
             load: ListLoad::Loading,
             busy: HashSet::new(),
+            running: HashSet::new(),
+            links: None,
+            empty: None,
+            menu: RowMenu::default(),
         }
+    }
+
+    pub(crate) fn with_operations(mut self, operations: Vec<RowOperation>) -> Self {
+        self.operations = operations;
+        self
+    }
+
+    pub(crate) fn tracking_links(mut self) -> Self {
+        self.links = Some(LinkedActions::new());
+        self
+    }
+
+    pub(crate) fn with_empty_text(mut self, empty: String) -> Self {
+        self.empty = Some(empty);
+        self
+    }
+
+    pub(crate) fn linked(&self, id: &CollectionItemId) -> &[String] {
+        self.links
+            .as_ref()
+            .and_then(|links| links.get(id))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn apply_links(&mut self, links: LinkedActions, cx: &mut Context<Self>) {
+        if self.links.is_some() {
+            self.links = Some(links);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_operation_running(
+        &mut self,
+        id: &CollectionItemId,
+        operation: &str,
+        running: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = (id.clone(), operation.to_owned());
+        if running {
+            self.running.insert(entry);
+        } else {
+            self.running.remove(&entry);
+        }
+        cx.notify();
+    }
+
+    fn operation_running(&self, id: &CollectionItemId, operation: &str) -> bool {
+        self.running
+            .iter()
+            .any(|(item, key)| item == id && key == operation)
     }
 
     pub(crate) fn load(&self) -> &ListLoad {
@@ -129,7 +211,67 @@ impl CollectionList {
     pub(crate) fn remove(&mut self, id: &CollectionItemId, cx: &mut Context<Self>) {
         self.items.retain(|item| &item.id != id);
         self.busy.remove(id);
+        self.running.retain(|(item, _)| item != id);
+        if self.menu.open.as_ref() == Some(id) {
+            self.menu.open = None;
+        }
         cx.notify();
+    }
+
+    fn toggle_menu(&mut self, index: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(item) = self.items.get(index) else {
+            return;
+        };
+        self.menu.open = if self.menu.open.as_ref() == Some(&item.id) {
+            None
+        } else {
+            self.menu.click_pos = Some(position);
+            Some(item.id.clone())
+        };
+        cx.notify();
+    }
+
+    fn close_menu(&mut self, cx: &mut Context<Self>) {
+        self.menu.open = None;
+        cx.notify();
+    }
+
+    fn emit_operation(&mut self, index: usize, operation: usize, cx: &mut Context<Self>) {
+        self.menu.open = None;
+        let (Some(item), Some(declared)) = (self.items.get(index), self.operations.get(operation))
+        else {
+            cx.notify();
+            return;
+        };
+        if self.busy.contains(&item.id)
+            || item.access != CollectionItemAccess::Manageable
+            || self.operation_running(&item.id, &declared.key)
+        {
+            cx.notify();
+            return;
+        }
+        cx.emit(CollectionListEvent::Operation {
+            item: item.id.clone(),
+            operation: declared.key.clone(),
+        });
+        cx.notify();
+    }
+
+    fn linked_summary(&self, id: &CollectionItemId) -> Option<String> {
+        self.links.as_ref()?;
+        let linked = self.linked(id);
+        if linked.is_empty() {
+            return Some(tr!("collection_linked_none"));
+        }
+        let joined = linked.join(LINKED_JOIN);
+        if joined.chars().count() <= LINKED_INLINE_LIMIT {
+            Some(joined)
+        } else {
+            Some(tr!(
+                "collection_linked_count",
+                count = i64::try_from(linked.len()).unwrap_or(i64::MAX)
+            ))
+        }
     }
 
     pub(crate) fn set_busy(&mut self, id: &CollectionItemId, busy: bool, cx: &mut Context<Self>) {
@@ -193,8 +335,25 @@ impl CollectionList {
                     .text_size(FONT_FIELD)
                     .text_color(palette.text_primary)
                     .child(item.title.clone()),
-            )
-            .child(id_line(index, item, palette, cx));
+            );
+        if item.id.as_str() != item.title {
+            titles = titles.child(id_line(index, item, palette, cx));
+        }
+        if let Some(summary) = self.linked_summary(&item.id) {
+            let ink = if self.linked(&item.id).is_empty() {
+                palette.text_faint
+            } else {
+                palette.text_muted
+            };
+            titles = titles.child(
+                div()
+                    .truncate()
+                    .font_family(cx.body_family())
+                    .text_size(REASON_FONT)
+                    .text_color(ink)
+                    .child(summary),
+            );
+        }
         let controls = match &item.access {
             CollectionItemAccess::ReadOnly { reason } => {
                 titles = titles.child(
@@ -266,6 +425,9 @@ impl CollectionList {
                     )),
             );
         }
+        if !self.operations.is_empty() {
+            controls = controls.child(self.render_operations_menu(index, item, palette, cx));
+        }
         controls
             .child(icon_button(Icon::Pencil, palette).on_click(
                 ("collection-row-edit", index),
@@ -283,6 +445,56 @@ impl CollectionList {
                         }),
                     ),
             )
+            .into_any_element()
+    }
+}
+
+impl CollectionList {
+    fn render_operations_menu(
+        &self,
+        index: usize,
+        item: &CollectionItem,
+        palette: &ForgePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.menu.open.as_ref() == Some(&item.id);
+        let items = self
+            .operations
+            .iter()
+            .enumerate()
+            .map(|(operation, declared)| {
+                let running = self.operation_running(&item.id, &declared.key);
+                let label = if running {
+                    declared.busy.clone()
+                } else {
+                    declared.idle.clone()
+                };
+                let id: SharedString = format!("collection-row-operation-{operation}").into();
+                menu_item(
+                    (id, index),
+                    label,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.emit_operation(index, operation, cx)
+                    }),
+                )
+                .disabled(running)
+                .into()
+            })
+            .collect();
+        let view = cx.entity();
+        menu_button(Icon::DotsVertical, open, palette)
+            .placement(MenuPlacement::BottomRight)
+            .open_at(self.menu.click_pos)
+            .items(items)
+            .on_toggle(
+                ("collection-row-operations", index),
+                cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    this.toggle_menu(index, event.position(), cx)
+                }),
+            )
+            .on_dismiss(move |_window, cx| {
+                view.update(cx, |this, cx| this.close_menu(cx));
+            })
             .into_any_element()
     }
 }
@@ -352,7 +564,11 @@ impl Render for CollectionList {
                         .font_family(cx.body_family())
                         .text_size(EMPTY_FONT)
                         .text_color(palette.text_muted)
-                        .child(tr!("collection_empty")),
+                        .child(
+                            self.empty
+                                .clone()
+                                .unwrap_or_else(|| tr!("collection_empty")),
+                        ),
                 );
             }
             ListLoad::Ready => {

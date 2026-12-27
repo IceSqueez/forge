@@ -16,12 +16,6 @@ impl AppShell {
                     cx,
                 );
             }
-            forge_discord::vocabulary::INTEGRATION_ID => {
-                match handles.integrations.discord_client.clone() {
-                    Some(client) => return Self::discord_screen(handles, client, cx),
-                    None => handles.integrations.builtins.get(id),
-                }
-            }
             _ => handles.integrations.builtins.get(id),
         };
         if builtin.is_none()
@@ -46,6 +40,8 @@ impl AppShell {
     fn detail_services(id: &IntegrationId, handles: &Arc<RuntimeHandles>) -> DetailServices {
         let history = handles.backend.history_repo();
         let trigger_registry = handles.automation.trigger_registry.clone();
+        let sub_actions = Arc::clone(&handles.automation.sub_action_registry);
+        let actions = handles.backend.action_repo();
         let rt_handle = handles.rt_handle.clone();
         let action_engine = handles.automation.action_engine.clone();
         let slot = handles.integrations.supervisor.slot(id);
@@ -55,6 +51,8 @@ impl AppShell {
             action_engine,
             history,
             trigger_registry,
+            sub_actions,
+            actions,
             slot,
             pre_connection: handles.integrations.pre_connection.clone(),
             sign_out,
@@ -153,23 +151,6 @@ impl AppShell {
         let view = cx.new(|cx| {
             HotkeysScreenView::new(reconciler, engine, backend, settings, bus, rt_handle, cx)
         });
-        Self::routed(view, cx)
-    }
-
-    fn discord_screen(
-        handles: &Arc<RuntimeHandles>,
-        client: Arc<forge_discord::DiscordClient>,
-        cx: &mut Context<Self>,
-    ) -> AnyView {
-        let action_repo = handles.backend.action_repo();
-        let bus = Arc::clone(&handles.core.bus);
-        let rt_handle = handles.rt_handle.clone();
-        let integration = handles
-            .integrations
-            .supervisor
-            .slot(&forge_discord::DISCORD_INTEGRATION.id);
-        let view = cx
-            .new(|cx| DiscordScreenView::new(client, integration, action_repo, bus, rt_handle, cx));
         Self::routed(view, cx)
     }
 

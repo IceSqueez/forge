@@ -13,9 +13,9 @@ use forge_platform_core::{
     BuiltinOptionSource, BuiltinStatus, CapabilityFlags, CredentialState, DetailSection,
     HeaderAction, HealthMetric, QuickActions,
 };
-use forge_registry::TriggerRegistry;
+use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_run_kit::InFlightSteps;
-use forge_storage::HistoryRepo;
+use forge_storage::{ActionRepo, HistoryRepo};
 use gpui::{Entity, Subscription, Task};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -26,6 +26,8 @@ pub struct DetailServices {
     pub action_engine: ActionEngineHandle,
     pub history: Arc<dyn HistoryRepo>,
     pub trigger_registry: Arc<TriggerRegistry>,
+    pub sub_actions: Arc<SubActionRegistry>,
+    pub actions: Arc<dyn ActionRepo>,
     pub slot: Option<IntegrationSlot<BuiltinObject>>,
     pub pre_connection: PreConnectionPorts,
     pub sign_out: IntegrationSignOut,

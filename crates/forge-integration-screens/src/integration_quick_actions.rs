@@ -23,6 +23,7 @@ use gpui::{
 };
 use std::sync::Arc;
 
+use crate::collection_links::ItemLinkSource;
 use crate::collection_manager::CollectionManager;
 use crate::integration_quick_action_modal::QuickActionModal;
 use forge_run_kit::RunHistoryModal;
@@ -77,6 +78,7 @@ pub(crate) struct QuickActionServices {
     pub(crate) action_engine: ActionEngineHandle,
     pub(crate) history: Arc<dyn HistoryRepo>,
     pub(crate) trigger_registry: Arc<TriggerRegistry>,
+    pub(crate) item_links: ItemLinkSource,
 }
 
 pub(crate) struct QuickActionSource {
@@ -90,6 +92,7 @@ pub(crate) struct QuickActionSource {
 pub(crate) enum QuickActionsPanelEvent {
     Ran,
     Navigate(Screen),
+    CollectionItemCreated,
 }
 
 #[derive(Default)]

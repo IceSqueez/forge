@@ -1,14 +1,11 @@
 mod builtin_sections;
 mod collection_form;
+mod collection_links;
 mod collection_list;
 mod collection_manager;
 mod collection_text;
 mod connect_flow;
 mod detail_route;
-mod discord_failure;
-mod discord_screen;
-mod discord_webhook_modal;
-mod discord_webhooks;
 mod donation_services;
 mod health_text;
 mod integration_detail;
@@ -28,7 +25,6 @@ mod twitch_bot_presence;
 mod twitch_bot_section;
 
 pub use detail_route::{DetailRoute, is_detail_of};
-pub use discord_screen::DiscordScreenView;
 pub use donation_services::mirror_donation_connectivity;
 pub use integration_detail::{DetailServices, IntegrationDetail, IntegrationSignedOut};
 pub use integrations_hub::{HubLaunch, IntegrationsHubView};

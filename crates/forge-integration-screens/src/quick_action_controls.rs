@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use forge_components::{
     ActivePresentation, FONT_FIELD, FONT_XS, ForgePalette, Icon, InputEvent, Picker, PickerEvent,
     PickerItem, PickerLabels, TextArea, TextInput, choice_trigger, dropdown, failure_note,
-    failure_with_retry, field_column, field_frame, int_entry_invalid, int_range_hint,
+    failure_with_retry, field_column, field_frame, icon_button, int_entry_invalid, int_range_hint,
     parse_int_in_range, scaled, spinner, toggle_row, tr,
 };
 use forge_platform_core::{
@@ -17,6 +17,7 @@ use gpui::{
     prelude::*, px,
 };
 
+use forge_ui_base::copy_to_clipboard;
 use forge_ui_base::user_text_string;
 
 const MULTILINE_H: Rems = design_rems(80.0);
@@ -64,12 +65,20 @@ pub(crate) struct QuickField {
     pub(crate) touched: bool,
     pub(crate) awaiting_current: bool,
     pub(crate) control: FieldControl,
+    secret: Option<SecretEntry>,
+    locked: bool,
+}
+
+struct SecretEntry {
+    revealed: bool,
 }
 
 pub(crate) struct QuickFieldSeed<'a> {
     pub(crate) spec: &'a QuickActionField,
     pub(crate) initial: Option<&'a QuickActionFieldValue>,
     pub(crate) max_chars: Option<usize>,
+    pub(crate) secret: bool,
+    pub(crate) locked: Option<String>,
 }
 
 pub(crate) struct OptionListSupport<'a> {
@@ -87,6 +96,8 @@ pub(crate) struct QuickFieldIds {
     pub(crate) toggle: &'static str,
     pub(crate) choice: &'static str,
     pub(crate) retry: &'static str,
+    pub(crate) reveal: &'static str,
+    pub(crate) copy: &'static str,
 }
 
 pub(crate) struct QuickFieldHandlers<V: 'static> {
@@ -94,6 +105,7 @@ pub(crate) struct QuickFieldHandlers<V: 'static> {
     pub(crate) open: fn(&mut V, usize, &mut Window, &mut Context<V>),
     pub(crate) close: fn(&mut V, &mut Context<V>),
     pub(crate) retry: Option<fn(&mut V, usize, &mut Context<V>)>,
+    pub(crate) reveal: Option<fn(&mut V, usize, &mut Context<V>)>,
 }
 
 type FieldEventHandler<V> = fn(&mut V, usize, &InputEvent, &mut Context<V>);
@@ -154,7 +166,7 @@ impl QuickFieldControls {
     }
 
     pub(crate) fn focus_first<V: 'static>(&self, window: &mut Window, cx: &mut Context<V>) {
-        for field in &self.fields {
+        for field in self.fields.iter().filter(|field| !field.locked) {
             match &field.control {
                 FieldControl::Text(input) | FieldControl::Int { input, .. } => {
                     input.update(cx, |input, cx| input.focus(window, cx));
@@ -179,6 +191,20 @@ impl QuickFieldControls {
             return true;
         }
         false
+    }
+
+    pub(crate) fn toggle_reveal(&mut self, index: usize, cx: &mut App) -> bool {
+        let Some(field) = self.fields.get_mut(index) else {
+            return false;
+        };
+        let (Some(secret), FieldControl::Text(input)) = (field.secret.as_mut(), &field.control)
+        else {
+            return false;
+        };
+        secret.revealed = !secret.revealed;
+        let masked = !secret.revealed;
+        input.update(cx, |input, cx| input.set_secure(masked, cx));
+        true
     }
 
     fn choice_is_open(&self, index: usize) -> bool {
@@ -269,6 +295,9 @@ impl QuickFieldControls {
             return div().into_any_element();
         };
         let control = match &field.control {
+            FieldControl::Text(input) if field.secret.is_some() => {
+                secret_entry(index, field, input, ids, handlers, palette, cx)
+            }
             FieldControl::Text(input) | FieldControl::Int { input, .. } => {
                 input.clone().into_any_element()
             }
@@ -391,6 +420,52 @@ impl QuickFieldControls {
     }
 }
 
+fn secret_entry<V: 'static>(
+    index: usize,
+    field: &QuickField,
+    input: &Entity<TextInput>,
+    ids: QuickFieldIds,
+    handlers: &QuickFieldHandlers<V>,
+    palette: &ForgePalette,
+    cx: &mut Context<V>,
+) -> AnyElement {
+    let density = cx.density();
+    let revealed = field.secret.as_ref().is_some_and(|secret| secret.revealed);
+    let eye = if revealed { Icon::EyeOff } else { Icon::Eye };
+    let copied = input.clone();
+    let mut row = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(scaled(CHOICE_GAP, density))
+        .child(div().flex_1().min_w_0().child(input.clone()));
+    if let Some(reveal) = handlers.reveal {
+        row = row.child(
+            icon_button(eye, palette)
+                .tooltip(tr!(if revealed {
+                    "collection_secret_hide"
+                } else {
+                    "collection_secret_show"
+                }))
+                .on_click(
+                    (ids.reveal, index),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| reveal(this, index, cx)),
+                ),
+        );
+    }
+    row.child(
+        icon_button(Icon::Copy, palette)
+            .tooltip(tr!("common_copy"))
+            .on_click((ids.copy, index), move |_: &ClickEvent, _, cx| {
+                let value = copied.read(cx).content().trim().to_owned();
+                if !value.is_empty() {
+                    copy_to_clipboard(value, cx);
+                }
+            }),
+    )
+    .into_any_element()
+}
+
 impl ChoiceControl {
     fn prefer(&mut self, id: SharedString) {
         if let Some(binding) = self.option_list.as_mut() {
@@ -457,6 +532,9 @@ impl QuickField {
     }
 
     pub(crate) fn entry_invalid(&self, cx: &App) -> bool {
+        if self.locked {
+            return false;
+        }
         match &self.control {
             FieldControl::Text(input) => self.text_invalid(input.read(cx).content()),
             FieldControl::Multiline(area) => self.text_invalid(area.read(cx).content()),
@@ -508,33 +586,38 @@ fn build_field<V: 'static>(
     subs: &mut Vec<Subscription>,
     cx: &mut Context<V>,
 ) -> QuickField {
+    let control = build_control(index, &seed, lists, on_event, subs, cx);
     let QuickFieldSeed {
         spec,
-        initial,
         max_chars,
+        secret,
+        locked,
+        ..
     } = seed;
     QuickField {
         key: spec.key.clone(),
         label: user_text_string(&spec.label),
-        hint: field_hint(spec, max_chars),
+        hint: locked.clone().or_else(|| field_hint(spec, max_chars)),
         required: spec.required,
         max_chars,
         error: None,
         touched: false,
         awaiting_current: false,
-        control: build_control(index, spec, initial, lists, on_event, subs, cx),
+        control,
+        secret: secret.then_some(SecretEntry { revealed: false }),
+        locked: locked.is_some(),
     }
 }
 
 fn build_control<V: 'static>(
     index: usize,
-    spec: &QuickActionField,
-    initial: Option<&QuickActionFieldValue>,
+    seed: &QuickFieldSeed<'_>,
     lists: &OptionListSupport<'_>,
     on_event: FieldEventHandler<V>,
     subs: &mut Vec<Subscription>,
     cx: &mut Context<V>,
 ) -> FieldControl {
+    let QuickFieldSeed { spec, initial, .. } = *seed;
     let placeholder = spec
         .placeholder
         .as_ref()
@@ -544,7 +627,10 @@ fn build_control<V: 'static>(
         QuickActionFieldKind::Text => {
             let content = initial_text(initial);
             let input = cx.new(|cx| {
-                let mut input = TextInput::new(placeholder, cx);
+                let mut input = TextInput::new(placeholder, cx).read_only(seed.locked.is_some());
+                if seed.secret {
+                    input = input.mono().secure(true);
+                }
                 if !content.is_empty() {
                     input.set_content(content, cx);
                 }

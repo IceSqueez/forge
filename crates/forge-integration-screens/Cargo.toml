@@ -11,9 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-forge-bus = { path = "../forge-bus" }
 forge-components = { path = "../forge-components" }
-forge-discord = { path = "../forge-discord" }
 forge-engine = { path = "../forge-engine" }
 forge-events = { path = "../forge-events" }
 forge-form-kit = { path = "../forge-form-kit" }
@@ -29,7 +27,6 @@ forge-types = { path = "../forge-types" }
 forge-ui-base = { path = "../forge-ui-base" }
 futures-util = { workspace = true }
 gpui = { workspace = true }
-time = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
@@ -57,5 +54,6 @@ gpui = { workspace = true, features = ["test-support"] }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 wiremock = { workspace = true }

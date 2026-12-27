@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
-    ActivePresentation, Confirm, ConfirmTone, ForgePalette, Icon, ToastKind, confirm_modal, modal,
-    overlay, primary_button_with_icon, secondary_button, tr,
+    ActivePresentation, Confirm, ConfirmTone, ForgePalette, Icon, ToastKind, confirm_modal,
+    ghost_button, modal, overlay, primary_button_with_icon, secondary_button, tr,
 };
 use forge_platform_core::{
     BuiltinCollections, CollectionFailure, CollectionItem, CollectionItemId, CollectionMetadata,
-    CollectionOutcome, RevisionWait,
+    CollectionOperation, CollectionOperationScope, CollectionOutcome, CollectionSubject,
+    CollectionTexts, RevisionWait,
 };
+use forge_types::UserText;
 use gpui::{
     AnyElement, ClickEvent, Context, Entity, EventEmitter, Rgba, Subscription, Task, Window, div,
     prelude::*,
@@ -18,10 +20,12 @@ use gpui::{
 use tokio::runtime::Handle;
 
 use crate::collection_form::{CollectionForm, CollectionFormEvent};
-use crate::collection_list::{CollectionList, CollectionListEvent, ListLoad};
+use crate::collection_links::{ItemLinkSource, LinkedActions};
+use crate::collection_list::{CollectionList, CollectionListEvent, ListLoad, RowOperation};
 use crate::collection_text::collection_failure_message;
 use forge_components::PushToast;
 use forge_ui_base::RepoFailure;
+use forge_ui_base::active_names_language;
 use forge_ui_base::resolve_message;
 use forge_ui_base::user_text_string;
 
@@ -30,9 +34,23 @@ const BODY_MAX_HEIGHT: Rems = design_rems(440.0);
 const FOOTER_GAP: Rems = design_rems(12.0);
 const BUTTON_GAP: Rems = design_rems(8.0);
 const FOOTER_FONT: Rems = design_rems(11.0);
+const NOTE_GAP: Rems = design_rems(12.0);
+const LINKED_JOIN: &str = ", ";
 
 pub(crate) enum CollectionManagerEvent {
     Closed,
+    Created,
+    OperationRan,
+}
+
+struct Listing {
+    items: CollectionOutcome<Vec<CollectionItem>>,
+    links: Option<Result<LinkedActions, RepoFailure>>,
+}
+
+enum OperationTarget {
+    Row(CollectionItemId),
+    Draft(Entity<CollectionForm>),
 }
 
 struct OpenForm {
@@ -46,6 +64,7 @@ pub(crate) struct CollectionManager {
     title: String,
     accent: Rgba,
     rt_handle: Handle,
+    links: ItemLinkSource,
     list: Entity<CollectionList>,
     form: Option<OpenForm>,
     pending_delete: Confirm<CollectionItemId>,
@@ -63,13 +82,10 @@ impl CollectionManager {
         metadata: CollectionMetadata,
         accent: Rgba,
         rt_handle: Handle,
+        links: ItemLinkSource,
         cx: &mut Context<Self>,
     ) -> Self {
-        let toggles = metadata
-            .toggles
-            .iter()
-            .map(|toggle| (toggle.key.clone(), user_text_string(&toggle.label)));
-        let list = cx.new(|_| CollectionList::new(toggles));
+        let list = cx.new(|_| list_for(&metadata));
         let list_sub = cx.subscribe(&list, Self::on_list_event);
         let mut revisions = capability.revisions();
         let revision_watch = cx.spawn(async move |this, cx| {
@@ -85,6 +101,7 @@ impl CollectionManager {
             metadata,
             accent,
             rt_handle,
+            links,
             list,
             form: None,
             pending_delete: Confirm::default(),
@@ -103,24 +120,41 @@ impl CollectionManager {
         self.list.update(cx, |list, cx| list.begin_loading(cx));
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
+        let links = self.links.clone();
+        let choices = self.metadata.item_choices.clone();
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { capability.list(&collection).await },
-            move |this, result, cx| this.apply_listing(ticket, result, cx),
+            async move {
+                let items = capability.list(&collection).await;
+                let links = match (&items, choices) {
+                    (Ok(_), Some(choices)) => Some(links.load(&choices).await),
+                    _ => None,
+                };
+                Listing { items, links }
+            },
+            move |this, listing, cx| this.apply_listing(ticket, listing, cx),
             cx,
         );
         cx.notify();
     }
 
-    fn apply_listing(
-        &mut self,
-        ticket: u64,
-        result: CollectionOutcome<Vec<CollectionItem>>,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_listing(&mut self, ticket: u64, listing: Listing, cx: &mut Context<Self>) {
         if ticket != self.listing_ticket {
             return;
         }
+        let result = match listing.links {
+            Some(Err(failure)) => {
+                self.list
+                    .update(cx, |list, cx| list.apply_listing(Err(failure), cx));
+                cx.notify();
+                return;
+            }
+            Some(Ok(links)) => {
+                self.list.update(cx, |list, cx| list.apply_links(links, cx));
+                listing.items
+            }
+            None => listing.items,
+        };
         match result {
             Err(failure @ (CollectionFailure::NotEligible | CollectionFailure::NotConnected)) => {
                 self.form = None;
@@ -144,17 +178,7 @@ impl CollectionManager {
             return;
         }
         self.connected = connected;
-        if connected {
-            self.reload(cx);
-            return;
-        }
-        self.listing_ticket = self.listing_ticket.wrapping_add(1);
-        self.form = None;
-        self.pending_delete.cancel();
-        let reason = collection_failure_message(&CollectionFailure::NotConnected);
-        self.list
-            .update(cx, |list, cx| list.mark_unavailable(reason, cx));
-        cx.notify();
+        self.reload(cx);
     }
 
     fn at_capacity(&self, cx: &Context<Self>) -> bool {
@@ -187,6 +211,12 @@ impl CollectionManager {
             CollectionListEvent::Toggle { item, toggle, on } => {
                 self.flip_toggle(item.clone(), toggle.clone(), *on, cx)
             }
+            CollectionListEvent::Operation { item, operation } => self.run_operation(
+                operation.clone(),
+                CollectionSubject::Saved(item.clone()),
+                OperationTarget::Row(item.clone()),
+                cx,
+            ),
             CollectionListEvent::Retry => self.reload(cx),
         }
     }
@@ -279,6 +309,7 @@ impl CollectionManager {
         form.update(cx, |form, cx| form.set_submitting(true, cx));
         let capability = Arc::clone(&self.capability);
         let collection = self.metadata.id.clone();
+        let created = editing.is_none();
         forge_ui_base::run_async(
             &self.rt_handle,
             async move {
@@ -287,22 +318,26 @@ impl CollectionManager {
                     None => capability.create(&collection, &values).await,
                 }
             },
-            move |this, result, cx| this.apply_save(&form, result, cx),
+            move |this, result, cx| this.apply_save(&form, created, result, cx),
             cx,
         );
         cx.notify();
     }
 
+    fn form_is_open(&self, form: &Entity<CollectionForm>) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|open| open.view.entity_id() == form.entity_id())
+    }
+
     fn apply_save(
         &mut self,
         form: &Entity<CollectionForm>,
+        created: bool,
         result: CollectionOutcome<CollectionItem>,
         cx: &mut Context<Self>,
     ) {
-        let still_open = self
-            .form
-            .as_ref()
-            .is_some_and(|open| open.view.entity_id() == form.entity_id());
+        let still_open = self.form_is_open(form);
         match result {
             Ok(item) => {
                 cx.push_toast(
@@ -313,24 +348,131 @@ impl CollectionManager {
                 if still_open {
                     self.form = None;
                 }
+                if created {
+                    cx.emit(CollectionManagerEvent::Created);
+                }
             }
             Err(failure) => {
                 form.update(cx, |form, cx| form.set_submitting(false, cx));
-                let shown_on_field = match &failure {
-                    CollectionFailure::InvalidInput {
-                        field: Some(key),
-                        message,
-                    } if still_open => form.update(cx, |form, cx| {
-                        form.show_field_error(key, resolve_message(message).inline(), cx)
-                    }),
-                    _ => false,
-                };
-                if !shown_on_field {
-                    report_failure(&failure, cx);
-                }
+                self.report_form_failure(form, still_open, &failure, cx);
             }
         }
         cx.notify();
+    }
+
+    fn report_form_failure(
+        &self,
+        form: &Entity<CollectionForm>,
+        still_open: bool,
+        failure: &CollectionFailure,
+        cx: &mut Context<Self>,
+    ) {
+        let shown_on_field = match failure {
+            CollectionFailure::InvalidInput {
+                field: Some(key),
+                message,
+            } if still_open => form.update(cx, |form, cx| {
+                form.show_field_error(key, resolve_message(message).inline(), cx)
+            }),
+            _ => false,
+        };
+        if !shown_on_field {
+            report_failure(failure, cx);
+        }
+    }
+
+    fn run_draft_operation(&mut self, operation: String, cx: &mut Context<Self>) {
+        let Some(form) = self.form.as_ref().map(|form| form.view.clone()) else {
+            return;
+        };
+        let subject = {
+            let form = form.read(cx);
+            if !form.can_submit(cx) {
+                return;
+            }
+            CollectionSubject::Draft {
+                editing: form.editing().cloned(),
+                values: form.values(cx),
+            }
+        };
+        self.run_operation(operation, subject, OperationTarget::Draft(form), cx);
+    }
+
+    fn run_operation(
+        &mut self,
+        operation: String,
+        subject: CollectionSubject,
+        target: OperationTarget,
+        cx: &mut Context<Self>,
+    ) {
+        match &target {
+            OperationTarget::Row(item) => self.list.update(cx, |list, cx| {
+                list.set_operation_running(item, &operation, true, cx)
+            }),
+            OperationTarget::Draft(form) => form.update(cx, |form, cx| {
+                form.set_running_operation(Some(operation.clone()), cx)
+            }),
+        }
+        let capability = Arc::clone(&self.capability);
+        let collection = self.metadata.id.clone();
+        let language = active_names_language(cx);
+        let key = operation.clone();
+        forge_ui_base::run_async(
+            &self.rt_handle,
+            async move {
+                capability
+                    .run_operation(&collection, &key, subject, language)
+                    .await
+            },
+            move |this, result, cx| this.apply_operation(&operation, target, result, cx),
+            cx,
+        );
+        cx.notify();
+    }
+
+    fn apply_operation(
+        &mut self,
+        operation: &str,
+        target: OperationTarget,
+        result: CollectionOutcome<UserText>,
+        cx: &mut Context<Self>,
+    ) {
+        match &target {
+            OperationTarget::Row(item) => self.list.update(cx, |list, cx| {
+                list.set_operation_running(item, operation, false, cx)
+            }),
+            OperationTarget::Draft(form) => {
+                form.update(cx, |form, cx| form.set_running_operation(None, cx))
+            }
+        }
+        match result {
+            Ok(outcome) => cx.push_toast(ToastKind::Success, user_text_string(&outcome)),
+            Err(failure) => match &target {
+                OperationTarget::Draft(form) => {
+                    let still_open = self.form_is_open(form);
+                    self.report_form_failure(form, still_open, &failure, cx);
+                }
+                OperationTarget::Row(_) => report_failure(&failure, cx),
+            },
+        }
+        cx.emit(CollectionManagerEvent::OperationRan);
+        cx.notify();
+    }
+
+    fn draft_operations(&self) -> impl Iterator<Item = &CollectionOperation> {
+        self.metadata.operations.iter().filter(|operation| {
+            matches!(
+                operation.scope,
+                CollectionOperationScope::Draft | CollectionOperationScope::SavedAndDraft
+            )
+        })
+    }
+
+    fn declared_text(&self, pick: fn(&CollectionTexts) -> &UserText) -> Option<String> {
+        self.metadata
+            .texts
+            .as_ref()
+            .map(|texts| user_text_string(pick(texts)))
     }
 
     fn cancel_delete(&mut self, cx: &mut Context<Self>) {
@@ -419,7 +561,10 @@ impl CollectionManager {
         } else {
             palette.text_faint
         };
-        let create = primary_button_with_icon(Icon::Plus, tr!("collection_new"), palette)
+        let add = self
+            .declared_text(|texts| &texts.add)
+            .unwrap_or_else(|| tr!("collection_new"));
+        let create = primary_button_with_icon(Icon::Plus, add, palette)
             .disabled(!self.can_create(cx))
             .on_click(
                 "collection-manager-new",
@@ -462,29 +607,80 @@ impl CollectionManager {
             "collection-manager-back",
             cx.listener(|this, _: &ClickEvent, _, cx| this.close_form(cx)),
         );
-        footer_row(
-            div()
-                .font_family(cx.body_family())
-                .text_size(FOOTER_FONT)
-                .text_color(palette.text_faint)
-                .child(tr!("collection_form_footer"))
-                .into_any_element(),
-            back.into_any_element(),
-            save.into_any_element(),
-        )
+        let leading = if self.draft_operations().next().is_some() {
+            self.draft_operation_buttons(form, can_submit, palette, cx)
+        } else {
+            self.form_note(palette, cx)
+        };
+        footer_row(leading, back.into_any_element(), save.into_any_element())
+    }
+
+    fn form_note(&self, palette: &ForgePalette, cx: &Context<Self>) -> AnyElement {
+        div()
+            .font_family(cx.body_family())
+            .text_size(FOOTER_FONT)
+            .text_color(palette.text_faint)
+            .child(
+                self.declared_text(|texts| &texts.form_note)
+                    .unwrap_or_else(|| tr!("collection_form_footer")),
+            )
+            .into_any_element()
+    }
+
+    fn draft_operation_buttons(
+        &self,
+        form: &Entity<CollectionForm>,
+        can_submit: bool,
+        palette: &ForgePalette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let running = form.read(cx).running_operation().map(str::to_owned);
+        let mut buttons = div().flex().items_center().gap(BUTTON_GAP);
+        for (index, operation) in self.draft_operations().enumerate() {
+            let busy = running.as_deref() == Some(operation.key.as_str());
+            let label = if busy {
+                user_text_string(&operation.label.busy)
+            } else {
+                user_text_string(&operation.label.idle)
+            };
+            let key = operation.key.clone();
+            buttons = buttons.child(
+                ghost_button(label, palette)
+                    .busy(busy)
+                    .disabled(!can_submit)
+                    .on_click(
+                        ("collection-manager-operation", index),
+                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.run_draft_operation(key.clone(), cx)
+                        }),
+                    ),
+            );
+        }
+        buttons.into_any_element()
     }
 
     fn delete_overlay(&self, palette: &ForgePalette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let pending = self.pending_delete.get()?;
-        let title = self
-            .list
-            .read(cx)
+        let list = self.list.read(cx);
+        let title = list
             .item(pending)
             .map(|item| item.title.clone())
             .unwrap_or_default();
+        let linked = list.linked(pending);
+        let body = if linked.is_empty() {
+            self.declared_text(|texts| &texts.delete_body)
+                .unwrap_or_else(|| tr!("collection_delete_body"))
+        } else {
+            tr!(
+                "collection_delete_body_linked",
+                count = i64::try_from(linked.len()).unwrap_or(i64::MAX),
+                names = linked.join(LINKED_JOIN)
+            )
+        };
         let card = confirm_modal(
-            tr!("collection_delete_title"),
-            tr!("collection_delete_body"),
+            self.declared_text(|texts| &texts.delete_title)
+                .unwrap_or_else(|| tr!("collection_delete_title")),
+            body,
             ConfirmTone::Destructive,
             palette,
         )
@@ -511,17 +707,69 @@ impl CollectionManager {
     }
 }
 
+impl CollectionManager {
+    fn form_subtitle(&self, form: &Entity<CollectionForm>, cx: &Context<Self>) -> String {
+        match form.read(cx).editing_title() {
+            Some(title) => self
+                .declared_text(|texts| &texts.edit_title)
+                .unwrap_or_else(|| tr!("collection_form_editing", title = title.to_owned())),
+            None => self
+                .declared_text(|texts| &texts.create_title)
+                .unwrap_or_else(|| tr!("collection_form_creating")),
+        }
+    }
+}
+
+fn list_for(metadata: &CollectionMetadata) -> CollectionList {
+    let toggles = metadata
+        .toggles
+        .iter()
+        .map(|toggle| (toggle.key.clone(), user_text_string(&toggle.label)));
+    let operations = metadata
+        .operations
+        .iter()
+        .filter(|operation| {
+            matches!(
+                operation.scope,
+                CollectionOperationScope::Saved | CollectionOperationScope::SavedAndDraft
+            )
+        })
+        .map(|operation| RowOperation {
+            key: operation.key.clone(),
+            idle: user_text_string(&operation.label.idle),
+            busy: user_text_string(&operation.label.busy),
+        })
+        .collect();
+    let mut list = CollectionList::new(toggles).with_operations(operations);
+    if metadata.item_choices.is_some() {
+        list = list.tracking_links();
+    }
+    if let Some(texts) = &metadata.texts {
+        list = list.with_empty_text(user_text_string(&texts.empty));
+    }
+    list
+}
+
 impl Render for CollectionManager {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = cx.palette();
         let (content, footer, subtitle) = match self.form.as_ref().map(|form| form.view.clone()) {
             Some(form) => {
-                let subtitle = match form.read(cx).editing_title() {
-                    Some(title) => tr!("collection_form_editing", title = title.to_owned()),
-                    None => tr!("collection_form_creating"),
-                };
+                let subtitle = self.form_subtitle(&form, cx);
                 let footer = self.form_footer(&form, &palette, cx);
-                (form.into_any_element(), footer, subtitle)
+                let content = if self.draft_operations().next().is_some() {
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(NOTE_GAP)
+                        .child(form)
+                        .child(self.form_note(&palette, cx))
+                        .into_any_element()
+                } else {
+                    form.into_any_element()
+                };
+                (content, footer, subtitle)
             }
             None => (
                 self.list.clone().into_any_element(),

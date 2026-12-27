@@ -460,7 +460,7 @@ impl Icon {
             "bell" => Icon::Bell,
             "frame" => Icon::Frame,
             "arrow-badge-right" => Icon::ArrowBadgeRight,
-            "link" => Icon::Link,
+            "link" | "webhook" => Icon::Link,
             "shield-x" => Icon::ShieldX,
             "shield-off" => Icon::ShieldOff,
             "shield-question" => Icon::ShieldQuestion,

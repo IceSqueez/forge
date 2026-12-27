@@ -1,10 +1,3 @@
-use forge_discord::DiscordError;
-use forge_ui_base::RepoFailure;
-
-pub fn discord_failure(error: DiscordError) -> RepoFailure {
-    crate::discord_failure::discord_failure(error)
-}
-
 #[cfg(test)]
 pub(crate) use fixtures::*;
 #[cfg(test)]

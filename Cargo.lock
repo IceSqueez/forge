@@ -3154,7 +3154,6 @@ dependencies = [
  "forge-audience-state",
  "forge-bus",
  "forge-components",
- "forge-discord",
  "forge-engine",
  "forge-events",
  "forge-form-kit",

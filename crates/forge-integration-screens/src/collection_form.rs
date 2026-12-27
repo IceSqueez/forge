@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 
 use forge_components::{ActivePresentation, InputEvent, PickerEvent, tr};
 use forge_platform_core::{
-    CollectionField, CollectionItem, CollectionItemId, QuickActionFieldValue,
+    CollectionField, CollectionFieldAccess, CollectionItem, CollectionItemId, QuickActionField,
+    QuickActionFieldValue,
 };
 use gpui::{App, Context, EventEmitter, Window, div, prelude::*};
+
+use forge_ui_base::user_text_string;
 
 use crate::quick_action_controls::{
     OptionListSupport, QuickFieldControls, QuickFieldHandlers, QuickFieldIds, QuickFieldSeed,
@@ -17,6 +20,8 @@ const FIELD_IDS: QuickFieldIds = QuickFieldIds {
     toggle: "collection-form-toggle",
     choice: "collection-form-choice",
     retry: "collection-form-retry",
+    reveal: "collection-form-reveal",
+    copy: "collection-form-copy",
 };
 
 pub(crate) enum CollectionFormEvent {
@@ -28,6 +33,7 @@ pub(crate) struct CollectionForm {
     editing_title: Option<String>,
     controls: QuickFieldControls,
     submitting: bool,
+    running_operation: Option<String>,
 }
 
 impl EventEmitter<CollectionFormEvent> for CollectionForm {}
@@ -38,14 +44,22 @@ impl CollectionForm {
         item: Option<&CollectionItem>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let editing = item.is_some();
+        let specs: Vec<QuickActionField> = schema
+            .iter()
+            .map(|declared| entry_spec(declared, editing))
+            .collect();
         let seeds = schema
             .iter()
-            .map(|declared| QuickFieldSeed {
-                spec: &declared.field,
+            .zip(&specs)
+            .map(|(declared, spec)| QuickFieldSeed {
+                spec,
                 initial: item
                     .and_then(|item| item.values.get(&declared.field.key))
                     .or(declared.field.default.as_ref()),
                 max_chars: declared.max_chars,
+                secret: declared.secret.is_some(),
+                locked: locked_reason(declared, editing),
             })
             .collect();
         let lists = OptionListSupport {
@@ -57,7 +71,21 @@ impl CollectionForm {
             editing_title: item.map(|item| item.title.clone()),
             controls: QuickFieldControls::new(seeds, &lists, Self::on_field_event, cx),
             submitting: false,
+            running_operation: None,
         }
+    }
+
+    pub(crate) fn running_operation(&self) -> Option<&str> {
+        self.running_operation.as_deref()
+    }
+
+    pub(crate) fn set_running_operation(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+        self.running_operation = key;
+        cx.notify();
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.submitting || self.running_operation.is_some()
     }
 
     pub(crate) fn editing(&self) -> Option<&CollectionItemId> {
@@ -100,7 +128,7 @@ impl CollectionForm {
     }
 
     pub(crate) fn can_submit(&self, cx: &App) -> bool {
-        !self.submitting
+        !self.is_busy()
             && self
                 .controls
                 .fields
@@ -120,6 +148,12 @@ impl CollectionForm {
                 cx.notify();
             }
             InputEvent::Submitted(_) | InputEvent::Blurred(_) => {}
+        }
+    }
+
+    fn toggle_reveal(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.controls.toggle_reveal(index, cx) {
+            cx.notify();
         }
     }
 
@@ -159,6 +193,7 @@ impl Render for CollectionForm {
             open: Self::open_choice,
             close: Self::close_choice,
             retry: None,
+            reveal: Some(Self::toggle_reveal),
         };
         let mut body = div().w_full().flex().flex_col().gap(FORM_GAP);
         for index in 0..self.controls.fields.len() {
@@ -168,6 +203,25 @@ impl Render for CollectionForm {
             );
         }
         body
+    }
+}
+
+fn entry_spec(declared: &CollectionField, editing: bool) -> QuickActionField {
+    let keeps_stored = declared
+        .secret
+        .is_some_and(|secret| secret.blank_keeps_stored);
+    QuickActionField {
+        required: declared.field.required && !(editing && keeps_stored),
+        ..declared.field.clone()
+    }
+}
+
+fn locked_reason(declared: &CollectionField, editing: bool) -> Option<String> {
+    match &declared.access {
+        CollectionFieldAccess::FixedAfterCreate { reason } if editing => {
+            Some(user_text_string(reason))
+        }
+        CollectionFieldAccess::FixedAfterCreate { .. } | CollectionFieldAccess::Editable => None,
     }
 }
 

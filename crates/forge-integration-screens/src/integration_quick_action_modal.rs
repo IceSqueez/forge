@@ -40,6 +40,8 @@ const FIELD_IDS: QuickFieldIds = QuickFieldIds {
     toggle: "qa-toggle",
     choice: "qa-choice",
     retry: "qa-retry",
+    reveal: "qa-reveal",
+    copy: "qa-copy",
 };
 
 pub(crate) enum QuickActionModalEvent {
@@ -94,6 +96,8 @@ impl QuickActionModal {
                 spec,
                 initial: spec.default.as_ref(),
                 max_chars: None,
+                secret: false,
+                locked: None,
             })
             .collect();
         let lists = OptionListSupport {
@@ -528,6 +532,7 @@ impl QuickActionModal {
                 open: Self::open_choice,
                 close: Self::close_choice,
                 retry: Some(Self::retry_option_list),
+                reveal: None,
             };
             for index in 0..self.controls.fields.len() {
                 body = body.child(

@@ -433,46 +433,29 @@ mod tests {
             settle().await;
         }
 
-        async fn chat(&mut self, source: EventSource, badges: Vec<UserBadge>, is_event: bool) {
-            self.post(source, "viewer", AuthorAccount::Other, badges, is_event)
+        async fn chat(&mut self, source: EventSource) {
+            self.post(source, viewer_line()).await;
+        }
+
+        async fn post(&mut self, source: EventSource, line: ChatPayload) {
+            self.publish(source, serde_json::to_value(&line).unwrap())
                 .await;
         }
 
-        async fn post(
-            &mut self,
-            source: EventSource,
-            author: &str,
-            author_account: AuthorAccount,
-            badges: Vec<UserBadge>,
-            is_event: bool,
-        ) {
+        async fn publish(&mut self, source: EventSource, mut line: serde_json::Value) {
             self.next_message += 1;
-            let payload = ChatPayload {
-                badge_images: Vec::new(),
-                platform_msg_id: format!("msg-{}", self.next_message),
-                author: author.to_owned(),
-                author_color: None,
-                segments: vec![ChatSegment::Text {
-                    text: "hello".to_owned(),
-                }],
-                badges,
-                is_event,
-                event_detail: None,
-                moderation: ModerationMarks::default(),
-                author_account,
-                mirrored: false,
-            };
+            line["platform_msg_id"] = json!(format!("msg-{}", self.next_message));
             self.bus.publish(Event::new(
                 source,
                 "chat.message",
-                json!({ (ChatPayload::KEY): serde_json::to_value(&payload).unwrap() }),
+                json!({ (ChatPayload::KEY): line }),
             ));
             settle().await;
         }
 
         async fn viewer_messages(&mut self, count: u32) {
             for _ in 0..count {
-                self.chat(EventSource::Twitch, vec![], false).await;
+                self.chat(EventSource::Twitch).await;
             }
         }
 
@@ -483,6 +466,24 @@ mod tests {
             );
             self.revision.advance();
             settle().await;
+        }
+    }
+
+    fn viewer_line() -> ChatPayload {
+        ChatPayload {
+            badge_images: Vec::new(),
+            platform_msg_id: String::new(),
+            author: "viewer".to_owned(),
+            author_color: None,
+            segments: vec![ChatSegment::Text {
+                text: "hello".to_owned(),
+            }],
+            badges: Vec::new(),
+            is_event: false,
+            event_detail: None,
+            moderation: ModerationMarks::default(),
+            author_account: AuthorAccount::Other,
+            mirrored: false,
         }
     }
 
@@ -665,27 +666,12 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_replayed_viewer_message_does_not_count() {
+    async fn replayed_viewer_message_does_not_count() {
         let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
-        let payload = ChatPayload {
-            badge_images: Vec::new(),
-            platform_msg_id: "msg-replayed".to_owned(),
-            author: "viewer".to_owned(),
-            author_color: None,
-            segments: vec![ChatSegment::Text {
-                text: "hello".to_owned(),
-            }],
-            badges: Vec::new(),
-            is_event: false,
-            event_detail: None,
-            moderation: ModerationMarks::default(),
-            author_account: AuthorAccount::Other,
-            mirrored: false,
-        };
         let mut replayed = Event::new(
             EventSource::Twitch,
             "chat.message",
-            json!({ (ChatPayload::KEY): serde_json::to_value(&payload).unwrap() }),
+            json!({ (ChatPayload::KEY): serde_json::to_value(viewer_line()).unwrap() }),
         );
         replayed.replay = true;
         rig.bus.publish(replayed);
@@ -694,43 +680,59 @@ mod tests {
         assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn streamer_bot_and_notice_messages_do_not_count() {
-        for (label, author, author_account, badges, is_event) in [
-            (
-                "streamer account",
-                "viewer",
-                AuthorAccount::Streamer,
-                vec![UserBadge::Broadcaster],
-                false,
-            ),
-            (
-                "bot badge",
-                "viewer",
-                AuthorAccount::Other,
-                vec![UserBadge::Bot],
-                false,
-            ),
-            (
-                "known bot account",
-                "Nightbot",
-                AuthorAccount::Other,
-                vec![],
-                false,
-            ),
-            ("notice", "viewer", AuthorAccount::Other, vec![], true),
-        ] {
+    mod chat_counting {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn line_from(account: AuthorAccount) -> ChatPayload {
+            ChatPayload {
+                author_account: account,
+                ..viewer_line()
+            }
+        }
+
+        #[rstest]
+        #[case::streamer(ChatPayload { badges: vec![UserBadge::Broadcaster], ..line_from(AuthorAccount::Streamer) })]
+        #[case::connected_bot(line_from(AuthorAccount::ConnectedBot))]
+        #[case::possibly_bot(line_from(AuthorAccount::PossiblyBot))]
+        #[case::bot_badge(ChatPayload { badges: vec![UserBadge::Bot], ..viewer_line() })]
+        #[case::known_bot_account(ChatPayload { author: "Nightbot".to_owned(), ..viewer_line() })]
+        #[case::notice(ChatPayload { is_event: true, ..viewer_line() })]
+        #[tokio::test(start_paused = true)]
+        async fn skips_line_not_from_viewer(#[case] line: ChatPayload) {
+            let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
+            rig.post(EventSource::Twitch, line).await;
+
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skips_line_without_reported_author_class() {
+            let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
+            let mut unclassified = serde_json::to_value(viewer_line()).unwrap();
+            unclassified
+                .as_object_mut()
+                .unwrap()
+                .remove("author_account");
+            rig.publish(EventSource::Twitch, unclassified).await;
+
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn counts_viewer_line_mirrored_from_partner_channel() {
             let mut rig = rig(vec![Timer::every(10).after_messages(1).instance()]).await;
             rig.post(
                 EventSource::Twitch,
-                author,
-                author_account,
-                badges,
-                is_event,
+                ChatPayload {
+                    mirrored: true,
+                    ..viewer_line()
+                },
             )
             .await;
 
-            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 0, "{label}");
+            assert_eq!(rig.tick_count_over(10 * MINUTE).await, 1);
         }
     }
 
@@ -740,9 +742,9 @@ mod tests {
             Timer::every(10).after_messages(1).instance(),
         )])
         .await;
-        rig.chat(EventSource::Kick, vec![], false).await;
+        rig.chat(EventSource::Kick).await;
         let out_of_scope = rig.tick_count_over(10 * MINUTE).await;
-        rig.chat(EventSource::Twitch, vec![], false).await;
+        rig.chat(EventSource::Twitch).await;
         let in_scope = rig.tick_count_over(10 * MINUTE).await;
 
         assert_eq!((out_of_scope, in_scope), (0, 1));

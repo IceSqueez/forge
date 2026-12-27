@@ -98,3 +98,200 @@ fn log_sign_in_start(client_id: &str) {
         "starting twitch device flow",
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use forge_storage::test_support::MemoryCredentials;
+    use tokio::sync::Notify;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+    use super::*;
+    use crate::auth::{DeviceTiming, TwitchAuthFlowConfig};
+    use crate::credentials::TWITCH_CREDENTIAL_ID;
+    use crate::test_support::{helix_gateway_at, oauth_client_at};
+
+    const CLIENT: &str = "test_client";
+    const ACCESS: &str = "ACCESS_SENTINEL_d4";
+    const USER_ID: &str = "4242";
+    const QUICK_POLL: Duration = Duration::from_millis(5);
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+
+    async fn mount(server: &MockServer, route: &str, response: impl Respond + 'static) {
+        Mock::given(path(route))
+            .respond_with(response)
+            .mount(server)
+            .await;
+    }
+
+    fn ok(body: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body)
+    }
+
+    async fn device_server() -> MockServer {
+        let server = MockServer::start().await;
+        mount(
+            &server,
+            "/device",
+            ok(serde_json::json!({
+                "device_code": "DEV123",
+                "user_code": "WXYZ-1234",
+                "verification_uri": "https://www.twitch.tv/activate",
+                "expires_in": 1800,
+                "interval": 5,
+            })),
+        )
+        .await;
+        server
+    }
+
+    async fn granting_server() -> MockServer {
+        let server = device_server().await;
+        mount(
+            &server,
+            "/token",
+            ok(serde_json::json!({ "access_token": ACCESS, "expires_in": 3600 })),
+        )
+        .await;
+        mount(
+            &server,
+            "/validate",
+            ok(serde_json::json!({
+                "client_id": CLIENT,
+                "login": "streamer",
+                "user_id": USER_ID,
+                "scopes": [],
+                "expires_in": 3600,
+            })),
+        )
+        .await;
+        mount(
+            &server,
+            "/helix/users",
+            ok(serde_json::json!({ "data": [{ "id": USER_ID, "login": "streamer" }] })),
+        )
+        .await;
+        server
+    }
+
+    fn quick_attempt(
+        server: &MockServer,
+        creds: Arc<MemoryCredentials>,
+    ) -> Box<dyn DeviceCodeAttempt> {
+        Box::new(BroadcasterDeviceCodeAttempt {
+            flow: TwitchAuthFlow::new(
+                oauth_client_at(&server.uri(), CLIENT),
+                helix_gateway_at(&server.uri()),
+                TwitchAuthFlowConfig {
+                    timing: DeviceTiming {
+                        poll_interval: Some(QUICK_POLL),
+                        ..DeviceTiming::default()
+                    },
+                    ..TwitchAuthFlowConfig::default()
+                },
+            ),
+            creds,
+        })
+    }
+
+    async fn completed(
+        server: &MockServer,
+        creds: Arc<MemoryCredentials>,
+        cancelled: SignInCancelled,
+    ) -> Result<(), PlatformError> {
+        let mut attempt = quick_attempt(server, creds);
+        attempt.start().await.unwrap();
+        tokio::time::timeout(HANG_GUARD, attempt.complete(cancelled))
+            .await
+            .expect("complete must end on its own")
+    }
+
+    fn never() -> SignInCancelled {
+        Box::pin(std::future::pending())
+    }
+
+    struct HeldPoll(Arc<Notify>);
+
+    impl Respond for HeldPoll {
+        fn respond(&self, _: &Request) -> ResponseTemplate {
+            self.0.notify_one();
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_delay(HANG_GUARD * 2)
+        }
+    }
+
+    #[tokio::test]
+    async fn start_prompts_scopes_sent_to_twitch() {
+        let server = device_server().await;
+        let port = BroadcasterDeviceCodeSignIn::new(
+            TwitchSignIn::new(
+                oauth_client_at(&server.uri(), CLIENT),
+                helix_gateway_at(&server.uri()),
+            ),
+            Arc::new(MemoryCredentials::default()),
+        );
+
+        let prompt = port.attempt().start().await.unwrap();
+
+        let requests = server.received_requests().await.unwrap();
+        let body = String::from_utf8_lossy(&requests[0].body).into_owned();
+        let sent = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "scopes")
+            .map(|(_, value)| value.into_owned());
+        assert_eq!(sent, Some(prompt.requested_scopes.join(" ")));
+    }
+
+    #[tokio::test]
+    async fn complete_stores_granted_credential_before_returning() {
+        let server = granting_server().await;
+        let creds = Arc::new(MemoryCredentials::default());
+
+        completed(&server, Arc::clone(&creds), never())
+            .await
+            .unwrap();
+
+        let stored = credentials::load(creds.as_ref()).await.unwrap().unwrap();
+        assert_eq!(
+            (stored.access_token.expose(), stored.user_id.as_str()),
+            (ACCESS, USER_ID)
+        );
+    }
+
+    #[tokio::test]
+    async fn complete_reports_storage_failure_when_credential_write_is_refused() {
+        let server = granting_server().await;
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.refuse_every_write(true);
+
+        let outcome = completed(&server, creds, never()).await;
+
+        assert!(
+            matches!(outcome, Err(PlatformError::Storage { .. })),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn complete_ends_cancelled_without_storing_when_cancelled_during_poll() {
+        let server = device_server().await;
+        let polled = Arc::new(Notify::new());
+        mount(&server, "/token", HeldPoll(Arc::clone(&polled))).await;
+        let creds = Arc::new(MemoryCredentials::default());
+        let reached = Arc::clone(&polled);
+        let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
+
+        let outcome = completed(&server, Arc::clone(&creds), cancelled).await;
+
+        assert!(
+            matches!(
+                outcome,
+                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+            ),
+            "{outcome:?}"
+        );
+        assert_eq!(creds.stored(TWITCH_CREDENTIAL_ID), None);
+    }
+}

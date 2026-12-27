@@ -172,6 +172,35 @@ fn every_integration_with_stored_sign_in_gets_a_sign_out_route_at_boot() {
 }
 
 #[test]
+fn sign_in_ports_are_keyed_by_integration_id_at_boot() {
+    if !runs_here_in_isolation("sign_in_ports_are_keyed_by_integration_id_at_boot") {
+        return;
+    }
+    on_app_runtime(async {
+        let booted = boot(fake_identities()).await;
+        let ports = &booted.host.integrations.pre_connection;
+
+        let keyed = |has_port: &dyn Fn(&forge_types::IntegrationId) -> bool| {
+            declarations()
+                .into_iter()
+                .filter(|declaration| has_port(&declaration.id))
+                .map(|declaration| declaration.id.to_string())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let device_code = keyed(&|id| ports.device_code_sign_in(id).is_some());
+        let loopback = keyed(&|id| ports.loopback_sign_in(id).is_some());
+
+        assert_eq!(
+            (device_code, loopback),
+            (
+                ["twitch".to_owned()].into(),
+                ["kick".to_owned(), "youtube".to_owned()].into()
+            )
+        );
+    });
+}
+
+#[test]
 fn supplied_identities_register_every_platform_step_list_from_first_to_last() {
     if !runs_here_in_isolation(
         "supplied_identities_register_every_platform_step_list_from_first_to_last",

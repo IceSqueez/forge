@@ -270,19 +270,6 @@ impl ChainEngine {
             .await
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub async fn run_sequential(
-        self: &Arc<Self>,
-        steps: &[SubActionStep],
-        arg_stack: &ArgStack,
-        parent_event_id: EventId,
-        cancel: &CancelSignal,
-    ) -> ChainRun {
-        let scope = self.root_scope(cancel.clone());
-        self.drive_sequential(steps, arg_stack, parent_event_id, &scope)
-            .await
-    }
-
     async fn drive_sequential(
         &self,
         steps: &[SubActionStep],

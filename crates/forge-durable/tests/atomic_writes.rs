@@ -11,6 +11,7 @@ use std::sync::{Arc, Barrier};
 use forge_durable::{
     copy_atomically, discard_leftovers_as_sole_writer, replace_atomically, write_atomically,
 };
+use rstest::rstest;
 use tempfile::TempDir;
 
 const TARGET: &str = "state.json";
@@ -39,189 +40,252 @@ fn observed_staged_name(target: &Path) -> String {
     staged.expect("the fill runs while the staged sibling exists")
 }
 
-#[test]
-fn a_write_creates_missing_directories_and_replaces_what_was_there() {
+#[rstest]
+#[case::write_atomically(|path: &Path| write_atomically(path, b"body"))]
+#[case::discard_leftovers(|path: &Path| discard_leftovers_as_sole_writer(path))]
+fn rejects_path_without_file_name(#[case] operation: fn(&Path) -> io::Result<()>) {
     let home = TempDir::new().unwrap();
-    let target = home.path().join("deep").join("er").join(TARGET);
 
-    write_atomically(&target, b"first").unwrap();
-    write_atomically(&target, b"second").unwrap();
+    let failure = operation(&home.path().join("..")).unwrap_err();
 
-    assert_eq!(fs::read(&target).unwrap(), b"second");
-    assert_eq!(names_in(target.parent().unwrap()), [TARGET]);
+    assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
 }
 
-#[test]
-fn a_failed_fill_returns_its_error_and_leaves_only_the_previous_file() {
-    let home = TempDir::new().unwrap();
-    let target = home.path().join(TARGET);
-    write_atomically(&target, b"previous").unwrap();
+mod write_atomically {
+    use super::*;
 
-    let failure = replace_atomically(&target, |file| {
-        file.write_all(b"half of the ne")?;
-        Err(io::Error::from(io::ErrorKind::StorageFull))
-    })
-    .unwrap_err();
+    #[test]
+    fn creates_missing_parent_dirs() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join("deep").join("er").join(TARGET);
 
-    assert_eq!(failure.kind(), io::ErrorKind::StorageFull);
-    assert_eq!(fs::read(&target).unwrap(), b"previous");
-    assert_eq!(names_in(home.path()), [TARGET]);
-}
+        write_atomically(&target, b"first").unwrap();
 
-#[test]
-fn a_failed_fill_on_a_new_target_leaves_an_empty_directory() {
-    let home = TempDir::new().unwrap();
-
-    replace_atomically(&home.path().join(TARGET), |_| {
-        Err(io::Error::from(io::ErrorKind::Interrupted))
-    })
-    .unwrap_err();
-
-    assert!(names_in(home.path()).is_empty());
-}
-
-#[test]
-fn a_rename_refused_by_a_directory_on_the_target_leaves_no_staged_file() {
-    let home = TempDir::new().unwrap();
-    let target = home.path().join(TARGET);
-    fs::create_dir(&target).unwrap();
-
-    write_atomically(&target, b"body").unwrap_err();
-
-    assert_eq!(names_in(home.path()), [TARGET]);
-    assert!(target.is_dir());
-}
-
-#[test]
-fn a_path_without_a_file_name_is_refused() {
-    let home = TempDir::new().unwrap();
-    let no_name = home.path().join("..");
-
-    for failure in [
-        write_atomically(&no_name, b"body").unwrap_err(),
-        discard_leftovers_as_sole_writer(&no_name).unwrap_err(),
-    ] {
-        assert_eq!(failure.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read(&target).unwrap(), b"first");
     }
-}
 
-#[test]
-fn copying_publishes_the_source_bytes_and_keeps_the_source() {
-    let home = TempDir::new().unwrap();
-    let source = home.path().join("source.db");
-    let destination = home.path().join("copies").join("copy.db");
-    fs::write(&source, b"\x00\xffbytes").unwrap();
+    #[test]
+    fn replaces_existing_file() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join(TARGET);
+        write_atomically(&target, b"first").unwrap();
 
-    copy_atomically(&source, &destination).unwrap();
+        write_atomically(&target, b"second").unwrap();
 
-    assert_eq!(fs::read(&destination).unwrap(), b"\x00\xffbytes");
-    assert_eq!(fs::read(&source).unwrap(), b"\x00\xffbytes");
-}
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+    }
 
-#[test]
-fn copying_a_missing_source_fails_and_leaves_the_destination_alone() {
-    let home = TempDir::new().unwrap();
-    let destination = home.path().join(TARGET);
-    fs::write(&destination, b"previous").unwrap();
+    #[test]
+    fn leaves_only_target_after_replacing() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join(TARGET);
+        write_atomically(&target, b"first").unwrap();
 
-    let failure = copy_atomically(&home.path().join("absent"), &destination).unwrap_err();
+        write_atomically(&target, b"second").unwrap();
 
-    assert_eq!(failure.kind(), io::ErrorKind::NotFound);
-    assert_eq!(fs::read(&destination).unwrap(), b"previous");
-    assert_eq!(names_in(home.path()), [TARGET]);
-}
+        assert_eq!(names_in(home.path()), [TARGET]);
+    }
 
-#[test]
-fn concurrent_writers_to_one_path_each_succeed_and_a_whole_payload_wins() {
-    let home = TempDir::new().unwrap();
-    let target = Arc::new(home.path().join(TARGET));
-    let start = Arc::new(Barrier::new(usize::from(WRITERS)));
+    #[test]
+    fn removes_staged_file_when_target_is_directory() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join(TARGET);
+        fs::create_dir(&target).unwrap();
 
-    let writers: Vec<_> = (0..WRITERS)
-        .map(|writer| {
-            let (target, start) = (Arc::clone(&target), Arc::clone(&start));
-            std::thread::spawn(move || {
-                start.wait();
-                write_atomically(&target, &vec![writer; PAYLOAD_LEN])
+        write_atomically(&target, b"body").unwrap_err();
+
+        assert_eq!(names_in(home.path()), [TARGET]);
+        assert!(target.is_dir());
+    }
+
+    #[test]
+    fn lands_one_whole_payload_when_writers_race() {
+        let home = TempDir::new().unwrap();
+        let target = Arc::new(home.path().join(TARGET));
+        let start = Arc::new(Barrier::new(usize::from(WRITERS)));
+
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                let (target, start) = (Arc::clone(&target), Arc::clone(&start));
+                std::thread::spawn(move || {
+                    start.wait();
+                    write_atomically(&target, &vec![writer; PAYLOAD_LEN])
+                })
             })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap().unwrap();
+        }
+
+        let landed = fs::read(target.as_ref()).unwrap();
+        assert_eq!(landed.len(), PAYLOAD_LEN);
+        assert!(landed.iter().all(|byte| *byte == landed[0]), "torn write");
+        assert_eq!(names_in(home.path()), [TARGET]);
+    }
+}
+
+mod replace_atomically {
+    use super::*;
+
+    fn fail_fill_over_previous(home: &TempDir) -> io::Error {
+        let target = home.path().join(TARGET);
+        write_atomically(&target, b"previous").unwrap();
+        replace_atomically(&target, |file| {
+            file.write_all(b"half of the ne")?;
+            Err(io::Error::from(io::ErrorKind::StorageFull))
         })
-        .collect();
-    for writer in writers {
-        writer.join().unwrap().unwrap();
+        .unwrap_err()
     }
 
-    let landed = fs::read(target.as_ref()).unwrap();
-    assert_eq!(landed.len(), PAYLOAD_LEN);
-    assert!(landed.iter().all(|byte| *byte == landed[0]), "torn write");
-    assert_eq!(names_in(home.path()), [TARGET]);
-}
+    #[test]
+    fn returns_fill_error_when_fill_fails() {
+        let home = TempDir::new().unwrap();
 
-#[test]
-fn a_fill_abandoned_by_a_crash_is_recognised_and_discarded_by_the_same_name() {
-    let home = TempDir::new().unwrap();
-    let target = home.path().join(TARGET);
-    let staged = observed_staged_name(&target);
-    fs::write(home.path().join(&staged), b"partial").unwrap();
+        let failure = fail_fill_over_previous(&home);
 
-    discard_leftovers_as_sole_writer(&target).unwrap();
-
-    assert_eq!(names_in(home.path()), [TARGET]);
-}
-
-#[test]
-fn discarding_leftovers_matches_only_this_files_exact_staged_names() {
-    let home = TempDir::new().unwrap();
-    let kept = [
-        TARGET,
-        ".state.json",
-        ".state.json.tmp",
-        ".state.json.123.tmp",
-        ".state.json..7.tmp",
-        ".state.json.123..tmp",
-        ".state.json.x.7.tmp",
-        ".state.json.123.x.tmp",
-        ".state.json.123.7.8.tmp",
-        ".state.json.123.7.tmpx",
-        ".state.json.-1.7.tmp",
-        ".state.json.bak.123.7.tmp",
-        ".state.jsonx.123.7.tmp",
-        ".xstate.json.123.7.tmp",
-        "state.json.123.7.tmp",
-        "..state.json.123.7.tmp",
-        ".other.json.123.7.tmp",
-    ];
-    for name in kept {
-        fs::write(home.path().join(name), b"keep").unwrap();
-    }
-    for leftover in [".state.json.123.7.tmp", ".state.json.0.0.tmp"] {
-        fs::write(home.path().join(leftover), b"partial").unwrap();
+        assert_eq!(failure.kind(), io::ErrorKind::StorageFull);
     }
 
-    discard_leftovers_as_sole_writer(&home.path().join(TARGET)).unwrap();
+    #[test]
+    fn keeps_previous_file_when_fill_fails() {
+        let home = TempDir::new().unwrap();
 
-    let mut expected = kept.map(str::to_owned).to_vec();
-    expected.sort();
-    assert_eq!(names_in(home.path()), expected);
+        fail_fill_over_previous(&home);
+
+        assert_eq!(fs::read(home.path().join(TARGET)).unwrap(), b"previous");
+        assert_eq!(names_in(home.path()), [TARGET]);
+    }
+
+    #[test]
+    fn leaves_no_file_when_fill_fails_on_new_target() {
+        let home = TempDir::new().unwrap();
+
+        replace_atomically(&home.path().join(TARGET), |_| {
+            Err(io::Error::from(io::ErrorKind::Interrupted))
+        })
+        .unwrap_err();
+
+        assert!(names_in(home.path()).is_empty());
+    }
 }
 
-#[test]
-fn discarding_leftovers_handles_a_name_outside_ascii() {
-    let home = TempDir::new().unwrap();
-    let target = home.path().join("сцена 1.json");
-    fs::write(home.path().join(".сцена 1.json.9.3.tmp"), b"partial").unwrap();
+mod copy_atomically {
+    use std::path::PathBuf;
 
-    discard_leftovers_as_sole_writer(&target).unwrap();
+    use super::*;
 
-    assert!(names_in(home.path()).is_empty());
+    const BYTES: &[u8] = b"\x00\xffbytes";
+
+    fn copied(home: &TempDir) -> (PathBuf, PathBuf) {
+        let source = home.path().join("source.db");
+        let destination = home.path().join("copies").join("copy.db");
+        fs::write(&source, BYTES).unwrap();
+        copy_atomically(&source, &destination).unwrap();
+        (source, destination)
+    }
+
+    #[test]
+    fn writes_source_bytes_to_destination() {
+        let home = TempDir::new().unwrap();
+
+        let (_, destination) = copied(&home);
+
+        assert_eq!(fs::read(&destination).unwrap(), BYTES);
+    }
+
+    #[test]
+    fn keeps_source() {
+        let home = TempDir::new().unwrap();
+
+        let (source, _) = copied(&home);
+
+        assert_eq!(fs::read(&source).unwrap(), BYTES);
+    }
+
+    #[test]
+    fn keeps_destination_when_source_is_missing() {
+        let home = TempDir::new().unwrap();
+        let destination = home.path().join(TARGET);
+        fs::write(&destination, b"previous").unwrap();
+
+        let failure = copy_atomically(&home.path().join("absent"), &destination).unwrap_err();
+
+        assert_eq!(failure.kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read(&destination).unwrap(), b"previous");
+        assert_eq!(names_in(home.path()), [TARGET]);
+    }
 }
 
-#[test]
-fn discarding_in_a_directory_that_does_not_exist_is_a_no_op() {
-    let home = TempDir::new().unwrap();
+mod discard_leftovers {
+    use super::*;
 
-    discard_leftovers_as_sole_writer(&home.path().join("absent").join(TARGET)).unwrap();
+    #[test]
+    fn removes_staged_file_left_by_crash() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join(TARGET);
+        let staged = observed_staged_name(&target);
+        fs::write(home.path().join(&staged), b"partial").unwrap();
 
-    assert!(names_in(home.path()).is_empty());
+        discard_leftovers_as_sole_writer(&target).unwrap();
+
+        assert_eq!(names_in(home.path()), [TARGET]);
+    }
+
+    #[test]
+    fn keeps_names_not_matching_staged_pattern() {
+        let home = TempDir::new().unwrap();
+        let kept = [
+            TARGET,
+            ".state.json",
+            ".state.json.tmp",
+            ".state.json.123.tmp",
+            ".state.json..7.tmp",
+            ".state.json.123..tmp",
+            ".state.json.x.7.tmp",
+            ".state.json.123.x.tmp",
+            ".state.json.123.7.8.tmp",
+            ".state.json.123.7.tmpx",
+            ".state.json.-1.7.tmp",
+            ".state.json.bak.123.7.tmp",
+            ".state.jsonx.123.7.tmp",
+            ".xstate.json.123.7.tmp",
+            "state.json.123.7.tmp",
+            "..state.json.123.7.tmp",
+            ".other.json.123.7.tmp",
+        ];
+        for name in kept {
+            fs::write(home.path().join(name), b"keep").unwrap();
+        }
+        for leftover in [".state.json.123.7.tmp", ".state.json.0.0.tmp"] {
+            fs::write(home.path().join(leftover), b"partial").unwrap();
+        }
+
+        discard_leftovers_as_sole_writer(&home.path().join(TARGET)).unwrap();
+
+        let mut expected = kept.map(str::to_owned).to_vec();
+        expected.sort();
+        assert_eq!(names_in(home.path()), expected);
+    }
+
+    #[test]
+    fn removes_leftover_when_name_is_non_ascii() {
+        let home = TempDir::new().unwrap();
+        let target = home.path().join("сцена 1.json");
+        fs::write(home.path().join(".сцена 1.json.9.3.tmp"), b"partial").unwrap();
+
+        discard_leftovers_as_sole_writer(&target).unwrap();
+
+        assert!(names_in(home.path()).is_empty());
+    }
+
+    #[test]
+    fn succeeds_when_directory_is_missing() {
+        let home = TempDir::new().unwrap();
+
+        discard_leftovers_as_sole_writer(&home.path().join("absent").join(TARGET)).unwrap();
+
+        assert!(names_in(home.path()).is_empty());
+    }
 }
 
 #[cfg(unix)]
@@ -233,98 +297,133 @@ mod unix {
     use super::*;
 
     const OWNER_ONLY: u32 = 0o600;
+    const WIDE_FILE: u32 = 0o644;
     const PERMISSION_BITS: u32 = 0o777;
 
     fn mode_of(path: &Path) -> u32 {
         fs::symlink_metadata(path).unwrap().permissions().mode() & PERMISSION_BITS
     }
 
-    #[test]
-    fn a_published_file_is_owner_only_even_over_a_wider_file() {
+    #[rstest]
+    #[case::sync_dir(|absent: &Path| sync_dir(absent))]
+    #[case::sync_parent(|absent: &Path| sync_parent(&absent.join(TARGET)))]
+    fn returns_not_found_when_directory_is_missing(#[case] sync: fn(&Path) -> io::Result<()>) {
         let home = TempDir::new().unwrap();
-        let fresh = home.path().join("fresh");
-        let widened = home.path().join("widened");
-        fs::write(&widened, b"old").unwrap();
-        fs::set_permissions(&widened, fs::Permissions::from_mode(0o644)).unwrap();
 
-        for target in [&fresh, &widened] {
-            write_atomically(target, b"body").unwrap();
+        let failure = sync(&home.path().join("absent")).unwrap_err();
 
-            assert_eq!(mode_of(target), OWNER_ONLY, "{target:?}");
+        assert_eq!(failure.kind(), io::ErrorKind::NotFound);
+    }
+
+    mod write_atomically {
+        use super::*;
+
+        #[rstest]
+        #[case::fresh_target(None)]
+        #[case::wider_existing_target(Some(WIDE_FILE))]
+        fn publishes_owner_only_file(#[case] existing_mode: Option<u32>) {
+            let home = TempDir::new().unwrap();
+            let target = home.path().join(TARGET);
+            if let Some(mode) = existing_mode {
+                fs::write(&target, b"old").unwrap();
+                fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
+            }
+
+            write_atomically(&target, b"body").unwrap();
+
+            assert_eq!(mode_of(&target), OWNER_ONLY);
+        }
+
+        #[test]
+        fn replaces_target_link_without_writing_through() {
+            let home = TempDir::new().unwrap();
+            let victim = home.path().join("victim");
+            fs::write(&victim, b"victim content").unwrap();
+            let target = home.path().join(TARGET);
+            symlink(&victim, &target).unwrap();
+
+            write_atomically(&target, b"body").unwrap();
+
+            assert_eq!(fs::read(&victim).unwrap(), b"victim content");
+            assert!(fs::symlink_metadata(&target).unwrap().file_type().is_file());
         }
     }
 
-    #[test]
-    fn the_staged_file_is_owner_only_while_it_is_being_filled() {
-        let home = TempDir::new().unwrap();
-        let target = home.path().join(TARGET);
-        let mut staged_mode = None;
+    mod replace_atomically {
+        use super::*;
 
-        replace_atomically(&target, |file| {
-            staged_mode = Some(file.metadata()?.permissions().mode() & PERMISSION_BITS);
-            Ok(())
-        })
-        .unwrap();
+        #[test]
+        fn stages_owner_only_file() {
+            let home = TempDir::new().unwrap();
+            let target = home.path().join(TARGET);
+            let mut staged_mode = None;
 
-        assert_eq!(staged_mode, Some(OWNER_ONLY));
-    }
+            replace_atomically(&target, |file| {
+                staged_mode = Some(file.metadata()?.permissions().mode() & PERMISSION_BITS);
+                Ok(())
+            })
+            .unwrap();
 
-    #[test]
-    fn create_private_refuses_a_planted_link_and_leaves_its_target_alone() {
-        let home = TempDir::new().unwrap();
-        let victim = home.path().join("victim");
-        fs::write(&victim, b"victim content").unwrap();
-        let live_link = home.path().join("live");
-        let dangling_link = home.path().join("dangling");
-        symlink(&victim, &live_link).unwrap();
-        symlink(home.path().join("absent"), &dangling_link).unwrap();
-
-        for link in [&live_link, &dangling_link] {
-            let refused = create_private(link).unwrap_err();
-
-            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{link:?}");
+            assert_eq!(staged_mode, Some(OWNER_ONLY));
         }
-        assert_eq!(fs::read(&victim).unwrap(), b"victim content");
-        assert!(!home.path().join("absent").exists());
     }
 
-    #[test]
-    fn a_link_on_the_target_is_replaced_by_the_file_and_never_written_through() {
-        let home = TempDir::new().unwrap();
-        let victim = home.path().join("victim");
-        fs::write(&victim, b"victim content").unwrap();
-        let target = home.path().join(TARGET);
-        symlink(&victim, &target).unwrap();
+    mod create_private {
+        use super::*;
 
-        write_atomically(&target, b"body").unwrap();
+        #[rstest]
+        #[case::live_link(true)]
+        #[case::dangling_link(false)]
+        fn refuses_existing_link(#[case] link_target_exists: bool) {
+            let home = TempDir::new().unwrap();
+            let link_target = home.path().join("victim");
+            if link_target_exists {
+                fs::write(&link_target, b"victim content").unwrap();
+            }
+            let link = home.path().join("link");
+            symlink(&link_target, &link).unwrap();
 
-        assert_eq!(fs::read(&victim).unwrap(), b"victim content");
-        assert!(fs::symlink_metadata(&target).unwrap().file_type().is_file());
+            let refused = create_private(&link).unwrap_err();
+
+            assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        }
+
+        #[rstest]
+        #[case::live_link(true)]
+        #[case::dangling_link(false)]
+        fn leaves_link_target_untouched(#[case] link_target_exists: bool) {
+            let home = TempDir::new().unwrap();
+            let link_target = home.path().join("victim");
+            if link_target_exists {
+                fs::write(&link_target, b"victim content").unwrap();
+            }
+            let link = home.path().join("link");
+            symlink(&link_target, &link).unwrap();
+
+            create_private(&link).unwrap_err();
+
+            let after = fs::read(&link_target).ok();
+            assert_eq!(
+                after,
+                link_target_exists.then(|| b"victim content".to_vec())
+            );
+        }
     }
 
-    #[test]
-    fn discarding_a_leftover_that_is_a_link_removes_the_link_and_not_its_target() {
-        let home = TempDir::new().unwrap();
-        let victim = home.path().join("victim");
-        fs::write(&victim, b"victim content").unwrap();
-        symlink(&victim, home.path().join(".state.json.1.2.tmp")).unwrap();
+    mod discard_leftovers {
+        use super::*;
 
-        discard_leftovers_as_sole_writer(&home.path().join(TARGET)).unwrap();
+        #[test]
+        fn removes_link_leftover_without_touching_target() {
+            let home = TempDir::new().unwrap();
+            let victim = home.path().join("victim");
+            fs::write(&victim, b"victim content").unwrap();
+            symlink(&victim, home.path().join(".state.json.1.2.tmp")).unwrap();
 
-        assert_eq!(names_in(home.path()), ["victim"]);
-        assert_eq!(fs::read(&victim).unwrap(), b"victim content");
-    }
+            discard_leftovers_as_sole_writer(&home.path().join(TARGET)).unwrap();
 
-    #[test]
-    fn syncing_a_missing_directory_reports_it() {
-        let home = TempDir::new().unwrap();
-        let absent = home.path().join("absent");
-
-        for failure in [
-            sync_dir(&absent).unwrap_err(),
-            sync_parent(&absent.join(TARGET)).unwrap_err(),
-        ] {
-            assert_eq!(failure.kind(), io::ErrorKind::NotFound);
+            assert_eq!(names_in(home.path()), ["victim"]);
+            assert_eq!(fs::read(&victim).unwrap(), b"victim content");
         }
     }
 }

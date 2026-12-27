@@ -13,4 +13,5 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
+rstest = { workspace = true }
 tempfile = { workspace = true }

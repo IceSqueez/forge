@@ -21,50 +21,83 @@ fn widen(path: &Path, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
-#[test]
-fn a_missing_private_directory_is_created_with_its_parents_and_owner_only() {
-    let home = TempDir::new().unwrap();
-    let data_dir = home.path().join("config").join("forge");
+mod create_private_dir_all {
+    use super::*;
 
-    create_private_dir_all(&data_dir).unwrap();
+    #[test]
+    fn creates_missing_dir_with_parents_owner_only() {
+        let home = TempDir::new().unwrap();
+        let data_dir = home.path().join("config").join("forge");
 
-    assert_eq!(mode_of(&data_dir), OWNER_ONLY_DIR);
+        create_private_dir_all(&data_dir).unwrap();
+
+        assert_eq!(mode_of(&data_dir), OWNER_ONLY_DIR);
+    }
+
+    #[test]
+    fn narrows_existing_wide_dir_to_owner() {
+        let home = TempDir::new().unwrap();
+        let data_dir = home.path().join("forge");
+        fs::create_dir(&data_dir).unwrap();
+        widen(&data_dir, WIDE_DIR);
+
+        create_private_dir_all(&data_dir).unwrap();
+
+        assert_eq!(mode_of(&data_dir), OWNER_ONLY_DIR);
+    }
 }
 
-#[test]
-fn an_existing_wider_directory_is_narrowed_to_its_owner() {
-    let home = TempDir::new().unwrap();
-    let data_dir = home.path().join("forge");
-    fs::create_dir(&data_dir).unwrap();
-    widen(&data_dir, WIDE_DIR);
+mod restrict_to_owner {
+    use super::*;
 
-    create_private_dir_all(&data_dir).unwrap();
+    #[test]
+    fn succeeds_when_file_is_missing() {
+        let home = TempDir::new().unwrap();
 
-    assert_eq!(mode_of(&data_dir), OWNER_ONLY_DIR);
+        assert!(restrict_to_owner(&home.path().join("forge.db-wal")).is_ok());
+    }
 }
 
-#[test]
-fn restricting_a_file_that_does_not_exist_succeeds() {
-    let home = TempDir::new().unwrap();
+mod restrict_files_to_owner {
+    use std::path::PathBuf;
 
-    assert!(restrict_to_owner(&home.path().join("forge.db-wal")).is_ok());
-}
+    use super::*;
 
-#[test]
-fn restricting_a_directory_narrows_its_files_and_leaves_subdirectories_alone() {
-    let home = TempDir::new().unwrap();
-    let logs = home.path();
-    let log = logs.join("forge.log.2026-12-23");
-    let nested = logs.join("archive");
-    fs::write(&log, b"line").unwrap();
-    widen(&log, WIDE_FILE);
-    fs::create_dir(&nested).unwrap();
-    widen(&nested, WIDE_DIR);
+    struct LogsDir {
+        _home: TempDir,
+        log: PathBuf,
+        nested: PathBuf,
+    }
 
-    restrict_files_to_owner(logs).unwrap();
+    fn restricted_logs_dir() -> LogsDir {
+        let home = TempDir::new().unwrap();
+        let log = home.path().join("forge.log.2026-12-23");
+        let nested = home.path().join("archive");
+        fs::write(&log, b"line").unwrap();
+        widen(&log, WIDE_FILE);
+        fs::create_dir(&nested).unwrap();
+        widen(&nested, WIDE_DIR);
 
-    assert_eq!(
-        (mode_of(&log), mode_of(&nested)),
-        (OWNER_ONLY_FILE, WIDE_DIR)
-    );
+        restrict_files_to_owner(home.path()).unwrap();
+
+        LogsDir {
+            _home: home,
+            log,
+            nested,
+        }
+    }
+
+    #[test]
+    fn narrows_files_to_owner() {
+        let logs = restricted_logs_dir();
+
+        assert_eq!(mode_of(&logs.log), OWNER_ONLY_FILE);
+    }
+
+    #[test]
+    fn leaves_subdirectories_unchanged() {
+        let logs = restricted_logs_dir();
+
+        assert_eq!(mode_of(&logs.nested), WIDE_DIR);
+    }
 }

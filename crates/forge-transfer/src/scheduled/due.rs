@@ -13,38 +13,36 @@ pub(crate) fn next_due(
 
 #[cfg(test)]
 mod tests {
-    use time::{Date, Duration, Month, OffsetDateTime};
+    mod next_due {
+        use rstest::rstest;
+        use time::{Date, Duration, Month, OffsetDateTime};
 
-    use super::next_due;
+        use super::super::next_due;
 
-    fn noon() -> OffsetDateTime {
-        Date::from_calendar_date(2026, Month::October, 21)
-            .unwrap()
-            .with_hms(12, 0, 0)
-            .unwrap()
-            .assume_utc()
-    }
+        const INTERVAL: Duration = Duration::minutes(60);
 
-    #[test]
-    fn next_due_follows_the_last_success_and_falls_back_to_now() {
-        let now = noon();
-        let interval = Duration::minutes(60);
-        for (label, last, expected) in [
-            ("never ran", None, now),
-            (
-                "ran recently",
-                Some(now - Duration::minutes(10)),
-                now + Duration::minutes(50),
-            ),
-            ("ran exactly now", Some(now), now + interval),
-            (
-                "missed many slots while closed",
-                Some(now - Duration::days(3)),
-                now - Duration::days(3) + interval,
-            ),
-            ("clock moved back", Some(now + Duration::days(1)), now),
-        ] {
-            assert_eq!(next_due(last, interval, now), expected, "{label}");
+        fn noon() -> OffsetDateTime {
+            Date::from_calendar_date(2026, Month::October, 21)
+                .unwrap()
+                .with_hms(12, 0, 0)
+                .unwrap()
+                .assume_utc()
+        }
+
+        #[rstest]
+        #[case::never_ran(None, noon())]
+        #[case::ran_recently(Some(noon() - Duration::minutes(10)), noon() + Duration::minutes(50))]
+        #[case::ran_exactly_now(Some(noon()), noon() + INTERVAL)]
+        #[case::missed_slots_while_closed(
+            Some(noon() - Duration::days(3)),
+            noon() - Duration::days(3) + INTERVAL
+        )]
+        #[case::clock_moved_back(Some(noon() + Duration::days(1)), noon())]
+        fn follows_last_success_or_falls_back_to_now(
+            #[case] last: Option<OffsetDateTime>,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(next_due(last, INTERVAL, noon()), expected);
         }
     }
 }

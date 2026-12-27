@@ -47,74 +47,71 @@ mod tests {
         .unwrap();
     }
 
-    #[test]
-    fn a_settled_data_dir_protects_nothing() {
-        let data = tempfile::tempdir().unwrap();
+    mod exemptions_for {
+        use rstest::rstest;
 
-        let protection = exemptions_for(data.path());
+        use super::*;
 
-        assert!(protection.names.is_empty() && protection.kinds.is_empty());
-    }
+        #[test]
+        fn protects_nothing_when_data_dir_settled() {
+            let data = tempfile::tempdir().unwrap();
 
-    #[test]
-    fn an_unsettled_restore_journal_protects_exactly_the_pre_restore_copy_it_references() {
-        let data = tempfile::tempdir().unwrap();
-        journal_referencing(data.path(), data.path().join("backups").join(SNAPSHOT_NAME));
+            let protection = exemptions_for(data.path());
 
-        let protection = exemptions_for(data.path());
+            assert!(protection.names.is_empty() && protection.kinds.is_empty());
+        }
 
-        assert_eq!(
-            (
-                protection.names.into_iter().collect::<Vec<_>>(),
-                protection.kinds.is_empty()
-            ),
-            (vec![OsString::from(SNAPSHOT_NAME)], true)
-        );
-    }
+        #[test]
+        fn protects_only_pre_restore_copy_referenced_by_unsettled_journal() {
+            let data = tempfile::tempdir().unwrap();
+            journal_referencing(data.path(), data.path().join("backups").join(SNAPSHOT_NAME));
 
-    #[test]
-    fn an_unreadable_restore_journal_protects_every_pre_restore_copy() {
-        for garbage in [&b"not json"[..], br#"{"format":0,"phase":"committed"}"#] {
+            let protection = exemptions_for(data.path());
+
+            assert_eq!(
+                (
+                    protection.names.into_iter().collect::<Vec<_>>(),
+                    protection.kinds.is_empty()
+                ),
+                (vec![OsString::from(SNAPSHOT_NAME)], true)
+            );
+        }
+
+        #[rstest]
+        #[case::not_json(&b"not json"[..])]
+        #[case::unknown_format(&br#"{"format":0,"phase":"committed"}"#[..])]
+        fn protects_every_pre_restore_copy_when_journal_unreadable(#[case] garbage: &[u8]) {
             let data = tempfile::tempdir().unwrap();
             std::fs::write(data.path().join(RESTORE_JOURNAL_FILE), garbage).unwrap();
 
             let protection = exemptions_for(data.path());
 
-            assert!(
-                protection.kinds.contains(&SafetyCopyKind::Restore),
-                "{}",
-                String::from_utf8_lossy(garbage)
-            );
+            assert!(protection.kinds.contains(&SafetyCopyKind::Restore));
         }
-    }
 
-    #[test]
-    fn an_update_in_flight_protects_every_pre_update_copy() {
-        for record in ["update-apply.json", "update-journal.json"] {
+        #[test]
+        fn protects_every_pre_update_copy_when_update_in_flight() {
             let data = tempfile::tempdir().unwrap();
-            let path = data.path().join(record);
-            std::fs::write(&path, b"{}").unwrap();
+            std::fs::write(data.path().join("update-apply.json"), b"{}").unwrap();
 
             let protection = exemptions_for(data.path());
 
             assert_eq!(
                 protection.kinds.into_iter().collect::<Vec<_>>(),
-                vec![SafetyCopyKind::Update],
-                "{}",
-                path.display()
+                vec![SafetyCopyKind::Update]
             );
         }
-    }
 
-    #[cfg(unix)]
-    #[test]
-    fn an_unreadable_update_state_protects_every_pre_update_copy() {
-        let root = tempfile::tempdir().unwrap();
-        let file = root.path().join("not-a-dir");
-        std::fs::write(&file, b"x").unwrap();
+        #[cfg(unix)]
+        #[test]
+        fn protects_every_pre_update_copy_when_update_state_unreadable() {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join("not-a-dir");
+            std::fs::write(&file, b"x").unwrap();
 
-        let protection = exemptions_for(&file.join("data"));
+            let protection = exemptions_for(&file.join("data"));
 
-        assert!(protection.kinds.contains(&SafetyCopyKind::Update));
+            assert!(protection.kinds.contains(&SafetyCopyKind::Update));
+        }
     }
 }

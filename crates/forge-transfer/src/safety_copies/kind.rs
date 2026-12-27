@@ -61,90 +61,75 @@ mod tests {
         .assume_utc()
     }
 
-    #[test]
-    fn each_safety_copy_name_is_classified_with_the_time_stamped_in_it() {
-        for (name, is_dir, kind) in [
-            (
-                "forge-pre-restore-20261022-090507Z-a1b2c3",
-                true,
-                SafetyCopyKind::Restore,
-            ),
-            (
-                "forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz",
-                false,
-                SafetyCopyKind::Pack,
-            ),
-            (
-                "forge-pre-setup-20261022-090507Z-a1b2c3.tar.gz",
-                false,
-                SafetyCopyKind::Setup,
-            ),
-            (
-                "forge-backup-20261022-090507Z-a1b2c3.pre-update.db",
-                false,
-                SafetyCopyKind::Update,
-            ),
-        ] {
+    mod classify {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::restore(
+            "forge-pre-restore-20261022-090507Z-a1b2c3",
+            true,
+            SafetyCopyKind::Restore
+        )]
+        #[case::pack(
+            "forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz",
+            false,
+            SafetyCopyKind::Pack
+        )]
+        #[case::setup(
+            "forge-pre-setup-20261022-090507Z-a1b2c3.tar.gz",
+            false,
+            SafetyCopyKind::Setup
+        )]
+        #[case::update(
+            "forge-backup-20261022-090507Z-a1b2c3.pre-update.db",
+            false,
+            SafetyCopyKind::Update
+        )]
+        fn returns_kind_and_stamp(
+            #[case] name: &str,
+            #[case] is_dir: bool,
+            #[case] kind: SafetyCopyKind,
+        ) {
             let classified = classify(OsStr::new(name), is_dir).unwrap();
 
             assert_eq!(
                 (classified.kind, classified.created_at),
-                (kind, stamped_at()),
-                "{name}"
+                (kind, stamped_at())
             );
         }
-    }
 
-    #[test]
-    fn names_that_are_not_safety_copies_are_never_classified() {
-        for (name, is_dir) in [
-            ("forge-backup-20261022-090507Z-a1b2c3.forgebundle", false),
-            ("forge-scheduled-20261022-090507Z-a1b2c3.forgebundle", false),
-            ("forge-backup-20261022-090507Z-a1b2c3.tar.gz", false),
-            ("forge-backup-20261022-090507Z-a1b2c3.db.snapshot", false),
-            (
-                "forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz.partial",
-                false,
-            ),
-            (
-                "forge-pre-setup-20261022-090507Z-a1b2c3.tar.gz.partial",
-                false,
-            ),
-            (
-                "forge-backup-20261022-090507Z-a1b2c3.pre-update.db.partial",
-                false,
-            ),
-            ("forge-pre-restore-20261022-090507Z-a1b2c3", false),
-            ("forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz", true),
-            ("forge-backup-20261022-090507Z-a1b2c3.pre-update.db", true),
-            ("forge-restore-staging", true),
-            ("notes.txt", false),
-        ] {
-            assert!(
-                classify(OsStr::new(name), is_dir).is_none(),
-                "{name} dir={is_dir}"
-            );
+        #[rstest]
+        #[case::full_bundle("forge-backup-20261022-090507Z-a1b2c3.forgebundle", false)]
+        #[case::scheduled_bundle("forge-scheduled-20261022-090507Z-a1b2c3.forgebundle", false)]
+        #[case::backup_tarball("forge-backup-20261022-090507Z-a1b2c3.tar.gz", false)]
+        #[case::db_snapshot("forge-backup-20261022-090507Z-a1b2c3.db.snapshot", false)]
+        #[case::pack_partial("forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz.partial", false)]
+        #[case::setup_partial("forge-pre-setup-20261022-090507Z-a1b2c3.tar.gz.partial", false)]
+        #[case::update_partial("forge-backup-20261022-090507Z-a1b2c3.pre-update.db.partial", false)]
+        #[case::restore_as_file("forge-pre-restore-20261022-090507Z-a1b2c3", false)]
+        #[case::pack_as_dir("forge-pre-pack-20261022-090507Z-a1b2c3.tar.gz", true)]
+        #[case::update_as_dir("forge-backup-20261022-090507Z-a1b2c3.pre-update.db", true)]
+        #[case::restore_staging("forge-restore-staging", true)]
+        #[case::unrelated_file("notes.txt", false)]
+        fn returns_none_for_non_safety_copy(#[case] name: &str, #[case] is_dir: bool) {
+            assert!(classify(OsStr::new(name), is_dir).is_none());
         }
-    }
 
-    #[test]
-    fn a_safety_copy_name_whose_stamp_does_not_parse_is_never_classified() {
-        for (name, is_dir) in [
-            ("forge-pre-restore-manual-copy", true),
-            ("forge-pre-restore-20261022-090507-a1b2c3", true),
-            ("forge-pre-restore20261022-090507Z-a1b2c3", true),
-            ("forge-pre-restore-", true),
-            ("forge-pre-pack-20261340-090507Z-a1b2c3.tar.gz", false),
-            ("forge-pre-pack-20261022-250000Z-a1b2c3.tar.gz", false),
-            ("forge-pre-setup-2026102-090507Z-a1b2c3.tar.gz", false),
-            ("forge-pre-setup-20261022-090507junkZ-a1b2c3.tar.gz", false),
-            ("forge-backup-latest.pre-update.db", false),
-            ("forge-pre-restore-２０２６1022-090507Z-a1b2c3", true),
-        ] {
-            assert!(
-                classify(OsStr::new(name), is_dir).is_none(),
-                "{name} dir={is_dir}"
-            );
+        #[rstest]
+        #[case::word_stamp("forge-pre-restore-manual-copy", true)]
+        #[case::missing_zone("forge-pre-restore-20261022-090507-a1b2c3", true)]
+        #[case::missing_separator("forge-pre-restore20261022-090507Z-a1b2c3", true)]
+        #[case::empty_stamp("forge-pre-restore-", true)]
+        #[case::month_13("forge-pre-pack-20261340-090507Z-a1b2c3.tar.gz", false)]
+        #[case::hour_25("forge-pre-pack-20261022-250000Z-a1b2c3.tar.gz", false)]
+        #[case::short_date("forge-pre-setup-2026102-090507Z-a1b2c3.tar.gz", false)]
+        #[case::junk_in_time("forge-pre-setup-20261022-090507junkZ-a1b2c3.tar.gz", false)]
+        #[case::latest_word("forge-backup-latest.pre-update.db", false)]
+        #[case::fullwidth_digits("forge-pre-restore-２０２６1022-090507Z-a1b2c3", true)]
+        fn returns_none_when_stamp_unparseable(#[case] name: &str, #[case] is_dir: bool) {
+            assert!(classify(OsStr::new(name), is_dir).is_none());
         }
     }
 }

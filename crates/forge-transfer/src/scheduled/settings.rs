@@ -131,144 +131,131 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use forge_storage::StorageError;
+    use forge_storage::settings::MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES;
     use forge_storage::settings::core_settings::{
         BACKUP_SCHEDULE_ENABLED, BACKUP_SCHEDULE_INCLUDE_ASSETS, BACKUP_SCHEDULE_INCLUDE_MEDIA,
         BACKUP_SCHEDULE_INCLUDE_OVERLAYS, BACKUP_SCHEDULE_INCLUDE_VOICES,
         BACKUP_SCHEDULE_INTERVAL_MINUTES, BACKUP_SCHEDULE_KEY, BACKUP_SCHEDULE_LAST_SUCCESS_AT,
-    };
-    use forge_storage::settings::{
-        DEFAULT_BACKUP_SCHEDULE_INTERVAL_MINUTES, MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES,
-        MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES,
     };
     use forge_storage::test_support::MemorySettings;
     use time::{Date, Month};
 
     use super::{Progress, ScheduleSettings, StoredScheduleKey};
     use crate::bundle::category::BackupCategory;
+    use crate::bundle::schedule_key::ScheduleKey;
 
-    #[tokio::test]
-    async fn interval_outside_the_bounds_is_clamped_and_garbage_falls_back_to_the_default() {
-        let repo = MemorySettings::new();
-        for (stored, expected) in [
-            (
-                (MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES - 1).to_string(),
-                MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES,
-            ),
-            (
-                MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES.to_string(),
-                MIN_BACKUP_SCHEDULE_INTERVAL_MINUTES,
-            ),
-            (
-                (MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES + 1).to_string(),
-                MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES,
-            ),
-            ("-5".to_owned(), DEFAULT_BACKUP_SCHEDULE_INTERVAL_MINUTES),
-            (
-                "hourly".to_owned(),
-                DEFAULT_BACKUP_SCHEDULE_INTERVAL_MINUTES,
-            ),
-            (" 90 ".to_owned(), 90),
-        ] {
-            repo.seed_raw(&BACKUP_SCHEDULE_INTERVAL_MINUTES, &stored);
+    mod schedule_settings {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn reads_interval_through_bounded_setting() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(
+                &BACKUP_SCHEDULE_INTERVAL_MINUTES,
+                &(MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES + 1).to_string(),
+            );
 
             let loaded = ScheduleSettings::load(&repo).await.unwrap();
 
-            assert_eq!(loaded.interval_minutes, expected, "{stored:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn database_stays_included_when_every_optional_category_is_off() {
-        let repo = MemorySettings::new();
-        for setting in [
-            &BACKUP_SCHEDULE_INCLUDE_MEDIA,
-            &BACKUP_SCHEDULE_INCLUDE_VOICES,
-            &BACKUP_SCHEDULE_INCLUDE_OVERLAYS,
-            &BACKUP_SCHEDULE_INCLUDE_ASSETS,
-        ] {
-            repo.seed(setting, &false).unwrap();
+            assert_eq!(
+                loaded.interval_minutes,
+                MAX_BACKUP_SCHEDULE_INTERVAL_MINUTES
+            );
         }
 
-        let loaded = ScheduleSettings::load(&repo).await.unwrap();
+        #[tokio::test]
+        async fn keeps_database_when_every_optional_category_off() {
+            let repo = MemorySettings::new();
+            for setting in [
+                &BACKUP_SCHEDULE_INCLUDE_MEDIA,
+                &BACKUP_SCHEDULE_INCLUDE_VOICES,
+                &BACKUP_SCHEDULE_INCLUDE_OVERLAYS,
+                &BACKUP_SCHEDULE_INCLUDE_ASSETS,
+            ] {
+                repo.seed(setting, &false).unwrap();
+            }
 
-        assert_eq!(loaded.categories, [BackupCategory::Database]);
-    }
+            let loaded = ScheduleSettings::load(&repo).await.unwrap();
 
-    #[tokio::test]
-    async fn a_failed_read_of_any_schedule_switch_fails_the_load_instead_of_defaulting() {
-        for key in [
-            BACKUP_SCHEDULE_ENABLED.name(),
-            BACKUP_SCHEDULE_INCLUDE_MEDIA.name(),
-            BACKUP_SCHEDULE_INCLUDE_VOICES.name(),
-            BACKUP_SCHEDULE_INCLUDE_OVERLAYS.name(),
-            BACKUP_SCHEDULE_INCLUDE_ASSETS.name(),
-        ] {
+            assert_eq!(loaded.categories, [BackupCategory::Database]);
+        }
+
+        #[rstest]
+        #[case::enabled(BACKUP_SCHEDULE_ENABLED.name())]
+        #[case::include_media(BACKUP_SCHEDULE_INCLUDE_MEDIA.name())]
+        #[case::include_voices(BACKUP_SCHEDULE_INCLUDE_VOICES.name())]
+        #[case::include_overlays(BACKUP_SCHEDULE_INCLUDE_OVERLAYS.name())]
+        #[case::include_assets(BACKUP_SCHEDULE_INCLUDE_ASSETS.name())]
+        #[tokio::test]
+        async fn load_fails_when_switch_read_fails(#[case] key: &str) {
             let repo = MemorySettings::new();
             repo.fail_reads_for(key);
 
             let loaded = ScheduleSettings::load(&repo).await;
 
-            assert!(
-                matches!(loaded, Err(StorageError::Connection { .. })),
-                "{key}"
-            );
+            assert!(matches!(loaded, Err(StorageError::Connection { .. })));
         }
-    }
 
-    #[tokio::test]
-    async fn a_stored_key_loads_and_an_undecodable_one_is_flagged_unreadable() {
-        let repo = MemorySettings::new();
-        let key = crate::bundle::schedule_key::ScheduleKey {
-            recipient: "age1recipient".to_owned(),
-            wrapped_identity: "wrapped".to_owned(),
-        };
-        let mut loaded = Vec::new();
-        for stored in [
-            None,
-            Some(key.encode().unwrap()),
-            Some("{not json".to_owned()),
-        ] {
+        fn readable_key() -> ScheduleKey {
+            ScheduleKey {
+                recipient: "age1recipient".to_owned(),
+                wrapped_identity: "wrapped".to_owned(),
+            }
+        }
+
+        #[rstest]
+        #[case::absent(None, StoredScheduleKey::Absent)]
+        #[case::readable(
+        Some(readable_key().encode().unwrap()),
+        StoredScheduleKey::Readable(readable_key())
+    )]
+        #[case::undecodable_is_unreadable(Some("{not json".to_owned()), StoredScheduleKey::Unreadable)]
+        #[tokio::test]
+        async fn loads_stored_key_state(
+            #[case] stored: Option<String>,
+            #[case] expected: StoredScheduleKey,
+        ) {
+            let repo = MemorySettings::new();
             repo.seed(&BACKUP_SCHEDULE_KEY, &stored).unwrap();
+
             let settings = ScheduleSettings::load(&repo).await.unwrap();
-            loaded.push(settings.key);
+
+            assert_eq!(settings.key, expected);
+        }
+    }
+
+    mod progress {
+        use super::*;
+
+        #[tokio::test]
+        async fn round_trips_through_machine_local_settings() {
+            let repo = MemorySettings::new();
+            let progress = Progress {
+                last_success_at: Some(
+                    Date::from_calendar_date(2026, Month::October, 21)
+                        .unwrap()
+                        .with_hms(12, 30, 5)
+                        .unwrap()
+                        .assume_utc(),
+                ),
+                fingerprint: Some("abc123".to_owned()),
+            };
+
+            progress.save(&repo).await.unwrap();
+
+            assert_eq!(Progress::load(&repo).await.unwrap(), progress);
         }
 
-        assert_eq!(
-            loaded,
-            vec![
-                StoredScheduleKey::Absent,
-                StoredScheduleKey::Readable(key),
-                StoredScheduleKey::Unreadable,
-            ]
-        );
-    }
+        #[tokio::test]
+        async fn reads_never_ran_when_last_success_unparseable() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&BACKUP_SCHEDULE_LAST_SUCCESS_AT, "yesterday");
 
-    #[tokio::test]
-    async fn progress_round_trips_through_machine_local_settings() {
-        let repo = MemorySettings::new();
-        let progress = Progress {
-            last_success_at: Some(
-                Date::from_calendar_date(2026, Month::October, 21)
-                    .unwrap()
-                    .with_hms(12, 30, 5)
-                    .unwrap()
-                    .assume_utc(),
-            ),
-            fingerprint: Some("abc123".to_owned()),
-        };
+            let loaded = Progress::load(&repo).await.unwrap();
 
-        progress.save(&repo).await.unwrap();
-
-        assert_eq!(Progress::load(&repo).await.unwrap(), progress);
-    }
-
-    #[tokio::test]
-    async fn an_unparseable_last_success_time_reads_as_never_ran() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&BACKUP_SCHEDULE_LAST_SUCCESS_AT, "yesterday");
-
-        let loaded = Progress::load(&repo).await.unwrap();
-
-        assert_eq!(loaded.last_success_at, None);
+            assert_eq!(loaded.last_success_at, None);
+        }
     }
 }

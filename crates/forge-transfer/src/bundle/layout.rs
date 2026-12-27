@@ -175,70 +175,83 @@ fn segments_of(path: &Path) -> Option<Vec<&str>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn portable_segments_accept_ordinary_and_non_ascii_names() {
-        for good in [
-            "readme.txt",
-            "payload.css",
-            "COM10",
-            "COM1x.png",
-            "console.log",
-            "auxiliary",
-            "a.b.c",
-            "файл.png",
-            ".hidden",
-        ] {
-            assert!(is_portable_segment(good), "expected portable: {good:?}");
+    mod is_portable_segment {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::plain("readme.txt")]
+        #[case::css("payload.css")]
+        #[case::com10("COM10")]
+        #[case::com1x("COM1x.png")]
+        #[case::console_log("console.log")]
+        #[case::auxiliary("auxiliary")]
+        #[case::multi_dot("a.b.c")]
+        #[case::cyrillic("файл.png")]
+        #[case::hidden(".hidden")]
+        fn accepts(#[case] name: &str) {
+            assert!(is_portable_segment(name));
+        }
+
+        #[rstest]
+        #[case::con_upper("CON")]
+        #[case::con_lower("con")]
+        #[case::aux_extension("aux.png")]
+        #[case::aux_double_extension("AUX.tar.gz")]
+        #[case::com1("COM1")]
+        #[case::com9_extension("com9.txt")]
+        #[case::lpt1("LPT1")]
+        #[case::lpt9_lower("lpt9")]
+        #[case::nul_extension("NUL.x")]
+        #[case::prn("PRN")]
+        #[case::con_space_extension("CON .txt")]
+        fn rejects_reserved_device_name(#[case] name: &str) {
+            assert!(!is_portable_segment(name));
+        }
+
+        #[rstest]
+        #[case::dot("name.")]
+        #[case::space("name ")]
+        #[case::dots_only("...")]
+        #[case::dot_space("name. ")]
+        fn rejects_trailing_dot_or_space(#[case] name: &str) {
+            assert!(!is_portable_segment(name));
+        }
+
+        #[rstest]
+        #[case::less_than('<')]
+        #[case::greater_than('>')]
+        #[case::colon(':')]
+        #[case::double_quote('"')]
+        #[case::pipe('|')]
+        #[case::question_mark('?')]
+        #[case::asterisk('*')]
+        #[case::backslash('\\')]
+        #[case::slash('/')]
+        #[case::nul('\u{0}')]
+        #[case::newline('\n')]
+        #[case::delete('\u{7f}')]
+        fn rejects_forbidden_character(#[case] forbidden: char) {
+            assert!(!is_portable_segment(&format!("a{forbidden}b")));
         }
     }
 
-    #[test]
-    fn portable_segments_reject_windows_reserved_device_names_with_any_extension_and_case() {
-        for bad in [
-            "CON",
-            "con",
-            "aux.png",
-            "AUX.tar.gz",
-            "COM1",
-            "com9.txt",
-            "LPT1",
-            "lpt9",
-            "NUL.x",
-            "PRN",
-            "CON .txt",
-        ] {
-            assert!(!is_portable_segment(bad), "expected rejected: {bad:?}");
+    mod confined_relative_path {
+        use super::*;
+
+        #[test]
+        fn refuses_reserved_device_name_segment() {
+            let refused = confined_relative_path(
+                Path::new("pack/overlays/0/aux.png"),
+                EntryShape::File,
+                ArchiveScope::Pack,
+            );
+
+            assert!(
+                matches!(refused, Err(TransferError::UnsafeEntry { .. })),
+                "{refused:?}"
+            );
         }
-    }
-
-    #[test]
-    fn portable_segments_reject_trailing_dot_and_space() {
-        for bad in ["name.", "name ", "...", "name. "] {
-            assert!(!is_portable_segment(bad), "expected rejected: {bad:?}");
-        }
-    }
-
-    #[test]
-    fn portable_segments_reject_every_windows_forbidden_character_and_controls() {
-        for forbidden in [
-            '<', '>', ':', '"', '|', '?', '*', '\\', '/', '\u{0}', '\n', '\u{7f}',
-        ] {
-            let name = format!("a{forbidden}b");
-            assert!(!is_portable_segment(&name), "expected rejected: {name:?}");
-        }
-    }
-
-    #[test]
-    fn confined_relative_path_refuses_a_reserved_device_name_segment() {
-        let refused = confined_relative_path(
-            Path::new("pack/overlays/0/aux.png"),
-            EntryShape::File,
-            ArchiveScope::Pack,
-        );
-
-        assert!(
-            matches!(refused, Err(TransferError::UnsafeEntry { .. })),
-            "{refused:?}"
-        );
     }
 }

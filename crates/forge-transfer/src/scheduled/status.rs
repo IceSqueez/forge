@@ -78,56 +78,49 @@ impl ScheduledBackupStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod failure_category {
+        use rstest::rstest;
 
-    fn io(kind: ErrorKind) -> TransferError {
-        TransferError::Io(std::io::Error::from(kind))
-    }
+        use super::super::*;
 
-    #[test]
-    fn failure_category_maps_each_error_to_the_category_the_user_can_act_on() {
-        let cases = [
-            (io(ErrorKind::StorageFull), FailureCategory::DiskFull),
-            (io(ErrorKind::QuotaExceeded), FailureCategory::DiskFull),
-            (io(ErrorKind::NotFound), FailureCategory::DestinationMissing),
-            (
-                io(ErrorKind::PermissionDenied),
-                FailureCategory::DestinationNotWritable,
-            ),
-            (
-                io(ErrorKind::ReadOnlyFilesystem),
-                FailureCategory::DestinationNotWritable,
-            ),
-            (io(ErrorKind::BrokenPipe), FailureCategory::SnapshotFailed),
-            (
-                TransferError::ScheduleKeyUnreadable {
-                    reason: "bad".into(),
-                },
-                FailureCategory::KeyUnreadable,
-            ),
-            (
-                TransferError::Interrupted {
-                    reason: "stop".into(),
-                },
-                FailureCategory::Interrupted,
-            ),
-            (
-                TransferError::WorkerFailed {
-                    reason: "panic".into(),
-                },
-                FailureCategory::SnapshotFailed,
-            ),
-        ];
-
-        for (error, expected) in cases {
-            assert_eq!(FailureCategory::of(&error), expected, "{error:?}");
+        fn io(kind: ErrorKind) -> TransferError {
+            TransferError::Io(std::io::Error::from(kind))
         }
-    }
 
-    #[test]
-    fn an_encryption_failure_is_not_reported_as_an_unreadable_stored_key() {
-        let error = TransferError::Encryption { reason: "x".into() };
-
-        assert_eq!(FailureCategory::of(&error), FailureCategory::SnapshotFailed);
+        #[rstest]
+        #[case::storage_full(io(ErrorKind::StorageFull), FailureCategory::DiskFull)]
+        #[case::quota_exceeded(io(ErrorKind::QuotaExceeded), FailureCategory::DiskFull)]
+        #[case::not_found(io(ErrorKind::NotFound), FailureCategory::DestinationMissing)]
+        #[case::permission_denied(
+            io(ErrorKind::PermissionDenied),
+            FailureCategory::DestinationNotWritable
+        )]
+        #[case::read_only_fs(
+            io(ErrorKind::ReadOnlyFilesystem),
+            FailureCategory::DestinationNotWritable
+        )]
+        #[case::broken_pipe(io(ErrorKind::BrokenPipe), FailureCategory::SnapshotFailed)]
+        #[case::key_unreadable(
+            TransferError::ScheduleKeyUnreadable { reason: "bad".into() },
+            FailureCategory::KeyUnreadable
+        )]
+        #[case::interrupted(
+            TransferError::Interrupted { reason: "stop".into() },
+            FailureCategory::Interrupted
+        )]
+        #[case::worker_failed(
+            TransferError::WorkerFailed { reason: "panic".into() },
+            FailureCategory::SnapshotFailed
+        )]
+        #[case::encryption(
+            TransferError::Encryption { reason: "x".into() },
+            FailureCategory::SnapshotFailed
+        )]
+        fn maps_error_to_actionable_category(
+            #[case] error: TransferError,
+            #[case] expected: FailureCategory,
+        ) {
+            assert_eq!(FailureCategory::of(&error), expected);
+        }
     }
 }

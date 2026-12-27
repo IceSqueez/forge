@@ -123,172 +123,202 @@ mod tests {
         Duration::days(i64::from(DAYS))
     }
 
-    #[test]
-    fn keep_newest_condemns_only_the_copies_beyond_the_newest_n_of_each_kind() {
-        let copies = vec![
-            copy("pack-a", SafetyCopyKind::Pack, Duration::hours(1)),
-            copy("pack-b", SafetyCopyKind::Pack, Duration::hours(2)),
-            copy("pack-c", SafetyCopyKind::Pack, Duration::hours(3)),
-            copy("pack-d", SafetyCopyKind::Pack, Duration::hours(4)),
-            copy("setup-a", SafetyCopyKind::Setup, Duration::days(400)),
-            copy("setup-b", SafetyCopyKind::Setup, Duration::days(500)),
-        ];
+    mod keep_newest {
+        use super::*;
 
-        let condemned = doomed(
-            copies,
-            SafetyRetention::KeepNewest(KEEP),
-            now(),
-            &PruneExemptions::default(),
-        );
+        #[test]
+        fn condemns_copies_beyond_newest_n_per_kind() {
+            let copies = vec![
+                copy("pack-a", SafetyCopyKind::Pack, Duration::hours(1)),
+                copy("pack-b", SafetyCopyKind::Pack, Duration::hours(2)),
+                copy("pack-c", SafetyCopyKind::Pack, Duration::hours(3)),
+                copy("pack-d", SafetyCopyKind::Pack, Duration::hours(4)),
+                copy("setup-a", SafetyCopyKind::Setup, Duration::days(400)),
+                copy("setup-b", SafetyCopyKind::Setup, Duration::days(500)),
+            ];
 
-        assert_eq!(names(condemned), set(&["pack-c", "pack-d"]));
+            let condemned = doomed(
+                copies,
+                SafetyRetention::KeepNewest(KEEP),
+                now(),
+                &PruneExemptions::default(),
+            );
+
+            assert_eq!(names(condemned), set(&["pack-c", "pack-d"]));
+        }
+
+        #[test]
+        fn ranks_by_stamp_not_listing_order() {
+            let copies = vec![
+                copy("oldest", SafetyCopyKind::Update, Duration::hours(9)),
+                copy("newest", SafetyCopyKind::Update, Duration::hours(1)),
+                copy("middle", SafetyCopyKind::Update, Duration::hours(5)),
+            ];
+
+            let condemned = doomed(
+                copies,
+                SafetyRetention::KeepNewest(KEEP),
+                now(),
+                &PruneExemptions::default(),
+            );
+
+            assert_eq!(names(condemned), set(&["oldest"]));
+        }
+
+        #[test]
+        fn condemns_nothing_at_exactly_n_copies() {
+            let copies = vec![
+                copy("a", SafetyCopyKind::Pack, Duration::hours(1)),
+                copy("b", SafetyCopyKind::Pack, Duration::hours(2)),
+            ];
+
+            let condemned = doomed(
+                copies,
+                SafetyRetention::KeepNewest(KEEP),
+                now(),
+                &PruneExemptions::default(),
+            );
+
+            assert!(condemned.is_empty());
+        }
     }
 
-    #[test]
-    fn keep_newest_ranks_by_the_stamp_not_by_the_listing_order() {
-        let copies = vec![
-            copy("oldest", SafetyCopyKind::Update, Duration::hours(9)),
-            copy("newest", SafetyCopyKind::Update, Duration::hours(1)),
-            copy("middle", SafetyCopyKind::Update, Duration::hours(5)),
-        ];
+    mod delete_after_days {
+        use super::*;
 
-        let condemned = doomed(
-            copies,
-            SafetyRetention::KeepNewest(KEEP),
-            now(),
-            &PruneExemptions::default(),
-        );
-
-        assert_eq!(names(condemned), set(&["oldest"]));
-    }
-
-    #[test]
-    fn keep_newest_at_exactly_n_copies_condemns_nothing() {
-        let copies = vec![
-            copy("a", SafetyCopyKind::Pack, Duration::hours(1)),
-            copy("b", SafetyCopyKind::Pack, Duration::hours(2)),
-        ];
-
-        let condemned = doomed(
-            copies,
-            SafetyRetention::KeepNewest(KEEP),
-            now(),
-            &PruneExemptions::default(),
-        );
-
-        assert!(condemned.is_empty());
-    }
-
-    #[test]
-    fn delete_after_days_condemns_one_second_past_the_cutoff_but_keeps_the_cutoff_itself() {
-        let one_second = Duration::seconds(1);
-        let copies = vec![
-            copy("fresh", SafetyCopyKind::Pack, Duration::hours(1)),
-            copy("at-cutoff", SafetyCopyKind::Pack, cutoff_age()),
-            copy(
-                "just-inside",
-                SafetyCopyKind::Pack,
-                cutoff_age() - one_second,
-            ),
-            copy("just-past", SafetyCopyKind::Pack, cutoff_age() + one_second),
-        ];
-
-        let condemned = doomed(
-            copies,
-            SafetyRetention::DeleteAfterDays(DAYS),
-            now(),
-            &PruneExemptions::default(),
-        );
-
-        assert_eq!(names(condemned), set(&["just-past"]));
-    }
-
-    #[test]
-    fn delete_after_days_keeps_the_newest_copy_of_each_kind_even_when_it_has_expired() {
-        let copies = vec![
-            copy("restore-new", SafetyCopyKind::Restore, Duration::days(90)),
-            copy("restore-old", SafetyCopyKind::Restore, Duration::days(91)),
-            copy("update-only", SafetyCopyKind::Update, Duration::days(365)),
-        ];
-
-        let condemned = doomed(
-            copies,
-            SafetyRetention::DeleteAfterDays(DAYS),
-            now(),
-            &PruneExemptions::default(),
-        );
-
-        assert_eq!(names(condemned), set(&["restore-old"]));
-    }
-
-    #[test]
-    fn never_condemns_nothing_however_old_or_numerous() {
-        let copies = (0..10)
-            .map(|day| {
+        #[test]
+        fn condemns_one_second_past_cutoff_keeps_cutoff() {
+            let one_second = Duration::seconds(1);
+            let copies = vec![
+                copy("fresh", SafetyCopyKind::Pack, Duration::hours(1)),
+                copy("at-cutoff", SafetyCopyKind::Pack, cutoff_age()),
                 copy(
-                    &format!("pack-{day}"),
+                    "just-inside",
                     SafetyCopyKind::Pack,
-                    Duration::days(1000 + day),
-                )
-            })
-            .collect();
+                    cutoff_age() - one_second,
+                ),
+                copy("just-past", SafetyCopyKind::Pack, cutoff_age() + one_second),
+            ];
 
-        let condemned = doomed(
-            copies,
-            SafetyRetention::Never,
-            now(),
-            &PruneExemptions::default(),
-        );
+            let condemned = doomed(
+                copies,
+                SafetyRetention::DeleteAfterDays(DAYS),
+                now(),
+                &PruneExemptions::default(),
+            );
 
-        assert!(condemned.is_empty());
+            assert_eq!(names(condemned), set(&["just-past"]));
+        }
+
+        #[test]
+        fn keeps_newest_copy_per_kind_when_expired() {
+            let copies = vec![
+                copy("restore-new", SafetyCopyKind::Restore, Duration::days(90)),
+                copy("restore-old", SafetyCopyKind::Restore, Duration::days(91)),
+                copy("update-only", SafetyCopyKind::Update, Duration::days(365)),
+            ];
+
+            let condemned = doomed(
+                copies,
+                SafetyRetention::DeleteAfterDays(DAYS),
+                now(),
+                &PruneExemptions::default(),
+            );
+
+            assert_eq!(names(condemned), set(&["restore-old"]));
+        }
     }
 
-    #[test]
-    fn a_protected_name_or_kind_survives_a_policy_that_would_condemn_it() {
-        let protection = PruneExemptions {
-            names: [OsString::from("restore-referenced")].into_iter().collect(),
-            kinds: [SafetyCopyKind::Update].into_iter().collect(),
-        };
-        let copies = vec![
-            copy("restore-new", SafetyCopyKind::Restore, Duration::hours(1)),
-            copy(
-                "restore-referenced",
-                SafetyCopyKind::Restore,
-                Duration::hours(2),
-            ),
-            copy("restore-old", SafetyCopyKind::Restore, Duration::hours(3)),
-            copy("update-new", SafetyCopyKind::Update, Duration::hours(1)),
-            copy("update-old", SafetyCopyKind::Update, Duration::hours(2)),
-        ];
+    mod never_policy {
+        use super::*;
 
-        let condemned = doomed(copies, SafetyRetention::KeepNewest(1), now(), &protection);
+        #[test]
+        fn condemns_nothing_however_old_or_numerous() {
+            let copies = (0..10)
+                .map(|day| {
+                    copy(
+                        &format!("pack-{day}"),
+                        SafetyCopyKind::Pack,
+                        Duration::days(1000 + day),
+                    )
+                })
+                .collect();
 
-        assert_eq!(names(condemned), set(&["restore-old"]));
+            let condemned = doomed(
+                copies,
+                SafetyRetention::Never,
+                now(),
+                &PruneExemptions::default(),
+            );
+
+            assert!(condemned.is_empty());
+        }
     }
 
-    #[test]
-    fn everything_unprotected_includes_the_newest_of_each_kind_but_spares_protected_copies() {
-        let protection = PruneExemptions {
-            names: [OsString::from("restore-referenced")].into_iter().collect(),
-            kinds: [SafetyCopyKind::Update].into_iter().collect(),
-        };
-        let copies = vec![
-            copy("pack-only", SafetyCopyKind::Pack, Duration::seconds(1)),
-            copy("setup-only", SafetyCopyKind::Setup, Duration::seconds(1)),
-            copy("restore-new", SafetyCopyKind::Restore, Duration::hours(1)),
-            copy(
-                "restore-referenced",
-                SafetyCopyKind::Restore,
-                Duration::hours(2),
-            ),
-            copy("update-new", SafetyCopyKind::Update, Duration::hours(1)),
-        ];
+    fn protected_name() -> PruneExemptions {
+        PruneExemptions {
+            names: [OsString::from("referenced")].into_iter().collect(),
+            kinds: Default::default(),
+        }
+    }
 
-        let condemned = everything_unprotected(copies, &protection);
+    fn protected_kind() -> PruneExemptions {
+        PruneExemptions {
+            names: Default::default(),
+            kinds: [SafetyCopyKind::Restore].into_iter().collect(),
+        }
+    }
 
-        assert_eq!(
-            names(condemned),
-            set(&["pack-only", "setup-only", "restore-new"])
-        );
+    mod exemptions {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::protected_name(protected_name(), &["restore-old"])]
+        #[case::protected_kind(protected_kind(), &[])]
+        fn spare_condemned_copy(#[case] protection: PruneExemptions, #[case] expected: &[&str]) {
+            let copies = vec![
+                copy("restore-new", SafetyCopyKind::Restore, Duration::hours(1)),
+                copy("referenced", SafetyCopyKind::Restore, Duration::hours(2)),
+                copy("restore-old", SafetyCopyKind::Restore, Duration::hours(3)),
+            ];
+
+            let condemned = doomed(copies, SafetyRetention::KeepNewest(1), now(), &protection);
+
+            assert_eq!(names(condemned), set(expected));
+        }
+    }
+
+    mod everything_unprotected {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn includes_newest_copy_per_kind() {
+            let copies = vec![
+                copy("pack-only", SafetyCopyKind::Pack, Duration::seconds(1)),
+                copy("setup-only", SafetyCopyKind::Setup, Duration::seconds(1)),
+            ];
+
+            let condemned = everything_unprotected(copies, &PruneExemptions::default());
+
+            assert_eq!(names(condemned), set(&["pack-only", "setup-only"]));
+        }
+
+        #[rstest]
+        #[case::by_name(protected_name(), &["restore-new"])]
+        #[case::by_kind(protected_kind(), &[])]
+        fn spares_protected_copy(#[case] protection: PruneExemptions, #[case] expected: &[&str]) {
+            let copies = vec![
+                copy("restore-new", SafetyCopyKind::Restore, Duration::hours(1)),
+                copy("referenced", SafetyCopyKind::Restore, Duration::hours(2)),
+            ];
+
+            let condemned = everything_unprotected(copies, &protection);
+
+            assert_eq!(names(condemned), set(expected));
+        }
     }
 }

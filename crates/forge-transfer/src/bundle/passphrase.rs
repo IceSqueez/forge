@@ -29,27 +29,22 @@ impl Passphrase {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod ensure_strong_enough {
+        use rstest::rstest;
 
-    #[test]
-    fn passphrase_strength_counts_characters_not_bytes_at_the_minimum() {
-        for (case, passphrase, accepted) in [
-            ("one short", "a".repeat(MIN_PASSPHRASE_CHARS - 1), false),
-            ("at the minimum", "a".repeat(MIN_PASSPHRASE_CHARS), true),
-            (
-                "multibyte one short",
-                "ї".repeat(MIN_PASSPHRASE_CHARS - 1),
-                false,
-            ),
-            (
-                "multibyte at the minimum",
-                "ї".repeat(MIN_PASSPHRASE_CHARS),
-                true,
-            ),
-            ("empty", String::new(), false),
-        ] {
-            let checked = Passphrase::new(passphrase).ensure_strong_enough();
-            assert_eq!(checked.is_ok(), accepted, "{case}");
+        use super::super::*;
+
+        #[rstest]
+        #[case::one_short("a".repeat(MIN_PASSPHRASE_CHARS - 1), false)]
+        #[case::at_minimum("a".repeat(MIN_PASSPHRASE_CHARS), true)]
+        #[case::multibyte_one_short("ї".repeat(MIN_PASSPHRASE_CHARS - 1), false)]
+        #[case::multibyte_at_minimum("ї".repeat(MIN_PASSPHRASE_CHARS), true)]
+        #[case::empty(String::new(), false)]
+        fn accepts_by_char_count(#[case] passphrase: String, #[case] accepted: bool) {
+            assert_eq!(
+                Passphrase::new(passphrase).ensure_strong_enough().is_ok(),
+                accepted
+            );
         }
     }
 }

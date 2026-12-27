@@ -62,9 +62,15 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_document_with_no_queue_slots_imports_as_a_serial_queue() {
-        for (stored, imported) in [(0, NonZeroU32::MIN), (3, NonZeroU32::new(3).unwrap())] {
+    mod queue_of {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::zero_becomes_serial(0, NonZeroU32::MIN)]
+        #[case::positive_kept(3, NonZeroU32::new(3).unwrap())]
+        fn imports_concurrency(#[case] stored: u32, #[case] imported: NonZeroU32) {
             let document = QueueDocument {
                 id: QueueId::new(),
                 name: "imported".to_owned(),
@@ -72,7 +78,7 @@ mod tests {
                 concurrency: stored,
             };
 
-            assert_eq!(queue_of(&document).concurrency, imported, "{stored}");
+            assert_eq!(queue_of(&document).concurrency, imported);
         }
     }
 }

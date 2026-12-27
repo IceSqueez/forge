@@ -384,114 +384,150 @@ mod tests {
         (dir, service, receiver)
     }
 
-    #[tokio::test]
-    async fn published_state_ranks_disabled_over_suspended_over_running_over_idle() {
-        let (_dir, mut service, status) = service().await;
-        for (enabled, suspended, running, expected) in [
-            (false, true, true, ScheduleState::Disabled),
-            (true, true, true, ScheduleState::Suspended),
-            (true, false, true, ScheduleState::Running),
-            (true, false, false, ScheduleState::Idle),
-        ] {
+    fn readable_key() -> StoredScheduleKey {
+        StoredScheduleKey::Readable(
+            create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
+                .unwrap(),
+        )
+    }
+
+    fn backups_written(dir: &tempfile::TempDir) -> usize {
+        std::fs::read_dir(dir.path().join(forge_paths::BACKUPS_DIR_NAME))
+            .map(|entries| entries.count())
+            .unwrap_or(0)
+    }
+
+    mod publish {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::disabled_wins(false, true, true, ScheduleState::Disabled)]
+        #[case::suspended_over_running(true, true, true, ScheduleState::Suspended)]
+        #[case::running_over_idle(true, false, true, ScheduleState::Running)]
+        #[case::idle(true, false, false, ScheduleState::Idle)]
+        #[tokio::test]
+        async fn ranks_state(
+            #[case] enabled: bool,
+            #[case] suspended: bool,
+            #[case] running: bool,
+            #[case] expected: ScheduleState,
+        ) {
+            let (_dir, mut service, status) = service().await;
             service.settings.enabled = enabled;
             service.suspended = suspended;
             service.running = running;
 
             service.publish();
 
-            assert_eq!(
-                status.borrow().state,
-                expected,
-                "{enabled} {suspended} {running}"
-            );
+            let published = status.borrow().state;
+            service.parts.provider.shutdown().await;
+            assert_eq!(published, expected);
         }
-        service.parts.provider.shutdown().await;
-    }
 
-    #[tokio::test]
-    async fn next_due_is_published_only_while_the_schedule_can_run() {
-        let (_dir, mut service, status) = service().await;
-        let mut seen = Vec::new();
-        for (enabled, suspended) in [(true, false), (true, true), (false, false)] {
+        #[rstest]
+        #[case::enabled_publishes(true, false, true)]
+        #[case::suspended_hides(true, true, false)]
+        #[case::disabled_hides(false, false, false)]
+        #[tokio::test]
+        async fn next_due_presence(
+            #[case] enabled: bool,
+            #[case] suspended: bool,
+            #[case] expected: bool,
+        ) {
+            let (_dir, mut service, status) = service().await;
             service.settings.enabled = enabled;
             service.suspended = suspended;
 
             service.publish();
 
-            seen.push(status.borrow().next_due.is_some());
+            let published = status.borrow().next_due.is_some();
+            service.parts.provider.shutdown().await;
+            assert_eq!(published, expected);
+        }
+    }
+
+    mod attempt {
+        use super::*;
+
+        async fn cancelled_by_shutdown() -> (tempfile::TempDir, Service, std::path::PathBuf) {
+            let (dir, mut service, _status) = service().await;
+            let folder = dir.path().join("out");
+            std::fs::create_dir_all(&folder).unwrap();
+            service.settings.enabled = true;
+            service.settings.destination = Some(folder.clone());
+            service.settings.key = readable_key();
+            service.signals.shutdown.cancel();
+
+            service.attempt(Trigger::Due).await;
+
+            service.parts.provider.shutdown().await;
+            (dir, service, folder)
         }
 
-        assert_eq!(seen, [true, false, false]);
-        service.parts.provider.shutdown().await;
-    }
+        #[tokio::test]
+        async fn releases_guard_when_cancelled_by_shutdown() {
+            let (_dir, service, _folder) = cancelled_by_shutdown().await;
 
-    #[tokio::test]
-    async fn a_run_cancelled_by_shutdown_stops_the_writer_releases_the_guard_and_leaves_nothing() {
-        let (dir, mut service, _status) = service().await;
-        let folder = dir.path().join("out");
-        std::fs::create_dir_all(&folder).unwrap();
-        service.settings.enabled = true;
-        service.settings.destination = Some(folder.clone());
-        service.settings.key = StoredScheduleKey::Readable(
-            create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
-                .unwrap(),
-        );
-        service.signals.shutdown.cancel();
+            assert!(!service.parts.exclusivity.is_held());
+        }
 
-        service.attempt(Trigger::Due).await;
+        #[tokio::test]
+        async fn writes_nothing_when_cancelled_by_shutdown() {
+            let (dir, _service, folder) = cancelled_by_shutdown().await;
 
-        let backups = std::fs::read_dir(dir.path().join(forge_paths::BACKUPS_DIR_NAME))
-            .map(|entries| entries.count())
-            .unwrap_or(0);
-        assert_eq!(
-            (
+            assert_eq!(
+                (
+                    std::fs::read_dir(&folder).unwrap().count(),
+                    backups_written(&dir)
+                ),
+                (0, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn schedules_retry_without_success_when_cancelled_by_shutdown() {
+            let (_dir, service, _folder) = cancelled_by_shutdown().await;
+
+            assert_eq!(
+                (
+                    service.streak,
+                    service.progress.last_success_at,
+                    service.retry_after.is_some()
+                ),
+                (None, None, true)
+            );
+        }
+
+        #[tokio::test]
+        async fn writes_nothing_when_started_while_suspended() {
+            let (dir, mut service, _status) = service().await;
+            let folder = dir.path().join("out");
+            std::fs::create_dir_all(&folder).unwrap();
+            service.settings.enabled = true;
+            service.settings.destination = Some(folder.clone());
+            service.settings.key = readable_key();
+            service.signals = Arc::new(Signals {
+                settings_changed: Notify::new(),
+                storage_changed: Notify::new(),
+                run_now: Notify::new(),
+                cancel_in_flight: Notify::new(),
+                suspended: watch::channel(true).1,
+                shutdown: CancellationToken::new(),
+            });
+
+            service.attempt(Trigger::Due).await;
+
+            let outcome = (
                 service.parts.exclusivity.is_held(),
                 std::fs::read_dir(&folder).unwrap().count(),
-                backups,
-                service.streak,
+                backups_written(&dir),
                 service.progress.last_success_at,
-                service.retry_after.is_some(),
-            ),
-            (false, 0, 0, None, None, true)
-        );
-        service.parts.provider.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn a_run_started_while_already_suspended_is_cancelled_before_it_writes_anything() {
-        let (dir, mut service, _status) = service().await;
-        let folder = dir.path().join("out");
-        std::fs::create_dir_all(&folder).unwrap();
-        service.settings.enabled = true;
-        service.settings.destination = Some(folder.clone());
-        service.settings.key = StoredScheduleKey::Readable(
-            create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
-                .unwrap(),
-        );
-        service.signals = Arc::new(Signals {
-            settings_changed: Notify::new(),
-            storage_changed: Notify::new(),
-            run_now: Notify::new(),
-            cancel_in_flight: Notify::new(),
-            suspended: watch::channel(true).1,
-            shutdown: CancellationToken::new(),
-        });
-
-        service.attempt(Trigger::Due).await;
-
-        let backups = std::fs::read_dir(dir.path().join(forge_paths::BACKUPS_DIR_NAME))
-            .map(|entries| entries.count())
-            .unwrap_or(0);
-        assert_eq!(
-            (
-                service.parts.exclusivity.is_held(),
-                std::fs::read_dir(&folder).unwrap().count(),
-                backups,
-                service.progress.last_success_at,
-            ),
-            (false, 0, 0, None)
-        );
-        service.parts.provider.shutdown().await;
+            );
+            service.parts.provider.shutdown().await;
+            assert_eq!(outcome, (false, 0, 0, None));
+        }
     }
 
     struct TickingClock {
@@ -509,53 +545,58 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_schedule_that_never_backed_up_runs_its_first_backup_on_a_moving_clock() {
-        use forge_storage::settings::core_settings::{
-            BACKUP_SCHEDULE_ENABLED, BACKUP_SCHEDULE_KEY,
-        };
-        use forge_storage::write_setting;
-        let dir = tempfile::tempdir().unwrap();
-        let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
-        let backend = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
-            &url,
-            [7; 32],
-            dir.path().join("media"),
-        ))
-        .await
-        .unwrap();
-        let key = create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
-            .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &BACKUP_SCHEDULE_ENABLED,
-            &true,
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &BACKUP_SCHEDULE_KEY,
-            &Some(key.encode().unwrap()),
-        )
-        .await
-        .unwrap();
-        let handle = super::spawn_scheduled_backups(ScheduledBackupParts {
-            provider: Arc::new(backend),
-            data_dir: dir.path().to_path_buf(),
-            exclusivity: TransferExclusivity::new(),
-            clock: Arc::new(TickingClock {
-                calls: std::sync::atomic::AtomicI64::new(0),
-            }),
-        });
-        let mut status = handle.status();
+    mod spawn {
+        use super::*;
 
-        let first_run_started = status
-            .wait_for(|status| status.state == ScheduleState::Running)
+        #[tokio::test]
+        async fn starts_first_backup_when_never_backed_up_on_moving_clock() {
+            use forge_storage::settings::core_settings::{
+                BACKUP_SCHEDULE_ENABLED, BACKUP_SCHEDULE_KEY,
+            };
+            use forge_storage::write_setting;
+            let dir = tempfile::tempdir().unwrap();
+            let url = format!("sqlite://{}", dir.path().join(DATABASE_FILE_NAME).display());
+            let backend = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+                &url,
+                [7; 32],
+                dir.path().join("media"),
+            ))
             .await
-            .is_some();
+            .unwrap();
+            let key =
+                create_schedule_key(&Passphrase::new("correct horse battery staple".to_owned()))
+                    .unwrap();
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &BACKUP_SCHEDULE_ENABLED,
+                &true,
+            )
+            .await
+            .unwrap();
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &BACKUP_SCHEDULE_KEY,
+                &Some(key.encode().unwrap()),
+            )
+            .await
+            .unwrap();
+            let handle = super::super::spawn_scheduled_backups(ScheduledBackupParts {
+                provider: Arc::new(backend),
+                data_dir: dir.path().to_path_buf(),
+                exclusivity: TransferExclusivity::new(),
+                clock: Arc::new(TickingClock {
+                    calls: std::sync::atomic::AtomicI64::new(0),
+                }),
+            });
+            let mut status = handle.status();
 
-        handle.shutdown();
-        assert!(first_run_started, "the first backup never started");
+            let first_run_started = status
+                .wait_for(|status| status.state == ScheduleState::Running)
+                .await
+                .is_some();
+
+            handle.shutdown();
+            assert!(first_run_started, "the first backup never started");
+        }
     }
 }

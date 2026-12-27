@@ -50,27 +50,35 @@ pub(crate) async fn discard_staging(staging_dir: PathBuf) -> Result<(), Transfer
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    mod run_blocking {
+        use super::super::*;
 
-    #[tokio::test]
-    async fn a_panicking_worker_surfaces_as_worker_failed_carrying_the_panic_message() {
-        let result: Result<(), _> = run_blocking((), |()| -> Result<(), TransferError> {
-            panic!("disk exploded")
-        })
-        .await;
+        #[tokio::test]
+        async fn returns_worker_failed_when_worker_panics() {
+            let result: Result<(), _> = run_blocking((), |()| -> Result<(), TransferError> {
+                panic!("disk exploded")
+            })
+            .await;
 
-        assert!(
-            matches!(&result, Err(TransferError::WorkerFailed { reason }) if reason.contains("panic")),
-            "{result:?}"
-        );
-    }
+            assert!(
+                matches!(&result, Err(TransferError::WorkerFailed { reason }) if reason.contains("panic")),
+                "{result:?}"
+            );
+        }
 
-    #[tokio::test]
-    async fn a_returning_worker_passes_its_value_and_its_error_through_unchanged() {
-        let ok = run_blocking(2_u32, |n| Ok(n * 3)).await;
-        let err: Result<u32, _> = run_blocking((), |()| Err(TransferError::PackPlanStale)).await;
+        #[tokio::test]
+        async fn passes_value_through() {
+            let ok = run_blocking(2_u32, |n| Ok(n * 3)).await;
 
-        assert!(matches!(ok, Ok(6)), "{ok:?}");
-        assert!(matches!(err, Err(TransferError::PackPlanStale)), "{err:?}");
+            assert!(matches!(ok, Ok(6)), "{ok:?}");
+        }
+
+        #[tokio::test]
+        async fn passes_error_through() {
+            let err: Result<u32, _> =
+                run_blocking((), |()| Err(TransferError::PackPlanStale)).await;
+
+            assert!(matches!(err, Err(TransferError::PackPlanStale)), "{err:?}");
+        }
     }
 }

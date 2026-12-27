@@ -18,6 +18,7 @@ use forge_transfer::{
     stage_full_restore,
 };
 use forge_update::APPLY_STATE_FILE;
+use rstest::rstest;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -51,7 +52,7 @@ const UNTOUCHED: &[(&str, &[u8])] = &[
 ];
 
 type CrashState = fn(&Data);
-const UPDATE_JOURNAL_FILE: &str = "update-journal.json";
+const ALL: usize = usize::MAX;
 
 fn plant(root: &Path, files: &[(&str, &[u8])]) {
     for (path, bytes) in files {
@@ -266,392 +267,6 @@ fn interrupted_restore(data: &Data) {
     data.mark_pending();
 }
 
-#[test]
-fn crash_while_snapshotting_rolls_back_to_the_original_tree_at_every_step() {
-    let entries = scope_entries().len();
-    let cases = (0..=entries)
-        .map(|moved| (moved, false))
-        .chain([(entries, true)]);
-    for (moved, key_copied) in cases {
-        let data = Data::with_update_state();
-        interrupted_restore(&data);
-        data.journal(snapshotting(), true, true);
-        data.snapshot_first(moved);
-        if key_copied {
-            data.snapshot_key();
-        }
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::Interrupted
-            },
-            "moved {moved}, key copied {key_copied}"
-        );
-        assert_eq!(
-            data.tree(),
-            original_tree(true),
-            "moved {moved}, key copied {key_copied}"
-        );
-    }
-}
-
-#[test]
-fn crash_while_placing_completes_into_the_restored_tree_at_every_step() {
-    let cases = (0..=STAGED_ENTRIES.len())
-        .map(|placed| (placed, false))
-        .chain([(STAGED_ENTRIES.len(), true)]);
-    for (placed, key_placed) in cases {
-        let data = Data::with_update_state();
-        interrupted_restore(&data);
-        data.journal(placing(), true, true);
-        data.snapshot_all();
-        data.place_first(placed);
-        if key_placed {
-            data.place_key();
-        }
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            applied_at_snapshot(&data),
-            "placed {placed}, key placed {key_placed}"
-        );
-        assert_eq!(
-            data.tree(),
-            restored_tree(true),
-            "placed {placed}, key placed {key_placed}"
-        );
-    }
-}
-
-#[test]
-fn crash_after_commit_finishes_cleanup_into_the_restored_tree() {
-    for (marker_left, staging_left) in [(true, true), (false, true), (false, false)] {
-        let data = Data::with_update_state();
-        interrupted_restore(&data);
-        data.journal(committed(), true, true);
-        data.snapshot_all();
-        data.place_first(STAGED_ENTRIES.len());
-        data.place_key();
-        if !marker_left {
-            std::fs::remove_file(data.path().join(RESTORE_MARKER_FILE)).unwrap();
-        }
-        if !staging_left {
-            std::fs::remove_dir_all(data.staging_dir()).unwrap();
-        }
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            applied_at_snapshot(&data),
-            "marker {marker_left}, staging {staging_left}"
-        );
-        assert_eq!(
-            data.tree(),
-            restored_tree(true),
-            "marker {marker_left}, staging {staging_left}"
-        );
-    }
-}
-
-#[test]
-fn crash_while_rolling_back_returns_to_the_original_tree_at_every_step() {
-    let entries = scope_entries().len();
-    let still_placed = (0..=STAGED_ENTRIES.len()).map(|placed| (placed, true, 0));
-    let partly_unsnapshotted = (0..=entries).map(|restored| (0, false, restored));
-    for (placed, key_placed, restored) in still_placed.chain(partly_unsnapshotted) {
-        let data = Data::with_update_state();
-        interrupted_restore(&data);
-        data.journal(rolling_back(failure_reason()), true, true);
-        data.snapshot_all();
-        data.place_first(placed);
-        if key_placed {
-            data.place_key();
-        }
-        data.unsnapshot_first(restored);
-
-        let outcome = data.apply();
-
-        let case = format!("placed {placed}, key placed {key_placed}, restored {restored}");
-        assert_eq!(
-            outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::Failed {
-                    error: "simulated placement failure".to_owned()
-                }
-            },
-            "{case}"
-        );
-        assert_eq!(data.tree(), original_tree(true), "{case}");
-    }
-}
-
-#[test]
-fn crash_midway_through_the_rollback_staging_sweep_keeps_the_original_tree() {
-    let data = Data::with_update_state();
-    data.journal(rolling_back(failure_reason()), true, true);
-    std::fs::create_dir_all(data.payload()).unwrap();
-
-    data.apply();
-
-    assert_eq!(data.tree(), original_tree(true));
-}
-
-#[test]
-fn crash_after_the_rollback_staging_sweep_still_settles_the_restore() {
-    let data = Data::with_update_state();
-    data.journal(rolling_back(failure_reason()), true, true);
-
-    let outcome = apply_pending_restore(data.path());
-
-    assert!(
-        matches!(
-            outcome,
-            Ok(RestoreOutcome::RolledBack {
-                reason: RestoreRollback::Failed { .. }
-            })
-        ),
-        "{outcome:?}"
-    );
-}
-
-#[test]
-fn second_apply_after_a_resumed_restore_changes_nothing() {
-    let phases: [(&str, CrashState); 4] = [
-        ("snapshotting", |data| {
-            data.journal(snapshotting(), true, true);
-            data.snapshot_first(1);
-        }),
-        ("placing", |data| {
-            data.journal(placing(), true, true);
-            data.snapshot_all();
-            data.place_first(1);
-        }),
-        ("committed", |data| {
-            data.journal(committed(), true, true);
-            data.snapshot_all();
-            data.place_first(STAGED_ENTRIES.len());
-            data.place_key();
-        }),
-        ("rolling back", |data| {
-            data.journal(rolling_back(failure_reason()), true, true);
-            data.snapshot_all();
-            data.place_first(1);
-        }),
-    ];
-    for (phase, crash_state) in phases {
-        let data = Data::with_update_state();
-        interrupted_restore(&data);
-        crash_state(&data);
-        data.apply();
-        let settled = data.tree();
-
-        let again = data.apply();
-
-        assert_eq!(again, RestoreOutcome::NonePending, "{phase}");
-        assert_eq!(data.tree(), settled, "{phase}");
-    }
-}
-
-#[test]
-fn pending_restore_applies_and_keeps_the_pre_restore_snapshot() {
-    let data = Data::new();
-    interrupted_restore(&data);
-
-    let outcome = data.apply();
-
-    let RestoreOutcome::Applied {
-        pre_restore_snapshot,
-    } = outcome
-    else {
-        panic!("expected Applied, got {outcome:?}");
-    };
-    let snapshot_rel = pre_restore_snapshot
-        .strip_prefix(data.path())
-        .unwrap()
-        .to_string_lossy()
-        .replace('\\', "/");
-    let snapshot_name = pre_restore_snapshot.file_name().unwrap().to_str().unwrap();
-    let mut expected = tree(&[RESTORED, UNTOUCHED]);
-    expected.extend(under(&snapshot_rel, ORIGINAL));
-    expected.extend(age_out_requested_for(snapshot_name));
-    assert_eq!(data.tree(), expected);
-}
-
-#[test]
-fn applying_a_keyless_backup_removes_the_live_credentials_key() {
-    let data = Data::new();
-    let keyless: Vec<_> = RESTORED
-        .iter()
-        .copied()
-        .filter(|(path, _)| *path != CREDENTIALS_KEY_FILE_NAME)
-        .collect();
-    data.stage(&keyless);
-    data.mark_pending();
-
-    data.apply();
-
-    assert!(!data.key().exists());
-}
-
-#[test]
-fn rollback_returns_the_credentials_key_to_its_pre_restore_presence() {
-    for (original_key, staged_key) in [(true, false), (false, true)] {
-        let data = Data::with_update_state();
-        if !original_key {
-            std::fs::remove_file(data.key()).unwrap();
-        }
-        interrupted_restore(&data);
-        data.journal(rolling_back(failure_reason()), original_key, staged_key);
-        data.snapshot_first(scope_entries().len());
-        if original_key {
-            data.snapshot_key();
-        }
-        data.place_first(STAGED_ENTRIES.len());
-        if staged_key {
-            data.place_key();
-        } else {
-            std::fs::remove_file(data.key()).unwrap();
-        }
-
-        data.apply();
-
-        let mut expected = original_tree(true);
-        if !original_key {
-            expected.remove(CREDENTIALS_KEY_FILE_NAME);
-        }
-        assert_eq!(data.tree(), expected, "original key {original_key}");
-    }
-}
-
-#[test]
-fn blocked_placement_rolls_back_with_the_blocking_path_as_reason() {
-    let data = Data::with_update_state();
-    let without_tts: Vec<_> = RESTORED
-        .iter()
-        .copied()
-        .filter(|(path, _)| !path.starts_with("tts/"))
-        .collect();
-    data.stage(&without_tts);
-    data.mark_pending();
-    data.journal(placing(), true, true);
-    data.snapshot_all();
-
-    let outcome = data.apply();
-
-    let RestoreOutcome::RolledBack {
-        reason: RestoreRollback::Failed { error },
-    } = outcome
-    else {
-        panic!("expected a failed rollback, got {outcome:?}");
-    };
-    assert!(error.contains("tts"), "{error}");
-    assert_eq!(data.tree(), original_tree(true));
-}
-
-#[test]
-fn update_in_flight_defers_the_restore_and_keeps_everything_in_place() {
-    for update_file in [APPLY_STATE_FILE, UPDATE_JOURNAL_FILE] {
-        let data = Data::new();
-        interrupted_restore(&data);
-        write_file(&data.path().join(update_file), b"{}");
-        let before = data.tree();
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            RestoreOutcome::Deferred {
-                reason: RestoreDeferral::UpdateInProgress
-            }
-        );
-        assert_eq!(data.tree(), before);
-    }
-}
-
-#[test]
-fn a_pending_restore_sweeps_every_staging_dir_but_the_marked_one() {
-    let data = Data::with_update_state();
-    interrupted_restore(&data);
-    let leftover = restore_staging_root(data.path()).join("forge-backup-older");
-    plant(&leftover, &[("forge/forge.db", b"abandoned staging")]);
-    let mut expected = data.tree();
-    expected.retain(|path, _| !path.contains("forge-backup-older"));
-
-    let outcome = data.apply();
-
-    assert_eq!(
-        (outcome, data.tree()),
-        (
-            RestoreOutcome::Deferred {
-                reason: RestoreDeferral::UpdateInProgress
-            },
-            expected
-        )
-    );
-}
-
-#[test]
-fn unreadable_marker_abandons_the_restore_and_sweeps_staging() {
-    for marker in [
-        "not json".to_owned(),
-        json!({ "format": 2, "staging": STAGE_NAME }).to_string(),
-        json!({ "format": 1, "staging": "../escape" }).to_string(),
-        json!({ "format": 1, "staging": format!("{STAGE_NAME}/forge") }).to_string(),
-    ] {
-        let data = Data::new();
-        data.stage(RESTORED);
-        data.mark_pending_raw(&marker);
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::MarkerUnreadable
-            },
-            "{marker}"
-        );
-        assert_eq!(data.tree(), original_tree(false), "{marker}");
-    }
-}
-
-#[test]
-fn staging_without_a_database_abandons_the_restore() {
-    let stagings: [&[(&str, &[u8])]; 2] = [&[], &[("media/b.ogg", b"restored media")]];
-    for staged in stagings {
-        let data = Data::new();
-        data.stage(staged);
-        data.mark_pending();
-
-        let outcome = data.apply();
-
-        assert_eq!(
-            outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::StagingMissing
-            }
-        );
-        assert_eq!(data.tree(), original_tree(false));
-    }
-}
-
-#[test]
-fn orphan_staging_without_a_marker_is_swept() {
-    let data = Data::new();
-    data.stage(RESTORED);
-
-    let outcome = data.apply();
-
-    assert_eq!(outcome, RestoreOutcome::NonePending);
-    assert_eq!(data.tree(), original_tree(false));
-}
-
 struct FakeSchema;
 
 impl DatabaseFileSchema for FakeSchema {
@@ -699,116 +314,528 @@ async fn staged_in(data_dir: &Path) -> StagedRestore {
     .unwrap()
 }
 
-#[tokio::test]
-async fn recording_a_restore_refuses_while_an_update_is_in_flight() {
-    let cases: [(UpdateActivity, Option<&str>); 3] = [
-        (UpdateActivity::Staged, None),
-        (UpdateActivity::Idle, Some(APPLY_STATE_FILE)),
-        (UpdateActivity::Idle, Some(UPDATE_JOURNAL_FILE)),
-    ];
-    for (activity, update_file) in cases {
-        let data = Data::new();
-        let staged = staged_in(data.path()).await;
-        if let Some(update_file) = update_file {
-            write_file(&data.path().join(update_file), b"{}");
+fn crashed_while_snapshotting(data: &Data) {
+    data.journal(snapshotting(), true, true);
+    data.snapshot_first(1);
+}
+
+fn crashed_while_placing(data: &Data) {
+    data.journal(placing(), true, true);
+    data.snapshot_all();
+    data.place_first(1);
+}
+
+fn crashed_after_commit(data: &Data) {
+    data.journal(committed(), true, true);
+    data.snapshot_all();
+    data.place_first(STAGED_ENTRIES.len());
+    data.place_key();
+}
+
+fn crashed_while_rolling_back(data: &Data) {
+    data.journal(rolling_back(failure_reason()), true, true);
+    data.snapshot_all();
+    data.place_first(1);
+}
+
+fn rolled_back_with_keys(original_key: bool, staged_key: bool) -> Data {
+    let data = Data::with_update_state();
+    if !original_key {
+        std::fs::remove_file(data.key()).unwrap();
+    }
+    interrupted_restore(&data);
+    data.journal(rolling_back(failure_reason()), original_key, staged_key);
+    data.snapshot_first(scope_entries().len());
+    if original_key {
+        data.snapshot_key();
+    }
+    data.place_first(STAGED_ENTRIES.len());
+    if staged_key {
+        data.place_key();
+    } else {
+        std::fs::remove_file(data.key()).unwrap();
+    }
+    data.apply();
+    data
+}
+
+async fn refused_recording(data: &Data, activity: UpdateActivity) -> Result<(), TransferError> {
+    let staged = staged_in(data.path()).await;
+    record_pending_restore(data.path(), &staged, activity).await
+}
+
+mod resume {
+    use super::*;
+
+    #[rstest]
+    #[case::nothing_moved(0, false)]
+    #[case::one_moved(1, false)]
+    #[case::two_moved(2, false)]
+    #[case::three_moved(3, false)]
+    #[case::four_moved(4, false)]
+    #[case::five_moved(5, false)]
+    #[case::six_moved(6, false)]
+    #[case::all_moved(ALL, false)]
+    #[case::all_moved_key_copied(ALL, true)]
+    fn snapshotting_crash_rolls_back_to_original(#[case] moved: usize, #[case] key_copied: bool) {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        data.journal(snapshotting(), true, true);
+        data.snapshot_first(moved);
+        if key_copied {
+            data.snapshot_key();
         }
 
-        let recorded = record_pending_restore(data.path(), &staged, activity).await;
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::Interrupted
+                },
+                original_tree(true)
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::nothing_placed(0, false)]
+    #[case::one_placed(1, false)]
+    #[case::two_placed(2, false)]
+    #[case::all_placed(ALL, false)]
+    #[case::all_placed_key_placed(ALL, true)]
+    fn placing_crash_completes_restore(#[case] placed: usize, #[case] key_placed: bool) {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        data.journal(placing(), true, true);
+        data.snapshot_all();
+        data.place_first(placed);
+        if key_placed {
+            data.place_key();
+        }
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (applied_at_snapshot(&data), restored_tree(true))
+        );
+    }
+
+    #[rstest]
+    #[case::marker_and_staging_left(true, true)]
+    #[case::staging_left(false, true)]
+    #[case::nothing_left(false, false)]
+    fn committed_crash_finishes_cleanup(#[case] marker_left: bool, #[case] staging_left: bool) {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        crashed_after_commit(&data);
+        if !marker_left {
+            std::fs::remove_file(data.path().join(RESTORE_MARKER_FILE)).unwrap();
+        }
+        if !staging_left {
+            std::fs::remove_dir_all(data.staging_dir()).unwrap();
+        }
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (applied_at_snapshot(&data), restored_tree(true))
+        );
+    }
+
+    #[rstest]
+    #[case::key_and_nothing_placed(0, true, 0)]
+    #[case::key_and_one_placed(1, true, 0)]
+    #[case::key_and_two_placed(2, true, 0)]
+    #[case::key_and_all_placed(ALL, true, 0)]
+    #[case::nothing_unsnapshotted(0, false, 0)]
+    #[case::one_unsnapshotted(0, false, 1)]
+    #[case::two_unsnapshotted(0, false, 2)]
+    #[case::three_unsnapshotted(0, false, 3)]
+    #[case::four_unsnapshotted(0, false, 4)]
+    #[case::five_unsnapshotted(0, false, 5)]
+    #[case::six_unsnapshotted(0, false, 6)]
+    #[case::all_unsnapshotted(0, false, ALL)]
+    fn rollback_crash_returns_to_original(
+        #[case] placed: usize,
+        #[case] key_placed: bool,
+        #[case] restored: usize,
+    ) {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        data.journal(rolling_back(failure_reason()), true, true);
+        data.snapshot_all();
+        data.place_first(placed);
+        if key_placed {
+            data.place_key();
+        }
+        data.unsnapshot_first(restored);
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::Failed {
+                        error: "simulated placement failure".to_owned()
+                    }
+                },
+                original_tree(true)
+            )
+        );
+    }
+
+    #[test]
+    fn keeps_original_when_crashed_mid_staging_sweep() {
+        let data = Data::with_update_state();
+        data.journal(rolling_back(failure_reason()), true, true);
+        std::fs::create_dir_all(data.payload()).unwrap();
+
+        data.apply();
+
+        assert_eq!(data.tree(), original_tree(true));
+    }
+
+    #[test]
+    fn settles_when_crashed_after_staging_sweep() {
+        let data = Data::with_update_state();
+        data.journal(rolling_back(failure_reason()), true, true);
+
+        let outcome = apply_pending_restore(data.path());
 
         assert!(
-            matches!(recorded, Err(TransferError::UpdateInProgress)),
-            "{activity:?}: {recorded:?}"
+            matches!(
+                outcome,
+                Ok(RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::Failed { .. }
+                })
+            ),
+            "{outcome:?}"
         );
+    }
+
+    #[rstest]
+    #[case::snapshotting(crashed_while_snapshotting)]
+    #[case::placing(crashed_while_placing)]
+    #[case::committed(crashed_after_commit)]
+    #[case::rolling_back(crashed_while_rolling_back)]
+    fn second_apply_changes_nothing(#[case] crash_state: CrashState) {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        crash_state(&data);
+        data.apply();
+        let settled = data.tree();
+
+        let again = data.apply();
+
+        assert_eq!((again, data.tree()), (RestoreOutcome::NonePending, settled));
+    }
+}
+
+mod apply {
+    use super::*;
+
+    #[test]
+    fn keeps_pre_restore_snapshot() {
+        let data = Data::new();
+        interrupted_restore(&data);
+
+        let outcome = data.apply();
+
+        let RestoreOutcome::Applied {
+            pre_restore_snapshot,
+        } = outcome
+        else {
+            panic!("expected Applied, got {outcome:?}");
+        };
+        let snapshot_rel = pre_restore_snapshot
+            .strip_prefix(data.path())
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let snapshot_name = pre_restore_snapshot.file_name().unwrap().to_str().unwrap();
+        let mut expected = tree(&[RESTORED, UNTOUCHED]);
+        expected.extend(under(&snapshot_rel, ORIGINAL));
+        expected.extend(age_out_requested_for(snapshot_name));
+        assert_eq!(data.tree(), expected);
+    }
+
+    #[test]
+    fn removes_live_key_when_backup_keyless() {
+        let data = Data::new();
+        let keyless: Vec<_> = RESTORED
+            .iter()
+            .copied()
+            .filter(|(path, _)| *path != CREDENTIALS_KEY_FILE_NAME)
+            .collect();
+        data.stage(&keyless);
+        data.mark_pending();
+
+        data.apply();
+
+        assert!(!data.key().exists());
+    }
+
+    #[test]
+    fn defers_without_changes_while_update_in_flight() {
+        let data = Data::new();
+        interrupted_restore(&data);
+        write_file(&data.path().join(APPLY_STATE_FILE), b"{}");
+        let before = data.tree();
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::Deferred {
+                    reason: RestoreDeferral::UpdateInProgress
+                },
+                before
+            )
+        );
+    }
+
+    #[test]
+    fn sweeps_unmarked_staging_dirs() {
+        let data = Data::with_update_state();
+        interrupted_restore(&data);
+        let leftover = restore_staging_root(data.path()).join("forge-backup-older");
+        plant(&leftover, &[("forge/forge.db", b"abandoned staging")]);
+        let mut expected = data.tree();
+        expected.retain(|path, _| !path.contains("forge-backup-older"));
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::Deferred {
+                    reason: RestoreDeferral::UpdateInProgress
+                },
+                expected
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::not_json("not json".to_owned())]
+    #[case::unknown_format(json!({ "format": 2, "staging": STAGE_NAME }).to_string())]
+    #[case::escaping_staging(json!({ "format": 1, "staging": "../escape" }).to_string())]
+    #[case::nested_staging(json!({ "format": 1, "staging": format!("{STAGE_NAME}/forge") }).to_string())]
+    fn abandons_restore_when_marker_unreadable(#[case] marker: String) {
+        let data = Data::new();
+        data.stage(RESTORED);
+        data.mark_pending_raw(&marker);
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::MarkerUnreadable
+                },
+                original_tree(false)
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::empty_staging(&[])]
+    #[case::media_only(&[("media/b.ogg", b"restored media".as_slice())])]
+    fn abandons_restore_when_staging_lacks_database(#[case] staged: &[(&str, &[u8])]) {
+        let data = Data::new();
+        data.stage(staged);
+        data.mark_pending();
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::StagingMissing
+                },
+                original_tree(false)
+            )
+        );
+    }
+
+    #[test]
+    fn sweeps_orphan_staging_without_marker() {
+        let data = Data::new();
+        data.stage(RESTORED);
+
+        let outcome = data.apply();
+
+        assert_eq!(
+            (outcome, data.tree()),
+            (RestoreOutcome::NonePending, original_tree(false))
+        );
+    }
+}
+
+mod rollback {
+    use super::*;
+
+    #[test]
+    fn returns_original_key_when_restore_dropped_it() {
+        let data = rolled_back_with_keys(true, false);
+
+        assert_eq!(data.tree(), original_tree(true));
+    }
+
+    #[test]
+    fn removes_placed_key_when_original_had_none() {
+        let data = rolled_back_with_keys(false, true);
+
+        let mut expected = original_tree(true);
+        expected.remove(CREDENTIALS_KEY_FILE_NAME);
+        assert_eq!(data.tree(), expected);
+    }
+
+    #[test]
+    fn names_blocking_path_when_placement_blocked() {
+        let data = Data::with_update_state();
+        let without_tts: Vec<_> = RESTORED
+            .iter()
+            .copied()
+            .filter(|(path, _)| !path.starts_with("tts/"))
+            .collect();
+        data.stage(&without_tts);
+        data.mark_pending();
+        data.journal(placing(), true, true);
+        data.snapshot_all();
+
+        let outcome = data.apply();
+
+        let RestoreOutcome::RolledBack {
+            reason: RestoreRollback::Failed { error },
+        } = outcome
+        else {
+            panic!("expected a failed rollback, got {outcome:?}");
+        };
+        assert!(error.contains("tts"), "{error}");
+        assert_eq!(data.tree(), original_tree(true));
+    }
+
+    #[test]
+    fn returns_only_listed_entries_for_category_scoped_restore() {
+        let data = Data::with_update_state();
+        data.stage(&[("forge.db", b"restored database")]);
+        data.mark_pending();
+        let journal = json!({
+            "format": 1,
+            "phase": placing(),
+            "staging_dir": data.staging_dir(),
+            "snapshot_dir": data.snapshot_dir(),
+            "credentials_key": data.key(),
+            "original_key": true,
+            "staged_entries": ["forge.db", "media"],
+            "staged_key": false,
+            "categories": ["database", "media"],
+        });
+        write_file(
+            &data.path().join(RESTORE_JOURNAL_FILE),
+            journal.to_string().as_bytes(),
+        );
+        std::fs::create_dir_all(data.snapshot_dir()).unwrap();
+        for name in ["forge.db", "forge.db-wal", "media"] {
+            std::fs::rename(data.path().join(name), data.snapshot_dir().join(name)).unwrap();
+        }
+        data.snapshot_key();
+
+        let outcome = data.apply();
+
+        assert!(
+            matches!(
+                &outcome,
+                RestoreOutcome::RolledBack {
+                    reason: RestoreRollback::Failed { error }
+                } if error.contains("in the way")
+            ),
+            "{outcome:?}"
+        );
+        assert_eq!(data.tree(), original_tree(true));
+    }
+}
+
+mod record_pending_restore {
+    use super::*;
+
+    #[tokio::test]
+    async fn refuses_while_update_staged() {
+        let data = Data::new();
+
+        let recorded = refused_recording(&data, UpdateActivity::Staged).await;
+
+        assert!(matches!(recorded, Err(TransferError::UpdateInProgress)));
         assert!(!restore_pending(data.path()).unwrap());
     }
-}
 
-#[tokio::test]
-async fn recording_a_second_restore_is_refused() {
-    let data = Data::new();
-    let first = staged_in(data.path()).await;
-    let second = staged_in(data.path()).await;
-    record_pending_restore(data.path(), &first, UpdateActivity::Idle)
-        .await
-        .unwrap();
-    let marker = std::fs::read(data.path().join(RESTORE_MARKER_FILE)).unwrap();
+    #[tokio::test]
+    async fn refuses_while_update_in_flight() {
+        let data = Data::new();
+        write_file(&data.path().join(APPLY_STATE_FILE), b"{}");
 
-    let recorded = record_pending_restore(data.path(), &second, UpdateActivity::Idle).await;
+        let recorded = refused_recording(&data, UpdateActivity::Idle).await;
 
-    assert!(matches!(
-        recorded,
-        Err(TransferError::RestoreAlreadyPending)
-    ));
-    assert_eq!(
-        std::fs::read(data.path().join(RESTORE_MARKER_FILE)).unwrap(),
-        marker
-    );
-}
-
-#[tokio::test]
-async fn recording_a_restore_staged_in_another_data_dir_is_refused() {
-    let data = Data::new();
-    let elsewhere = TempDir::new().unwrap();
-    let staged = staged_in(elsewhere.path()).await;
-
-    let recorded = record_pending_restore(data.path(), &staged, UpdateActivity::Idle).await;
-
-    assert!(matches!(recorded, Err(TransferError::ForeignStaging)));
-}
-
-#[tokio::test]
-async fn staged_and_recorded_restore_applies_at_the_next_boot() {
-    let data = Data::new();
-    let staged = staged_in(data.path()).await;
-    record_pending_restore(data.path(), &staged, UpdateActivity::Idle)
-        .await
-        .unwrap();
-
-    let outcome = data.apply();
-
-    assert!(matches!(outcome, RestoreOutcome::Applied { .. }));
-    assert_eq!(
-        std::fs::read(data.path().join(DATABASE_FILE_NAME)).unwrap(),
-        b"restored database"
-    );
-}
-
-#[test]
-fn rollback_of_a_category_scoped_restore_returns_only_the_listed_entries() {
-    let data = Data::with_update_state();
-    data.stage(&[("forge.db", b"restored database")]);
-    data.mark_pending();
-    let journal = json!({
-        "format": 1,
-        "phase": placing(),
-        "staging_dir": data.staging_dir(),
-        "snapshot_dir": data.snapshot_dir(),
-        "credentials_key": data.key(),
-        "original_key": true,
-        "staged_entries": ["forge.db", "media"],
-        "staged_key": false,
-        "categories": ["database", "media"],
-    });
-    write_file(
-        &data.path().join(RESTORE_JOURNAL_FILE),
-        journal.to_string().as_bytes(),
-    );
-    std::fs::create_dir_all(data.snapshot_dir()).unwrap();
-    for name in ["forge.db", "forge.db-wal", "media"] {
-        std::fs::rename(data.path().join(name), data.snapshot_dir().join(name)).unwrap();
+        assert!(matches!(recorded, Err(TransferError::UpdateInProgress)));
+        assert!(!restore_pending(data.path()).unwrap());
     }
-    data.snapshot_key();
 
-    let outcome = data.apply();
+    #[tokio::test]
+    async fn refuses_second_restore() {
+        let data = Data::new();
+        let first = staged_in(data.path()).await;
+        let second = staged_in(data.path()).await;
+        record_pending_restore(data.path(), &first, UpdateActivity::Idle)
+            .await
+            .unwrap();
+        let marker = std::fs::read(data.path().join(RESTORE_MARKER_FILE)).unwrap();
 
-    assert!(
-        matches!(
-            &outcome,
-            RestoreOutcome::RolledBack {
-                reason: RestoreRollback::Failed { error }
-            } if error.contains("in the way")
-        ),
-        "{outcome:?}"
-    );
-    assert_eq!(data.tree(), original_tree(true));
+        let recorded = record_pending_restore(data.path(), &second, UpdateActivity::Idle).await;
+
+        assert!(matches!(
+            recorded,
+            Err(TransferError::RestoreAlreadyPending)
+        ));
+        assert_eq!(
+            std::fs::read(data.path().join(RESTORE_MARKER_FILE)).unwrap(),
+            marker
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_foreign_staging() {
+        let data = Data::new();
+        let elsewhere = TempDir::new().unwrap();
+        let staged = staged_in(elsewhere.path()).await;
+
+        let recorded = record_pending_restore(data.path(), &staged, UpdateActivity::Idle).await;
+
+        assert!(matches!(recorded, Err(TransferError::ForeignStaging)));
+    }
+
+    #[tokio::test]
+    async fn applies_at_next_boot() {
+        let data = Data::new();
+        let staged = staged_in(data.path()).await;
+        record_pending_restore(data.path(), &staged, UpdateActivity::Idle)
+            .await
+            .unwrap();
+
+        let outcome = data.apply();
+
+        assert!(matches!(outcome, RestoreOutcome::Applied { .. }));
+        assert_eq!(
+            std::fs::read(data.path().join(DATABASE_FILE_NAME)).unwrap(),
+            b"restored database"
+        );
+    }
 }

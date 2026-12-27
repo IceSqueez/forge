@@ -114,89 +114,116 @@ mod tests {
         resolve_folder(data, Some(configured)).await
     }
 
-    #[tokio::test]
-    async fn default_destination_is_created_inside_the_data_dir() {
-        let layout = Layout::new();
+    mod resolve_folder {
+        use rstest::rstest;
 
-        let folder = resolve_folder(&layout.data(), None).await.unwrap();
+        use super::*;
 
-        assert_eq!(
-            folder,
-            std::fs::canonicalize(backups_dir(&layout.data())).unwrap()
-        );
-    }
+        #[tokio::test]
+        async fn creates_default_inside_data_dir() {
+            let layout = Layout::new();
 
-    #[tokio::test]
-    async fn an_existing_custom_folder_resolves_to_its_canonical_path() {
-        let layout = Layout::new();
-        let custom = layout.outside("usb");
+            let folder = resolve_folder(&layout.data(), None).await.unwrap();
 
-        let folder = resolve(&layout.data(), &custom).await.unwrap();
-
-        assert_eq!(folder, std::fs::canonicalize(custom).unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_missing_custom_folder_fails_and_is_never_created() {
-        let layout = Layout::new();
-        let unplugged = layout.root.path().join("unplugged").join("backups");
-
-        let result = resolve(&layout.data(), &unplugged).await;
-
-        assert_eq!(
-            (result, unplugged.parent().unwrap().exists()),
-            (Err(FailureCategory::DestinationMissing), false)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_custom_destination_that_is_a_file_is_reported_missing() {
-        let layout = Layout::new();
-        let file = layout.root.path().join("not-a-folder");
-        std::fs::write(&file, b"x").unwrap();
-
-        assert_eq!(
-            resolve(&layout.data(), &file).await,
-            Err(FailureCategory::DestinationMissing)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_destination_inside_the_backed_up_scope_is_refused() {
-        let layout = Layout::new();
-        let data = layout.data();
-        let nested = data.join(MEDIA_DIR_NAME).join("backups");
-        std::fs::create_dir_all(&nested).unwrap();
-        std::fs::create_dir_all(data.join(OVERLAYS_DIR_NAME)).unwrap();
-        let traversal = data.join(OVERLAYS_DIR_NAME).join("..").join(MEDIA_DIR_NAME);
-        for candidate in [data.clone(), data.join(MEDIA_DIR_NAME), nested, traversal] {
             assert_eq!(
-                resolve(&data, &candidate).await,
-                Err(FailureCategory::DestinationInsideBackupScope),
-                "{candidate:?}"
+                folder,
+                std::fs::canonicalize(backups_dir(&layout.data())).unwrap()
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_sibling_whose_name_only_starts_like_a_scope_directory_is_allowed() {
-        let layout = Layout::new();
-        let lookalike = layout.data().join(format!("{MEDIA_DIR_NAME}-copies"));
-        std::fs::create_dir_all(&lookalike).unwrap();
+        #[tokio::test]
+        async fn returns_canonical_path_of_existing_custom_folder() {
+            let layout = Layout::new();
+            let custom = layout.outside("usb");
 
-        assert!(resolve(&layout.data(), &lookalike).await.is_ok());
-    }
+            let folder = resolve(&layout.data(), &custom).await.unwrap();
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_symlink_pointing_into_the_backed_up_scope_is_refused() {
-        let layout = Layout::new();
-        let link = layout.root.path().join("innocent-looking");
-        std::os::unix::fs::symlink(layout.data().join(MEDIA_DIR_NAME), &link).unwrap();
+            assert_eq!(folder, std::fs::canonicalize(custom).unwrap());
+        }
 
-        assert_eq!(
-            resolve(&layout.data(), &link).await,
-            Err(FailureCategory::DestinationInsideBackupScope)
-        );
+        #[tokio::test]
+        async fn fails_without_creating_missing_custom_folder() {
+            let layout = Layout::new();
+            let unplugged = layout.root.path().join("unplugged").join("backups");
+
+            let result = resolve(&layout.data(), &unplugged).await;
+
+            assert_eq!(
+                (result, unplugged.parent().unwrap().exists()),
+                (Err(FailureCategory::DestinationMissing), false)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_missing_when_custom_destination_is_file() {
+            let layout = Layout::new();
+            let file = layout.root.path().join("not-a-folder");
+            std::fs::write(&file, b"x").unwrap();
+
+            assert_eq!(
+                resolve(&layout.data(), &file).await,
+                Err(FailureCategory::DestinationMissing)
+            );
+        }
+
+        fn data_dir(data: &Path) -> PathBuf {
+            data.to_path_buf()
+        }
+
+        fn media_dir(data: &Path) -> PathBuf {
+            data.join(MEDIA_DIR_NAME)
+        }
+
+        fn nested_in_media(data: &Path) -> PathBuf {
+            let nested = data.join(MEDIA_DIR_NAME).join("backups");
+            std::fs::create_dir_all(&nested).unwrap();
+            nested
+        }
+
+        fn dot_dot_traversal(data: &Path) -> PathBuf {
+            std::fs::create_dir_all(data.join(OVERLAYS_DIR_NAME)).unwrap();
+            data.join(OVERLAYS_DIR_NAME).join("..").join(MEDIA_DIR_NAME)
+        }
+
+        #[rstest]
+        #[case::data_dir(data_dir)]
+        #[case::media_dir(media_dir)]
+        #[case::nested_in_media(nested_in_media)]
+        #[case::dot_dot_traversal(dot_dot_traversal)]
+        #[tokio::test]
+        async fn refuses_destination_inside_backup_scope(
+            #[case] candidate_in: fn(&Path) -> PathBuf,
+        ) {
+            let layout = Layout::new();
+            let data = layout.data();
+            let candidate = candidate_in(&data);
+
+            assert_eq!(
+                resolve(&data, &candidate).await,
+                Err(FailureCategory::DestinationInsideBackupScope)
+            );
+        }
+
+        #[tokio::test]
+        async fn allows_sibling_with_scope_name_prefix() {
+            let layout = Layout::new();
+            let lookalike = layout.data().join(format!("{MEDIA_DIR_NAME}-copies"));
+            std::fs::create_dir_all(&lookalike).unwrap();
+
+            assert!(resolve(&layout.data(), &lookalike).await.is_ok());
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn refuses_symlink_into_backup_scope() {
+            let layout = Layout::new();
+            let link = layout.root.path().join("innocent-looking");
+            std::os::unix::fs::symlink(layout.data().join(MEDIA_DIR_NAME), &link).unwrap();
+
+            assert_eq!(
+                resolve(&layout.data(), &link).await,
+                Err(FailureCategory::DestinationInsideBackupScope)
+            );
+        }
     }
 }

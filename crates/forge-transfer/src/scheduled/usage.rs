@@ -95,64 +95,68 @@ mod tests {
         root
     }
 
-    #[test]
-    fn storage_used_sums_each_category_including_database_sidecars() {
-        let data = populated();
+    mod measure {
+        use super::*;
 
-        assert_eq!(
-            measure(data.path(), None),
-            StorageUsed {
-                database: 123,
-                media: 42,
-                voices: 50,
-                overlays: 6,
-                assets: 7,
-                logs: 8,
-                backups: 9,
-                destination_outside_data_dir: 0,
-            }
-        );
-    }
+        #[test]
+        fn sums_each_category_including_database_sidecars() {
+            let data = populated();
 
-    #[test]
-    fn an_outside_destination_counts_only_its_bundles() {
-        let data = populated();
-        let usb = tempfile::tempdir().unwrap();
-        sized(&usb.path().join("forge-scheduled-a.forgebundle"), 30);
-        sized(&usb.path().join("holiday.mp4"), 1000);
+            assert_eq!(
+                measure(data.path(), None),
+                StorageUsed {
+                    database: 123,
+                    media: 42,
+                    voices: 50,
+                    overlays: 6,
+                    assets: 7,
+                    logs: 8,
+                    backups: 9,
+                    destination_outside_data_dir: 0,
+                }
+            );
+        }
 
-        let used = measure(data.path(), Some(usb.path()));
+        #[test]
+        fn counts_only_bundles_in_outside_destination() {
+            let data = populated();
+            let usb = tempfile::tempdir().unwrap();
+            sized(&usb.path().join("forge-scheduled-a.forgebundle"), 30);
+            sized(&usb.path().join("holiday.mp4"), 1000);
 
-        assert_eq!(used.destination_outside_data_dir, 30);
-    }
+            let used = measure(data.path(), Some(usb.path()));
 
-    #[test]
-    fn a_destination_inside_the_data_dir_is_not_counted_twice() {
-        let data = populated();
+            assert_eq!(used.destination_outside_data_dir, 30);
+        }
 
-        let used = measure(data.path(), Some(&data.path().join(BACKUPS_DIR_NAME)));
+        #[test]
+        fn skips_destination_inside_data_dir() {
+            let data = populated();
 
-        assert_eq!(used.destination_outside_data_dir, 0);
-    }
+            let used = measure(data.path(), Some(&data.path().join(BACKUPS_DIR_NAME)));
 
-    #[cfg(unix)]
-    #[test]
-    fn symlinked_content_is_not_followed() {
-        let data = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        sized(&elsewhere.path().join("huge.bin"), 5000);
-        std::fs::create_dir_all(data.path().join(MEDIA_DIR_NAME)).unwrap();
-        std::os::unix::fs::symlink(
-            elsewhere.path(),
-            data.path().join(MEDIA_DIR_NAME).join("linked-dir"),
-        )
-        .unwrap();
-        std::os::unix::fs::symlink(
-            elsewhere.path().join("huge.bin"),
-            data.path().join(MEDIA_DIR_NAME).join("linked-file"),
-        )
-        .unwrap();
+            assert_eq!(used.destination_outside_data_dir, 0);
+        }
 
-        assert_eq!(measure(data.path(), None).media, 0);
+        #[cfg(unix)]
+        #[test]
+        fn skips_symlinked_content() {
+            let data = tempfile::tempdir().unwrap();
+            let elsewhere = tempfile::tempdir().unwrap();
+            sized(&elsewhere.path().join("huge.bin"), 5000);
+            std::fs::create_dir_all(data.path().join(MEDIA_DIR_NAME)).unwrap();
+            std::os::unix::fs::symlink(
+                elsewhere.path(),
+                data.path().join(MEDIA_DIR_NAME).join("linked-dir"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(
+                elsewhere.path().join("huge.bin"),
+                data.path().join(MEDIA_DIR_NAME).join("linked-file"),
+            )
+            .unwrap();
+
+            assert_eq!(measure(data.path(), None).media, 0);
+        }
     }
 }

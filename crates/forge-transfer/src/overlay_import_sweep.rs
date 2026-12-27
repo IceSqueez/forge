@@ -219,189 +219,217 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_folder_without_a_marker_and_a_loose_file_are_left_alone() {
-        let rig = Rig::open().await;
-        let foreign = rig.folder("hand-made");
-        let loose = rig.root.join("readme.txt");
-        std::fs::write(&loose, b"notes").unwrap();
+    mod abandoned_imports {
+        use rstest::rstest;
 
-        let removed = rig.sweep().await.unwrap();
+        use super::*;
 
-        assert_eq!(removed, 0);
-        assert!(foreign.join("alert.css").exists());
-        assert!(loose.exists());
+        fn unmarked_folder(rig: &Rig) -> PathBuf {
+            rig.folder("hand-made").join("alert.css")
+        }
+
+        fn loose_file(rig: &Rig) -> PathBuf {
+            let loose = rig.root.join("readme.txt");
+            std::fs::write(&loose, b"notes").unwrap();
+            loose
+        }
+
+        #[rstest]
+        #[case::unmarked_folder(unmarked_folder)]
+        #[case::loose_file(loose_file)]
+        #[tokio::test]
+        async fn leaves_unmarked_entry_alone(#[case] entry_in: fn(&Rig) -> PathBuf) {
+            let rig = Rig::open().await;
+            let entry = entry_in(&rig);
+
+            let removed = rig.sweep().await.unwrap();
+
+            assert_eq!((removed, entry.exists()), (0, true));
+        }
+
+        #[tokio::test]
+        async fn removes_only_marker_when_row_exists() {
+            let rig = Rig::open().await;
+            let id = rig.stored_overlay().await;
+            let folder = rig.marked_folder(&id, LAPSED);
+
+            let removed = rig.sweep().await.unwrap();
+
+            assert_eq!(removed, 0);
+            assert!(folder.join("alert.css").exists());
+            assert!(!folder.join(PENDING_IMPORT_MARKER).exists());
+        }
+
+        #[tokio::test]
+        async fn removes_folder_when_marker_lapsed_and_row_missing() {
+            let rig = Rig::open().await;
+            let folder = rig.marked_folder("abandoned", LAPSED);
+
+            let removed = rig.sweep().await.unwrap();
+
+            assert_eq!(removed, 1);
+            assert!(!folder.exists());
+        }
+
+        #[tokio::test]
+        async fn keeps_marker_when_marker_recent_and_row_missing() {
+            let rig = Rig::open().await;
+            let folder = rig.marked_folder("in-progress", RECENT);
+
+            let removed = rig.sweep().await.unwrap();
+
+            assert_eq!(removed, 0);
+            assert!(folder.join("alert.css").exists());
+            assert!(folder.join(PENDING_IMPORT_MARKER).exists());
+        }
+
+        #[tokio::test]
+        async fn fails_without_removing_when_row_lookup_fails() {
+            let rig = Rig::open().await;
+            let folder = rig.marked_folder("unknown", LAPSED);
+            rig.backend.shutdown().await;
+
+            let swept = rig.sweep().await;
+
+            assert!(swept.is_err());
+            assert!(folder.join("alert.css").exists());
+        }
+
+        #[tokio::test]
+        async fn removes_nothing_when_root_missing() {
+            let rig = Rig::open().await;
+            std::fs::remove_dir(&rig.root).unwrap();
+
+            assert_eq!(rig.sweep().await.unwrap(), 0);
+        }
     }
 
-    #[tokio::test]
-    async fn a_marked_folder_whose_row_exists_loses_only_the_marker() {
-        let rig = Rig::open().await;
-        let id = rig.stored_overlay().await;
-        let folder = rig.marked_folder(&id, LAPSED);
+    mod set_aside_files {
+        use super::*;
 
-        let removed = rig.sweep().await.unwrap();
+        fn aside_name(file: &str, session: &str) -> String {
+            format!("{file}.{SET_ASIDE_EXTENSION}-{session}{SET_ASIDE_SESSION_SEPARATOR}x1y2z3")
+        }
 
-        assert_eq!(removed, 0);
-        assert!(folder.join("alert.css").exists());
-        assert!(!folder.join(PENDING_IMPORT_MARKER).exists());
-    }
+        fn uncommitted_marker(rig: &Rig, session: &str) -> PathBuf {
+            let marker = rig
+                .root
+                .join(format!("{UNCOMMITTED_IMPORT_PREFIX}{session}"));
+            std::fs::write(&marker, []).unwrap();
+            marker
+        }
 
-    #[tokio::test]
-    async fn an_old_marked_folder_without_a_row_is_removed() {
-        let rig = Rig::open().await;
-        let folder = rig.marked_folder("abandoned", LAPSED);
+        #[tokio::test]
+        async fn drops_old_file_when_import_committed() {
+            let rig = Rig::open().await;
+            let folder = rig.folder("overlay");
+            let aside = folder.join(aside_name("alert.css", "abc123"));
+            std::fs::write(&aside, b"old").unwrap();
 
-        let removed = rig.sweep().await.unwrap();
+            let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        assert_eq!(removed, 1);
-        assert!(!folder.exists());
-    }
+            assert_eq!(
+                swept,
+                SetAsideSweep {
+                    restored: 0,
+                    removed: 1
+                }
+            );
+            assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"body {}");
+            assert!(!aside.exists());
+        }
 
-    #[tokio::test]
-    async fn a_fresh_marked_folder_without_a_row_is_kept_marked() {
-        let rig = Rig::open().await;
-        let folder = rig.marked_folder("in-progress", RECENT);
+        #[tokio::test]
+        async fn restores_old_file_over_partial_when_import_interrupted() {
+            let rig = Rig::open().await;
+            let folder = rig.folder("overlay");
+            let aside = folder.join(aside_name("alert.css", "abc123"));
+            std::fs::write(&aside, b"old").unwrap();
+            let marker = uncommitted_marker(&rig, "abc123");
 
-        let removed = rig.sweep().await.unwrap();
+            let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        assert_eq!(removed, 0);
-        assert!(folder.join("alert.css").exists());
-        assert!(folder.join(PENDING_IMPORT_MARKER).exists());
-    }
+            assert_eq!(
+                swept,
+                SetAsideSweep {
+                    restored: 1,
+                    removed: 0
+                }
+            );
+            assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"old");
+            assert!(!aside.exists());
+            assert!(!marker.exists());
+        }
 
-    #[tokio::test]
-    async fn a_failed_row_lookup_fails_the_sweep_and_removes_nothing() {
-        let rig = Rig::open().await;
-        let folder = rig.marked_folder("unknown", LAPSED);
-        rig.backend.shutdown().await;
+        #[tokio::test]
+        async fn restores_old_file_when_replacement_never_landed() {
+            let rig = Rig::open().await;
+            let folder = rig.folder("overlay");
+            let aside = folder.join(aside_name("theme.css", "abc123"));
+            std::fs::write(&aside, b"old").unwrap();
+            uncommitted_marker(&rig, "abc123");
 
-        let swept = rig.sweep().await;
+            let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        assert!(swept.is_err());
-        assert!(folder.join("alert.css").exists());
-    }
+            assert_eq!(swept.restored, 1);
+            assert_eq!(std::fs::read(folder.join("theme.css")).unwrap(), b"old");
+        }
 
-    #[tokio::test]
-    async fn a_root_that_does_not_exist_yet_removes_nothing() {
-        let rig = Rig::open().await;
-        std::fs::remove_dir(&rig.root).unwrap();
+        #[tokio::test]
+        async fn ignores_other_session_marker_when_import_committed() {
+            let rig = Rig::open().await;
+            let folder = rig.folder("overlay");
+            std::fs::write(folder.join(aside_name("alert.css", "abc123")), b"old").unwrap();
+            let other = uncommitted_marker(&rig, "ffffff");
 
-        assert_eq!(rig.sweep().await.unwrap(), 0);
-    }
+            let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-    fn aside_name(file: &str, session: &str) -> String {
-        format!("{file}.{SET_ASIDE_EXTENSION}-{session}{SET_ASIDE_SESSION_SEPARATOR}x1y2z3")
-    }
+            assert_eq!(
+                swept,
+                SetAsideSweep {
+                    restored: 0,
+                    removed: 1
+                }
+            );
+            assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"body {}");
+            assert!(!other.exists());
+        }
 
-    fn uncommitted_marker(rig: &Rig, session: &str) -> PathBuf {
-        let marker = rig
-            .root
-            .join(format!("{UNCOMMITTED_IMPORT_PREFIX}{session}"));
-        std::fs::write(&marker, []).unwrap();
-        marker
-    }
+        #[tokio::test]
+        async fn restores_nested_set_aside_file() {
+            let rig = Rig::open().await;
+            let nested = rig.folder("overlay").join("img");
+            std::fs::create_dir(&nested).unwrap();
+            std::fs::write(nested.join(aside_name("logo.png", "abc123")), b"old").unwrap();
+            uncommitted_marker(&rig, "abc123");
 
-    #[tokio::test]
-    async fn a_committed_import_drops_the_old_file_and_keeps_the_new_one() {
-        let rig = Rig::open().await;
-        let folder = rig.folder("overlay");
-        let aside = folder.join(aside_name("alert.css", "abc123"));
-        std::fs::write(&aside, b"old").unwrap();
+            sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
+            assert_eq!(std::fs::read(nested.join("logo.png")).unwrap(), b"old");
+        }
 
-        assert_eq!(
-            swept,
-            SetAsideSweep {
-                restored: 0,
-                removed: 1
-            }
-        );
-        assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"body {}");
-        assert!(!aside.exists());
-    }
+        #[tokio::test]
+        async fn leaves_unrelated_files_alone() {
+            let rig = Rig::open().await;
+            let folder = rig.folder("overlay");
+            std::fs::write(folder.join(aside_name("alert.css", "abc123")), b"old").unwrap();
+            let unrelated = folder.join("notes.txt");
+            std::fs::write(&unrelated, b"keep").unwrap();
+            uncommitted_marker(&rig, "abc123");
 
-    #[tokio::test]
-    async fn an_interrupted_import_puts_the_old_file_over_the_partial_one() {
-        let rig = Rig::open().await;
-        let folder = rig.folder("overlay");
-        let aside = folder.join(aside_name("alert.css", "abc123"));
-        std::fs::write(&aside, b"old").unwrap();
-        let marker = uncommitted_marker(&rig, "abc123");
+            sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
+            assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep");
+        }
 
-        assert_eq!(
-            swept,
-            SetAsideSweep {
-                restored: 1,
-                removed: 0
-            }
-        );
-        assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"old");
-        assert!(!aside.exists());
-        assert!(!marker.exists());
-    }
+        #[tokio::test]
+        async fn sweeps_nothing_when_root_missing() {
+            let rig = Rig::open().await;
+            std::fs::remove_dir(&rig.root).unwrap();
 
-    #[tokio::test]
-    async fn an_interrupted_import_restores_a_file_whose_replacement_never_landed() {
-        let rig = Rig::open().await;
-        let folder = rig.folder("overlay");
-        let aside = folder.join(aside_name("theme.css", "abc123"));
-        std::fs::write(&aside, b"old").unwrap();
-        uncommitted_marker(&rig, "abc123");
+            let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
 
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
-
-        assert_eq!(swept.restored, 1);
-        assert_eq!(std::fs::read(folder.join("theme.css")).unwrap(), b"old");
-    }
-
-    #[tokio::test]
-    async fn another_sessions_marker_does_not_roll_back_a_committed_import() {
-        let rig = Rig::open().await;
-        let folder = rig.folder("overlay");
-        std::fs::write(folder.join(aside_name("alert.css", "abc123")), b"old").unwrap();
-        let other = uncommitted_marker(&rig, "ffffff");
-
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
-
-        assert_eq!(
-            swept,
-            SetAsideSweep {
-                restored: 0,
-                removed: 1
-            }
-        );
-        assert_eq!(std::fs::read(folder.join("alert.css")).unwrap(), b"body {}");
-        assert!(!other.exists());
-    }
-
-    #[tokio::test]
-    async fn nested_set_aside_files_are_found_and_unrelated_files_are_left() {
-        let rig = Rig::open().await;
-        let folder = rig.folder("overlay");
-        let nested = folder.join("img");
-        std::fs::create_dir(&nested).unwrap();
-        std::fs::write(nested.join(aside_name("logo.png", "abc123")), b"old").unwrap();
-        let unrelated = folder.join("notes.txt");
-        std::fs::write(&unrelated, b"keep").unwrap();
-        uncommitted_marker(&rig, "abc123");
-
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
-
-        assert_eq!(swept.restored, 1);
-        assert_eq!(std::fs::read(nested.join("logo.png")).unwrap(), b"old");
-        assert!(unrelated.exists());
-    }
-
-    #[tokio::test]
-    async fn a_missing_root_sweeps_nothing() {
-        let rig = Rig::open().await;
-        std::fs::remove_dir(&rig.root).unwrap();
-
-        let swept = sweep_set_aside_overlay_files(&rig.root).await.unwrap();
-
-        assert_eq!(swept, SetAsideSweep::default());
+            assert_eq!(swept, SetAsideSweep::default());
+        }
     }
 }

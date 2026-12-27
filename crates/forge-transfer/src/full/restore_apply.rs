@@ -307,21 +307,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_commit_whose_pre_restore_dir_name_is_not_utf8_still_requests_the_live_age_out() {
-        let data_dir = tempfile::tempdir().unwrap();
-        let snapshot_name = OsStr::from_bytes(b"forge-pre-restore-\xff");
+    mod commit {
+        use super::*;
 
-        let outcome = commit(
-            data_dir.path(),
-            committed_journal(data_dir.path(), snapshot_name),
-        );
+        #[test]
+        fn requests_age_out_when_pre_restore_name_not_utf8() {
+            let data_dir = tempfile::tempdir().unwrap();
+            let snapshot_name = OsStr::from_bytes(b"forge-pre-restore-\xff");
 
-        let marker = std::fs::read(data_dir.path().join(RESTORE_AGE_OUT_MARKER_FILE_NAME));
-        assert!(
-            matches!(outcome, Ok(RestoreOutcome::Applied { .. })),
-            "{outcome:?}"
-        );
-        assert_eq!(marker.unwrap(), b"");
+            let outcome = super::super::commit(
+                data_dir.path(),
+                committed_journal(data_dir.path(), snapshot_name),
+            );
+
+            let marker = std::fs::read(data_dir.path().join(RESTORE_AGE_OUT_MARKER_FILE_NAME));
+            assert_eq!(
+                (
+                    matches!(outcome, Ok(RestoreOutcome::Applied { .. })),
+                    marker.ok()
+                ),
+                (true, Some(Vec::new()))
+            );
+        }
     }
 }

@@ -49,5 +49,6 @@ forge-events = { path = "../forge-events" }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-support"] }
 forge-transfer = { path = ".", features = ["test-support"] }
+rstest = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }

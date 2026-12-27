@@ -181,246 +181,337 @@ fn interval() -> Duration {
     Duration::minutes(INTERVAL_MINUTES)
 }
 
-#[tokio::test]
-async fn a_disabled_schedule_publishes_disabled_and_writes_nothing() {
-    let fixture = Fixture::new().await;
-    let handle = fixture.spawn();
+mod disabled {
+    use super::*;
 
-    let status = settled(&handle, |status| status.storage_used.is_some()).await;
+    #[tokio::test]
+    async fn publishes_disabled_without_writing() {
+        let fixture = Fixture::new().await;
+        let handle = fixture.spawn();
 
-    assert_eq!(
-        (
-            status.state,
-            status.next_due,
-            bundles_in(&fixture.data_dir().join(BACKUPS_DIR_NAME))
-        ),
-        (ScheduleState::Disabled, None, Vec::<String>::new())
-    );
-    fixture.finish(handle).await;
+        let status = settled(&handle, |status| status.storage_used.is_some()).await;
+
+        assert_eq!(
+            (
+                status.state,
+                status.next_due,
+                bundles_in(&fixture.data_dir().join(BACKUPS_DIR_NAME))
+            ),
+            (ScheduleState::Disabled, None, Vec::<String>::new())
+        );
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn runs_missed_while_closed_catch_up_once_and_the_next_is_one_interval_later() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    let now = fixture.clock.now();
-    fixture.last_succeeded_at(now - Duration::days(3)).await;
-    let handle = fixture.spawn();
+mod catch_up {
+    use super::*;
 
-    let status = succeeded_at(&handle, now).await;
+    async fn caught_up() -> (
+        Fixture,
+        ScheduledBackupHandle,
+        OffsetDateTime,
+        ScheduledBackupStatus,
+    ) {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        let now = fixture.clock.now();
+        fixture.last_succeeded_at(now - Duration::days(3)).await;
+        let handle = fixture.spawn();
+        let status = succeeded_at(&handle, now).await;
+        (fixture, handle, now, status)
+    }
 
-    assert_eq!(
-        (
-            bundles_in(&fixture.folder()).len(),
-            status.state,
-            status.next_due
-        ),
-        (1, ScheduleState::Idle, Some(now + interval()))
-    );
-    fixture.finish(handle).await;
+    #[tokio::test]
+    async fn runs_missed_slots_once() {
+        let (fixture, handle, _, _) = caught_up().await;
+
+        assert_eq!(bundles_in(&fixture.folder()).len(), 1);
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn schedules_next_one_interval_later() {
+        let (fixture, handle, now, status) = caught_up().await;
+
+        assert_eq!(
+            (status.state, status.next_due),
+            (ScheduleState::Idle, Some(now + interval()))
+        );
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn a_due_run_with_unchanged_content_writes_no_second_bundle() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    let handle = fixture.spawn();
-    succeeded_at(&handle, fixture.clock.now()).await;
+mod due_run {
+    use super::*;
 
-    let later = fixture.clock.advance(interval() + Duration::minutes(1));
-    handle.storage_changed();
-    succeeded_at(&handle, later).await;
+    async fn skipped_while_held() -> (Fixture, ScheduledBackupHandle, ScheduledBackupStatus) {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        let guard = fixture.exclusivity.try_acquire().unwrap();
+        let now = fixture.clock.now();
+        let handle = fixture.spawn();
+        let skipped = settled(&handle, |status| status.next_due == Some(now + interval())).await;
+        drop(guard);
+        (fixture, handle, skipped)
+    }
 
-    assert_eq!(bundles_in(&fixture.folder()).len(), 1);
-    fixture.finish(handle).await;
+    #[tokio::test]
+    async fn writes_nothing_when_content_unchanged() {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        let handle = fixture.spawn();
+        succeeded_at(&handle, fixture.clock.now()).await;
+
+        let later = fixture.clock.advance(interval() + Duration::minutes(1));
+        handle.storage_changed();
+        succeeded_at(&handle, later).await;
+
+        assert_eq!(bundles_in(&fixture.folder()).len(), 1);
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn skips_to_next_due_when_transfer_held() {
+        let (fixture, handle, skipped) = skipped_while_held().await;
+
+        assert_eq!(
+            (
+                bundles_in(&fixture.folder()).len(),
+                skipped.last_success_at,
+                skipped.failure,
+            ),
+            (0, None, None)
+        );
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn runs_after_transfer_released() {
+        let (fixture, handle, _) = skipped_while_held().await;
+
+        let next = fixture.clock.advance(interval());
+        handle.storage_changed();
+        succeeded_at(&handle, next).await;
+
+        assert_eq!(bundles_in(&fixture.folder()).len(), 1);
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn backup_now_writes_even_when_nothing_changed_and_nothing_is_due() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    let handle = fixture.spawn();
-    succeeded_at(&handle, fixture.clock.now()).await;
+mod run_now {
+    use super::*;
 
-    let soon = fixture.clock.advance(Duration::minutes(1));
-    handle.run_now();
-    succeeded_at(&handle, soon).await;
+    #[tokio::test]
+    async fn writes_bundle_when_neither_due_nor_changed() {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        let handle = fixture.spawn();
+        succeeded_at(&handle, fixture.clock.now()).await;
 
-    assert_eq!(bundles_in(&fixture.folder()).len(), 2);
-    fixture.finish(handle).await;
+        let soon = fixture.clock.advance(Duration::minutes(1));
+        handle.run_now();
+        succeeded_at(&handle, soon).await;
+
+        assert_eq!(bundles_in(&fixture.folder()).len(), 2);
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn a_due_run_finding_the_transfer_held_skips_to_the_next_due_time() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    let guard = fixture.exclusivity.try_acquire().unwrap();
-    let now = fixture.clock.now();
-    let handle = fixture.spawn();
+mod failure_streak {
+    use super::*;
 
-    let skipped = settled(&handle, |status| status.next_due == Some(now + interval())).await;
-    let while_held = (
-        bundles_in(&fixture.folder()).len(),
-        skipped.last_success_at,
-        skipped.failure,
-    );
-    drop(guard);
-    let next = fixture.clock.advance(interval());
-    handle.storage_changed();
-    succeeded_at(&handle, next).await;
+    struct Unplugged {
+        fixture: Fixture,
+        handle: ScheduledBackupHandle,
+        folder: PathBuf,
+        first: forge_transfer::FailureStreak,
+        second: forge_transfer::FailureStreak,
+    }
 
-    assert_eq!(
-        (while_held, bundles_in(&fixture.folder()).len()),
-        ((0, None, None), 1)
-    );
-    fixture.finish(handle).await;
-}
+    async fn failed_twice() -> Unplugged {
+        let fixture = Fixture::new().await;
+        let folder = fixture.dir.path().join("unplugged");
+        fixture.enable_into(&folder).await;
+        let handle = fixture.spawn();
+        let first = failed_attempts(&handle, 1).await.failure.unwrap();
+        fixture.clock.advance(interval());
+        handle.storage_changed();
+        let second = failed_attempts(&handle, 2).await.failure.unwrap();
+        Unplugged {
+            fixture,
+            handle,
+            folder,
+            first,
+            second,
+        }
+    }
 
-#[tokio::test]
-async fn a_missing_destination_grows_a_failure_streak_until_a_run_succeeds() {
-    let fixture = Fixture::new().await;
-    let unplugged = fixture.dir.path().join("unplugged");
-    fixture.enable_into(&unplugged).await;
-    let handle = fixture.spawn();
+    #[tokio::test]
+    async fn grows_while_destination_missing() {
+        let unplugged = failed_twice().await;
 
-    let first = failed_attempts(&handle, 1).await.failure.unwrap();
-    fixture.clock.advance(interval());
-    handle.storage_changed();
-    let second = failed_attempts(&handle, 2).await.failure.unwrap();
-    let never_created = !unplugged.exists();
-    std::fs::create_dir_all(&unplugged).unwrap();
-    let recovered_at = fixture.clock.advance(interval());
-    handle.storage_changed();
-    let recovered = succeeded_at(&handle, recovered_at).await;
-
-    assert_eq!(
-        (
-            (first.category, second.category),
-            second.since == first.since,
-            never_created,
-            recovered.failure
-        ),
-        (
+        assert_eq!(
+            (unplugged.first.category, unplugged.second.category),
             (
                 FailureCategory::DestinationMissing,
                 FailureCategory::DestinationMissing
-            ),
-            true,
-            true,
-            None
-        )
-    );
-    fixture.finish(handle).await;
+            )
+        );
+        unplugged.fixture.finish(unplugged.handle).await;
+    }
+
+    #[tokio::test]
+    async fn keeps_since_across_attempts() {
+        let unplugged = failed_twice().await;
+
+        assert_eq!(unplugged.second.since, unplugged.first.since);
+        unplugged.fixture.finish(unplugged.handle).await;
+    }
+
+    #[tokio::test]
+    async fn clears_on_success() {
+        let unplugged = failed_twice().await;
+        std::fs::create_dir_all(&unplugged.folder).unwrap();
+
+        let recovered_at = unplugged.fixture.clock.advance(interval());
+        unplugged.handle.storage_changed();
+        let recovered = succeeded_at(&unplugged.handle, recovered_at).await;
+
+        assert_eq!(recovered.failure, None);
+        unplugged.fixture.finish(unplugged.handle).await;
+    }
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn a_read_only_destination_fails_as_not_writable_and_leaves_no_file() {
-    use std::os::unix::fs::PermissionsExt;
+mod failure {
+    use super::*;
 
-    let fixture = Fixture::new().await;
-    let locked = fixture.dir.path().join("locked");
-    std::fs::create_dir_all(&locked).unwrap();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-    fixture.enable_into(&locked).await;
-    let handle = fixture.spawn();
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn reports_not_writable_without_file_when_destination_read_only() {
+        use std::os::unix::fs::PermissionsExt;
 
-    let streak = failed_attempts(&handle, 1).await.failure.unwrap();
-    let left = std::fs::read_dir(&locked).unwrap().count();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fixture = Fixture::new().await;
+        let locked = fixture.dir.path().join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        fixture.enable_into(&locked).await;
+        let handle = fixture.spawn();
 
-    assert_eq!(
-        (streak.category, left),
-        (FailureCategory::DestinationNotWritable, 0)
-    );
-    fixture.finish(handle).await;
+        let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+        let left = std::fs::read_dir(&locked).unwrap().count();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(
+            (streak.category, left),
+            (FailureCategory::DestinationNotWritable, 0)
+        );
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn reports_key_missing_when_enabled_without_key() {
+        let fixture = Fixture::new().await;
+        fixture.write(&BACKUP_SCHEDULE_ENABLED, &true).await;
+        let handle = fixture.spawn();
+
+        let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+
+        assert_eq!(streak.category, FailureCategory::KeyMissing);
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn reports_key_unreadable_without_bundle_when_stored_key_corrupted() {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        fixture
+            .seed_raw(&BACKUP_SCHEDULE_KEY, "{\"recipient\":")
+            .await;
+        let handle = fixture.spawn();
+
+        let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+
+        assert_eq!(
+            (streak.category, bundles_in(&fixture.folder())),
+            (FailureCategory::KeyUnreadable, Vec::<String>::new())
+        );
+        fixture.finish(handle).await;
+    }
+
+    #[tokio::test]
+    async fn reports_key_outdated_without_bundle_when_stored_key_classic() {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        fixture
+            .store_key(&ScheduleKey::decode(CLASSIC_KEY).unwrap())
+            .await;
+        let handle = fixture.spawn();
+
+        let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+
+        assert_eq!(
+            (streak.category, bundles_in(&fixture.folder())),
+            (FailureCategory::KeyOutdated, Vec::<String>::new())
+        );
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn an_enabled_schedule_without_a_key_fails_as_key_missing() {
-    let fixture = Fixture::new().await;
-    fixture.write(&BACKUP_SCHEDULE_ENABLED, &true).await;
-    let handle = fixture.spawn();
+mod success {
+    use super::*;
 
-    let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+    #[tokio::test]
+    async fn prunes_bundles_beyond_retention() {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        fixture.write(&BACKUP_SCHEDULE_KEEP_NEWEST, &1).await;
+        fixture.write(&BACKUP_SCHEDULE_KEEP_DAILY_DAYS, &0).await;
+        let handle = fixture.spawn();
+        succeeded_at(&handle, fixture.clock.now()).await;
+        let first = bundles_in(&fixture.folder());
 
-    assert_eq!(streak.category, FailureCategory::KeyMissing);
-    fixture.finish(handle).await;
+        let soon = fixture.clock.advance(Duration::minutes(1));
+        handle.run_now();
+        let status = succeeded_at(&handle, soon).await;
+        let remaining = bundles_in(&fixture.folder());
+
+        assert_eq!(
+            (remaining.len(), remaining == first, status.prune_failures),
+            (1, false, 0)
+        );
+        fixture.finish(handle).await;
+    }
 }
 
-#[tokio::test]
-async fn a_corrupted_stored_key_fails_as_key_unreadable_and_writes_no_bundle() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    fixture
-        .seed_raw(&BACKUP_SCHEDULE_KEY, "{\"recipient\":")
-        .await;
-    let handle = fixture.spawn();
+mod suspend {
+    use super::*;
 
-    let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+    async fn suspended() -> (Fixture, ScheduledBackupHandle, ScheduledBackupStatus) {
+        let fixture = Fixture::new().await;
+        fixture.enable_into(&fixture.folder()).await;
+        let handle = fixture.spawn();
+        succeeded_at(&handle, fixture.clock.now()).await;
+        handle.set_suspended(true);
+        let status = settled(&handle, |status| status.state == ScheduleState::Suspended).await;
+        (fixture, handle, status)
+    }
 
-    assert_eq!(
-        (streak.category, bundles_in(&fixture.folder())),
-        (FailureCategory::KeyUnreadable, Vec::<String>::new())
-    );
-    fixture.finish(handle).await;
-}
+    #[tokio::test]
+    async fn publishes_suspended_without_next_due() {
+        let (fixture, handle, status) = suspended().await;
 
-#[tokio::test]
-async fn a_stored_classic_key_fails_as_key_outdated_and_writes_no_bundle() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    fixture
-        .store_key(&ScheduleKey::decode(CLASSIC_KEY).unwrap())
-        .await;
-    let handle = fixture.spawn();
+        assert_eq!(status.next_due, None);
+        fixture.finish(handle).await;
+    }
 
-    let streak = failed_attempts(&handle, 1).await.failure.unwrap();
+    #[tokio::test]
+    async fn resume_restores_idle_with_next_due() {
+        let (fixture, handle, _) = suspended().await;
 
-    assert_eq!(
-        (streak.category, bundles_in(&fixture.folder())),
-        (FailureCategory::KeyOutdated, Vec::<String>::new())
-    );
-    fixture.finish(handle).await;
-}
+        handle.set_suspended(false);
+        let resumed = settled(&handle, |status| status.state == ScheduleState::Idle).await;
 
-#[tokio::test]
-async fn a_successful_write_prunes_older_scheduled_bundles_beyond_retention() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    fixture.write(&BACKUP_SCHEDULE_KEEP_NEWEST, &1).await;
-    fixture.write(&BACKUP_SCHEDULE_KEEP_DAILY_DAYS, &0).await;
-    let handle = fixture.spawn();
-    succeeded_at(&handle, fixture.clock.now()).await;
-    let first = bundles_in(&fixture.folder());
-
-    let soon = fixture.clock.advance(Duration::minutes(1));
-    handle.run_now();
-    let status = succeeded_at(&handle, soon).await;
-    let remaining = bundles_in(&fixture.folder());
-
-    assert_eq!(
-        (remaining.len(), remaining == first, status.prune_failures),
-        (1, false, 0)
-    );
-    fixture.finish(handle).await;
-}
-
-#[tokio::test]
-async fn suspending_publishes_suspended_without_a_next_due_and_resuming_restores_idle() {
-    let fixture = Fixture::new().await;
-    fixture.enable_into(&fixture.folder()).await;
-    let handle = fixture.spawn();
-    succeeded_at(&handle, fixture.clock.now()).await;
-
-    handle.set_suspended(true);
-    let suspended = settled(&handle, |status| status.state == ScheduleState::Suspended).await;
-    handle.set_suspended(false);
-    let resumed = settled(&handle, |status| status.state == ScheduleState::Idle).await;
-
-    assert_eq!(
-        (suspended.next_due, resumed.next_due.is_some()),
-        (None, true)
-    );
-    fixture.finish(handle).await;
+        assert!(resumed.next_due.is_some());
+        fixture.finish(handle).await;
+    }
 }

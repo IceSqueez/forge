@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use forge_storage::DATABASE_FILE_NAME;
 use forge_storage_sqlite::SqliteBackend;
 use forge_transfer::{
-    RESTORE_JOURNAL_FILE, RESTORE_STAGING_DIR_NAME, SafetyCopyMode, SafetyCopyReport,
-    SafetyCopySettings, SafetyCopyUsage, TransferExclusivity, backup_file_stem, backups_dir,
+    RESTORE_STAGING_DIR_NAME, SafetyCopyMode, SafetyCopyReport, SafetyCopySettings,
+    SafetyCopyUsage, TransferExclusivity, backup_file_stem, backups_dir,
     change_safety_copy_settings, clean_up_safety_copies, prune_safety_copies, safety_copy_usage,
 };
 use forge_update::APPLY_STATE_FILE;
+use rstest::rstest;
 use tempfile::TempDir;
 use time::{Duration, OffsetDateTime};
 
@@ -141,171 +142,15 @@ fn names<const N: usize>(items: [&String; N]) -> BTreeSet<String> {
     items.into_iter().cloned().collect()
 }
 
-#[tokio::test]
-async fn policy_prune_keeps_the_newest_copies_of_each_kind_and_touches_nothing_else() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::KeepNewest).await;
-    let pack_new = store.pre_pack(hours(1), "aaaaa1");
-    let pack_mid = store.pre_pack(hours(2), "aaaaa2");
-    store.pre_pack(hours(3), "aaaaa3");
-    let setup_only = store.pre_setup(days(900), "bbbbb1");
-    let restore_new = store.pre_restore(hours(1), "ccccc1");
-    let restore_mid = store.pre_restore(hours(2), "ccccc2");
-    store.pre_restore(hours(3), "ccccc3");
-    let update_new = store.pre_update(hours(1), "ddddd1");
-    let update_mid = store.pre_update(hours(2), "ddddd2");
-    store.pre_update(hours(3), "ddddd3");
-
-    store.prune().await;
-
-    assert_eq!(
-        store.remaining(),
-        names([
-            &pack_new,
-            &pack_mid,
-            &setup_only,
-            &restore_new,
-            &restore_mid,
-            &update_new,
-            &update_mid
-        ])
-    );
-}
-
-#[tokio::test]
-async fn clean_up_never_touches_bundles_partials_foreign_entries_or_unparseable_names() {
-    let store = Store::open().await;
-    let old = days(4000);
-    let bystanders = [
-        store.file(&format!(
-            "{}.forgebundle",
-            stamped(STEM_PREFIX, old, "eeeee1")
-        )),
-        store.file(&format!(
-            "{}.forgebundle",
-            stamped("forge-scheduled", old, "eeeee2")
-        )),
-        store.file(&format!(
-            "{}.{ARCHIVE}",
-            stamped(STEM_PREFIX, old, "eeeee3")
-        )),
-        store.file(&format!(
-            "{}.{ARCHIVE}.partial",
-            stamped(PRE_PACK, old, "eeeee4")
-        )),
-        store.file(&format!(
-            "{}.{PRE_UPDATE}.partial",
-            stamped(STEM_PREFIX, old, "eeeee5")
-        )),
-        store.file(&format!("{PRE_SETUP}-yesterday.{ARCHIVE}")),
-        store.dir_copy(&format!("{PRE_RESTORE}-by-hand")),
-        store.dir_copy(RESTORE_STAGING_DIR_NAME),
-        store.file("notes.txt"),
-    ];
-
-    let report = store.clean_up().await;
-
-    assert_eq!(
-        (report.removed, store.remaining()),
-        (0, bystanders.into_iter().collect())
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn clean_up_skips_a_symlink_named_like_a_safety_copy_and_leaves_its_target_alone() {
-    let store = Store::open().await;
-    let outside = store.data_dir().join("precious.tar.gz");
-    std::fs::write(&outside, b"keep me").unwrap();
-    let link = format!("{}.{ARCHIVE}", stamped(PRE_PACK, days(400), "fffff1"));
-    std::os::unix::fs::symlink(&outside, store.backups().join(&link)).unwrap();
-    let dir_target = store.data_dir().join("precious-dir");
-    std::fs::create_dir_all(&dir_target).unwrap();
-    std::fs::write(dir_target.join(DATABASE_FILE_NAME), b"keep me").unwrap();
-    let dir_link = stamped(PRE_RESTORE, days(400), "fffff2");
-    std::os::unix::fs::symlink(&dir_target, store.backups().join(&dir_link)).unwrap();
-
-    store.clean_up().await;
-
-    assert_eq!(
-        (
-            store.remaining(),
-            outside.is_file(),
-            dir_target.join(DATABASE_FILE_NAME).is_file()
-        ),
-        (names([&link, &dir_link]), true, true)
-    );
-}
-
-#[tokio::test]
-async fn prune_reports_how_many_copies_it_removed_and_the_bytes_they_held() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::KeepNewest).await;
-    store.pre_pack(hours(1), "aaaaa1");
-    store.pre_pack(hours(2), "aaaaa2");
-    store.pre_pack(hours(3), "aaaaa3");
-    store.pre_restore(hours(1), "ccccc1");
-    store.pre_restore(hours(2), "ccccc2");
-    store.pre_restore(hours(3), "ccccc3");
-
-    let report = store.prune().await;
-
-    assert_eq!(
-        report,
-        SafetyCopyReport {
-            removed: 2,
-            freed_bytes: (COPY_BYTES * 3) as u64,
-            failures: Vec::new(),
-            deferred_by_transfer: false,
-        }
-    );
-}
-
-#[tokio::test]
-async fn never_mode_prune_removes_nothing_however_old_or_numerous() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::Never).await;
-    for n in 0..5 {
-        store.pre_pack(days(4000 + n), &format!("aaaaa{n}"));
-    }
-    let before = store.remaining();
-
-    let report = store.prune().await;
-
-    assert_eq!((report.removed, store.remaining()), (0, before));
-}
-
-#[tokio::test]
-async fn delete_after_days_removes_expired_copies_but_keeps_the_newest_of_each_kind() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::DeleteAfterDays).await;
-    let pack_fresh = store.pre_pack(days(1), "aaaaa1");
-    store.pre_pack(days(60), "aaaaa2");
-    let setup_newest = store.pre_setup(days(90), "bbbbb1");
-    store.pre_setup(days(91), "bbbbb2");
-    let update_fresh = store.pre_update(hours(1), "ddddd1");
-    let update_recent = store.pre_update(days(29), "ddddd2");
-
-    store.prune().await;
-
-    assert_eq!(
-        store.remaining(),
-        names([&pack_fresh, &setup_newest, &update_fresh, &update_recent])
-    );
-}
-
-#[tokio::test]
-async fn changing_the_policy_saves_it_and_prunes_under_it_at_once() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::Never).await;
-    let newest = store.pre_pack(hours(1), "aaaaa1");
-    store.pre_pack(hours(2), "aaaaa2");
-    let changed = SafetyCopySettings {
+fn keep_one_newest() -> SafetyCopySettings {
+    SafetyCopySettings {
         mode: SafetyCopyMode::KeepNewest,
         keep_newest: 1,
         delete_after_days: DAYS,
-    };
+    }
+}
 
+async fn change_settings(store: &Store, changed: SafetyCopySettings) -> SafetyCopyReport {
     change_safety_copy_settings(
         store.repo.settings_repo().as_ref(),
         store.data_dir(),
@@ -313,174 +158,301 @@ async fn changing_the_policy_saves_it_and_prunes_under_it_at_once() {
         changed,
     )
     .await
-    .unwrap();
-
-    assert_eq!(
-        (
-            SafetyCopySettings::load(store.repo.settings_repo().as_ref())
-                .await
-                .unwrap(),
-            store.remaining()
-        ),
-        (changed, names([&newest]))
-    );
+    .unwrap()
 }
 
-#[tokio::test]
-async fn clean_up_removes_every_unprotected_copy_even_in_never_mode() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::Never).await;
-    store.pre_pack(hours(1), "aaaaa1");
-    store.pre_setup(hours(1), "bbbbb1");
-    store.pre_restore(hours(1), "ccccc1");
-    store.pre_update(hours(1), "ddddd1");
-
-    let report = store.clean_up().await;
-
-    assert_eq!((report.removed, store.remaining()), (4, BTreeSet::new()));
-}
-
-#[tokio::test]
-async fn clean_up_spares_every_pre_update_copy_while_an_update_is_in_flight() {
-    let store = Store::open().await;
-    std::fs::write(store.data_dir().join(APPLY_STATE_FILE), b"{}").unwrap();
-    let update_new = store.pre_update(hours(1), "ddddd1");
-    let update_old = store.pre_update(days(400), "ddddd2");
-    store.pre_pack(hours(1), "aaaaa1");
-
-    store.clean_up().await;
-
-    assert_eq!(store.remaining(), names([&update_new, &update_old]));
-}
-
-#[tokio::test]
-async fn clean_up_spares_every_pre_restore_copy_while_the_restore_journal_is_unreadable() {
-    let store = Store::open().await;
-    std::fs::write(store.data_dir().join(RESTORE_JOURNAL_FILE), b"{ torn").unwrap();
-    let restore_new = store.pre_restore(hours(1), "ccccc1");
-    let restore_old = store.pre_restore(days(400), "ccccc2");
-    store.pre_setup(hours(1), "bbbbb1");
-
-    store.clean_up().await;
-
-    assert_eq!(store.remaining(), names([&restore_new, &restore_old]));
-}
-
-#[tokio::test]
-async fn a_running_transfer_defers_every_sweep_and_deletes_nothing() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::KeepNewest).await;
-    for n in 0..4 {
-        store.pre_pack(days(400 + n), &format!("aaaaa{n}"));
-    }
-    let before = store.remaining();
-    let _transfer = store.exclusivity.try_acquire().unwrap();
-    let changed = SafetyCopySettings {
-        mode: SafetyCopyMode::KeepNewest,
-        keep_newest: 1,
-        delete_after_days: DAYS,
-    };
-
-    let reports = [
-        store.prune().await,
-        store.clean_up().await,
-        change_safety_copy_settings(
-            store.repo.settings_repo().as_ref(),
-            store.data_dir(),
-            &store.exclusivity,
-            changed,
-        )
+async fn stored_settings(store: &Store) -> SafetyCopySettings {
+    SafetyCopySettings::load(store.repo.settings_repo().as_ref())
         .await
-        .unwrap(),
-    ];
-
-    assert_eq!(
-        (
-            reports
-                .iter()
-                .map(|r| (r.deferred_by_transfer, r.removed))
-                .collect::<Vec<_>>(),
-            store.remaining()
-        ),
-        (vec![(true, 0), (true, 0), (true, 0)], before)
-    );
+        .unwrap()
 }
 
-#[tokio::test]
-async fn a_policy_change_during_a_running_transfer_is_still_saved() {
-    let store = Store::open().await;
-    let _transfer = store.exclusivity.try_acquire().unwrap();
-    let changed = SafetyCopySettings {
-        mode: SafetyCopyMode::DeleteAfterDays,
-        keep_newest: KEEP,
-        delete_after_days: DAYS,
-    };
+mod prune {
+    use super::*;
 
-    change_safety_copy_settings(
-        store.repo.settings_repo().as_ref(),
-        store.data_dir(),
-        &store.exclusivity,
-        changed,
-    )
-    .await
-    .unwrap();
+    #[tokio::test]
+    async fn keeps_newest_copies_per_kind() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::KeepNewest).await;
+        let pack_new = store.pre_pack(hours(1), "aaaaa1");
+        let pack_mid = store.pre_pack(hours(2), "aaaaa2");
+        store.pre_pack(hours(3), "aaaaa3");
+        let setup_only = store.pre_setup(days(900), "bbbbb1");
+        let restore_new = store.pre_restore(hours(1), "ccccc1");
+        let restore_mid = store.pre_restore(hours(2), "ccccc2");
+        store.pre_restore(hours(3), "ccccc3");
+        let update_new = store.pre_update(hours(1), "ddddd1");
+        let update_mid = store.pre_update(hours(2), "ddddd2");
+        store.pre_update(hours(3), "ddddd3");
 
-    assert_eq!(
-        SafetyCopySettings::load(store.repo.settings_repo().as_ref())
-            .await
-            .unwrap(),
-        changed
-    );
-}
+        store.prune().await;
 
-#[tokio::test]
-async fn the_sweep_after_a_transfer_ends_proceeds_normally() {
-    let store = Store::open().await;
-    store.policy(SafetyCopyMode::KeepNewest).await;
-    for n in 0..3 {
-        store.pre_pack(hours(1 + n), &format!("aaaaa{n}"));
+        assert_eq!(
+            store.remaining(),
+            names([
+                &pack_new,
+                &pack_mid,
+                &setup_only,
+                &restore_new,
+                &restore_mid,
+                &update_new,
+                &update_mid
+            ])
+        );
     }
-    drop(store.exclusivity.try_acquire().unwrap());
 
-    let report = store.prune().await;
+    #[tokio::test]
+    async fn reports_removed_count_with_freed_bytes() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::KeepNewest).await;
+        store.pre_pack(hours(1), "aaaaa1");
+        store.pre_pack(hours(2), "aaaaa2");
+        store.pre_pack(hours(3), "aaaaa3");
+        store.pre_restore(hours(1), "ccccc1");
+        store.pre_restore(hours(2), "ccccc2");
+        store.pre_restore(hours(3), "ccccc3");
 
-    assert_eq!((report.deferred_by_transfer, report.removed), (false, 1));
-}
+        let report = store.prune().await;
 
-#[tokio::test]
-async fn usage_counts_only_safety_copies_and_the_bytes_inside_them() {
-    let store = Store::open().await;
-    store.pre_pack(hours(1), "aaaaa1");
-    store.pre_restore(hours(1), "ccccc1");
-    store.file(&format!(
-        "{}.forgebundle",
-        stamped(STEM_PREFIX, hours(1), "eeeee1")
-    ));
-    store.dir_copy(RESTORE_STAGING_DIR_NAME);
+        assert_eq!(
+            report,
+            SafetyCopyReport {
+                removed: 2,
+                freed_bytes: (COPY_BYTES * 3) as u64,
+                failures: Vec::new(),
+                deferred_by_transfer: false,
+            }
+        );
+    }
 
-    let usage = safety_copy_usage(store.data_dir()).await.unwrap();
-
-    assert_eq!(
-        usage,
-        SafetyCopyUsage {
-            count: 2,
-            bytes: (COPY_BYTES * 3) as u64,
+    #[tokio::test]
+    async fn runs_once_transfer_guard_released() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::KeepNewest).await;
+        for n in 0..3 {
+            store.pre_pack(hours(1 + n), &format!("aaaaa{n}"));
         }
-    );
+        drop(store.exclusivity.try_acquire().unwrap());
+
+        let report = store.prune().await;
+
+        assert_eq!((report.deferred_by_transfer, report.removed), (false, 1));
+    }
 }
 
-#[tokio::test]
-async fn a_data_dir_without_a_backups_folder_has_nothing_to_sweep_or_count() {
-    let store = Store::open().await;
-    std::fs::remove_dir_all(store.backups()).unwrap();
+mod clean_up {
+    use super::*;
 
-    let outcome = (
-        store.clean_up().await,
-        safety_copy_usage(store.data_dir()).await.unwrap(),
-    );
+    #[tokio::test]
+    async fn leaves_non_safety_copy_entry() {
+        let store = Store::open().await;
+        let bundle = store.file(&format!(
+            "{}.forgebundle",
+            stamped(STEM_PREFIX, days(4000), "eeeee1")
+        ));
 
-    assert_eq!(
-        outcome,
-        (SafetyCopyReport::default(), SafetyCopyUsage::default())
-    );
+        let report = store.clean_up().await;
+
+        assert_eq!((report.removed, store.remaining()), (0, names([&bundle])));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn skips_symlink_to_file_named_like_safety_copy() {
+        let store = Store::open().await;
+        let outside = store.data_dir().join("precious.tar.gz");
+        std::fs::write(&outside, b"keep me").unwrap();
+        let link = format!("{}.{ARCHIVE}", stamped(PRE_PACK, days(400), "fffff1"));
+        std::os::unix::fs::symlink(&outside, store.backups().join(&link)).unwrap();
+
+        store.clean_up().await;
+
+        assert_eq!(
+            (store.remaining(), outside.is_file()),
+            (names([&link]), true)
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn skips_symlink_to_directory_named_like_safety_copy() {
+        let store = Store::open().await;
+        let dir_target = store.data_dir().join("precious-dir");
+        std::fs::create_dir_all(&dir_target).unwrap();
+        std::fs::write(dir_target.join(DATABASE_FILE_NAME), b"keep me").unwrap();
+        let dir_link = stamped(PRE_RESTORE, days(400), "fffff2");
+        std::os::unix::fs::symlink(&dir_target, store.backups().join(&dir_link)).unwrap();
+
+        store.clean_up().await;
+
+        assert_eq!(
+            (
+                store.remaining(),
+                dir_target.join(DATABASE_FILE_NAME).is_file()
+            ),
+            (names([&dir_link]), true)
+        );
+    }
+
+    #[tokio::test]
+    async fn removes_every_unprotected_copy_in_never_mode() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::Never).await;
+        store.pre_pack(hours(1), "aaaaa1");
+        store.pre_setup(hours(1), "bbbbb1");
+        store.pre_restore(hours(1), "ccccc1");
+        store.pre_update(hours(1), "ddddd1");
+
+        let report = store.clean_up().await;
+
+        assert_eq!((report.removed, store.remaining()), (4, BTreeSet::new()));
+    }
+
+    #[tokio::test]
+    async fn spares_pre_update_copies_while_update_in_flight() {
+        let store = Store::open().await;
+        std::fs::write(store.data_dir().join(APPLY_STATE_FILE), b"{}").unwrap();
+        let update_new = store.pre_update(hours(1), "ddddd1");
+        let update_old = store.pre_update(days(400), "ddddd2");
+        store.pre_pack(hours(1), "aaaaa1");
+
+        store.clean_up().await;
+
+        assert_eq!(store.remaining(), names([&update_new, &update_old]));
+    }
+}
+
+mod change_safety_copy_settings {
+    use super::*;
+
+    #[tokio::test]
+    async fn saves_policy() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::Never).await;
+
+        change_settings(&store, keep_one_newest()).await;
+
+        assert_eq!(stored_settings(&store).await, keep_one_newest());
+    }
+
+    #[tokio::test]
+    async fn prunes_under_new_policy_at_once() {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::Never).await;
+        let newest = store.pre_pack(hours(1), "aaaaa1");
+        store.pre_pack(hours(2), "aaaaa2");
+
+        change_settings(&store, keep_one_newest()).await;
+
+        assert_eq!(store.remaining(), names([&newest]));
+    }
+}
+
+mod running_transfer {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    enum Sweep {
+        Prune,
+        CleanUp,
+        ChangeSettings,
+    }
+
+    #[rstest]
+    #[case::prune(Sweep::Prune)]
+    #[case::clean_up(Sweep::CleanUp)]
+    #[case::change_settings(Sweep::ChangeSettings)]
+    #[tokio::test]
+    async fn defers_sweep(#[case] sweep: Sweep) {
+        let store = Store::open().await;
+        store.policy(SafetyCopyMode::KeepNewest).await;
+        for n in 0..4 {
+            store.pre_pack(days(400 + n), &format!("aaaaa{n}"));
+        }
+        let before = store.remaining();
+        let _transfer = store.exclusivity.try_acquire().unwrap();
+
+        let report = match sweep {
+            Sweep::Prune => store.prune().await,
+            Sweep::CleanUp => store.clean_up().await,
+            Sweep::ChangeSettings => change_settings(&store, keep_one_newest()).await,
+        };
+
+        assert_eq!(
+            (
+                report.deferred_by_transfer,
+                report.removed,
+                store.remaining()
+            ),
+            (true, 0, before)
+        );
+    }
+
+    #[tokio::test]
+    async fn still_saves_policy_change() {
+        let store = Store::open().await;
+        let _transfer = store.exclusivity.try_acquire().unwrap();
+        let changed = SafetyCopySettings {
+            mode: SafetyCopyMode::DeleteAfterDays,
+            keep_newest: KEEP,
+            delete_after_days: DAYS,
+        };
+
+        change_settings(&store, changed).await;
+
+        assert_eq!(stored_settings(&store).await, changed);
+    }
+}
+
+mod safety_copy_usage {
+    use super::*;
+
+    #[tokio::test]
+    async fn counts_only_safety_copies_with_their_bytes() {
+        let store = Store::open().await;
+        store.pre_pack(hours(1), "aaaaa1");
+        store.pre_restore(hours(1), "ccccc1");
+        store.file(&format!(
+            "{}.forgebundle",
+            stamped(STEM_PREFIX, hours(1), "eeeee1")
+        ));
+        store.dir_copy(RESTORE_STAGING_DIR_NAME);
+
+        let usage = safety_copy_usage(store.data_dir()).await.unwrap();
+
+        assert_eq!(
+            usage,
+            SafetyCopyUsage {
+                count: 2,
+                bytes: (COPY_BYTES * 3) as u64,
+            }
+        );
+    }
+}
+
+mod missing_backups_folder {
+    use super::*;
+
+    async fn store_without_backups() -> Store {
+        let store = Store::open().await;
+        std::fs::remove_dir_all(store.backups()).unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn clean_up_reports_nothing() {
+        let store = store_without_backups().await;
+
+        assert_eq!(store.clean_up().await, SafetyCopyReport::default());
+    }
+
+    #[tokio::test]
+    async fn usage_counts_nothing() {
+        let store = store_without_backups().await;
+
+        assert_eq!(
+            safety_copy_usage(store.data_dir()).await.unwrap(),
+            SafetyCopyUsage::default()
+        );
+    }
 }

@@ -233,7 +233,7 @@ fn trigger_name_match(trigger: &TriggerDocument, inventory: &PackInventory) -> O
 
 #[cfg(test)]
 mod tests {
-    use forge_storage::OverlayId;
+    use rstest::rstest;
 
     use super::*;
     use crate::documents::model::{
@@ -244,8 +244,6 @@ mod tests {
         OWNED_TRIGGER, PLAIN_TRIGGER, action, clip, global, no_documents, overlay, queue, script,
         trigger,
     };
-    use forge_storage::MediaFormat;
-    use forge_types::{QueueId, TriggerInstanceId};
 
     fn only_item(documents: &PackDocuments, inventory: &PackInventory) -> DetectedItem {
         let mut detected = detect_conflicts(documents, inventory);
@@ -253,245 +251,323 @@ mod tests {
         detected.remove(0)
     }
 
-    fn trigger_conflict(
-        pack: &forge_types::TriggerInstance,
-        inventory: &PackInventory,
-    ) -> DetectedItem {
-        let mut documents = no_documents();
-        documents.triggers.push(TriggerDocument::of(pack));
-        only_item(&documents, inventory)
+    fn conflict_and_archived(item: DetectedItem) -> (PackConflict, bool) {
+        (item.conflict, item.archived)
     }
 
-    #[test]
-    fn a_queue_conflict_prefers_the_id_over_the_name() {
-        let local = queue("Alerts");
-        let mut inventory = PackInventory::default();
-        inventory.queues.insert(local.id, local.clone());
-        let renamed = {
-            let mut same_id = local.clone();
-            same_id.name = "Renamed".to_owned();
-            same_id
-        };
-        let cases = [
-            (local.clone(), PackConflict::IdMatch),
-            (renamed, PackConflict::IdMatch),
-            (
-                queue("Alerts"),
-                PackConflict::NameMatch {
-                    local_id: local.id.to_string(),
-                },
-            ),
-            (queue("Elsewhere"), PackConflict::Clear),
-        ];
-        for (pack, expected) in cases {
+    mod queue {
+        use forge_types::Queue;
+
+        use super::*;
+
+        fn same_id(local: &Queue) -> Queue {
+            local.clone()
+        }
+
+        fn same_id_renamed(local: &Queue) -> Queue {
+            Queue {
+                name: "Renamed".to_owned(),
+                ..local.clone()
+            }
+        }
+
+        fn same_name(_: &Queue) -> Queue {
+            queue("Alerts")
+        }
+
+        fn no_match(_: &Queue) -> Queue {
+            queue("Elsewhere")
+        }
+
+        #[rstest]
+        #[case::same_id(same_id, |_: &Queue| PackConflict::IdMatch)]
+        #[case::same_id_renamed(same_id_renamed, |_: &Queue| PackConflict::IdMatch)]
+        #[case::same_name(same_name, |local: &Queue| PackConflict::NameMatch { local_id: local.id.to_string() })]
+        #[case::no_match(no_match, |_: &Queue| PackConflict::Clear)]
+        fn detects_conflict(
+            #[case] pack_of: fn(&Queue) -> Queue,
+            #[case] expected: fn(&Queue) -> PackConflict,
+        ) {
+            let local = queue("Alerts");
+            let mut inventory = PackInventory::default();
+            inventory.queues.insert(local.id, local.clone());
             let mut documents = no_documents();
-            documents.queues.push(QueueDocument::of(&pack));
+            documents.queues.push(QueueDocument::of(&pack_of(&local)));
+
+            assert_eq!(only_item(&documents, &inventory).conflict, expected(&local));
+        }
+    }
+
+    mod script {
+        use forge_storage::ScriptRecord;
+
+        use super::*;
+
+        struct Local {
+            live: ScriptRecord,
+            archived: ScriptRecord,
+        }
+
+        #[rstest]
+        #[case::live_id(|local: &Local| local.live.clone(), |_: &Local| PackConflict::IdMatch, false)]
+        #[case::archived_id(|local: &Local| local.archived.clone(), |_: &Local| PackConflict::IdMatch, true)]
+        #[case::archived_name(
+            |_: &Local| script("archived"),
+            |local: &Local| PackConflict::NameMatch { local_id: local.archived.id.to_string() },
+            true
+        )]
+        #[case::no_match(|_: &Local| script("fresh"), |_: &Local| PackConflict::Clear, false)]
+        fn detects_conflict(
+            #[case] pack_of: fn(&Local) -> ScriptRecord,
+            #[case] expected: fn(&Local) -> PackConflict,
+            #[case] archived: bool,
+        ) {
+            let local = Local {
+                live: script("live"),
+                archived: script("archived"),
+            };
+            let mut inventory = PackInventory::default();
+            inventory
+                .scripts
+                .insert(local.live.name.clone(), local.live.clone());
+            inventory
+                .archived_scripts
+                .insert(local.archived.name.clone(), local.archived.clone());
+            let mut documents = no_documents();
+            documents.scripts.push(ScriptDocument::of(&pack_of(&local)));
+
             assert_eq!(
-                only_item(&documents, &inventory).conflict,
-                expected,
-                "{}",
-                pack.name
+                conflict_and_archived(only_item(&documents, &inventory)),
+                (expected(&local), archived)
             );
         }
     }
 
-    #[test]
-    fn a_script_conflict_reports_an_archived_local_row() {
-        let live = script("live");
-        let archived = script("archived");
-        let mut inventory = PackInventory::default();
-        inventory.scripts.insert(live.name.clone(), live.clone());
-        inventory
-            .archived_scripts
-            .insert(archived.name.clone(), archived.clone());
-        let cases = [
-            (live.clone(), PackConflict::IdMatch, false),
-            (archived.clone(), PackConflict::IdMatch, true),
-            (
-                script("archived"),
-                PackConflict::NameMatch {
-                    local_id: archived.id.to_string(),
-                },
-                true,
-            ),
-            (script("fresh"), PackConflict::Clear, false),
-        ];
-        for (pack, conflict, is_archived) in cases {
-            let mut documents = no_documents();
-            documents.scripts.push(ScriptDocument::of(&pack));
-            let item = only_item(&documents, &inventory);
-            assert_eq!((item.conflict, item.archived), (conflict, is_archived));
-        }
-    }
+    mod global {
+        use super::*;
 
-    #[test]
-    fn a_global_conflicts_by_name_alone_and_an_archived_one_says_so() {
-        let mut inventory = PackInventory::default();
-        inventory.globals.insert("live".to_owned(), global("live"));
-        inventory
-            .archived_globals
-            .insert("old".to_owned(), global("old"));
-        for (name, conflict, archived) in [
-            ("live", PackConflict::IdMatch, false),
-            ("old", PackConflict::IdMatch, true),
-            ("fresh", PackConflict::Clear, false),
-        ] {
+        #[rstest]
+        #[case::live("live", PackConflict::IdMatch, false)]
+        #[case::archived("old", PackConflict::IdMatch, true)]
+        #[case::no_match("fresh", PackConflict::Clear, false)]
+        fn detects_conflict_by_name(
+            #[case] name: &str,
+            #[case] conflict: PackConflict,
+            #[case] archived: bool,
+        ) {
+            let mut inventory = PackInventory::default();
+            inventory.globals.insert("live".to_owned(), global("live"));
+            inventory
+                .archived_globals
+                .insert("old".to_owned(), global("old"));
             let mut documents = no_documents();
             documents.globals.push(GlobalDocument::of(&global(name)));
-            let item = only_item(&documents, &inventory);
+
             assert_eq!(
-                (item.conflict, item.archived),
-                (conflict, archived),
-                "{name}"
+                conflict_and_archived(only_item(&documents, &inventory)),
+                (conflict, archived)
             );
         }
     }
 
-    #[test]
-    fn a_stock_trigger_matches_by_kind_whatever_its_name_is() {
-        let local = trigger(PLAIN_TRIGGER, "Local label", false);
-        let mut inventory = PackInventory::default();
-        inventory.triggers.insert(local.id, local.clone());
-        assert_eq!(
-            trigger_conflict(&trigger(PLAIN_TRIGGER, "Pack label", false), &inventory).conflict,
-            PackConflict::NameMatch {
-                local_id: local.id.to_string()
-            }
-        );
-    }
+    mod trigger {
+        use forge_types::TriggerInstance;
 
-    #[test]
-    fn a_user_defined_trigger_also_needs_the_same_name_to_match() {
-        let local = trigger(PLAIN_TRIGGER, "Mine", true);
-        let mut inventory = PackInventory::default();
-        inventory.triggers.insert(local.id, local.clone());
-        assert_eq!(
-            trigger_conflict(&trigger(PLAIN_TRIGGER, "Mine", true), &inventory).conflict,
-            PackConflict::NameMatch {
-                local_id: local.id.to_string()
-            }
-        );
-        assert_eq!(
-            trigger_conflict(&trigger(PLAIN_TRIGGER, "Other", true), &inventory).conflict,
-            PackConflict::Clear
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn triggers_of_a_different_kind_or_authorship_never_match_by_name() {
-        let local = trigger(PLAIN_TRIGGER, "Same", false);
-        let mut inventory = PackInventory::default();
-        inventory.triggers.insert(local.id, local);
-        for pack in [
-            trigger(OWNED_TRIGGER, "Same", false),
-            trigger(PLAIN_TRIGGER, "Same", true),
-        ] {
+        fn conflict_with(local: &TriggerInstance, pack: &TriggerInstance) -> PackConflict {
+            let mut inventory = PackInventory::default();
+            inventory.triggers.insert(local.id, local.clone());
+            let mut documents = no_documents();
+            documents.triggers.push(TriggerDocument::of(pack));
+            only_item(&documents, &inventory).conflict
+        }
+
+        #[test]
+        fn matches_stock_trigger_by_kind_regardless_of_name() {
+            let local = trigger(PLAIN_TRIGGER, "Local label", false);
+
             assert_eq!(
-                trigger_conflict(&pack, &inventory).conflict,
+                conflict_with(&local, &trigger(PLAIN_TRIGGER, "Pack label", false)),
+                PackConflict::NameMatch {
+                    local_id: local.id.to_string()
+                }
+            );
+        }
+
+        #[test]
+        fn matches_user_defined_trigger_with_same_name() {
+            let local = trigger(PLAIN_TRIGGER, "Mine", true);
+
+            assert_eq!(
+                conflict_with(&local, &trigger(PLAIN_TRIGGER, "Mine", true)),
+                PackConflict::NameMatch {
+                    local_id: local.id.to_string()
+                }
+            );
+        }
+
+        #[test]
+        fn reports_clear_for_user_defined_trigger_with_other_name() {
+            let local = trigger(PLAIN_TRIGGER, "Mine", true);
+
+            assert_eq!(
+                conflict_with(&local, &trigger(PLAIN_TRIGGER, "Other", true)),
                 PackConflict::Clear
             );
         }
-    }
 
-    #[test]
-    fn an_archived_trigger_with_the_same_id_is_an_id_match() {
-        let local = trigger(PLAIN_TRIGGER, "Gone", false);
-        let mut inventory = PackInventory::default();
-        inventory.archived_triggers.insert(local.id, local.clone());
-        let item = trigger_conflict(&local, &inventory);
-        assert_eq!(
-            (item.conflict, item.archived),
-            (PackConflict::IdMatch, true)
-        );
-    }
+        #[rstest]
+        #[case::different_kind(trigger(OWNED_TRIGGER, "Same", false))]
+        #[case::different_authorship(trigger(PLAIN_TRIGGER, "Same", true))]
+        fn never_matches_by_name_across(#[case] pack: TriggerInstance) {
+            let local = trigger(PLAIN_TRIGGER, "Same", false);
 
-    #[test]
-    fn an_action_conflict_covers_live_archived_and_named_rows() {
-        let queue_id = QueueId::new();
-        let live = action("live", queue_id, Vec::new());
-        let archived = action("archived", queue_id, Vec::new());
-        let mut inventory = PackInventory::default();
-        inventory.actions.insert(live.id, live.clone());
-        inventory
-            .archived_actions
-            .insert(archived.id, archived.clone());
-        let cases = [
-            (live.clone(), PackConflict::IdMatch, false),
-            (archived, PackConflict::IdMatch, true),
-            (
-                action("live", queue_id, Vec::new()),
-                PackConflict::NameMatch {
-                    local_id: live.id.to_string(),
-                },
-                false,
-            ),
-            (
-                action("fresh", queue_id, Vec::new()),
-                PackConflict::Clear,
-                false,
-            ),
-        ];
-        for (pack, conflict, is_archived) in cases {
+            assert_eq!(conflict_with(&local, &pack), PackConflict::Clear);
+        }
+
+        #[test]
+        fn reports_id_match_for_archived_trigger() {
+            let local = trigger(PLAIN_TRIGGER, "Gone", false);
+            let mut inventory = PackInventory::default();
+            inventory.archived_triggers.insert(local.id, local.clone());
             let mut documents = no_documents();
-            documents
-                .actions
-                .push(ActionDocument::of(&pack, Vec::<TriggerInstanceId>::new()));
-            let item = only_item(&documents, &inventory);
-            assert_eq!((item.conflict, item.archived), (conflict, is_archived));
+            documents.triggers.push(TriggerDocument::of(&local));
+
+            assert_eq!(
+                conflict_and_archived(only_item(&documents, &inventory)),
+                (PackConflict::IdMatch, true)
+            );
         }
     }
 
-    #[test]
-    fn a_clip_and_an_overlay_conflict_by_id_then_by_name() {
-        let local_clip = clip("Ding");
-        let local_overlay = overlay("local-overlay", "Alert box");
-        let mut inventory = PackInventory::default();
-        inventory.clips.insert(local_clip.id, local_clip.clone());
-        inventory
-            .overlays
-            .insert(OverlayId::new("local-overlay"), local_overlay.clone());
-        let mut documents = no_documents();
-        for pack in [local_clip.clone(), clip("Ding")] {
-            documents
-                .clips
-                .push(ClipDocument::of(&pack, ClipSourceDocument::Missing));
+    mod action {
+        use forge_types::{Action, QueueId, TriggerInstanceId};
+
+        use super::*;
+
+        struct Local {
+            queue_id: QueueId,
+            live: Action,
+            archived: Action,
         }
-        for pack in [local_overlay, overlay("pack-overlay", "Alert box")] {
-            documents
-                .overlays
-                .push(OverlayDocument::of(&pack, Vec::new()));
+
+        #[rstest]
+        #[case::live_id(|local: &Local| local.live.clone(), |_: &Local| PackConflict::IdMatch, false)]
+        #[case::archived_id(|local: &Local| local.archived.clone(), |_: &Local| PackConflict::IdMatch, true)]
+        #[case::same_name(
+            |local: &Local| action("live", local.queue_id, Vec::new()),
+            |local: &Local| PackConflict::NameMatch { local_id: local.live.id.to_string() },
+            false
+        )]
+        #[case::no_match(
+            |local: &Local| action("fresh", local.queue_id, Vec::new()),
+            |_: &Local| PackConflict::Clear,
+            false
+        )]
+        fn detects_conflict(
+            #[case] pack_of: fn(&Local) -> Action,
+            #[case] expected: fn(&Local) -> PackConflict,
+            #[case] archived: bool,
+        ) {
+            let queue_id = QueueId::new();
+            let local = Local {
+                queue_id,
+                live: action("live", queue_id, Vec::new()),
+                archived: action("archived", queue_id, Vec::new()),
+            };
+            let mut inventory = PackInventory::default();
+            inventory.actions.insert(local.live.id, local.live.clone());
+            inventory
+                .archived_actions
+                .insert(local.archived.id, local.archived.clone());
+            let mut documents = no_documents();
+            documents.actions.push(ActionDocument::of(
+                &pack_of(&local),
+                Vec::<TriggerInstanceId>::new(),
+            ));
+
+            assert_eq!(
+                conflict_and_archived(only_item(&documents, &inventory)),
+                (expected(&local), archived)
+            );
         }
-        let conflicts: Vec<PackConflict> = detect_conflicts(&documents, &inventory)
-            .into_iter()
-            .map(|item| item.conflict)
-            .collect();
-        assert_eq!(
-            conflicts,
-            [
-                PackConflict::IdMatch,
-                PackConflict::NameMatch {
-                    local_id: local_clip.id.to_string()
-                },
-                PackConflict::IdMatch,
-                PackConflict::NameMatch {
-                    local_id: "local-overlay".to_owned()
-                },
-            ]
-        );
     }
 
-    #[test]
-    fn media_never_conflicts_because_it_is_content_addressed() {
-        let mut documents = no_documents();
-        documents.media.push(MediaDocument {
-            id: "blob".to_owned(),
-            label: "Ding".to_owned(),
-            format: MediaFormat::Ogg,
-            file: "media/blob".to_owned(),
-        });
-        assert_eq!(
-            only_item(&documents, &PackInventory::default()).conflict,
-            PackConflict::Clear
-        );
+    mod clip {
+        use forge_storage::StoredClip;
+
+        use super::*;
+
+        #[rstest]
+        #[case::same_id(|local: &StoredClip| local.clone(), |_: &StoredClip| PackConflict::IdMatch)]
+        #[case::same_name(
+            |_: &StoredClip| clip("Ding"),
+            |local: &StoredClip| PackConflict::NameMatch { local_id: local.id.to_string() }
+        )]
+        fn detects_id_then_name_conflict(
+            #[case] pack_of: fn(&StoredClip) -> StoredClip,
+            #[case] expected: fn(&StoredClip) -> PackConflict,
+        ) {
+            let local = clip("Ding");
+            let mut inventory = PackInventory::default();
+            inventory.clips.insert(local.id, local.clone());
+            let mut documents = no_documents();
+            documents.clips.push(ClipDocument::of(
+                &pack_of(&local),
+                ClipSourceDocument::Missing,
+            ));
+
+            assert_eq!(only_item(&documents, &inventory).conflict, expected(&local));
+        }
+    }
+
+    mod overlay {
+        use forge_storage::OverlayId;
+
+        use super::*;
+
+        #[rstest]
+        #[case::same_id("local-overlay", PackConflict::IdMatch)]
+        #[case::same_name(
+            "pack-overlay",
+            PackConflict::NameMatch { local_id: "local-overlay".to_owned() }
+        )]
+        fn detects_id_then_name_conflict(#[case] pack_id: &str, #[case] expected: PackConflict) {
+            let mut inventory = PackInventory::default();
+            inventory.overlays.insert(
+                OverlayId::new("local-overlay"),
+                overlay("local-overlay", "Alert box"),
+            );
+            let mut documents = no_documents();
+            documents.overlays.push(OverlayDocument::of(
+                &overlay(pack_id, "Alert box"),
+                Vec::new(),
+            ));
+
+            assert_eq!(only_item(&documents, &inventory).conflict, expected);
+        }
+    }
+
+    mod media {
+        use forge_storage::MediaFormat;
+
+        use super::*;
+
+        #[test]
+        fn never_conflicts() {
+            let mut documents = no_documents();
+            documents.media.push(MediaDocument {
+                id: "blob".to_owned(),
+                label: "Ding".to_owned(),
+                format: MediaFormat::Ogg,
+                file: "media/blob".to_owned(),
+            });
+
+            assert_eq!(
+                only_item(&documents, &PackInventory::default()).conflict,
+                PackConflict::Clear
+            );
+        }
     }
 }

@@ -13,10 +13,11 @@ use common::SQLITE_KEY;
 
 const PASSPHRASE: &str = "correct horse battery staple";
 
-const KEY_OVERRIDE_TEST: &str = "backup_key_override_test::full_backup_packs_the_overridden_credentials_key_instead_of_the_data_dir_one";
+const KEY_OVERRIDE_TEST: &str =
+    "backup_key_override_test::packs_overridden_credentials_key_instead_of_data_dir_key";
 
 #[tokio::test]
-async fn full_backup_packs_the_overridden_credentials_key_instead_of_the_data_dir_one() {
+async fn packs_overridden_credentials_key_instead_of_data_dir_key() {
     let Some(overridden) = common::key_file_of_this_child_run() else {
         let keys = tempfile::tempdir().unwrap();
         common::rerun_in_child_with_key_file(KEY_OVERRIDE_TEST, &keys.path().join("forge.key"));

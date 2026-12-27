@@ -82,163 +82,216 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_second_acquire_fails_while_the_first_guard_lives() {
-        let exclusivity = TransferExclusivity::new();
-        let _guard = exclusivity.try_acquire();
+    mod try_acquire {
+        use super::*;
 
-        assert!(exclusivity.try_acquire().is_none());
-    }
+        #[test]
+        fn fails_while_guard_held() {
+            let exclusivity = TransferExclusivity::new();
+            let _guard = exclusivity.try_acquire();
 
-    #[test]
-    fn a_guard_taken_through_one_clone_blocks_every_other_clone_until_dropped() {
-        let scheduler = TransferExclusivity::new();
-        let manual = scheduler.clone();
-        let guard = scheduler.try_acquire().unwrap();
-
-        let while_held = (manual.is_held(), manual.try_acquire().is_some());
-        drop(guard);
-        let after_release = (manual.is_held(), manual.try_acquire().is_some());
-
-        assert_eq!((while_held, after_release), ((true, false), (false, true)));
-    }
-
-    #[tokio::test]
-    async fn waiting_on_a_free_exclusivity_takes_it_at_once() {
-        let exclusivity = TransferExclusivity::new();
-
-        let _guard = exclusivity.acquire_when_free().await;
-
-        assert!(exclusivity.try_acquire().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_waiter_stays_parked_while_held_and_takes_the_guard_on_release() {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let waiting = exclusivity.clone();
-        let waiter = tokio::spawn(async move { waiting.acquire_when_free().await });
-        let_waiters_run().await;
-        let parked_while_held = !waiter.is_finished();
-
-        drop(running);
-        let _taken = waiter.await.unwrap();
-
-        assert_eq!(
-            (parked_while_held, exclusivity.try_acquire().is_none()),
-            (true, true)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_waiter_beaten_to_the_release_keeps_waiting_for_the_next_one() {
-        let exclusivity = TransferExclusivity::new();
-        let first = exclusivity.try_acquire().unwrap();
-        let waiting = exclusivity.clone();
-        let waiter = tokio::spawn(async move { waiting.acquire_when_free().await });
-        let_waiters_run().await;
-
-        drop(first);
-        let regrabbed = exclusivity.try_acquire().unwrap();
-        let_waiters_run().await;
-        let parked_after_losing = !waiter.is_finished();
-        drop(regrabbed);
-        let _taken = waiter.await.unwrap();
-
-        assert_eq!((parked_after_losing, exclusivity.is_held()), (true, true));
-    }
-
-    #[tokio::test]
-    async fn two_waiters_take_the_guard_one_release_at_a_time() {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let spawn_waiter = |exclusivity: TransferExclusivity| {
-            tokio::spawn(async move { exclusivity.acquire_when_free().await })
-        };
-        let first = spawn_waiter(exclusivity.clone());
-        let second = spawn_waiter(exclusivity.clone());
-        let_waiters_run().await;
-
-        drop(running);
-        let_waiters_run().await;
-        let finished_after_one_release =
-            usize::from(first.is_finished()) + usize::from(second.is_finished());
-        let (winner, loser) = if first.is_finished() {
-            (first, second)
-        } else {
-            (second, first)
-        };
-        drop(winner.await.unwrap());
-        let _last = loser.await.unwrap();
-
-        assert_eq!(
-            (finished_after_one_release, exclusivity.is_held()),
-            (1, true)
-        );
-    }
-
-    async fn signalled(watch: &mut super::TransferHeldWatch) -> bool {
-        tokio::select! {
-            biased;
-            changed = watch.changed() => changed.is_some(),
-            () = std::future::ready(()) => false,
+            assert!(exclusivity.try_acquire().is_none());
         }
     }
 
-    #[tokio::test]
-    async fn taking_and_releasing_the_guard_each_signal_the_watchers() {
-        let exclusivity = TransferExclusivity::new();
-        let mut watch = exclusivity.watch_held();
+    mod clones {
+        use super::*;
 
-        let guard = exclusivity.try_acquire().unwrap();
-        let on_acquire = (signalled(&mut watch).await, exclusivity.is_held());
-        drop(guard);
-        let on_release = (signalled(&mut watch).await, exclusivity.is_held());
+        #[test]
+        fn block_each_other_while_guard_held() {
+            let scheduler = TransferExclusivity::new();
+            let manual = scheduler.clone();
+            let _guard = scheduler.try_acquire().unwrap();
 
-        assert_eq!((on_acquire, on_release), ((true, true), (true, false)));
+            assert_eq!(
+                (manual.is_held(), manual.try_acquire().is_some()),
+                (true, false)
+            );
+        }
+
+        #[test]
+        fn acquire_after_guard_dropped() {
+            let scheduler = TransferExclusivity::new();
+            let manual = scheduler.clone();
+            drop(scheduler.try_acquire().unwrap());
+
+            assert_eq!(
+                (manual.is_held(), manual.try_acquire().is_some()),
+                (false, true)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_refused_take_and_an_idle_lock_do_not_signal() {
-        let exclusivity = TransferExclusivity::new();
-        let mut watch = exclusivity.watch_held();
-        let quiet_while_idle = !signalled(&mut watch).await;
-        let _guard = exclusivity.try_acquire().unwrap();
-        signalled(&mut watch).await;
+    mod acquire_when_free {
+        use super::*;
 
-        let refused = exclusivity.try_acquire();
+        #[tokio::test]
+        async fn takes_free_exclusivity_at_once() {
+            let exclusivity = TransferExclusivity::new();
 
-        assert_eq!(
-            (
-                quiet_while_idle,
-                refused.is_none(),
-                signalled(&mut watch).await
-            ),
-            (true, true, false)
-        );
+            let _guard = exclusivity.acquire_when_free().await;
+
+            assert!(exclusivity.try_acquire().is_none());
+        }
+
+        #[tokio::test]
+        async fn stays_parked_while_held() {
+            let exclusivity = TransferExclusivity::new();
+            let _running = exclusivity.try_acquire().unwrap();
+            let waiting = exclusivity.clone();
+            let waiter = tokio::spawn(async move { waiting.acquire_when_free().await });
+
+            let_waiters_run().await;
+
+            assert!(!waiter.is_finished());
+        }
+
+        #[tokio::test]
+        async fn takes_guard_on_release() {
+            let exclusivity = TransferExclusivity::new();
+            let running = exclusivity.try_acquire().unwrap();
+            let waiting = exclusivity.clone();
+            let waiter = tokio::spawn(async move { waiting.acquire_when_free().await });
+            let_waiters_run().await;
+
+            drop(running);
+            let _taken = waiter.await.unwrap();
+
+            assert!(exclusivity.try_acquire().is_none());
+        }
+
+        #[tokio::test]
+        async fn keeps_waiting_when_beaten_to_release() {
+            let exclusivity = TransferExclusivity::new();
+            let first = exclusivity.try_acquire().unwrap();
+            let waiting = exclusivity.clone();
+            let waiter = tokio::spawn(async move { waiting.acquire_when_free().await });
+            let_waiters_run().await;
+
+            drop(first);
+            let regrabbed = exclusivity.try_acquire().unwrap();
+            let_waiters_run().await;
+            let parked_after_losing = !waiter.is_finished();
+            drop(regrabbed);
+            let _taken = waiter.await.unwrap();
+
+            assert_eq!((parked_after_losing, exclusivity.is_held()), (true, true));
+        }
+
+        #[tokio::test]
+        async fn hands_guard_to_one_waiter_per_release() {
+            let exclusivity = TransferExclusivity::new();
+            let running = exclusivity.try_acquire().unwrap();
+            let spawn_waiter = |exclusivity: TransferExclusivity| {
+                tokio::spawn(async move { exclusivity.acquire_when_free().await })
+            };
+            let first = spawn_waiter(exclusivity.clone());
+            let second = spawn_waiter(exclusivity.clone());
+            let_waiters_run().await;
+
+            drop(running);
+            let_waiters_run().await;
+            let finished_after_one_release =
+                usize::from(first.is_finished()) + usize::from(second.is_finished());
+            let (winner, loser) = if first.is_finished() {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            drop(winner.await.unwrap());
+            let _last = loser.await.unwrap();
+
+            assert_eq!(
+                (finished_after_one_release, exclusivity.is_held()),
+                (1, true)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_burst_of_take_release_take_wakes_the_watcher_to_the_final_held_state() {
-        let exclusivity = TransferExclusivity::new();
-        let mut watch = exclusivity.watch_held();
+    mod watch_held {
+        use super::*;
 
-        drop(exclusivity.try_acquire().unwrap());
-        let _again = exclusivity.try_acquire().unwrap();
+        async fn signalled(watch: &mut super::super::TransferHeldWatch) -> bool {
+            tokio::select! {
+                biased;
+                changed = watch.changed() => changed.is_some(),
+                () = std::future::ready(()) => false,
+            }
+        }
 
-        assert_eq!(
-            (signalled(&mut watch).await, exclusivity.is_held()),
-            (true, true)
-        );
-    }
+        #[tokio::test]
+        async fn signals_on_acquire() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
 
-    #[tokio::test]
-    async fn a_waiter_taking_the_guard_signals_the_watchers() {
-        let exclusivity = TransferExclusivity::new();
-        let mut watch = exclusivity.watch_held();
+            let _guard = exclusivity.try_acquire().unwrap();
 
-        let _guard = exclusivity.acquire_when_free().await;
+            assert_eq!(
+                (signalled(&mut watch).await, exclusivity.is_held()),
+                (true, true)
+            );
+        }
 
-        assert!(signalled(&mut watch).await);
+        #[tokio::test]
+        async fn signals_on_release() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
+            let guard = exclusivity.try_acquire().unwrap();
+            signalled(&mut watch).await;
+
+            drop(guard);
+
+            assert_eq!(
+                (signalled(&mut watch).await, exclusivity.is_held()),
+                (true, false)
+            );
+        }
+
+        #[tokio::test]
+        async fn stays_quiet_while_idle() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
+
+            assert!(!signalled(&mut watch).await);
+        }
+
+        #[tokio::test]
+        async fn stays_quiet_on_refused_take() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
+            let _guard = exclusivity.try_acquire().unwrap();
+            signalled(&mut watch).await;
+
+            let refused = exclusivity.try_acquire();
+
+            assert_eq!(
+                (refused.is_none(), signalled(&mut watch).await),
+                (true, false)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_final_held_state_after_burst() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
+
+            drop(exclusivity.try_acquire().unwrap());
+            let _again = exclusivity.try_acquire().unwrap();
+
+            assert_eq!(
+                (signalled(&mut watch).await, exclusivity.is_held()),
+                (true, true)
+            );
+        }
+
+        #[tokio::test]
+        async fn signals_when_waiter_takes_guard() {
+            let exclusivity = TransferExclusivity::new();
+            let mut watch = exclusivity.watch_held();
+
+            let _guard = exclusivity.acquire_when_free().await;
+
+            assert!(signalled(&mut watch).await);
+        }
     }
 }

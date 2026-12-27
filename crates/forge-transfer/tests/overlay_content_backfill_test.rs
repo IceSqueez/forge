@@ -215,57 +215,6 @@ fn delivered_defaults_as_migrated(kind_id: &str) -> BTreeMap<&'static str, &'sta
     roster.iter().copied().collect()
 }
 
-#[tokio::test]
-async fn the_migration_roster_needs_an_entry_for_every_delivered_field_and_default_of_every_kind() {
-    let kinds = kinds();
-    let mut drifted = Vec::new();
-    for descriptor in kinds.all() {
-        let kind_id = descriptor.id();
-        let delivered = delivered_content_keys(descriptor);
-        let defaults = delivered_defaults_as_migrated(kind_id);
-        let overlays = [
-            stored("defaults", kind_id, OverlayConfig::new()),
-            stored("marked", kind_id, marked_everywhere(descriptor)),
-        ];
-        let steps = [
-            send_step("defaults", OverlayConfig::new()),
-            send_step("marked", OverlayConfig::new()),
-        ];
-        let expected = [
-            send_config(
-                "defaults",
-                delivered
-                    .iter()
-                    .filter_map(|key| Some((key.clone(), text(defaults.get(key.as_str())?))))
-                    .filter(|(_, value)| *value != text(""))
-                    .collect(),
-            ),
-            send_config(
-                "marked",
-                texts(
-                    delivered
-                        .iter()
-                        .map(|key| (key.as_str(), format!("marked {key}"))),
-                ),
-            ),
-        ];
-
-        let migrated = sql_backfilled(&overlays, &steps).await;
-
-        let filled: Vec<_> = migrated.into_iter().map(|step| step.config).collect();
-        if filled != expected {
-            drifted.push(format!(
-                "{kind_id}:\n  roster:   {filled:?}\n  expected: {expected:?}"
-            ));
-        }
-    }
-    assert!(
-        drifted.is_empty(),
-        "the migration roster drifted from the kinds' delivered fields:\n{}",
-        drifted.join("\n")
-    );
-}
-
 fn mixed_step_tree(kinds: &OverlayKindRegistry) -> (Vec<StoredOverlay>, Vec<SubActionStep>) {
     let mut overlays = Vec::new();
     let mut steps = Vec::new();
@@ -298,17 +247,6 @@ fn mixed_step_tree(kinds: &OverlayKindRegistry) -> (Vec<StoredOverlay>, Vec<SubA
     (overlays, steps)
 }
 
-#[tokio::test]
-async fn the_migration_fills_a_mixed_step_tree_exactly_like_the_import_rule() {
-    let (overlays, steps) = mixed_step_tree(&kinds());
-
-    let by_rule = rust_backfilled(&overlays, &steps);
-    let by_migration = sql_backfilled(&overlays, &steps).await;
-
-    assert_ne!(by_rule, steps, "the fixture must exercise a fill");
-    assert_eq!(by_migration, by_rule);
-}
-
 fn delivered_with_stored_fallback(
     descriptor: &dyn OverlayKindDescriptor,
     stored: &OverlayConfig,
@@ -335,62 +273,6 @@ fn delivered_with_stored_fallback(
             Some((key, delivered))
         })
         .collect()
-}
-
-#[test]
-fn delivery_after_the_backfill_equals_delivery_with_the_stored_fallback_for_every_kind() {
-    let kinds = kinds();
-    let args = ArgStack::new()
-        .set("user".to_owned(), text("Nova"))
-        .set("message_text".to_owned(), text("hello"));
-    let mut diverged = Vec::new();
-    for descriptor in kinds.all() {
-        let delivered = delivered_content_keys(descriptor);
-        let every = |value: &dyn Fn(&str) -> String| {
-            texts(delivered.iter().map(|key| (key.as_str(), value(key))))
-        };
-        let stored_configs = [
-            ("nothing stored", OverlayConfig::new()),
-            (
-                "every key stored",
-                every(&|key| format!("stored {key} %user%")),
-            ),
-            ("every key stored blank", every(&|_| String::new())),
-        ];
-        let step_configs = [
-            ("bare step", OverlayConfig::new()),
-            ("blank step", every(&|_| String::new())),
-            (
-                "filled step",
-                every(&|key| format!("step {key} %message_text%")),
-            ),
-        ];
-        for (stored_label, stored) in &stored_configs {
-            for (step_label, step) in &step_configs {
-                let before = delivered_with_stored_fallback(descriptor, stored, step, &args);
-                let backfilled = rust_backfilled(
-                    &[(
-                        SHARED_OVERLAY.to_owned(),
-                        descriptor.id().to_owned(),
-                        stored.clone(),
-                    )],
-                    &[send_step(SHARED_OVERLAY, step.clone())],
-                );
-                let after = delivered_content(descriptor, &backfilled[0].config, &args);
-                if before != after {
-                    diverged.push(format!(
-                        "{} / {stored_label} / {step_label}:\n  before: {before:?}\n  after:  {after:?}",
-                        descriptor.id()
-                    ));
-                }
-            }
-        }
-    }
-    assert!(
-        diverged.is_empty(),
-        "delivery changed for existing steps:\n{}",
-        diverged.join("\n")
-    );
 }
 
 fn alert_overlay_document(id: &str, headline: &str) -> OverlayDocument {
@@ -585,73 +467,216 @@ fn setup_bundle(dir: &Path, schema_version: u32, configuration: PackDocuments) -
     bundle_file(dir, &manifest, SETUP_DOCUMENTS_ENTRY, &documents)
 }
 
-#[tokio::test]
-async fn a_pack_from_before_the_content_move_fills_its_send_steps_from_its_own_overlay_over_the_local_one()
- {
-    for (schema_version, expected) in [
-        (SCHEMA_BEFORE_BACKFILL, Some(text(BUNDLE_HEADLINE))),
-        (OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION, None),
-    ] {
-        let store = Store::with_local_overlay(SHARED_OVERLAY_NAME, LOCAL_HEADLINE).await;
-        let documents = PackDocuments {
-            overlays: vec![alert_overlay_document(SHARED_OVERLAY, BUNDLE_HEADLINE)],
-            actions: vec![sending_action(ActionId::new(), SHARED_OVERLAY)],
-            ..empty_documents()
-        };
-        let bundle = pack_bundle(store.data_dir(), schema_version, &documents);
+mod migration {
+    use super::*;
 
-        store.import_pack(bundle, Some(SHARED_OVERLAY)).await;
+    #[tokio::test]
+    async fn roster_covers_every_delivered_field_and_default() {
+        let kinds = kinds();
+        let mut drifted = Vec::new();
+        for descriptor in kinds.all() {
+            let kind_id = descriptor.id();
+            let delivered = delivered_content_keys(descriptor);
+            let defaults = delivered_defaults_as_migrated(kind_id);
+            let overlays = [
+                stored("defaults", kind_id, OverlayConfig::new()),
+                stored("marked", kind_id, marked_everywhere(descriptor)),
+            ];
+            let steps = [
+                send_step("defaults", OverlayConfig::new()),
+                send_step("marked", OverlayConfig::new()),
+            ];
+            let expected = [
+                send_config(
+                    "defaults",
+                    delivered
+                        .iter()
+                        .filter_map(|key| Some((key.clone(), text(defaults.get(key.as_str())?))))
+                        .filter(|(_, value)| *value != text(""))
+                        .collect(),
+                ),
+                send_config(
+                    "marked",
+                    texts(
+                        delivered
+                            .iter()
+                            .map(|key| (key.as_str(), format!("marked {key}"))),
+                    ),
+                ),
+            ];
 
-        assert_eq!(
-            store.sent_headline().await,
-            expected,
-            "a pack written at schema {schema_version}"
+            let migrated = sql_backfilled(&overlays, &steps).await;
+
+            let filled: Vec<_> = migrated.into_iter().map(|step| step.config).collect();
+            if filled != expected {
+                drifted.push(format!(
+                    "{kind_id}:\n  roster:   {filled:?}\n  expected: {expected:?}"
+                ));
+            }
+        }
+        assert!(
+            drifted.is_empty(),
+            "the migration roster drifted from the kinds' delivered fields:\n{}",
+            drifted.join("\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn fills_mixed_step_tree_like_import_backfill() {
+        let (overlays, steps) = mixed_step_tree(&kinds());
+
+        let by_rule = rust_backfilled(&overlays, &steps);
+        let by_migration = sql_backfilled(&overlays, &steps).await;
+
+        assert_ne!(by_rule, steps, "the fixture must exercise a fill");
+        assert_eq!(by_migration, by_rule);
+    }
+}
+
+mod backfill {
+    use super::*;
+
+    #[test]
+    fn preserves_delivery_for_every_kind() {
+        let kinds = kinds();
+        let args = ArgStack::new()
+            .set("user".to_owned(), text("Nova"))
+            .set("message_text".to_owned(), text("hello"));
+        let mut diverged = Vec::new();
+        for descriptor in kinds.all() {
+            let delivered = delivered_content_keys(descriptor);
+            let every = |value: &dyn Fn(&str) -> String| {
+                texts(delivered.iter().map(|key| (key.as_str(), value(key))))
+            };
+            let stored_configs = [
+                ("nothing stored", OverlayConfig::new()),
+                (
+                    "every key stored",
+                    every(&|key| format!("stored {key} %user%")),
+                ),
+                ("every key stored blank", every(&|_| String::new())),
+            ];
+            let step_configs = [
+                ("bare step", OverlayConfig::new()),
+                ("blank step", every(&|_| String::new())),
+                (
+                    "filled step",
+                    every(&|key| format!("step {key} %message_text%")),
+                ),
+            ];
+            for (stored_label, stored) in &stored_configs {
+                for (step_label, step) in &step_configs {
+                    let before = delivered_with_stored_fallback(descriptor, stored, step, &args);
+                    let backfilled = rust_backfilled(
+                        &[(
+                            SHARED_OVERLAY.to_owned(),
+                            descriptor.id().to_owned(),
+                            stored.clone(),
+                        )],
+                        &[send_step(SHARED_OVERLAY, step.clone())],
+                    );
+                    let after = delivered_content(descriptor, &backfilled[0].config, &args);
+                    if before != after {
+                        diverged.push(format!(
+                            "{} / {stored_label} / {step_label}:\n  before: {before:?}\n  after:  {after:?}",
+                            descriptor.id()
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(
+            diverged.is_empty(),
+            "delivery changed for existing steps:\n{}",
+            diverged.join("\n")
         );
     }
 }
 
-#[tokio::test]
-async fn a_pack_from_before_the_content_move_fills_a_step_aimed_at_a_local_overlay_it_does_not_carry()
- {
+async fn pack_sent_headline(schema_version: u32) -> Option<Variant> {
     let store = Store::with_local_overlay(SHARED_OVERLAY_NAME, LOCAL_HEADLINE).await;
     let documents = PackDocuments {
+        overlays: vec![alert_overlay_document(SHARED_OVERLAY, BUNDLE_HEADLINE)],
         actions: vec![sending_action(ActionId::new(), SHARED_OVERLAY)],
         ..empty_documents()
     };
-    let bundle = pack_bundle(store.data_dir(), SCHEMA_BEFORE_BACKFILL, &documents);
+    let bundle = pack_bundle(store.data_dir(), schema_version, &documents);
 
-    store.import_pack(bundle, None).await;
+    store.import_pack(bundle, Some(SHARED_OVERLAY)).await;
 
-    assert_eq!(store.sent_headline().await, Some(text(LOCAL_HEADLINE)));
+    store.sent_headline().await
 }
 
-#[tokio::test]
-async fn a_setup_from_before_the_content_move_fills_its_send_steps_from_its_own_overlay_over_the_local_one()
- {
-    for (schema_version, expected) in [
-        (SCHEMA_BEFORE_BACKFILL, Some(text(BUNDLE_HEADLINE))),
-        (OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION, None),
-    ] {
+async fn setup_sent_headline(schema_version: u32) -> Option<Variant> {
+    let store = Store::with_local_overlay(SHARED_OVERLAY_NAME, LOCAL_HEADLINE).await;
+    let configuration = PackDocuments {
+        queues: vec![QueueDocument {
+            id: DEFAULT_QUEUE_ID,
+            name: "Default".to_owned(),
+            description: String::new(),
+            concurrency: 1,
+        }],
+        overlays: vec![alert_overlay_document(SHARED_OVERLAY, BUNDLE_HEADLINE)],
+        actions: vec![sending_action(ActionId::new(), SHARED_OVERLAY)],
+        ..empty_documents()
+    };
+    let bundle = setup_bundle(store.data_dir(), schema_version, configuration);
+
+    store.import_setup(bundle).await;
+
+    store.sent_headline().await
+}
+
+mod pack_import {
+    use super::*;
+
+    #[tokio::test]
+    async fn fills_send_step_from_bundled_overlay_when_written_before_content_move() {
+        assert_eq!(
+            pack_sent_headline(SCHEMA_BEFORE_BACKFILL).await,
+            Some(text(BUNDLE_HEADLINE))
+        );
+    }
+
+    #[tokio::test]
+    async fn leaves_send_step_unfilled_when_written_after_content_move() {
+        assert_eq!(
+            pack_sent_headline(OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION).await,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn fills_send_step_from_local_overlay_when_pack_lacks_it() {
         let store = Store::with_local_overlay(SHARED_OVERLAY_NAME, LOCAL_HEADLINE).await;
-        let configuration = PackDocuments {
-            queues: vec![QueueDocument {
-                id: DEFAULT_QUEUE_ID,
-                name: "Default".to_owned(),
-                description: String::new(),
-                concurrency: 1,
-            }],
-            overlays: vec![alert_overlay_document(SHARED_OVERLAY, BUNDLE_HEADLINE)],
+        let documents = PackDocuments {
             actions: vec![sending_action(ActionId::new(), SHARED_OVERLAY)],
             ..empty_documents()
         };
-        let bundle = setup_bundle(store.data_dir(), schema_version, configuration);
+        let bundle = pack_bundle(store.data_dir(), SCHEMA_BEFORE_BACKFILL, &documents);
 
-        store.import_setup(bundle).await;
+        store.import_pack(bundle, None).await;
 
+        assert_eq!(store.sent_headline().await, Some(text(LOCAL_HEADLINE)));
+    }
+}
+
+mod setup_import {
+    use super::*;
+
+    #[tokio::test]
+    async fn fills_send_step_from_bundled_overlay_when_written_before_content_move() {
         assert_eq!(
-            store.sent_headline().await,
-            expected,
-            "a setup written at schema {schema_version}"
+            setup_sent_headline(SCHEMA_BEFORE_BACKFILL).await,
+            Some(text(BUNDLE_HEADLINE))
+        );
+    }
+
+    #[tokio::test]
+    async fn leaves_send_step_unfilled_when_written_after_content_move() {
+        assert_eq!(
+            setup_sent_headline(OVERLAY_CONTENT_IN_STEPS_SCHEMA_VERSION).await,
+            None
         );
     }
 }

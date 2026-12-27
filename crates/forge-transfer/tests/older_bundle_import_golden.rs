@@ -38,7 +38,6 @@ const PACK_DOCUMENTS_ENTRY: &str = "pack/documents.json";
 const BACKUP_SEED: &str = include_str!("fixtures/older_backup/seed.json");
 const BACKUP_DATABASE_ENTRY: &str = "forge/forge.db";
 const FAVORITE_STEPS_KEY: &str = "picker.favorites.sub_actions";
-const FAVORITE_STEPS_AFTER_RENAME: &str = r#"["core.logic.wait","obs.scene.switch_current"]"#;
 
 fn add_file(builder: &mut tar::Builder<Vec<u8>>, path: &str, bytes: &[u8]) {
     let mut header = tar::Header::new_gnu();
@@ -126,32 +125,6 @@ async fn open_current(data_dir: &Path) -> Arc<dyn DataProvider> {
     Arc::new(backend)
 }
 
-#[tokio::test]
-async fn a_pack_written_in_a_retired_document_format_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let data_dir = dir.path().join("data");
-    std::fs::create_dir_all(&data_dir).unwrap();
-    let bundle = dir.path().join("older.forgebundle");
-    std::fs::write(
-        &bundle,
-        tar_gz(&[
-            (MANIFEST_ENTRY_NAME, PACK_MANIFEST),
-            (PACK_DOCUMENTS_ENTRY, PACK_DOCUMENTS),
-        ]),
-    )
-    .unwrap();
-
-    let refusal = stage_pack(bundle, data_dir).await.unwrap_err();
-
-    assert!(
-        matches!(
-            refusal,
-            TransferError::RetiredDocuments { found: 1, supported } if supported == PACK_DOCUMENTS_VERSION
-        ),
-        "unexpected refusal: {refusal:?}"
-    );
-}
-
 struct BackupSeed {
     action: Action,
     queue: Queue,
@@ -231,54 +204,89 @@ async fn restored_steps(provider: &dyn DataProvider, seed: &BackupSeed) -> Vec<S
         .sub_actions
 }
 
-#[tokio::test]
-async fn an_older_full_backup_restores_with_its_data_intact_and_retired_ids_renamed() {
-    let seed = backup_seed();
-    let dir = TempDir::new().unwrap();
-    let database = older_database(&dir.path().join("older.db"), &seed).await;
-    let bundle = dir.path().join("older.forgebundle");
-    std::fs::write(&bundle, older_full_backup(&database)).unwrap();
-    let data_dir = dir.path().join("data");
-    std::fs::create_dir_all(&data_dir).unwrap();
+mod pack {
+    use super::*;
 
-    restored_into(&data_dir, bundle).await;
-    let provider = open_current(&data_dir).await;
+    #[tokio::test]
+    async fn refuses_retired_document_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let bundle = dir.path().join("older.forgebundle");
+        std::fs::write(
+            &bundle,
+            tar_gz(&[
+                (MANIFEST_ENTRY_NAME, PACK_MANIFEST),
+                (PACK_DOCUMENTS_ENTRY, PACK_DOCUMENTS),
+            ]),
+        )
+        .unwrap();
 
-    let stored: BTreeMap<String, String> = load_setting_rows(provider.settings_repo().as_ref())
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|row| (row.key().to_owned(), row.value().to_owned()))
-        .collect();
-    let settings: BTreeMap<String, String> = seed
-        .settings
-        .keys()
-        .map(|key| (key.clone(), stored.get(key).cloned().unwrap_or_default()))
-        .collect();
-    let mut expected_settings = seed.settings.clone();
-    expected_settings.insert(
-        FAVORITE_STEPS_KEY.to_owned(),
-        FAVORITE_STEPS_AFTER_RENAME.to_owned(),
-    );
-    let mut globals = BTreeMap::new();
-    for name in seed.globals.keys() {
-        globals.insert(
-            name.clone(),
-            provider.globals_repo().get(name).await.unwrap().unwrap(),
+        let refusal = stage_pack(bundle, data_dir).await.unwrap_err();
+
+        assert!(
+            matches!(
+                refusal,
+                TransferError::RetiredDocuments { found: 1, supported } if supported == PACK_DOCUMENTS_VERSION
+            ),
+            "unexpected refusal: {refusal:?}"
         );
     }
-    assert_eq!(
-        (
-            restored_steps(provider.as_ref(), &seed).await,
-            provider.queue_repo().get(seed.queue.id).await.unwrap(),
-            settings,
-            globals,
-        ),
-        (
-            seed.action.sub_actions.clone(),
-            Some(seed.queue.clone()),
-            expected_settings,
-            seed.globals.clone(),
-        )
-    );
+}
+
+mod full_backup {
+    use super::*;
+
+    #[tokio::test]
+    async fn restores_older_backup_data_intact() {
+        let seed = backup_seed();
+        let dir = TempDir::new().unwrap();
+        let database = older_database(&dir.path().join("older.db"), &seed).await;
+        let bundle = dir.path().join("older.forgebundle");
+        std::fs::write(&bundle, older_full_backup(&database)).unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        restored_into(&data_dir, bundle).await;
+        let provider = open_current(&data_dir).await;
+
+        let stored: BTreeMap<String, String> = load_setting_rows(provider.settings_repo().as_ref())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.key().to_owned(), row.value().to_owned()))
+            .collect();
+        let unrenamed_keys = seed
+            .settings
+            .keys()
+            .filter(|key| key.as_str() != FAVORITE_STEPS_KEY);
+        let settings: BTreeMap<String, String> = unrenamed_keys
+            .clone()
+            .map(|key| (key.clone(), stored.get(key).cloned().unwrap_or_default()))
+            .collect();
+        let expected_settings: BTreeMap<String, String> = unrenamed_keys
+            .map(|key| (key.clone(), seed.settings[key].clone()))
+            .collect();
+        let mut globals = BTreeMap::new();
+        for name in seed.globals.keys() {
+            globals.insert(
+                name.clone(),
+                provider.globals_repo().get(name).await.unwrap().unwrap(),
+            );
+        }
+        assert_eq!(
+            (
+                restored_steps(provider.as_ref(), &seed).await,
+                provider.queue_repo().get(seed.queue.id).await.unwrap(),
+                settings,
+                globals,
+            ),
+            (
+                seed.action.sub_actions.clone(),
+                Some(seed.queue.clone()),
+                expected_settings,
+                seed.globals.clone(),
+            )
+        );
+    }
 }

@@ -175,26 +175,30 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn rollback_failures_read_as_one_line_joined_in_the_order_they_happened() {
-        let failures = RollbackFailures(vec![
-            UndoFailure::File(io::Error::other("overlay file is locked")),
-            UndoFailure::Storage(StorageError::Connection {
-                reason: "unavailable".to_owned(),
-            }),
-            UndoFailure::File(io::Error::other("overlay folder is locked")),
-        ]);
+    mod rollback_failures {
+        use super::*;
 
-        assert_eq!(
-            failures.to_string(),
-            "overlay file is locked; connection failed: unavailable; overlay folder is locked"
-        );
-    }
+        #[test]
+        fn display_joins_failures_in_order() {
+            let failures = RollbackFailures(vec![
+                UndoFailure::File(io::Error::other("overlay file is locked")),
+                UndoFailure::Storage(StorageError::Connection {
+                    reason: "unavailable".to_owned(),
+                }),
+                UndoFailure::File(io::Error::other("overlay folder is locked")),
+            ]);
 
-    #[test]
-    fn a_single_rollback_failure_reads_without_a_separator() {
-        let failures = RollbackFailures(vec![UndoFailure::Storage(StorageError::Decryption)]);
+            assert_eq!(
+                failures.to_string(),
+                "overlay file is locked; connection failed: unavailable; overlay folder is locked"
+            );
+        }
 
-        assert_eq!(failures.to_string(), "decryption failed");
+        #[test]
+        fn display_omits_separator_for_single_failure() {
+            let failures = RollbackFailures(vec![UndoFailure::Storage(StorageError::Decryption)]);
+
+            assert_eq!(failures.to_string(), "decryption failed");
+        }
     }
 }

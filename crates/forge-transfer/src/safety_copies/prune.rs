@@ -175,7 +175,7 @@ mod tests {
     use forge_storage_sqlite::SqliteBackend;
     use time::Duration;
 
-    use super::{SafetyCopyReport, prune_after_safety_copy, remove_all, remove_from_disk};
+    use super::{SafetyCopyReport, remove_all, remove_from_disk};
     use crate::bundle::naming::{
         FILE_PREFIX, LEGACY_ARCHIVE_EXTENSION, PRE_PACK_PREFIX, backup_file_stem, backups_dir,
     };
@@ -196,112 +196,178 @@ mod tests {
         remove_all(condemned, remove_from_disk)
     }
 
-    #[test]
-    fn a_copy_that_is_already_gone_counts_as_removed() {
-        let dir = tempfile::tempdir().unwrap();
+    mod remove_all {
+        use rstest::rstest;
 
-        let report = remove_all_from_disk(vec![
-            copy(&dir.path().join("vanished-dir"), SafetyCopyKind::Restore),
-            copy(&dir.path().join("vanished.tar.gz"), SafetyCopyKind::Pack),
-        ]);
+        use super::*;
 
-        assert_eq!((report.removed, report.failures.len()), (2, 0));
-    }
+        #[rstest]
+        #[case::directory("vanished-dir", SafetyCopyKind::Restore)]
+        #[case::archive("vanished.tar.gz", SafetyCopyKind::Pack)]
+        fn counts_vanished_copy_as_removed(#[case] name: &str, #[case] kind: SafetyCopyKind) {
+            let dir = tempfile::tempdir().unwrap();
 
-    #[test]
-    fn freed_bytes_count_only_copies_that_still_existed() {
-        let dir = tempfile::tempdir().unwrap();
-        let present = dir.path().join("present.tar.gz");
-        std::fs::write(&present, b"x").unwrap();
+            let report = remove_all_from_disk(vec![copy(&dir.path().join(name), kind)]);
 
-        let report = remove_all_from_disk(vec![
-            copy(&present, SafetyCopyKind::Pack),
-            copy(&dir.path().join("vanished.tar.gz"), SafetyCopyKind::Pack),
-        ]);
-
-        assert_eq!((report.removed, report.freed_bytes), (2, 1));
-    }
-
-    #[tokio::test]
-    async fn the_sweep_after_a_safety_copy_never_deletes_the_copy_it_just_wrote() {
-        let data = tempfile::tempdir().unwrap();
-        let url = format!(
-            "sqlite://{}",
-            data.path().join(DATABASE_FILE_NAME).display()
-        );
-        let repo = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
-            &url,
-            [7; 32],
-            data.path().join("media"),
-        ))
-        .await
-        .unwrap();
-        SafetyCopySettings {
-            mode: SafetyCopyMode::KeepNewest,
-            keep_newest: 1,
-            delete_after_days: 1,
+            assert_eq!((report.removed, report.failures.len()), (1, 0));
         }
-        .save(repo.settings_repo().as_ref())
-        .await
-        .unwrap();
-        let backups = backups_dir(data.path());
-        std::fs::create_dir_all(&backups).unwrap();
-        let pre_pack = |at: OffsetDateTime, suffix: &str| {
-            let stem = backup_file_stem(at, suffix);
-            let path = backups.join(format!(
-                "{PRE_PACK_PREFIX}{}.{LEGACY_ARCHIVE_EXTENSION}",
-                stem.strip_prefix(FILE_PREFIX).unwrap()
-            ));
-            std::fs::write(&path, b"x").unwrap();
-            path
-        };
-        let now = OffsetDateTime::now_utc();
-        let skewed_ahead = pre_pack(now + Duration::days(2), "ahead1");
-        let older = pre_pack(now - Duration::days(2), "older1");
-        let just_written = pre_pack(now, "fresh1");
 
-        prune_after_safety_copy(repo.settings_repo().as_ref(), data.path(), &just_written).await;
+        #[test]
+        fn frees_bytes_only_for_existing_copies() {
+            let dir = tempfile::tempdir().unwrap();
+            let present = dir.path().join("present.tar.gz");
+            std::fs::write(&present, b"x").unwrap();
 
-        assert_eq!(
-            (just_written.exists(), skewed_ahead.exists(), older.exists()),
-            (true, true, false)
-        );
+            let report = remove_all_from_disk(vec![
+                copy(&present, SafetyCopyKind::Pack),
+                copy(&dir.path().join("vanished.tar.gz"), SafetyCopyKind::Pack),
+            ]);
+
+            assert_eq!((report.removed, report.freed_bytes), (2, 1));
+        }
+
+        struct OneStuck {
+            _dir: tempfile::TempDir,
+            stuck: std::path::PathBuf,
+            loose: std::path::PathBuf,
+            report: SafetyCopyReport,
+        }
+
+        fn remove_with_one_stuck() -> OneStuck {
+            let dir = tempfile::tempdir().unwrap();
+            let stuck = dir.path().join("stuck");
+            std::fs::create_dir_all(&stuck).unwrap();
+            let loose = dir.path().join("loose.tar.gz");
+            std::fs::write(&loose, b"x").unwrap();
+
+            let report = remove_all(
+                vec![
+                    copy(&stuck, SafetyCopyKind::Restore),
+                    copy(&loose, SafetyCopyKind::Pack),
+                ],
+                |condemned| {
+                    if condemned.path == stuck {
+                        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                    } else {
+                        remove_from_disk(condemned)
+                    }
+                },
+            );
+            OneStuck {
+                _dir: dir,
+                stuck,
+                loose,
+                report,
+            }
+        }
+
+        #[test]
+        fn reports_copy_that_cannot_be_deleted() {
+            let outcome = remove_with_one_stuck();
+
+            assert_eq!(
+                (
+                    outcome
+                        .report
+                        .failures
+                        .iter()
+                        .map(|f| f.path.clone())
+                        .collect::<Vec<_>>(),
+                    outcome.stuck.exists()
+                ),
+                (vec![outcome.stuck.clone()], true)
+            );
+        }
+
+        #[test]
+        fn removes_rest_when_one_copy_cannot_be_deleted() {
+            let outcome = remove_with_one_stuck();
+
+            assert_eq!((outcome.report.removed, outcome.loose.exists()), (1, false));
+        }
     }
 
-    #[test]
-    fn a_copy_that_cannot_be_deleted_is_reported_and_the_rest_are_still_removed() {
-        let dir = tempfile::tempdir().unwrap();
-        let stuck = dir.path().join("stuck");
-        std::fs::create_dir_all(&stuck).unwrap();
-        let loose = dir.path().join("loose.tar.gz");
-        std::fs::write(&loose, b"x").unwrap();
+    mod prune_after_safety_copy {
+        use super::*;
 
-        let report = remove_all(
-            vec![
-                copy(&stuck, SafetyCopyKind::Restore),
-                copy(&loose, SafetyCopyKind::Pack),
-            ],
-            |condemned| {
-                if condemned.path == stuck {
-                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
-                } else {
-                    remove_from_disk(condemned)
-                }
-            },
-        );
+        struct Sweep {
+            _data: tempfile::TempDir,
+            just_written: std::path::PathBuf,
+            skewed_ahead: std::path::PathBuf,
+            older: std::path::PathBuf,
+        }
 
-        assert_eq!(
-            (
-                report.removed,
-                report
-                    .failures
-                    .iter()
-                    .map(|f| f.path.clone())
-                    .collect::<Vec<_>>(),
-                loose.exists(),
-                stuck.exists()
-            ),
-            (1, vec![stuck.clone()], false, true)
-        );
+        async fn sweep_after_fresh_copy() -> Sweep {
+            let data = tempfile::tempdir().unwrap();
+            let url = format!(
+                "sqlite://{}",
+                data.path().join(DATABASE_FILE_NAME).display()
+            );
+            let repo = SqliteBackend::open(forge_storage_sqlite::OpenConfig::fixed_key(
+                &url,
+                [7; 32],
+                data.path().join("media"),
+            ))
+            .await
+            .unwrap();
+            SafetyCopySettings {
+                mode: SafetyCopyMode::KeepNewest,
+                keep_newest: 1,
+                delete_after_days: 1,
+            }
+            .save(repo.settings_repo().as_ref())
+            .await
+            .unwrap();
+            let backups = backups_dir(data.path());
+            std::fs::create_dir_all(&backups).unwrap();
+            let pre_pack = |at: OffsetDateTime, suffix: &str| {
+                let stem = backup_file_stem(at, suffix);
+                let path = backups.join(format!(
+                    "{PRE_PACK_PREFIX}{}.{LEGACY_ARCHIVE_EXTENSION}",
+                    stem.strip_prefix(FILE_PREFIX).unwrap()
+                ));
+                std::fs::write(&path, b"x").unwrap();
+                path
+            };
+            let now = OffsetDateTime::now_utc();
+            let skewed_ahead = pre_pack(now + Duration::days(2), "ahead1");
+            let older = pre_pack(now - Duration::days(2), "older1");
+            let just_written = pre_pack(now, "fresh1");
+
+            super::super::prune_after_safety_copy(
+                repo.settings_repo().as_ref(),
+                data.path(),
+                &just_written,
+            )
+            .await;
+
+            Sweep {
+                _data: data,
+                just_written,
+                skewed_ahead,
+                older,
+            }
+        }
+
+        #[tokio::test]
+        async fn keeps_copy_just_written() {
+            let sweep = sweep_after_fresh_copy().await;
+
+            assert!(sweep.just_written.exists());
+        }
+
+        #[tokio::test]
+        async fn keeps_copy_stamped_in_future() {
+            let sweep = sweep_after_fresh_copy().await;
+
+            assert!(sweep.skewed_ahead.exists());
+        }
+
+        #[tokio::test]
+        async fn removes_older_copy_beyond_policy() {
+            let sweep = sweep_after_fresh_copy().await;
+
+            assert!(!sweep.older.exists());
+        }
     }
 }

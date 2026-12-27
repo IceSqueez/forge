@@ -199,81 +199,117 @@ mod tests {
         extractor.extract(&mut entry)
     }
 
-    #[test]
-    fn a_shared_scope_entry_over_the_shared_cap_is_refused_where_a_backup_entry_of_that_size_is_not()
-     {
-        let size = MAX_SHARED_ENTRY_BYTES + 1;
+    mod entry_size_cap {
+        use rstest::rstest;
 
-        let pack = extract_declared(ArchiveScope::Pack, PACK_FILE, size, |_| {});
-        let setup = extract_declared(ArchiveScope::Setup, SETUP_FILE, size, |_| {});
-        let backup = extract_declared(ArchiveScope::Backup, BACKUP_FILE, size, |_| {});
+        use super::*;
 
-        for refused in [pack, setup] {
+        #[rstest]
+        #[case::pack(ArchiveScope::Pack, PACK_FILE)]
+        #[case::setup(ArchiveScope::Setup, SETUP_FILE)]
+        fn refuses_oversized_entry(#[case] scope: ArchiveScope, #[case] name: &str) {
+            let refused = extract_declared(scope, name, MAX_SHARED_ENTRY_BYTES + 1, |_| {});
+
             assert!(
                 matches!(refused, Err(TransferError::EntryTooLarge { limit, .. }) if limit == MAX_SHARED_ENTRY_BYTES),
                 "{refused:?}"
             );
         }
-        assert!(
-            !matches!(backup, Err(TransferError::EntryTooLarge { .. })),
-            "{backup:?}"
-        );
+
+        #[test]
+        fn allows_oversized_entry_in_backup() {
+            let backup = extract_declared(
+                ArchiveScope::Backup,
+                BACKUP_FILE,
+                MAX_SHARED_ENTRY_BYTES + 1,
+                |_| {},
+            );
+
+            assert!(
+                !matches!(backup, Err(TransferError::EntryTooLarge { .. })),
+                "{backup:?}"
+            );
+        }
+
+        #[test]
+        fn allows_entry_at_cap() {
+            let at_cap = extract_declared(
+                ArchiveScope::Pack,
+                PACK_FILE,
+                MAX_SHARED_ENTRY_BYTES,
+                |_| {},
+            );
+
+            assert!(
+                !matches!(at_cap, Err(TransferError::EntryTooLarge { .. })),
+                "{at_cap:?}"
+            );
+        }
     }
 
-    #[test]
-    fn a_shared_scope_entry_at_the_shared_cap_passes_the_size_check() {
-        let at_cap = extract_declared(
-            ArchiveScope::Pack,
-            PACK_FILE,
-            MAX_SHARED_ENTRY_BYTES,
-            |_| {},
-        );
+    mod entry_count_cap {
+        use rstest::rstest;
 
-        assert!(
-            !matches!(at_cap, Err(TransferError::EntryTooLarge { .. })),
-            "{at_cap:?}"
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn the_entry_past_the_shared_entry_count_cap_is_refused_for_pack_and_setup_but_not_backup() {
-        let past_cap = |scope, name| {
+        fn extract_with_entries_before(
+            scope: ArchiveScope,
+            name: &str,
+            seen: usize,
+        ) -> Result<(), TransferError> {
             extract_declared(scope, name, 0, |extractor| {
-                extractor.entries = MAX_SHARED_ARCHIVE_ENTRIES;
+                extractor.entries = seen;
             })
-        };
+        }
 
-        let pack = past_cap(ArchiveScope::Pack, PACK_FILE);
-        let setup = past_cap(ArchiveScope::Setup, SETUP_FILE);
-        let backup = past_cap(ArchiveScope::Backup, BACKUP_FILE);
+        #[rstest]
+        #[case::pack(ArchiveScope::Pack, PACK_FILE)]
+        #[case::setup(ArchiveScope::Setup, SETUP_FILE)]
+        fn refuses_entry_past_cap(#[case] scope: ArchiveScope, #[case] name: &str) {
+            let refused = extract_with_entries_before(scope, name, MAX_SHARED_ARCHIVE_ENTRIES);
 
-        for refused in [pack, setup] {
             assert!(
                 matches!(refused, Err(TransferError::TooManyEntries { limit }) if limit == MAX_SHARED_ARCHIVE_ENTRIES),
                 "{refused:?}"
             );
         }
-        assert!(backup.is_ok(), "{backup:?}");
+
+        #[test]
+        fn allows_entry_past_cap_in_backup() {
+            let backup = extract_with_entries_before(
+                ArchiveScope::Backup,
+                BACKUP_FILE,
+                MAX_SHARED_ARCHIVE_ENTRIES,
+            );
+
+            assert!(backup.is_ok(), "{backup:?}");
+        }
+
+        #[test]
+        fn allows_last_entry_inside_cap() {
+            let inside = extract_with_entries_before(
+                ArchiveScope::Pack,
+                PACK_FILE,
+                MAX_SHARED_ARCHIVE_ENTRIES - 1,
+            );
+
+            assert!(inside.is_ok(), "{inside:?}");
+        }
     }
 
-    #[test]
-    fn the_last_entry_inside_the_shared_entry_count_cap_is_not_refused() {
-        let inside = extract_declared(ArchiveScope::Pack, PACK_FILE, 0, |extractor| {
-            extractor.entries = MAX_SHARED_ARCHIVE_ENTRIES - 1;
-        });
+    mod unpacked_size_cap {
+        use super::*;
 
-        assert!(inside.is_ok(), "{inside:?}");
-    }
+        #[test]
+        fn refuses_pack_past_cap() {
+            let over = extract_declared(ArchiveScope::Pack, PACK_FILE, 1, |extractor| {
+                extractor.unpacked_bytes = MAX_SHARED_UNPACKED_BYTES;
+            });
 
-    #[test]
-    fn a_pack_whose_total_unpacked_size_passes_the_shared_cap_is_refused() {
-        let over = extract_declared(ArchiveScope::Pack, PACK_FILE, 1, |extractor| {
-            extractor.unpacked_bytes = MAX_SHARED_UNPACKED_BYTES;
-        });
-
-        assert!(
-            matches!(over, Err(TransferError::ArchiveTooLarge { limit }) if limit == MAX_SHARED_UNPACKED_BYTES),
-            "{over:?}"
-        );
+            assert!(
+                matches!(over, Err(TransferError::ArchiveTooLarge { limit }) if limit == MAX_SHARED_UNPACKED_BYTES),
+                "{over:?}"
+            );
+        }
     }
 }

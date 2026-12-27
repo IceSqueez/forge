@@ -18,6 +18,7 @@ use forge_transfer::{
     StagedRestore, TransferError, create_schedule_key, read_bundle_summary, renew_schedule_key,
     stage_full_restore, write_scheduled_backup,
 };
+use rstest::rstest;
 use tempfile::TempDir;
 
 const PASSPHRASE: &str = "correct horse battery staple";
@@ -127,172 +128,193 @@ fn sealed_by_passphrase(plaintext: &[u8], secret: &str) -> String {
     STANDARD.encode(writer.finish().unwrap())
 }
 
-#[tokio::test]
-async fn a_bundle_sealed_to_a_classic_key_restores_with_its_passphrase() {
-    let dir = tempfile::tempdir().unwrap();
+mod classic_key {
+    use super::*;
 
-    let (_target, staged) = stage(&classic_bundle(dir.path()), PASSPHRASE)
-        .await
-        .unwrap();
+    #[tokio::test]
+    async fn bundle_restores_with_passphrase() {
+        let dir = tempfile::tempdir().unwrap();
 
-    let mut staged_files = files_under(&staged.payload_dir());
-    staged_files.remove(DATABASE_FILE_NAME);
-    assert_eq!(
-        staged_files,
-        [(format!("{MEDIA_DIR_NAME}/clip.ogg"), CLASSIC_MEDIA.to_vec())].into()
-    );
+        let (_target, staged) = stage(&classic_bundle(dir.path()), PASSPHRASE)
+            .await
+            .unwrap();
+
+        let mut staged_files = files_under(&staged.payload_dir());
+        staged_files.remove(DATABASE_FILE_NAME);
+        assert_eq!(
+            staged_files,
+            [(format!("{MEDIA_DIR_NAME}/clip.ogg"), CLASSIC_MEDIA.to_vec())].into()
+        );
+    }
+
+    #[tokio::test]
+    async fn bundle_refuses_wrong_passphrase() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let error = stage(&classic_bundle(dir.path()), WRONG_PASSPHRASE)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, TransferError::WrongPassphrase), "{error:?}");
+    }
 }
 
-#[tokio::test]
-async fn a_bundle_sealed_to_a_classic_key_refuses_a_wrong_passphrase() {
-    let dir = tempfile::tempdir().unwrap();
+mod scheduled_bundle {
+    use super::*;
 
-    let error = stage(&classic_bundle(dir.path()), WRONG_PASSPHRASE)
-        .await
-        .unwrap_err();
+    #[tokio::test]
+    async fn labels_post_quantum_scheme() {
+        let source = Source::new().await;
+        let key = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+        let bundle = source.write(&key).await;
 
-    assert!(matches!(error, TransferError::WrongPassphrase), "{error:?}");
+        let summary = read_bundle_summary(bundle).await.unwrap();
+
+        let BundleSummary::Encrypted(manifest) = summary else {
+            panic!("expected an encrypted bundle, got {summary:?}");
+        };
+        assert_eq!(manifest.encryption, EncryptionScheme::age_pq_wrapped());
+        source.provider.shutdown().await;
+    }
 }
 
-#[tokio::test]
-async fn a_new_scheduled_bundle_is_labelled_with_the_post_quantum_scheme() {
-    let source = Source::new().await;
-    let key = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
-    let bundle = source.write(&key).await;
+mod create_schedule_key {
+    use super::*;
 
-    let summary = read_bundle_summary(bundle).await.unwrap();
+    #[test]
+    fn uses_post_quantum_recipient() {
+        let key = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
 
-    let BundleSummary::Encrypted(manifest) = summary else {
-        panic!("expected an encrypted bundle, got {summary:?}");
-    };
-    assert_eq!(manifest.encryption, EncryptionScheme::age_pq_wrapped());
-    source.provider.shutdown().await;
+        assert!(
+            key.recipient.starts_with(POST_QUANTUM_RECIPIENT_PREFIX),
+            "{}",
+            key.recipient
+        );
+    }
 }
 
-#[test]
-fn a_created_schedule_key_has_a_post_quantum_recipient() {
-    let key = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+mod is_outdated {
+    use super::*;
 
-    assert!(
-        key.recipient.starts_with(POST_QUANTUM_RECIPIENT_PREFIX),
-        "{}",
-        key.recipient
-    );
+    #[test]
+    fn reports_classic_key_outdated() {
+        assert!(classic_key().is_outdated());
+    }
+
+    #[test]
+    fn reports_current_key_not_outdated() {
+        let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+
+        assert!(!current.is_outdated());
+    }
 }
 
-#[test]
-fn only_a_classic_recipient_is_outdated() {
-    let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+mod renew_schedule_key {
+    use super::*;
 
-    assert_eq!(
-        (classic_key().is_outdated(), current.is_outdated()),
-        (true, false)
-    );
-}
+    #[test]
+    fn makes_classic_key_current() {
+        let renewed = renew_schedule_key(&classic_key(), &passphrase(PASSPHRASE)).unwrap();
 
-#[tokio::test]
-async fn a_renewed_classic_key_is_current_and_seals_bundles_the_same_passphrase_opens() {
-    let renewed = renew_schedule_key(&classic_key(), &passphrase(PASSPHRASE)).unwrap();
-    let source = Source::new().await;
-    let bundle = source.write(&renewed).await;
+        assert!(!renewed.is_outdated());
+    }
 
-    let staged = stage(&bundle, PASSPHRASE).await;
+    #[tokio::test]
+    async fn seals_bundles_same_passphrase_opens() {
+        let renewed = renew_schedule_key(&classic_key(), &passphrase(PASSPHRASE)).unwrap();
+        let source = Source::new().await;
+        let bundle = source.write(&renewed).await;
 
-    assert!(
-        !renewed.is_outdated() && staged.is_ok(),
-        "outdated: {}, staged: {:?}",
-        renewed.is_outdated(),
-        staged.err()
-    );
-    source.provider.shutdown().await;
-}
+        let staged = stage(&bundle, PASSPHRASE).await;
 
-#[test]
-fn renewing_refuses_a_wrong_passphrase_for_classic_and_current_keys() {
-    let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+        assert!(staged.is_ok(), "{:?}", staged.err());
+        source.provider.shutdown().await;
+    }
 
-    for (case, key) in [("classic", classic_key()), ("current", current)] {
+    #[rstest]
+    #[case::classic(classic_key())]
+    #[case::current(create_schedule_key(&passphrase(PASSPHRASE)).unwrap())]
+    fn refuses_wrong_passphrase(#[case] key: ScheduleKey) {
         let error = renew_schedule_key(&key, &passphrase(WRONG_PASSPHRASE)).unwrap_err();
-        assert!(
-            matches!(error, TransferError::WrongPassphrase),
-            "{case}: {error:?}"
-        );
+
+        assert!(matches!(error, TransferError::WrongPassphrase), "{error:?}");
     }
-}
 
-#[test]
-fn renewing_a_current_key_returns_it_unchanged() {
-    let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+    #[test]
+    fn returns_current_key_unchanged() {
+        let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
 
-    let renewed = renew_schedule_key(&current, &passphrase(PASSPHRASE)).unwrap();
+        let renewed = renew_schedule_key(&current, &passphrase(PASSPHRASE)).unwrap();
 
-    assert_eq!(renewed, current);
-}
+        assert_eq!(renewed, current);
+    }
 
-#[test]
-fn a_classic_key_sealed_by_a_short_passphrase_still_renews_under_that_passphrase() {
-    let weak = ScheduleKey::decode(WEAK_CLASSIC_KEY).unwrap();
+    #[test]
+    fn renews_classic_key_sealed_by_short_passphrase() {
+        let weak = ScheduleKey::decode(WEAK_CLASSIC_KEY).unwrap();
 
-    let renewed = renew_schedule_key(&weak, &passphrase(WEAK_PASSPHRASE)).unwrap();
+        let renewed = renew_schedule_key(&weak, &passphrase(WEAK_PASSPHRASE)).unwrap();
 
-    assert_eq!(
-        (
-            renewed.is_outdated(),
-            renew_schedule_key(&renewed, &passphrase(WEAK_PASSPHRASE)).ok()
-        ),
-        (false, Some(renewed.clone()))
-    );
-}
-
-#[tokio::test]
-async fn a_restore_key_that_does_not_match_the_payload_is_damaged() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = Source::new().await;
-    let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
-    let current_bundle = source.write(&current).await;
-    let cases = [
-        (
-            "classic payload, post-quantum restore key",
-            with_wrapped_identity(
-                &classic_bundle(dir.path()),
-                &current.wrapped_identity,
-                dir.path(),
+        assert_eq!(
+            (
+                renewed.is_outdated(),
+                renew_schedule_key(&renewed, &passphrase(WEAK_PASSPHRASE)).ok()
             ),
-        ),
-        (
-            "post-quantum payload, classic restore key",
-            with_wrapped_identity(&current_bundle, &classic_key().wrapped_identity, dir.path()),
-        ),
-    ];
-
-    for (case, bundle) in cases {
-        let error = stage(&bundle, PASSPHRASE).await.unwrap_err();
-        assert!(
-            matches!(error, TransferError::Damaged { .. }),
-            "{case}: {error:?}"
+            (false, Some(renewed.clone()))
         );
     }
-    source.provider.shutdown().await;
-}
 
-#[test]
-fn an_unreadable_restore_secret_is_damaged_without_echoing_it() {
-    let not_a_key = format!("{SECRET_KEY_PREFIX}PQ-1NOTAKEY");
-    let cases: [(&str, &[u8]); 2] = [
-        ("malformed secret", not_a_key.as_bytes()),
-        ("not utf-8", &[0xff, 0xfe, 0xfd]),
-    ];
-
-    for (case, plaintext) in cases {
+    #[rstest]
+    #[case::malformed_secret(format!("{SECRET_KEY_PREFIX}PQ-1NOTAKEY").into_bytes())]
+    #[case::not_utf8(vec![0xff, 0xfe, 0xfd])]
+    fn reports_damaged_without_echoing_unreadable_secret(#[case] plaintext: Vec<u8>) {
         let key = ScheduleKey {
             recipient: classic_key().recipient,
-            wrapped_identity: sealed_by_passphrase(plaintext, PASSPHRASE),
+            wrapped_identity: sealed_by_passphrase(&plaintext, PASSPHRASE),
         };
+
         let error = renew_schedule_key(&key, &passphrase(PASSPHRASE)).unwrap_err();
+
         assert!(
             matches!(error, TransferError::Damaged { .. })
                 && !error.to_string().contains(SECRET_KEY_PREFIX),
-            "{case}: {error}"
+            "{error}"
         );
+    }
+}
+
+mod stage {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_damaged_when_post_quantum_key_restores_classic_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+        let bundle = with_wrapped_identity(
+            &classic_bundle(dir.path()),
+            &current.wrapped_identity,
+            dir.path(),
+        );
+
+        let error = super::stage(&bundle, PASSPHRASE).await.unwrap_err();
+
+        assert!(matches!(error, TransferError::Damaged { .. }), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn reports_damaged_when_classic_key_restores_post_quantum_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = Source::new().await;
+        let current = create_schedule_key(&passphrase(PASSPHRASE)).unwrap();
+        let bundle = with_wrapped_identity(
+            &source.write(&current).await,
+            &classic_key().wrapped_identity,
+            dir.path(),
+        );
+
+        let error = super::stage(&bundle, PASSPHRASE).await.unwrap_err();
+
+        assert!(matches!(error, TransferError::Damaged { .. }), "{error:?}");
+        source.provider.shutdown().await;
     }
 }

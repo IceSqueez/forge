@@ -133,10 +133,12 @@ pub(crate) fn unwrap_identity(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::ScheduleKey;
 
     #[test]
-    fn an_encoded_key_decodes_to_the_same_pair() {
+    fn round_trips_through_encode_and_decode() {
         let key = ScheduleKey {
             recipient: "age1recipient".to_owned(),
             wrapped_identity: "d3JhcHBlZA==\"quoted\"".to_owned(),
@@ -145,15 +147,12 @@ mod tests {
         assert_eq!(ScheduleKey::decode(&key.encode().unwrap()).unwrap(), key);
     }
 
-    #[test]
-    fn decoding_rejects_text_that_is_not_a_whole_key() {
-        for stored in [
-            "",
-            "not json",
-            "{\"recipient\":\"age1\"}",
-            "{\"wrapped_identity\":\"w\"}",
-        ] {
-            assert!(ScheduleKey::decode(stored).is_err(), "{stored:?}");
-        }
+    #[rstest]
+    #[case::empty("")]
+    #[case::not_json("not json")]
+    #[case::missing_identity("{\"recipient\":\"age1\"}")]
+    #[case::missing_recipient("{\"wrapped_identity\":\"w\"}")]
+    fn decode_rejects_partial_key(#[case] stored: &str) {
+        assert!(ScheduleKey::decode(stored).is_err());
     }
 }

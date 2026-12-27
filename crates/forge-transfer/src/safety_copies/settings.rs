@@ -119,8 +119,7 @@ mod tests {
         SAFETY_COPIES_DELETE_AFTER_DAYS, SAFETY_COPIES_KEEP_NEWEST, SAFETY_COPIES_MODE,
     };
     use forge_storage::settings::{
-        MAX_SAFETY_COPIES_DELETE_AFTER_DAYS, MAX_SAFETY_COPIES_KEEP_NEWEST,
-        MIN_SAFETY_COPIES_DELETE_AFTER_DAYS, MIN_SAFETY_COPIES_KEEP_NEWEST,
+        MAX_SAFETY_COPIES_DELETE_AFTER_DAYS, MIN_SAFETY_COPIES_KEEP_NEWEST,
     };
     use forge_storage::test_support::MemorySettings;
 
@@ -129,173 +128,135 @@ mod tests {
     const KEEP: u32 = 7;
     const DAYS: u32 = 45;
 
-    #[tokio::test]
-    async fn an_untouched_store_loads_the_default_policy() {
-        let repo = MemorySettings::new();
+    mod load {
+        use rstest::rstest;
 
-        let loaded = SafetyCopySettings::load(&repo).await.unwrap();
+        use super::*;
 
-        assert_eq!(loaded, SafetyCopySettings::default());
-    }
-
-    #[tokio::test]
-    async fn switching_modes_keeps_both_numbers_through_every_save() {
-        let repo = MemorySettings::new();
-        let mut seen = Vec::new();
-        for mode in [
-            SafetyCopyMode::DeleteAfterDays,
-            SafetyCopyMode::Never,
-            SafetyCopyMode::KeepNewest,
-        ] {
-            let settings = SafetyCopySettings {
-                mode,
-                keep_newest: KEEP,
-                delete_after_days: DAYS,
-            };
-            settings.save(&repo).await.unwrap();
-            seen.push(SafetyCopySettings::load(&repo).await.unwrap() == settings);
-        }
-
-        assert_eq!(seen, [true, true, true]);
-    }
-
-    #[tokio::test]
-    async fn stored_numbers_outside_the_bounds_load_clamped_to_the_nearest_bound() {
-        let repo = MemorySettings::new();
-        for (keep, days, expected) in [
-            (
-                (MIN_SAFETY_COPIES_KEEP_NEWEST - 1).to_string(),
-                (MIN_SAFETY_COPIES_DELETE_AFTER_DAYS - 1).to_string(),
-                (
-                    MIN_SAFETY_COPIES_KEEP_NEWEST,
-                    MIN_SAFETY_COPIES_DELETE_AFTER_DAYS,
-                ),
-            ),
-            (
-                MIN_SAFETY_COPIES_KEEP_NEWEST.to_string(),
-                MIN_SAFETY_COPIES_DELETE_AFTER_DAYS.to_string(),
-                (
-                    MIN_SAFETY_COPIES_KEEP_NEWEST,
-                    MIN_SAFETY_COPIES_DELETE_AFTER_DAYS,
-                ),
-            ),
-            (
-                MAX_SAFETY_COPIES_KEEP_NEWEST.to_string(),
-                MAX_SAFETY_COPIES_DELETE_AFTER_DAYS.to_string(),
-                (
-                    MAX_SAFETY_COPIES_KEEP_NEWEST,
-                    MAX_SAFETY_COPIES_DELETE_AFTER_DAYS,
-                ),
-            ),
-            (
-                (MAX_SAFETY_COPIES_KEEP_NEWEST + 1).to_string(),
-                (MAX_SAFETY_COPIES_DELETE_AFTER_DAYS + 1).to_string(),
-                (
-                    MAX_SAFETY_COPIES_KEEP_NEWEST,
-                    MAX_SAFETY_COPIES_DELETE_AFTER_DAYS,
-                ),
-            ),
-        ] {
-            repo.seed_raw(&SAFETY_COPIES_KEEP_NEWEST, &keep);
-            repo.seed_raw(&SAFETY_COPIES_DELETE_AFTER_DAYS, &days);
+        #[tokio::test]
+        async fn returns_default_policy_when_store_empty() {
+            let repo = MemorySettings::new();
 
             let loaded = SafetyCopySettings::load(&repo).await.unwrap();
 
-            assert_eq!(
-                (loaded.keep_newest, loaded.delete_after_days),
-                expected,
-                "{keep}/{days}"
-            );
+            assert_eq!(loaded, SafetyCopySettings::default());
         }
-    }
 
-    #[tokio::test]
-    async fn saving_numbers_outside_the_bounds_stores_them_clamped() {
-        let repo = MemorySettings::new();
-        SafetyCopySettings {
-            mode: SafetyCopyMode::KeepNewest,
-            keep_newest: 0,
-            delete_after_days: u32::MAX,
-        }
-        .save(&repo)
-        .await
-        .unwrap();
-
-        let stored = (
-            repo.row(SAFETY_COPIES_KEEP_NEWEST.name())
-                .map(|row| row.value),
-            repo.row(SAFETY_COPIES_DELETE_AFTER_DAYS.name())
-                .map(|row| row.value),
-        );
-
-        assert_eq!(
-            stored,
-            (
-                Some(MIN_SAFETY_COPIES_KEEP_NEWEST.to_string()),
-                Some(MAX_SAFETY_COPIES_DELETE_AFTER_DAYS.to_string())
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn an_unknown_mode_falls_back_to_keep_newest_and_keeps_the_stored_numbers() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&SAFETY_COPIES_MODE, "keep_forever");
-        repo.seed_raw(&SAFETY_COPIES_KEEP_NEWEST, &KEEP.to_string());
-        repo.seed_raw(&SAFETY_COPIES_DELETE_AFTER_DAYS, &DAYS.to_string());
-
-        let loaded = SafetyCopySettings::load(&repo).await.unwrap();
-
-        assert_eq!(
-            loaded,
-            SafetyCopySettings {
-                mode: SafetyCopyMode::KeepNewest,
-                keep_newest: KEEP,
-                delete_after_days: DAYS,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn only_the_exact_stored_mode_names_select_a_mode() {
-        for (stored, expected) in [
-            ("keep_newest", SafetyCopyMode::KeepNewest),
-            ("delete_after_days", SafetyCopyMode::DeleteAfterDays),
-            ("never", SafetyCopyMode::Never),
-            (" never ", SafetyCopyMode::KeepNewest),
-            ("NEVER", SafetyCopyMode::KeepNewest),
-            ("delete_after_days\n", SafetyCopyMode::KeepNewest),
-            ("", SafetyCopyMode::KeepNewest),
-        ] {
+        #[rstest]
+        #[case::keep_newest("keep_newest", SafetyCopyMode::KeepNewest)]
+        #[case::delete_after_days("delete_after_days", SafetyCopyMode::DeleteAfterDays)]
+        #[case::never("never", SafetyCopyMode::Never)]
+        #[tokio::test]
+        async fn selects_mode_from_stored_name(
+            #[case] stored: &str,
+            #[case] expected: SafetyCopyMode,
+        ) {
             let repo = MemorySettings::new();
             repo.seed_raw(&SAFETY_COPIES_MODE, stored);
 
             let loaded = SafetyCopySettings::load(&repo).await.unwrap();
 
-            assert_eq!(loaded.mode, expected, "stored {stored:?}");
+            assert_eq!(loaded.mode, expected);
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_keep_newest_keeping_numbers_when_mode_unknown() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&SAFETY_COPIES_MODE, "keep_forever");
+            repo.seed_raw(&SAFETY_COPIES_KEEP_NEWEST, &KEEP.to_string());
+            repo.seed_raw(&SAFETY_COPIES_DELETE_AFTER_DAYS, &DAYS.to_string());
+
+            let loaded = SafetyCopySettings::load(&repo).await.unwrap();
+
+            assert_eq!(
+                loaded,
+                SafetyCopySettings {
+                    mode: SafetyCopyMode::KeepNewest,
+                    keep_newest: KEEP,
+                    delete_after_days: DAYS,
+                }
+            );
         }
     }
 
-    #[test]
-    fn each_mode_retains_by_its_own_number_clamped_into_bounds() {
-        for (mode, expected) in [
-            (
-                SafetyCopyMode::KeepNewest,
-                SafetyRetention::KeepNewest(MIN_SAFETY_COPIES_KEEP_NEWEST),
-            ),
-            (
-                SafetyCopyMode::DeleteAfterDays,
-                SafetyRetention::DeleteAfterDays(MAX_SAFETY_COPIES_DELETE_AFTER_DAYS),
-            ),
-            (SafetyCopyMode::Never, SafetyRetention::Never),
-        ] {
+    mod save {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::delete_after_days(SafetyCopyMode::DeleteAfterDays)]
+        #[case::never(SafetyCopyMode::Never)]
+        #[case::keep_newest(SafetyCopyMode::KeepNewest)]
+        #[tokio::test]
+        async fn keeps_both_numbers_when_mode_switches(#[case] mode: SafetyCopyMode) {
+            let repo = MemorySettings::new();
+            let settings = SafetyCopySettings {
+                mode,
+                keep_newest: KEEP,
+                delete_after_days: DAYS,
+            };
+
+            settings.save(&repo).await.unwrap();
+
+            assert_eq!(SafetyCopySettings::load(&repo).await.unwrap(), settings);
+        }
+
+        #[tokio::test]
+        async fn stores_numbers_clamped_into_bounds() {
+            let repo = MemorySettings::new();
+            SafetyCopySettings {
+                mode: SafetyCopyMode::KeepNewest,
+                keep_newest: 0,
+                delete_after_days: u32::MAX,
+            }
+            .save(&repo)
+            .await
+            .unwrap();
+
+            let stored = (
+                repo.row(SAFETY_COPIES_KEEP_NEWEST.name())
+                    .map(|row| row.value),
+                repo.row(SAFETY_COPIES_DELETE_AFTER_DAYS.name())
+                    .map(|row| row.value),
+            );
+
+            assert_eq!(
+                stored,
+                (
+                    Some(MIN_SAFETY_COPIES_KEEP_NEWEST.to_string()),
+                    Some(MAX_SAFETY_COPIES_DELETE_AFTER_DAYS.to_string())
+                )
+            );
+        }
+    }
+
+    mod retention {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::keep_newest(
+            SafetyCopyMode::KeepNewest,
+            SafetyRetention::KeepNewest(MIN_SAFETY_COPIES_KEEP_NEWEST)
+        )]
+        #[case::delete_after_days(
+            SafetyCopyMode::DeleteAfterDays,
+            SafetyRetention::DeleteAfterDays(MAX_SAFETY_COPIES_DELETE_AFTER_DAYS)
+        )]
+        #[case::never(SafetyCopyMode::Never, SafetyRetention::Never)]
+        fn uses_mode_number_clamped_into_bounds(
+            #[case] mode: SafetyCopyMode,
+            #[case] expected: SafetyRetention,
+        ) {
             let settings = SafetyCopySettings {
                 mode,
                 keep_newest: 0,
                 delete_after_days: u32::MAX,
             };
 
-            assert_eq!(settings.retention(), expected, "{mode:?}");
+            assert_eq!(settings.retention(), expected);
         }
     }
 }

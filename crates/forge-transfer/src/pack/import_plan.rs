@@ -230,50 +230,73 @@ mod tests {
         (plan, keys)
     }
 
-    #[test]
-    fn a_plan_defaults_to_nothing_destructive() {
-        let (plan, _) = plan_with_one_free_and_one_named_and_one_same_id_item();
-        let resolutions: Vec<_> = plan.items().iter().map(|item| item.resolution).collect();
-        assert_eq!(
-            resolutions,
-            [
-                None,
-                Some(PackResolution::KeepBoth),
-                Some(PackResolution::Skip),
-            ]
-        );
-        assert!(!plan.replaces_anything());
+    mod plan_pack_import {
+        use super::*;
+
+        #[test]
+        fn defaults_to_non_destructive_resolutions() {
+            let (plan, _) = plan_with_one_free_and_one_named_and_one_same_id_item();
+
+            let resolutions: Vec<_> = plan.items().iter().map(|item| item.resolution).collect();
+
+            assert_eq!(
+                resolutions,
+                [
+                    None,
+                    Some(PackResolution::KeepBoth),
+                    Some(PackResolution::Skip),
+                ]
+            );
+        }
+
+        #[test]
+        fn replaces_nothing_by_default() {
+            let (plan, _) = plan_with_one_free_and_one_named_and_one_same_id_item();
+
+            assert!(!plan.replaces_anything());
+        }
     }
 
-    #[test]
-    fn resolving_a_conflict_to_replace_marks_the_plan_as_replacing() {
-        let (mut plan, keys) = plan_with_one_free_and_one_named_and_one_same_id_item();
-        plan.set_resolution(&keys[2], PackResolution::Replace)
-            .unwrap();
-        assert!(plan.replaces_anything());
-    }
+    mod set_resolution {
+        use super::*;
 
-    #[test]
-    fn an_item_without_a_conflict_cannot_take_a_resolution() {
-        let (mut plan, keys) = plan_with_one_free_and_one_named_and_one_same_id_item();
-        let refused = plan.set_resolution(&keys[0], PackResolution::Replace);
-        assert!(matches!(
-            refused,
-            Err(TransferError::PackResolutionNotAllowed { .. })
-        ));
-        assert_eq!(plan.items()[0].resolution, None);
-    }
+        #[test]
+        fn marks_plan_replacing_when_resolved_to_replace() {
+            let (mut plan, keys) = plan_with_one_free_and_one_named_and_one_same_id_item();
 
-    #[test]
-    fn a_key_outside_the_plan_is_refused() {
-        let (mut plan, _) = plan_with_one_free_and_one_named_and_one_same_id_item();
-        let stranger = PackItemKey {
-            kind: PackItemKind::Action,
-            id: "stranger".to_owned(),
-        };
-        assert!(matches!(
-            plan.set_resolution(&stranger, PackResolution::Skip),
-            Err(TransferError::UnknownPackItem { .. })
-        ));
+            plan.set_resolution(&keys[2], PackResolution::Replace)
+                .unwrap();
+
+            assert!(plan.replaces_anything());
+        }
+
+        #[test]
+        fn refuses_item_without_conflict() {
+            let (mut plan, keys) = plan_with_one_free_and_one_named_and_one_same_id_item();
+
+            let refused = plan.set_resolution(&keys[0], PackResolution::Replace);
+
+            assert_eq!(
+                (
+                    matches!(refused, Err(TransferError::PackResolutionNotAllowed { .. })),
+                    plan.items()[0].resolution
+                ),
+                (true, None)
+            );
+        }
+
+        #[test]
+        fn refuses_key_outside_plan() {
+            let (mut plan, _) = plan_with_one_free_and_one_named_and_one_same_id_item();
+            let stranger = PackItemKey {
+                kind: PackItemKind::Action,
+                id: "stranger".to_owned(),
+            };
+
+            assert!(matches!(
+                plan.set_resolution(&stranger, PackResolution::Skip),
+                Err(TransferError::UnknownPackItem { .. })
+            ));
+        }
     }
 }

@@ -13,58 +13,73 @@ pub fn sweep_import_staging(data_dir: &Path) -> Result<(), TransferError> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    mod sweep_import_staging {
+        use std::path::{Path, PathBuf};
 
-    use super::sweep_import_staging;
-    use crate::{RESTORE_MARKER_FILE, pack_staging_root, restore_staging_root, setup_staging_root};
+        use rstest::rstest;
 
-    fn leftover_in(root: &Path) -> PathBuf {
-        let staged = root.join("01JLEFTOVER");
-        std::fs::create_dir_all(&staged).unwrap();
-        std::fs::write(staged.join("manifest.json"), b"{}").unwrap();
-        staged
-    }
+        use super::super::sweep_import_staging;
+        use crate::{
+            RESTORE_MARKER_FILE, pack_staging_root, restore_staging_root, setup_staging_root,
+        };
 
-    #[test]
-    fn sweeping_removes_pack_and_setup_staging_but_keeps_a_pending_restore() {
-        let data = tempfile::tempdir().unwrap();
-        let pack = pack_staging_root(data.path());
-        let setup = setup_staging_root(data.path());
-        leftover_in(&pack);
-        leftover_in(&setup);
-        let restore = leftover_in(&restore_staging_root(data.path()));
-        let marker = data.path().join(RESTORE_MARKER_FILE);
-        std::fs::write(&marker, b"{}").unwrap();
+        fn leftover_in(root: &Path) -> PathBuf {
+            let staged = root.join("01JLEFTOVER");
+            std::fs::create_dir_all(&staged).unwrap();
+            std::fs::write(staged.join("manifest.json"), b"{}").unwrap();
+            staged
+        }
 
-        sweep_import_staging(data.path()).unwrap();
+        #[rstest]
+        #[case::pack(pack_staging_root)]
+        #[case::setup(setup_staging_root)]
+        fn removes_staging_root(#[case] root_of: fn(&Path) -> PathBuf) {
+            let data = tempfile::tempdir().unwrap();
+            let root = root_of(data.path());
+            leftover_in(&root);
 
-        assert_eq!(
-            [
-                pack.exists(),
-                setup.exists(),
-                restore.exists(),
-                marker.exists()
-            ],
-            [false, false, true, true]
-        );
-    }
+            sweep_import_staging(data.path()).unwrap();
 
-    #[test]
-    fn sweeping_a_data_dir_without_staging_succeeds() {
-        let data = tempfile::tempdir().unwrap();
+            assert!(!root.exists());
+        }
 
-        assert!(sweep_import_staging(data.path()).is_ok());
-    }
+        #[test]
+        fn keeps_pending_restore() {
+            let data = tempfile::tempdir().unwrap();
+            let restore = leftover_in(&restore_staging_root(data.path()));
+            let marker = data.path().join(RESTORE_MARKER_FILE);
+            std::fs::write(&marker, b"{}").unwrap();
 
-    #[test]
-    fn a_pack_staging_that_cannot_be_removed_still_sweeps_setups_and_reports_the_failure() {
-        let data = tempfile::tempdir().unwrap();
-        std::fs::write(pack_staging_root(data.path()), b"not a directory").unwrap();
-        let setup = setup_staging_root(data.path());
-        leftover_in(&setup);
+            sweep_import_staging(data.path()).unwrap();
 
-        let swept = sweep_import_staging(data.path());
+            assert_eq!((restore.exists(), marker.exists()), (true, true));
+        }
 
-        assert_eq!((swept.is_err(), setup.exists()), (true, false));
+        #[test]
+        fn succeeds_when_no_staging_exists() {
+            let data = tempfile::tempdir().unwrap();
+
+            assert!(sweep_import_staging(data.path()).is_ok());
+        }
+
+        #[test]
+        fn returns_error_when_pack_staging_unremovable() {
+            let data = tempfile::tempdir().unwrap();
+            std::fs::write(pack_staging_root(data.path()), b"not a directory").unwrap();
+
+            assert!(sweep_import_staging(data.path()).is_err());
+        }
+
+        #[test]
+        fn still_removes_setup_staging_when_pack_staging_unremovable() {
+            let data = tempfile::tempdir().unwrap();
+            std::fs::write(pack_staging_root(data.path()), b"not a directory").unwrap();
+            let setup = setup_staging_root(data.path());
+            leftover_in(&setup);
+
+            sweep_import_staging(data.path()).unwrap_err();
+
+            assert!(!setup.exists());
+        }
     }
 }

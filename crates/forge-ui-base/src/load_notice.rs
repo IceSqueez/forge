@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_failed_load_offers_a_retry_that_real_clicks_reach(cx: &mut TestAppContext) {
+    fn retry_click_reaches_handler_when_load_failed(cx: &mut TestAppContext) {
         let (host, vcx) = mount(
             cx,
             Loadable::Failed(RepoFailure::localized("table is gone")),
@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn nothing_is_shown_once_loaded(cx: &mut TestAppContext) {
+    fn shows_nothing_when_loaded(cx: &mut TestAppContext) {
         let (_, vcx) = mount(cx, Loadable::Loaded(()));
 
         assert!(vcx.debug_bounds("host-load").is_none());

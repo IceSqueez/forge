@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn arrows_reach_the_list_after_a_modal_opened_by_a_click_outside_it(cx: &mut TestAppContext) {
+    fn arrows_reach_list_after_modal_opened_by_click_outside_closes(cx: &mut TestAppContext) {
         cx.update(crate::actions::register_key_bindings);
         cx.update(forge_components::bind_text_input_keys);
         install_presentation(cx);
@@ -355,105 +355,175 @@ mod tests {
         list.read_with(vcx, |list, _| assert_eq!(list.steps, [ListStep::Next]));
     }
 
-    #[gpui::test]
-    fn arrows_and_enter_reach_the_focused_list(cx: &mut TestAppContext) {
-        cx.update(crate::actions::register_key_bindings);
-        let (list, vcx) = cx.add_window_view(|_window, cx| KeyedList {
-            focus: cx.focus_handle(),
-            steps: Vec::new(),
-            activations: 0,
-            menus: 0,
-            cancels: 0,
-        });
-        vcx.run_until_parked();
-        let focus = list.read_with(vcx, |list, _| list.focus.clone());
-        vcx.update(|window, cx| window.focus(&focus, cx));
-        vcx.run_until_parked();
+    mod focused_list_keys {
+        use super::*;
 
-        vcx.simulate_keystrokes("down up enter shift-f10 menu escape");
+        struct Received {
+            steps: Vec<ListStep>,
+            activations: usize,
+            menus: usize,
+            cancels: usize,
+        }
 
-        list.read_with(vcx, |list, _| {
-            assert_eq!(list.steps, [ListStep::Next, ListStep::Prev]);
-            assert_eq!(list.activations, 1);
-            assert_eq!(list.menus, 2);
-            assert_eq!(list.cancels, 1);
-        });
-    }
+        fn press(cx: &mut TestAppContext, keys: &str) -> Received {
+            cx.update(crate::actions::register_key_bindings);
+            let (list, vcx) = cx.add_window_view(|_window, cx| KeyedList {
+                focus: cx.focus_handle(),
+                steps: Vec::new(),
+                activations: 0,
+                menus: 0,
+                cancels: 0,
+            });
+            vcx.run_until_parked();
+            let focus = list.read_with(vcx, |list, _| list.focus.clone());
+            vcx.update(|window, cx| window.focus(&focus, cx));
+            vcx.run_until_parked();
 
-    #[test]
-    fn stepping_stays_inside_the_list() {
-        use ListStep::{Next, Prev};
-        for (current, len, step, expected) in [
-            (None, 0, Next, None),
-            (Some(2), 0, Prev, None),
-            (None, 3, Next, Some(0)),
-            (None, 3, Prev, Some(2)),
-            (Some(0), 3, Prev, Some(0)),
-            (Some(2), 3, Next, Some(2)),
-            (Some(1), 3, Next, Some(2)),
-            (Some(1), 3, Prev, Some(0)),
-            (Some(9), 3, Prev, Some(1)),
-            (Some(9), 3, Next, Some(2)),
-        ] {
-            assert_eq!(
-                stepped_index(current, len, step),
-                expected,
-                "{current:?} {len} {step:?}"
-            );
+            vcx.simulate_keystrokes(keys);
+
+            list.read_with(vcx, |list, _| Received {
+                steps: list.steps.clone(),
+                activations: list.activations,
+                menus: list.menus,
+                cancels: list.cancels,
+            })
+        }
+
+        #[gpui::test]
+        fn down_steps_next(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "down").steps, [ListStep::Next]);
+        }
+
+        #[gpui::test]
+        fn up_steps_prev(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "up").steps, [ListStep::Prev]);
+        }
+
+        #[gpui::test]
+        fn enter_activates(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "enter").activations, 1);
+        }
+
+        #[gpui::test]
+        fn shift_f10_opens_menu(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "shift-f10").menus, 1);
+        }
+
+        #[gpui::test]
+        fn menu_key_opens_menu(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "menu").menus, 1);
+        }
+
+        #[gpui::test]
+        fn escape_cancels(cx: &mut TestAppContext) {
+            assert_eq!(press(cx, "escape").cancels, 1);
         }
     }
 
-    #[gpui::test]
-    fn the_cursor_starts_at_the_selection_and_falls_back_when_its_row_is_gone(
-        cx: &mut TestAppContext,
+    #[rstest::rstest]
+    #[case::empty_list_without_cursor(None, 0, ListStep::Next, None)]
+    #[case::empty_list_with_cursor(Some(2), 0, ListStep::Prev, None)]
+    #[case::next_without_cursor_picks_first(None, 3, ListStep::Next, Some(0))]
+    #[case::prev_without_cursor_picks_last(None, 3, ListStep::Prev, Some(2))]
+    #[case::prev_stops_at_first(Some(0), 3, ListStep::Prev, Some(0))]
+    #[case::next_stops_at_last(Some(2), 3, ListStep::Next, Some(2))]
+    #[case::next_moves_down(Some(1), 3, ListStep::Next, Some(2))]
+    #[case::prev_moves_up(Some(1), 3, ListStep::Prev, Some(0))]
+    #[case::prev_past_end_clamps(Some(9), 3, ListStep::Prev, Some(1))]
+    #[case::next_past_end_clamps(Some(9), 3, ListStep::Next, Some(2))]
+    fn stepped_index_stays_inside_list(
+        #[case] current: Option<usize>,
+        #[case] len: usize,
+        #[case] step: ListStep,
+        #[case] expected: Option<usize>,
     ) {
-        let mut cursor = cx.update(ListCursor::<u32>::new);
-
-        assert_eq!(cursor.step(&[1, 2, 3], Some(&2), ListStep::Next), Some(2));
-        assert!(cursor.is_at(&3));
-
-        assert_eq!(cursor.step(&[1, 2], None, ListStep::Next), Some(0));
-        assert!(cursor.is_at(&1));
+        assert_eq!(stepped_index(current, len, step), expected);
     }
 
-    #[gpui::test]
-    fn activation_ignores_a_cursor_whose_row_was_filtered_out(cx: &mut TestAppContext) {
-        let mut cursor = cx.update(ListCursor::<u32>::new);
-        cursor.step(&[7], None, ListStep::Next);
+    mod cursor {
+        use super::*;
 
-        assert_eq!(cursor.activation_target(&[7, 8]), Some(7));
-        assert_eq!(cursor.activation_target(&[8]), None);
-    }
-
-    #[gpui::test]
-    fn a_cursor_off_the_list_steps_from_the_selection_and_a_listed_one_outranks_it(
-        cx: &mut TestAppContext,
-    ) {
-        use ListStep::{Next, Prev};
-        for (at, selected, step, expected) in [
-            (9, Some(2), Next, 3),
-            (9, Some(2), Prev, 1),
-            (9, Some(8), Next, 1),
-            (9, Some(8), Prev, 3),
-            (9, None, Prev, 3),
-            (1, Some(3), Next, 2),
-        ] {
+        fn cursor_at(cx: &mut TestAppContext, at: u32) -> ListCursor<u32> {
             let mut cursor = cx.update(ListCursor::<u32>::new);
             cursor.move_to(at);
-
-            cursor.step(&[1, 2, 3], selected.as_ref(), step);
-
-            assert!(cursor.is_at(&expected), "{at} {selected:?} {step:?}");
+            cursor
         }
-    }
 
-    #[gpui::test]
-    fn an_empty_list_leaves_the_cursor_for_when_its_row_comes_back(cx: &mut TestAppContext) {
-        let mut cursor = cx.update(ListCursor::<u32>::new);
-        cursor.move_to(2);
+        #[gpui::test]
+        fn first_step_starts_at_selection(cx: &mut TestAppContext) {
+            let mut cursor = cx.update(ListCursor::<u32>::new);
 
-        assert_eq!(cursor.step(&[], None, ListStep::Next), None);
+            assert_eq!(cursor.step(&[1, 2, 3], Some(&2), ListStep::Next), Some(2));
+        }
 
-        assert_eq!(cursor.step(&[1, 2, 3], None, ListStep::Next), Some(2));
+        #[gpui::test]
+        fn falls_back_to_first_row_when_its_row_gone(cx: &mut TestAppContext) {
+            let mut cursor = cursor_at(cx, 3);
+
+            assert_eq!(cursor.step(&[1, 2], None, ListStep::Next), Some(0));
+        }
+
+        #[gpui::test]
+        fn activation_targets_listed_cursor_row(cx: &mut TestAppContext) {
+            let cursor = cursor_at(cx, 7);
+
+            assert_eq!(cursor.activation_target(&[7, 8]), Some(7));
+        }
+
+        #[gpui::test]
+        fn activation_ignores_cursor_row_filtered_out(cx: &mut TestAppContext) {
+            let cursor = cursor_at(cx, 7);
+
+            assert_eq!(cursor.activation_target(&[8]), None);
+        }
+
+        fn stepped_from(
+            cx: &mut TestAppContext,
+            at: u32,
+            selected: Option<u32>,
+            step: ListStep,
+        ) -> ListCursor<u32> {
+            let mut cursor = cursor_at(cx, at);
+            cursor.step(&[1, 2, 3], selected.as_ref(), step);
+            cursor
+        }
+
+        #[gpui::test]
+        fn off_list_steps_next_from_selection(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 9, Some(2), ListStep::Next).is_at(&3));
+        }
+
+        #[gpui::test]
+        fn off_list_steps_prev_from_selection(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 9, Some(2), ListStep::Prev).is_at(&1));
+        }
+
+        #[gpui::test]
+        fn off_list_steps_next_to_first_when_selection_off_list(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 9, Some(8), ListStep::Next).is_at(&1));
+        }
+
+        #[gpui::test]
+        fn off_list_steps_prev_to_last_when_selection_off_list(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 9, Some(8), ListStep::Prev).is_at(&3));
+        }
+
+        #[gpui::test]
+        fn off_list_steps_prev_to_last_without_selection(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 9, None, ListStep::Prev).is_at(&3));
+        }
+
+        #[gpui::test]
+        fn listed_cursor_outranks_selection(cx: &mut TestAppContext) {
+            assert!(stepped_from(cx, 1, Some(3), ListStep::Next).is_at(&2));
+        }
+
+        #[gpui::test]
+        fn empty_list_keeps_cursor_for_when_its_row_returns(cx: &mut TestAppContext) {
+            let mut cursor = cursor_at(cx, 2);
+
+            assert_eq!(cursor.step(&[], None, ListStep::Next), None);
+            assert_eq!(cursor.step(&[1, 2, 3], None, ListStep::Next), Some(2));
+        }
     }
 }

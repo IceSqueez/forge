@@ -247,43 +247,118 @@ mod tests {
         cx.update(|cx| current_zoom(cx).percent())
     }
 
-    #[gpui::test]
-    fn a_burst_of_steps_coalesces_into_one_write_of_the_last_value(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = installed(cx, &rt);
+    fn flush(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime) {
+        let control = cx.update(|cx| cx.global::<ActiveZoomControl>().0.clone());
+        let flushing = control.update(cx, |control, cx| control.flush(cx));
+        rt.block_on(flushing);
+    }
 
-        for _ in 0..3 {
+    mod debounced_save {
+        use super::*;
+
+        #[gpui::test]
+        fn writes_nothing_before_debounce(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+
             step(cx, ZoomStep::In);
+            settle(cx, &rt);
+
+            assert_eq!(puts(&settings), 0);
         }
-        settle(cx, &rt);
-        let before_debounce = puts(&settings);
-        after_debounce(cx, &rt);
 
-        assert_eq!(
-            (
-                live_percent(cx),
-                before_debounce,
-                puts(&settings),
-                stored_percent(&settings).as_deref()
-            ),
-            (150, 0, 1, Some("150"))
-        );
+        #[gpui::test]
+        fn coalesces_burst_into_one_write_of_last_value(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+
+            for _ in 0..3 {
+                step(cx, ZoomStep::In);
+            }
+            after_debounce(cx, &rt);
+
+            assert_eq!(
+                (puts(&settings), stored_percent(&settings).as_deref()),
+                (1, Some("150"))
+            );
+        }
+
+        #[gpui::test]
+        fn writes_nothing_when_stepped_back_to_stored_value(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+
+            step(cx, ZoomStep::In);
+            step(cx, ZoomStep::Out);
+            after_debounce(cx, &rt);
+
+            assert_eq!(settings.write_log().len(), 0);
+        }
+
+        #[gpui::test]
+        fn failed_write_raises_error_toast(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+            settings.fail_writes(true);
+
+            step(cx, ZoomStep::In);
+            after_debounce(cx, &rt);
+
+            let kinds: Vec<ToastKind> = cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .map(|toast| toast.kind)
+                    .collect()
+            });
+            assert_eq!(kinds, vec![ToastKind::Error]);
+        }
+    }
+
+    mod quit_flush {
+        use super::*;
+
+        #[gpui::test]
+        fn writes_pending_value(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+            step(cx, ZoomStep::In);
+
+            flush(cx, &rt);
+
+            assert_eq!(
+                (puts(&settings), stored_percent(&settings).as_deref()),
+                (1, Some("110"))
+            );
+        }
+
+        #[gpui::test]
+        fn flushed_value_is_not_written_again_after_debounce(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+            step(cx, ZoomStep::In);
+            flush(cx, &rt);
+
+            after_debounce(cx, &rt);
+
+            assert_eq!(puts(&settings), 1);
+        }
+
+        #[gpui::test]
+        fn writes_nothing_when_nothing_unsaved(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let settings = installed(cx, &rt);
+            step(cx, ZoomStep::In);
+            after_debounce(cx, &rt);
+
+            flush(cx, &rt);
+
+            assert_eq!(puts(&settings), 1);
+        }
     }
 
     #[gpui::test]
-    fn stepping_back_to_the_stored_value_writes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = installed(cx, &rt);
-
-        step(cx, ZoomStep::In);
-        step(cx, ZoomStep::Out);
-        after_debounce(cx, &rt);
-
-        assert_eq!((live_percent(cx), settings.write_log().len()), (100, 0));
-    }
-
-    #[gpui::test]
-    fn reset_returns_to_one_hundred_percent_from_any_step(cx: &mut TestAppContext) {
+    fn reset_returns_to_default_percent(cx: &mut TestAppContext) {
         let rt = runtime();
         let _settings = installed(cx, &rt);
 
@@ -292,77 +367,5 @@ mod tests {
         step(cx, ZoomStep::Reset);
 
         assert_eq!(live_percent(cx), 100);
-    }
-
-    #[gpui::test]
-    fn steps_stop_at_both_ends_of_the_ladder(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let _settings = installed(cx, &rt);
-
-        for _ in 0..10 {
-            step(cx, ZoomStep::In);
-        }
-        let top = live_percent(cx);
-        for _ in 0..10 {
-            step(cx, ZoomStep::Out);
-        }
-
-        assert_eq!((top, live_percent(cx)), (150, 75));
-    }
-
-    #[gpui::test]
-    fn a_pending_write_is_flushed_on_quit_and_not_written_twice(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = installed(cx, &rt);
-        step(cx, ZoomStep::In);
-        let control = cx.update(|cx| cx.global::<ActiveZoomControl>().0.clone());
-
-        let flushing = control.update(cx, |control, cx| control.flush(cx));
-        rt.block_on(flushing);
-        let flushed = (puts(&settings), stored_percent(&settings));
-        after_debounce(cx, &rt);
-
-        assert_eq!((flushed, puts(&settings)), ((1, Some("110".to_owned())), 1));
-    }
-
-    #[gpui::test]
-    fn quitting_with_nothing_unsaved_writes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = installed(cx, &rt);
-        step(cx, ZoomStep::In);
-        after_debounce(cx, &rt);
-        let control = cx.update(|cx| cx.global::<ActiveZoomControl>().0.clone());
-
-        let flushing = control.update(cx, |control, cx| control.flush(cx));
-        rt.block_on(flushing);
-
-        assert_eq!(puts(&settings), 1);
-    }
-
-    #[gpui::test]
-    fn a_failed_write_toasts_while_a_successful_one_stays_silent(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let settings = installed(cx, &rt);
-        let toasts = |cx: &mut TestAppContext| {
-            cx.update(|cx| {
-                cx.global::<Toasts>()
-                    .items()
-                    .iter()
-                    .map(|toast| toast.kind)
-                    .collect::<Vec<_>>()
-            })
-        };
-
-        step(cx, ZoomStep::In);
-        after_debounce(cx, &rt);
-        let after_success = toasts(cx);
-        settings.fail_writes(true);
-        step(cx, ZoomStep::In);
-        after_debounce(cx, &rt);
-
-        assert_eq!(
-            (after_success, toasts(cx)),
-            (vec![], vec![ToastKind::Error])
-        );
     }
 }

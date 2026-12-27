@@ -388,6 +388,8 @@ fn bind_all(cx: &mut App, overrides: &HashMap<String, String>) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn en_catalog() -> String {
@@ -398,141 +400,287 @@ mod tests {
         std::fs::read_to_string(&path).expect("en catalog is readable")
     }
 
-    #[test]
-    fn chord_caps_rewrites_a_gpui_chord_into_plus_separated_keycaps() {
-        let cases = [
-            ("ctrl-1", "Ctrl+1"),
-            ("ctrl-shift-r", "Ctrl+Shift+R"),
-            ("alt-shift-f12", "Alt+Shift+F12"),
-            ("cmd-k", "Meta+K"),
-            ("super-k", "Meta+K"),
-            ("fn-f1", "Fn+F1"),
-            ("f5", "F5"),
-            ("", ""),
-        ];
-
-        for (chord, expected) in cases {
-            assert_eq!(chord_caps(chord), expected, "wrong caps for {chord:?}");
-        }
+    fn binds(entry_id: &str, chord: &str) -> bool {
+        gpui::TestAppContext::single().update(|cx| make_binding(entry_id, chord, cx).is_some())
     }
 
-    #[test]
-    fn chord_is_bindable_requires_a_strong_modifier_or_a_function_key() {
-        let bindable = ["ctrl-1", "alt-r", "cmd-k", "super-k", "win-k", "f1", "f12"];
-        let rejected = [
-            "shift-r",
-            "r",
-            "f13",
-            "f0",
-            "",
-            "ctrl",
-            "ctrl-shift",
-            "fn-r",
-        ];
-
-        for chord in bindable {
-            assert!(chord_is_bindable(chord), "expected bindable: {chord:?}");
-        }
-        for chord in rejected {
-            assert!(!chord_is_bindable(chord), "expected rejected: {chord:?}");
-        }
+    fn matched(recorded: &str, typed: &'static str) -> Option<bool> {
+        let typed = Keystroke::parse(typed).expect("parsable keystroke");
+        gpui::TestAppContext::single().update(|cx| {
+            make_binding("app.save", recorded, cx)
+                .and_then(|binding| binding.match_keystrokes(&[typed]))
+        })
     }
 
-    #[gpui::test]
-    fn every_shortcut_in_the_roster_is_bindable_resolvable_and_labelled(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let catalog = en_catalog();
-        let mut seen: Vec<&str> = Vec::new();
+    fn overrides_for(id: &str, chord: Option<&str>) -> HashMap<String, String> {
+        chord
+            .map(|chord| HashMap::from([(id.to_owned(), chord.to_owned())]))
+            .unwrap_or_default()
+    }
 
-        for entry in SHORTCUTS {
-            assert!(
-                !seen.contains(&entry.id),
-                "duplicate shortcut id {:?} - owner_of and shortcut_entry would pick the first",
-                entry.id
-            );
-            seen.push(entry.id);
+    mod chord_caps {
+        use super::*;
 
-            assert!(
-                chord_is_bindable(entry.default_chord),
-                "{}: default chord {:?} is not bindable, so effective_chord reports the shortcut as unbound",
-                entry.id,
-                entry.default_chord
-            );
-            assert!(
-                cx.update(|cx| make_binding(entry.id, entry.default_chord, cx).is_some()),
-                "{}: no make_binding arm, so the shortcut never reaches cx.bind_keys",
-                entry.id
-            );
-            assert!(
-                catalog.contains(&format!("\n{} = ", entry.label_key)),
-                "{}: label key {:?} is missing from the en catalog",
-                entry.id,
-                entry.label_key
+        #[rstest]
+        #[case::ctrl_digit("ctrl-1", "Ctrl+1")]
+        #[case::two_modifiers("ctrl-shift-r", "Ctrl+Shift+R")]
+        #[case::function_key("alt-shift-f12", "Alt+Shift+F12")]
+        #[case::cmd_as_meta("cmd-k", "Meta+K")]
+        #[case::super_as_meta("super-k", "Meta+K")]
+        #[case::fn_modifier("fn-f1", "Fn+F1")]
+        #[case::bare_function_key("f5", "F5")]
+        #[case::empty("", "")]
+        fn rewrites_gpui_chord_into_keycaps(#[case] chord: &str, #[case] expected: &str) {
+            assert_eq!(chord_caps(chord), expected);
+        }
+
+        #[test]
+        fn default_chord_reads_as_key_platform_binds() {
+            let save = shortcut_entry("app.save").expect("save shortcut exists");
+            let modifier = if cfg!(target_os = "macos") {
+                "Meta"
+            } else {
+                "Ctrl"
+            };
+
+            assert_eq!(
+                chord_caps(&platform_default_chord(save)),
+                format!("{modifier}+S")
             );
         }
     }
 
-    #[test]
-    fn effective_chord_separates_an_unbound_shortcut_from_an_untouched_one() {
-        let entry = shortcut_entry("nav.home").expect("nav.home is in the roster");
-        let mut overrides = HashMap::new();
+    mod chord_is_bindable {
+        use super::*;
 
-        assert_eq!(effective_chord(&overrides, entry), Some("ctrl-1"));
+        #[rstest]
+        #[case::ctrl("ctrl-1")]
+        #[case::alt("alt-r")]
+        #[case::cmd("cmd-k")]
+        #[case::super_key("super-k")]
+        #[case::win("win-k")]
+        #[case::f1("f1")]
+        #[case::f12("f12")]
+        #[case::ctrl_minus("ctrl--")]
+        #[case::ctrl_shift_minus("ctrl-shift--")]
+        #[case::cmd_minus("cmd--")]
+        fn accepts_strong_modifier_or_function_key(#[case] chord: &str) {
+            assert!(chord_is_bindable(chord));
+        }
 
-        overrides.insert("nav.home".to_owned(), String::new());
-        assert_eq!(
-            effective_chord(&overrides, entry),
-            None,
-            "an unbindable stored chord means unbound, not back to the default"
-        );
-
-        overrides.insert("nav.home".to_owned(), "ctrl-9".to_owned());
-        assert_eq!(effective_chord(&overrides, entry), Some("ctrl-9"));
+        #[rstest]
+        #[case::shift_only("shift-r")]
+        #[case::bare_letter("r")]
+        #[case::f13("f13")]
+        #[case::f0("f0")]
+        #[case::empty("")]
+        #[case::modifier_without_key("ctrl")]
+        #[case::modifiers_without_key("ctrl-shift")]
+        #[case::fn_letter("fn-r")]
+        #[case::dangling_dash("ctrl-")]
+        #[case::bare_dash("-")]
+        #[case::shift_minus("shift--")]
+        fn rejects_chord_without_strong_modifier(#[case] chord: &str) {
+            assert!(!chord_is_bindable(chord));
+        }
     }
 
-    #[test]
-    fn the_minus_key_is_bindable_with_a_modifier_and_a_dangling_dash_is_not() {
-        for chord in ["ctrl--", "ctrl-shift--", "cmd--"] {
-            assert!(chord_is_bindable(chord), "expected bindable: {chord:?}");
-            assert_eq!(chord_key(chord), MINUS_KEY, "{chord:?}");
+    mod chord_key {
+        use super::*;
+
+        #[rstest]
+        #[case::ctrl("ctrl--")]
+        #[case::ctrl_shift("ctrl-shift--")]
+        #[case::cmd("cmd--")]
+        fn reads_minus_key(#[case] chord: &str) {
+            assert_eq!(chord_key(chord), MINUS_KEY);
         }
-        for chord in ["ctrl-", "-", "shift--"] {
-            assert!(!chord_is_bindable(chord), "expected rejected: {chord:?}");
+
+        #[test]
+        fn reads_letter_key() {
+            assert_eq!(chord_key("ctrl-s"), "s");
         }
-        assert_eq!(chord_key("ctrl-s"), "s");
     }
 
-    #[gpui::test]
-    fn every_default_alias_is_bindable_and_resolves_to_its_own_action(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for entry in SHORTCUTS {
-            for alias in entry.default_aliases {
-                assert!(chord_is_bindable(alias), "{}: {alias:?}", entry.id);
-                assert!(
-                    cx.update(|cx| make_binding(entry.id, alias, cx).is_some()),
-                    "{}: alias {alias:?} has no binding arm",
+    mod roster {
+        use super::*;
+
+        #[test]
+        fn ids_are_unique() {
+            let mut seen: Vec<&str> = Vec::new();
+            for entry in SHORTCUTS {
+                assert!(!seen.contains(&entry.id), "duplicate id {:?}", entry.id);
+                seen.push(entry.id);
+            }
+        }
+
+        #[test]
+        fn defaults_are_bindable() {
+            for entry in SHORTCUTS {
+                assert!(chord_is_bindable(entry.default_chord), "{}", entry.id);
+            }
+        }
+
+        #[test]
+        fn defaults_bind_through_secondary_modifier() {
+            for entry in SHORTCUTS {
+                assert_eq!(
+                    keymap_chord(&HashMap::new(), entry),
+                    Some(entry.default_chord.replacen("ctrl-", "secondary-", 1)),
+                    "{}",
                     entry.id
                 );
             }
         }
+
+        #[test]
+        fn defaults_have_binding_arm() {
+            for entry in SHORTCUTS {
+                let bound = keymap_chord(&HashMap::new(), entry).expect("default binds");
+                assert!(binds(entry.id, &bound), "{}", entry.id);
+            }
+        }
+
+        #[test]
+        fn labels_exist_in_en_catalog() {
+            let catalog = en_catalog();
+            for entry in SHORTCUTS {
+                assert!(
+                    catalog.contains(&format!("\n{} = ", entry.label_key)),
+                    "{}: {:?}",
+                    entry.id,
+                    entry.label_key
+                );
+            }
+        }
+
+        #[test]
+        fn aliases_are_bindable() {
+            for entry in SHORTCUTS {
+                for alias in entry.default_aliases {
+                    assert!(chord_is_bindable(alias), "{}: {alias:?}", entry.id);
+                }
+            }
+        }
+
+        #[test]
+        fn aliases_have_binding_arm() {
+            for entry in SHORTCUTS {
+                for alias in entry.default_aliases {
+                    assert!(binds(entry.id, alias), "{}: {alias:?}", entry.id);
+                }
+            }
+        }
     }
 
-    #[test]
-    fn the_alias_chord_binds_only_while_its_shortcut_is_not_overridden() {
-        let zoom_in = shortcut_entry("app.zoom_in").expect("the zoom-in shortcut exists");
-        let untouched = HashMap::new();
-        let rebound = HashMap::from([(zoom_in.id.to_owned(), "ctrl-9".to_owned())]);
-        let cleared = HashMap::from([(zoom_in.id.to_owned(), String::new())]);
+    #[rstest]
+    #[case::untouched_default(None, Some("ctrl-1"))]
+    #[case::cleared(Some(""), None)]
+    #[case::rebound(Some("ctrl-9"), Some("ctrl-9"))]
+    fn effective_chord_separates_unbound_from_untouched(
+        #[case] stored: Option<&str>,
+        #[case] expected: Option<&str>,
+    ) {
+        let entry = shortcut_entry("nav.home").expect("nav.home is in roster");
 
-        let aliases = |overrides: &HashMap<String, String>| {
-            keymap_aliases(overrides, zoom_in).collect::<Vec<_>>()
-        };
+        assert_eq!(
+            effective_chord(&overrides_for("nav.home", stored), entry),
+            expected
+        );
+    }
 
-        assert_eq!(aliases(&untouched), ["secondary-+"]);
-        assert!(aliases(&rebound).is_empty());
-        assert!(aliases(&cleared).is_empty());
+    #[rstest]
+    #[case::untouched(None, vec!["secondary-+"])]
+    #[case::rebound(Some("ctrl-9"), vec![])]
+    #[case::cleared(Some(""), vec![])]
+    fn keymap_aliases_bind_only_while_not_overridden(
+        #[case] stored: Option<&str>,
+        #[case] expected: Vec<&str>,
+    ) {
+        let zoom_in = shortcut_entry("app.zoom_in").expect("zoom-in shortcut exists");
+        let overrides = overrides_for(zoom_in.id, stored);
+
+        assert_eq!(
+            keymap_aliases(&overrides, zoom_in).collect::<Vec<_>>(),
+            expected
+        );
+    }
+
+    mod keymap_chord {
+        use super::*;
+
+        fn save() -> &'static ShortcutEntry {
+            shortcut_entry("app.save").expect("save shortcut exists")
+        }
+
+        #[test]
+        fn default_uses_secondary_modifier() {
+            assert_eq!(
+                keymap_chord(&HashMap::new(), save()).as_deref(),
+                Some("secondary-s")
+            );
+        }
+
+        #[rstest]
+        #[case::ctrl("ctrl-s")]
+        #[case::ctrl_shift("ctrl-shift-s")]
+        #[case::cmd("cmd-s")]
+        #[case::alt("alt-s")]
+        fn recorded_chord_stays_literal(#[case] chord: &str) {
+            let recorded = overrides_for(save().id, Some(chord));
+
+            assert_eq!(keymap_chord(&recorded, save()).as_deref(), Some(chord));
+        }
+
+        #[test]
+        fn cleared_override_binds_nothing() {
+            let cleared = overrides_for(save().id, Some(""));
+
+            assert_eq!(keymap_chord(&cleared, save()), None);
+        }
+    }
+
+    #[rstest]
+    #[case::ctrl("ctrl-s")]
+    #[case::cmd("cmd-s")]
+    #[case::ctrl_cmd("ctrl-cmd-s")]
+    fn canonical_chord_keeps_control_apart_from_platform_key(#[case] typed: &'static str) {
+        let keystroke = Keystroke::parse(typed).expect("parsable keystroke");
+
+        assert_eq!(canonical_chord(&keystroke).as_deref(), Some(typed));
+    }
+
+    mod make_binding {
+        use super::*;
+
+        #[rstest]
+        #[case::ctrl_shift("ctrl-shift-s")]
+        #[case::cmd("cmd-s")]
+        #[case::ctrl_cmd("ctrl-cmd-s")]
+        #[case::alt_function_key("alt-f5")]
+        #[case::ctrl_minus("ctrl--")]
+        #[case::bare_function_key("f12")]
+        fn matches_exactly_typed_keystroke(#[case] chord: &'static str) {
+            assert_eq!(matched(chord, chord), Some(false));
+        }
+
+        #[rstest]
+        #[case::missing_shift("ctrl-shift-s", "ctrl-s")]
+        #[case::cmd_for_ctrl("ctrl-s", "cmd-s")]
+        #[case::missing_alt("alt-f5", "f5")]
+        fn ignores_keystroke_with_other_modifiers(
+            #[case] recorded: &str,
+            #[case] typed: &'static str,
+        ) {
+            assert_eq!(matched(recorded, typed), None);
+        }
+
+        #[rstest]
+        #[case::modifier_after_key("s-ctrl")]
+        #[case::two_keys("ctrl-a-b")]
+        fn yields_nothing_for_unparsable_chord(#[case] chord: &str) {
+            assert!(!binds("app.save", chord));
+        }
     }
 
     struct ZoomHost {
@@ -568,34 +716,58 @@ mod tests {
         vcx.update(|_, cx| host.read(cx).fired.clone())
     }
 
-    #[gpui::test]
-    fn the_default_zoom_chords_fire_their_actions_including_the_plus_alias(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(register_key_bindings);
+    mod default_zoom_keys {
+        use super::*;
 
-        let fired = [
-            zoom_actions_after(cx, "secondary-="),
-            zoom_actions_after(cx, "secondary-+"),
-            zoom_actions_after(cx, "secondary--"),
-            zoom_actions_after(cx, "secondary-0"),
-        ];
+        fn fired(cx: &mut gpui::TestAppContext, keystrokes: &str) -> Vec<&'static str> {
+            cx.update(register_key_bindings);
+            zoom_actions_after(cx, keystrokes)
+        }
 
-        assert_eq!(fired, [vec!["in"], vec!["in"], vec!["out"], vec!["reset"]]);
+        #[gpui::test]
+        fn equals_zooms_in(cx: &mut gpui::TestAppContext) {
+            assert_eq!(fired(cx, "secondary-="), ["in"]);
+        }
+
+        #[gpui::test]
+        fn plus_alias_zooms_in(cx: &mut gpui::TestAppContext) {
+            assert_eq!(fired(cx, "secondary-+"), ["in"]);
+        }
+
+        #[gpui::test]
+        fn minus_zooms_out(cx: &mut gpui::TestAppContext) {
+            assert_eq!(fired(cx, "secondary--"), ["out"]);
+        }
+
+        #[gpui::test]
+        fn zero_resets(cx: &mut gpui::TestAppContext) {
+            assert_eq!(fired(cx, "secondary-0"), ["reset"]);
+        }
     }
 
-    #[gpui::test]
-    fn rebinding_zoom_in_drops_the_plus_alias(cx: &mut gpui::TestAppContext) {
-        let overrides = HashMap::from([("app.zoom_in".to_owned(), "ctrl-9".to_owned())]);
-        cx.update(|cx| reapply_key_bindings(cx, &overrides));
+    mod rebound_zoom_in {
+        use super::*;
 
-        let fired = [
-            zoom_actions_after(cx, "ctrl-9"),
-            zoom_actions_after(cx, "secondary-+"),
-            zoom_actions_after(cx, "secondary-="),
-        ];
+        fn fired(cx: &mut gpui::TestAppContext, keystrokes: &str) -> Vec<&'static str> {
+            let overrides = HashMap::from([("app.zoom_in".to_owned(), "ctrl-9".to_owned())]);
+            cx.update(|cx| reapply_key_bindings(cx, &overrides));
+            zoom_actions_after(cx, keystrokes)
+        }
 
-        assert_eq!(fired, [vec!["in"], vec![], vec![]]);
+        #[gpui::test]
+        fn fires_on_recorded_chord(cx: &mut gpui::TestAppContext) {
+            assert_eq!(fired(cx, "ctrl-9"), ["in"]);
+        }
+
+        #[gpui::test]
+        fn drops_plus_alias(cx: &mut gpui::TestAppContext) {
+            assert!(fired(cx, "secondary-+").is_empty());
+        }
+
+        #[gpui::test]
+        fn drops_default_chord(cx: &mut gpui::TestAppContext) {
+            assert!(fired(cx, "secondary-=").is_empty());
+        }
     }
 
     struct ShellSaveHost {
@@ -629,154 +801,52 @@ mod tests {
         vcx.update(|_, cx| host.read(cx).saves)
     }
 
-    fn other_platforms_save_key() -> &'static str {
-        if cfg!(target_os = "macos") {
-            "ctrl-s"
-        } else {
-            "cmd-s"
+    mod default_save_key {
+        use super::*;
+
+        fn other_platforms_save_key() -> &'static str {
+            if cfg!(target_os = "macos") {
+                "ctrl-s"
+            } else {
+                "cmd-s"
+            }
+        }
+
+        #[gpui::test]
+        fn fires_on_platform_secondary_key(cx: &mut gpui::TestAppContext) {
+            cx.update(register_key_bindings);
+
+            assert_eq!(saves_after(cx, "secondary-s"), 1);
+        }
+
+        #[gpui::test]
+        fn ignores_other_platforms_key(cx: &mut gpui::TestAppContext) {
+            cx.update(register_key_bindings);
+
+            assert_eq!(saves_after(cx, other_platforms_save_key()), 0);
         }
     }
 
-    #[test]
-    fn default_chords_follow_the_platform_and_recorded_chords_stay_literal() {
-        let save = shortcut_entry("app.save").expect("the save shortcut exists");
+    mod recorded_save_chord {
+        use super::*;
 
-        assert_eq!(
-            keymap_chord(&HashMap::new(), save).as_deref(),
-            Some("secondary-s")
-        );
-        for chord in ["ctrl-s", "ctrl-shift-s", "cmd-s", "alt-s"] {
-            let recorded = HashMap::from([(save.id.to_owned(), chord.to_owned())]);
-            assert_eq!(
-                keymap_chord(&recorded, save).as_deref(),
-                Some(chord),
-                "{chord}"
-            );
+        fn record(cx: &mut gpui::TestAppContext) {
+            let overrides = HashMap::from([("app.save".to_owned(), "ctrl-shift-s".to_owned())]);
+            cx.update(|cx| reapply_key_bindings(cx, &overrides));
         }
-    }
 
-    #[test]
-    fn a_cleared_override_binds_nothing() {
-        let save = shortcut_entry("app.save").expect("the save shortcut exists");
-        let cleared = HashMap::from([(save.id.to_owned(), String::new())]);
+        #[gpui::test]
+        fn fires_as_recorded(cx: &mut gpui::TestAppContext) {
+            record(cx);
 
-        assert_eq!(keymap_chord(&cleared, save), None);
-    }
-
-    #[test]
-    fn a_recording_keeps_control_and_the_platform_key_apart() {
-        for (typed, recorded) in [
-            ("ctrl-s", "ctrl-s"),
-            ("cmd-s", "cmd-s"),
-            ("ctrl-cmd-s", "ctrl-cmd-s"),
-        ] {
-            let keystroke = Keystroke::parse(typed).expect("a parsable keystroke");
-            assert_eq!(
-                canonical_chord(&keystroke).as_deref(),
-                Some(recorded),
-                "{typed}"
-            );
+            assert_eq!(saves_after(cx, "ctrl-shift-s"), 1);
         }
-    }
 
-    #[gpui::test]
-    fn every_ctrl_default_binds_through_the_secondary_modifier(cx: &mut gpui::TestAppContext) {
-        for entry in SHORTCUTS {
-            let bound = keymap_chord(&HashMap::new(), entry).expect("a default binds");
-            assert_eq!(
-                bound,
-                entry.default_chord.replacen("ctrl-", "secondary-", 1),
-                "{}",
-                entry.id
-            );
-            assert!(
-                cx.update(|cx| make_binding(entry.id, &bound, cx).is_some()),
-                "{}",
-                entry.id
-            );
-        }
-    }
+        #[gpui::test]
+        fn replaces_default_chord(cx: &mut gpui::TestAppContext) {
+            record(cx);
 
-    #[test]
-    fn a_default_chord_reads_as_the_key_the_platform_really_binds() {
-        let save = shortcut_entry("app.save").expect("the save shortcut exists");
-        let modifier = if cfg!(target_os = "macos") {
-            "Meta"
-        } else {
-            "Ctrl"
-        };
-
-        assert_eq!(
-            chord_caps(&platform_default_chord(save)),
-            format!("{modifier}+S")
-        );
-    }
-
-    #[gpui::test]
-    fn the_default_save_fires_on_the_platform_secondary_key_only(cx: &mut gpui::TestAppContext) {
-        cx.update(register_key_bindings);
-
-        let on_this_platform = saves_after(cx, "secondary-s");
-        let on_the_other_platform = saves_after(cx, other_platforms_save_key());
-
-        assert_eq!((on_this_platform, on_the_other_platform), (1, 0));
-    }
-
-    #[gpui::test]
-    fn a_recorded_save_chord_fires_as_recorded_on_every_platform(cx: &mut gpui::TestAppContext) {
-        let overrides = HashMap::from([("app.save".to_owned(), "ctrl-shift-s".to_owned())]);
-        cx.update(|cx| reapply_key_bindings(cx, &overrides));
-
-        let recorded = saves_after(cx, "ctrl-shift-s");
-        let replaced_default = saves_after(cx, "secondary-s");
-
-        assert_eq!((recorded, replaced_default), (1, 0));
-    }
-
-    #[gpui::test]
-    fn a_recorded_chord_binds_to_exactly_the_keystroke_that_was_typed(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for chord in [
-            "ctrl-shift-s",
-            "cmd-s",
-            "ctrl-cmd-s",
-            "alt-f5",
-            "ctrl--",
-            "f12",
-        ] {
-            let typed = Keystroke::parse(chord).expect("a parsable keystroke");
-            let matched = cx.update(|cx| {
-                make_binding("app.save", chord, cx)
-                    .and_then(|binding| binding.match_keystrokes(&[typed]))
-            });
-            assert_eq!(matched, Some(false), "{chord}");
-        }
-    }
-
-    #[gpui::test]
-    fn a_recorded_chord_does_not_match_a_keystroke_with_other_modifiers(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (recorded, typed) in [
-            ("ctrl-shift-s", "ctrl-s"),
-            ("ctrl-s", "cmd-s"),
-            ("alt-f5", "f5"),
-        ] {
-            let typed = Keystroke::parse(typed).expect("a parsable keystroke");
-            let matched = cx.update(|cx| {
-                make_binding("app.save", recorded, cx)
-                    .and_then(|binding| binding.match_keystrokes(&[typed]))
-            });
-            assert_eq!(matched, None, "{recorded}");
-        }
-    }
-
-    #[gpui::test]
-    fn an_unparsable_recorded_chord_yields_no_binding(cx: &mut gpui::TestAppContext) {
-        for chord in ["s-ctrl", "ctrl-a-b"] {
-            let bound = cx.update(|cx| make_binding("app.save", chord, cx).is_some());
-            assert!(!bound, "{chord:?}");
+            assert_eq!(saves_after(cx, "secondary-s"), 0);
         }
     }
 }

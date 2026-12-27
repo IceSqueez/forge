@@ -53,24 +53,23 @@ pub fn start_failure_tooltip(error: &IntegrationStartError) -> String {
 #[cfg(test)]
 mod tests {
     use forge_types::{MessageRef, UPSTREAM_FAILURE};
+    use rstest::rstest;
 
     use super::*;
 
-    #[test]
-    fn credential_failures_open_the_detail_while_the_rest_offer_a_retry() {
-        for (category, remedy, opens_detail) in [
-            (StartFailureCategory::Credentials, StartRemedy::SignIn, true),
-            (StartFailureCategory::Unreachable, StartRemedy::Retry, false),
-            (StartFailureCategory::Refused, StartRemedy::Retry, false),
-            (StartFailureCategory::Internal, StartRemedy::Retry, false),
-        ] {
-            let error = IntegrationStartError::new(category, MessageRef::new(UPSTREAM_FAILURE));
-            let chosen = StartRemedy::of(&error);
-            assert_eq!(
-                (chosen, chosen.opens_detail()),
-                (remedy, opens_detail),
-                "{category:?}"
-            );
-        }
+    #[rstest]
+    #[case::credentials_sign_in(StartFailureCategory::Credentials, StartRemedy::SignIn, true)]
+    #[case::unreachable_retries(StartFailureCategory::Unreachable, StartRemedy::Retry, false)]
+    #[case::refused_retries(StartFailureCategory::Refused, StartRemedy::Retry, false)]
+    #[case::internal_retries(StartFailureCategory::Internal, StartRemedy::Retry, false)]
+    fn remedy_follows_failure_category(
+        #[case] category: StartFailureCategory,
+        #[case] remedy: StartRemedy,
+        #[case] opens_detail: bool,
+    ) {
+        let error = IntegrationStartError::new(category, MessageRef::new(UPSTREAM_FAILURE));
+        let chosen = StartRemedy::of(&error);
+
+        assert_eq!((chosen, chosen.opens_detail()), (remedy, opens_detail));
     }
 }

@@ -74,47 +74,43 @@ pub fn toggle_destination(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn left(toggled: Screen, back_to: Screen) -> Option<ToggleReturn> {
         Some(ToggleReturn { toggled, back_to })
     }
 
-    #[test]
-    fn a_toggle_returns_only_to_the_screen_the_same_toggle_left() {
-        let cases = [
-            (Screen::Home, None, Some(Screen::Chat), "first press opens"),
-            (
-                Screen::EventFeed,
-                left(Screen::EventFeed, Screen::Home),
-                Some(Screen::Chat),
-                "the other toggle's screen still opens chat",
-            ),
-            (
-                Screen::Chat,
-                left(Screen::Chat, Screen::Settings(None)),
-                Some(Screen::Settings(None)),
-                "second press returns",
-            ),
-            (
-                Screen::Chat,
-                None,
-                None,
-                "chat reached by other navigation stays",
-            ),
-            (
-                Screen::Chat,
-                left(Screen::EventFeed, Screen::Home),
-                None,
-                "a return point of the other toggle is ignored",
-            ),
-        ];
+    mod toggle_destination {
+        use super::*;
 
-        for (current, recorded, expected, case) in cases {
+        #[rstest]
+        #[case::first_press_opens(Screen::Home, None, Some(Screen::Chat))]
+        #[case::other_toggles_screen_still_opens(
+            Screen::EventFeed,
+            left(Screen::EventFeed, Screen::Home),
+            Some(Screen::Chat)
+        )]
+        #[case::second_press_returns(
+            Screen::Chat,
+            left(Screen::Chat, Screen::Settings(None)),
+            Some(Screen::Settings(None))
+        )]
+        #[case::chat_reached_by_other_navigation_stays(Screen::Chat, None, None)]
+        #[case::other_toggles_return_point_ignored(
+            Screen::Chat,
+            left(Screen::EventFeed, Screen::Home),
+            None
+        )]
+        fn returns_only_to_screen_same_toggle_left(
+            #[case] current: Screen,
+            #[case] recorded: Option<ToggleReturn>,
+            #[case] expected: Option<Screen>,
+        ) {
             assert_eq!(
                 toggle_destination(&current, &Screen::Chat, recorded.as_ref()),
-                expected,
-                "{case}"
+                expected
             );
         }
     }

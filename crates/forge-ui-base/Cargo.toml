@@ -48,4 +48,5 @@ forge-test-support = { path = "../forge-test-support" }
 forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_gate_without_a_tracked_window_never_blocks(cx: &mut gpui::TestAppContext) {
+    fn passes_without_tracked_window(cx: &mut gpui::TestAppContext) {
         let (_view, vcx) = cx.add_window_view(|_window, _cx| Empty);
         let gate = vcx.update(|_window, cx| PresenceGate::of(cx));
 
@@ -81,7 +81,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_visible_window_lets_the_loop_through_at_once(cx: &mut gpui::TestAppContext) {
+    fn passes_at_once_when_window_visible(cx: &mut gpui::TestAppContext) {
         let vcx = tracked_window(cx);
         let gate = vcx.update(|_window, cx| PresenceGate::of(cx));
 
@@ -91,7 +91,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_window_already_hidden_when_tracking_starts_holds_the_loop(cx: &mut gpui::TestAppContext) {
+    fn holds_when_window_hidden_before_tracking_starts(cx: &mut gpui::TestAppContext) {
         let (_view, vcx) = cx.add_window_view(|_window, _cx| Empty);
         vcx.simulate_visibility_change(WindowVisibility::Hidden);
         vcx.update(|window, cx| track_window_presence(window, cx));
@@ -103,9 +103,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn showing_the_window_releases_a_held_loop_without_waiting_for_a_tick(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn releases_held_loop_when_window_shown(cx: &mut gpui::TestAppContext) {
         let vcx = tracked_window(cx);
         vcx.simulate_visibility_change(WindowVisibility::Hidden);
         let gate = vcx.update(|_window, cx| PresenceGate::of(cx));
@@ -118,7 +116,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_gate_taken_while_visible_holds_once_the_window_is_hidden(cx: &mut gpui::TestAppContext) {
+    fn holds_when_window_hidden_after_gate_taken(cx: &mut gpui::TestAppContext) {
         let vcx = tracked_window(cx);
         let gate = vcx.update(|_window, cx| PresenceGate::of(cx));
         vcx.simulate_visibility_change(WindowVisibility::Hidden);

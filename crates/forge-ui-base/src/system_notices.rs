@@ -301,9 +301,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_desktop_notice_the_os_rejects_falls_back_to_exactly_one_error_toast(
-        cx: &mut TestAppContext,
-    ) {
+    fn rejected_desktop_notice_falls_back_to_one_error_toast(cx: &mut TestAppContext) {
         let port = ScriptedPort::new(vec![Err(RegistryError::OsServiceUnavailable(
             "no daemon".to_owned(),
         ))]);
@@ -318,7 +316,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_desktop_notice_the_os_shows_raises_no_toast(cx: &mut TestAppContext) {
+    fn shown_desktop_notice_raises_no_toast(cx: &mut TestAppContext) {
         let port = ScriptedPort::new(vec![
             Ok(()),
             Err(RegistryError::OsOperationFailed("daemon gone".to_owned())),
@@ -361,154 +359,191 @@ mod tests {
         shown(&NotificationIntent::ActionFailuresFolded { count }).body
     }
 
-    #[test]
-    fn action_failed_notice_carries_action_and_reason_in_each_locale() {
-        for (lang, title) in [
-            (Language::En, "Action failed"),
-            (Language::Uk, "Дія не виконалася"),
-        ] {
+    mod action_failed {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::en(Language::En, "Action failed")]
+        #[case::uk(Language::Uk, "Дія не виконалася")]
+        fn title_reads_in_language(#[case] lang: Language, #[case] title: &str) {
             install_language(lang);
-            let notice = shown(&failed("Shoutout", Some("OBS is offline")));
-            assert_eq!(notice.title, title, "{lang:?}");
-            assert_eq!(notice.body, "Shoutout - OBS is offline", "{lang:?}");
-        }
-    }
 
-    #[test]
-    fn action_failed_without_a_usable_reason_uses_the_reasonless_body() {
-        for (lang, expected) in [
-            (Language::En, "Shoutout did not finish."),
-            (Language::Uk, "Shoutout не завершилася."),
-        ] {
+            assert_eq!(
+                shown(&failed("Shoutout", Some("OBS is offline"))).title,
+                title
+            );
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn body_carries_action_with_reason(#[case] lang: Language) {
             install_language(lang);
-            for reason in [None, Some(""), Some("   \n\t")] {
-                assert_eq!(
-                    shown(&failed("Shoutout", reason)).body,
-                    expected,
-                    "{lang:?} {reason:?}"
-                );
-            }
+
+            assert_eq!(
+                shown(&failed("Shoutout", Some("OBS is offline"))).body,
+                "Shoutout - OBS is offline"
+            );
         }
-    }
 
-    #[test]
-    fn action_failed_reason_is_trimmed_before_display() {
-        install_language(Language::En);
-        assert_eq!(
-            shown(&failed("Shoutout", Some("  OBS is offline \n"))).body,
-            "Shoutout - OBS is offline"
-        );
-    }
-
-    #[test]
-    fn folded_notice_body_uses_english_plural_forms() {
-        for (count, expected) in [
-            (1, "1 more action failed. See the event log."),
-            (2, "2 more actions failed. See the event log."),
-            (0, "0 more actions failed. See the event log."),
-        ] {
-            assert_eq!(folded_body(Language::En, count), expected, "count {count}");
-        }
-    }
-
-    #[test]
-    fn folded_notice_body_uses_ukrainian_one_few_many_forms() {
-        for (count, expected) in [
-            (1, "Ще 1 дія не виконалася. Перегляньте журнал подій."),
-            (21, "Ще 21 дія не виконалася. Перегляньте журнал подій."),
-            (3, "Ще 3 дії не виконалися. Перегляньте журнал подій."),
-            (22, "Ще 22 дії не виконалися. Перегляньте журнал подій."),
-            (5, "Ще 5 дій не виконалися. Перегляньте журнал подій."),
-            (11, "Ще 11 дій не виконалися. Перегляньте журнал подій."),
-            (12, "Ще 12 дій не виконалися. Перегляньте журнал подій."),
-        ] {
-            assert_eq!(folded_body(Language::Uk, count), expected, "count {count}");
-        }
-    }
-
-    #[test]
-    fn folded_notice_has_a_translated_title_in_each_locale() {
-        for (lang, title) in [
-            (Language::En, "More actions failed"),
-            (Language::Uk, "Не виконалися й інші дії"),
-        ] {
+        #[rstest]
+        #[case::en_no_reason(Language::En, None, "Shoutout did not finish.")]
+        #[case::en_empty_reason(Language::En, Some(""), "Shoutout did not finish.")]
+        #[case::en_blank_reason(Language::En, Some("   \n\t"), "Shoutout did not finish.")]
+        #[case::uk_no_reason(Language::Uk, None, "Shoutout не завершилася.")]
+        #[case::uk_empty_reason(Language::Uk, Some(""), "Shoutout не завершилася.")]
+        #[case::uk_blank_reason(Language::Uk, Some("   \n\t"), "Shoutout не завершилася.")]
+        fn uses_reasonless_body_without_usable_reason(
+            #[case] lang: Language,
+            #[case] reason: Option<&str>,
+            #[case] expected: &str,
+        ) {
             install_language(lang);
-            let notice = shown(&NotificationIntent::ActionFailuresFolded { count: 2 });
-            assert_eq!(notice.title, title, "{lang:?}");
+
+            assert_eq!(shown(&failed("Shoutout", reason)).body, expected);
+        }
+
+        #[test]
+        fn trims_reason_before_display() {
+            install_language(Language::En);
+
+            assert_eq!(
+                shown(&failed("Shoutout", Some("  OBS is offline \n"))).body,
+                "Shoutout - OBS is offline"
+            );
+        }
+
+        #[test]
+        fn truncates_reason_over_notice_limit() {
+            install_language(Language::En);
+            let over_limit = "є".repeat(NOTICE_REASON_MAX_CHARS + 1);
+
+            assert_eq!(
+                shown(&failed("A", Some(&over_limit))).body,
+                format!(
+                    "A - {}...",
+                    "є".repeat(NOTICE_REASON_MAX_CHARS - TRUNCATION_MARK.len())
+                )
+            );
         }
     }
 
-    #[test]
-    fn truncate_reason_keeps_a_reason_at_the_limit_untouched() {
-        for reason in ["a".repeat(8), "є".repeat(8), "🎮".repeat(8)] {
+    mod folded_notice {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::en_one(Language::En, 1, "1 more action failed. See the event log.")]
+        #[case::en_two(Language::En, 2, "2 more actions failed. See the event log.")]
+        #[case::en_zero(Language::En, 0, "0 more actions failed. See the event log.")]
+        #[case::uk_one(Language::Uk, 1, "Ще 1 дія не виконалася. Перегляньте журнал подій.")]
+        #[case::uk_twenty_one(
+            Language::Uk,
+            21,
+            "Ще 21 дія не виконалася. Перегляньте журнал подій."
+        )]
+        #[case::uk_few(Language::Uk, 3, "Ще 3 дії не виконалися. Перегляньте журнал подій.")]
+        #[case::uk_twenty_two(
+            Language::Uk,
+            22,
+            "Ще 22 дії не виконалися. Перегляньте журнал подій."
+        )]
+        #[case::uk_many(Language::Uk, 5, "Ще 5 дій не виконалися. Перегляньте журнал подій.")]
+        #[case::uk_eleven(Language::Uk, 11, "Ще 11 дій не виконалися. Перегляньте журнал подій.")]
+        #[case::uk_twelve(Language::Uk, 12, "Ще 12 дій не виконалися. Перегляньте журнал подій.")]
+        fn body_picks_plural_form(
+            #[case] lang: Language,
+            #[case] count: u32,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(folded_body(lang, count), expected);
+        }
+
+        #[rstest]
+        #[case::en(Language::En, "More actions failed")]
+        #[case::uk(Language::Uk, "Не виконалися й інші дії")]
+        fn title_reads_in_language(#[case] lang: Language, #[case] title: &str) {
+            install_language(lang);
+
+            assert_eq!(
+                shown(&NotificationIntent::ActionFailuresFolded { count: 2 }).title,
+                title
+            );
+        }
+    }
+
+    mod truncate_reason {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::ascii("a")]
+        #[case::cyrillic("є")]
+        #[case::emoji("🎮")]
+        fn keeps_reason_at_limit(#[case] unit: &str) {
+            let reason = unit.repeat(8);
+
             assert_eq!(truncate_reason(&reason, 8), reason);
         }
-    }
 
-    #[test]
-    fn truncate_reason_one_over_the_limit_ends_with_the_mark_at_the_limit_length() {
-        for unit in ["a", "є", "🎮"] {
-            let truncated = truncate_reason(&unit.repeat(9), 8);
-            assert_eq!(truncated, format!("{}...", unit.repeat(5)), "{unit}");
+        #[rstest]
+        #[case::ascii("a")]
+        #[case::cyrillic("є")]
+        #[case::emoji("🎮")]
+        fn ends_with_mark_at_limit_length_one_over_limit(#[case] unit: &str) {
+            assert_eq!(
+                truncate_reason(&unit.repeat(9), 8),
+                format!("{}...", unit.repeat(5))
+            );
+        }
+
+        #[test]
+        fn yields_only_mark_when_limit_below_mark_length() {
+            assert_eq!(truncate_reason("abcdef", 2), "...");
         }
     }
 
-    #[test]
-    fn truncate_reason_with_a_limit_below_the_mark_length_yields_only_the_mark() {
-        assert_eq!(truncate_reason("abcdef", 2), "...");
+    const ISOLATED: &str = "\u{2068}Shout\u{2069}out";
+
+    #[rstest::rstest]
+    #[case::en_failure_with_reason(Language::En, failed(ISOLATED, Some(ISOLATED)))]
+    #[case::en_failure_without_reason(Language::En, failed(ISOLATED, None))]
+    #[case::en_folded(Language::En, NotificationIntent::ActionFailuresFolded { count: 3 })]
+    #[case::uk_failure_with_reason(Language::Uk, failed(ISOLATED, Some(ISOLATED)))]
+    #[case::uk_failure_without_reason(Language::Uk, failed(ISOLATED, None))]
+    #[case::uk_folded(Language::Uk, NotificationIntent::ActionFailuresFolded { count: 3 })]
+    fn desktop_notice_contains_no_fluent_isolate_marks(
+        #[case] lang: Language,
+        #[case] intent: NotificationIntent,
+    ) {
+        install_language(lang);
+
+        let notice = shown(&intent);
+        let text = format!("{}{}", notice.title, notice.body);
+
+        assert!(!text.contains([FLUENT_ISOLATE_START, FLUENT_ISOLATE_END]));
     }
 
     #[test]
-    fn action_failed_body_truncates_the_reason_at_the_notice_limit() {
-        install_language(Language::En);
-        let at_limit = "є".repeat(NOTICE_REASON_MAX_CHARS);
-        let over_limit = "є".repeat(NOTICE_REASON_MAX_CHARS + 1);
-        assert_eq!(
-            shown(&failed("A", Some(&at_limit))).body,
-            format!("A - {at_limit}")
-        );
-        assert_eq!(
-            shown(&failed("A", Some(&over_limit))).body,
-            format!(
-                "A - {}...",
-                "є".repeat(NOTICE_REASON_MAX_CHARS - TRUNCATION_MARK.len())
-            )
-        );
-    }
-
-    #[test]
-    fn desktop_notice_contains_no_fluent_isolate_marks() {
-        let isolated = "\u{2068}Shout\u{2069}out";
-        for lang in [Language::En, Language::Uk] {
-            install_language(lang);
-            for intent in [
-                failed(isolated, Some(isolated)),
-                failed(isolated, None),
-                NotificationIntent::ActionFailuresFolded { count: 3 },
-            ] {
-                let notice = shown(&intent);
-                let text = format!("{}{}", notice.title, notice.body);
-                assert!(
-                    !text.contains([FLUENT_ISOLATE_START, FLUENT_ISOLATE_END]),
-                    "{lang:?} {intent:?} leaked isolates: {text:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn connection_loss_cue_plans_a_cue_not_a_notice() {
+    fn connection_loss_cue_plans_cue_instead_of_notice() {
         install_language(Language::En);
         let intent = NotificationIntent::ConnectionLossCue {
             platform_ids: vec!["twitch".to_owned(), "kick".to_owned()],
         };
+
         assert_eq!(plan_for(&intent), NoticePlan::PlayCue);
     }
 
     #[test]
-    fn fallback_log_reports_only_the_first_failure_of_a_session() {
+    fn fallback_log_reports_only_first_failure_of_session() {
         let mut log = FallbackLog::default();
+
         let reports: Vec<bool> = (0..3).map(|_| log.first_failure()).collect();
+
         assert_eq!(reports, [true, false, false]);
     }
 }

@@ -156,264 +156,264 @@ mod tests {
         UpstreamDetail::from_redacted(text)
     }
 
-    #[test]
-    fn an_int_arg_selects_the_plural_branch_of_each_language() {
-        for (label, language, counts, expected) in [
-            (
-                "an_int_arg_selects_the_english_plural_branch",
-                Language::En,
-                vec![1_i64, 2],
-                vec!["1 item", "2 items"],
-            ),
-            (
-                "an_int_arg_selects_the_ukrainian_one_few_and_many_plural_branches",
-                Language::Uk,
-                vec![1_i64, 2, 5, 21],
-                vec!["1 елемент", "2 елементи", "5 елементів", "21 елемент"],
-            ),
-        ] {
-            install(language);
-
-            let rendered: Vec<String> = counts
-                .into_iter()
-                .map(|n| primary(&MessageRef::new(PROBE_COUNT).with_arg("count", n)))
-                .collect();
-
-            assert_eq!(rendered, expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn a_float_arg_is_passed_as_a_number() {
-        install(Language::En);
-        let message =
-            MessageRef::new(MessageCode::from_static("probe", "ratio")).with_arg("ratio", 2.5_f64);
-
-        assert_eq!(primary(&message), "Ratio 2.5");
-    }
-
-    #[test]
-    fn a_datetime_arg_follows_the_installed_display_formats() {
-        install(Language::En);
-        let message =
-            MessageRef::new(MessageCode::from_static("probe", "when")).with_arg("when", noon_utc());
-        let choices = [
-            (DateFormatChoice::YearMonthDay, ClockStyle::TwentyFourHour),
-            (DateFormatChoice::MonthDayYearSlash, ClockStyle::TwelveHour),
-        ];
-
-        let rendered: Vec<String> = choices
-            .into_iter()
-            .map(|(date_format, clock)| {
-                install_display_formats(formats(date_format, clock));
-                primary(&message)
-            })
-            .collect();
-        let expected: Vec<String> = choices
-            .into_iter()
-            .map(|(date_format, clock)| {
-                let shown = DateDisplay::new(
-                    formats(date_format, clock),
-                    NamesLanguage::En,
-                    PatternZone::Local,
-                )
-                .format(DateShape::DateTime, noon_utc());
-                format!("At {shown}")
-            })
-            .collect();
-
-        assert_eq!(
-            (rendered.clone(), rendered[0] != rendered[1]),
-            (expected, true)
-        );
-    }
-
-    #[test]
-    fn a_duration_arg_renders_as_an_uptime_span() {
-        install(Language::En);
-        let message = MessageRef::new(MessageCode::from_static("probe", "took"))
-            .with_arg("span", Duration::from_secs(3_725));
-
-        assert_eq!(primary(&message), "Took 1h 2m");
-    }
-
-    #[test]
-    fn a_verbatim_arg_is_inserted_unchanged() {
-        install(Language::Uk);
-        let message = MessageRef::new(MessageCode::from_static("probe", "raw"))
-            .with_arg("text", VerbatimText::new("{ $x } <b> ключ"));
-
-        assert_eq!(primary(&message), "Сказано { $x } <b> ключ");
-    }
-
     fn raw(arg: impl Into<MessageArg>) -> String {
         primary(&MessageRef::new(MessageCode::from_static("probe", "raw")).with_arg("text", arg))
     }
 
-    #[test]
-    fn a_value_kind_arg_renders_the_translated_kind_name_in_both_languages() {
-        for (language, kinds) in [
-            (
-                Language::En,
-                [
-                    (VariantKind::Int, "Said a whole number"),
-                    (VariantKind::Float, "Said a decimal number"),
-                    (VariantKind::Bool, "Said a true/false value"),
-                    (VariantKind::String, "Said text"),
-                    (VariantKind::Datetime, "Said a date and time"),
-                    (VariantKind::Array, "Said an array"),
-                    (VariantKind::Object, "Said an object"),
-                ],
-            ),
-            (
-                Language::Uk,
-                [
-                    (VariantKind::Int, "Сказано ціле число"),
-                    (VariantKind::Float, "Сказано дробове число"),
-                    (VariantKind::Bool, "Сказано логічне значення"),
-                    (VariantKind::String, "Сказано текст"),
-                    (VariantKind::Datetime, "Сказано дату й час"),
-                    (VariantKind::Array, "Сказано масив"),
-                    (VariantKind::Object, "Сказано об'єкт"),
-                ],
-            ),
-        ] {
+    mod args {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::en_one(Language::En, 1, "1 item")]
+        #[case::en_other(Language::En, 2, "2 items")]
+        #[case::uk_one(Language::Uk, 1, "1 елемент")]
+        #[case::uk_few(Language::Uk, 2, "2 елементи")]
+        #[case::uk_many(Language::Uk, 5, "5 елементів")]
+        #[case::uk_twenty_one(Language::Uk, 21, "21 елемент")]
+        fn int_selects_plural_branch(
+            #[case] language: Language,
+            #[case] count: i64,
+            #[case] expected: &str,
+        ) {
             install(language);
-            for (kind, expected) in kinds {
-                assert_eq!(raw(kind), expected, "{kind:?}");
-            }
+
+            assert_eq!(
+                primary(&MessageRef::new(PROBE_COUNT).with_arg("count", count)),
+                expected
+            );
+        }
+
+        #[test]
+        fn float_passes_as_number() {
+            install(Language::En);
+            let message = MessageRef::new(MessageCode::from_static("probe", "ratio"))
+                .with_arg("ratio", 2.5_f64);
+
+            assert_eq!(primary(&message), "Ratio 2.5");
+        }
+
+        #[test]
+        fn datetime_follows_installed_display_formats() {
+            install(Language::En);
+            let message = MessageRef::new(MessageCode::from_static("probe", "when"))
+                .with_arg("when", noon_utc());
+            let choices = [
+                (DateFormatChoice::YearMonthDay, ClockStyle::TwentyFourHour),
+                (DateFormatChoice::MonthDayYearSlash, ClockStyle::TwelveHour),
+            ];
+
+            let rendered: Vec<String> = choices
+                .into_iter()
+                .map(|(date_format, clock)| {
+                    install_display_formats(formats(date_format, clock));
+                    primary(&message)
+                })
+                .collect();
+            let expected: Vec<String> = choices
+                .into_iter()
+                .map(|(date_format, clock)| {
+                    let shown = DateDisplay::new(
+                        formats(date_format, clock),
+                        NamesLanguage::En,
+                        PatternZone::Local,
+                    )
+                    .format(DateShape::DateTime, noon_utc());
+                    format!("At {shown}")
+                })
+                .collect();
+
+            assert_eq!(
+                (rendered.clone(), rendered[0] != rendered[1]),
+                (expected, true)
+            );
+        }
+
+        #[test]
+        fn duration_renders_as_uptime_span() {
+            install(Language::En);
+            let message = MessageRef::new(MessageCode::from_static("probe", "took"))
+                .with_arg("span", Duration::from_secs(3_725));
+
+            assert_eq!(primary(&message), "Took 1h 2m");
+        }
+
+        #[test]
+        fn verbatim_inserted_unchanged() {
+            install(Language::Uk);
+            let message = MessageRef::new(MessageCode::from_static("probe", "raw"))
+                .with_arg("text", VerbatimText::new("{ $x } <b> ключ"));
+
+            assert_eq!(primary(&message), "Сказано { $x } <b> ключ");
+        }
+
+        #[rstest]
+        #[case::en_int(Language::En, VariantKind::Int, "Said a whole number")]
+        #[case::en_float(Language::En, VariantKind::Float, "Said a decimal number")]
+        #[case::en_bool(Language::En, VariantKind::Bool, "Said a true/false value")]
+        #[case::en_string(Language::En, VariantKind::String, "Said text")]
+        #[case::en_datetime(Language::En, VariantKind::Datetime, "Said a date and time")]
+        #[case::en_array(Language::En, VariantKind::Array, "Said an array")]
+        #[case::en_object(Language::En, VariantKind::Object, "Said an object")]
+        #[case::uk_int(Language::Uk, VariantKind::Int, "Сказано ціле число")]
+        #[case::uk_float(Language::Uk, VariantKind::Float, "Сказано дробове число")]
+        #[case::uk_bool(Language::Uk, VariantKind::Bool, "Сказано логічне значення")]
+        #[case::uk_string(Language::Uk, VariantKind::String, "Сказано текст")]
+        #[case::uk_datetime(Language::Uk, VariantKind::Datetime, "Сказано дату й час")]
+        #[case::uk_array(Language::Uk, VariantKind::Array, "Сказано масив")]
+        #[case::uk_object(Language::Uk, VariantKind::Object, "Сказано об'єкт")]
+        fn value_kind_renders_translated_kind_name(
+            #[case] language: Language,
+            #[case] kind: VariantKind,
+            #[case] expected: &str,
+        ) {
+            install(language);
+
+            assert_eq!(raw(kind), expected);
+        }
+
+        #[test]
+        fn nested_message_renders_translated_primary_without_detail() {
+            install(Language::Uk);
+            let nested = MessageRef::new(PROBE_COUNT)
+                .with_arg("count", 2_i64)
+                .with_detail(detail("upstream cause"));
+
+            assert_eq!(raw(nested), "Сказано 2 елементи");
         }
     }
 
-    #[test]
-    fn a_nested_message_renders_as_its_translated_primary_without_its_detail() {
-        install(Language::Uk);
-        let nested = MessageRef::new(PROBE_COUNT)
-            .with_arg("count", 2_i64)
-            .with_detail(detail("upstream cause"));
+    #[rstest::rstest]
+    #[case::en(Language::En, "Plain")]
+    #[case::uk(Language::Uk, "Просто")]
+    fn resolved_message_follows_installed_language(
+        #[case] language: Language,
+        #[case] expected: &str,
+    ) {
+        install(language);
 
-        assert_eq!(raw(nested), "Сказано 2 елементи");
+        assert_eq!(primary(&MessageRef::new(PROBE_PLAIN)), expected);
     }
 
-    #[test]
-    fn a_resolved_message_follows_the_installed_language() {
-        let rendered: Vec<String> = [Language::En, Language::Uk]
-            .into_iter()
-            .map(|language| {
-                install(language);
-                primary(&MessageRef::new(PROBE_PLAIN))
-            })
-            .collect();
+    mod detail {
+        use super::*;
 
-        assert_eq!(rendered, vec!["Plain", "Просто"]);
+        #[test]
+        fn lands_in_secondary_only() {
+            install(Language::En);
+            let message = MessageRef::new(PROBE_PLAIN).with_detail(detail("upstream said no"));
+
+            assert_eq!(
+                resolve_message(&message),
+                ResolvedText {
+                    primary: "Plain".to_owned(),
+                    secondary: Some("upstream said no".to_owned()),
+                }
+            );
+        }
+
+        #[test]
+        fn absent_leaves_no_secondary() {
+            install(Language::En);
+
+            assert_eq!(
+                resolve_message(&MessageRef::new(PROBE_PLAIN)).secondary,
+                None
+            );
+        }
     }
 
-    #[test]
-    fn detail_lands_in_secondary_only_and_never_in_primary() {
-        install(Language::En);
-        let message = MessageRef::new(PROBE_PLAIN).with_detail(detail("upstream said no"));
+    mod missing_key {
+        use rstest::rstest;
 
-        assert_eq!(
-            resolve_message(&message),
-            ResolvedText {
-                primary: "Plain".to_owned(),
-                secondary: Some("upstream said no".to_owned()),
+        use super::*;
+
+        #[test]
+        fn falls_back_to_generic_failure_with_detail() {
+            install(Language::En);
+            let message = MessageRef::new(PROBE_ABSENT).with_detail(detail("boom"));
+
+            assert_eq!(
+                resolve_message(&message),
+                ResolvedText {
+                    primary: "The service reported an error".to_owned(),
+                    secondary: Some("boom".to_owned()),
+                }
+            );
+        }
+
+        #[test]
+        fn shows_code_as_secondary_without_detail() {
+            install(Language::Uk);
+
+            assert_eq!(
+                resolve_message(&MessageRef::new(PROBE_ABSENT)),
+                ResolvedText {
+                    primary: "Сервіс повідомив про помилку".to_owned(),
+                    secondary: Some("probe.absent".to_owned()),
+                }
+            );
+        }
+
+        #[test]
+        fn shows_code_as_primary_when_generic_message_missing() {
+            install_thread_language(CatalogLanguage::En, &[]);
+            let message = MessageRef::new(PROBE_ABSENT).with_detail(detail("boom"));
+
+            assert_eq!(
+                resolve_message(&message),
+                ResolvedText {
+                    primary: "probe.absent".to_owned(),
+                    secondary: Some("boom".to_owned()),
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::without_generic_message(false)]
+        #[case::with_generic_message(true)]
+        fn never_exposes_raw_message_key(#[case] generic_installed: bool) {
+            if generic_installed {
+                install(Language::En);
+            } else {
+                install_thread_language(CatalogLanguage::En, &[]);
             }
-        );
+
+            let text = resolve_message(&MessageRef::new(PROBE_ABSENT));
+
+            assert!(
+                [Some(text.primary), text.secondary]
+                    .into_iter()
+                    .flatten()
+                    .all(|shown| !shown.contains(MESSAGE_KEY_PREFIX))
+            );
+        }
     }
 
-    #[test]
-    fn a_message_without_detail_has_no_secondary() {
-        install(Language::En);
+    mod resolve_user_text {
+        use super::*;
 
-        assert_eq!(
-            resolve_message(&MessageRef::new(PROBE_PLAIN)).secondary,
-            None
-        );
-    }
+        #[test]
+        fn returns_verbatim_text_without_catalog_lookup() {
+            install_thread_language(CatalogLanguage::En, &[]);
+            let text = UserText::Verbatim(VerbatimText::new("msg-probe-plain { $x }"));
 
-    #[test]
-    fn a_missing_key_with_detail_falls_back_to_the_generic_failure_plus_detail() {
-        install(Language::En);
-        let message = MessageRef::new(PROBE_ABSENT).with_detail(detail("boom"));
+            assert_eq!(
+                resolve_user_text(&text),
+                ResolvedText {
+                    primary: "msg-probe-plain { $x }".to_owned(),
+                    secondary: None,
+                }
+            );
+        }
 
-        assert_eq!(
-            resolve_message(&message),
-            ResolvedText {
-                primary: "The service reported an error".to_owned(),
-                secondary: Some("boom".to_owned()),
-            }
-        );
-    }
+        #[test]
+        fn resolves_message_through_catalog() {
+            install(Language::En);
+            let text = UserText::Message(MessageRef::new(PROBE_PLAIN));
 
-    #[test]
-    fn a_missing_key_without_detail_shows_the_code_as_secondary_under_the_generic_failure() {
-        install(Language::Uk);
-
-        assert_eq!(
-            resolve_message(&MessageRef::new(PROBE_ABSENT)),
-            ResolvedText {
-                primary: "Сервіс повідомив про помилку".to_owned(),
-                secondary: Some("probe.absent".to_owned()),
-            }
-        );
-    }
-
-    #[test]
-    fn with_the_generic_message_also_missing_the_code_string_is_primary() {
-        install_thread_language(CatalogLanguage::En, &[]);
-        let message = MessageRef::new(PROBE_ABSENT).with_detail(detail("boom"));
-
-        assert_eq!(
-            resolve_message(&message),
-            ResolvedText {
-                primary: "probe.absent".to_owned(),
-                secondary: Some("boom".to_owned()),
-            }
-        );
-    }
-
-    #[test]
-    fn a_resolved_text_never_exposes_a_raw_message_key() {
-        let absent = MessageRef::new(PROBE_ABSENT);
-        install_thread_language(CatalogLanguage::En, &[]);
-        let without_generic = resolve_message(&absent);
-        install(Language::En);
-        let with_generic = resolve_message(&absent);
-
-        let shown: Vec<String> = [without_generic, with_generic]
-            .into_iter()
-            .flat_map(|text| [Some(text.primary), text.secondary])
-            .flatten()
-            .collect();
-        assert_eq!(
-            shown
-                .iter()
-                .filter(|text| text.contains(MESSAGE_KEY_PREFIX))
-                .count(),
-            0
-        );
-    }
-
-    #[test]
-    fn verbatim_user_text_is_returned_as_is_without_a_catalog_lookup() {
-        install_thread_language(CatalogLanguage::En, &[]);
-        let text = UserText::Verbatim(VerbatimText::new("msg-probe-plain { $x }"));
-
-        assert_eq!(
-            resolve_user_text(&text),
-            ResolvedText {
-                primary: "msg-probe-plain { $x }".to_owned(),
-                secondary: None,
-            }
-        );
-    }
-
-    #[test]
-    fn message_user_text_resolves_through_the_catalog() {
-        install(Language::En);
-        let text = UserText::Message(MessageRef::new(PROBE_PLAIN));
-
-        assert_eq!(resolve_user_text(&text).primary, "Plain");
+            assert_eq!(resolve_user_text(&text).primary, "Plain");
+        }
     }
 }

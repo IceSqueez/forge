@@ -75,11 +75,16 @@ impl AwakeState {
 #[cfg(test)]
 mod tests {
     use forge_types::UPSTREAM_FAILURE;
+    use rstest::rstest;
 
     use super::*;
 
     fn status(enabled: bool, display: AspectState, system: AspectState) -> AwakeStatus {
         AwakeStatus::new(enabled, display, system)
+    }
+
+    fn held() -> AwakeStatus {
+        status(true, AspectState::Held, AspectState::Held)
     }
 
     fn refused() -> AspectState {
@@ -94,70 +99,103 @@ mod tests {
         state.indicator()
     }
 
-    #[test]
-    fn apply_reports_a_change_only_when_the_status_differs() {
-        let mut state = AwakeState::default();
-        let held = status(true, AspectState::Held, AspectState::Held);
+    mod apply {
+        use super::*;
 
-        assert!(state.apply(held.clone()));
-        assert!(!state.apply(held));
-        assert!(state.apply(status(false, AspectState::Off, AspectState::Off)));
-    }
+        #[test]
+        fn reports_change_for_first_status() {
+            let mut state = AwakeState::default();
 
-    #[test]
-    fn no_indicator_shows_before_a_status_arrives_or_while_switched_off() {
-        assert_eq!(AwakeState::default().indicator(), None);
-        assert_eq!(
-            indicator_of(status(false, AspectState::Held, AspectState::Held)),
-            None
-        );
-    }
+            assert!(state.apply(held()));
+        }
 
-    #[test]
-    fn a_refused_aspect_turns_the_indicator_to_a_warning_and_adds_one_detail_per_refusal() {
-        for (display, system, tone, detail_count) in [
-            (AspectState::Held, AspectState::Held, AwakeTone::Normal, 1),
-            (
-                AspectState::Pending,
-                AspectState::Pending,
-                AwakeTone::Normal,
-                1,
-            ),
-            (AspectState::Held, refused(), AwakeTone::Warning, 2),
-            (refused(), refused(), AwakeTone::Warning, 3),
-        ] {
-            let indicator = indicator_of(status(true, display, system)).expect("enabled");
-            assert_eq!(indicator.tone, tone);
-            assert_eq!(indicator.details.len(), detail_count);
+        #[test]
+        fn reports_no_change_for_same_status() {
+            let mut state = AwakeState::default();
+            state.apply(held());
+
+            assert!(!state.apply(held()));
+        }
+
+        #[test]
+        fn reports_change_for_different_status() {
+            let mut state = AwakeState::default();
+            state.apply(held());
+
+            assert!(state.apply(status(false, AspectState::Off, AspectState::Off)));
         }
     }
 
-    #[test]
-    fn the_headline_names_exactly_the_aspects_being_held() {
-        for (display, system, key) in [
-            (
-                AspectState::Held,
-                AspectState::Held,
-                "stay_awake_tooltip_both",
-            ),
-            (
-                AspectState::Held,
-                AspectState::Pending,
-                "stay_awake_tooltip_display_only",
-            ),
-            (
-                AspectState::Pending,
-                AspectState::Held,
-                "stay_awake_tooltip_system_only",
-            ),
-            (
-                AspectState::Pending,
-                AspectState::Pending,
-                "stay_awake_tooltip_starting",
-            ),
-            (refused(), refused(), "stay_awake_tooltip_inactive"),
-        ] {
+    mod indicator {
+        use super::*;
+
+        #[rstest]
+        #[case::no_status(None)]
+        #[case::switched_off(Some(status(false, AspectState::Held, AspectState::Held)))]
+        fn absent(#[case] applied: Option<AwakeStatus>) {
+            let mut state = AwakeState::default();
+            if let Some(applied) = applied {
+                state.apply(applied);
+            }
+
+            assert_eq!(state.indicator(), None);
+        }
+
+        #[rstest]
+        #[case::both_held(AspectState::Held, AspectState::Held, AwakeTone::Normal)]
+        #[case::both_pending(AspectState::Pending, AspectState::Pending, AwakeTone::Normal)]
+        #[case::one_refused(AspectState::Held, refused(), AwakeTone::Warning)]
+        #[case::both_refused(refused(), refused(), AwakeTone::Warning)]
+        fn warns_only_when_aspect_refused(
+            #[case] display: AspectState,
+            #[case] system: AspectState,
+            #[case] tone: AwakeTone,
+        ) {
             let indicator = indicator_of(status(true, display, system)).expect("enabled");
+
+            assert_eq!(indicator.tone, tone);
+        }
+
+        #[rstest]
+        #[case::both_held(AspectState::Held, AspectState::Held, 1)]
+        #[case::both_pending(AspectState::Pending, AspectState::Pending, 1)]
+        #[case::one_refused(AspectState::Held, refused(), 2)]
+        #[case::both_refused(refused(), refused(), 3)]
+        fn adds_detail_per_refusal(
+            #[case] display: AspectState,
+            #[case] system: AspectState,
+            #[case] detail_count: usize,
+        ) {
+            let indicator = indicator_of(status(true, display, system)).expect("enabled");
+
+            assert_eq!(indicator.details.len(), detail_count);
+        }
+
+        #[rstest]
+        #[case::both_held(AspectState::Held, AspectState::Held, "stay_awake_tooltip_both")]
+        #[case::display_only(
+            AspectState::Held,
+            AspectState::Pending,
+            "stay_awake_tooltip_display_only"
+        )]
+        #[case::system_only(
+            AspectState::Pending,
+            AspectState::Held,
+            "stay_awake_tooltip_system_only"
+        )]
+        #[case::starting(
+            AspectState::Pending,
+            AspectState::Pending,
+            "stay_awake_tooltip_starting"
+        )]
+        #[case::inactive(refused(), refused(), "stay_awake_tooltip_inactive")]
+        fn headline_names_held_aspects(
+            #[case] display: AspectState,
+            #[case] system: AspectState,
+            #[case] key: &str,
+        ) {
+            let indicator = indicator_of(status(true, display, system)).expect("enabled");
+
             assert_eq!(indicator.details[0], tr!(key));
         }
     }

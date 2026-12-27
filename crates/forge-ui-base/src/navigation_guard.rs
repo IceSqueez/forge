@@ -230,47 +230,64 @@ mod tests {
         cx.update(|cx| rig.guard.blocks(cx))
     }
 
-    #[gpui::test]
-    fn only_unsaved_work_on_the_watched_screen_blocks_leaving(cx: &mut TestAppContext) {
-        let clean = rig(cx, false, SaveStart::InFlight);
-        let dirty = rig(cx, true, SaveStart::InFlight);
-        let mut unwatched = rig(cx, true, SaveStart::InFlight);
-        unwatched.guard.watch(None);
+    mod leaving {
+        use super::*;
 
-        let blocks = cx.update(|cx| {
-            [
-                clean.guard.blocks(cx),
-                dirty.guard.blocks(cx),
-                unwatched.guard.blocks(cx),
-            ]
-        });
+        fn blocks(rig: &Rig, cx: &mut TestAppContext) -> bool {
+            cx.update(|cx| rig.guard.blocks(cx))
+        }
 
-        assert_eq!(blocks, [false, true, false]);
+        #[gpui::test]
+        fn blocked_by_unsaved_watched_work(cx: &mut TestAppContext) {
+            let rig = rig(cx, true, SaveStart::InFlight);
+
+            assert!(blocks(&rig, cx));
+        }
+
+        #[gpui::test]
+        fn allowed_when_work_clean(cx: &mut TestAppContext) {
+            let rig = rig(cx, false, SaveStart::InFlight);
+
+            assert!(!blocks(&rig, cx));
+        }
+
+        #[gpui::test]
+        fn allowed_when_screen_unwatched(cx: &mut TestAppContext) {
+            let mut rig = rig(cx, true, SaveStart::InFlight);
+            rig.guard.watch(None);
+
+            assert!(!blocks(&rig, cx));
+        }
     }
 
-    #[gpui::test]
-    fn keep_editing_closes_the_question_and_leaves_the_work_untouched(cx: &mut TestAppContext) {
-        let mut rig = asked(cx, SaveStart::InFlight, overlays());
+    mod cancel {
+        use super::*;
 
-        rig.guard.cancel();
-        let late_discard = cx.update(|cx| rig.guard.discard(cx));
-        let late_save = cx.update(|cx| rig.guard.save(cx));
+        #[gpui::test]
+        fn closes_question_leaving_work_untouched(cx: &mut TestAppContext) {
+            let mut rig = asked(cx, SaveStart::InFlight, overlays());
 
-        assert_eq!(
-            (
-                rig.guard.is_asking(),
-                late_discard,
-                late_save,
-                discards(&rig, cx),
-                still_dirty(&rig, cx)
-            ),
-            (false, None, None, 0, true)
-        );
+            rig.guard.cancel();
+            let late_discard = cx.update(|cx| rig.guard.discard(cx));
+            let late_save = cx.update(|cx| rig.guard.save(cx));
+
+            assert_eq!(
+                (
+                    rig.guard.is_asking(),
+                    late_discard,
+                    late_save,
+                    discards(&rig, cx),
+                    still_dirty(&rig, cx)
+                ),
+                (false, None, None, 0, true)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn discard_restores_the_work_and_releases_the_asked_target(cx: &mut TestAppContext) {
-        for target in [overlays(), toggled_chat(), LeaveTarget::CloseWindow] {
+    mod discard {
+        use super::*;
+
+        fn assert_discard_releases(cx: &mut TestAppContext, target: LeaveTarget) {
             let mut rig = asked(cx, SaveStart::InFlight, target.clone());
 
             let released = cx.update(|cx| rig.guard.discard(cx));
@@ -282,47 +299,81 @@ mod tests {
                     discards(&rig, cx),
                     still_dirty(&rig, cx)
                 ),
-                (Some(target.clone()), false, 1, false),
-                "{target:?}"
+                (Some(target), false, 1, false)
             );
+        }
+
+        #[gpui::test]
+        fn restores_work_releasing_asked_screen(cx: &mut TestAppContext) {
+            assert_discard_releases(cx, overlays());
+        }
+
+        #[gpui::test]
+        fn restores_work_releasing_toggled_screen(cx: &mut TestAppContext) {
+            assert_discard_releases(cx, toggled_chat());
+        }
+
+        #[gpui::test]
+        fn restores_work_releasing_window_close(cx: &mut TestAppContext) {
+            assert_discard_releases(cx, LeaveTarget::CloseWindow);
+        }
+
+        #[gpui::test]
+        fn touches_nothing_without_open_question(cx: &mut TestAppContext) {
+            let mut rig = rig(cx, true, SaveStart::InFlight);
+
+            let released = cx.update(|cx| rig.guard.discard(cx));
+
+            assert_eq!((released, discards(&rig, cx)), (None, 0));
         }
     }
 
-    #[gpui::test]
-    fn a_plain_question_for_the_toggled_screen_drops_the_return_point(cx: &mut TestAppContext) {
-        let mut rig = asked(cx, SaveStart::InFlight, toggled_chat());
+    mod ask {
+        use super::*;
 
-        rig.guard.ask(LeaveTarget::Screen(Screen::Chat));
-        let released = cx.update(|cx| rig.guard.discard(cx));
+        #[gpui::test]
+        fn plain_question_for_toggled_screen_drops_return_point(cx: &mut TestAppContext) {
+            let mut rig = asked(cx, SaveStart::InFlight, toggled_chat());
 
-        assert_eq!(released, Some(LeaveTarget::Screen(Screen::Chat)));
+            rig.guard.ask(LeaveTarget::Screen(Screen::Chat));
+            let released = cx.update(|cx| rig.guard.discard(cx));
+
+            assert_eq!(released, Some(LeaveTarget::Screen(Screen::Chat)));
+        }
     }
 
-    #[gpui::test]
-    fn watching_another_screen_drops_an_open_question(cx: &mut TestAppContext) {
-        let mut rig = asked(cx, SaveStart::InFlight, toggled_chat());
+    mod watch {
+        use super::*;
 
-        rig.guard
-            .watch(Some(UnsavedWorkHandle::new(rig.work.clone())));
-        let released = cx.update(|cx| rig.guard.discard(cx));
+        #[gpui::test]
+        fn drops_open_question(cx: &mut TestAppContext) {
+            let mut rig = asked(cx, SaveStart::InFlight, toggled_chat());
 
-        assert_eq!((rig.guard.is_asking(), released), (false, None));
+            rig.guard
+                .watch(Some(UnsavedWorkHandle::new(rig.work.clone())));
+            let released = cx.update(|cx| rig.guard.discard(cx));
+
+            assert_eq!((rig.guard.is_asking(), released), (false, None));
+        }
+
+        #[gpui::test]
+        fn forgets_save_still_in_flight(cx: &mut TestAppContext) {
+            let mut rig = asked(cx, SaveStart::InFlight, overlays());
+            cx.update(|cx| rig.guard.save(cx));
+
+            rig.guard
+                .watch(Some(UnsavedWorkHandle::new(rig.work.clone())));
+            rig.work.update(cx, |work, cx| work.finish_save(true, cx));
+            let settled = cx.update(|cx| rig.guard.settle(cx));
+
+            assert_eq!(settled, None);
+        }
     }
 
-    #[gpui::test]
-    fn discard_without_an_open_question_touches_nothing(cx: &mut TestAppContext) {
-        let mut rig = rig(cx, true, SaveStart::InFlight);
+    mod save {
+        use super::*;
 
-        let released = cx.update(|cx| rig.guard.discard(cx));
-
-        assert_eq!((released, discards(&rig, cx)), (None, 0));
-    }
-
-    #[gpui::test]
-    fn save_and_leave_releases_the_target_only_once_the_save_settles_clean(
-        cx: &mut TestAppContext,
-    ) {
-        for target in [overlays(), toggled_chat(), LeaveTarget::CloseWindow] {
+        fn assert_released_once_save_settles_clean(cx: &mut TestAppContext, target: LeaveTarget) {
             let mut rig = asked(cx, SaveStart::InFlight, target.clone());
 
             let on_click = cx.update(|cx| rig.guard.save(cx));
@@ -332,48 +383,69 @@ mod tests {
 
             assert_eq!(
                 (on_click, rig.guard.is_asking(), while_saving, settled),
-                (None, false, None, Some(target.clone())),
-                "{target:?}"
+                (None, false, None, Some(target))
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_failed_save_keeps_the_user_on_the_screen(cx: &mut TestAppContext) {
-        let mut rig = asked(cx, SaveStart::InFlight, overlays());
+        #[gpui::test]
+        fn releases_screen_once_save_settles_clean(cx: &mut TestAppContext) {
+            assert_released_once_save_settles_clean(cx, overlays());
+        }
 
-        cx.update(|cx| rig.guard.save(cx));
-        rig.work.update(cx, |work, cx| work.finish_save(false, cx));
-        let settled = cx.update(|cx| rig.guard.settle(cx));
-        rig.work.update(cx, |work, cx| work.finish_save(true, cx));
-        let after_a_later_manual_save = cx.update(|cx| rig.guard.settle(cx));
+        #[gpui::test]
+        fn releases_toggled_screen_once_save_settles_clean(cx: &mut TestAppContext) {
+            assert_released_once_save_settles_clean(cx, toggled_chat());
+        }
 
-        assert_eq!(
-            (settled, after_a_later_manual_save, rig.guard.is_asking()),
-            (None, None, false)
-        );
-    }
+        #[gpui::test]
+        fn releases_window_close_once_save_settles_clean(cx: &mut TestAppContext) {
+            assert_released_once_save_settles_clean(cx, LeaveTarget::CloseWindow);
+        }
 
-    #[gpui::test]
-    fn a_save_that_resolves_without_waiting_answers_at_once(cx: &mut TestAppContext) {
-        for (save_start, expected) in [
-            (SaveStart::Refused, None),
-            (SaveStart::CleanAtOnce, Some(overlays())),
-        ] {
+        #[gpui::test]
+        fn failed_save_keeps_user_on_screen(cx: &mut TestAppContext) {
+            let mut rig = asked(cx, SaveStart::InFlight, overlays());
+
+            cx.update(|cx| rig.guard.save(cx));
+            rig.work.update(cx, |work, cx| work.finish_save(false, cx));
+            let settled = cx.update(|cx| rig.guard.settle(cx));
+            rig.work.update(cx, |work, cx| work.finish_save(true, cx));
+            let after_later_manual_save = cx.update(|cx| rig.guard.settle(cx));
+
+            assert_eq!(
+                (settled, after_later_manual_save, rig.guard.is_asking()),
+                (None, None, false)
+            );
+        }
+
+        fn answer_at_once(
+            cx: &mut TestAppContext,
+            save_start: SaveStart,
+        ) -> (Option<LeaveTarget>, Option<LeaveTarget>, bool) {
             let mut rig = asked(cx, save_start, overlays());
 
             let released = cx.update(|cx| rig.guard.save(cx));
             let settled_later = cx.update(|cx| rig.guard.settle(cx));
 
+            (released, settled_later, rig.guard.is_asking())
+        }
+
+        #[gpui::test]
+        fn refused_save_answers_at_once_releasing_nothing(cx: &mut TestAppContext) {
+            assert_eq!(answer_at_once(cx, SaveStart::Refused), (None, None, false));
+        }
+
+        #[gpui::test]
+        fn save_clean_at_once_releases_target_at_once(cx: &mut TestAppContext) {
             assert_eq!(
-                (released, settled_later, rig.guard.is_asking()),
-                (expected, None, false)
+                answer_at_once(cx, SaveStart::CleanAtOnce),
+                (Some(overlays()), None, false)
             );
         }
     }
 
     #[gpui::test]
-    fn view_changes_while_only_asking_do_not_answer_the_question(cx: &mut TestAppContext) {
+    fn settle_answers_nothing_while_only_asking(cx: &mut TestAppContext) {
         let mut rig = asked(cx, SaveStart::InFlight, overlays());
 
         let settled = cx.update(|cx| rig.guard.settle(cx));
@@ -382,20 +454,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn watching_another_screen_forgets_a_save_still_in_flight(cx: &mut TestAppContext) {
-        let mut rig = asked(cx, SaveStart::InFlight, overlays());
-        cx.update(|cx| rig.guard.save(cx));
-
-        rig.guard
-            .watch(Some(UnsavedWorkHandle::new(rig.work.clone())));
-        rig.work.update(cx, |work, cx| work.finish_save(true, cx));
-        let settled = cx.update(|cx| rig.guard.settle(cx));
-
-        assert_eq!(settled, None);
-    }
-
-    #[gpui::test]
-    fn closing_removes_the_guarded_window(cx: &mut TestAppContext) {
+    fn close_window_removes_guarded_window(cx: &mut TestAppContext) {
         let rig = rig(cx, true, SaveStart::InFlight);
 
         cx.update(|cx| rig.guard.close_window(cx));

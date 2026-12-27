@@ -357,78 +357,87 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn each_storage_error_reads_as_its_own_message_in_english() {
-        install_language(Language::En);
-        for (error, expected) in [
-            (
-                not_found(),
-                "This item no longer exists. Reload the screen and try again.",
-            ),
-            (
-                name_collision(),
-                "The name \"Шанувальник\" is already in use.",
-            ),
-            (
-                validation_failed(),
-                "This value was not accepted. Check it and try again.",
-            ),
-            (
-                type_mismatch(),
-                "This value was not accepted. Check it and try again.",
-            ),
-        ] {
-            assert_eq!(text_of(error), expected);
-        }
-    }
+    mod storage_error_text {
+        use rstest::rstest;
 
-    #[test]
-    fn each_storage_error_reads_as_its_own_message_in_ukrainian() {
-        install_language(Language::Uk);
-        for (error, expected) in [
-            (
-                not_found(),
-                "Цього елемента більше немає. Оновіть екран і спробуйте ще раз.",
-            ),
-            (
-                name_collision(),
-                "Назва \"Шанувальник\" вже використовується.",
-            ),
-            (
-                validation_failed(),
-                "Це значення не прийнято. Перевірте його і спробуйте ще раз.",
-            ),
-            (
-                type_mismatch(),
-                "Це значення не прийнято. Перевірте його і спробуйте ще раз.",
-            ),
-        ] {
-            assert_eq!(text_of(error), expected);
-        }
-    }
+        use super::*;
 
-    #[test]
-    fn a_blocked_delete_counts_its_actions_with_the_plural_of_each_language() {
-        for (language, count, expected) in [
-            (Language::En, 1, "It is still used by 1 action."),
-            (Language::En, 0, "It is still used by 0 actions."),
-            (Language::En, 2, "It is still used by 2 actions."),
-            (Language::Uk, 1, "Його все ще використовує 1 дія."),
-            (Language::Uk, 3, "Його все ще використовують 3 дії."),
-            (Language::Uk, 5, "Його все ще використовують 5 дій."),
-            (Language::Uk, 21, "Його все ще використовує 21 дія."),
-        ] {
+        #[rstest]
+        #[case::not_found_en(
+            Language::En,
+            not_found(),
+            "This item no longer exists. Reload the screen and try again."
+        )]
+        #[case::name_collision_en(
+            Language::En,
+            name_collision(),
+            "The name \"Шанувальник\" is already in use."
+        )]
+        #[case::validation_failed_en(
+            Language::En,
+            validation_failed(),
+            "This value was not accepted. Check it and try again."
+        )]
+        #[case::type_mismatch_en(
+            Language::En,
+            type_mismatch(),
+            "This value was not accepted. Check it and try again."
+        )]
+        #[case::not_found_uk(
+            Language::Uk,
+            not_found(),
+            "Цього елемента більше немає. Оновіть екран і спробуйте ще раз."
+        )]
+        #[case::name_collision_uk(
+            Language::Uk,
+            name_collision(),
+            "Назва \"Шанувальник\" вже використовується."
+        )]
+        #[case::validation_failed_uk(
+            Language::Uk,
+            validation_failed(),
+            "Це значення не прийнято. Перевірте його і спробуйте ще раз."
+        )]
+        #[case::type_mismatch_uk(
+            Language::Uk,
+            type_mismatch(),
+            "Це значення не прийнято. Перевірте його і спробуйте ще раз."
+        )]
+        fn reads_as_own_message(
+            #[case] language: Language,
+            #[case] error: StorageError,
+            #[case] expected: &str,
+        ) {
             install_language(language);
-            assert_eq!(text_of(reference_block(count)), expected, "{count}");
-        }
-    }
 
-    #[test]
-    fn a_storage_error_with_no_message_of_its_own_reads_as_a_plain_storage_failure() {
-        for (language, expected) in [
-            (Language::En, STORAGE_FAILED_EN),
-            (Language::Uk, STORAGE_FAILED_UK),
-        ] {
+            assert_eq!(text_of(error), expected);
+        }
+
+        #[rstest]
+        #[case::en_one(Language::En, 1, "It is still used by 1 action.")]
+        #[case::en_zero(Language::En, 0, "It is still used by 0 actions.")]
+        #[case::en_two(Language::En, 2, "It is still used by 2 actions.")]
+        #[case::uk_one(Language::Uk, 1, "Його все ще використовує 1 дія.")]
+        #[case::uk_few(Language::Uk, 3, "Його все ще використовують 3 дії.")]
+        #[case::uk_many(Language::Uk, 5, "Його все ще використовують 5 дій.")]
+        #[case::uk_twenty_one(Language::Uk, 21, "Його все ще використовує 21 дія.")]
+        fn blocked_delete_counts_actions_with_plural(
+            #[case] language: Language,
+            #[case] count: u32,
+            #[case] expected: &str,
+        ) {
+            install_language(language);
+
+            assert_eq!(text_of(reference_block(count)), expected);
+        }
+
+        #[rstest]
+        #[case::en(Language::En, STORAGE_FAILED_EN)]
+        #[case::uk(Language::Uk, STORAGE_FAILED_UK)]
+        fn opaque_error_reads_as_plain_storage_failure(
+            #[case] language: Language,
+            #[case] expected: &str,
+        ) {
             install_language(language);
             for error in opaque_errors() {
                 let diagnostic = error.to_string();
@@ -437,52 +446,63 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_log_line_keeps_the_technical_error_the_user_never_sees() {
-        install_language(Language::En);
-        let error = StorageError::Connection {
+    fn locked_connection() -> StorageError {
+        StorageError::Connection {
             reason: "database is locked".to_owned(),
-        };
-        let diagnostic = error.to_string();
-
-        let failure = RepoFailure::from(error);
-
-        assert_eq!(
-            (failure.to_string(), failure.text().contains("locked")),
-            (diagnostic, false)
-        );
+        }
     }
 
     #[test]
-    fn a_named_failure_reads_as_its_message_and_logs_its_diagnostic() {
+    fn log_line_keeps_technical_error() {
+        install_language(Language::En);
+        let diagnostic = locked_connection().to_string();
+
+        let failure = RepoFailure::from(locked_connection());
+
+        assert_eq!(failure.to_string(), diagnostic);
+    }
+
+    #[test]
+    fn shown_text_hides_technical_error() {
+        install_language(Language::En);
+
+        let failure = RepoFailure::from(locked_connection());
+
+        assert!(!failure.text().contains("locked"));
+    }
+
+    #[rstest::rstest]
+    #[case::trigger_gone(
+        RepoFailure::trigger_gone(),
+        "Цього тригера більше немає. Можливо, його видалено.",
+        "trigger instance not found"
+    )]
+    #[case::action_gone(
+        RepoFailure::action_gone(),
+        "Цієї дії більше немає.",
+        "action not found"
+    )]
+    #[case::steps_gone(
+        RepoFailure::steps_gone(),
+        "Списку кроків цієї дії більше немає.",
+        "step list not found"
+    )]
+    #[case::operation(
+        RepoFailure::operation("disk full"),
+        "Операцію не виконано. Подробиці в журналі.",
+        "disk full"
+    )]
+    fn named_failure_reads_as_message_logging_diagnostic(
+        #[case] failure: RepoFailure,
+        #[case] expected: &str,
+        #[case] diagnostic: &str,
+    ) {
         install_language(Language::Uk);
-        for (failure, expected, diagnostic) in [
-            (
-                RepoFailure::trigger_gone(),
-                "Цього тригера більше немає. Можливо, його видалено.",
-                "trigger instance not found",
-            ),
-            (
-                RepoFailure::action_gone(),
-                "Цієї дії більше немає.",
-                "action not found",
-            ),
-            (
-                RepoFailure::steps_gone(),
-                "Списку кроків цієї дії більше немає.",
-                "step list not found",
-            ),
-            (
-                RepoFailure::operation("disk full"),
-                "Операцію не виконано. Подробиці в журналі.",
-                "disk full",
-            ),
-        ] {
-            assert_eq!(
-                (failure.text().as_str(), failure.to_string().as_str()),
-                (expected, diagnostic)
-            );
-        }
+
+        assert_eq!(
+            (failure.text().as_str(), failure.to_string().as_str()),
+            (expected, diagnostic)
+        );
     }
 
     fn plain(failure: &RepoFailure) -> String {
@@ -492,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_task_reads_as_a_failed_operation() {
+    fn stopped_task_reads_as_failed_operation() {
         install_language(Language::En);
         let rt = forge_host::test_support::runtime();
         let task = rt.spawn(std::future::pending::<()>());
@@ -512,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shown_failure_without_a_detail_reads_as_the_bare_message() {
+    fn shown_failure_without_detail_reads_as_bare_message() {
         install_language(Language::En);
 
         let failure = RepoFailure::shown(MessageRef::new(OPERATION_FAILED), "logged only");
@@ -524,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn already_localized_text_is_shown_and_logged_verbatim() {
+    fn localized_text_passes_through_verbatim() {
         install_language(Language::Uk);
 
         let failure = RepoFailure::localized("Дію скасовано");
@@ -536,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn a_data_folder_failure_names_the_folder_and_logs_the_cause() {
+    fn data_folder_failure_names_folder_logging_cause() {
         install_language(Language::En);
         let path = std::path::Path::new("/data/forge");
 

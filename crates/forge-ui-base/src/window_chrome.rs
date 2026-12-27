@@ -118,30 +118,29 @@ pub(crate) fn titlebar_extent(window: &Window, cx: &App) -> Pixels {
 mod tests {
     use super::{APPLIES_LIVE, TitlebarChoice, forge_titlebar_shown};
 
-    #[test]
-    fn switching_away_from_the_launched_mode_needs_a_restart_only_where_it_cannot_apply_live() {
-        for launched in [true, false] {
+    mod restart_pending {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::launched_integrated(true)]
+        #[case::launched_native(false)]
+        fn set_only_where_switch_cannot_apply_live(#[case] launched: bool) {
             let switched = TitlebarChoice::launched(launched).choose(!launched);
 
-            assert_eq!(
-                switched.restart_pending(),
-                !APPLIES_LIVE,
-                "launched integrated = {launched}"
-            );
+            assert_eq!(switched.restart_pending(), !APPLIES_LIVE);
         }
-    }
 
-    #[test]
-    fn choosing_the_launched_mode_again_clears_the_pending_restart() {
-        for launched in [true, false] {
+        #[rstest]
+        #[case::launched_integrated(true)]
+        #[case::launched_native(false)]
+        fn cleared_when_launched_mode_chosen_again(#[case] launched: bool) {
             let returned = TitlebarChoice::launched(launched)
                 .choose(!launched)
                 .choose(launched);
 
-            assert!(
-                !returned.restart_pending(),
-                "launched integrated = {launched}"
-            );
+            assert!(!returned.restart_pending());
         }
     }
 
@@ -151,34 +150,36 @@ mod tests {
             .update(|window, cx| forge_titlebar_shown(window, cx))
     }
 
-    #[cfg(target_os = "linux")]
-    #[gpui::test]
-    fn the_forge_title_bar_follows_the_live_choice_on_a_server_decorated_window(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let shown = (
-            titlebar_shown_after(TitlebarChoice::launched(true).choose(false), cx),
-            titlebar_shown_after(TitlebarChoice::launched(false).choose(true), cx),
-        );
+    mod server_decorated_window {
+        use super::*;
 
-        assert_eq!(shown, (false, true));
-    }
+        #[cfg(target_os = "linux")]
+        #[gpui::test]
+        fn forge_titlebar_follows_live_choice(cx: &mut gpui::TestAppContext) {
+            let shown = (
+                titlebar_shown_after(TitlebarChoice::launched(true).choose(false), cx),
+                titlebar_shown_after(TitlebarChoice::launched(false).choose(true), cx),
+            );
 
-    #[cfg(target_os = "linux")]
-    #[gpui::test]
-    fn a_server_decorated_window_never_draws_forge_window_controls(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| cx.set_global(TitlebarChoice::launched(true)));
+            assert_eq!(shown, (false, true));
+        }
 
-        let controls = cx
-            .add_empty_window()
-            .update(|window, cx| super::forge_window_controls_shown(window, cx));
+        #[cfg(target_os = "linux")]
+        #[gpui::test]
+        fn never_draws_forge_window_controls(cx: &mut gpui::TestAppContext) {
+            cx.update(|cx| cx.set_global(TitlebarChoice::launched(true)));
 
-        assert!(!controls);
+            let controls = cx
+                .add_empty_window()
+                .update(|window, cx| super::super::forge_window_controls_shown(window, cx));
+
+            assert!(!controls);
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
     #[gpui::test]
-    fn the_forge_title_bar_keeps_the_launched_mode_until_a_restart(cx: &mut gpui::TestAppContext) {
+    fn forge_titlebar_keeps_launched_mode_until_restart(cx: &mut gpui::TestAppContext) {
         let shown = (
             titlebar_shown_after(TitlebarChoice::launched(true).choose(false), cx),
             titlebar_shown_after(TitlebarChoice::launched(false).choose(true), cx),

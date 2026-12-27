@@ -130,7 +130,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_opt_out_settles_written_and_is_what_the_next_start_reads(cx: &mut TestAppContext) {
+    fn opt_out_settles_written_for_next_start(cx: &mut TestAppContext) {
         let rt = runtime();
         let parked = runtime();
         let (settings, _writes) = test_backend();
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_failed_store_settles_failed_without_reaching_the_service(cx: &mut TestAppContext) {
+    fn failed_store_settles_failed_without_reaching_service(cx: &mut TestAppContext) {
         let rt = runtime();
         let (settings, _writes) = test_backend();
         settings.fail_writes(STAY_AWAKE.name());
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_stopped_service_settles_failed_after_the_choice_was_stored(cx: &mut TestAppContext) {
+    fn stopped_service_settles_failed_after_choice_stored(cx: &mut TestAppContext) {
         let rt = runtime();
         let (settings, mut writes) = test_backend();
         let setting = setting(stopped_service(), settings.settings_repo(), &rt);
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn rapid_toggles_store_one_at_a_time_and_end_on_the_last_choice(cx: &mut TestAppContext) {
+    fn rapid_toggles_store_serially_ending_on_last_choice(cx: &mut TestAppContext) {
         let rt = runtime();
         let parked = runtime();
         let settings = MemorySettings::new();

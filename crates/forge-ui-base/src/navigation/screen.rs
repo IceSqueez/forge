@@ -170,53 +170,63 @@ impl Screen {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_settings_section_opened_directly_still_lights_the_settings_nav_leaf() {
-        for (current, leaf, same, case) in [
-            (
-                Screen::Settings(Some(SettingsSection::WebSocket)),
-                Screen::Settings(None),
-                true,
-                "a section reached without passing through the leaf",
-            ),
-            (
-                Screen::Settings(Some(SettingsSection::WebSocket)),
-                Screen::Server,
-                false,
-                "the screen the section was reached from",
-            ),
-            (
-                Screen::Integrations(Some(IntegrationCategory::AUDIO)),
-                Screen::Integrations(None),
-                true,
-                "a category view of the hub",
-            ),
-        ] {
-            assert_eq!(current.same_nav(&leaf), same, "{case}");
-        }
+    #[rstest]
+    #[case::section_reached_without_leaf(
+        Screen::Settings(Some(SettingsSection::WebSocket)),
+        Screen::Settings(None),
+        true
+    )]
+    #[case::screen_section_was_reached_from(
+        Screen::Settings(Some(SettingsSection::WebSocket)),
+        Screen::Server,
+        false
+    )]
+    #[case::integrations_category(
+        Screen::Integrations(Some(IntegrationCategory::AUDIO)),
+        Screen::Integrations(None),
+        true
+    )]
+    fn same_nav_lights_leaf_of_section(
+        #[case] current: Screen,
+        #[case] leaf: Screen,
+        #[case] same: bool,
+    ) {
+        assert_eq!(current.same_nav(&leaf), same);
     }
 
-    #[test]
-    fn the_integrations_screen_opens_on_the_hub_or_any_category() {
-        assert_eq!(
-            Screen::parse_cli("integrations"),
-            Ok(Screen::Integrations(None))
-        );
-        for category in IntegrationCategory::DISPLAY_ORDER {
+    mod parse_cli {
+        use super::*;
+
+        #[test]
+        fn opens_integrations_hub() {
             assert_eq!(
-                Screen::parse_cli(&format!("integrations:{}", category.key())),
-                Ok(Screen::Integrations(Some(*category))),
-                "{}",
-                category.key()
+                Screen::parse_cli("integrations"),
+                Ok(Screen::Integrations(None))
             );
         }
-    }
 
-    #[test]
-    fn an_unknown_integrations_category_is_rejected_naming_it() {
-        for section in ["", "Streaming", "platforms", "stream_apps"] {
+        #[test]
+        fn opens_every_integrations_category() {
+            for category in IntegrationCategory::DISPLAY_ORDER {
+                assert_eq!(
+                    Screen::parse_cli(&format!("integrations:{}", category.key())),
+                    Ok(Screen::Integrations(Some(*category))),
+                    "{}",
+                    category.key()
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::wrong_case("Streaming")]
+        #[case::retired_platforms("platforms")]
+        #[case::retired_stream_apps("stream_apps")]
+        fn rejects_unknown_integrations_category_naming_it(#[case] section: &str) {
             assert_eq!(
                 Screen::parse_cli(&format!("integrations:{section}")),
                 Err(ScreenArgError::UnknownSection {
@@ -225,26 +235,32 @@ mod tests {
                 })
             );
         }
-    }
 
-    #[test]
-    fn every_advertised_screen_name_opens_a_screen() {
-        for name in Screen::accepted_cli_names() {
-            let parsed = Screen::parse_cli(name);
-            assert!(
-                parsed.is_ok() || parsed == Err(ScreenArgError::MissingBuiltinId),
-                "{name} is advertised but rejected"
-            );
+        #[test]
+        fn accepts_every_advertised_screen_name() {
+            for name in Screen::accepted_cli_names() {
+                let parsed = Screen::parse_cli(name);
+                assert!(
+                    parsed.is_ok() || parsed == Err(ScreenArgError::MissingBuiltinId),
+                    "{name} is advertised but rejected"
+                );
+            }
         }
-    }
 
-    #[test]
-    fn the_screen_names_the_hub_replaced_are_no_longer_accepted() {
-        for retired in ["platforms", "stream-apps"] {
+        #[rstest]
+        #[case::platforms("platforms")]
+        #[case::stream_apps("stream-apps")]
+        fn rejects_screen_name_hub_replaced(#[case] retired: &str) {
             assert_eq!(
                 Screen::parse_cli(retired),
                 Err(ScreenArgError::UnknownScreen(retired.to_owned()))
             );
+        }
+
+        #[rstest]
+        #[case::platforms("platforms")]
+        #[case::stream_apps("stream-apps")]
+        fn never_advertises_screen_name_hub_replaced(#[case] retired: &str) {
             assert!(!Screen::accepted_cli_names().contains(&retired));
         }
     }

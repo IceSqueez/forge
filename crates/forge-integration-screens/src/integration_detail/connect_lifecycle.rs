@@ -155,6 +155,7 @@ impl IntegrationDetail {
                                 name = this.shown.display_name.clone()
                             ),
                         );
+                        this.announce_retirement(cx);
                     }
                 }
                 cx.notify();
@@ -171,7 +172,11 @@ impl IntegrationDetail {
         });
         self.live.viewer_samples.clear();
         match chat_platform_of(self.ports.status.id()) {
-            Some(platform) => self.open_connect_flow(platform, cx),
+            Some(platform) => {
+                if !self.announce_retirement(cx) {
+                    self.open_connect_flow(platform, cx);
+                }
+            }
             None => cx.emit(IntegrationSignedOut),
         }
     }

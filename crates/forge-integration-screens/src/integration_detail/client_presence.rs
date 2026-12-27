@@ -23,9 +23,16 @@ impl IntegrationDetail {
             return;
         }
         self.sign_in.client_retired = true;
-        if self.sign_in.setup.is_none() {
+        self.announce_retirement(cx);
+    }
+
+    pub(super) fn announce_retirement(&self, cx: &mut Context<Self>) -> bool {
+        let due =
+            self.sign_in.client_retired && self.sign_in.setup.is_none() && !self.live.signing_out;
+        if due {
             cx.emit(IntegrationClientRetired);
         }
+        due
     }
 
     fn holds_registered_client(&self, registry: &BuiltinRegistry) -> bool {
@@ -36,8 +43,6 @@ impl IntegrationDetail {
 
     pub(super) fn leave_setup(&mut self, cx: &mut Context<Self>) {
         self.close_setup(cx);
-        if self.sign_in.client_retired {
-            cx.emit(IntegrationClientRetired);
-        }
+        self.announce_retirement(cx);
     }
 }

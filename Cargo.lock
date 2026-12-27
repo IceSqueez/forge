@@ -3368,6 +3368,7 @@ dependencies = [
  "forge-registry",
  "forge-speech-dispatch",
  "forge-storage",
+ "forge-storage-sqlite",
  "forge-test-support",
  "forge-types",
  "rstest",

@@ -88,6 +88,7 @@ deny = [
     "forge-engine",
     "forge-host",
     "forge-hotkey",
+    "forge-overlay-delivery",
     "forge-platform-youtube",
     "forge-runtime",
     "forge-script",

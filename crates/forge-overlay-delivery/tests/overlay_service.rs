@@ -1832,23 +1832,25 @@ mod enabled {
 mod connect_fanout {
     use super::*;
 
+    type Heard = Arc<Mutex<Vec<(&'static str, OverlayId, OverlayPage)>>>;
+
     struct NamedListener {
         name: &'static str,
-        heard: Arc<Mutex<Vec<(&'static str, OverlayId)>>>,
+        heard: Heard,
     }
 
     #[async_trait]
     impl OverlayConnectListener for NamedListener {
-        async fn overlay_connected(&self, identity: &OverlayId, _: OverlayPage) {
+        async fn overlay_connected(&self, identity: &OverlayId, page: OverlayPage) {
             self.heard
                 .lock()
                 .unwrap()
-                .push((self.name, identity.clone()));
+                .push((self.name, identity.clone(), page));
         }
     }
 
     #[tokio::test]
-    async fn tells_every_listener_in_given_order() {
+    async fn tells_every_listener_connected_page_in_given_order() {
         let heard = Arc::new(Mutex::new(Vec::new()));
         let listener = |name| {
             Arc::new(NamedListener {
@@ -1859,11 +1861,14 @@ mod connect_fanout {
         let fanout = OverlayConnectFanout::new(vec![listener("replay"), listener("catch-up")]);
         let id = OverlayId::new("donation-alert");
 
-        fanout.overlay_connected(&id, OverlayPage::new(1)).await;
+        fanout.overlay_connected(&id, OverlayPage::new(9)).await;
 
         assert_eq!(
             heard.lock().unwrap().clone(),
-            vec![("replay", id.clone()), ("catch-up", id)]
+            vec![
+                ("replay", id.clone(), OverlayPage::new(9)),
+                ("catch-up", id, OverlayPage::new(9))
+            ]
         );
     }
 }

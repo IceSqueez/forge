@@ -233,4 +233,32 @@ mod tests {
             );
         }
     }
+
+    mod admit {
+        use rstest::rstest;
+
+        use super::super::super::core_settings::AUDIO_OUTPUT_DEVICE_ID;
+        use super::*;
+
+        #[rstest]
+        #[case::unknown_key("zz.undeclared", "tail", SettingSkip::Undeclared)]
+        #[case::empty_prefix_member("tts.engine_params.", "{}", SettingSkip::Undeclared)]
+        #[case::whitespace_in_prefix_member(
+            "tts.engine_params.has space",
+            "{}",
+            SettingSkip::Undeclared
+        )]
+        #[case::machine_local_key(AUDIO_OUTPUT_DEVICE_ID.name(), "speakers", SettingSkip::NotPortable)]
+        #[case::value_spec_cannot_decode("extension.flag", "maybe", SettingSkip::Undecodable)]
+        fn refuses_with_reason(
+            #[case] key: &str,
+            #[case] value: &str,
+            #[case] reason: SettingSkip,
+        ) {
+            let mut catalog = SettingsCatalog::core();
+            catalog.register(&[EXTENSION_FLAG]).unwrap();
+
+            assert_eq!(catalog.admit(key, value).map(|_| ()), Err(reason));
+        }
+    }
 }

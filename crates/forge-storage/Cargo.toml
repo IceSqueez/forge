@@ -25,6 +25,7 @@ mockall = { workspace = true, optional = true }
 
 [dev-dependencies]
 forge-storage = { path = ".", features = ["test-support"] }
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 [features]

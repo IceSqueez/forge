@@ -192,6 +192,7 @@ pub trait SeededClient: BuiltinStatus + BuiltinControl + Send + Sync + Sized + '
     type Sink: Send + Sync + 'static;
 
     fn integration_id() -> IntegrationId;
+    fn new_sink() -> Arc<Self::Sink>;
     fn install_on(sink: &Self::Sink, client: Arc<Self>);
     fn forget_on(_sink: &Self::Sink) {}
     fn builtin_object(self: Arc<Self>) -> BuiltinObject;
@@ -239,12 +240,16 @@ impl<C: SeededClient> Clone for InstallSeed<C> {
 }
 
 impl<C: SeededClient> InstallSeed<C> {
-    pub fn new(sink: Arc<C::Sink>, builtins: BuiltinRegistry) -> Self {
+    pub fn new(builtins: BuiltinRegistry) -> Self {
         Self {
-            sink,
+            sink: C::new_sink(),
             live: LiveSlot::new(),
             builtins,
         }
+    }
+
+    pub(crate) fn sink(&self) -> Arc<C::Sink> {
+        Arc::clone(&self.sink)
     }
 
     fn forget_object(&self) {
@@ -346,6 +351,10 @@ impl SeededClient for forge_obs::ObsClient {
         forge_obs::OBS_INTEGRATION.id
     }
 
+    fn new_sink() -> Arc<Self::Sink> {
+        forge_obs::SwitchableObsSink::new()
+    }
+
     fn install_on(sink: &Self::Sink, client: Arc<Self>) {
         sink.install(client);
     }
@@ -362,6 +371,10 @@ impl SeededClient for forge_vtube::VTubeClient {
 
     fn integration_id() -> IntegrationId {
         forge_vtube::VTUBE_INTEGRATION.id
+    }
+
+    fn new_sink() -> Arc<Self::Sink> {
+        forge_vtube::SwitchableVTubeSink::new()
     }
 
     fn install_on(sink: &Self::Sink, client: Arc<Self>) {

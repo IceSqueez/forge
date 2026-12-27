@@ -553,18 +553,17 @@ pub(crate) fn wire_obs(
     bus: &Arc<EventBus>,
     builtins: BuiltinRegistry,
 ) -> ObsFactory {
-    let sink = forge_obs::SwitchableObsSink::new();
-    if let Err(e) = forge_obs::register_obs_sub_actions(
-        sub_actions,
-        Arc::clone(&sink) as Arc<dyn forge_obs::ObsSink>,
-    ) {
+    let seed = ObsInstallSeed::new(builtins);
+    if let Err(e) =
+        forge_obs::register_obs_sub_actions(sub_actions, seed.sink() as Arc<dyn forge_obs::ObsSink>)
+    {
         tracing::error!(error = %e, "obs sub-action registration failed");
     }
     ObsFactory {
         bus: Arc::clone(bus),
         creds: creds_of(backend),
         settings: backend.settings_repo(),
-        seed: ObsInstallSeed::new(sink, builtins),
+        seed,
     }
 }
 
@@ -650,10 +649,10 @@ pub(crate) fn wire_vtube(
     bus: &Arc<EventBus>,
     builtins: BuiltinRegistry,
 ) -> VTubeFactory {
-    let sink = forge_vtube::SwitchableVTubeSink::new();
+    let seed = VTubeInstallSeed::new(builtins);
     if let Err(e) = forge_vtube::register_vtube_sub_actions(
         sub_actions,
-        Arc::clone(&sink) as Arc<dyn forge_vtube::VTubeSink>,
+        seed.sink() as Arc<dyn forge_vtube::VTubeSink>,
     ) {
         tracing::error!(error = %e, "vtube sub-action registration failed");
     }
@@ -661,7 +660,7 @@ pub(crate) fn wire_vtube(
         bus: Arc::clone(bus),
         creds: creds_of(backend),
         settings: backend.settings_repo(),
-        seed: VTubeInstallSeed::new(sink, builtins),
+        seed,
     }
 }
 

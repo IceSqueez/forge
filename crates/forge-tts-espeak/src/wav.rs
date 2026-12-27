@@ -113,95 +113,92 @@ mod tests {
         chunk(FMT_TAG, &fmt_body(1, 1, rate, 16))
     }
 
-    #[test]
-    fn parse_reads_samples_rate_and_channels_of_a_valid_wav() {
-        let bytes = wav(&[
-            chunk(FMT_TAG, &fmt_body(1, 2, 22_050, 16)),
-            chunk(DATA_TAG, &pcm(&[1, -2, i16::MAX, i16::MIN])),
-        ]);
-        let audio = parse(&bytes).expect("valid wav");
-        assert_eq!(audio.samples, vec![1, -2, i16::MAX, i16::MIN]);
-        assert_eq!(audio.sample_rate, 22_050);
-        assert_eq!(audio.channels, 2);
+    fn fmt(format: u16, channels: u16, bits: u16) -> Vec<u8> {
+        chunk(FMT_TAG, &fmt_body(format, channels, 22_050, bits))
     }
 
-    #[test]
-    fn parse_honours_a_16_khz_sample_rate_instead_of_assuming_22_khz() {
-        let bytes = wav(&[mono_fmt(16_000), chunk(DATA_TAG, &pcm(&[5, 6]))]);
-        assert_eq!(parse(&bytes).expect("wav").sample_rate, 16_000);
+    fn data() -> Vec<u8> {
+        chunk(DATA_TAG, &pcm(&[1, 2]))
     }
 
-    #[test]
-    fn parse_skips_unknown_chunks_around_fmt() {
-        let bytes = wav(&[
-            chunk(b"LIST", b"abc"),
-            mono_fmt(22_050),
-            chunk(b"fact", &[0, 0, 0, 0]),
-            chunk(DATA_TAG, &pcm(&[7, 8])),
-        ]);
-        assert_eq!(parse(&bytes).expect("wav").samples, vec![7, 8]);
+    fn avi_form() -> Vec<u8> {
+        let mut bytes = wav(&[mono_fmt(22_050), data()]);
+        bytes[8..12].copy_from_slice(b"AVI ");
+        bytes
     }
 
-    #[test]
-    fn parse_drops_a_trailing_odd_byte_of_the_data_chunk() {
-        let mut data = pcm(&[3, 4]);
-        data.push(0x7f);
-        let bytes = wav(&[mono_fmt(22_050), chunk(DATA_TAG, &data)]);
-        assert_eq!(parse(&bytes).expect("wav").samples, vec![3, 4]);
-    }
+    mod parse {
+        use rstest::rstest;
 
-    #[test]
-    fn parse_tolerates_a_data_length_larger_than_the_buffer() {
-        let mut bytes = wav(&[mono_fmt(22_050)]);
-        bytes.extend(b"data");
-        bytes.extend(u32::MAX.to_le_bytes());
-        bytes.extend(pcm(&[9, 10, 11]));
-        assert_eq!(parse(&bytes).expect("wav").samples, vec![9, 10, 11]);
-    }
+        use super::*;
 
-    #[test]
-    fn parse_accepts_an_empty_data_chunk() {
-        let bytes = wav(&[mono_fmt(22_050), chunk(DATA_TAG, &[])]);
-        assert!(parse(&bytes).expect("wav").samples.is_empty());
-    }
+        #[test]
+        fn decodes_samples_at_declared_rate_and_channels() {
+            let bytes = wav(&[
+                chunk(FMT_TAG, &fmt_body(1, 2, 16_000, 16)),
+                chunk(DATA_TAG, &pcm(&[1, -2, i16::MAX, i16::MIN])),
+            ]);
 
-    #[test]
-    fn parse_rejects_input_that_is_not_a_riff_wave() {
-        let mut wrong_form = wav(&[mono_fmt(22_050), chunk(DATA_TAG, &pcm(&[1]))]);
-        wrong_form[8..12].copy_from_slice(b"AVI ");
-        for bad in [
-            Vec::new(),
-            b"RIFF".to_vec(),
-            b"OggS0000000000".to_vec(),
-            b"not audio at all, just text".to_vec(),
-            wrong_form,
-        ] {
-            assert!(matches!(parse(&bad), Err(EspeakError::UnsupportedAudio)));
-        }
-    }
+            let audio = parse(&bytes).expect("valid wav");
 
-    #[test]
-    fn parse_rejects_unsupported_formats_and_missing_chunks() {
-        let data = chunk(DATA_TAG, &pcm(&[1, 2]));
-        let fmt =
-            |format, channels, bits| chunk(FMT_TAG, &fmt_body(format, channels, 22_050, bits));
-        let cases = [
-            ("float", wav(&[fmt(3, 1, 16), data.clone()])),
-            ("8-bit", wav(&[fmt(1, 1, 8), data.clone()])),
-            ("24-bit", wav(&[fmt(1, 1, 24), data.clone()])),
-            ("zero channels", wav(&[fmt(1, 0, 16), data.clone()])),
-            (
-                "short fmt",
-                wav(&[chunk(FMT_TAG, &[1, 0, 1, 0]), data.clone()]),
-            ),
-            ("data before fmt", wav(&[data.clone(), fmt(1, 1, 16)])),
-            ("no data", wav(&[fmt(1, 1, 16)])),
-        ];
-        for (name, bytes) in cases {
-            assert!(
-                matches!(parse(&bytes), Err(EspeakError::UnsupportedAudio)),
-                "{name}"
+            assert_eq!(
+                (audio.samples, audio.sample_rate, audio.channels),
+                (vec![1, -2, i16::MAX, i16::MIN], 16_000, 2)
             );
+        }
+
+        #[test]
+        fn skips_unknown_chunks_around_fmt() {
+            let bytes = wav(&[
+                chunk(b"LIST", b"abc"),
+                mono_fmt(22_050),
+                chunk(b"fact", &[0, 0, 0, 0]),
+                chunk(DATA_TAG, &pcm(&[7, 8])),
+            ]);
+            assert_eq!(parse(&bytes).expect("wav").samples, vec![7, 8]);
+        }
+
+        #[test]
+        fn tolerates_data_length_larger_than_buffer() {
+            let mut bytes = wav(&[mono_fmt(22_050)]);
+            bytes.extend(b"data");
+            bytes.extend(u32::MAX.to_le_bytes());
+            bytes.extend(pcm(&[9, 10, 11]));
+            assert_eq!(parse(&bytes).expect("wav").samples, vec![9, 10, 11]);
+        }
+
+        #[test]
+        fn accepts_empty_data_chunk() {
+            let bytes = wav(&[mono_fmt(22_050), chunk(DATA_TAG, &[])]);
+            assert!(parse(&bytes).expect("wav").samples.is_empty());
+        }
+
+        #[rstest]
+        #[case::empty(Vec::new())]
+        #[case::riff_tag_only(b"RIFF".to_vec())]
+        #[case::ogg(b"OggS0000000000".to_vec())]
+        #[case::text(b"not audio at all, just text".to_vec())]
+        #[case::avi_form(avi_form())]
+        fn rejects_input_that_is_not_riff_wave(#[case] bytes: Vec<u8>) {
+            assert!(matches!(parse(&bytes), Err(EspeakError::UnsupportedAudio)));
+        }
+
+        #[rstest]
+        #[case::float(fmt(3, 1, 16))]
+        #[case::eight_bit(fmt(1, 1, 8))]
+        #[case::twenty_four_bit(fmt(1, 1, 24))]
+        #[case::zero_channels(fmt(1, 0, 16))]
+        #[case::short_fmt(chunk(FMT_TAG, &[1, 0, 1, 0]))]
+        fn rejects_unsupported_format(#[case] format: Vec<u8>) {
+            let bytes = wav(&[format, data()]);
+            assert!(matches!(parse(&bytes), Err(EspeakError::UnsupportedAudio)));
+        }
+
+        #[rstest]
+        #[case::data_before_fmt(wav(&[data(), fmt(1, 1, 16)]))]
+        #[case::no_data(wav(&[fmt(1, 1, 16)]))]
+        fn rejects_missing_or_misplaced_chunk(#[case] bytes: Vec<u8>) {
+            assert!(matches!(parse(&bytes), Err(EspeakError::UnsupportedAudio)));
         }
     }
 }

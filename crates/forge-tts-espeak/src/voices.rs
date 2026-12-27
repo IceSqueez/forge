@@ -67,48 +67,67 @@ Pty Language       Age/Gender VoiceName          File                 Other Lang
             .unwrap_or_else(|| panic!("voice {id} missing"))
     }
 
-    #[test]
-    fn parse_skips_the_header_and_yields_one_voice_per_row() {
-        let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
-        assert_eq!(voices.len(), 7);
-    }
+    mod parse {
+        use rstest::rstest;
 
-    #[test]
-    fn parse_reads_gender_from_the_slash_separated_age_gender_column() {
-        let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
-        assert!(matches!(find(&voices, "gmw/af").gender, VoiceGender::Male));
-        assert!(matches!(
-            find(&voices, "roa/fr").gender,
-            VoiceGender::Female
-        ));
-        assert!(matches!(
-            find(&voices, "art/eo").gender,
-            VoiceGender::Neutral
-        ));
-    }
+        use super::*;
 
-    #[test]
-    fn parse_uses_the_file_column_as_voice_id_and_ignores_other_languages() {
-        let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
-        assert_eq!(find(&voices, "gmw/en").locale, "en-gb");
-        assert_eq!(find(&voices, "sit/cmn").locale, "cmn");
-    }
+        #[test]
+        fn yields_one_voice_per_row_keyed_by_file_column() {
+            let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
 
-    #[test]
-    fn parse_turns_underscores_in_the_voice_name_into_spaces() {
-        let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
-        assert_eq!(find(&voices, "gmw/en-US").name, "English (America)");
-    }
+            let ids: Vec<&str> = voices.iter().map(|v| v.id.0.as_str()).collect();
+            assert_eq!(
+                ids,
+                [
+                    "gmw/af",
+                    "gmw/en",
+                    "gmw/en-US",
+                    "zle/uk",
+                    "sit/cmn",
+                    "roa/fr",
+                    "art/eo"
+                ]
+            );
+        }
 
-    #[test]
-    fn parse_normalises_underscore_language_codes_to_bcp47() {
-        let raw = "Pty Language Age/Gender VoiceName File\n 5  en_us  --/M  english-us  en/en-us";
-        let voices = parse_voices_output(raw, &engine_id());
-        assert_eq!(voices[0].locale, "en-us");
-    }
+        #[rstest]
+        #[case::male("gmw/af", VoiceGender::Male)]
+        #[case::female("roa/fr", VoiceGender::Female)]
+        #[case::unspecified("art/eo", VoiceGender::Neutral)]
+        fn reads_gender_from_age_gender_column(#[case] id: &str, #[case] expected: VoiceGender) {
+            let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
+            assert_eq!(find(&voices, id).gender, expected);
+        }
 
-    #[test]
-    fn parse_drops_rows_with_fewer_than_five_columns() {
-        assert!(parse_voices_output("  5  af  --/M  Afrikaans", &engine_id()).is_empty());
+        #[rstest]
+        #[case::british("gmw/en", "en-gb")]
+        #[case::mandarin("sit/cmn", "cmn")]
+        fn takes_locale_from_language_column_not_other_languages(
+            #[case] id: &str,
+            #[case] expected: &str,
+        ) {
+            let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
+            assert_eq!(find(&voices, id).locale, expected);
+        }
+
+        #[test]
+        fn turns_name_underscores_into_spaces() {
+            let voices = parse_voices_output(VOICES_FIXTURE, &engine_id());
+            assert_eq!(find(&voices, "gmw/en-US").name, "English (America)");
+        }
+
+        #[test]
+        fn normalises_underscore_language_codes_to_bcp47() {
+            let raw =
+                "Pty Language Age/Gender VoiceName File\n 5  en_us  --/M  english-us  en/en-us";
+            let voices = parse_voices_output(raw, &engine_id());
+            assert_eq!(voices[0].locale, "en-us");
+        }
+
+        #[test]
+        fn drops_rows_with_fewer_than_five_columns() {
+            assert!(parse_voices_output("  5  af  --/M  Afrikaans", &engine_id()).is_empty());
+        }
     }
 }

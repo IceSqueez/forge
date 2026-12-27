@@ -190,24 +190,20 @@ async fn kill_and_reap(child: &mut Child) {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-
-    #[test]
-    fn rate_wpm_maps_multiplier_with_clamping() {
-        for (mult, expected) in [(1.0, 175), (0.5, 88), (2.0, 350), (0.25, 50), (4.0, 450)] {
-            assert_eq!(rate_wpm_from_multiplier(mult), expected, "mult={mult}");
-        }
-    }
-
-    #[test]
-    fn pitch_maps_semitones_within_zero_to_ninety_nine() {
-        for (semi, expected) in [(0.0, 50), (12.0, 99), (-12.0, 0), (6.0, 75), (-6.0, 25)] {
-            assert_eq!(pitch_from_semitones(semi), expected, "semi={semi}");
-        }
-    }
 
     #[cfg(unix)]
     const LARGER_THAN_A_PIPE_BUFFER: usize = 1 << 20;
+
+    #[cfg(unix)]
+    const GENEROUS_TIMEOUT: Duration = Duration::from_secs(60);
+
+    const SHORT_TIMEOUT: Duration = Duration::from_millis(50);
+
+    #[cfg(target_os = "linux")]
+    const BLOCKS_FOREVER: &str = "mkfifo \"$0.fifo\" && read -r _ < \"$0.fifo\"";
 
     #[cfg(unix)]
     fn piped_shell(script: &str) -> Child {
@@ -226,59 +222,6 @@ mod tests {
     fn patterned_input(len: usize) -> Vec<u8> {
         (0..len).map(|i| (i % 251) as u8).collect()
     }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_exchange_survives_output_larger_than_a_pipe_buffer_before_input_is_read() {
-        let input = patterned_input(LARGER_THAN_A_PIPE_BUFFER);
-        let cases = [
-            ("echoes stdin", "cat".to_owned(), input.clone()),
-            (
-                "floods stdout before reading stdin",
-                format!("head -c {LARGER_THAN_A_PIPE_BUFFER} /dev/zero; cat > /dev/null"),
-                vec![0_u8; LARGER_THAN_A_PIPE_BUFFER],
-            ),
-        ];
-        for (name, script, expected_stdout) in cases {
-            let mut child = piped_shell(&script);
-            let exchanged =
-                tokio::time::timeout(SUBPROCESS_TIMEOUT, exchange(&mut child, input.clone()))
-                    .await
-                    .unwrap_or_else(|_| panic!("{name}: the exchange deadlocked"))
-                    .unwrap_or_else(|e| panic!("{name}: exchange failed with {e:?}"));
-
-            assert!(
-                exchanged.status.success(),
-                "{name}: exit {}",
-                exchanged.status
-            );
-            assert!(
-                exchanged.stdout == expected_stdout,
-                "{name}: stdout differs"
-            );
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn an_espeak_that_exits_without_reading_its_input_still_reports_its_stderr() {
-        let mut child = piped_shell("echo unknown voice >&2; exit 2");
-
-        let exchanged = exchange(&mut child, patterned_input(LARGER_THAN_A_PIPE_BUFFER))
-            .await
-            .expect("a failed exit is an output, not an io error");
-
-        assert_eq!(exchanged.status.code(), Some(2));
-        assert!(
-            String::from_utf8_lossy(&exchanged.stderr).contains("unknown voice"),
-            "stderr was lost"
-        );
-    }
-
-    #[cfg(unix)]
-    const GENEROUS_TIMEOUT: Duration = Duration::from_secs(60);
-
-    const SHORT_TIMEOUT: Duration = Duration::from_millis(50);
 
     #[cfg(unix)]
     fn fake_espeak(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
@@ -304,9 +247,6 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    const BLOCKS_FOREVER: &str = "mkfifo \"$0.fifo\" && read -r _ < \"$0.fifo\"";
-
-    #[cfg(target_os = "linux")]
     fn live_processes_mentioning(marker: &std::path::Path) -> usize {
         let needle = marker.to_string_lossy().into_owned();
         std::fs::read_dir("/proc")
@@ -318,36 +258,149 @@ mod tests {
             .count()
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn synthesis_feeds_the_text_as_one_newline_terminated_line_and_returns_stdout() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(dir.path(), "cat");
-        for (text, expected) in [
-            ("hello", "hello\n"),
-            ("hello\n", "hello\n"),
-            ("", "\n"),
-            ("привіт", "привіт\n"),
-        ] {
-            let out = run_synthesis_via(&binary, GENEROUS_TIMEOUT, &invocation(text))
-                .await
-                .unwrap_or_else(|e| panic!("{text:?}: {e:?}"));
+    #[cfg(target_os = "linux")]
+    async fn wait_until_no_process_mentions(marker: &std::path::Path) {
+        tokio::time::timeout(GENEROUS_TIMEOUT, async {
+            while live_processes_mentioning(marker) > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("timed-out espeak-ng process is still alive");
+    }
 
-            assert_eq!(String::from_utf8_lossy(&out), expected, "{text:?}");
+    mod rate_wpm {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(1.0, 175)]
+        #[case::half(0.5, 88)]
+        #[case::double(2.0, 350)]
+        fn scales_default_rate_by_multiplier(#[case] multiplier: f32, #[case] expected: u32) {
+            assert_eq!(rate_wpm_from_multiplier(multiplier), expected);
+        }
+
+        #[rstest]
+        #[case::below_minimum(0.25, 50)]
+        #[case::above_maximum(4.0, 450)]
+        fn clamps_into_espeak_range(#[case] multiplier: f32, #[case] expected: u32) {
+            assert_eq!(rate_wpm_from_multiplier(multiplier), expected);
+        }
+
+        #[test]
+        fn falls_back_to_default_when_multiplier_is_nan() {
+            assert_eq!(rate_wpm_from_multiplier(f32::NAN), DEFAULT_RATE_WPM);
+        }
+    }
+
+    mod pitch {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(0.0, 50)]
+        #[case::half_octave_up(6.0, 75)]
+        #[case::half_octave_down(-6.0, 25)]
+        #[case::octave_down(-12.0, 0)]
+        fn scales_semitones_around_default_pitch(#[case] semitones: f32, #[case] expected: u32) {
+            assert_eq!(pitch_from_semitones(semitones), expected);
+        }
+
+        #[rstest]
+        #[case::octave_up(12.0, 99)]
+        #[case::two_octaves_down(-24.0, 0)]
+        fn clamps_into_zero_to_ninety_nine(#[case] semitones: f32, #[case] expected: u32) {
+            assert_eq!(pitch_from_semitones(semitones), expected);
+        }
+
+        #[test]
+        fn falls_back_to_default_when_semitones_are_nan() {
+            assert_eq!(pitch_from_semitones(f32::NAN), DEFAULT_PITCH);
         }
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn synthesis_passes_only_the_non_default_prosody_flags() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(dir.path(), "cat > /dev/null; printf '%s ' \"$@\"");
-        for (rate_wpm, pitch_0_99, expected) in [
-            (DEFAULT_RATE_WPM, DEFAULT_PITCH, "--stdout -v en-us "),
-            (200, DEFAULT_PITCH, "--stdout -v en-us -s 200 "),
-            (DEFAULT_RATE_WPM, 0, "--stdout -v en-us -p 0 "),
-            (88, 99, "--stdout -v en-us -s 88 -p 99 "),
-        ] {
+    mod exchange {
+        use super::*;
+
+        #[rstest]
+        #[case::echoes_stdin("cat".to_owned(), patterned_input(LARGER_THAN_A_PIPE_BUFFER))]
+        #[case::floods_stdout_before_reading_stdin(
+            format!("head -c {LARGER_THAN_A_PIPE_BUFFER} /dev/zero; cat > /dev/null"),
+            vec![0_u8; LARGER_THAN_A_PIPE_BUFFER]
+        )]
+        #[tokio::test]
+        async fn survives_output_larger_than_pipe_buffer(
+            #[case] script: String,
+            #[case] expected_stdout: Vec<u8>,
+        ) {
+            let mut child = piped_shell(&script);
+
+            let exchanged = tokio::time::timeout(
+                SUBPROCESS_TIMEOUT,
+                exchange(&mut child, patterned_input(LARGER_THAN_A_PIPE_BUFFER)),
+            )
+            .await
+            .expect("exchange deadlocked")
+            .expect("exchange failed");
+
+            assert!(exchanged.status.success(), "exit {}", exchanged.status);
+            assert!(exchanged.stdout == expected_stdout, "stdout differs");
+        }
+
+        #[tokio::test]
+        async fn keeps_stderr_when_child_exits_without_reading_input() {
+            let mut child = piped_shell("echo unknown voice >&2; exit 2");
+
+            let exchanged = exchange(&mut child, patterned_input(LARGER_THAN_A_PIPE_BUFFER))
+                .await
+                .expect("failed exit is an output, not an io error");
+
+            assert_eq!(exchanged.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&exchanged.stderr).contains("unknown voice"),
+                "stderr was lost"
+            );
+        }
+    }
+
+    mod synthesis {
+        use super::*;
+
+        #[cfg(unix)]
+        #[rstest]
+        #[case::plain("hello", "hello\n")]
+        #[case::already_terminated("hello\n", "hello\n")]
+        #[case::empty("", "\n")]
+        #[case::cyrillic("привіт", "привіт\n")]
+        #[tokio::test]
+        async fn writes_text_as_one_newline_terminated_line(
+            #[case] text: &str,
+            #[case] expected: &str,
+        ) {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), "cat");
+
+            let out = run_synthesis_via(&binary, GENEROUS_TIMEOUT, &invocation(text))
+                .await
+                .expect("synthesis");
+
+            assert_eq!(String::from_utf8_lossy(&out), expected);
+        }
+
+        #[cfg(unix)]
+        #[rstest]
+        #[case::defaults(DEFAULT_RATE_WPM, DEFAULT_PITCH, "--stdout -v en-us ")]
+        #[case::rate_only(200, DEFAULT_PITCH, "--stdout -v en-us -s 200 ")]
+        #[case::pitch_only(DEFAULT_RATE_WPM, 0, "--stdout -v en-us -p 0 ")]
+        #[case::rate_and_pitch(88, 99, "--stdout -v en-us -s 88 -p 99 ")]
+        #[tokio::test]
+        async fn passes_only_non_default_prosody_flags(
+            #[case] rate_wpm: u32,
+            #[case] pitch_0_99: u32,
+            #[case] expected: &str,
+        ) {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), "cat > /dev/null; printf '%s ' \"$@\"");
             let call = SynthesisInvocation {
                 rate_wpm,
                 pitch_0_99,
@@ -360,130 +413,167 @@ mod tests {
 
             assert_eq!(String::from_utf8_lossy(&out), expected);
         }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn reports_engine_stderr_when_engine_fails() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(
+                dir.path(),
+                "cat > /dev/null; echo unknown voice >&2; exit 1",
+            );
+
+            let result = run_synthesis_via(&binary, GENEROUS_TIMEOUT, &invocation("hi")).await;
+
+            assert!(
+                matches!(&result, Err(EspeakError::SubprocessFailed(stderr)) if stderr.contains("unknown voice")),
+                "{result:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_binary_cannot_start() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let missing = dir.path().join("no-such-espeak");
+
+            let result = run_synthesis_via(&missing, SHORT_TIMEOUT, &invocation("hi")).await;
+
+            assert!(matches!(result, Err(EspeakError::Io(_))), "{result:?}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn returns_timeout_carrying_budget_when_never_finishing() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
+
+            let result = run_synthesis_via(&binary, SHORT_TIMEOUT, &invocation("hi")).await;
+
+            assert!(
+                matches!(result, Err(EspeakError::Timeout { ms: 50 })),
+                "{result:?}"
+            );
+        }
+
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn kills_process_when_timing_out() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
+
+            let result = run_synthesis_via(&binary, SHORT_TIMEOUT, &invocation("hi")).await;
+
+            assert!(result.is_err(), "{result:?}");
+            assert_eq!(live_processes_mentioning(&binary), 0);
+        }
+    }
+
+    mod listing {
+        use super::*;
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn returns_stdout_of_voices_query() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(
+                dir.path(),
+                "[ \"$1\" = --voices ] || exit 9; printf 'Pty Language Age/Gender VoiceName\\n 5  uk  --/M  Ukrainian\\n'",
+            );
+
+            let listing = list_voices_via(&binary, GENEROUS_TIMEOUT)
+                .await
+                .expect("listing");
+
+            assert_eq!(
+                listing,
+                "Pty Language Age/Gender VoiceName\n 5  uk  --/M  Ukrainian\n"
+            );
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn reports_listing_failed_when_program_exits_with_failure() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), "echo partial; exit 1");
+
+            let result = list_voices_via(&binary, GENEROUS_TIMEOUT).await;
+
+            assert!(
+                matches!(&result, Err(EspeakError::VoiceListingFailed(detail)) if detail.contains("--voices")),
+                "{result:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_io_error_when_binary_cannot_start() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let missing = dir.path().join("no-such-espeak");
+
+            let result = list_voices_via(&missing, SHORT_TIMEOUT).await;
+
+            assert!(matches!(result, Err(EspeakError::Io(_))), "{result:?}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn returns_timeout_carrying_budget_when_never_finishing() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
+
+            let result = list_voices_via(&binary, SHORT_TIMEOUT).await;
+
+            assert!(
+                matches!(result, Err(EspeakError::Timeout { ms: 50 })),
+                "{result:?}"
+            );
+        }
+
+        #[cfg(target_os = "linux")]
+        #[tokio::test]
+        async fn kills_process_when_timing_out() {
+            let dir = tempfile::tempdir().expect("tmpdir");
+            let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
+
+            let result = list_voices_via(&binary, SHORT_TIMEOUT).await;
+
+            assert!(result.is_err(), "{result:?}");
+            wait_until_no_process_mentions(&binary).await;
+        }
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn a_failing_synthesis_reports_the_engines_stderr() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(
-            dir.path(),
-            "cat > /dev/null; echo unknown voice >&2; exit 1",
-        );
+    mod version_probe {
+        use super::*;
 
-        let result = run_synthesis_via(&binary, GENEROUS_TIMEOUT, &invocation("hi")).await;
+        #[test]
+        fn accepts_program_answering_successfully() {
+            assert!(check_espeak_version(Path::new("true")).is_ok());
+        }
 
-        assert!(
-            matches!(&result, Err(EspeakError::SubprocessFailed(stderr)) if stderr.contains("unknown voice")),
-            "expected SubprocessFailed with stderr, got {result:?}"
-        );
-    }
+        #[test]
+        fn reports_binary_not_found_when_program_is_missing() {
+            assert!(matches!(
+                check_espeak_version(Path::new("forge-no-such-binary")),
+                Err(EspeakError::BinaryNotFound)
+            ));
+        }
 
-    #[tokio::test]
-    async fn a_binary_that_cannot_be_started_is_an_io_error_for_both_calls() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let missing = dir.path().join("no-such-espeak");
+        #[test]
+        fn reports_probe_failure_when_version_query_exits_failing() {
+            assert!(matches!(
+                check_espeak_version(Path::new("false")),
+                Err(EspeakError::VersionProbeFailed(detail)) if detail.contains("--version exited")
+            ));
+        }
 
-        let synthesis = run_synthesis_via(&missing, SHORT_TIMEOUT, &invocation("hi")).await;
-        let listing = list_voices_via(&missing, SHORT_TIMEOUT).await;
+        #[test]
+        fn reports_probe_failure_when_file_is_not_executable() {
+            let not_executable = tempfile::NamedTempFile::new().expect("temp file");
 
-        assert!(
-            matches!(synthesis, Err(EspeakError::Io(_))),
-            "{synthesis:?}"
-        );
-        assert!(matches!(listing, Err(EspeakError::Io(_))), "{listing:?}");
-    }
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn a_synthesis_that_never_finishes_times_out_and_is_killed() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
-
-        let result = run_synthesis_via(&binary, SHORT_TIMEOUT, &invocation("hi")).await;
-
-        assert!(
-            matches!(result, Err(EspeakError::Timeout { ms: 50 })),
-            "expected a timeout, got {result:?}"
-        );
-        assert_eq!(
-            live_processes_mentioning(&binary),
-            0,
-            "the timed-out espeak-ng process is still alive"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn the_voice_listing_asks_for_voices_and_returns_stdout() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(
-            dir.path(),
-            "[ \"$1\" = --voices ] || exit 9; printf 'Pty Language Age/Gender VoiceName\\n 5  uk  --/M  Ukrainian\\n'",
-        );
-
-        let listing = list_voices_via(&binary, GENEROUS_TIMEOUT)
-            .await
-            .expect("listing");
-
-        assert_eq!(
-            listing,
-            "Pty Language Age/Gender VoiceName\n 5  uk  --/M  Ukrainian\n"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_voice_listing_that_exits_with_failure_reports_the_listing_as_failed() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(dir.path(), "echo partial; exit 1");
-
-        let result = list_voices_via(&binary, GENEROUS_TIMEOUT).await;
-
-        assert!(
-            matches!(&result, Err(EspeakError::VoiceListingFailed(detail)) if detail.contains("--voices")),
-            "{result:?}"
-        );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn a_voice_listing_that_never_finishes_times_out_and_is_killed() {
-        let dir = tempfile::tempdir().expect("tmpdir");
-        let binary = fake_espeak(dir.path(), BLOCKS_FOREVER);
-
-        let result = list_voices_via(&binary, SHORT_TIMEOUT).await;
-
-        assert!(
-            matches!(result, Err(EspeakError::Timeout { ms: 50 })),
-            "expected a timeout, got {result:?}"
-        );
-        tokio::time::timeout(GENEROUS_TIMEOUT, async {
-            while live_processes_mentioning(&binary) > 0 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the timed-out espeak-ng process is still alive");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_version_probe_separates_a_missing_binary_from_one_that_cannot_answer() {
-        let not_executable = tempfile::NamedTempFile::new().unwrap();
-
-        assert!(check_espeak_version(Path::new("true")).is_ok());
-        assert!(matches!(
-            check_espeak_version(Path::new("forge-no-such-binary")),
-            Err(EspeakError::BinaryNotFound)
-        ));
-        assert!(matches!(
-            check_espeak_version(Path::new("false")),
-            Err(EspeakError::VersionProbeFailed(detail)) if detail.contains("--version exited")
-        ));
-        assert!(matches!(
-            check_espeak_version(not_executable.path()),
-            Err(EspeakError::VersionProbeFailed(_))
-        ));
+            assert!(matches!(
+                check_espeak_version(not_executable.path()),
+                Err(EspeakError::VersionProbeFailed(_))
+            ));
+        }
     }
 }

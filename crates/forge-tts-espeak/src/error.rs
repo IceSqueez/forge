@@ -56,41 +56,51 @@ impl From<EspeakError> for TtsError {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn each_failure_maps_to_the_tts_error_that_says_what_went_wrong() {
-        for (error, expected) in [
-            (EspeakError::BinaryNotFound, "EngineUnavailable"),
-            (
-                EspeakError::VoiceListingFailed("exit 1".into()),
-                "EngineUnavailable",
-            ),
-            (
-                EspeakError::SubprocessFailed("unknown voice".into()),
-                "SynthesisFailed",
-            ),
-            (EspeakError::UnsupportedAudio, "SynthesisFailed"),
-            (EspeakError::Timeout { ms: 5_000 }, "Timeout"),
-            (EspeakError::Io(std::io::Error::other("pipe")), "Io"),
-        ] {
-            let mapped = match TtsError::from(error) {
+    mod tts_error {
+        use super::*;
+
+        fn variant(error: &TtsError) -> &'static str {
+            match error {
                 TtsError::EngineUnavailable { .. } => "EngineUnavailable",
                 TtsError::SynthesisFailed { .. } => "SynthesisFailed",
                 TtsError::Timeout { .. } => "Timeout",
                 TtsError::Io(_) => "Io",
                 _ => "other",
-            };
-            assert_eq!(mapped, expected);
+            }
         }
-    }
 
-    #[test]
-    fn a_subprocess_failure_keeps_the_stderr_text_as_synthesis_detail() {
-        let mapped = TtsError::from(EspeakError::SubprocessFailed("unknown voice xx".into()));
-        assert!(
-            matches!(&mapped, TtsError::SynthesisFailed { detail, .. } if detail == "unknown voice xx"),
-            "{mapped:?}"
-        );
+        #[rstest]
+        #[case::binary_not_found(EspeakError::BinaryNotFound, "EngineUnavailable")]
+        #[case::version_probe_failed(
+            EspeakError::VersionProbeFailed("exit 3".into()),
+            "EngineUnavailable"
+        )]
+        #[case::voice_listing_failed(
+            EspeakError::VoiceListingFailed("exit 1".into()),
+            "EngineUnavailable"
+        )]
+        #[case::subprocess_failed(
+            EspeakError::SubprocessFailed("unknown voice".into()),
+            "SynthesisFailed"
+        )]
+        #[case::unsupported_audio(EspeakError::UnsupportedAudio, "SynthesisFailed")]
+        #[case::timeout(EspeakError::Timeout { ms: 5_000 }, "Timeout")]
+        #[case::io(EspeakError::Io(std::io::Error::other("pipe")), "Io")]
+        fn maps_failure_to_matching_variant(#[case] error: EspeakError, #[case] expected: &str) {
+            assert_eq!(variant(&TtsError::from(error)), expected);
+        }
+
+        #[test]
+        fn subprocess_failure_keeps_stderr_as_detail() {
+            let mapped = TtsError::from(EspeakError::SubprocessFailed("unknown voice xx".into()));
+            assert!(
+                matches!(&mapped, TtsError::SynthesisFailed { detail, .. } if detail == "unknown voice xx"),
+                "{mapped:?}"
+            );
+        }
     }
 }

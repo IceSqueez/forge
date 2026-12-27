@@ -96,69 +96,79 @@ fn request(voice: &str) -> SynthesisRequest {
     }
 }
 
-#[test]
-fn a_program_that_cannot_answer_for_its_version_gives_no_engine() {
-    let stubs = stubs();
-    let missing = stubs.working.with_file_name("not-installed");
+mod create {
+    use rstest::rstest;
 
-    for program in [&missing, &stubs.refuses_version] {
-        let created = EspeakEngineFactory::new(program.clone()).create();
-        assert!(
-            matches!(created, Err(TtsError::EngineUnavailable { .. })),
-            "{}",
-            program.display()
-        );
+    use super::*;
+
+    #[rstest]
+    #[case::missing(|stubs: &Stubs| stubs.working.with_file_name("not-installed"))]
+    #[case::refusing(|stubs: &Stubs| stubs.refuses_version.clone())]
+    fn gives_no_engine_when_program_cannot_answer_for_version(
+        #[case] program: fn(&Stubs) -> PathBuf,
+    ) {
+        let created = EspeakEngineFactory::new(program(stubs())).create();
+
+        assert!(matches!(created, Err(TtsError::EngineUnavailable { .. })));
     }
 }
 
-#[tokio::test]
-async fn the_voices_come_from_the_program_the_factory_was_given() {
-    let voices = engine_at(&stubs().working)
-        .list_voices()
-        .await
-        .expect("a listing");
+mod list_voices {
+    use super::*;
 
-    let ids: Vec<&str> = voices.iter().map(|v| v.id.0.as_str()).collect();
-    assert_eq!(ids, [STUB_VOICE]);
+    #[tokio::test]
+    async fn returns_voices_of_given_program() {
+        let voices = engine_at(&stubs().working)
+            .list_voices()
+            .await
+            .expect("listing");
+
+        let ids: Vec<&str> = voices.iter().map(|v| v.id.0.as_str()).collect();
+        assert_eq!(ids, [STUB_VOICE]);
+    }
+
+    #[tokio::test]
+    async fn reports_engine_unavailable_when_program_cannot_list_voices() {
+        let listing = engine_at(&stubs().no_voice_listing).list_voices().await;
+
+        assert!(matches!(listing, Err(TtsError::EngineUnavailable { .. })));
+    }
 }
 
-#[tokio::test]
-async fn the_speech_comes_from_the_program_the_factory_was_given() {
-    let pcm = engine_at(&stubs().working)
-        .synthesize(request(STUB_VOICE))
-        .await
-        .expect("speech");
+mod synthesize {
+    use super::*;
 
-    assert_eq!(
-        (pcm.samples.as_slice(), pcm.sample_rate, pcm.channels),
-        (SAMPLES.as_slice(), SAMPLE_RATE, 1)
-    );
-}
+    #[tokio::test]
+    async fn returns_speech_of_given_program() {
+        let pcm = engine_at(&stubs().working)
+            .synthesize(request(STUB_VOICE))
+            .await
+            .expect("speech");
 
-#[tokio::test]
-async fn a_voice_the_program_does_not_list_is_refused_before_it_is_asked_to_speak() {
-    let refused = engine_at(&stubs().fails_synthesis)
-        .synthesize(request("other/voice"))
-        .await;
+        assert_eq!(
+            (pcm.samples.as_slice(), pcm.sample_rate, pcm.channels),
+            (SAMPLES.as_slice(), SAMPLE_RATE, 1)
+        );
+    }
 
-    assert!(matches!(refused, Err(TtsError::InvalidVoice { .. })));
-}
+    #[tokio::test]
+    async fn refuses_unlisted_voice_before_speaking() {
+        let refused = engine_at(&stubs().fails_synthesis)
+            .synthesize(request("other/voice"))
+            .await;
 
-#[tokio::test]
-async fn a_program_that_fails_to_speak_reports_its_own_words() {
-    let refused = engine_at(&stubs().fails_synthesis)
-        .synthesize(request(STUB_VOICE))
-        .await;
+        assert!(matches!(refused, Err(TtsError::InvalidVoice { .. })));
+    }
 
-    assert!(
-        matches!(&refused, Err(TtsError::SynthesisFailed { detail, .. }) if detail.contains("refused")),
-        "{refused:?}"
-    );
-}
+    #[tokio::test]
+    async fn reports_program_stderr_when_speech_fails() {
+        let refused = engine_at(&stubs().fails_synthesis)
+            .synthesize(request(STUB_VOICE))
+            .await;
 
-#[tokio::test]
-async fn a_program_that_cannot_list_voices_makes_the_engine_unavailable() {
-    let listing = engine_at(&stubs().no_voice_listing).list_voices().await;
-
-    assert!(matches!(listing, Err(TtsError::EngineUnavailable { .. })));
+        assert!(
+            matches!(&refused, Err(TtsError::SynthesisFailed { detail, .. }) if detail.contains("refused")),
+            "{refused:?}"
+        );
+    }
 }

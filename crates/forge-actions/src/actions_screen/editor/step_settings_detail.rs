@@ -231,129 +231,105 @@ mod tests {
         declared_settings_detail(runner, stored, &HashMap::new())
     }
 
-    #[test]
-    fn the_card_names_each_required_setting_with_its_label_in_declared_order() {
-        let runner = Declared {
-            fields: vec![
-                direction(),
-                text(GREETING, "Greeting"),
-                FormField::Toggle {
-                    key: LOUD,
-                    label: "Loud",
-                },
-            ],
-            ..Declared::default()
-        };
-        let stored = config(&[
-            (LOUD, Variant::Bool(true)),
-            (GREETING, string("hi %user%")),
-            (DIRECTION, string("input")),
-        ]);
+    mod declared_settings_detail {
+        use rstest::rstest;
 
-        assert_eq!(
-            detail(&runner, &stored).as_deref(),
-            Some("Direction: Input · Greeting: hi %user% · Loud: on"),
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn a_setting_the_step_never_stored_shows_the_runners_default() {
-        let runner = Declared {
-            fields: vec![direction()],
-            defaults: config(&[(DIRECTION, string("output"))]),
-            ..Declared::default()
-        };
+        #[test]
+        fn lists_settings_by_label_in_declared_order() {
+            let runner = Declared {
+                fields: vec![
+                    direction(),
+                    text(GREETING, "Greeting"),
+                    FormField::Toggle {
+                        key: LOUD,
+                        label: "Loud",
+                    },
+                ],
+                ..Declared::default()
+            };
+            let stored = config(&[
+                (LOUD, Variant::Bool(true)),
+                (GREETING, string("hi %user%")),
+                (DIRECTION, string("input")),
+            ]);
 
-        assert_eq!(
-            detail(&runner, &SubActionConfig::new()).as_deref(),
-            Some("Direction: Output"),
-        );
-    }
+            assert_eq!(
+                detail(&runner, &stored).as_deref(),
+                Some("Direction: Input · Greeting: hi %user% · Loud: on"),
+            );
+        }
 
-    #[test]
-    fn optional_and_long_form_settings_stay_off_the_card() {
-        let runner = Declared {
-            fields: vec![
-                FormField::Optional {
-                    key: "extra",
-                    label: "Extra",
-                    inner: Box::new(text("extra", "Extra")),
-                },
-                FormField::TextArea {
-                    key: "body",
-                    label: "Body",
-                },
-                FormField::Code {
-                    key: "script",
-                    label: "Script",
-                    language: CodeLanguage::Rhai,
-                    kind: CodeKind::Script,
-                },
-                FormField::SubChain {
-                    key: "then",
-                    label: "Then",
-                },
-                FormField::CaseList {
-                    key: "cases",
-                    label: "Cases",
-                },
-                text(GREETING, "Greeting"),
-            ],
-            ..Declared::default()
-        };
-        let stored = config(&[
-            ("extra", string("filled")),
-            ("body", string("filled")),
-            ("script", string("filled")),
-            ("then", string("filled")),
-            ("cases", string("filled")),
-            (GREETING, string("hello")),
-        ]);
+        #[test]
+        fn shows_default_for_unstored_setting() {
+            let runner = Declared {
+                fields: vec![direction()],
+                defaults: config(&[(DIRECTION, string("output"))]),
+                ..Declared::default()
+            };
 
-        assert_eq!(detail(&runner, &stored).as_deref(), Some("Greeting: hello"));
-    }
+            assert_eq!(
+                detail(&runner, &SubActionConfig::new()).as_deref(),
+                Some("Direction: Output"),
+            );
+        }
 
-    #[test]
-    fn a_blank_setting_is_left_off_the_card() {
-        let runner = Declared {
-            fields: vec![text("first", "First"), text(GREETING, "Greeting")],
-            ..Declared::default()
-        };
-        let stored = config(&[("first", string(" \t ")), (GREETING, string("hello"))]);
+        #[rstest]
+        #[case::optional(FormField::Optional {
+            key: "extra",
+            label: "Extra",
+            inner: Box::new(text("extra", "Extra")),
+        })]
+        #[case::text_area(FormField::TextArea { key: "extra", label: "Extra" })]
+        #[case::code(FormField::Code {
+            key: "extra",
+            label: "Extra",
+            language: CodeLanguage::Rhai,
+            kind: CodeKind::Script,
+        })]
+        #[case::sub_chain(FormField::SubChain { key: "extra", label: "Extra" })]
+        #[case::case_list(FormField::CaseList { key: "extra", label: "Extra" })]
+        fn omits_field_kept_off_card(#[case] field: FormField) {
+            let runner = Declared {
+                fields: vec![field, text(GREETING, "Greeting")],
+                ..Declared::default()
+            };
+            let stored = config(&[("extra", string("filled")), (GREETING, string("hello"))]);
 
-        assert_eq!(detail(&runner, &stored).as_deref(), Some("Greeting: hello"));
-    }
+            assert_eq!(detail(&runner, &stored).as_deref(), Some("Greeting: hello"));
+        }
 
-    #[test]
-    fn a_step_with_nothing_left_to_show_has_no_detail() {
-        for (label, runner) in [
-            ("no declared fields", Declared::default()),
-            (
-                "only a blank setting",
-                Declared {
-                    fields: vec![text(GREETING, "Greeting")],
-                    ..Declared::default()
-                },
-            ),
-            (
-                "only a long-form setting",
-                Declared {
-                    fields: vec![FormField::TextArea {
-                        key: "body",
-                        label: "Body",
-                    }],
-                    ..Declared::default()
-                },
-            ),
-        ] {
-            let stored = config(&[("body", string("filled"))]);
+        #[test]
+        fn omits_blank_setting() {
+            let runner = Declared {
+                fields: vec![text("first", "First"), text(GREETING, "Greeting")],
+                ..Declared::default()
+            };
+            let stored = config(&[("first", string(" \t ")), (GREETING, string("hello"))]);
 
-            assert_eq!(detail(&runner, &stored), None, "{label}");
+            assert_eq!(detail(&runner, &stored).as_deref(), Some("Greeting: hello"));
+        }
+
+        #[rstest]
+        #[case::no_declared_fields(Vec::new())]
+        #[case::only_blank_setting(vec![text(GREETING, "Greeting")])]
+        #[case::only_long_form_setting(vec![FormField::TextArea { key: "body", label: "Body" }])]
+        fn returns_none_when_nothing_to_show(#[case] fields: Vec<FormField>) {
+            let runner = Declared {
+                fields,
+                ..Declared::default()
+            };
+
+            assert_eq!(
+                detail(&runner, &config(&[("body", string("filled"))])),
+                None
+            );
         }
     }
 
     #[test]
-    fn a_runners_own_card_detail_wins_over_its_declared_settings() {
+    fn step_card_detail_prefers_runner_wording_over_declared_settings() {
         crate::test_support::install_language(Language::En);
         let runner = Declared {
             fields: vec![text(GREETING, "Greeting")],

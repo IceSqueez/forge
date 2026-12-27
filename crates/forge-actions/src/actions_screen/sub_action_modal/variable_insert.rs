@@ -251,6 +251,7 @@ pub(super) mod tests {
     use forge_storage::Language;
     use forge_types::VariantKind;
     use gpui::{TestAppContext, VisualTestContext};
+    use rstest::rstest;
 
     use super::super::tests::launch_with;
     use super::*;
@@ -440,7 +441,7 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
-    fn only_free_text_and_expression_fields_accept_variables(cx: &mut TestAppContext) {
+    fn accepts_variables_only_in_text_like_fields(cx: &mut TestAppContext) {
         let specs = vec![
             text(MESSAGE),
             text("into_var"),
@@ -490,88 +491,205 @@ pub(super) mod tests {
         assert_eq!(accepting, [MESSAGE, BODY, CONDITION]);
     }
 
-    #[gpui::test]
-    fn reopening_the_picker_on_the_same_field_closes_it(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
+    #[rstest]
+    #[case::datetime(WHEN, true)]
+    #[case::text(MESSAGE, false)]
+    #[case::text_area(BODY, false)]
+    #[case::integer("count", false)]
+    #[case::file("file", false)]
+    #[case::missing("missing", false)]
+    fn insert_mode_takes_whole_value_only_for_datetime(#[case] key: &str, #[case] whole: bool) {
+        let mut cx = TestAppContext::single();
+        let specs = vec![
+            when_spec(),
+            text(MESSAGE),
+            FormField::TextArea {
+                key: BODY,
+                label: BODY,
+            },
+            FormField::Integer {
+                key: "count",
+                label: "count",
+                min: 0,
+                max: 9,
+            },
+            FormField::FilePicker {
+                key: "file",
+                label: "file",
+            },
+        ];
+        let (form, vcx, _rt) = open_form(&mut cx, specs, SubActionConfig::new());
 
-        open_picker(&form, vcx, MESSAGE);
-        open_picker(&form, vcx, MESSAGE);
+        let mode = vcx.update(|_window, cx| form.read(cx).insert_mode_for(key));
 
-        assert_eq!(open_key(&form, vcx), None);
+        assert_eq!(mode == InsertMode::WholeValue, whole);
     }
 
-    #[gpui::test]
-    fn opening_the_picker_on_another_field_moves_it_there(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
+    #[test]
+    fn without_formats_clears_submenus_keeping_entries() {
+        let mut scope = stamp_scope();
+        scope.push(scoped(
+            "made",
+            Some(VariantKind::Int),
+            ScopeOrigin::EarlierStep,
+            false,
+        ));
+        let original = groups(&scope);
+        let outline = |groups: &[VariableGroup]| {
+            groups
+                .iter()
+                .map(|group| {
+                    let entries: Vec<_> = group
+                        .entries
+                        .iter()
+                        .map(|entry| (entry.name.clone(), entry.token.clone(), entry.tag.clone()))
+                        .collect();
+                    (group.title.clone(), entries)
+                })
+                .collect::<Vec<_>>()
+        };
 
-        open_picker(&form, vcx, MESSAGE);
-        open_picker(&form, vcx, TITLE);
+        let stripped = without_formats(original.clone());
 
-        assert_eq!(open_key(&form, vcx), Some(TITLE.to_owned()));
-    }
-
-    #[gpui::test]
-    fn opening_the_variable_picker_closes_an_open_select_picker(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
-        vcx.update(|window, cx| {
-            form.update(cx, |form, cx| {
-                form.open_select_picker(MODE.to_owned(), window, cx)
-            })
-        });
-
-        open_picker(&form, vcx, MESSAGE);
-
-        let select_open = vcx.update(|_window, cx| form.read(cx).select_picker.is_some());
-        assert!(!select_open);
-    }
-
-    #[gpui::test]
-    fn picking_a_variable_inserts_its_token_into_the_field_it_was_opened_for(
-        cx: &mut TestAppContext,
-    ) {
-        let (form, vcx, _rt) =
-            open_form(cx, text_specs(), stored(&[(MESSAGE, "hi "), (TITLE, "T ")]));
-        open_picker(&form, vcx, TITLE);
-
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
-
+        let any_formats = |groups: &[VariableGroup]| {
+            groups
+                .iter()
+                .flat_map(|group| &group.entries)
+                .any(|entry| !entry.formats.is_empty())
+        };
         assert_eq!(
             (
-                content_of(&form, vcx, TITLE),
-                content_of(&form, vcx, MESSAGE),
-                open_key(&form, vcx)
+                outline(&stripped),
+                any_formats(&original),
+                any_formats(&stripped)
             ),
-            ("T %user%".to_owned(), "hi ".to_owned(), None)
+            (outline(&original), true, false)
         );
     }
 
-    #[gpui::test]
-    fn picking_a_variable_for_a_text_area_inserts_into_the_area(cx: &mut TestAppContext) {
-        let specs = vec![FormField::TextArea {
-            key: BODY,
-            label: BODY,
-        }];
-        let (form, vcx, _rt) = open_form(cx, specs, stored(&[(BODY, "line\n")]));
-        open_picker(&form, vcx, BODY);
+    mod variable_picker {
+        use super::*;
 
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn reopen_on_same_field_closes(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
 
-        assert_eq!(content_of(&form, vcx, BODY), "line\n%user%");
-    }
+            open_picker(&form, vcx, MESSAGE);
+            open_picker(&form, vcx, MESSAGE);
 
-    #[gpui::test]
-    fn submitting_after_a_pick_commits_the_inserted_token(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, text_specs(), stored(&[(MESSAGE, "hi ")]));
-        open_picker(&form, vcx, MESSAGE);
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
+            assert_eq!(open_key(&form, vcx), None);
+        }
 
-        assert_eq!(
-            committed(&form, vcx, MESSAGE),
-            Some(Variant::String("hi %user%".to_owned()))
-        );
+        #[gpui::test]
+        fn open_on_other_field_moves_there(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
+
+            open_picker(&form, vcx, MESSAGE);
+            open_picker(&form, vcx, TITLE);
+
+            assert_eq!(open_key(&form, vcx), Some(TITLE.to_owned()));
+        }
+
+        #[gpui::test]
+        fn open_closes_select_picker(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, text_specs(), SubActionConfig::new());
+            vcx.update(|window, cx| {
+                form.update(cx, |form, cx| {
+                    form.open_select_picker(MODE.to_owned(), window, cx)
+                })
+            });
+
+            open_picker(&form, vcx, MESSAGE);
+
+            let select_open = vcx.update(|_window, cx| form.read(cx).select_picker.is_some());
+            assert!(!select_open);
+        }
+
+        #[gpui::test]
+        fn pick_inserts_token_into_opened_field(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) =
+                open_form(cx, text_specs(), stored(&[(MESSAGE, "hi "), (TITLE, "T ")]));
+            open_picker(&form, vcx, TITLE);
+
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+
+            assert_eq!(
+                (
+                    content_of(&form, vcx, TITLE),
+                    content_of(&form, vcx, MESSAGE),
+                    open_key(&form, vcx)
+                ),
+                ("T %user%".to_owned(), "hi ".to_owned(), None)
+            );
+        }
+
+        #[gpui::test]
+        fn pick_inserts_into_text_area(cx: &mut TestAppContext) {
+            let specs = vec![FormField::TextArea {
+                key: BODY,
+                label: BODY,
+            }];
+            let (form, vcx, _rt) = open_form(cx, specs, stored(&[(BODY, "line\n")]));
+            open_picker(&form, vcx, BODY);
+
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+
+            assert_eq!(content_of(&form, vcx, BODY), "line\n%user%");
+        }
+
+        #[gpui::test]
+        fn submit_commits_inserted_token(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, text_specs(), stored(&[(MESSAGE, "hi ")]));
+            open_picker(&form, vcx, MESSAGE);
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+
+            assert_eq!(
+                committed(&form, vcx, MESSAGE),
+                Some(Variant::String("hi %user%".to_owned()))
+            );
+        }
+
+        fn pick_into_stored_instant(key: &str, cx: &mut TestAppContext) -> String {
+            let specs = vec![when_spec(), text(MESSAGE)];
+            let config = stored(&[(WHEN, STORED_INSTANT), (MESSAGE, STORED_INSTANT)]);
+            let (form, vcx, _rt) = open_form(cx, specs, config);
+            open_picker(&form, vcx, key);
+
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+
+            content_of(&form, vcx, key)
+        }
+
+        #[gpui::test]
+        fn pick_replaces_datetime_value(cx: &mut TestAppContext) {
+            assert_eq!(pick_into_stored_instant(WHEN, cx), "%user%");
+        }
+
+        #[gpui::test]
+        fn pick_inserts_into_text_value_at_caret(cx: &mut TestAppContext) {
+            assert_eq!(
+                pick_into_stored_instant(MESSAGE, cx),
+                format!("{STORED_INSTANT}%user%")
+            );
+        }
+
+        #[gpui::test]
+        fn open_closes_calendar(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, vec![when_spec()], SubActionConfig::new());
+            open_calendar(&form, vcx);
+
+            open_picker(&form, vcx, WHEN);
+
+            let calendar_open = vcx.update(|_window, cx| form.read(cx).datetime_picker.is_some());
+            assert_eq!(
+                (open_key(&form, vcx), calendar_open),
+                (Some(WHEN.to_owned()), false)
+            );
+        }
     }
 
     pub(in crate::actions_screen::sub_action_modal) const WHEN: &str = "when";
@@ -616,187 +734,77 @@ pub(super) mod tests {
         })
     }
 
-    #[test]
-    fn without_formats_clears_every_submenu_and_keeps_the_rest_of_each_entry() {
-        let mut scope = stamp_scope();
-        scope.push(scoped(
-            "made",
-            Some(VariantKind::Int),
-            ScopeOrigin::EarlierStep,
-            false,
-        ));
-        let original = groups(&scope);
-        let outline = |groups: &[VariableGroup]| {
-            groups
-                .iter()
-                .map(|group| {
-                    let entries: Vec<_> = group
-                        .entries
-                        .iter()
-                        .map(|entry| (entry.name.clone(), entry.token.clone(), entry.tag.clone()))
-                        .collect();
-                    (group.title.clone(), entries)
-                })
-                .collect::<Vec<_>>()
-        };
+    mod datetime_variable {
+        use super::*;
 
-        let stripped = without_formats(original.clone());
-
-        let any_formats = |groups: &[VariableGroup]| {
-            groups
-                .iter()
-                .flat_map(|group| &group.entries)
-                .any(|entry| !entry.formats.is_empty())
-        };
-        assert_eq!(
-            (
-                outline(&stripped),
-                any_formats(&original),
-                any_formats(&stripped)
-            ),
-            (outline(&original), true, false)
-        );
-    }
-
-    #[gpui::test]
-    fn only_a_datetime_field_takes_a_variable_as_its_whole_value(cx: &mut TestAppContext) {
-        let specs = vec![
-            when_spec(),
-            text(MESSAGE),
-            FormField::TextArea {
-                key: BODY,
-                label: BODY,
-            },
-            FormField::Integer {
-                key: "count",
-                label: "count",
-                min: 0,
-                max: 9,
-            },
-            FormField::FilePicker {
-                key: "file",
-                label: "file",
-            },
-        ];
-        let (form, vcx, _rt) = open_form(cx, specs, SubActionConfig::new());
-
-        let whole_value: Vec<(&str, bool)> = vcx.update(|_window, cx| {
-            [WHEN, MESSAGE, BODY, "count", "file", "missing"]
-                .into_iter()
-                .map(|key| {
-                    (
-                        key,
-                        form.read(cx).insert_mode_for(key) == InsertMode::WholeValue,
-                    )
-                })
-                .collect()
-        });
-
-        assert_eq!(
-            whole_value,
-            [
-                (WHEN, true),
-                (MESSAGE, false),
-                (BODY, false),
-                ("count", false),
-                ("file", false),
-                ("missing", false)
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn enter_on_a_datetime_variable_for_a_datetime_field_inserts_its_plain_token(
-        cx: &mut TestAppContext,
-    ) {
-        let (form, vcx, _rt) =
-            open_form_in_scope(cx, vec![when_spec()], SubActionConfig::new(), stamp_scope());
-        open_picker(&form, vcx, WHEN);
-
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
-
-        assert_eq!(
-            (content_of(&form, vcx, WHEN), open_key(&form, vcx)),
-            ("%stamp%".to_owned(), None)
-        );
-    }
-
-    #[gpui::test]
-    fn enter_on_a_datetime_variable_for_a_text_field_opens_its_formats_instead_of_inserting(
-        cx: &mut TestAppContext,
-    ) {
-        let (form, vcx, _rt) =
-            open_form_in_scope(cx, text_specs(), SubActionConfig::new(), stamp_scope());
-        open_picker(&form, vcx, MESSAGE);
-
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
-
-        assert_eq!(
-            (content_of(&form, vcx, MESSAGE), open_key(&form, vcx)),
-            (String::new(), Some(MESSAGE.to_owned()))
-        );
-    }
-
-    #[gpui::test]
-    fn enter_on_a_datetime_variable_for_an_expression_field_inserts_its_plain_token(
-        cx: &mut TestAppContext,
-    ) {
-        let specs = vec![code(CONDITION, CodeKind::Expression)];
-        let (form, vcx, _rt) = open_form_in_scope(cx, specs, SubActionConfig::new(), stamp_scope());
-        open_picker(&form, vcx, CONDITION);
-
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
-
-        assert_eq!(
-            (content_of(&form, vcx, CONDITION), open_key(&form, vcx)),
-            ("%stamp%".to_owned(), None)
-        );
-    }
-
-    #[gpui::test]
-    fn a_pick_replaces_a_datetime_value_but_inserts_into_a_text_value_at_the_caret(
-        cx: &mut TestAppContext,
-    ) {
-        for (key, expected) in [
-            (WHEN, "%user%".to_owned()),
-            (MESSAGE, format!("{STORED_INSTANT}%user%")),
-        ] {
-            let specs = vec![when_spec(), text(MESSAGE)];
-            let config = stored(&[(WHEN, STORED_INSTANT), (MESSAGE, STORED_INSTANT)]);
-            let (form, vcx, _rt) = open_form(cx, specs, config);
+        #[rstest]
+        #[case::datetime_field(vec![when_spec()], WHEN)]
+        #[case::expression_field(vec![code(CONDITION, CodeKind::Expression)], CONDITION)]
+        fn enter_inserts_plain_token(#[case] specs: Vec<FormField>, #[case] key: &str) {
+            let mut cx = TestAppContext::single();
+            let (form, vcx, _rt) =
+                open_form_in_scope(&mut cx, specs, SubActionConfig::new(), stamp_scope());
             open_picker(&form, vcx, key);
 
             vcx.simulate_keystrokes("enter");
             vcx.run_until_parked();
 
-            assert_eq!(content_of(&form, vcx, key), expected, "{key}");
+            assert_eq!(
+                (content_of(&form, vcx, key), open_key(&form, vcx)),
+                ("%stamp%".to_owned(), None)
+            );
         }
-    }
 
-    #[gpui::test]
-    fn submitting_after_a_datetime_pick_commits_the_token_as_text(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, vec![when_spec()], stored(&[(WHEN, STORED_INSTANT)]));
-        open_picker(&form, vcx, WHEN);
-        vcx.simulate_keystrokes("enter");
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn enter_opens_formats_for_text_field(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) =
+                open_form_in_scope(cx, text_specs(), SubActionConfig::new(), stamp_scope());
+            open_picker(&form, vcx, MESSAGE);
 
-        assert_eq!(
-            committed(&form, vcx, WHEN),
-            Some(Variant::String("%user%".to_owned()))
-        );
-    }
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
 
-    #[gpui::test]
-    fn a_datetime_field_seeded_with_a_token_commits_it_unchanged(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, vec![when_spec()], stored(&[(WHEN, "%followed_at%")]));
+            assert_eq!(
+                (content_of(&form, vcx, MESSAGE), open_key(&form, vcx)),
+                (String::new(), Some(MESSAGE.to_owned()))
+            );
+        }
 
-        assert_eq!(
-            committed(&form, vcx, WHEN),
-            Some(Variant::String("%followed_at%".to_owned()))
-        );
+        #[gpui::test]
+        fn submit_commits_picked_token_as_text(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) =
+                open_form(cx, vec![when_spec()], stored(&[(WHEN, STORED_INSTANT)]));
+            open_picker(&form, vcx, WHEN);
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+
+            assert_eq!(
+                committed(&form, vcx, WHEN),
+                Some(Variant::String("%user%".to_owned()))
+            );
+        }
+
+        #[gpui::test]
+        fn seeded_token_commits_unchanged(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) =
+                open_form(cx, vec![when_spec()], stored(&[(WHEN, "%followed_at%")]));
+
+            assert_eq!(
+                committed(&form, vcx, WHEN),
+                Some(Variant::String("%followed_at%".to_owned()))
+            );
+        }
+
+        #[gpui::test]
+        fn calendar_closes_variable_picker(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_form(cx, vec![when_spec()], SubActionConfig::new());
+            open_picker(&form, vcx, WHEN);
+
+            open_calendar(&form, vcx);
+
+            let calendar_open = vcx.update(|_window, cx| form.read(cx).datetime_picker.is_some());
+            assert_eq!((open_key(&form, vcx), calendar_open), (None, true));
+        }
     }
 
     pub(in crate::actions_screen::sub_action_modal) fn open_calendar(
@@ -812,30 +820,5 @@ pub(super) mod tests {
             })
         });
         vcx.run_until_parked();
-    }
-
-    #[gpui::test]
-    fn opening_the_calendar_closes_the_variable_picker(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, vec![when_spec()], SubActionConfig::new());
-        open_picker(&form, vcx, WHEN);
-
-        open_calendar(&form, vcx);
-
-        let calendar_open = vcx.update(|_window, cx| form.read(cx).datetime_picker.is_some());
-        assert_eq!((open_key(&form, vcx), calendar_open), (None, true));
-    }
-
-    #[gpui::test]
-    fn opening_the_variable_picker_closes_the_calendar(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_form(cx, vec![when_spec()], SubActionConfig::new());
-        open_calendar(&form, vcx);
-
-        open_picker(&form, vcx, WHEN);
-
-        let calendar_open = vcx.update(|_window, cx| form.read(cx).datetime_picker.is_some());
-        assert_eq!(
-            (open_key(&form, vcx), calendar_open),
-            (Some(WHEN.to_owned()), false)
-        );
     }
 }

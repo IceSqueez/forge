@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recent_trigger_is_described_by_its_platform_and_kind() {
+    fn recent_group_labels_trigger_with_platform_kind() {
         install_language(Language::En);
         let registry = trigger_registry(vec![StubTrigger::new(
             KICK_KIND,

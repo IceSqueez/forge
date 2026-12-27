@@ -416,50 +416,6 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn a_chain_written_through_a_nested_path_reads_back_with_every_step_field_intact() {
-        let mut nested_if = step("core.if");
-        nested_if
-            .config
-            .insert("then".to_owned(), Variant::Array(Vec::new()));
-        let mut root = vec![step("core.log"), switch_with_two_cases()];
-        assert!(set_chain(
-            &mut root,
-            &[frame(1, "cases", Some(1))],
-            &[ChainItem::fresh(nested_if)]
-        ));
-        let path = [frame(1, "cases", Some(1)), frame(0, "then", None)];
-
-        assert!(set_chain(&mut root, &path, &edited_items()));
-
-        assert_eq!(chain_steps(&resolve_chain(&root, &path)), edited_chain());
-    }
-
-    #[test]
-    fn writing_into_one_case_leaves_the_sibling_case_empty() {
-        let mut root = vec![switch_with_two_cases()];
-
-        assert!(set_chain(
-            &mut root,
-            &[frame(0, "cases", Some(1))],
-            &edited_items()
-        ));
-
-        assert_eq!(
-            chain_steps(&resolve_chain(&root, &[frame(0, "cases", Some(0))])),
-            Vec::new()
-        );
-    }
-
-    #[test]
-    fn a_path_through_a_step_that_does_not_exist_is_refused_without_touching_the_chain() {
-        let mut root = vec![step("core.log")];
-
-        let written = set_chain(&mut root, &[frame(3, "then", None)], &edited_items());
-
-        assert_eq!((written, root), (false, vec![step("core.log")]));
-    }
-
     fn s(value: &str) -> Variant {
         Variant::String(value.to_owned())
     }
@@ -524,53 +480,56 @@ mod tests {
 
     type Edit = fn(&mut Vec<ChainItem>);
 
-    fn edits_of_a_mixed_chain() -> Vec<(&'static str, Edit, Vec<Variant>)> {
+    fn toggle_second() -> Edit {
+        |items| {
+            if let Some(step) = items[1].step_mut() {
+                step.enabled = false;
+            }
+        }
+    }
+
+    fn edit_last() -> Edit {
+        |items| {
+            if let Some(step) = items[3].step_mut() {
+                step.config.insert("text".to_owned(), s("edited"));
+                step.label = Some("renamed".to_owned());
+            }
+        }
+    }
+
+    fn move_last_up(items: &mut Vec<ChainItem>) {
+        let moved = items.remove(3);
+        items.insert(2, moved);
+    }
+
+    fn remove_second(items: &mut Vec<ChainItem>) {
+        items.remove(1);
+    }
+
+    fn toggled_mixed_chain() -> Vec<Variant> {
         vec![
-            (
-                "toggle",
-                |items| {
-                    if let Some(step) = items[1].step_mut() {
-                        step.enabled = false;
-                    }
-                },
-                vec![
-                    not_an_object(),
-                    with(readable("a"), "enabled", Variant::Bool(false)),
-                    kindless(),
-                    readable("b"),
-                ],
-            ),
-            (
-                "edit",
-                |items| {
-                    if let Some(step) = items[3].step_mut() {
-                        step.config.insert("text".to_owned(), s("edited"));
-                        step.label = Some("renamed".to_owned());
-                    }
-                },
-                vec![
-                    not_an_object(),
-                    readable("a"),
-                    kindless(),
-                    with(readable("edited"), "label", s("renamed")),
-                ],
-            ),
-            (
-                "move up past an unreadable entry",
-                |items| {
-                    let moved = items.remove(3);
-                    items.insert(2, moved);
-                },
-                vec![not_an_object(), readable("a"), readable("b"), kindless()],
-            ),
-            (
-                "remove",
-                |items| {
-                    items.remove(1);
-                },
-                vec![not_an_object(), kindless(), readable("b")],
-            ),
+            not_an_object(),
+            with(readable("a"), "enabled", Variant::Bool(false)),
+            kindless(),
+            readable("b"),
         ]
+    }
+
+    fn edited_mixed_chain() -> Vec<Variant> {
+        vec![
+            not_an_object(),
+            readable("a"),
+            kindless(),
+            with(readable("edited"), "label", s("renamed")),
+        ]
+    }
+
+    fn moved_mixed_chain() -> Vec<Variant> {
+        vec![not_an_object(), readable("a"), readable("b"), kindless()]
+    }
+
+    fn removed_mixed_chain() -> Vec<Variant> {
+        vec![not_an_object(), kindless(), readable("b")]
     }
 
     fn apply(root: &mut Vec<SubActionStep>, path: &[NavFrame], edit: Edit) -> bool {
@@ -579,25 +538,85 @@ mod tests {
         set_chain(root, path, &items)
     }
 
-    #[test]
-    fn editing_a_chain_one_level_deep_keeps_unreadable_entries_and_unknown_keys_verbatim() {
-        for (case, edit, expected) in edits_of_a_mixed_chain() {
+    mod set_chain {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn nested_path_round_trips_every_step_field() {
+            let mut nested_if = step("core.if");
+            nested_if
+                .config
+                .insert("then".to_owned(), Variant::Array(Vec::new()));
+            let mut root = vec![step("core.log"), switch_with_two_cases()];
+            assert!(set_chain(
+                &mut root,
+                &[frame(1, "cases", Some(1))],
+                &[ChainItem::fresh(nested_if)]
+            ));
+            let path = [frame(1, "cases", Some(1)), frame(0, "then", None)];
+
+            assert!(set_chain(&mut root, &path, &edited_items()));
+
+            assert_eq!(chain_steps(&resolve_chain(&root, &path)), edited_chain());
+        }
+
+        #[test]
+        fn leaves_sibling_case_empty() {
+            let mut root = vec![switch_with_two_cases()];
+
+            assert!(set_chain(
+                &mut root,
+                &[frame(0, "cases", Some(1))],
+                &edited_items()
+            ));
+
+            assert_eq!(
+                chain_steps(&resolve_chain(&root, &[frame(0, "cases", Some(0))])),
+                Vec::new()
+            );
+        }
+
+        #[test]
+        fn refuses_path_through_missing_step() {
+            let mut root = vec![step("core.log")];
+
+            let written = set_chain(&mut root, &[frame(3, "then", None)], &edited_items());
+
+            assert_eq!((written, root), (false, vec![step("core.log")]));
+        }
+
+        #[rstest]
+        #[case::toggle(toggle_second(), toggled_mixed_chain())]
+        #[case::edit(edit_last(), edited_mixed_chain())]
+        #[case::move_up_past_unreadable(move_last_up as Edit, moved_mixed_chain())]
+        #[case::remove(remove_second as Edit, removed_mixed_chain())]
+        fn keeps_unreadable_entries_one_level_deep(
+            #[case] edit: Edit,
+            #[case] expected: Vec<Variant>,
+        ) {
             let mut root = vec![branch_holding(mixed_chain())];
 
             let written = apply(&mut root, &[frame(0, THEN, None)], edit);
 
             assert_eq!(
                 (written, root[0].config.get(THEN)),
-                (true, Some(&Variant::Array(expected))),
-                "{case}"
+                (true, Some(&Variant::Array(expected)))
             );
         }
-    }
 
-    #[test]
-    fn editing_a_chain_two_levels_deep_keeps_unreadable_entries_and_unknown_keys_at_both_levels() {
-        let outer = |inner: Vec<Variant>| vec![not_an_object(), stored_branch(inner), kindless()];
-        for (case, edit, expected) in edits_of_a_mixed_chain() {
+        #[rstest]
+        #[case::toggle(toggle_second(), toggled_mixed_chain())]
+        #[case::edit(edit_last(), edited_mixed_chain())]
+        #[case::move_up_past_unreadable(move_last_up as Edit, moved_mixed_chain())]
+        #[case::remove(remove_second as Edit, removed_mixed_chain())]
+        fn keeps_unreadable_entries_two_levels_deep(
+            #[case] edit: Edit,
+            #[case] expected: Vec<Variant>,
+        ) {
+            let outer =
+                |inner: Vec<Variant>| vec![not_an_object(), stored_branch(inner), kindless()];
             let mut root = vec![branch_holding(outer(mixed_chain()))];
             let path = [frame(0, THEN, None), frame(1, THEN, None)];
 
@@ -605,72 +624,88 @@ mod tests {
 
             assert_eq!(
                 (written, root[0].config.get(THEN)),
-                (true, Some(&Variant::Array(outer(expected)))),
-                "{case}"
+                (true, Some(&Variant::Array(outer(expected))))
             );
+        }
+
+        #[test]
+        fn unedited_save_keeps_stored_entries_verbatim() {
+            let stored = vec![
+                not_an_object(),
+                stored_branch(mixed_chain()),
+                obj([("kind_id", s(LOG)), ("x_extra", s("kept"))]),
+            ];
+            let mut root = vec![branch_holding(stored.clone())];
+
+            let written = apply(&mut root, &[frame(0, THEN, None)], |_| {});
+
+            assert_eq!(
+                (written, root[0].config.get(THEN)),
+                (true, Some(&Variant::Array(stored)))
+            );
+        }
+
+        #[test]
+        fn refuses_path_through_unreadable_entry() {
+            let original = vec![branch_holding(vec![not_an_object(), readable("a")])];
+            let mut root = original.clone();
+            let path = [frame(0, THEN, None), frame(0, THEN, None)];
+
+            let written = set_chain(&mut root, &path, &edited_items());
+
+            assert_eq!((written, root), (false, original));
+        }
+
+        #[test]
+        fn root_refuses_unreadable_entry() {
+            let mut root = vec![step(LOG)];
+            let unreadable = ChainItem::Unreadable(UndecodableStep {
+                position: 0,
+                reason: UndecodableReason::NotAnObject,
+                raw: not_an_object(),
+            });
+
+            let written = set_chain(
+                &mut root,
+                &[],
+                &[ChainItem::fresh(step(BRANCH)), unreadable],
+            );
+
+            assert_eq!((written, root), (false, vec![step(LOG)]));
         }
     }
 
     #[test]
-    fn a_nested_chain_saved_without_edits_keeps_every_stored_entry_verbatim() {
-        let stored = vec![
-            not_an_object(),
-            stored_branch(mixed_chain()),
-            obj([("kind_id", s(LOG)), ("x_extra", s("kept"))]),
-        ];
-        let mut root = vec![branch_holding(stored.clone())];
+    fn resolve_chain_returns_empty_through_unreadable_entry() {
+        let root = vec![branch_holding(vec![not_an_object(), readable("a")])];
 
-        let written = apply(&mut root, &[frame(0, THEN, None)], |_| {});
+        let resolved = resolve_chain(&root, &[frame(0, THEN, None), frame(0, THEN, None)]);
 
-        assert_eq!(
-            (written, root[0].config.get(THEN)),
-            (true, Some(&Variant::Array(stored)))
-        );
+        assert!(resolved.is_empty());
     }
 
-    #[test]
-    fn a_path_through_an_unreadable_entry_resolves_empty_and_refuses_writes() {
-        let original = vec![branch_holding(vec![not_an_object(), readable("a")])];
-        let mut root = original.clone();
-        let path = [frame(0, THEN, None), frame(0, THEN, None)];
+    mod branch_step_count {
+        use rstest::rstest;
 
-        let resolved = resolve_chain(&root, &path);
-        let written = set_chain(&mut root, &path, &edited_items());
+        use super::*;
 
-        assert_eq!((resolved, written, root), (Vec::new(), false, original));
-    }
-
-    #[test]
-    fn the_root_chain_refuses_an_unreadable_entry() {
-        let mut root = vec![step(LOG)];
-        let unreadable = ChainItem::Unreadable(UndecodableStep {
-            position: 0,
-            reason: UndecodableReason::NotAnObject,
-            raw: not_an_object(),
-        });
-
-        let written = set_chain(
-            &mut root,
-            &[],
-            &[ChainItem::fresh(step(BRANCH)), unreadable],
-        );
-
-        assert_eq!((written, root), (false, vec![step(LOG)]));
-    }
-
-    #[test]
-    fn branch_step_count_counts_unreadable_entries_like_the_resolved_chain() {
-        let mut switch = switch_with_two_cases();
-        switch.config.insert(
-            "cases".to_owned(),
-            Variant::Array(vec![obj([
-                ("match", s("x")),
-                ("chain", Variant::Array(mixed_chain())),
-            ])]),
-        );
-        let root = vec![branch_holding(mixed_chain()), switch];
-
-        for (step_index, key, case_index) in [(0, THEN, None), (1, "cases", Some(0))] {
+        #[rstest]
+        #[case::sub_chain(0, THEN, None)]
+        #[case::case_chain(1, "cases", Some(0))]
+        fn counts_unreadable_entries_like_resolved_chain(
+            #[case] step_index: usize,
+            #[case] key: &str,
+            #[case] case_index: Option<usize>,
+        ) {
+            let mut switch = switch_with_two_cases();
+            switch.config.insert(
+                "cases".to_owned(),
+                Variant::Array(vec![obj([
+                    ("match", s("x")),
+                    ("chain", Variant::Array(mixed_chain())),
+                ])]),
+            );
+            let root = vec![branch_holding(mixed_chain()), switch];
             let resolved = resolve_chain(&root, &[frame(step_index, key, case_index)]).len();
 
             assert_eq!(
@@ -678,16 +713,27 @@ mod tests {
                     branch_step_count(&root[step_index], key, case_index),
                     resolved
                 ),
-                (4, 4),
-                "{key}"
+                (4, 4)
             );
+        }
+
+        #[rstest]
+        #[case::missing_sub_chain(step("core.if"), THEN, None)]
+        #[case::case_index_past_end(switch_with_two_cases(), CASES, Some(5))]
+        fn returns_zero_for_missing_chain(
+            #[case] owner: SubActionStep,
+            #[case] key: &str,
+            #[case] case_index: Option<usize>,
+        ) {
+            assert_eq!(branch_step_count(&owner, key, case_index), 0);
         }
     }
 
-    #[test]
-    fn case_list_keys_come_from_the_registered_form_including_behind_an_optional_field() {
-        let mut registry = SubActionRegistry::new();
-        assert!(
+    mod case_list_keys {
+        use super::*;
+
+        fn registry() -> SubActionRegistry {
+            let mut registry = SubActionRegistry::new();
             registry
                 .register(Box::new(StubStep::declaring(
                     SWITCH,
@@ -706,12 +752,22 @@ mod tests {
                         },
                     ],
                 )))
-                .is_ok()
-        );
+                .expect("the switch stub registers");
+            registry
+        }
 
-        let keys = [step(SWITCH), step(LOG)].map(|step| case_list_keys(&step, &registry));
+        #[test]
+        fn reads_case_list_behind_optional_field() {
+            assert_eq!(
+                case_list_keys(&step(SWITCH), &registry()),
+                vec![OPTIONAL_CASES_KEY]
+            );
+        }
 
-        assert_eq!(keys, [vec![OPTIONAL_CASES_KEY], Vec::new()]);
+        #[test]
+        fn returns_empty_for_kind_without_cases() {
+            assert!(case_list_keys(&step(LOG), &registry()).is_empty());
+        }
     }
 
     const CASES: &str = "cases";
@@ -730,8 +786,7 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn a_case_shows_its_match_text_unless_the_match_is_a_multi_value_list() {
+    fn switch_with_mixed_cases() -> SubActionStep {
         let mut switch = step("core.switch");
         switch.config.insert(
             CASES.to_owned(),
@@ -743,49 +798,58 @@ mod tests {
                 s("not a case"),
             ]),
         );
+        switch
+    }
 
-        let cases = [
-            (0, Some("one"), false),
-            (1, None, true),
-            (2, Some("7"), false),
-            (3, Some(""), false),
-            (4, None, false),
-            (5, None, false),
-        ];
-        for (index, display, multi) in cases {
-            assert_eq!(
-                case_match_display(&switch, CASES, index).as_deref(),
-                display,
-                "display of case {index}"
-            );
-            assert_eq!(
-                case_match_is_multi(&switch, CASES, index),
-                multi,
-                "multi of case {index}"
-            );
-        }
+    #[rstest::rstest]
+    #[case::text_match(0, Some("one"))]
+    #[case::multi_value_match(1, None)]
+    #[case::int_match(2, Some("7"))]
+    #[case::no_match(3, Some(""))]
+    #[case::non_case(4, None)]
+    #[case::index_past_end(5, None)]
+    fn case_match_display_shows_single_match_text(
+        #[case] index: usize,
+        #[case] display: Option<&str>,
+    ) {
+        assert_eq!(
+            case_match_display(&switch_with_mixed_cases(), CASES, index).as_deref(),
+            display
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::text_match(0, false)]
+    #[case::multi_value_match(1, true)]
+    #[case::int_match(2, false)]
+    #[case::no_match(3, false)]
+    #[case::non_case(4, false)]
+    #[case::index_past_end(5, false)]
+    fn case_match_is_multi_detects_value_list(#[case] index: usize, #[case] multi: bool) {
+        assert_eq!(
+            case_match_is_multi(&switch_with_mixed_cases(), CASES, index),
+            multi
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::missing_key(SubActionConfig::new(), 0)]
+    #[case::non_list(SubActionConfig::from([(CASES.to_owned(), s("not a list"))]), 0)]
+    #[case::two_cases(cases_config(&["a", "b"]), 2)]
+    fn case_count_counts_only_list_entries(
+        #[case] config: SubActionConfig,
+        #[case] expected: usize,
+    ) {
+        let switch = SubActionStep {
+            config,
+            ..step("core.switch")
+        };
+
+        assert_eq!(case_count(&switch, CASES), expected);
     }
 
     #[test]
-    fn case_count_is_zero_unless_the_key_holds_a_list() {
-        let mut switch = step("core.switch");
-        assert_eq!(case_count(&switch, CASES), 0);
-        switch.config.insert(CASES.to_owned(), s("not a list"));
-        assert_eq!(case_count(&switch, CASES), 0);
-        switch.config = cases_config(&["a", "b"]);
-        assert_eq!(case_count(&switch, CASES), 2);
-    }
-
-    #[test]
-    fn a_missing_chain_counts_zero_steps() {
-        let populated = switch_with_two_cases();
-
-        assert_eq!(branch_step_count(&step("core.if"), THEN, None), 0);
-        assert_eq!(branch_step_count(&populated, CASES, Some(5)), 0);
-    }
-
-    #[test]
-    fn appending_a_case_over_a_value_that_is_not_a_list_starts_a_new_list() {
+    fn append_empty_case_replaces_non_list_value() {
         let mut config = SubActionConfig::from([(CASES.to_owned(), s("legacy"))]);
 
         append_empty_case(&mut config, CASES);
@@ -799,74 +863,104 @@ mod tests {
         );
     }
 
-    #[test]
-    fn removing_a_case_drops_only_that_case_and_ignores_an_index_past_the_end() {
-        for (index, expected) in [
-            (0, vec!["b", "c"]),
-            (2, vec!["a", "b"]),
-            (3, vec!["a", "b", "c"]),
-        ] {
+    mod remove_case {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::first(0, vec!["b", "c"])]
+        #[case::last(2, vec!["a", "b"])]
+        fn drops_only_that_case(#[case] index: usize, #[case] expected: Vec<&str>) {
             let mut config = cases_config(&["a", "b", "c"]);
 
             remove_case(&mut config, CASES, index);
 
-            assert_eq!(config, cases_config(&expected), "remove {index}");
+            assert_eq!(config, cases_config(&expected));
+        }
+
+        #[test]
+        fn ignores_index_past_end() {
+            let mut config = cases_config(&["a", "b", "c"]);
+
+            remove_case(&mut config, CASES, 3);
+
+            assert_eq!(config, cases_config(&["a", "b", "c"]));
         }
     }
 
-    #[test]
-    fn moving_a_case_swaps_it_with_its_neighbour_and_stops_at_both_ends() {
-        for (index, up, expected) in [
-            (1, true, ["b", "a", "c"]),
-            (1, false, ["a", "c", "b"]),
-            (2, true, ["a", "c", "b"]),
-            (0, false, ["b", "a", "c"]),
-            (0, true, ["a", "b", "c"]),
-            (2, false, ["a", "b", "c"]),
-            (3, true, ["a", "b", "c"]),
-            (3, false, ["a", "b", "c"]),
-            (usize::MAX, false, ["a", "b", "c"]),
-        ] {
+    mod move_case {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::middle_up(1, true, ["b", "a", "c"])]
+        #[case::middle_down(1, false, ["a", "c", "b"])]
+        #[case::last_up(2, true, ["a", "c", "b"])]
+        #[case::first_down(0, false, ["b", "a", "c"])]
+        fn swaps_with_neighbour(
+            #[case] index: usize,
+            #[case] up: bool,
+            #[case] expected: [&str; 3],
+        ) {
             let mut config = cases_config(&["a", "b", "c"]);
 
             move_case(&mut config, CASES, index, up);
 
-            assert_eq!(config, cases_config(&expected), "move {index} up={up}");
+            assert_eq!(config, cases_config(&expected));
+        }
+
+        #[rstest]
+        #[case::first_up(0, true)]
+        #[case::last_down(2, false)]
+        #[case::past_end_up(3, true)]
+        #[case::past_end_down(3, false)]
+        #[case::max_index(usize::MAX, false)]
+        fn stays_put_at_edge(#[case] index: usize, #[case] up: bool) {
+            let mut config = cases_config(&["a", "b", "c"]);
+
+            move_case(&mut config, CASES, index, up);
+
+            assert_eq!(config, cases_config(&["a", "b", "c"]));
         }
     }
 
-    #[test]
-    fn setting_a_case_match_replaces_a_multi_value_and_keeps_its_chain() {
-        let body = Variant::Array(vec![s("kept")]);
-        let mut config = SubActionConfig::from([(
-            CASES.to_owned(),
-            Variant::Array(vec![
-                named_case("a"),
-                obj([
-                    ("match", Variant::Array(vec![s("x"), s("y")])),
-                    ("chain", body.clone()),
+    mod set_case_match {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn replaces_multi_value_keeping_chain() {
+            let body = Variant::Array(vec![s("kept")]);
+            let mut config = SubActionConfig::from([(
+                CASES.to_owned(),
+                Variant::Array(vec![
+                    named_case("a"),
+                    obj([
+                        ("match", Variant::Array(vec![s("x"), s("y")])),
+                        ("chain", body.clone()),
+                    ]),
                 ]),
-            ]),
-        )]);
+            )]);
 
-        set_case_match(&mut config, CASES, 1, "typed");
+            set_case_match(&mut config, CASES, 1, "typed");
 
-        assert_eq!(
-            config.get(CASES),
-            Some(&Variant::Array(vec![
-                named_case("a"),
-                obj([("match", s("typed")), ("chain", body)]),
-            ]))
-        );
-    }
+            assert_eq!(
+                config.get(CASES),
+                Some(&Variant::Array(vec![
+                    named_case("a"),
+                    obj([("match", s("typed")), ("chain", body)]),
+                ]))
+            );
+        }
 
-    #[test]
-    fn setting_a_case_match_leaves_the_config_alone_when_there_is_no_such_case() {
-        for (index, cases) in [
-            (1, Variant::Array(vec![named_case("a")])),
-            (0, Variant::Array(vec![s("not a case")])),
-            (0, s("not a list")),
-        ] {
+        #[rstest]
+        #[case::index_past_end(1, Variant::Array(vec![named_case("a")]))]
+        #[case::non_case(0, Variant::Array(vec![s("not a case")]))]
+        #[case::non_list(0, s("not a list"))]
+        fn leaves_config_when_case_missing(#[case] index: usize, #[case] cases: Variant) {
             let mut config = SubActionConfig::from([(CASES.to_owned(), cases)]);
             let before = config.clone();
 

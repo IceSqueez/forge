@@ -135,6 +135,7 @@ pub(in crate::actions_screen) mod tests {
     };
     use forge_components::Presentation;
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
+    use rstest::rstest;
 
     const OBS_SCENE: &str = "obs.scene.set";
     const OBS_SCENE_CHANGED: &str = "obs.scene.changed";
@@ -230,157 +231,154 @@ pub(in crate::actions_screen) mod tests {
         }
     }
 
-    #[gpui::test]
-    fn attaching_the_switch_flags_an_open_action_at_once(cx: &mut gpui::TestAppContext) {
-        let rig = Rig::open(
-            cx,
-            LifecycleState::Disabled,
-            Some(detail(vec![
-                toggled_step(CORE_LOG, true),
-                toggled_step(OBS_SCENE, true),
-            ])),
-        );
-
-        assert_eq!(rig.flagged(cx), vec![None, Some(obs())]);
-    }
-
-    #[gpui::test]
-    fn step_health_follows_the_integration_switching_off_and_back_on(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = Rig::open(
-            cx,
-            LifecycleState::Running,
-            Some(detail(vec![toggled_step(OBS_SCENE, true)])),
-        );
-
-        let before = rig.flagged(cx);
-        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Stopping));
-        let off = rig.flagged(cx);
-        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
-        let back_on = rig.flagged(cx);
-
-        assert_eq!(
-            (before, off, back_on),
-            (vec![None], vec![Some(obs())], vec![None])
-        );
-    }
-
-    #[gpui::test]
-    fn only_an_enabled_step_owned_by_a_switched_off_integration_gets_the_inline_notice(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = Rig::open(cx, LifecycleState::Disabled, None);
-
-        let owners = rig.view.read_with(cx, |view, _| {
-            [
-                toggled_step(OBS_SCENE, true),
-                toggled_step(OBS_SCENE, false),
-                toggled_step(CORE_LOG, true),
-            ]
-            .iter()
-            .map(|step| view.switched_off_step_owner(step))
-            .collect::<Vec<_>>()
-        });
-
-        assert_eq!(owners, vec![Some(obs()), None, None]);
-    }
-
-    #[gpui::test]
-    fn a_linked_trigger_owned_by_a_switched_off_integration_is_marked(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = Rig::open(cx, LifecycleState::Disabled, None);
-
-        let owners = rig.view.read_with(cx, |view, _| {
-            [OBS_SCENE_CHANGED, "core.timer"].map(|kind| view.switched_off_trigger_owner(kind))
-        });
-
-        assert_eq!(owners, [Some(obs()), None]);
-    }
-
     fn failed() -> LifecycleState {
         LifecycleState::Failed(crate::test_support::start_failure("token revoked"))
     }
 
-    #[gpui::test]
-    fn the_closed_gate_of_a_step_follows_its_owner_lifecycle(cx: &mut gpui::TestAppContext) {
-        for (state, probe, expected, case) in [
-            (
+    mod step_health {
+        use super::*;
+
+        #[gpui::test]
+        fn flags_open_action_once_switch_attached(cx: &mut gpui::TestAppContext) {
+            let rig = Rig::open(
+                cx,
                 LifecycleState::Disabled,
-                toggled_step(OBS_SCENE, true),
-                Some(ClosedGate::SwitchedOff(obs())),
-                "a switched-off owner",
-            ),
-            (
-                failed(),
-                toggled_step(OBS_SCENE, true),
-                Some(ClosedGate::Failed(obs())),
-                "a failed owner",
-            ),
-            (
-                failed(),
-                toggled_step(OBS_SCENE, false),
-                None,
-                "a disabled step of a failed owner",
-            ),
-            (
-                failed(),
-                toggled_step(CORE_LOG, true),
-                None,
-                "an ownerless step",
-            ),
-            (
+                Some(detail(vec![
+                    toggled_step(CORE_LOG, true),
+                    toggled_step(OBS_SCENE, true),
+                ])),
+            );
+
+            assert_eq!(rig.flagged(cx), vec![None, Some(obs())]);
+        }
+
+        fn running_scene_step(cx: &mut gpui::TestAppContext) -> Rig {
+            Rig::open(
+                cx,
                 LifecycleState::Running,
-                toggled_step(OBS_SCENE, true),
-                None,
-                "a running owner",
-            ),
-        ] {
-            let rig = Rig::open(cx, state, None);
+                Some(detail(vec![
+                    toggled_step(CORE_LOG, true),
+                    toggled_step(OBS_SCENE, true),
+                ])),
+            )
+        }
 
-            let gate = rig
-                .view
-                .read_with(cx, |view, _| view.closed_step_gate(&probe));
+        #[gpui::test]
+        fn flags_step_when_owner_switches_off(cx: &mut gpui::TestAppContext) {
+            let rig = running_scene_step(cx);
 
-            assert_eq!(gate, expected, "{case}");
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Stopping));
+
+            assert_eq!(rig.flagged(cx), vec![None, Some(obs())]);
+        }
+
+        #[gpui::test]
+        fn clears_switched_off_flag_when_owner_runs_again(cx: &mut gpui::TestAppContext) {
+            let rig = running_scene_step(cx);
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Stopping));
+
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
+
+            assert_eq!(rig.flagged(cx), vec![None, None]);
+        }
+
+        #[gpui::test]
+        fn flags_step_when_owner_fails(cx: &mut gpui::TestAppContext) {
+            let rig = running_scene_step(cx);
+
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
+
+            assert_eq!(rig.flagged_failed(cx), vec![None, Some(obs())]);
+        }
+
+        #[gpui::test]
+        fn clears_failed_flag_when_owner_recovers(cx: &mut gpui::TestAppContext) {
+            let rig = running_scene_step(cx);
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
+
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
+
+            assert_eq!(rig.flagged_failed(cx), vec![None, None]);
         }
     }
 
-    #[gpui::test]
-    fn step_health_follows_the_integration_failing_and_recovering(cx: &mut gpui::TestAppContext) {
-        let rig = Rig::open(
-            cx,
-            LifecycleState::Running,
-            Some(detail(vec![
-                toggled_step(CORE_LOG, true),
-                toggled_step(OBS_SCENE, true),
-            ])),
-        );
+    #[rstest]
+    #[case::enabled_owned_step(toggled_step(OBS_SCENE, true), Some(obs()))]
+    #[case::disabled_owned_step(toggled_step(OBS_SCENE, false), None)]
+    #[case::ownerless_step(toggled_step(CORE_LOG, true), None)]
+    fn switched_off_step_owner_marks_only_enabled_owned_step(
+        #[case] step: SubActionStep,
+        #[case] expected: Option<IntegrationId>,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let rig = Rig::open(&mut cx, LifecycleState::Disabled, None);
 
-        let before = rig.flagged_failed(cx);
-        switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
-        let failing = rig.flagged_failed(cx);
-        switch_lifecycle(cx, &rig.lifecycle, obs_in(LifecycleState::Running));
-        let recovered = rig.flagged_failed(cx);
+        let owner = rig
+            .view
+            .read_with(&cx, |view, _| view.switched_off_step_owner(&step));
 
-        assert_eq!(
-            (before, failing, recovered),
-            (vec![None, None], vec![None, Some(obs())], vec![None, None])
-        );
+        assert_eq!(owner, expected);
     }
 
-    #[gpui::test]
-    fn the_closed_gate_follows_the_integration_failing_after_the_screen_opened(
-        cx: &mut gpui::TestAppContext,
+    #[rstest]
+    #[case::owned_trigger(OBS_SCENE_CHANGED, Some(obs()))]
+    #[case::ownerless_trigger("core.timer", None)]
+    fn switched_off_trigger_owner_marks_owned_trigger(
+        #[case] kind: &str,
+        #[case] expected: Option<IntegrationId>,
     ) {
-        let rig = Rig::open(cx, LifecycleState::Running, None);
+        let mut cx = gpui::TestAppContext::single();
+        let rig = Rig::open(&mut cx, LifecycleState::Disabled, None);
 
-        switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
-        let gate = rig.view.read_with(cx, |view, _| {
-            view.closed_step_gate(&toggled_step(OBS_SCENE, true))
-        });
+        let owner = rig
+            .view
+            .read_with(&cx, |view, _| view.switched_off_trigger_owner(kind));
 
-        assert_eq!(gate, Some(ClosedGate::Failed(obs())));
+        assert_eq!(owner, expected);
+    }
+
+    mod closed_step_gate {
+        use super::*;
+
+        #[rstest]
+        #[case::switched_off_owner(
+            LifecycleState::Disabled,
+            toggled_step(OBS_SCENE, true),
+            Some(ClosedGate::SwitchedOff(obs()))
+        )]
+        #[case::failed_owner(
+            failed(),
+            toggled_step(OBS_SCENE, true),
+            Some(ClosedGate::Failed(obs()))
+        )]
+        #[case::disabled_step_of_failed_owner(failed(), toggled_step(OBS_SCENE, false), None)]
+        #[case::ownerless_step(failed(), toggled_step(CORE_LOG, true), None)]
+        #[case::running_owner(LifecycleState::Running, toggled_step(OBS_SCENE, true), None)]
+        fn follows_owner_lifecycle(
+            #[case] state: LifecycleState,
+            #[case] probe: SubActionStep,
+            #[case] expected: Option<ClosedGate>,
+        ) {
+            let mut cx = gpui::TestAppContext::single();
+            let rig = Rig::open(&mut cx, state, None);
+
+            let gate = rig
+                .view
+                .read_with(&cx, |view, _| view.closed_step_gate(&probe));
+
+            assert_eq!(gate, expected);
+        }
+
+        #[gpui::test]
+        fn closes_when_owner_fails_after_screen_opened(cx: &mut gpui::TestAppContext) {
+            let rig = Rig::open(cx, LifecycleState::Running, None);
+
+            switch_lifecycle(cx, &rig.lifecycle, obs_in(failed()));
+            let gate = rig.view.read_with(cx, |view, _| {
+                view.closed_step_gate(&toggled_step(OBS_SCENE, true))
+            });
+
+            assert_eq!(gate, Some(ClosedGate::Failed(obs())));
+        }
     }
 }

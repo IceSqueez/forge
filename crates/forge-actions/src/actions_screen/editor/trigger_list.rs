@@ -390,73 +390,88 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn undo_links_the_trigger_back_to_the_action_it_left(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let linked = links_recorded(&screen, cx, BOTH_WORK);
-        let instance = TriggerInstanceId::new();
-        unlink(&screen, cx, instance);
-        assert_eq!(undo_messages(cx), [tr!("actions_trigger_unlinked_toast")]);
+    mod unlink_trigger {
+        use super::*;
 
-        press_undo(cx);
-        screen.settle(cx);
+        #[gpui::test]
+        fn undo_relinks_to_original_action(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let linked = links_recorded(&screen, cx, BOTH_WORK);
+            let instance = TriggerInstanceId::new();
+            unlink(&screen, cx, instance);
+            assert_eq!(undo_messages(cx), [tr!("actions_trigger_unlinked_toast")]);
 
-        assert_eq!(*linked.lock().unwrap(), [(screen.alpha, instance)]);
-    }
+            press_undo(cx);
+            screen.settle(cx);
 
-    #[gpui::test]
-    fn undo_after_selecting_another_action_still_targets_the_first(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let linked = links_recorded(&screen, cx, BOTH_WORK);
-        let instance = TriggerInstanceId::new();
-        unlink(&screen, cx, instance);
-        let bravo = screen.bravo;
-        screen.tree.update(cx, |view, cx| view.select(bravo, cx));
-        screen.settle(cx);
+            assert_eq!(*linked.lock().unwrap(), [(screen.alpha, instance)]);
+        }
 
-        press_undo(cx);
-        screen.settle(cx);
+        #[gpui::test]
+        fn undo_targets_original_after_switching_action(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let linked = links_recorded(&screen, cx, BOTH_WORK);
+            let instance = TriggerInstanceId::new();
+            unlink(&screen, cx, instance);
+            let bravo = screen.bravo;
+            screen.tree.update(cx, |view, cx| view.select(bravo, cx));
+            screen.settle(cx);
 
-        assert_eq!(*linked.lock().unwrap(), [(screen.alpha, instance)]);
-    }
+            press_undo(cx);
+            screen.settle(cx);
 
-    #[gpui::test]
-    fn a_refused_unlink_offers_no_undo_and_reports_the_error(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        links_recorded(
-            &screen,
-            cx,
-            Outcomes {
-                unlink_works: false,
-                link_works: true,
-            },
-        );
+            assert_eq!(*linked.lock().unwrap(), [(screen.alpha, instance)]);
+        }
 
-        unlink(&screen, cx, TriggerInstanceId::new());
+        fn refuse_unlink(cx: &mut TestAppContext) -> Screen {
+            let screen = Screen::open(cx);
+            links_recorded(
+                &screen,
+                cx,
+                Outcomes {
+                    unlink_works: false,
+                    link_works: true,
+                },
+            );
 
-        assert!(undo_messages(cx).is_empty());
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
-    }
+            unlink(&screen, cx, TriggerInstanceId::new());
+            screen
+        }
 
-    #[gpui::test]
-    fn a_refused_relink_reports_the_error(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        links_recorded(
-            &screen,
-            cx,
-            Outcomes {
-                unlink_works: true,
-                link_works: false,
-            },
-        );
-        unlink(&screen, cx, TriggerInstanceId::new());
+        #[gpui::test]
+        fn refused_unlink_offers_no_undo(cx: &mut TestAppContext) {
+            let _screen = refuse_unlink(cx);
 
-        press_undo(cx);
-        screen.settle(cx);
+            assert!(undo_messages(cx).is_empty());
+        }
 
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        #[gpui::test]
+        fn refused_unlink_toasts_error(cx: &mut TestAppContext) {
+            let _screen = refuse_unlink(cx);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
+
+        #[gpui::test]
+        fn refused_relink_toasts_error(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            links_recorded(
+                &screen,
+                cx,
+                Outcomes {
+                    unlink_works: true,
+                    link_works: false,
+                },
+            );
+            unlink(&screen, cx, TriggerInstanceId::new());
+
+            press_undo(cx);
+            screen.settle(cx);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
     }
 }

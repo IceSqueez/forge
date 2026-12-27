@@ -116,33 +116,37 @@ mod tests {
     use super::*;
     use crate::test_support::{action_running, error_toasts, press_undo, runtime};
 
-    #[test]
-    fn two_bulk_deletes_in_flight_settle_on_their_own_counts() {
-        let (first, second, third) = (ActionId::new(), ActionId::new(), ActionId::new());
-        let mut archives = BulkArchives::default();
-        let older = archives.open(2);
-        let newer = archives.open(1);
+    mod bulk_archives {
+        use super::*;
 
-        let older_after_one = archives.settle(older, first, Ok(())).is_some();
-        let newer_done = archives.settle(newer, second, Ok(())).map(|s| s.archived);
-        let older_done = archives.settle(older, third, Ok(())).map(|s| s.archived);
+        #[test]
+        fn settles_each_batch_on_own_count() {
+            let (first, second, third) = (ActionId::new(), ActionId::new(), ActionId::new());
+            let mut archives = BulkArchives::default();
+            let older = archives.open(2);
+            let newer = archives.open(1);
 
-        assert_eq!(
-            (older_after_one, newer_done, older_done),
-            (false, Some(vec![second]), Some(vec![first, third]))
-        );
-    }
+            let older_after_one = archives.settle(older, first, Ok(())).is_some();
+            let newer_done = archives.settle(newer, second, Ok(())).map(|s| s.archived);
+            let older_done = archives.settle(older, third, Ok(())).map(|s| s.archived);
 
-    #[test]
-    fn a_settle_for_a_batch_that_already_finished_reports_nothing() {
-        let id = ActionId::new();
-        let mut archives = BulkArchives::default();
-        let batch = archives.open(1);
-        let finished = archives.settle(batch, id, Ok(())).is_some();
+            assert_eq!(
+                (older_after_one, newer_done, older_done),
+                (false, Some(vec![second]), Some(vec![first, third]))
+            );
+        }
 
-        let again = archives.settle(batch, id, Ok(())).is_some();
+        #[test]
+        fn settle_after_finish_reports_nothing() {
+            let id = ActionId::new();
+            let mut archives = BulkArchives::default();
+            let batch = archives.open(1);
+            let finished = archives.settle(batch, id, Ok(())).is_some();
 
-        assert_eq!((finished, again), (true, false));
+            let again = archives.settle(batch, id, Ok(())).is_some();
+
+            assert_eq!((finished, again), (true, false));
+        }
     }
 
     struct Stored {
@@ -257,55 +261,53 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_partly_failed_bulk_delete_shows_one_error_and_offers_undo_for_the_archived_ones(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = open_failing_archives_of(cx, &[1]);
+    mod bulk_delete {
+        use super::*;
 
-        rig.delete_all(cx);
+        #[gpui::test]
+        fn partial_failure_toasts_one_error_with_undo_for_archived(cx: &mut TestAppContext) {
+            let rig = open_failing_archives_of(cx, &[1]);
 
-        assert_eq!(
-            (cx.update(|cx| error_toasts(cx)), undo_toasts(cx)),
-            (
-                1,
-                vec![tr!("bulk_deleted_actions_toast", count = 2).to_string()]
-            )
-        );
-    }
+            rig.delete_all(cx);
 
-    #[gpui::test]
-    fn undo_of_a_partly_failed_bulk_delete_restores_exactly_the_archived_actions(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = open_failing_archives_of(cx, &[1]);
-        rig.delete_all(cx);
+            assert_eq!(
+                (cx.update(|cx| error_toasts(cx)), undo_toasts(cx)),
+                (
+                    1,
+                    vec![tr!("bulk_deleted_actions_toast", count = 2).to_string()]
+                )
+            );
+        }
 
-        press_undo(cx);
-        rig.settle(cx);
+        #[gpui::test]
+        fn undo_after_partial_failure_restores_archived_only(cx: &mut TestAppContext) {
+            let rig = open_failing_archives_of(cx, &[1]);
+            rig.delete_all(cx);
 
-        let restored: HashSet<ActionId> = rig
-            .stored
-            .lock()
-            .unwrap()
-            .restored
-            .iter()
-            .copied()
-            .collect();
-        assert_eq!(restored, HashSet::from([rig.ids[0], rig.ids[2]]));
-    }
+            press_undo(cx);
+            rig.settle(cx);
 
-    #[gpui::test]
-    fn a_bulk_delete_where_every_archive_fails_shows_one_error_and_no_undo(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = open_failing_archives_of(cx, &[0, 1, 2]);
+            let restored: HashSet<ActionId> = rig
+                .stored
+                .lock()
+                .unwrap()
+                .restored
+                .iter()
+                .copied()
+                .collect();
+            assert_eq!(restored, HashSet::from([rig.ids[0], rig.ids[2]]));
+        }
 
-        rig.delete_all(cx);
+        #[gpui::test]
+        fn total_failure_toasts_one_error_without_undo(cx: &mut TestAppContext) {
+            let rig = open_failing_archives_of(cx, &[0, 1, 2]);
 
-        assert_eq!(
-            (cx.update(|cx| error_toasts(cx)), undo_toasts(cx)),
-            (1, Vec::<String>::new())
-        );
+            rig.delete_all(cx);
+
+            assert_eq!(
+                (cx.update(|cx| error_toasts(cx)), undo_toasts(cx)),
+                (1, Vec::<String>::new())
+            );
+        }
     }
 }

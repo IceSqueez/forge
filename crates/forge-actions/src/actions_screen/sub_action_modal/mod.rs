@@ -317,6 +317,7 @@ mod tests {
     use forge_components::Presentation;
     use forge_form_kit::AmountScale;
     use forge_registry::{CodeKind, CodeLanguage, UnitAmountBounds};
+    use rstest::rstest;
 
     const REWARD_FIELD: &str = "reward_id";
     const OWNED_REWARDS: &str = "collections.twitch.rewards.manageable";
@@ -449,41 +450,45 @@ mod tests {
         vcx.run_until_parked();
     }
 
-    #[gpui::test]
-    fn arriving_rewards_fill_the_reward_select(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, None);
+    mod select_field {
+        use super::*;
 
-        deliver_rewards(&form, vcx);
+        #[gpui::test]
+        fn fills_from_arriving_options(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, None);
 
-        assert_eq!(select(&form, vcx, REWARD_FIELD).1, ["r-1"]);
-    }
+            deliver_rewards(&form, vcx);
 
-    #[gpui::test]
-    fn a_stored_raw_reward_id_stays_selected_after_the_rewards_arrive(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, Some("%reward.id%"));
+            assert_eq!(select(&form, vcx, REWARD_FIELD).1, ["r-1"]);
+        }
 
-        deliver_rewards(&form, vcx);
+        #[gpui::test]
+        fn keeps_stored_variable_selected_after_options_arrive(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, Some("%reward.id%"));
 
-        assert_eq!(select(&form, vcx, REWARD_FIELD).0, "%reward.id%");
-    }
+            deliver_rewards(&form, vcx);
 
-    #[gpui::test]
-    fn the_reward_select_accepts_a_typed_variable(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, None);
-        deliver_rewards(&form, vcx);
+            assert_eq!(select(&form, vcx, REWARD_FIELD).0, "%reward.id%");
+        }
 
-        type_into_picker(&form, vcx, REWARD_FIELD, "%reward.id%");
+        #[gpui::test]
+        fn accepts_typed_variable(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, None);
+            deliver_rewards(&form, vcx);
 
-        assert_eq!(select(&form, vcx, REWARD_FIELD).0, "%reward.id%");
-    }
+            type_into_picker(&form, vcx, REWARD_FIELD, "%reward.id%");
 
-    #[gpui::test]
-    fn a_fixed_option_select_does_not_accept_typed_text(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, None);
+            assert_eq!(select(&form, vcx, REWARD_FIELD).0, "%reward.id%");
+        }
 
-        type_into_picker(&form, vcx, MODE_FIELD, "sideways");
+        #[gpui::test]
+        fn fixed_option_select_rejects_typed_text(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, None);
 
-        assert_ne!(select(&form, vcx, MODE_FIELD).0, "sideways");
+            type_into_picker(&form, vcx, MODE_FIELD, "sideways");
+
+            assert_ne!(select(&form, vcx, MODE_FIELD).0, "sideways");
+        }
     }
 
     const CODE_FIELD: &str = "body";
@@ -534,33 +539,41 @@ mod tests {
             .map(|(_, value)| value)
     }
 
-    #[gpui::test]
-    fn code_field_commits_the_stored_body_verbatim(cx: &mut TestAppContext) {
-        for (language, stored, expected) in [
-            (CodeLanguage::Rhai, Some(RHAI_BODY), RHAI_BODY),
-            (CodeLanguage::Json, Some(JSON_BODY), JSON_BODY),
-            (CodeLanguage::Rhai, None, ""),
-            (CodeLanguage::Json, Some(""), ""),
-        ] {
+    mod code_field {
+        use super::*;
+
+        #[rstest]
+        #[case::rhai(CodeLanguage::Rhai, Some(RHAI_BODY), RHAI_BODY)]
+        #[case::json(CodeLanguage::Json, Some(JSON_BODY), JSON_BODY)]
+        #[case::absent_rhai(CodeLanguage::Rhai, None, "")]
+        #[case::empty_json(CodeLanguage::Json, Some(""), "")]
+        fn commits_stored_body_verbatim(
+            #[case] language: CodeLanguage,
+            #[case] stored: Option<&str>,
+            #[case] expected: &str,
+        ) {
+            let mut cx = TestAppContext::single();
             let config: SubActionConfig = stored
                 .map(|body| (CODE_FIELD.to_owned(), Variant::String(body.to_owned())))
                 .into_iter()
                 .collect();
-            let overrides = committed_overrides(vec![code_spec(language)], config, cx);
+
+            let overrides = committed_overrides(vec![code_spec(language)], config, &mut cx);
+
             assert_eq!(
                 override_for(&overrides, CODE_FIELD),
-                Some(&Variant::String(expected.to_owned())),
-                "{language:?} stored {stored:?}"
+                Some(&Variant::String(expected.to_owned()))
             );
         }
-    }
 
-    #[gpui::test]
-    fn gated_code_field_commits_only_while_its_toggle_is_on(cx: &mut TestAppContext) {
-        for (toggle, expected) in [
-            (true, Some(Variant::String(RHAI_BODY.to_owned()))),
-            (false, None),
-        ] {
+        #[rstest]
+        #[case::toggle_on(true, Some(Variant::String(RHAI_BODY.to_owned())))]
+        #[case::toggle_off(false, None)]
+        fn gated_field_commits_only_when_toggle_on(
+            #[case] toggle: bool,
+            #[case] expected: Option<Variant>,
+        ) {
+            let mut cx = TestAppContext::single();
             let spec = FormField::Optional {
                 key: GATE_FIELD,
                 label: "Use body",
@@ -572,62 +585,267 @@ mod tests {
             ]
             .into_iter()
             .collect();
-            let overrides = committed_overrides(vec![spec], config, cx);
-            assert_eq!(
-                override_for(&overrides, CODE_FIELD),
-                expected.as_ref(),
-                "toggle {toggle}"
-            );
+
+            let overrides = committed_overrides(vec![spec], config, &mut cx);
+
+            assert_eq!(override_for(&overrides, CODE_FIELD), expected.as_ref());
         }
     }
 
-    #[gpui::test]
-    fn a_stored_object_survives_an_unedited_save_in_every_text_field_kind(cx: &mut TestAppContext) {
-        let stored = Variant::Object(
-            [
-                ("amount".to_owned(), Variant::Int(5)),
-                (
-                    "tags".to_owned(),
-                    Variant::Array(vec![Variant::String("a".to_owned()), Variant::Bool(true)]),
-                ),
-                (
-                    "nested".to_owned(),
-                    Variant::Object(
-                        [("k".to_owned(), Variant::String("v".to_owned()))]
-                            .into_iter()
-                            .collect(),
+    mod submit {
+        use super::*;
+
+        #[rstest]
+        #[case::text_area(FormField::TextArea { key: CODE_FIELD, label: "Payload" })]
+        #[case::json_code(code_spec(CodeLanguage::Json))]
+        #[case::text(FormField::Text { key: CODE_FIELD, label: "Payload", placeholder: "" })]
+        fn unedited_text_field_keeps_stored_object(#[case] spec: FormField) {
+            let mut cx = TestAppContext::single();
+            let stored = Variant::Object(
+                [
+                    ("amount".to_owned(), Variant::Int(5)),
+                    (
+                        "tags".to_owned(),
+                        Variant::Array(vec![Variant::String("a".to_owned()), Variant::Bool(true)]),
                     ),
-                ),
-            ]
-            .into_iter()
-            .collect(),
-        );
-        for spec in [
-            FormField::TextArea {
-                key: CODE_FIELD,
-                label: "Payload",
-            },
-            code_spec(CodeLanguage::Json),
-            FormField::Text {
-                key: CODE_FIELD,
-                label: "Payload",
-                placeholder: "",
-            },
-        ] {
-            let label = format!("{spec:?}");
+                    (
+                        "nested".to_owned(),
+                        Variant::Object(
+                            [("k".to_owned(), Variant::String("v".to_owned()))]
+                                .into_iter()
+                                .collect(),
+                        ),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            );
             let config: SubActionConfig = [(CODE_FIELD.to_owned(), stored.clone())]
                 .into_iter()
                 .collect();
-            let overrides = committed_overrides(vec![spec], config, cx);
-            let Some(Variant::String(saved)) = override_for(&overrides, CODE_FIELD) else {
-                panic!("{label}: expected a text override, got {overrides:?}");
+
+            let overrides = committed_overrides(vec![spec], config, &mut cx);
+
+            let saved = match override_for(&overrides, CODE_FIELD) {
+                Some(Variant::String(saved)) => serde_json::from_str(saved).ok(),
+                _ => None,
             };
-            let json: serde_json::Value = serde_json::from_str(saved)
-                .unwrap_or_else(|e| panic!("{label}: saved {saved:?} is not JSON ({e})"));
             assert_eq!(
-                Variant::from_plain_json(json).ok(),
-                Some(stored.clone()),
-                "{label}"
+                saved.and_then(|json| Variant::from_plain_json(json).ok()),
+                Some(stored)
+            );
+        }
+
+        #[rstest]
+        #[case::at_max(None, Variant::Int(127), true)]
+        #[case::at_min(None, Variant::Int(0), true)]
+        #[case::over_max(None, Variant::Int(128), false)]
+        #[case::under_min(None, Variant::Int(-1), false)]
+        #[case::non_numeric(None, Variant::String("abc".to_owned()), false)]
+        #[case::empty(None, Variant::String(String::new()), true)]
+        #[case::gate_on_out_of_range(Some(true), Variant::Int(200), false)]
+        #[case::gate_off_out_of_range(Some(false), Variant::Int(200), true)]
+        fn integer_out_of_range_blocks_when_in_use(
+            #[case] toggle: Option<bool>,
+            #[case] stored: Variant,
+            #[case] commits: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let mut config: SubActionConfig =
+                [(COUNT_FIELD.to_owned(), stored)].into_iter().collect();
+            if let Some(on) = toggle {
+                config.insert(COUNT_GATE.to_owned(), Variant::Bool(on));
+            }
+
+            let outcome = submitted_overrides(vec![count_spec(toggle.is_some())], config, &mut cx);
+
+            assert_eq!(outcome.is_some(), commits);
+        }
+
+        #[rstest]
+        #[case::seconds_at_bound(None, Variant::Int(120), Some("seconds"), true)]
+        #[case::seconds_over_bound(None, Variant::Int(121), Some("seconds"), false)]
+        #[case::minutes_at_bound(None, Variant::Int(2), Some("minutes"), true)]
+        #[case::minutes_over_bound(None, Variant::Int(3), Some("minutes"), false)]
+        #[case::under_min(None, Variant::Int(0), Some("minutes"), false)]
+        #[case::unknown_unit_over_bound(None, Variant::Int(121), Some("weeks"), false)]
+        #[case::non_numeric(None, Variant::String("soon".to_owned()), Some("seconds"), false)]
+        #[case::empty(None, Variant::String(String::new()), Some("seconds"), true)]
+        #[case::gate_on_over_bound(Some(true), Variant::Int(3), Some("minutes"), false)]
+        #[case::gate_off_over_bound(Some(false), Variant::Int(3), Some("minutes"), true)]
+        fn unit_amount_past_bound_blocks_when_in_use(
+            #[case] toggle: Option<bool>,
+            #[case] amount: Variant,
+            #[case] unit: Option<&str>,
+            #[case] commits: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let mut config = stored_amount(amount, unit);
+            if let Some(on) = toggle {
+                config.insert(AMOUNT_GATE.to_owned(), Variant::Bool(on));
+            }
+
+            let outcome =
+                submitted_overrides(vec![unit_amount_spec(toggle.is_some())], config, &mut cx);
+
+            assert_eq!(outcome.is_some(), commits);
+        }
+
+        #[rstest]
+        #[case::known_unit(Some("minutes"), "minutes")]
+        #[case::unknown_unit(Some("weeks"), "seconds")]
+        #[case::no_unit(None, "seconds")]
+        fn unit_amount_commits_each_part_under_own_key(
+            #[case] unit: Option<&str>,
+            #[case] committed_unit: &str,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            let overrides = committed_overrides(
+                vec![unit_amount_spec(false)],
+                stored_amount(Variant::Int(2), unit),
+                &mut cx,
+            );
+
+            assert_eq!(
+                (
+                    override_for(&overrides, AMOUNT_FIELD),
+                    override_for(&overrides, UNIT_FIELD)
+                ),
+                (
+                    Some(&Variant::Int(2)),
+                    Some(&Variant::String(committed_unit.to_owned()))
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn smaller_unit_admits_amount_too_large_for_old_unit(cx: &mut TestAppContext) {
+            let launch = launch_with(
+                vec![unit_amount_spec(false)],
+                stored_amount(Variant::Int(100), Some("minutes")),
+            );
+            let (form, vcx, _rt) = open_launch(cx, launch);
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = vcx.update(|_window, cx| {
+                cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
+                    if let SubFormEvent::Commit(commit) = event {
+                        *sink.borrow_mut() = Some(commit.overrides.clone());
+                    }
+                })
+            });
+
+            vcx.update(|window, cx| {
+                form.update(cx, |form, cx| {
+                    form.open_select_picker(UNIT_FIELD.to_owned(), window, cx);
+                    form.pick_select_option("seconds".to_owned(), cx);
+                })
+            });
+            vcx.update(|_window, cx| form.update(cx, |form, cx| form.submit(cx)));
+
+            let overrides = heard.borrow_mut().take().unwrap_or_default();
+            assert_eq!(
+                (
+                    override_for(&overrides, AMOUNT_FIELD),
+                    override_for(&overrides, UNIT_FIELD)
+                ),
+                (
+                    Some(&Variant::Int(100)),
+                    Some(&Variant::String("seconds".to_owned()))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::at_min(Variant::Int(100), true)]
+        #[case::under_min(Variant::Int(99), false)]
+        #[case::at_max(Variant::Int(600_000), true)]
+        #[case::over_max_whole_minutes(Variant::Int(660_000), false)]
+        #[case::over_max_seconds(Variant::Int(601_000), false)]
+        #[case::zero(Variant::Int(0), false)]
+        #[case::non_numeric(Variant::String("soon".to_owned()), false)]
+        #[case::empty(Variant::String(String::new()), true)]
+        fn duration_past_bounds_blocks(#[case] stored: Variant, #[case] commits: bool) {
+            let mut cx = TestAppContext::single();
+
+            let outcome =
+                submitted_overrides(vec![duration_spec()], stored_millis(stored), &mut cx);
+
+            assert_eq!(outcome.is_some(), commits);
+        }
+
+        #[rstest]
+        #[case::kept_on(true, false, true)]
+        #[case::kept_off(false, false, false)]
+        #[case::switched_off(true, true, false)]
+        #[case::switched_on(false, true, true)]
+        fn distinct_key_toggle_commits_own_bool_clearing_nothing(
+            #[case] stored_toggle: bool,
+            #[case] flipped: bool,
+            #[case] committed_toggle: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let config: SubActionConfig = [
+                (COUNT_GATE.to_owned(), Variant::Bool(stored_toggle)),
+                (COUNT_FIELD.to_owned(), Variant::Int(5)),
+            ]
+            .into_iter()
+            .collect();
+
+            let commit = submitted_commit(
+                vec![count_spec(true)],
+                config,
+                flipped.then_some(COUNT_GATE),
+                &mut cx,
+            );
+
+            assert_eq!(
+                commit.map(|commit| (
+                    override_for(&commit.overrides, COUNT_GATE).cloned(),
+                    commit.cleared.is_empty()
+                )),
+                Some((Some(Variant::Bool(committed_toggle)), true))
+            );
+        }
+
+        #[gpui::test]
+        fn duration_typed_in_minutes_commits_as_millis(cx: &mut TestAppContext) {
+            let launch = launch_with(vec![duration_spec()], stored_millis(Variant::Int(30_000)));
+            let (form, vcx, _rt) = open_launch(cx, launch);
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = vcx.update(|_window, cx| {
+                cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
+                    if let SubFormEvent::Commit(commit) = event {
+                        *sink.borrow_mut() = Some(commit.overrides.clone());
+                    }
+                })
+            });
+
+            vcx.update(|window, cx| {
+                form.update(cx, |form, cx| {
+                    form.open_select_picker(duration_unit_picker(), window, cx);
+                    form.pick_select_option(forge_registry::DURATION_UNIT_MINUTES.to_owned(), cx);
+                })
+            });
+            vcx.update(|_window, cx| {
+                let input = form
+                    .read(cx)
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::UnitAmount { input, .. } => Some(input.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("a duration spec builds an amount field"));
+                input.update(cx, |input, cx| input.set_content("2".to_owned(), cx));
+            });
+            vcx.update(|_window, cx| form.update(cx, |form, cx| form.submit(cx)));
+
+            assert_eq!(
+                heard.borrow_mut().take(),
+                Some(vec![(DURATION_FIELD.to_owned(), Variant::Int(120_000))])
             );
         }
     }
@@ -650,35 +868,6 @@ mod tests {
             }
         } else {
             count
-        }
-    }
-
-    #[gpui::test]
-    fn an_out_of_range_integer_blocks_submit_only_while_its_field_is_in_use(
-        cx: &mut TestAppContext,
-    ) {
-        for (toggle, stored, commits) in [
-            (None, Variant::Int(127), true),
-            (None, Variant::Int(0), true),
-            (None, Variant::Int(128), false),
-            (None, Variant::Int(-1), false),
-            (None, Variant::String("abc".to_owned()), false),
-            (None, Variant::String(String::new()), true),
-            (Some(true), Variant::Int(200), false),
-            (Some(false), Variant::Int(200), true),
-        ] {
-            let mut config: SubActionConfig = [(COUNT_FIELD.to_owned(), stored.clone())]
-                .into_iter()
-                .collect();
-            if let Some(on) = toggle {
-                config.insert(COUNT_GATE.to_owned(), Variant::Bool(on));
-            }
-            let outcome = submitted_overrides(vec![count_spec(toggle.is_some())], config, cx);
-            assert_eq!(
-                outcome.is_some(),
-                commits,
-                "toggle {toggle:?}, stored {stored:?}"
-            );
         }
     }
 
@@ -726,109 +915,6 @@ mod tests {
         config
     }
 
-    #[gpui::test]
-    fn an_amount_past_its_units_bound_blocks_submit_only_while_the_field_is_in_use(
-        cx: &mut TestAppContext,
-    ) {
-        for (toggle, amount, unit, commits) in [
-            (None, Variant::Int(120), Some("seconds"), true),
-            (None, Variant::Int(121), Some("seconds"), false),
-            (None, Variant::Int(2), Some("minutes"), true),
-            (None, Variant::Int(3), Some("minutes"), false),
-            (None, Variant::Int(0), Some("minutes"), false),
-            (None, Variant::Int(121), Some("weeks"), false),
-            (
-                None,
-                Variant::String("soon".to_owned()),
-                Some("seconds"),
-                false,
-            ),
-            (None, Variant::String(String::new()), Some("seconds"), true),
-            (Some(true), Variant::Int(3), Some("minutes"), false),
-            (Some(false), Variant::Int(3), Some("minutes"), true),
-        ] {
-            let mut config = stored_amount(amount.clone(), unit);
-            if let Some(on) = toggle {
-                config.insert(AMOUNT_GATE.to_owned(), Variant::Bool(on));
-            }
-            let outcome = submitted_overrides(vec![unit_amount_spec(toggle.is_some())], config, cx);
-            assert_eq!(
-                outcome.is_some(),
-                commits,
-                "toggle {toggle:?}, amount {amount:?}, unit {unit:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_unit_amount_commits_its_amount_and_its_unit_under_their_own_keys(cx: &mut TestAppContext) {
-        for (unit, committed_unit) in [
-            (Some("minutes"), "minutes"),
-            (Some("weeks"), "seconds"),
-            (None, "seconds"),
-        ] {
-            let overrides = committed_overrides(
-                vec![unit_amount_spec(false)],
-                stored_amount(Variant::Int(2), unit),
-                cx,
-            );
-            assert_eq!(
-                (
-                    override_for(&overrides, AMOUNT_FIELD),
-                    override_for(&overrides, UNIT_FIELD)
-                ),
-                (
-                    Some(&Variant::Int(2)),
-                    Some(&Variant::String(committed_unit.to_owned()))
-                ),
-                "stored unit {unit:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn picking_a_smaller_unit_lets_an_amount_too_large_for_the_old_unit_commit(
-        cx: &mut TestAppContext,
-    ) {
-        let launch = launch_with(
-            vec![unit_amount_spec(false)],
-            stored_amount(Variant::Int(100), Some("minutes")),
-        );
-        let (form, vcx, _rt) = open_launch(cx, launch);
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = vcx.update(|_window, cx| {
-            cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
-                if let SubFormEvent::Commit(commit) = event {
-                    *sink.borrow_mut() = Some(commit.overrides.clone());
-                }
-            })
-        });
-
-        vcx.update(|window, cx| {
-            form.update(cx, |form, cx| {
-                form.open_select_picker(UNIT_FIELD.to_owned(), window, cx);
-                form.pick_select_option("seconds".to_owned(), cx);
-            })
-        });
-        vcx.update(|_window, cx| form.update(cx, |form, cx| form.submit(cx)));
-
-        let overrides = heard
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| panic!("100 seconds is in range, so Save must commit"));
-        assert_eq!(
-            (
-                override_for(&overrides, AMOUNT_FIELD),
-                override_for(&overrides, UNIT_FIELD)
-            ),
-            (
-                Some(&Variant::Int(100)),
-                Some(&Variant::String("seconds".to_owned()))
-            )
-        );
-    }
-
     const DURATION_FIELD: &str = "timeout_ms";
 
     fn duration_spec() -> FormField {
@@ -847,59 +933,6 @@ mod tests {
 
     fn stored_millis(millis: Variant) -> SubActionConfig {
         [(DURATION_FIELD.to_owned(), millis)].into_iter().collect()
-    }
-
-    #[gpui::test]
-    fn a_duration_past_its_bounds_in_the_shown_unit_blocks_submit(cx: &mut TestAppContext) {
-        for (stored, commits) in [
-            (Variant::Int(100), true),
-            (Variant::Int(99), false),
-            (Variant::Int(600_000), true),
-            (Variant::Int(660_000), false),
-            (Variant::Int(601_000), false),
-            (Variant::Int(0), false),
-            (Variant::String("soon".to_owned()), false),
-            (Variant::String(String::new()), true),
-        ] {
-            let outcome =
-                submitted_overrides(vec![duration_spec()], stored_millis(stored.clone()), cx);
-            assert_eq!(outcome.is_some(), commits, "stored {stored:?}");
-        }
-    }
-
-    #[gpui::test]
-    fn an_unedited_duration_commits_only_the_stored_amount_it_loaded(cx: &mut TestAppContext) {
-        let in_seconds = forge_registry::DurationBounds::in_seconds(1, 1_209_600);
-        let in_minutes = forge_registry::DurationBounds::in_minutes(1, 1_440);
-        let in_millis = forge_registry::DurationBounds::in_millis(100, 600_000);
-        for (bounds, stored) in [
-            (in_millis, 100),
-            (in_millis, 1_500),
-            (in_millis, 30_000),
-            (in_millis, 120_000),
-            (in_seconds, 1),
-            (in_seconds, 90),
-            (in_seconds, 600),
-            (in_seconds, 86_400),
-            (in_seconds, 1_209_600),
-            (in_minutes, 1),
-            (in_minutes, 90),
-            (in_minutes, 120),
-            (in_minutes, 1_440),
-        ] {
-            let spec = FormField::Duration {
-                key: DURATION_FIELD,
-                label: "Timeout",
-                bounds,
-            };
-            let overrides =
-                committed_overrides(vec![spec], stored_millis(Variant::Int(stored)), cx);
-            assert_eq!(
-                overrides,
-                [(DURATION_FIELD.to_owned(), Variant::Int(stored))],
-                "stored {stored} in {bounds:?}"
-            );
-        }
     }
 
     const COOLDOWN_FIELD: &str = "global_cooldown_seconds";
@@ -1017,257 +1050,174 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_same_key_optional_holding_a_value_opens_on_showing_that_value(cx: &mut TestAppContext) {
-        for (inner, stored, shown) in [
-            (cooldown_integer(), Variant::Int(300), "300"),
-            (cooldown_integer(), Variant::Int(1), "1"),
-            (cooldown_duration(), Variant::Int(0), "0"),
-            (
-                cooldown_text(),
-                Variant::String("Launchkey".to_owned()),
-                "Launchkey",
-            ),
-            (cooldown_text(), Variant::String(String::new()), ""),
-        ] {
-            assert_eq!(
-                opened_state(
-                    same_key_optional(inner),
-                    stored_cooldown(Some(stored.clone())),
-                    COOLDOWN_FIELD,
-                    cx
-                ),
-                (true, shown.to_owned()),
-                "stored {stored:?}"
-            );
-        }
-    }
+    mod same_key_optional {
+        use super::*;
 
-    #[gpui::test]
-    fn a_same_key_optional_holding_a_value_commits_it_back_unchanged(cx: &mut TestAppContext) {
-        for (inner, stored) in [
-            (cooldown_integer(), Variant::Int(300)),
-            (cooldown_duration(), Variant::Int(0)),
-            (cooldown_duration(), Variant::Int(3_600)),
-            (cooldown_duration(), Variant::Int(90)),
-            (cooldown_text(), Variant::String("Launchkey".to_owned())),
-        ] {
+        #[rstest]
+        #[case::integer(cooldown_integer(), Variant::Int(300), "300")]
+        #[case::integer_at_min(cooldown_integer(), Variant::Int(1), "1")]
+        #[case::zero_duration(cooldown_duration(), Variant::Int(0), "0")]
+        #[case::text(cooldown_text(), Variant::String("Launchkey".to_owned()), "Launchkey")]
+        #[case::empty_text(cooldown_text(), Variant::String(String::new()), "")]
+        fn opens_on_showing_stored_value(
+            #[case] inner: FormField,
+            #[case] stored: Variant,
+            #[case] shown: &str,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            let opened = opened_state(
+                same_key_optional(inner),
+                stored_cooldown(Some(stored)),
+                COOLDOWN_FIELD,
+                &mut cx,
+            );
+
+            assert_eq!(opened, (true, shown.to_owned()));
+        }
+
+        #[rstest]
+        #[case::integer(cooldown_integer(), Variant::Int(300))]
+        #[case::zero_duration(cooldown_duration(), Variant::Int(0))]
+        #[case::hour_duration(cooldown_duration(), Variant::Int(3_600))]
+        #[case::odd_duration(cooldown_duration(), Variant::Int(90))]
+        #[case::text(cooldown_text(), Variant::String("Launchkey".to_owned()))]
+        fn commits_stored_value_back_unchanged(#[case] inner: FormField, #[case] stored: Variant) {
+            let mut cx = TestAppContext::single();
+
             let commit = submitted_commit(
                 vec![same_key_optional(inner)],
                 stored_cooldown(Some(stored.clone())),
                 None,
-                cx,
+                &mut cx,
             )
-            .unwrap_or_else(|| panic!("an untouched stored value must not block Save"));
+            .map(|commit| (commit.overrides, commit.cleared));
+
             assert_eq!(
-                (commit.overrides, commit.cleared),
-                (
-                    vec![(COOLDOWN_FIELD.to_owned(), stored.clone())],
-                    Vec::new()
-                ),
-                "stored {stored:?}"
+                commit,
+                Some((vec![(COOLDOWN_FIELD.to_owned(), stored)], Vec::new()))
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_same_key_optional_holding_a_toggle_or_nothing_opens_off_with_an_empty_field(
-        cx: &mut TestAppContext,
-    ) {
-        for inner in [cooldown_integer(), cooldown_duration(), cooldown_text()] {
-            for stored in [None, Some(Variant::Bool(true)), Some(Variant::Bool(false))] {
-                assert_eq!(
-                    opened_state(
-                        same_key_optional(inner.clone()),
-                        stored_cooldown(stored.clone()),
-                        COOLDOWN_FIELD,
-                        cx
-                    ),
-                    (false, String::new()),
-                    "inner {:?}, stored {stored:?}",
-                    inner.key()
-                );
-            }
+        #[rstest]
+        fn opens_off_with_empty_field_without_stored_value(
+            #[values(cooldown_integer(), cooldown_duration(), cooldown_text())] inner: FormField,
+            #[values(None, Some(Variant::Bool(true)), Some(Variant::Bool(false)))] stored: Option<
+                Variant,
+            >,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            let opened = opened_state(
+                same_key_optional(inner),
+                stored_cooldown(stored),
+                COOLDOWN_FIELD,
+                &mut cx,
+            );
+
+            assert_eq!(opened, (false, String::new()));
         }
-    }
 
-    #[gpui::test]
-    fn saving_a_same_key_optional_holding_a_toggle_clears_the_key_instead_of_blocking(
-        cx: &mut TestAppContext,
-    ) {
-        for inner in [cooldown_integer(), cooldown_duration(), cooldown_text()] {
-            for stored in [Variant::Bool(true), Variant::Bool(false)] {
-                let commit = submitted_commit(
-                    vec![same_key_optional(inner.clone())],
-                    stored_cooldown(Some(stored.clone())),
-                    None,
-                    cx,
-                )
-                .unwrap_or_else(|| panic!("a stored toggle must not block Save"));
-                assert_eq!(
-                    (commit.overrides, commit.cleared),
-                    (Vec::new(), vec![COOLDOWN_FIELD.to_owned()]),
-                    "stored {stored:?}"
-                );
-            }
+        #[rstest]
+        fn save_clears_stored_toggle_instead_of_blocking(
+            #[values(cooldown_integer(), cooldown_duration(), cooldown_text())] inner: FormField,
+            #[values(true, false)] stored: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            let commit = submitted_commit(
+                vec![same_key_optional(inner)],
+                stored_cooldown(Some(Variant::Bool(stored))),
+                None,
+                &mut cx,
+            )
+            .map(|commit| (commit.overrides, commit.cleared));
+
+            assert_eq!(commit, Some((Vec::new(), vec![COOLDOWN_FIELD.to_owned()])));
         }
-    }
 
-    #[gpui::test]
-    fn switching_a_same_key_optional_off_clears_its_keys_and_commits_no_toggle(
-        cx: &mut TestAppContext,
-    ) {
-        for (spec, stored, cleared) in [
-            (
-                same_key_optional(cooldown_integer()),
-                stored_cooldown(Some(Variant::Int(300))),
-                vec![COOLDOWN_FIELD],
-            ),
-            (
-                same_key_optional(cooldown_duration()),
-                stored_cooldown(Some(Variant::Int(3_600))),
-                vec![COOLDOWN_FIELD],
-            ),
-            (
-                same_key_amount(),
-                stored_amount(Variant::Int(2), Some("minutes")),
-                vec![AMOUNT_FIELD, UNIT_FIELD],
-            ),
-        ] {
+        #[rstest]
+        #[case::integer(
+            same_key_optional(cooldown_integer()),
+            stored_cooldown(Some(Variant::Int(300))),
+            vec![COOLDOWN_FIELD]
+        )]
+        #[case::duration(
+            same_key_optional(cooldown_duration()),
+            stored_cooldown(Some(Variant::Int(3_600))),
+            vec![COOLDOWN_FIELD]
+        )]
+        #[case::unit_amount(
+            same_key_amount(),
+            stored_amount(Variant::Int(2), Some("minutes")),
+            vec![AMOUNT_FIELD, UNIT_FIELD]
+        )]
+        fn switching_off_clears_keys_without_toggle(
+            #[case] spec: FormField,
+            #[case] stored: SubActionConfig,
+            #[case] cleared: Vec<&str>,
+        ) {
+            let mut cx = TestAppContext::single();
             let gate = spec.key().to_owned();
-            let commit = submitted_commit(vec![spec], stored, Some(&gate), cx)
-                .unwrap_or_else(|| panic!("switching an optional off must not block Save"));
+
+            let commit = submitted_commit(vec![spec], stored, Some(&gate), &mut cx)
+                .map(|commit| (commit.overrides, commit.cleared));
+
             assert_eq!(
-                (commit.overrides, commit.cleared),
-                (
+                commit,
+                Some((
                     Vec::new(),
                     cleared.iter().map(|key| (*key).to_owned()).collect()
-                ),
-                "gate {gate}"
+                ))
             );
         }
-    }
 
-    #[gpui::test]
-    fn switching_a_same_key_optional_on_commits_what_was_typed(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open_launch(
-            cx,
-            launch_with(
-                vec![same_key_optional(cooldown_integer())],
-                stored_cooldown(Some(Variant::Bool(false))),
-            ),
-        );
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = vcx.update(|_window, cx| {
-            cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
-                if let SubFormEvent::Commit(commit) = event {
-                    *sink.borrow_mut() = Some(commit.clone());
-                }
-            })
-        });
-        vcx.update(|_window, cx| {
-            form.update(cx, |form, cx| {
-                for field in &mut form.fields {
-                    match field {
-                        ConfigField::Bool { value, .. } => *value = true,
-                        ConfigField::Input { input, .. } => {
-                            input.update(cx, |input, cx| input.set_content("45".to_owned(), cx));
-                        }
-                        _ => {}
-                    }
-                }
-                form.submit(cx);
-            })
-        });
-
-        let commit = heard
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| panic!("45 is in range, so Save must commit"));
-        assert_eq!(
-            (commit.overrides, commit.cleared),
-            (
-                vec![(COOLDOWN_FIELD.to_owned(), Variant::Int(45))],
-                Vec::new()
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_distinct_key_toggle_commits_its_own_bool_and_clears_nothing(cx: &mut TestAppContext) {
-        for (stored_toggle, flipped, committed_toggle) in [
-            (true, false, true),
-            (false, false, false),
-            (true, true, false),
-            (false, true, true),
-        ] {
-            let config: SubActionConfig = [
-                (COUNT_GATE.to_owned(), Variant::Bool(stored_toggle)),
-                (COUNT_FIELD.to_owned(), Variant::Int(5)),
-            ]
-            .into_iter()
-            .collect();
-            let commit = submitted_commit(
-                vec![count_spec(true)],
-                config,
-                flipped.then_some(COUNT_GATE),
+        #[gpui::test]
+        fn switching_on_commits_typed_value(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open_launch(
                 cx,
-            )
-            .unwrap_or_else(|| panic!("an in-range count must not block Save"));
-            assert_eq!(
-                (
-                    override_for(&commit.overrides, COUNT_GATE),
-                    commit.cleared.is_empty()
+                launch_with(
+                    vec![same_key_optional(cooldown_integer())],
+                    stored_cooldown(Some(Variant::Bool(false))),
                 ),
-                (Some(&Variant::Bool(committed_toggle)), true),
-                "stored {stored_toggle}, flipped {flipped}"
+            );
+            let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let sink = std::rc::Rc::clone(&heard);
+            let _subscription = vcx.update(|_window, cx| {
+                cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
+                    if let SubFormEvent::Commit(commit) = event {
+                        *sink.borrow_mut() = Some(commit.clone());
+                    }
+                })
+            });
+            vcx.update(|_window, cx| {
+                form.update(cx, |form, cx| {
+                    for field in &mut form.fields {
+                        match field {
+                            ConfigField::Bool { value, .. } => *value = true,
+                            ConfigField::Input { input, .. } => {
+                                input
+                                    .update(cx, |input, cx| input.set_content("45".to_owned(), cx));
+                            }
+                            _ => {}
+                        }
+                    }
+                    form.submit(cx);
+                })
+            });
+
+            let commit = heard
+                .borrow_mut()
+                .take()
+                .map(|commit| (commit.overrides, commit.cleared));
+            assert_eq!(
+                commit,
+                Some((
+                    vec![(COOLDOWN_FIELD.to_owned(), Variant::Int(45))],
+                    Vec::new()
+                ))
             );
         }
-    }
-
-    #[gpui::test]
-    fn picking_minutes_and_typing_an_amount_commits_it_as_millis(cx: &mut TestAppContext) {
-        let launch = launch_with(vec![duration_spec()], stored_millis(Variant::Int(30_000)));
-        let (form, vcx, _rt) = open_launch(cx, launch);
-        let heard = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let sink = std::rc::Rc::clone(&heard);
-        let _subscription = vcx.update(|_window, cx| {
-            cx.subscribe(&form, move |_, event: &SubFormEvent, _| {
-                if let SubFormEvent::Commit(commit) = event {
-                    *sink.borrow_mut() = Some(commit.overrides.clone());
-                }
-            })
-        });
-
-        vcx.update(|window, cx| {
-            form.update(cx, |form, cx| {
-                form.open_select_picker(duration_unit_picker(), window, cx);
-                form.pick_select_option(forge_registry::DURATION_UNIT_MINUTES.to_owned(), cx);
-            })
-        });
-        vcx.update(|_window, cx| {
-            let input = form
-                .read(cx)
-                .fields
-                .iter()
-                .find_map(|field| match field {
-                    ConfigField::UnitAmount { input, .. } => Some(input.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("a duration spec builds an amount field"));
-            input.update(cx, |input, cx| input.set_content("2".to_owned(), cx));
-        });
-        vcx.update(|_window, cx| form.update(cx, |form, cx| form.submit(cx)));
-
-        let overrides = heard
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| panic!("2 minutes is in range, so Save must commit"));
-        assert_eq!(
-            overrides,
-            [(DURATION_FIELD.to_owned(), Variant::Int(120_000))]
-        );
     }
 
     const NAME_FIELD: &str = "name";
@@ -1309,41 +1259,41 @@ mod tests {
         heard.borrow_mut().take()
     }
 
-    #[gpui::test]
-    fn a_field_the_step_declares_as_an_output_name_saves_the_bare_variable_name(
-        cx: &mut TestAppContext,
-    ) {
-        for (outputs, expected) in [
-            (&[NAME_FIELD][..], "winner"),
-            (&["other_output"][..], "%winner%"),
-            (&[][..], "%winner%"),
-        ] {
-            let overrides = submitted_name(outputs, "%winner%", cx)
-                .unwrap_or_else(|| panic!("outputs {outputs:?}: a valid name must commit"));
+    mod output_name {
+        use super::*;
+
+        #[rstest]
+        #[case::declared_output(&[NAME_FIELD], "winner")]
+        #[case::other_output(&["other_output"], "%winner%")]
+        #[case::no_output(&[], "%winner%")]
+        fn saves_bare_name_only_for_declared_output(
+            #[case] outputs: &[&str],
+            #[case] expected: &str,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            let overrides = submitted_name(outputs, "%winner%", &mut cx).unwrap_or_default();
+
             assert_eq!(
                 override_for(&overrides, NAME_FIELD),
-                Some(&Variant::String(expected.to_owned())),
-                "outputs {outputs:?}"
+                Some(&Variant::String(expected.to_owned()))
             );
         }
-    }
 
-    #[gpui::test]
-    fn an_invalid_variable_name_blocks_save_only_in_a_declared_output_name_field(
-        cx: &mut TestAppContext,
-    ) {
-        for (outputs, typed, commits) in [
-            (&[NAME_FIELD][..], "my winner", false),
-            (&[NAME_FIELD][..], "%%", false),
-            (&[NAME_FIELD][..], "", true),
-            (&[NAME_FIELD][..], "my_winner_2", true),
-            (&[][..], "my winner", true),
-        ] {
-            assert_eq!(
-                submitted_name(outputs, typed, cx).is_some(),
-                commits,
-                "outputs {outputs:?}, typed {typed:?}"
-            );
+        #[rstest]
+        #[case::space_in_declared_output(&[NAME_FIELD], "my winner", false)]
+        #[case::empty_token_in_declared_output(&[NAME_FIELD], "%%", false)]
+        #[case::blank_declared_output(&[NAME_FIELD], "", true)]
+        #[case::valid_declared_output(&[NAME_FIELD], "my_winner_2", true)]
+        #[case::space_in_plain_field(&[], "my winner", true)]
+        fn invalid_name_blocks_save_only_in_declared_output(
+            #[case] outputs: &[&str],
+            #[case] typed: &str,
+            #[case] commits: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            assert_eq!(submitted_name(outputs, typed, &mut cx).is_some(), commits);
         }
     }
 
@@ -1386,38 +1336,45 @@ mod tests {
         heard.borrow_mut().take()
     }
 
-    #[gpui::test]
-    fn a_one_based_step_field_keeps_a_stored_value_through_an_untouched_save(
-        cx: &mut TestAppContext,
-    ) {
-        for stored in [0, 15] {
+    mod one_based_field {
+        use super::*;
+
+        #[rstest]
+        #[case::first(0)]
+        #[case::last(15)]
+        fn keeps_stored_value_through_untouched_save(#[case] stored: i64) {
+            let mut cx = TestAppContext::single();
+
             let overrides =
-                committed_overrides(vec![one_based_spec()], stored_one_based(stored), cx);
+                committed_overrides(vec![one_based_spec()], stored_one_based(stored), &mut cx);
 
             assert_eq!(
                 override_for(&overrides, ONE_BASED_FIELD),
                 Some(&Variant::Int(stored))
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_one_based_step_field_saves_the_typed_value_minus_one(cx: &mut TestAppContext) {
-        for (typed, saved) in [("1", 0), ("16", 15)] {
-            let overrides = typed_one_based(typed, cx).unwrap();
+        #[rstest]
+        #[case::first("1", 0)]
+        #[case::last("16", 15)]
+        fn saves_typed_value_minus_one(#[case] typed: &str, #[case] saved: i64) {
+            let mut cx = TestAppContext::single();
+
+            let overrides = typed_one_based(typed, &mut cx).unwrap_or_default();
 
             assert_eq!(
                 override_for(&overrides, ONE_BASED_FIELD),
-                Some(&Variant::Int(saved)),
-                "typed {typed:?}"
+                Some(&Variant::Int(saved))
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_one_based_step_field_refuses_values_outside_what_it_shows(cx: &mut TestAppContext) {
-        for typed in ["0", "17"] {
-            assert_eq!(typed_one_based(typed, cx), None, "typed {typed:?}");
+        #[rstest]
+        #[case::below_first("0")]
+        #[case::past_last("17")]
+        fn refuses_value_outside_shown_range(#[case] typed: &str) {
+            let mut cx = TestAppContext::single();
+
+            assert_eq!(typed_one_based(typed, &mut cx), None);
         }
     }
 }

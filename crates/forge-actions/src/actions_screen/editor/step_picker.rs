@@ -213,74 +213,88 @@ impl ActionEditor {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn every_step_item_carries_its_runners_search_text_as_keywords() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let (_, steps) = crate::test_support::every_registry_entry().await;
+    mod step_groups {
+        use rstest::rstest;
 
-        let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
+        use super::*;
 
-        let carried: HashMap<String, String> = groups
-            .iter()
-            .flat_map(|group| group.items.iter())
-            .map(|item| (item.id.to_string(), item.keywords.to_string()))
-            .collect();
-        for runner in steps.all() {
-            assert_eq!(
-                carried
-                    .get(&format!("step-{}", runner.id()))
-                    .map(String::as_str),
-                Some(runner.search_text()),
-                "{}",
-                runner.id()
-            );
+        #[tokio::test]
+        async fn item_keywords_carry_runner_search_text() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (_, steps) = crate::test_support::every_registry_entry().await;
+
+            let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
+
+            let carried: HashMap<String, String> = groups
+                .iter()
+                .flat_map(|group| group.items.iter())
+                .map(|item| (item.id.to_string(), item.keywords.to_string()))
+                .collect();
+            for runner in steps.all() {
+                assert_eq!(
+                    carried
+                        .get(&format!("step-{}", runner.id()))
+                        .map(String::as_str),
+                    Some(runner.search_text()),
+                    "{}",
+                    runner.id()
+                );
+            }
         }
-    }
 
-    #[tokio::test]
-    async fn an_abort_query_finds_the_cancel_raid_step_only_through_keywords() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let (_, steps) = crate::test_support::every_registry_entry().await;
-        let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
+        #[tokio::test]
+        async fn abort_query_matches_cancel_raid_only_through_keywords() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (_, steps) = crate::test_support::every_registry_entry().await;
+            let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
 
-        let item = groups
-            .iter()
-            .flat_map(|group| group.items.iter())
-            .find(|item| item.name.as_ref() == "Cancel Raid")
-            .expect("the Cancel Raid step is registered");
+            let item = groups
+                .iter()
+                .flat_map(|group| group.items.iter())
+                .find(|item| item.name.as_ref() == "Cancel Raid")
+                .expect("the Cancel Raid step is registered");
 
-        let query = "abort";
-        assert!(forge_components::contains_folded(&item.keywords, query));
-        assert!(!forge_components::contains_folded(&item.name, query));
-        assert!(!forge_components::contains_folded(&item.desc, query));
-    }
+            let query = "abort";
+            assert!(forge_components::contains_folded(&item.keywords, query));
+            assert!(!forge_components::contains_folded(&item.name, query));
+            assert!(!forge_components::contains_folded(&item.desc, query));
+        }
 
-    #[tokio::test]
-    async fn owned_steps_keep_their_group_scope_label_and_tint() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let palette = forge_components::FORGE_DEFAULT;
-        let (_, steps) = crate::test_support::every_registry_entry().await;
+        #[rstest]
+        #[case::twitch("twitch", "Twitch", forge_components::FORGE_DEFAULT.theme_brand)]
+        #[case::obs("obs", "OBS", forge_components::FORGE_DEFAULT.text_secondary)]
+        #[case::vtube("vtube", "VTube Studio", forge_components::FORGE_DEFAULT.accent_teal)]
+        #[case::discord("discord", "Discord", forge_components::FORGE_DEFAULT.info)]
+        #[case::midi("midi", "MIDI", forge_components::FORGE_DEFAULT.danger)]
+        #[tokio::test]
+        async fn owned_group_carries_scope_styling(
+            #[case] scope: &str,
+            #[case] label: &str,
+            #[case] tint: gpui::Rgba,
+        ) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (_, steps) = crate::test_support::every_registry_entry().await;
 
-        let (groups, _) = build_step_groups(&steps, &palette);
+            let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
 
-        let found = |scope: &str| {
-            groups
+            let found = groups
                 .iter()
                 .find(|group| group.scope.name() == Some(scope))
-                .map(|group| (group.label.to_string(), group.dot_color))
-        };
-        for (scope, label, tint) in [
-            ("twitch", "Twitch", palette.theme_brand),
-            ("obs", "OBS", palette.text_secondary),
-            ("vtube", "VTube Studio", palette.accent_teal),
-            ("discord", "Discord", palette.info),
-            ("midi", "MIDI", palette.danger),
-        ] {
-            assert_eq!(found(scope), Some((label.to_owned(), tint)), "{scope}");
+                .map(|group| (group.label.to_string(), group.dot_color));
+            assert_eq!(found, Some((label.to_owned(), tint)));
         }
-        let scopes: Vec<Option<&str>> = groups.iter().map(|group| group.scope.name()).collect();
-        let mut sorted = scopes.clone();
-        sorted.sort_unstable();
-        assert_eq!(scopes, sorted);
+
+        #[tokio::test]
+        async fn groups_sort_by_scope() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (_, steps) = crate::test_support::every_registry_entry().await;
+
+            let (groups, _) = build_step_groups(&steps, &forge_components::FORGE_DEFAULT);
+
+            let scopes: Vec<Option<&str>> = groups.iter().map(|group| group.scope.name()).collect();
+            let mut sorted = scopes.clone();
+            sorted.sort_unstable();
+            assert_eq!(scopes, sorted);
+        }
     }
 }

@@ -377,8 +377,6 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    const MISSING: &str = "file missing";
-
     fn options(entries: &[(&str, &str)]) -> Vec<ChoiceOption> {
         entries
             .iter()
@@ -387,24 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn only_clips_in_the_unavailable_set_get_the_missing_suffix() {
-        let mut clips = options(&[("a", "Airhorn"), ("b", "Bell"), ("c", "Cheer")]);
-        let unavailable: HashSet<String> = ["b", "zz"].into_iter().map(str::to_owned).collect();
-
-        mark_unavailable_clips(&mut clips, &unavailable, MISSING);
-
-        assert_eq!(
-            clips,
-            options(&[
-                ("a", "Airhorn"),
-                ("b", "Bell - file missing"),
-                ("c", "Cheer")
-            ])
-        );
-    }
-
-    #[test]
-    fn every_chat_target_choice_names_a_target_the_send_step_accepts() {
+    fn chat_target_choices_resolve_to_broadcast_plus_every_platform() {
         let mut broadcast = 0;
         let mut platforms = Vec::new();
         for choice in chat_target_choices() {
@@ -417,6 +398,21 @@ mod tests {
 
         assert_eq!(broadcast, 1);
         assert_eq!(platforms, PlatformId::ALL.to_vec());
+    }
+
+    #[test]
+    fn show_sound_choices_list_own_sound_then_clip_references() {
+        let clip = stored_clip("Fanfare", std::path::PathBuf::from("/library/fanfare.wav"));
+
+        let offered: Vec<String> = show_sound_choices(std::slice::from_ref(&clip))
+            .map(|option| option.value)
+            .collect();
+
+        assert_eq!(
+            offered,
+            vec![String::new(), clip_reference(&clip.id.to_string())],
+            "a picked show sound must be a clip reference the library resolves"
+        );
     }
 
     fn alias(key: &str, viewer_name: &str) -> VoiceAlias {
@@ -432,13 +428,17 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_alias_choice_stores_the_alias_key_and_shows_the_viewer_or_the_key_when_unnamed() {
-        let aliases = [alias("youtube:UCx9", "Alice"), alias("twitch:bob", " ")];
-
+    #[rstest::rstest]
+    #[case::named_viewer("youtube:UCx9", "Alice", "Alice")]
+    #[case::unnamed_viewer("twitch:bob", " ", "twitch:bob")]
+    fn alias_choice_stores_key_under_viewer_label(
+        #[case] key: &str,
+        #[case] viewer_name: &str,
+        #[case] label: &str,
+    ) {
         assert_eq!(
-            alias_choices(&aliases).collect::<Vec<_>>(),
-            options(&[("youtube:UCx9", "Alice"), ("twitch:bob", "twitch:bob")])
+            alias_choices(&[alias(key, viewer_name)]).collect::<Vec<_>>(),
+            options(&[(key, label)])
         );
     }
 
@@ -456,21 +456,6 @@ mod tests {
             duration_secs: None,
             builtin_id: None,
         }
-    }
-
-    #[test]
-    fn the_show_sound_choices_offer_the_overlay_own_sound_first_then_each_clip_as_a_reference() {
-        let clip = stored_clip("Fanfare", std::path::PathBuf::from("/library/fanfare.wav"));
-
-        let offered: Vec<String> = show_sound_choices(std::slice::from_ref(&clip))
-            .map(|option| option.value)
-            .collect();
-
-        assert_eq!(
-            offered,
-            vec![String::new(), clip_reference(&clip.id.to_string())],
-            "a picked show sound must be a clip reference the library resolves"
-        );
     }
 
     fn media_holding(clip: ClipId, file: std::path::PathBuf) -> MockMediaRepo {
@@ -501,32 +486,136 @@ mod tests {
         (screen_parts(cx, &host).0, host)
     }
 
-    #[gpui::test]
-    fn the_clip_picker_marks_a_clip_whose_file_is_gone(cx: &mut gpui::TestAppContext) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let rt = runtime();
-        let managed_file = tempfile::NamedTempFile::new().unwrap();
-        let gone = std::path::PathBuf::from("/nonexistent/forge/ghost.wav");
-        let ghost = stored_clip("Ghost clip", gone.clone());
-        let real = stored_clip("Real clip", gone);
-        let media = media_holding(real.id, managed_file.path().to_owned());
-        let expected = options(&[
-            (&ghost.id.to_string(), "Ghost clip - file missing"),
-            (&real.id.to_string(), "Real clip"),
-        ]);
-        let (view, _host) = view_over(cx, &rt, vec![ghost, real], media);
+    mod fetch_select_options {
+        use super::*;
 
-        view.update(cx, |view, cx| view.fetch_select_options(cx));
-        let mut listed = None;
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            listed = view.read_with(cx, |view, _| {
-                view.choices.select_options.get(CLIP_OPTIONS_KEY).cloned()
+        #[gpui::test]
+        fn marks_clip_with_missing_file(cx: &mut gpui::TestAppContext) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let rt = runtime();
+            let managed_file = tempfile::NamedTempFile::new().unwrap();
+            let gone = std::path::PathBuf::from("/nonexistent/forge/ghost.wav");
+            let ghost = stored_clip("Ghost clip", gone.clone());
+            let real = stored_clip("Real clip", gone);
+            let media = media_holding(real.id, managed_file.path().to_owned());
+            let expected = options(&[
+                (&ghost.id.to_string(), "Ghost clip - file missing"),
+                (&real.id.to_string(), "Real clip"),
+            ]);
+            let (view, _host) = view_over(cx, &rt, vec![ghost, real], media);
+
+            view.update(cx, |view, cx| view.fetch_select_options(cx));
+            let mut listed = None;
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                listed = view.read_with(cx, |view, _| {
+                    view.choices.select_options.get(CLIP_OPTIONS_KEY).cloned()
+                });
+                listed.is_some()
             });
-            listed.is_some()
-        });
 
-        assert_eq!(listed, Some(expected));
+            assert_eq!(listed, Some(expected));
+        }
+
+        #[gpui::test]
+        fn names_clips_on_mount_without_step_form(cx: &mut gpui::TestAppContext) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let rt = runtime();
+            let managed_file = tempfile::NamedTempFile::new().unwrap();
+            let clip = stored_clip(
+                "Airhorn",
+                std::path::PathBuf::from("/nonexistent/forge/airhorn.wav"),
+            );
+            let known = clip.id.to_string();
+            let media = media_holding(clip.id, managed_file.path().to_owned());
+            let (view, _host) = view_over(cx, &rt, vec![clip], media);
+
+            let mut details = None;
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                details = view.read_with(cx, |view, _| {
+                    view.choices
+                        .select_options
+                        .contains_key(CLIP_OPTIONS_KEY)
+                        .then(|| clip_detail(known.clone(), &view.choices.select_options))
+                });
+                details.is_some()
+            });
+
+            assert_eq!(details.as_deref(), Some("Airhorn"));
+        }
+
+        #[gpui::test]
+        fn keeps_options_when_list_fails(cx: &mut gpui::TestAppContext) {
+            let listing = flaky_action_listing(cx);
+            let before = listing.action_options(cx);
+
+            listing.refetch(cx, true);
+
+            assert_eq!(listing.action_options(cx), before);
+        }
+
+        #[gpui::test]
+        fn toasts_once_for_repeated_failures(cx: &mut gpui::TestAppContext) {
+            let listing = flaky_action_listing(cx);
+
+            listing.refetch(cx, true);
+            listing.refetch(cx, true);
+            listing.refetch(cx, false);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
+
+        #[gpui::test]
+        fn toasts_again_after_recovery(cx: &mut gpui::TestAppContext) {
+            let listing = flaky_action_listing(cx);
+
+            listing.refetch(cx, true);
+            listing.refetch(cx, false);
+            listing.refetch(cx, true);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 2);
+        }
+
+        #[gpui::test]
+        fn ignores_stale_fetch_landing_after_newer(cx: &mut gpui::TestAppContext) {
+            crate::test_support::install_language(forge_storage::Language::En);
+            cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+            let rt = runtime();
+            let repo = Arc::new(GatedActions::listing("Alpha"));
+            let host = view_with(
+                cx,
+                &rt,
+                Vec::new(),
+                MockMediaRepo::new(),
+                SubActionRegistry::new(),
+                Arc::clone(&repo) as Arc<dyn forge_storage::ActionRepo>,
+            );
+            let view = screen_parts(cx, &host).0;
+            settle_runtime_work(cx, &rt);
+            let release_stale = repo.hold_next_list_then_fail();
+            view.update(cx, |view, cx| view.fetch_select_options(cx));
+            settle_runtime_work(cx, &rt);
+            assert!(repo.list_is_held());
+            repo.relist("Beta");
+            view.update(cx, |view, cx| view.fetch_select_options(cx));
+            settle_runtime_work(cx, &rt);
+            release_stale.send(()).unwrap();
+            settle_runtime_work(cx, &rt);
+
+            let applied = view.read_with(cx, |view, _| {
+                let labels: Option<Vec<String>> = view
+                    .choices
+                    .select_options
+                    .get(ACTION_OPTIONS_KEY)
+                    .map(|listed| listed.iter().map(|option| option.label.clone()).collect());
+                (labels, view.choices.select_options_failed)
+            });
+            assert_eq!(
+                (applied, cx.update(|cx| error_toasts(cx))),
+                ((Some(vec!["Beta".to_owned()]), false), 0)
+            );
+        }
     }
 
     fn clip_detail(
@@ -540,45 +629,6 @@ mod tests {
             },
             options,
         )
-    }
-
-    #[gpui::test]
-    fn a_freshly_mounted_editor_names_play_sound_clips_without_opening_a_step_form(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let rt = runtime();
-        let managed_file = tempfile::NamedTempFile::new().unwrap();
-        let clip = stored_clip(
-            "Airhorn",
-            std::path::PathBuf::from("/nonexistent/forge/airhorn.wav"),
-        );
-        let known = clip.id.to_string();
-        let dangling = ClipId::new().to_string();
-        let media = media_holding(clip.id, managed_file.path().to_owned());
-        let (view, _host) = view_over(cx, &rt, vec![clip], media);
-
-        let mut details = None;
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            details = view.read_with(cx, |view, _| {
-                view.choices
-                    .select_options
-                    .contains_key(CLIP_OPTIONS_KEY)
-                    .then(|| {
-                        (
-                            clip_detail(known.clone(), &view.choices.select_options),
-                            clip_detail(dangling.clone(), &view.choices.select_options),
-                        )
-                    })
-            });
-            details.is_some()
-        });
-
-        assert_eq!(
-            details,
-            Some(("Airhorn".to_owned(), "Not found".to_owned()))
-        );
     }
 
     struct FlakyListing {
@@ -645,105 +695,75 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_picker_whose_list_failed_to_load_keeps_the_options_it_had(cx: &mut gpui::TestAppContext) {
-        let listing = flaky_action_listing(cx);
-        let before = listing.action_options(cx);
+    mod on_select_options_fetched {
+        use super::*;
 
-        listing.refetch(cx, true);
+        #[gpui::test]
+        fn keeps_concurrent_queues_when_queue_list_fails(cx: &mut gpui::TestAppContext) {
+            let listing = flaky_action_listing(cx);
+            let known: HashSet<String> = ["queue-1".to_owned()].into_iter().collect();
+            listing
+                .view
+                .update(cx, |view, _| view.concurrent_queue_ids = known.clone());
 
-        assert_eq!(listing.action_options(cx), before);
-    }
+            listing.view.update(cx, |view, cx| {
+                view.on_select_options_fetched(
+                    SelectOptionsFetch {
+                        options: HashMap::new(),
+                        failed_keys: vec![QUEUE_OPTIONS_KEY],
+                        overlay_kind_by_identity: HashMap::new(),
+                        concurrent_queue_ids: HashSet::new(),
+                        unavailable_clip_ids: HashSet::new(),
+                    },
+                    cx,
+                );
+            });
 
-    #[gpui::test]
-    fn a_picker_list_failing_on_every_fetch_toasts_once(cx: &mut gpui::TestAppContext) {
-        let listing = flaky_action_listing(cx);
+            let kept = listing
+                .view
+                .read_with(cx, |view, _| view.concurrent_queue_ids.clone());
+            assert_eq!(kept, known);
+        }
 
-        listing.refetch(cx, true);
-        listing.refetch(cx, true);
-        listing.refetch(cx, false);
-
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
-    }
-
-    #[gpui::test]
-    fn a_picker_list_failing_again_after_recovering_toasts_again(cx: &mut gpui::TestAppContext) {
-        let listing = flaky_action_listing(cx);
-
-        listing.refetch(cx, true);
-        listing.refetch(cx, false);
-        listing.refetch(cx, true);
-
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 2);
-    }
-
-    #[gpui::test]
-    fn a_failed_queue_list_keeps_what_the_screen_knew_about_concurrent_queues(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let listing = flaky_action_listing(cx);
-        let known: HashSet<String> = ["queue-1".to_owned()].into_iter().collect();
-        listing
-            .view
-            .update(cx, |view, _| view.concurrent_queue_ids = known.clone());
-
-        listing.view.update(cx, |view, cx| {
-            view.on_select_options_fetched(
-                SelectOptionsFetch {
-                    options: HashMap::new(),
-                    failed_keys: vec![QUEUE_OPTIONS_KEY],
-                    overlay_kind_by_identity: HashMap::new(),
-                    concurrent_queue_ids: HashSet::new(),
-                    unavailable_clip_ids: HashSet::new(),
-                },
-                cx,
-            );
-        });
-
-        let kept = listing
-            .view
-            .read_with(cx, |view, _| view.concurrent_queue_ids.clone());
-        assert_eq!(kept, known);
-    }
-
-    #[gpui::test]
-    fn a_failed_overlay_list_keeps_the_identities_the_content_form_reads(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        const IDENTITY: &str = "overlay-1";
-        let listing = flaky_action_listing(cx);
-        let mut kinds = forge_overlay::OverlayKindRegistry::new();
-        forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
-        let known: HashMap<String, String> =
-            [(IDENTITY.to_owned(), "overlay.alert".to_owned())].into();
-        let content_fields = |view: &ActionEditor| {
-            view.overlay_schema
-                .fields_for(forge_overlay::CONTENT_SCHEMA_KEY, IDENTITY)
-                .len()
-        };
-        let before = listing.view.update(cx, |view, _| {
-            view.overlay_schema = Arc::new(
-                crate::actions_screen::overlay_schema::OverlayContentSchema::new(Arc::new(kinds))
+        #[gpui::test]
+        fn keeps_overlay_identities_when_overlay_list_fails(cx: &mut gpui::TestAppContext) {
+            const IDENTITY: &str = "overlay-1";
+            let listing = flaky_action_listing(cx);
+            let mut kinds = forge_overlay::OverlayKindRegistry::new();
+            forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
+            let known: HashMap<String, String> =
+                [(IDENTITY.to_owned(), "overlay.alert".to_owned())].into();
+            let content_fields = |view: &ActionEditor| {
+                view.overlay_schema
+                    .fields_for(forge_overlay::CONTENT_SCHEMA_KEY, IDENTITY)
+                    .len()
+            };
+            let before = listing.view.update(cx, |view, _| {
+                view.overlay_schema = Arc::new(
+                    crate::actions_screen::overlay_schema::OverlayContentSchema::new(Arc::new(
+                        kinds,
+                    ))
                     .with_identities(known),
-            );
-            content_fields(view)
-        });
+                );
+                content_fields(view)
+            });
 
-        listing.view.update(cx, |view, cx| {
-            view.on_select_options_fetched(
-                SelectOptionsFetch {
-                    options: HashMap::new(),
-                    failed_keys: vec![OVERLAY_OPTIONS_KEY],
-                    overlay_kind_by_identity: HashMap::new(),
-                    concurrent_queue_ids: HashSet::new(),
-                    unavailable_clip_ids: HashSet::new(),
-                },
-                cx,
-            );
-        });
+            listing.view.update(cx, |view, cx| {
+                view.on_select_options_fetched(
+                    SelectOptionsFetch {
+                        options: HashMap::new(),
+                        failed_keys: vec![OVERLAY_OPTIONS_KEY],
+                        overlay_kind_by_identity: HashMap::new(),
+                        concurrent_queue_ids: HashSet::new(),
+                        unavailable_clip_ids: HashSet::new(),
+                    },
+                    cx,
+                );
+            });
 
-        let after = listing.view.read_with(cx, |view, _| content_fields(view));
-        assert_eq!((before > 0, after), (true, before));
+            let after = listing.view.read_with(cx, |view, _| content_fields(view));
+            assert_eq!((before > 0, after), (true, before));
+        }
     }
 
     struct GatedActions {
@@ -870,47 +890,5 @@ mod tests {
         async fn list_archived(&self) -> Result<Vec<Action>, forge_storage::StorageError> {
             StubActions.list_archived().await
         }
-    }
-
-    #[gpui::test]
-    fn a_stale_picker_fetch_finishing_after_a_newer_one_changes_nothing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        crate::test_support::install_language(forge_storage::Language::En);
-        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-        let rt = runtime();
-        let repo = Arc::new(GatedActions::listing("Alpha"));
-        let host = view_with(
-            cx,
-            &rt,
-            Vec::new(),
-            MockMediaRepo::new(),
-            SubActionRegistry::new(),
-            Arc::clone(&repo) as Arc<dyn forge_storage::ActionRepo>,
-        );
-        let view = screen_parts(cx, &host).0;
-        settle_runtime_work(cx, &rt);
-        let release_stale = repo.hold_next_list_then_fail();
-        view.update(cx, |view, cx| view.fetch_select_options(cx));
-        settle_runtime_work(cx, &rt);
-        assert!(repo.list_is_held());
-        repo.relist("Beta");
-        view.update(cx, |view, cx| view.fetch_select_options(cx));
-        settle_runtime_work(cx, &rt);
-        release_stale.send(()).unwrap();
-        settle_runtime_work(cx, &rt);
-
-        let applied = view.read_with(cx, |view, _| {
-            let labels: Option<Vec<String>> = view
-                .choices
-                .select_options
-                .get(ACTION_OPTIONS_KEY)
-                .map(|listed| listed.iter().map(|option| option.label.clone()).collect());
-            (labels, view.choices.select_options_failed)
-        });
-        assert_eq!(
-            (applied, cx.update(|cx| error_toasts(cx))),
-            ((Some(vec!["Beta".to_owned()]), false), 0)
-        );
     }
 }

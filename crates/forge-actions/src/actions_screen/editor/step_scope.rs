@@ -59,6 +59,7 @@ fn scope_at(
 mod tests {
     use forge_registry::{CASE_CHAIN_KEY, FormField, ProducedVariable, SubActionIo};
     use forge_types::{SubActionConfig, Variant, VariantKind};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{StubStep, action_running};
@@ -178,46 +179,38 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn the_edited_step_index_applies_to_the_innermost_chain_of_the_nav_path() {
-        let inside_branch = [frame(1, THEN_KEY, None)];
-        for (nav_path, target, expected, case) in [
-            (&[][..], SubFormTarget::Edit(1), vec!["before"], "root edit"),
-            (
-                &[][..],
-                SubFormTarget::Add,
-                vec!["before", "inner_a", "inner_b", "inner_c"],
-                "root add",
-            ),
-            (
-                &inside_branch[..],
-                SubFormTarget::Edit(0),
-                vec!["before"],
-                "edit the first step inside a branch",
-            ),
-            (
-                &inside_branch[..],
-                SubFormTarget::Edit(1),
-                vec!["before", "inner_a"],
-                "edit inside a branch",
-            ),
-            (
-                &inside_branch[..],
-                SubFormTarget::Add,
-                vec!["before", "inner_a", "inner_b", "inner_c"],
-                "add inside a branch",
-            ),
-        ] {
-            assert_eq!(
-                names_at(branch_root(), nav_path, target),
-                expected,
-                "{case}"
-            );
-        }
+    fn inside_branch() -> Vec<nav::NavFrame> {
+        vec![frame(1, THEN_KEY, None)]
+    }
+
+    #[rstest]
+    #[case::root_edit(Vec::new(), SubFormTarget::Edit(1), vec!["before"])]
+    #[case::root_add(
+        Vec::new(),
+        SubFormTarget::Add,
+        vec!["before", "inner_a", "inner_b", "inner_c"]
+    )]
+    #[case::first_step_in_branch(inside_branch(), SubFormTarget::Edit(0), vec!["before"])]
+    #[case::later_step_in_branch(
+        inside_branch(),
+        SubFormTarget::Edit(1),
+        vec!["before", "inner_a"]
+    )]
+    #[case::add_in_branch(
+        inside_branch(),
+        SubFormTarget::Add,
+        vec!["before", "inner_a", "inner_b", "inner_c"]
+    )]
+    fn scope_reads_edited_index_in_innermost_chain(
+        #[case] nav_path: Vec<nav::NavFrame>,
+        #[case] target: SubFormTarget,
+        #[case] expected: Vec<&str>,
+    ) {
+        assert_eq!(names_at(branch_root(), &nav_path, target), expected);
     }
 
     #[test]
-    fn a_step_inside_a_case_sees_only_its_own_cases_earlier_steps() {
+    fn scope_in_case_holds_only_own_case_earlier_steps() {
         let root = vec![
             text("before"),
             holding(
@@ -239,14 +232,13 @@ mod tests {
         Variant::String("not a step".to_owned())
     }
 
-    #[test]
-    fn stored_positions_skip_unreadable_entries_when_choosing_the_earlier_steps() {
+    fn root_with_unreadable_entries() -> Vec<SubActionStep> {
         let nested = holding(
             BRANCH,
             THEN_KEY,
             Variant::Array(vec![forge_registry::encode_step(&text("deepest"))]),
         );
-        let root = vec![
+        vec![
             text("before"),
             holding(
                 BRANCH,
@@ -259,30 +251,33 @@ mod tests {
                     forge_registry::encode_step(&text("inner_after")),
                 ]),
             ),
-        ];
-        let inside_branch = [frame(1, THEN_KEY, None)];
-        let inside_nested = [frame(1, THEN_KEY, None), frame(3, THEN_KEY, None)];
-        for (nav_path, target, expected, case) in [
-            (
-                &inside_branch[..],
-                SubFormTarget::Edit(4),
-                vec!["before", "inner_a", "deepest"],
-                "edit after unreadable entries",
-            ),
-            (
-                &inside_nested[..],
-                SubFormTarget::Edit(0),
-                vec!["before", "inner_a"],
-                "enclosing step after unreadable entries",
-            ),
-            (
-                &inside_branch[..],
-                SubFormTarget::Add,
-                vec!["before", "inner_a", "deepest", "inner_after"],
-                "add at the end of a chain with unreadable entries",
-            ),
-        ] {
-            assert_eq!(names_at(root.clone(), nav_path, target), expected, "{case}");
-        }
+        ]
+    }
+
+    #[rstest]
+    #[case::edit_after_unreadable_entries(
+        inside_branch(),
+        SubFormTarget::Edit(4),
+        vec!["before", "inner_a", "deepest"]
+    )]
+    #[case::enclosing_step_after_unreadable_entries(
+        vec![frame(1, THEN_KEY, None), frame(3, THEN_KEY, None)],
+        SubFormTarget::Edit(0),
+        vec!["before", "inner_a"]
+    )]
+    #[case::add_at_end(
+        inside_branch(),
+        SubFormTarget::Add,
+        vec!["before", "inner_a", "deepest", "inner_after"]
+    )]
+    fn scope_skips_unreadable_entries_at_stored_positions(
+        #[case] nav_path: Vec<nav::NavFrame>,
+        #[case] target: SubFormTarget,
+        #[case] expected: Vec<&str>,
+    ) {
+        assert_eq!(
+            names_at(root_with_unreadable_entries(), &nav_path, target),
+            expected
+        );
     }
 }

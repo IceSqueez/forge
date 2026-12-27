@@ -45,6 +45,7 @@ mod tests {
     };
     use forge_storage::Language;
     use forge_types::{ArgStack, MessageCode, MessageRef, SubActionTelemetry};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::install_language;
@@ -136,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn a_config_the_runner_accepts_is_not_rejected() {
+    fn returns_none_when_runner_accepts() {
         let verdict = step_rejection(
             &Verdict(None, Vec::new()),
             &config(&[("clip_id", "")]),
@@ -147,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn a_problem_on_a_form_field_is_attributed_to_it_with_only_the_reason() {
+    fn attributes_field_problem_to_field_with_reason_alone() {
         assert_eq!(
             rejection(clip_required(), &[]),
             Some(StepRejection {
@@ -158,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn a_problem_on_a_key_the_form_does_not_show_goes_to_the_footer_naming_the_key() {
+    fn footer_names_key_missing_from_form() {
         let problem = ConfigProblem::field("volume", ConfigReason::NotANumber);
 
         assert_eq!(
@@ -171,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn a_footer_problem_names_a_key_the_runner_declares_by_its_label() {
+    fn footer_names_declared_key_by_label() {
         let volume = FormField::Slider {
             key: "volume",
             label: "Volume (0-100)",
@@ -191,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_config_problem_goes_to_the_footer_as_the_reason_alone() {
+    fn footer_shows_whole_config_reason_alone() {
         let problem = ConfigProblem::whole(ConfigReason::NotANumber);
 
         assert_eq!(
@@ -203,45 +204,44 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_coded_reason_is_rendered_on_the_field_or_in_the_footer() {
+    #[rstest]
+    #[case::on_field(Some("clip_id"))]
+    #[case::in_footer(None)]
+    fn renders_coded_reason(#[case] field_key: Option<&str>) {
         let coded = ConfigReason::Coded(MessageRef::new(MessageCode::from_static(
             "config",
             "not_a_step_list",
         )));
-        for (problem, field_key) in [
-            (
-                ConfigProblem::field("clip_id", coded.clone()),
-                Some("clip_id".to_owned()),
-            ),
-            (ConfigProblem::whole(coded), None),
-        ] {
-            assert_eq!(
-                rejection(problem, &[]),
-                Some(StepRejection {
-                    field_key,
-                    message: "Must be a list of steps".to_owned(),
-                })
-            );
-        }
+        let problem = match field_key {
+            Some(key) => ConfigProblem::field(key, coded),
+            None => ConfigProblem::whole(coded),
+        };
+
+        assert_eq!(
+            rejection(problem, &[]),
+            Some(StepRejection {
+                field_key: field_key.map(str::to_owned),
+                message: "Must be a list of steps".to_owned(),
+            })
+        );
+    }
+
+    #[rstest]
+    #[case::whole_variable("%clip.id%")]
+    #[case::embedded_variable("intro %clip.id%")]
+    fn defers_field_check_when_field_holds_variable(#[case] value: &str) {
+        assert_eq!(rejection(clip_required(), &[("clip_id", value)]), None);
+    }
+
+    #[rstest]
+    #[case::percent_text("50% off")]
+    #[case::empty("")]
+    fn rejects_field_without_variable(#[case] value: &str) {
+        assert!(rejection(clip_required(), &[("clip_id", value)]).is_some());
     }
 
     #[test]
-    fn a_variable_in_the_named_field_defers_the_check_to_run_time() {
-        for (value, rejected) in [
-            ("%clip.id%", false),
-            ("intro %clip.id%", false),
-            ("50% off", true),
-            ("", true),
-        ] {
-            let verdict = rejection(clip_required(), &[("clip_id", value)]);
-
-            assert_eq!(verdict.is_some(), rejected, "clip_id = {value:?}");
-        }
-    }
-
-    #[test]
-    fn a_variable_in_another_field_does_not_excuse_the_named_field() {
+    fn rejects_field_despite_variable_elsewhere() {
         let verdict = rejection(clip_required(), &[("clip_id", ""), ("text", "%user%")]);
 
         assert_eq!(
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn a_variable_anywhere_defers_a_whole_config_rejection() {
+    fn defers_whole_config_rejection_when_any_field_holds_variable() {
         let verdict = rejection(
             ConfigProblem::whole(ConfigReason::NotANumber),
             &[("clip_id", ""), ("text", "%user%")],

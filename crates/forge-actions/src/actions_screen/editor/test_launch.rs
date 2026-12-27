@@ -154,29 +154,37 @@ mod tests {
         toasts(cx).into_iter().map(|(kind, _)| kind).collect()
     }
 
-    #[gpui::test]
-    fn running_the_test_again_mid_run_opens_a_new_run_and_reports_the_old_one_in_a_toast(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = WatchedRig::new(cx);
-        let editor = editor_over(cx, &rig);
-        let first = running_test(cx, &rig, &editor);
+    mod run_again_mid_run {
+        use super::*;
 
-        first.update(cx, press_run_again);
-        let second = editor
-            .read_with(cx, |editor, _| editor.test_run_modal())
-            .expect("the relaunched test run is showing");
-        rig.open_gate();
-        rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+        #[gpui::test]
+        fn opens_new_run(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let editor = editor_over(cx, &rig);
+            let first = running_test(cx, &rig, &editor);
 
-        assert_eq!(
-            (second.entity_id() != first.entity_id(), toast_kinds(cx)),
-            (true, vec![ToastKind::Success])
-        );
+            first.update(cx, press_run_again);
+
+            let second = editor.read_with(cx, |editor, _| editor.test_run_modal());
+            assert!(second.is_some_and(|second| second.entity_id() != first.entity_id()));
+        }
+
+        #[gpui::test]
+        fn reports_old_run_in_toast(cx: &mut gpui::TestAppContext) {
+            let rig = WatchedRig::new(cx);
+            let editor = editor_over(cx, &rig);
+            let first = running_test(cx, &rig, &editor);
+            first.update(cx, press_run_again);
+
+            rig.open_gate();
+            rig.settle_until(cx, |cx| !toasts(cx).is_empty());
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
     }
 
     #[gpui::test]
-    fn leaving_the_editor_mid_run_reports_the_test_end_in_a_toast(cx: &mut gpui::TestAppContext) {
+    fn leaving_editor_mid_run_reports_test_end_in_toast(cx: &mut gpui::TestAppContext) {
         let rig = WatchedRig::new(cx);
         let editor = editor_over(cx, &rig);
         running_test(cx, &rig, &editor);

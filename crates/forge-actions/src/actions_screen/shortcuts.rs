@@ -165,85 +165,113 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn the_new_action_shortcut_opens_a_blank_action_form(cx: &mut TestAppContext) {
-        let screen = Rig::mount(cx);
+    mod new_action_shortcut {
+        use super::*;
 
-        screen.press_new_action(cx);
+        #[gpui::test]
+        fn opens_blank_form(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
 
-        let blank = screen.view.read_with(cx, |view, cx| {
-            view.modals.action_form.as_ref().map(|host| {
-                let form = host.view.read(cx);
-                (form.editing_id(), form.name_text(cx))
-            })
-        });
-        assert_eq!(blank, Some((None, String::new())));
+            screen.press_new_action(cx);
+
+            let blank = screen.view.read_with(cx, |view, cx| {
+                view.modals.action_form.as_ref().map(|host| {
+                    let form = host.view.read(cx);
+                    (form.editing_id(), form.name_text(cx))
+                })
+            });
+            assert_eq!(blank, Some((None, String::new())));
+        }
+
+        #[gpui::test]
+        fn opens_nothing_under_delete_prompt(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.ask_delete(cx);
+
+            screen.press_new_action(cx);
+
+            assert!(!screen.form_open(cx));
+        }
     }
 
-    #[gpui::test]
-    fn the_new_action_shortcut_under_a_delete_prompt_opens_nothing(cx: &mut TestAppContext) {
-        let screen = Rig::mount(cx);
-        screen.ask_delete(cx);
+    mod save_shortcut {
+        use rstest::rstest;
 
-        screen.press_new_action(cx);
+        use super::*;
 
-        assert!(!screen.form_open(cx));
-    }
+        #[gpui::test]
+        fn stores_named_form_with_queue(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.press_new_action(cx);
+            screen.fill_action_form(cx, "Hydrate", true);
 
-    #[gpui::test]
-    fn the_save_shortcut_stores_an_action_form_only_when_its_create_button_is_enabled(
-        cx: &mut TestAppContext,
-    ) {
-        for (name, with_queue, stored, case) in [
-            ("Hydrate", true, true, "named with a queue"),
-            ("", true, false, "blank name"),
-            ("   ", true, false, "whitespace name"),
-            ("Hydrate", false, false, "no queue listed yet"),
-        ] {
+            screen.press_save(cx);
+
+            assert_eq!((screen.saved(), screen.form_open(cx)), (1, false));
+        }
+
+        #[rstest]
+        #[case::blank_name("", true)]
+        #[case::whitespace_name("   ", true)]
+        #[case::no_queue_listed("Hydrate", false)]
+        fn keeps_form_open_unsaved_when_create_disabled(
+            #[case] name: &str,
+            #[case] with_queue: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
             let screen = Rig::mount(cx);
             screen.press_new_action(cx);
             screen.fill_action_form(cx, name, with_queue);
 
             screen.press_save(cx);
 
-            assert_eq!(
-                (screen.saved(), screen.form_open(cx)),
-                (usize::from(stored), !stored),
-                "{case}"
-            );
+            assert_eq!((screen.saved(), screen.form_open(cx)), (0, true));
+        }
+
+        #[gpui::test]
+        fn raises_no_error_toast_without_queue(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.press_new_action(cx);
+            screen.fill_action_form(cx, "Hydrate", false);
+
+            screen.press_save(cx);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
+        }
+
+        #[gpui::test]
+        fn stores_nothing_without_dialog(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.open_action(cx);
+
+            screen.press_save(cx);
+
+            assert_eq!(screen.saved(), 0);
         }
     }
 
-    #[gpui::test]
-    fn the_save_shortcut_without_a_queue_raises_no_error_toast(cx: &mut TestAppContext) {
-        let screen = Rig::mount(cx);
-        screen.press_new_action(cx);
-        screen.fill_action_form(cx, "Hydrate", false);
+    mod run_shortcut {
+        use rstest::rstest;
 
-        screen.press_save(cx);
+        use super::*;
 
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
-    }
+        #[gpui::test]
+        fn opens_test_run_for_open_action(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.open_action(cx);
 
-    #[gpui::test]
-    fn the_save_shortcut_with_no_dialog_open_stores_nothing(cx: &mut TestAppContext) {
-        let screen = Rig::mount(cx);
-        screen.open_action(cx);
+            screen.press_run(cx);
 
-        screen.press_save(cx);
+            assert!(screen.test_run_open(cx));
+        }
 
-        assert_eq!(screen.saved(), 0);
-    }
-
-    #[gpui::test]
-    fn the_run_shortcut_opens_a_test_run_only_for_an_open_action_with_no_dialog(
-        cx: &mut TestAppContext,
-    ) {
-        for (open, delete_prompt, runs, case) in [
-            (true, false, true, "open action"),
-            (true, true, false, "delete prompt showing"),
-            (false, false, false, "no action open"),
-        ] {
+        #[rstest]
+        #[case::delete_prompt_showing(true, true)]
+        #[case::no_action_open(false, false)]
+        fn opens_nothing_when_blocked(#[case] open: bool, #[case] delete_prompt: bool) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
             let screen = Rig::mount(cx);
             if open {
                 screen.open_action(cx);
@@ -254,24 +282,24 @@ mod tests {
 
             screen.press_run(cx);
 
-            assert_eq!(screen.test_run_open(cx), runs, "{case}");
+            assert!(!screen.test_run_open(cx));
         }
-    }
 
-    #[gpui::test]
-    fn the_run_shortcut_while_a_test_run_is_showing_keeps_that_run(cx: &mut TestAppContext) {
-        let screen = Rig::mount(cx);
-        screen.open_action(cx);
-        screen.press_run(cx);
-        let first = screen
-            .view
-            .read_with(cx, |view, cx| view.editor.read(cx).test_run_modal());
+        #[gpui::test]
+        fn keeps_showing_test_run(cx: &mut TestAppContext) {
+            let screen = Rig::mount(cx);
+            screen.open_action(cx);
+            screen.press_run(cx);
+            let first = screen
+                .view
+                .read_with(cx, |view, cx| view.editor.read(cx).test_run_modal());
 
-        screen.press_run(cx);
+            screen.press_run(cx);
 
-        let second = screen
-            .view
-            .read_with(cx, |view, cx| view.editor.read(cx).test_run_modal());
-        assert_eq!(second.map(|m| m.entity_id()), first.map(|m| m.entity_id()));
+            let second = screen
+                .view
+                .read_with(cx, |view, cx| view.editor.read(cx).test_run_modal());
+            assert_eq!(second.map(|m| m.entity_id()), first.map(|m| m.entity_id()));
+        }
     }
 }

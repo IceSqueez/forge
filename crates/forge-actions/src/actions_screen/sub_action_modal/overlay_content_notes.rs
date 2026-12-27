@@ -214,41 +214,45 @@ mod tests {
         vcx.update(|_window, cx| form.read(cx).delivered_content_is_blank(cx))
     }
 
-    #[gpui::test]
-    fn untouched_delivered_fields_count_as_blank(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
+    mod delivered_content_blank {
+        use super::*;
 
-        assert_eq!(blank(&form, vcx), Some(true));
-    }
+        #[gpui::test]
+        fn true_for_untouched_fields(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
 
-    #[gpui::test]
-    fn whitespace_only_content_counts_as_blank(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
-        type_into(&form, vcx, "headline", "  \t ");
-        type_into(&form, vcx, "body", "\n  ");
+            assert_eq!(blank(&form, vcx), Some(true));
+        }
 
-        assert_eq!(blank(&form, vcx), Some(true));
-    }
+        #[gpui::test]
+        fn true_for_whitespace_only_content(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
+            type_into(&form, vcx, "headline", "  \t ");
+            type_into(&form, vcx, "body", "\n  ");
 
-    #[gpui::test]
-    fn one_filled_field_makes_the_content_not_blank(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
-        type_into(&form, vcx, "body", "hello");
+            assert_eq!(blank(&form, vcx), Some(true));
+        }
 
-        assert_eq!(blank(&form, vcx), Some(false));
-    }
+        #[gpui::test]
+        fn false_once_one_field_filled(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, text_and_media);
+            type_into(&form, vcx, "body", "hello");
 
-    #[gpui::test]
-    fn a_form_with_only_media_pickers_has_no_content_to_judge(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, media_only);
+            assert_eq!(blank(&form, vcx), Some(false));
+        }
 
-        assert_eq!(blank(&form, vcx), None);
-    }
+        #[gpui::test]
+        fn none_for_media_only_form(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, OVERLAY_SEND_KIND_ID, media_only);
 
-    #[gpui::test]
-    fn another_step_kind_is_never_judged(cx: &mut TestAppContext) {
-        let (form, vcx, _rt) = open(cx, "twitch.chat.send", text_and_media);
+            assert_eq!(blank(&form, vcx), None);
+        }
 
-        assert_eq!(blank(&form, vcx), None);
+        #[gpui::test]
+        fn none_for_other_step_kind(cx: &mut TestAppContext) {
+            let (form, vcx, _rt) = open(cx, "twitch.chat.send", text_and_media);
+
+            assert_eq!(blank(&form, vcx), None);
+        }
     }
 }

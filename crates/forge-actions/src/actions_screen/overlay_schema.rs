@@ -58,6 +58,7 @@ mod tests {
         PLACEHOLDER, PLATFORM, SPEECH, SUBLINE, TARGET, USER_ID, VALUE,
     };
     use forge_overlay::{SHOW_IMAGE, SHOW_SOUND, register_builtin_kinds};
+    use rstest::rstest;
 
     use super::*;
 
@@ -67,75 +68,57 @@ mod tests {
         OverlayContentSchema::new(Arc::new(kinds))
     }
 
-    #[test]
-    fn a_slot_fed_look_takes_no_sends_while_a_delivery_fed_or_unknown_one_does() {
-        let schema = schema();
-
-        for (kind_id, expected) in [
-            ("overlay.latest", false),
-            ("overlay.alert", true),
-            ("overlay.removed_in_a_later_build", true),
-        ] {
-            assert_eq!(schema.takes_sends(kind_id), expected, "{kind_id}");
-        }
+    #[rstest]
+    #[case::slot_fed_look("overlay.latest", false)]
+    #[case::delivery_fed_look("overlay.alert", true)]
+    #[case::unknown_look("overlay.removed_in_a_later_build", true)]
+    fn takes_sends_by_content_feed(#[case] kind_id: &str, #[case] expected: bool) {
+        assert_eq!(schema().takes_sends(kind_id), expected);
     }
 
-    #[test]
-    fn the_send_form_of_each_look_offers_exactly_the_fields_a_show_carries_in_their_order() {
-        let looks = [
-            (
-                "overlay.alert",
-                vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND],
-            ),
-            ("overlay.blank", vec![SPEECH, SHOW_SOUND]),
-            (
-                "overlay.card",
-                vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND],
-            ),
-            (
-                "overlay.chat",
-                vec![
-                    AUTHOR,
-                    AUTHOR_COLOR,
-                    BADGES,
-                    MESSAGE,
-                    PLATFORM,
-                    MESSAGE_ID,
-                    USER_ID,
-                    EVENT,
-                    AVATAR,
-                    SPEECH,
-                    SHOW_SOUND,
-                ],
-            ),
-            ("overlay.frame", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND]),
-            (
-                "overlay.goal",
-                vec![LABEL, VALUE, TARGET, SPEECH, SHOW_SOUND],
-            ),
-            (
-                "overlay.latest",
-                vec![LABEL, HEADLINE, SUBLINE, PLACEHOLDER, SHOW_SOUND],
-            ),
-            (
-                "overlay.ticker",
-                vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND],
-            ),
-        ];
-        let schema = schema().with_identities(
-            looks
-                .iter()
-                .map(|(kind_id, _)| ((*kind_id).to_owned(), (*kind_id).to_owned()))
-                .collect(),
-        );
+    #[rstest]
+    #[case::alert(
+        "overlay.alert",
+        vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
+    )]
+    #[case::blank("overlay.blank", vec![SPEECH, SHOW_SOUND])]
+    #[case::card(
+        "overlay.card",
+        vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
+    )]
+    #[case::chat(
+        "overlay.chat",
+        vec![
+            AUTHOR,
+            AUTHOR_COLOR,
+            BADGES,
+            MESSAGE,
+            PLATFORM,
+            MESSAGE_ID,
+            USER_ID,
+            EVENT,
+            AVATAR,
+            SPEECH,
+            SHOW_SOUND,
+        ]
+    )]
+    #[case::frame("overlay.frame", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
+    #[case::goal("overlay.goal", vec![LABEL, VALUE, TARGET, SPEECH, SHOW_SOUND])]
+    #[case::latest(
+        "overlay.latest",
+        vec![LABEL, HEADLINE, SUBLINE, PLACEHOLDER, SHOW_SOUND]
+    )]
+    #[case::ticker("overlay.ticker", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
+    fn send_form_lists_show_fields_in_order(#[case] kind_id: &str, #[case] expected: Vec<&str>) {
+        let schema =
+            schema().with_identities(HashMap::from([(kind_id.to_owned(), kind_id.to_owned())]));
 
-        for (kind_id, expected) in looks {
-            let offered: Vec<String> = schema
-                .fields_for(CONTENT_SCHEMA_KEY, kind_id)
-                .iter()
-                .map(|field| field.key().to_owned())
-                .collect();
-            assert_eq!(offered, expected, "{kind_id}");
-        }
+        let offered: Vec<String> = schema
+            .fields_for(CONTENT_SCHEMA_KEY, kind_id)
+            .iter()
+            .map(|field| field.key().to_owned())
+            .collect();
+
+        assert_eq!(offered, expected);
     }
 }

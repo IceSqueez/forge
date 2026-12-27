@@ -91,38 +91,53 @@ fn resolve_step_label(raw: &str, kind_label: &str) -> Option<String> {
 mod tests {
     use super::{normalize_condition, resolve_step_label};
 
-    #[test]
-    fn a_condition_loses_surrounding_space_and_one_leading_if_keyword() {
-        for (raw, expected) in [
-            ("if x", Some("x")),
-            ("  if   x > 1  ", Some("x > 1")),
-            ("iffy", Some("iffy")),
-            ("if if x", Some("if x")),
-            ("x", Some("x")),
-            ("", None),
-            ("   ", None),
-            ("if", None),
-            ("if ", None),
-            ("  if  ", None),
-        ] {
-            assert_eq!(normalize_condition(raw).as_deref(), expected, "{raw:?}");
+    mod normalize_condition {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::leading_if("if x", "x")]
+        #[case::padded_if("  if   x > 1  ", "x > 1")]
+        #[case::word_starting_with_if("iffy", "iffy")]
+        #[case::doubled_if("if if x", "if x")]
+        #[case::plain("x", "x")]
+        fn strips_surrounding_space_with_one_leading_if(#[case] raw: &str, #[case] expected: &str) {
+            assert_eq!(normalize_condition(raw).as_deref(), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::bare_if("if")]
+        #[case::if_with_space("if ")]
+        #[case::padded_bare_if("  if  ")]
+        fn returns_none_without_expression(#[case] raw: &str) {
+            assert_eq!(normalize_condition(raw), None);
         }
     }
 
-    #[test]
-    fn a_step_label_equal_to_the_kind_label_or_blank_is_dropped() {
-        for (raw, expected) in [
-            ("", None),
-            ("   ", None),
-            ("Send chat", None),
-            ("  Send chat  ", None),
-            ("send chat", Some("send chat")),
-            ("  Greet viewers ", Some("Greet viewers")),
-        ] {
+    mod resolve_step_label {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::kind_label("Send chat")]
+        #[case::padded_kind_label("  Send chat  ")]
+        fn drops_redundant_label(#[case] raw: &str) {
+            assert_eq!(resolve_step_label(raw, "Send chat"), None);
+        }
+
+        #[rstest]
+        #[case::other_case("send chat", "send chat")]
+        #[case::padded_custom("  Greet viewers ", "Greet viewers")]
+        fn keeps_trimmed_custom_label(#[case] raw: &str, #[case] expected: &str) {
             assert_eq!(
                 resolve_step_label(raw, "Send chat").as_deref(),
-                expected,
-                "{raw:?}"
+                Some(expected)
             );
         }
     }

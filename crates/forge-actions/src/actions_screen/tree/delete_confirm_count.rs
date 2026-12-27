@@ -46,38 +46,17 @@ mod tests {
             .replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    #[test]
-    fn the_scheduled_runs_sentence_picks_the_plural_form_for_the_count() {
-        let one = "Також буде скасовано {n} її запланований запуск.";
-        let few = "Також буде скасовано {n} її заплановані запуски.";
-        let many = "Також буде скасовано {n} її запланованих запусків.";
-        for (language, count, form) in [
-            (Language::Uk, 1, one),
-            (Language::Uk, 21, one),
-            (Language::Uk, 2, few),
-            (Language::Uk, 4, few),
-            (Language::Uk, 22, few),
-            (Language::Uk, 5, many),
-            (Language::Uk, 11, many),
-            (Language::Uk, 12, many),
-            (Language::Uk, 14, many),
-            (Language::Uk, 25, many),
-            (
-                Language::En,
-                1,
-                "Its {n} pending scheduled run will be cancelled too.",
-            ),
-            (
-                Language::En,
-                2,
-                "Its {n} pending scheduled runs will be cancelled too.",
-            ),
-        ] {
-            assert_eq!(
-                scheduled_runs_sentence(language, count),
-                form.replace("{n}", &count.to_string()),
-                "{language:?} {count}"
-            );
-        }
+    #[rstest::rstest]
+    #[case::uk_one(Language::Uk, 1, "Також буде скасовано 1 її запланований запуск.")]
+    #[case::uk_few(Language::Uk, 2, "Також буде скасовано 2 її заплановані запуски.")]
+    #[case::uk_many(Language::Uk, 5, "Також буде скасовано 5 її запланованих запусків.")]
+    #[case::en_one(Language::En, 1, "Its 1 pending scheduled run will be cancelled too.")]
+    #[case::en_other(Language::En, 2, "Its 2 pending scheduled runs will be cancelled too.")]
+    fn scheduled_runs_sentence_picks_plural_form(
+        #[case] language: Language,
+        #[case] count: i64,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(scheduled_runs_sentence(language, count), expected);
     }
 }

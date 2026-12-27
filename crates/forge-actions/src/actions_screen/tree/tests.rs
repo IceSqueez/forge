@@ -2,6 +2,7 @@ use super::*;
 use forge_storage::{GlobalsRepo, QueueRepo, ScriptRepo};
 use forge_types::ExecutionMode;
 use gpui::MouseButton;
+use rstest::rstest;
 use std::collections::HashMap;
 
 use forge_components::ThemeId;
@@ -310,15 +311,6 @@ impl Fixture {
     }
 }
 
-fn label(filter: ActionsFilter) -> &'static str {
-    match filter {
-        ActionsFilter::All => "all",
-        ActionsFilter::Chat => "chat",
-        ActionsFilter::Timers => "timers",
-        ActionsFilter::Points => "points",
-    }
-}
-
 fn seeds() -> Vec<Seed> {
     vec![
         Seed {
@@ -364,220 +356,255 @@ fn seeds() -> Vec<Seed> {
     ]
 }
 
-#[gpui::test]
-fn trigger_filters_show_an_action_with_a_matching_trigger_outside_the_filter_group(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    for (filter, name) in [
-        (ActionsFilter::Chat, "Shoutout"),
-        (ActionsFilter::Timers, "Hydrate"),
-        (ActionsFilter::Points, "Hug"),
-    ] {
-        fixture.set_filter(cx, filter);
-        assert!(fixture.visible(cx, name), "{name} under {}", label(filter));
+mod trigger_filter {
+    use super::*;
+
+    #[rstest]
+    #[case::chat(ActionsFilter::Chat, "Shoutout")]
+    #[case::timers(ActionsFilter::Timers, "Hydrate")]
+    #[case::points(ActionsFilter::Points, "Hug")]
+    fn shows_matching_action_outside_filter_group(
+        #[case] filter: ActionsFilter,
+        #[case] name: &str,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+
+        fixture.set_filter(&mut cx, filter);
+
+        assert!(fixture.visible(&mut cx, name));
+    }
+
+    #[rstest]
+    #[case::chat_hides_reward_action(ActionsFilter::Chat, "Hug")]
+    #[case::chat_hides_timer_action(ActionsFilter::Chat, "Stretch")]
+    #[case::timers_hides_chat_action(ActionsFilter::Timers, "Lurk")]
+    #[case::timers_hides_reward_action(ActionsFilter::Timers, "Hug")]
+    #[case::points_hides_chat_action(ActionsFilter::Points, "Lurk")]
+    #[case::points_hides_timer_action(ActionsFilter::Points, "Hydrate")]
+    #[case::timers_ignores_timers_group(ActionsFilter::Timers, "Raid train")]
+    #[case::chat_ignores_chat_group(ActionsFilter::Chat, "Hydrate")]
+    #[case::points_ignores_points_group(ActionsFilter::Points, "Free hug")]
+    fn hides_action_without_matching_trigger(#[case] filter: ActionsFilter, #[case] name: &str) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+
+        fixture.set_filter(&mut cx, filter);
+
+        assert!(!fixture.visible(&mut cx, name));
+    }
+
+    #[rstest]
+    #[case::timers(ActionsFilter::Timers)]
+    #[case::points(ActionsFilter::Points)]
+    fn shows_multi_trigger_action_under_each_filter(#[case] filter: ActionsFilter) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+
+        fixture.set_filter(&mut cx, filter);
+
+        assert!(fixture.visible(&mut cx, "Spin the wheel"));
+    }
+
+    #[rstest]
+    #[case::timers(ActionsFilter::Timers, "Hydrate")]
+    #[case::points(ActionsFilter::Points, "Hug")]
+    fn drops_action_once_last_matching_trigger_removed(
+        #[case] filter: ActionsFilter,
+        #[case] name: &str,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        fixture.set_filter(&mut cx, filter);
+
+        fixture.sync_detail(&mut cx, name, &[CHAT_KIND]);
+
+        assert!(!fixture.visible(&mut cx, name));
+    }
+
+    #[rstest]
+    #[case::timer_left(TIMER_TICK_KIND, ActionsFilter::Timers)]
+    #[case::reward_left(REWARD_KIND, ActionsFilter::Points)]
+    fn keeps_action_under_remaining_trigger_filter(
+        #[case] remaining: &str,
+        #[case] kept: ActionsFilter,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        fixture.sync_detail(&mut cx, "Spin the wheel", &[remaining]);
+
+        fixture.set_filter(&mut cx, kept);
+
+        assert!(fixture.visible(&mut cx, "Spin the wheel"));
+    }
+
+    #[rstest]
+    #[case::timer_left(TIMER_TICK_KIND, ActionsFilter::Points)]
+    #[case::reward_left(REWARD_KIND, ActionsFilter::Timers)]
+    fn drops_action_from_removed_trigger_filter(
+        #[case] remaining: &str,
+        #[case] dropped: ActionsFilter,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        fixture.sync_detail(&mut cx, "Spin the wheel", &[remaining]);
+
+        fixture.set_filter(&mut cx, dropped);
+
+        assert!(!fixture.visible(&mut cx, "Spin the wheel"));
+    }
+
+    #[rstest]
+    #[case::timers(ActionsFilter::Timers)]
+    #[case::points(ActionsFilter::Points)]
+    fn adds_action_once_matching_trigger_added(#[case] filter: ActionsFilter) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        fixture.sync_detail(&mut cx, "Lurk", &[CHAT_KIND, TIMER_TICK_KIND, REWARD_KIND]);
+
+        fixture.set_filter(&mut cx, filter);
+
+        assert!(fixture.visible(&mut cx, "Lurk"));
     }
 }
 
-#[gpui::test]
-fn trigger_filters_hide_an_action_without_a_trigger_of_their_category(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    for (filter, name) in [
-        (ActionsFilter::Chat, "Hug"),
-        (ActionsFilter::Chat, "Stretch"),
-        (ActionsFilter::Timers, "Lurk"),
-        (ActionsFilter::Timers, "Hug"),
-        (ActionsFilter::Points, "Lurk"),
-        (ActionsFilter::Points, "Hydrate"),
-    ] {
-        fixture.set_filter(cx, filter);
-        assert!(!fixture.visible(cx, name), "{name} under {}", label(filter));
-    }
-}
+mod actions_by_trigger_filter {
+    use super::*;
 
-#[gpui::test]
-fn an_action_with_timer_and_reward_triggers_shows_under_both_filters(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    for filter in [ActionsFilter::Timers, ActionsFilter::Points] {
-        fixture.set_filter(cx, filter);
-        assert!(fixture.visible(cx, "Spin the wheel"), "{}", label(filter));
+    struct Bucketed {
+        members: HashMap<ActionsFilter, HashSet<ActionId>>,
+        first: ActionId,
+        second: ActionId,
+        redeemer: ActionId,
     }
-}
 
-#[gpui::test]
-fn a_group_named_after_a_filter_puts_no_action_under_it_without_a_trigger(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    for (filter, name) in [
-        (ActionsFilter::Timers, "Raid train"),
-        (ActionsFilter::Chat, "Hydrate"),
-        (ActionsFilter::Points, "Free hug"),
-    ] {
-        fixture.set_filter(cx, filter);
-        assert!(!fixture.visible(cx, name), "{name} under {}", label(filter));
-    }
-}
-
-#[gpui::test]
-fn removing_the_last_matching_trigger_drops_the_action_from_its_filter(
-    cx: &mut gpui::TestAppContext,
-) {
-    for (filter, name) in [
-        (ActionsFilter::Timers, "Hydrate"),
-        (ActionsFilter::Points, "Hug"),
-    ] {
-        let fixture = Fixture::new(cx, &seeds());
-        fixture.set_filter(cx, filter);
-        fixture.sync_detail(cx, name, &[CHAT_KIND]);
-        assert!(!fixture.visible(cx, name), "{name} under {}", label(filter));
-    }
-}
-
-#[gpui::test]
-fn removing_one_trigger_kind_keeps_the_action_under_the_other_filter(
-    cx: &mut gpui::TestAppContext,
-) {
-    for (remaining, kept, dropped) in [
-        (
-            TIMER_TICK_KIND,
-            ActionsFilter::Timers,
-            ActionsFilter::Points,
-        ),
-        (REWARD_KIND, ActionsFilter::Points, ActionsFilter::Timers),
-    ] {
-        let fixture = Fixture::new(cx, &seeds());
-        fixture.sync_detail(cx, "Spin the wheel", &[remaining]);
-        fixture.set_filter(cx, kept);
-        assert!(
-            fixture.visible(cx, "Spin the wheel"),
-            "kept {}",
-            label(kept)
+    fn bucketed() -> Bucketed {
+        let timer_a = instance(TIMER_TICK_KIND);
+        let timer_b = instance(TIMER_TICK_KIND);
+        let reward = instance(REWARD_KIND);
+        let chat = instance(CHAT_KIND);
+        let (first, second, redeemer, chatter) = (
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
+            ActionId::new(),
         );
-        fixture.set_filter(cx, dropped);
-        assert!(
-            !fixture.visible(cx, "Spin the wheel"),
-            "dropped {}",
-            label(dropped)
+        let users: HashMap<TriggerInstanceId, Vec<ActionId>> = HashMap::from([
+            (timer_a.id, vec![first]),
+            (timer_b.id, vec![second]),
+            (reward.id, vec![first, redeemer]),
+            (chat.id, vec![chatter]),
+        ]);
+        let instances = vec![timer_a, timer_b, reward, chat];
+        let mut repo = MockTriggerInstanceRepo::new();
+        repo.expect_list_all()
+            .returning(move || Ok(instances.clone()));
+        repo.expect_actions_by_instance()
+            .returning(move || Ok(users.clone()));
+        let filter_by_kind = HashMap::from([
+            (TIMER_TICK_KIND.to_owned(), ActionsFilter::Timers),
+            (REWARD_KIND.to_owned(), ActionsFilter::Points),
+        ]);
+
+        let members = runtime()
+            .block_on(actions_by_trigger_filter(&repo, &filter_by_kind))
+            .unwrap();
+        Bucketed {
+            members,
+            first,
+            second,
+            redeemer,
+        }
+    }
+
+    #[test]
+    fn buckets_actions_per_filter() {
+        let bucketed = bucketed();
+
+        assert_eq!(
+            (
+                bucketed.members.get(&ActionsFilter::Timers).cloned(),
+                bucketed.members.get(&ActionsFilter::Points).cloned()
+            ),
+            (
+                Some(HashSet::from([bucketed.first, bucketed.second])),
+                Some(HashSet::from([bucketed.first, bucketed.redeemer]))
+            )
         );
     }
-}
 
-#[gpui::test]
-fn adding_timer_and_reward_triggers_puts_the_action_into_both_filters(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    fixture.sync_detail(cx, "Lurk", &[CHAT_KIND, TIMER_TICK_KIND, REWARD_KIND]);
-    for filter in [ActionsFilter::Timers, ActionsFilter::Points] {
-        fixture.set_filter(cx, filter);
-        assert!(fixture.visible(cx, "Lurk"), "{}", label(filter));
+    #[test]
+    fn skips_unmapped_kinds() {
+        assert!(!bucketed().members.contains_key(&ActionsFilter::Chat));
     }
 }
 
-#[test]
-fn actions_by_trigger_filter_buckets_actions_per_filter_and_skips_unmapped_kinds() {
-    let timer_a = instance(TIMER_TICK_KIND);
-    let timer_b = instance(TIMER_TICK_KIND);
-    let reward = instance(REWARD_KIND);
-    let chat = instance(CHAT_KIND);
-    let (first, second, redeemer, chatter) = (
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-        ActionId::new(),
-    );
-    let users: HashMap<TriggerInstanceId, Vec<ActionId>> = HashMap::from([
-        (timer_a.id, vec![first]),
-        (timer_b.id, vec![second]),
-        (reward.id, vec![first, redeemer]),
-        (chat.id, vec![chatter]),
-    ]);
-    let instances = vec![timer_a, timer_b, reward, chat];
-    let mut repo = MockTriggerInstanceRepo::new();
-    repo.expect_list_all()
-        .returning(move || Ok(instances.clone()));
-    repo.expect_actions_by_instance()
-        .returning(move || Ok(users.clone()));
-    let filter_by_kind = HashMap::from([
-        (TIMER_TICK_KIND.to_owned(), ActionsFilter::Timers),
-        (REWARD_KIND.to_owned(), ActionsFilter::Points),
-    ]);
+mod delete_scheduled_note {
+    use super::*;
 
-    let members = runtime()
-        .block_on(actions_by_trigger_filter(&repo, &filter_by_kind))
-        .unwrap();
+    const UNKNOWN_EN: &str = "Any pending scheduled runs of this action will be cancelled too.";
+    const UNKNOWN_UK: &str = "Також буде скасовано всі її заплановані запуски, що очікують.";
 
-    assert_eq!(members.len(), 2);
-    assert_eq!(
-        members[&ActionsFilter::Timers],
-        HashSet::from([first, second])
-    );
-    assert_eq!(
-        members[&ActionsFilter::Points],
-        HashSet::from([first, redeemer])
-    );
-}
+    #[derive(Clone, Copy)]
+    enum Count {
+        NotLoaded,
+        OtherAction,
+        Zero,
+        NoRepo,
+        Pending,
+    }
 
-#[gpui::test]
-fn the_delete_note_reflects_whether_pending_scheduled_runs_are_known(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    let id = fixture.actions[0].id;
-    let other = ActionId::new();
-    let repo: Arc<dyn forge_storage::ScheduledRunRepo> =
-        Arc::new(forge_storage::MockScheduledRunRepo::new());
-
-    for (language, unknown) in [
-        (
-            forge_storage::Language::En,
-            "Any pending scheduled runs of this action will be cancelled too.",
-        ),
-        (
-            forge_storage::Language::Uk,
-            "Також буде скасовано всі її заплановані запуски, що очікують.",
-        ),
-    ] {
+    fn note(count: Count, language: forge_storage::Language) -> Option<String> {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        let id = fixture.actions[0].id;
+        let repo: Arc<dyn forge_storage::ScheduledRunRepo> =
+            Arc::new(forge_storage::MockScheduledRunRepo::new());
+        let (with_repo, stored) = match count {
+            Count::NotLoaded => (true, None),
+            Count::OtherAction => (true, Some((ActionId::new(), 3))),
+            Count::Zero => (true, Some((id, 0))),
+            Count::NoRepo => (false, None),
+            Count::Pending => (true, Some((id, 3))),
+        };
         crate::test_support::install_language(language);
-        let note =
-            |with_repo: bool, count: Option<(ActionId, u64)>, cx: &mut gpui::TestAppContext| {
-                fixture.view.update(cx, |view, _| {
-                    view.scheduled_runs = with_repo.then(|| Arc::clone(&repo));
-                    view.delete_scheduled_count = count;
-                    view.delete_scheduled_note(id)
-                })
-            };
-        let expected_unknown = Some(unknown.to_owned());
-        assert_eq!(
-            note(true, None, cx),
-            expected_unknown,
-            "{language:?} no count yet"
-        );
-        assert_eq!(
-            note(true, Some((other, 3)), cx),
-            expected_unknown,
-            "{language:?} count belongs to another action"
-        );
-        assert_eq!(
-            note(true, Some((id, 0)), cx),
-            None,
-            "{language:?} known zero"
-        );
-        assert_eq!(note(false, None, cx), None, "{language:?} no repo");
-        assert!(
-            note(true, Some((id, 3)), cx).is_some_and(|text| text != unknown),
-            "{language:?} known count"
-        );
+        fixture.view.update(&mut cx, |view, _| {
+            view.scheduled_runs = with_repo.then(|| Arc::clone(&repo));
+            view.delete_scheduled_count = stored;
+            view.delete_scheduled_note(id)
+        })
+    }
+
+    #[rstest]
+    #[case::en(forge_storage::Language::En, UNKNOWN_EN)]
+    #[case::uk(forge_storage::Language::Uk, UNKNOWN_UK)]
+    fn warns_of_unknown_runs_without_own_count(
+        #[case] language: forge_storage::Language,
+        #[case] unknown: &str,
+        #[values(Count::NotLoaded, Count::OtherAction)] count: Count,
+    ) {
+        assert_eq!(note(count, language).as_deref(), Some(unknown));
+    }
+
+    #[rstest]
+    fn stays_silent_without_runs_to_cancel(
+        #[values(forge_storage::Language::En, forge_storage::Language::Uk)]
+        language: forge_storage::Language,
+        #[values(Count::Zero, Count::NoRepo)] count: Count,
+    ) {
+        assert_eq!(note(count, language), None);
+    }
+
+    #[rstest]
+    #[case::en(forge_storage::Language::En, UNKNOWN_EN)]
+    #[case::uk(forge_storage::Language::Uk, UNKNOWN_UK)]
+    fn names_known_count(#[case] language: forge_storage::Language, #[case] unknown: &str) {
+        assert!(note(Count::Pending, language).is_some_and(|text| text != unknown));
     }
 }
 
 #[gpui::test]
-fn the_editor_pickers_star_into_the_app_wide_favorites_copies(cx: &mut gpui::TestAppContext) {
+fn editor_pickers_share_app_wide_favorites(cx: &mut gpui::TestAppContext) {
     use forge_form_kit::{SUB_ACTION_FAVORITES, StoredFavorites, TRIGGER_FAVORITES};
     let fixture = Fixture::new(cx, &[]);
     let (elsewhere, _writes) = test_backend();
@@ -602,238 +629,299 @@ fn the_editor_pickers_star_into_the_app_wide_favorites_copies(cx: &mut gpui::Tes
     assert_eq!(own, app_wide);
 }
 
-#[gpui::test]
-fn arrows_walk_the_tree_in_the_order_it_renders_past_collapsed_groups_and_filters(
-    cx: &mut gpui::TestAppContext,
-) {
-    let all = [
-        "Free hug",
-        "Hydrate",
-        "Lurk",
-        "Hug",
-        "Shoutout",
-        "Spin the wheel",
-        "Stretch",
-        "Raid train",
-    ];
-    for (filter, query, collapsed, expected) in [
-        (ActionsFilter::All, "", None, all.to_vec()),
-        (
-            ActionsFilter::All,
-            "",
-            Some("Misc"),
-            vec!["Free hug", "Hydrate", "Lurk", "Raid train"],
-        ),
-        (
-            ActionsFilter::Timers,
-            "",
-            None,
-            vec!["Hydrate", "Spin the wheel", "Stretch"],
-        ),
-        (
-            ActionsFilter::Timers,
-            "",
-            Some("Chat Commands"),
-            vec!["Spin the wheel", "Stretch"],
-        ),
-        (ActionsFilter::All, "hu", None, vec!["Free hug", "Hug"]),
-    ] {
-        let fixture = Fixture::new(cx, &seeds());
-        let vcx = &mut fixture.in_window(cx);
+const ALL_ROWS: [&str; 8] = [
+    "Free hug",
+    "Hydrate",
+    "Lurk",
+    "Hug",
+    "Shoutout",
+    "Spin the wheel",
+    "Stretch",
+    "Raid train",
+];
+
+type Hide = fn(&Fixture, &mut gpui::VisualTestContext);
+
+fn collapse_chat_commands(fixture: &Fixture, vcx: &mut gpui::VisualTestContext) {
+    fixture.collapse(vcx, "Chat Commands");
+}
+
+mod keys {
+    use super::*;
+
+    fn listed_rows(
+        filter: ActionsFilter,
+        query: &str,
+        collapsed: Option<&str>,
+        walk: fn(&Fixture, &mut gpui::VisualTestContext, usize) -> Vec<String>,
+        rows: usize,
+    ) -> Vec<String> {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        let vcx = &mut fixture.in_window(&mut cx);
         fixture.set_filter(vcx, filter);
         fixture.search(vcx, query);
         if let Some(group) = collapsed {
             fixture.collapse(vcx, group);
         }
         vcx.run_until_parked();
-
-        assert_eq!(
-            fixture.keyboard_walk(vcx, expected.len()),
-            expected,
-            "keys under {} {query:?} {collapsed:?}",
-            label(filter)
-        );
-        assert_eq!(
-            fixture.clicked_walk(vcx),
-            expected,
-            "rendered rows under {} {query:?} {collapsed:?}",
-            label(filter)
-        );
+        walk(&fixture, vcx, rows)
     }
-}
 
-#[gpui::test]
-fn enter_on_the_cursor_row_opens_the_action_a_click_on_that_row_opens(
-    cx: &mut gpui::TestAppContext,
-) {
-    let opened = |fixture: &Fixture, vcx: &mut gpui::VisualTestContext| {
-        fixture.settle(vcx);
-        let editor = fixture.host.read_with(vcx, |host, _| host.editor.clone());
-        let detail = editor.read_with(vcx, |view, _| view.open_action_id());
-        (
-            fixture.selected_name(vcx),
-            detail.map(|id| fixture.name_of(id).to_owned()),
-        )
-    };
+    #[rstest]
+    #[case::all_rows(ActionsFilter::All, "", None, ALL_ROWS.to_vec())]
+    #[case::collapsed_group(
+        ActionsFilter::All,
+        "",
+        Some("Misc"),
+        vec!["Free hug", "Hydrate", "Lurk", "Raid train"]
+    )]
+    #[case::filtered(
+        ActionsFilter::Timers,
+        "",
+        None,
+        vec!["Hydrate", "Spin the wheel", "Stretch"]
+    )]
+    #[case::filtered_collapsed(
+        ActionsFilter::Timers,
+        "",
+        Some("Chat Commands"),
+        vec!["Spin the wheel", "Stretch"]
+    )]
+    #[case::searched(ActionsFilter::All, "hu", None, vec!["Free hug", "Hug"])]
+    fn arrows_walk_rows_in_rendered_order(
+        #[case] filter: ActionsFilter,
+        #[case] query: &str,
+        #[case] collapsed: Option<&str>,
+        #[case] expected: Vec<&str>,
+    ) {
+        let keyed = listed_rows(
+            filter,
+            query,
+            collapsed,
+            |fixture, vcx, rows| fixture.keyboard_walk(vcx, rows),
+            expected.len(),
+        );
+        let rendered = listed_rows(
+            filter,
+            query,
+            collapsed,
+            |fixture, vcx, _| fixture.clicked_walk(vcx),
+            expected.len(),
+        );
 
-    let by_key = Fixture::new(cx, &seeds());
-    let vcx = &mut by_key.in_window(cx);
-    by_key.press(vcx, "down down down enter");
-    let entered = opened(&by_key, vcx);
+        assert_eq!((keyed, rendered), (names(&expected), names(&expected)));
+    }
 
-    let by_mouse = Fixture::new(cx, &seeds());
-    let vcx = &mut by_mouse.in_window(cx);
-    by_mouse.click_row(vcx, 2);
-    let clicked = opened(&by_mouse, vcx);
+    #[gpui::test]
+    fn enter_opens_same_action_as_click(cx: &mut gpui::TestAppContext) {
+        let opened = |fixture: &Fixture, vcx: &mut gpui::VisualTestContext| {
+            fixture.settle(vcx);
+            let editor = fixture.host.read_with(vcx, |host, _| host.editor.clone());
+            let detail = editor.read_with(vcx, |view, _| view.open_action_id());
+            (
+                fixture.selected_name(vcx),
+                detail.map(|id| fixture.name_of(id).to_owned()),
+            )
+        };
 
-    let lurk = Some("Lurk".to_owned());
-    assert_eq!(entered, (lurk.clone(), lurk));
-    assert_eq!(entered, clicked);
-}
+        let by_key = Fixture::new(cx, &seeds());
+        let vcx = &mut by_key.in_window(cx);
+        by_key.press(vcx, "down down down enter");
+        let entered = opened(&by_key, vcx);
 
-#[gpui::test]
-fn a_row_that_stops_being_listed_takes_the_cursor_with_it(cx: &mut gpui::TestAppContext) {
-    type Hide = fn(&Fixture, &mut gpui::VisualTestContext);
-    let hides: [(&str, Hide); 3] = [
-        ("collapse", |fixture, vcx| {
-            fixture.collapse(vcx, "Chat Commands")
-        }),
-        ("filter", |fixture, vcx| {
-            fixture.set_filter(vcx, ActionsFilter::Points)
-        }),
-        ("search", |fixture, vcx| fixture.search(vcx, "raid")),
-    ];
-    for (how, hide) in hides {
-        let fixture = Fixture::new(cx, &seeds());
-        let vcx = &mut fixture.in_window(cx);
-        fixture.press(vcx, "down down");
-        assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Hydrate"));
+        let by_mouse = Fixture::new(cx, &seeds());
+        let vcx = &mut by_mouse.in_window(cx);
+        by_mouse.click_row(vcx, 2);
+        let clicked = opened(&by_mouse, vcx);
 
-        hide(&fixture, vcx);
+        let lurk = (Some("Lurk".to_owned()), Some("Lurk".to_owned()));
+        assert_eq!((entered, clicked), (lurk.clone(), lurk));
+    }
+
+    fn cursor_on_hidden_row(
+        hide: Hide,
+    ) -> (gpui::TestAppContext, Fixture, gpui::VisualTestContext) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        let mut vcx = fixture.in_window(&mut cx);
+        fixture.press(&mut vcx, "down down");
+        assert_eq!(fixture.cursor_name(&mut vcx).as_deref(), Some("Hydrate"));
+        hide(&fixture, &mut vcx);
         vcx.run_until_parked();
-        fixture.press(vcx, "enter");
-        assert_eq!(fixture.selected_name(vcx), None, "{how}");
+        (cx, fixture, vcx)
+    }
 
+    #[rstest]
+    #[case::collapse(collapse_chat_commands as Hide)]
+    #[case::filter(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| {
+            fixture.set_filter(vcx, ActionsFilter::Points)
+        }) as Hide
+    )]
+    #[case::search(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| fixture.search(vcx, "raid"))
+            as Hide
+    )]
+    fn enter_selects_nothing_once_cursor_row_unlisted(#[case] hide: Hide) {
+        let (_cx, fixture, mut vcx) = cursor_on_hidden_row(hide);
+
+        fixture.press(&mut vcx, "enter");
+
+        assert_eq!(fixture.selected_name(&mut vcx), None);
+    }
+
+    #[rstest]
+    #[case::collapse(collapse_chat_commands as Hide)]
+    #[case::filter(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| {
+            fixture.set_filter(vcx, ActionsFilter::Points)
+        }) as Hide
+    )]
+    #[case::search(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| fixture.search(vcx, "raid"))
+            as Hide
+    )]
+    fn down_restarts_at_first_row_once_cursor_row_unlisted(#[case] hide: Hide) {
+        let (_cx, fixture, mut vcx) = cursor_on_hidden_row(hide);
         let first = fixture
             .view
-            .read_with(vcx, |view, _| view.tree_action_rows()[0].id);
-        fixture.press(vcx, "down");
+            .read_with(&vcx, |view, _| view.tree_action_rows()[0].id);
+
+        fixture.press(&mut vcx, "down");
+
         assert_eq!(
-            fixture.cursor_name(vcx).as_deref(),
-            Some(fixture.name_of(first)),
-            "{how}"
+            fixture.cursor_name(&mut vcx).as_deref(),
+            Some(fixture.name_of(first))
         );
+    }
+
+    #[gpui::test]
+    fn inline_rename_silences_list_keys(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.press(vcx, "down");
+        let renamed = fixture.actions[0].id;
+        fixture.view.update_in(vcx, |view, window, cx| {
+            view.start_rename(renamed, window, cx);
+            view.step_list(ListStep::Next, cx);
+            view.activate_list(window, cx);
+        });
+        vcx.run_until_parked();
+
+        assert_eq!(
+            (fixture.cursor_name(vcx), fixture.selected_name(vcx)),
+            (Some("Free hug".to_owned()), None)
+        );
+    }
+
+    #[gpui::test]
+    fn arrows_continue_from_clicked_row(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.press(vcx, "down");
+
+        fixture.click_row(vcx, 3);
+        fixture.press(vcx, "down");
+
+        assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Shoutout"));
+    }
+
+    #[gpui::test]
+    fn enter_after_click_opens_clicked_row(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.press(vcx, "down");
+
+        fixture.click_row(vcx, 3);
+        fixture.press(vcx, "enter");
+        fixture.settle(vcx);
+
+        assert_eq!(fixture.selected_name(vcx).as_deref(), Some("Hug"));
+    }
+
+    fn open_lurk_menu(fixture: &Fixture, vcx: &mut gpui::VisualTestContext) {
+        fixture.press(vcx, "down");
+        fixture.right_click_row(vcx, 2);
+        let menu_row = fixture.view.read_with(vcx, |view, _| view.row_open);
+        assert_eq!(menu_row.map(|id| fixture.name_of(id)), Some("Lurk"));
+    }
+
+    #[gpui::test]
+    fn open_row_menu_holds_list_keys(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        open_lurk_menu(&fixture, vcx);
+
+        fixture.press(vcx, "enter down");
+
+        assert_eq!(
+            (fixture.cursor_name(vcx), fixture.selected_name(vcx)),
+            (Some("Free hug".to_owned()), None)
+        );
+    }
+
+    #[gpui::test]
+    fn escape_from_row_menu_returns_arrows_to_list(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        open_lurk_menu(&fixture, vcx);
+
+        fixture.press(vcx, "escape");
+        fixture.press(vcx, "down");
+
+        assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Hydrate"));
+    }
+
+    #[gpui::test]
+    fn hidden_cursor_row_yields_arrows_to_visible_selection(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 3);
+        fixture.press(vcx, "down");
+        assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Shoutout"));
+
+        fixture.search(vcx, "hu");
+        vcx.run_until_parked();
+        fixture.press(vcx, "up");
+
+        assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Free hug"));
     }
 }
 
-#[gpui::test]
-fn an_inline_rename_silences_the_list_keys(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.press(vcx, "down");
-    let renamed = fixture.actions[0].id;
-    fixture.view.update_in(vcx, |view, window, cx| {
-        view.start_rename(renamed, window, cx);
-        view.step_list(ListStep::Next, cx);
-        view.activate_list(window, cx);
-    });
-    vcx.run_until_parked();
+mod click {
+    use super::*;
 
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Free hug"));
-    assert_eq!(fixture.selected_name(vcx), None);
-}
+    #[gpui::test]
+    fn step_counter_selects_row(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.press(vcx, "down");
 
-#[gpui::test]
-fn arrows_continue_from_the_row_a_click_selected(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.press(vcx, "down");
+        fixture.click_step_counter(vcx, 3);
 
-    fixture.click_row(vcx, 3);
-    fixture.press(vcx, "down");
+        assert_eq!(
+            (fixture.selected_name(vcx), fixture.cursor_name(vcx)),
+            (Some("Hug".to_owned()), Some("Hug".to_owned()))
+        );
+    }
 
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Shoutout"));
-}
+    #[gpui::test]
+    fn renaming_row_ignores_click(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        let renamed = fixture
+            .view
+            .read_with(vcx, |view, _| view.tree_action_rows()[3].id);
+        fixture.view.update_in(vcx, |view, window, cx| {
+            view.start_rename(renamed, window, cx)
+        });
+        vcx.run_until_parked();
 
-#[gpui::test]
-fn enter_after_a_click_keeps_the_clicked_row_over_the_row_the_arrows_left_behind(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.press(vcx, "down");
+        fixture.click_step_counter(vcx, 3);
 
-    fixture.click_row(vcx, 3);
-    fixture.press(vcx, "enter");
-    fixture.settle(vcx);
-
-    assert_eq!(fixture.selected_name(vcx).as_deref(), Some("Hug"));
-}
-
-#[gpui::test]
-fn an_open_row_menu_keeps_arrows_and_enter_from_the_list_until_escape_closes_it(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.press(vcx, "down");
-    fixture.right_click_row(vcx, 2);
-    let menu_row = fixture.view.read_with(vcx, |view, _| view.row_open);
-    assert_eq!(menu_row.map(|id| fixture.name_of(id)), Some("Lurk"));
-
-    fixture.press(vcx, "enter down");
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Free hug"));
-    assert_eq!(fixture.selected_name(vcx), None);
-
-    fixture.press(vcx, "escape");
-    fixture.press(vcx, "down");
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Hydrate"));
-}
-
-#[gpui::test]
-fn a_hidden_cursor_row_hands_the_arrows_to_the_visible_selection(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 3);
-    fixture.press(vcx, "down");
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Shoutout"));
-
-    fixture.search(vcx, "hu");
-    vcx.run_until_parked();
-    fixture.press(vcx, "up");
-
-    assert_eq!(fixture.cursor_name(vcx).as_deref(), Some("Free hug"));
-}
-
-#[gpui::test]
-fn a_click_on_the_step_counter_selects_the_row(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.press(vcx, "down");
-
-    fixture.click_step_counter(vcx, 3);
-
-    assert_eq!(
-        (fixture.selected_name(vcx), fixture.cursor_name(vcx)),
-        (Some("Hug".to_owned()), Some("Hug".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn a_click_on_a_row_being_renamed_does_not_select_it(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    let renamed = fixture
-        .view
-        .read_with(vcx, |view, _| view.tree_action_rows()[3].id);
-    fixture.view.update_in(vcx, |view, window, cx| {
-        view.start_rename(renamed, window, cx)
-    });
-    vcx.run_until_parked();
-
-    fixture.click_step_counter(vcx, 3);
-
-    assert_eq!(fixture.selected_name(vcx), None);
+        assert_eq!(fixture.selected_name(vcx), None);
+    }
 }
 
 fn grouped_action(name: &str, group: Option<&str>) -> Action {
@@ -863,42 +951,53 @@ fn shape(actions: Vec<Action>) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-#[test]
-fn groups_merge_regardless_of_case_or_surrounding_space_and_sort_their_members() {
-    let groups = shape(vec![
-        grouped_action("zeta", Some(" chat ")),
-        grouped_action("Alpha", Some("CHAT")),
-        grouped_action("beta", Some("Chat")),
-        grouped_action("solo", Some("alerts")),
-    ]);
+mod group_actions {
+    use super::*;
 
-    assert_eq!(
-        groups,
-        vec![
-            ("ALERTS".to_owned(), vec!["solo".to_owned()]),
-            (
-                "CHAT".to_owned(),
-                vec!["Alpha".to_owned(), "beta".to_owned(), "zeta".to_owned()]
-            ),
-        ]
-    );
-}
+    fn chat_and_alerts() -> Vec<(String, Vec<String>)> {
+        shape(vec![
+            grouped_action("zeta", Some(" chat ")),
+            grouped_action("Alpha", Some("CHAT")),
+            grouped_action("beta", Some("Chat")),
+            grouped_action("solo", Some("alerts")),
+        ])
+    }
 
-#[test]
-fn a_missing_or_blank_group_lands_in_the_ungrouped_bucket() {
-    let groups = shape(vec![
-        grouped_action("none", None),
-        grouped_action("empty", Some("")),
-        grouped_action("space", Some("   ")),
-    ]);
+    #[test]
+    fn merges_groups_by_folded_name() {
+        let names: Vec<String> = chat_and_alerts()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
 
-    assert_eq!(
-        groups,
-        vec![(
-            tr!("actions_group_ungrouped").to_uppercase(),
-            vec!["empty".to_owned(), "none".to_owned(), "space".to_owned()]
-        )]
-    );
+        assert_eq!(names, ["ALERTS", "CHAT"]);
+    }
+
+    #[test]
+    fn sorts_group_members_by_name() {
+        let chat = chat_and_alerts()
+            .into_iter()
+            .find(|(name, _)| name == "CHAT")
+            .map(|(_, members)| members);
+
+        assert_eq!(chat, Some(names(&["Alpha", "beta", "zeta"])));
+    }
+
+    #[rstest]
+    #[case::missing(None)]
+    #[case::empty(Some(""))]
+    #[case::spaces(Some("   "))]
+    fn files_blank_group_as_ungrouped(#[case] group: Option<&str>) {
+        let groups = shape(vec![grouped_action("solo", group)]);
+
+        assert_eq!(
+            groups,
+            vec![(
+                tr!("actions_group_ungrouped").to_uppercase(),
+                names(&["solo"])
+            )]
+        );
+    }
 }
 
 const BULK_DELETE_BUTTON: &str = "actions-bulk-delete";
@@ -958,139 +1057,145 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|name| (*name).to_owned()).collect()
 }
 
-#[gpui::test]
-fn a_secondary_click_marks_the_row_and_keeps_the_open_row_open(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 0);
+mod bulk_selection {
+    use super::*;
 
-    fixture.secondary_click(vcx, 2);
-
-    assert_eq!(
-        (
-            fixture.marked_names(vcx),
-            fixture.selected_name(vcx),
-            fixture.opened_name(vcx)
-        ),
-        (
-            names(&["Free hug", "Lurk"]),
-            Some("Free hug".to_owned()),
-            Some("Free hug".to_owned())
-        )
-    );
-}
-
-#[gpui::test]
-fn a_shift_click_marks_only_the_rendered_rows_between_the_open_row_and_the_target(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.collapse(vcx, "Misc");
-    vcx.run_until_parked();
-    fixture.click_row(vcx, 0);
-
-    fixture.modified_click(vcx, 3, gpui::Modifiers::shift());
-
-    assert_eq!(
-        fixture.marked_names(vcx),
-        names(&["Free hug", "Hydrate", "Lurk", "Raid train"])
-    );
-}
-
-#[gpui::test]
-fn a_plain_click_collapses_a_bulk_selection_to_the_clicked_row_and_opens_it(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 0);
-    fixture.modified_click(vcx, 2, gpui::Modifiers::shift());
-
-    fixture.click_row(vcx, 4);
-
-    assert_eq!(
-        (fixture.marked_names(vcx), fixture.opened_name(vcx)),
-        (names(&["Shoutout"]), Some("Shoutout".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn escape_collapses_a_bulk_selection_back_to_the_open_row(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 1);
-    fixture.secondary_click(vcx, 3);
-    fixture.secondary_click(vcx, 5);
-
-    fixture.press(vcx, "escape");
-
-    assert_eq!(
-        (fixture.marked_names(vcx), fixture.selected_name(vcx)),
-        (names(&["Hydrate"]), Some("Hydrate".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn rows_that_stop_being_listed_leave_the_bulk_selection(cx: &mut gpui::TestAppContext) {
-    type Hide = fn(&Fixture, &mut gpui::VisualTestContext);
-    let hides: [(&str, Hide, &[&str]); 3] = [
-        (
-            "collapse",
-            |fixture, vcx| fixture.collapse(vcx, "Chat Commands"),
-            &["Free hug"],
-        ),
-        (
-            "filter",
-            |fixture, vcx| fixture.set_filter(vcx, ActionsFilter::Chat),
-            &["Lurk"],
-        ),
-        (
-            "search",
-            |fixture, vcx| fixture.search_typed(vcx, "hu"),
-            &["Free hug"],
-        ),
-    ];
-    for (how, hide, kept) in hides {
+    #[gpui::test]
+    fn secondary_click_marks_row(cx: &mut gpui::TestAppContext) {
         let fixture = Fixture::new(cx, &seeds());
         let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 0);
+
+        fixture.secondary_click(vcx, 2);
+
+        assert_eq!(fixture.marked_names(vcx), names(&["Free hug", "Lurk"]));
+    }
+
+    #[gpui::test]
+    fn secondary_click_keeps_open_row_open(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 0);
+
+        fixture.secondary_click(vcx, 2);
+
+        assert_eq!(
+            (fixture.selected_name(vcx), fixture.opened_name(vcx)),
+            (Some("Free hug".to_owned()), Some("Free hug".to_owned()))
+        );
+    }
+
+    #[gpui::test]
+    fn shift_click_marks_rendered_range(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.collapse(vcx, "Misc");
+        vcx.run_until_parked();
+        fixture.click_row(vcx, 0);
+
+        fixture.modified_click(vcx, 3, gpui::Modifiers::shift());
+
+        assert_eq!(
+            fixture.marked_names(vcx),
+            names(&["Free hug", "Hydrate", "Lurk", "Raid train"])
+        );
+    }
+
+    fn plain_click_after_range(cx: &mut gpui::TestAppContext) -> (Vec<String>, Option<String>) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 0);
+        fixture.modified_click(vcx, 2, gpui::Modifiers::shift());
+
+        fixture.click_row(vcx, 4);
+
+        (fixture.marked_names(vcx), fixture.opened_name(vcx))
+    }
+
+    #[gpui::test]
+    fn plain_click_collapses_to_clicked_row(cx: &mut gpui::TestAppContext) {
+        assert_eq!(plain_click_after_range(cx).0, names(&["Shoutout"]));
+    }
+
+    #[gpui::test]
+    fn plain_click_opens_clicked_row(cx: &mut gpui::TestAppContext) {
+        assert_eq!(plain_click_after_range(cx).1.as_deref(), Some("Shoutout"));
+    }
+
+    #[gpui::test]
+    fn escape_collapses_to_open_row(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 1);
+        fixture.secondary_click(vcx, 3);
+        fixture.secondary_click(vcx, 5);
+
+        fixture.press(vcx, "escape");
+
+        assert_eq!(
+            (fixture.marked_names(vcx), fixture.selected_name(vcx)),
+            (names(&["Hydrate"]), Some("Hydrate".to_owned()))
+        );
+    }
+
+    #[rstest]
+    #[case::collapse(collapse_chat_commands as Hide, &["Free hug"])]
+    #[case::filter(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| {
+            fixture.set_filter(vcx, ActionsFilter::Chat)
+        }) as Hide,
+        &["Lurk"]
+    )]
+    #[case::search(
+        (|fixture: &Fixture, vcx: &mut gpui::VisualTestContext| fixture.search_typed(vcx, "hu"))
+            as Hide,
+        &["Free hug"]
+    )]
+    fn drops_unlisted_rows(#[case] hide: Hide, #[case] kept: &[&str]) {
+        let mut cx = gpui::TestAppContext::single();
+        let fixture = Fixture::new(&mut cx, &seeds());
+        let vcx = &mut fixture.in_window(&mut cx);
         fixture.click_row(vcx, 0);
         fixture.modified_click(vcx, 2, gpui::Modifiers::shift());
 
         hide(&fixture, vcx);
         vcx.run_until_parked();
 
-        assert_eq!(fixture.marked_names(vcx), names(kept), "{how}");
+        assert_eq!(fixture.marked_names(vcx), names(kept));
     }
 }
 
-#[gpui::test]
-fn the_bulk_bar_shows_once_a_second_row_is_marked(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 0);
-    let with_one = vcx.debug_bounds(BULK_DELETE_BUTTON).is_some();
+mod bulk_bar {
+    use super::*;
 
-    fixture.secondary_click(vcx, 1);
-    vcx.run_until_parked();
+    #[gpui::test]
+    fn shows_once_second_row_marked(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 0);
+        let with_one = vcx.debug_bounds(BULK_DELETE_BUTTON).is_some();
 
-    assert_eq!(
-        (with_one, vcx.debug_bounds(BULK_DELETE_BUTTON).is_some()),
-        (false, true)
-    );
-}
+        fixture.secondary_click(vcx, 1);
+        vcx.run_until_parked();
 
-#[gpui::test]
-fn marking_rows_for_the_bulk_bar_leaves_every_row_where_it_was(cx: &mut gpui::TestAppContext) {
-    let fixture = Fixture::new(cx, &seeds());
-    let vcx = &mut fixture.in_window(cx);
-    fixture.click_row(vcx, 0);
-    let before = fixture.all_row_bounds(vcx);
+        assert_eq!(
+            (with_one, vcx.debug_bounds(BULK_DELETE_BUTTON).is_some()),
+            (false, true)
+        );
+    }
 
-    fixture.modified_click(vcx, 7, gpui::Modifiers::shift());
-    vcx.run_until_parked();
+    #[gpui::test]
+    fn marking_keeps_row_positions(cx: &mut gpui::TestAppContext) {
+        let fixture = Fixture::new(cx, &seeds());
+        let vcx = &mut fixture.in_window(cx);
+        fixture.click_row(vcx, 0);
+        let before = fixture.all_row_bounds(vcx);
 
-    assert_eq!(fixture.all_row_bounds(vcx), before);
+        fixture.modified_click(vcx, 7, gpui::Modifiers::shift());
+        vcx.run_until_parked();
+
+        assert_eq!(fixture.all_row_bounds(vcx), before);
+    }
 }
 
 type EnabledWrites = std::rc::Rc<std::cell::RefCell<Vec<(ActionId, bool)>>>;
@@ -1112,36 +1217,47 @@ fn record_enabled_writes(
     writes
 }
 
-#[gpui::test]
-fn enable_all_and_disable_all_write_only_the_marked_rows_that_change(
-    cx: &mut gpui::TestAppContext,
-) {
+mod bulk_set_enabled {
+    use super::*;
     use crate::actions_screen::editor::action_writes::tests::Screen;
 
-    for enable in [true, false] {
+    fn marked_with_bravo_off(cx: &mut gpui::TestAppContext) -> Screen {
         let screen = Screen::open(cx);
-        let (alpha, bravo) = (screen.alpha, screen.bravo);
+        let bravo = screen.bravo;
         screen.write(cx, bravo, ActionWrite::SetEnabled(false));
         screen.settle(cx);
         let bravo_listed_off = screen
             .tree
             .read_with(cx, |view, _| view.find(bravo).map(|a| a.enabled));
-        assert_eq!(bravo_listed_off, Some(false), "precondition");
+        assert_eq!(bravo_listed_off, Some(false));
         screen.tree.update(cx, |view, cx| {
             view.click_row(bravo, SelectGesture::Toggle, cx)
         });
+        screen
+    }
+
+    #[gpui::test]
+    fn enable_all_writes_only_disabled_marked_rows(cx: &mut gpui::TestAppContext) {
+        let screen = marked_with_bravo_off(cx);
         let writes = record_enabled_writes(cx, &screen.tree);
 
         screen
             .tree
-            .update(cx, |view, cx| view.bulk_set_enabled(enable, cx));
+            .update(cx, |view, cx| view.bulk_set_enabled(true, cx));
 
-        let changed = if enable { bravo } else { alpha };
-        assert_eq!(
-            writes.borrow().clone(),
-            vec![(changed, enable)],
-            "enable all = {enable}"
-        );
+        assert_eq!(writes.borrow().clone(), vec![(screen.bravo, true)]);
+    }
+
+    #[gpui::test]
+    fn disable_all_writes_only_enabled_marked_rows(cx: &mut gpui::TestAppContext) {
+        let screen = marked_with_bravo_off(cx);
+        let writes = record_enabled_writes(cx, &screen.tree);
+
+        screen
+            .tree
+            .update(cx, |view, cx| view.bulk_set_enabled(false, cx));
+
+        assert_eq!(writes.borrow().clone(), vec![(screen.alpha, false)]);
     }
 }
 
@@ -1168,47 +1284,46 @@ fn delete_both_marked(
     });
 }
 
-#[gpui::test]
-fn a_bulk_delete_raises_one_undo_toast_only_after_the_last_archive_lands(
-    cx: &mut gpui::TestAppContext,
-) {
+mod bulk_delete {
+    use super::*;
     use crate::actions_screen::editor::action_writes::tests::Screen;
 
-    let screen = Screen::open(cx);
-    let release = screen.hold_next_list();
-    delete_both_marked(cx, &screen);
-    screen.settle(cx);
-    let while_one_is_pending = undo_toasts(cx);
+    #[gpui::test]
+    fn raises_one_undo_toast_after_last_archive_lands(cx: &mut gpui::TestAppContext) {
+        let screen = Screen::open(cx);
+        let release = screen.hold_next_list();
+        delete_both_marked(cx, &screen);
+        screen.settle(cx);
+        let while_one_is_pending = undo_toasts(cx);
 
-    release.send(()).unwrap();
-    screen.settle(cx);
+        release.send(()).unwrap();
+        screen.settle(cx);
 
-    assert_eq!(
-        (while_one_is_pending, undo_toasts(cx)),
-        (
-            Vec::<String>::new(),
-            vec![tr!("bulk_deleted_actions_toast", count = 2).to_string()]
-        )
-    );
-}
+        assert_eq!(
+            (while_one_is_pending, undo_toasts(cx)),
+            (
+                Vec::<String>::new(),
+                vec![tr!("bulk_deleted_actions_toast", count = 2).to_string()]
+            )
+        );
+    }
 
-#[gpui::test]
-fn undo_after_a_bulk_delete_lists_every_deleted_action_again(cx: &mut gpui::TestAppContext) {
-    use crate::actions_screen::editor::action_writes::tests::Screen;
+    #[gpui::test]
+    fn undo_relists_every_deleted_action(cx: &mut gpui::TestAppContext) {
+        let screen = Screen::open(cx);
+        let (alpha, bravo) = (screen.alpha, screen.bravo);
+        let listed = |cx: &mut gpui::TestAppContext| {
+            screen.tree.read_with(cx, |view, _| {
+                (view.find(alpha).is_some(), view.find(bravo).is_some())
+            })
+        };
+        delete_both_marked(cx, &screen);
+        screen.settle(cx);
+        let after_delete = listed(cx);
 
-    let screen = Screen::open(cx);
-    let (alpha, bravo) = (screen.alpha, screen.bravo);
-    let listed = |cx: &mut gpui::TestAppContext| {
-        screen.tree.read_with(cx, |view, _| {
-            (view.find(alpha).is_some(), view.find(bravo).is_some())
-        })
-    };
-    delete_both_marked(cx, &screen);
-    screen.settle(cx);
-    let after_delete = listed(cx);
+        crate::test_support::press_undo(cx);
+        screen.settle(cx);
 
-    crate::test_support::press_undo(cx);
-    screen.settle(cx);
-
-    assert_eq!((after_delete, listed(cx)), ((false, false), (true, true)));
+        assert_eq!((after_delete, listed(cx)), ((false, false), (true, true)));
+    }
 }

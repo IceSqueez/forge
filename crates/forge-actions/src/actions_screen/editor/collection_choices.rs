@@ -102,9 +102,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_reload_that_finishes_after_a_newer_one_does_not_replace_its_options(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn older_reload_landing_late_keeps_newer_options(cx: &mut gpui::TestAppContext) {
         let rt = runtime();
         let fake = FakeCollections::listing(Ok(Vec::new()));
         let older = fake.hold_next_listing(listing_of("before the rename"));

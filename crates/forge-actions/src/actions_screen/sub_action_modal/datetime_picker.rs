@@ -92,7 +92,7 @@ mod tests {
     use super::*;
 
     #[gpui::test]
-    fn a_calendar_pick_replaces_a_variable_token_with_the_picked_instant(cx: &mut TestAppContext) {
+    fn calendar_pick_replaces_variable_token_with_picked_instant(cx: &mut TestAppContext) {
         let (form, vcx, _rt) = open_form_in_scope(
             cx,
             vec![when_spec()],

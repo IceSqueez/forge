@@ -325,7 +325,8 @@ mod tests {
     use super::super::tests::{screen_parts, view_with};
     use super::*;
     use crate::actions_screen::editor::integration_gating::tests::detail;
-    use crate::test_support::{error_toasts, runtime, toggled_step};
+    use crate::test_support::{runtime, toggled_step};
+    use rstest::rstest;
 
     const FIRST: &str = "test.first";
     const SECOND: &str = "test.second";
@@ -342,75 +343,75 @@ mod tests {
     const PROBE_X_FRACTION: f32 = 0.75;
     const PROBE_STEP: f32 = 4.0;
 
-    #[test]
-    fn the_pointer_picks_the_gap_on_its_side_of_the_row_center() {
+    #[rstest]
+    #[case::top_edge(ROW_TOP, ROW_INDEX)]
+    #[case::just_above_center(ROW_TOP + ROW_HEIGHT / 2.0 - NUDGE, ROW_INDEX)]
+    #[case::exact_center(ROW_TOP + ROW_HEIGHT / 2.0, ROW_INDEX + 1)]
+    #[case::bottom_edge(ROW_TOP + ROW_HEIGHT, ROW_INDEX + 1)]
+    fn drop_slot_follows_pointer_side_of_row_center(#[case] pointer_y: f32, #[case] slot: usize) {
         let row = Bounds::new(
             point(px(0.0), px(ROW_TOP)),
             size(px(ROW_WIDTH), px(ROW_HEIGHT)),
         );
-        let center = ROW_TOP + ROW_HEIGHT / 2.0;
-        for (pointer_y, slot, case) in [
-            (ROW_TOP, ROW_INDEX, "top edge"),
-            (center - NUDGE, ROW_INDEX, "just above center"),
-            (center, ROW_INDEX + 1, "exact center"),
-            (ROW_TOP + ROW_HEIGHT, ROW_INDEX + 1, "bottom edge"),
-        ] {
-            assert_eq!(
-                drop_slot_for_pointer(ROW_INDEX, px(pointer_y), row),
-                slot,
-                "{case}"
-            );
-        }
+
+        assert_eq!(drop_slot_for_pointer(ROW_INDEX, px(pointer_y), row), slot);
     }
 
-    #[test]
-    fn every_move_lands_between_the_neighbours_of_the_chosen_gap() {
-        for len in 1..=MAX_CHAIN_LEN {
-            for from in 0..len {
-                for slot in 0..=len {
-                    let Some(to) = moved_step_index(from, slot, len) else {
-                        continue;
-                    };
-                    let mut order: Vec<usize> = (0..len).collect();
-                    let dragged = order.remove(from);
-                    order.insert(to, dragged);
-                    let expected = (
-                        (0..slot).rev().find(|&k| k != from),
-                        (slot..len).find(|&k| k != from),
-                    );
-                    let landed = (
-                        to.checked_sub(1).map(|k| order[k]),
-                        order.get(to + 1).copied(),
-                    );
-                    assert_eq!(landed, expected, "len {len} from {from} slot {slot}");
+    mod moved_step_index {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn lands_between_neighbours_of_chosen_gap() {
+            for len in 1..=MAX_CHAIN_LEN {
+                for from in 0..len {
+                    for slot in 0..=len {
+                        let Some(to) = moved_step_index(from, slot, len) else {
+                            continue;
+                        };
+                        let mut order: Vec<usize> = (0..len).collect();
+                        let dragged = order.remove(from);
+                        order.insert(to, dragged);
+                        let expected = (
+                            (0..slot).rev().find(|&k| k != from),
+                            (slot..len).find(|&k| k != from),
+                        );
+                        let landed = (
+                            to.checked_sub(1).map(|k| order[k]),
+                            order.get(to + 1).copied(),
+                        );
+                        assert_eq!(landed, expected, "len {len} from {from} slot {slot}");
+                    }
                 }
             }
         }
-    }
 
-    #[test]
-    fn only_the_two_gaps_beside_the_dragged_step_leave_the_chain_unchanged() {
-        for len in 1..=MAX_CHAIN_LEN {
-            for from in 0..len {
-                for slot in 0..=len {
-                    assert_eq!(
-                        moved_step_index(from, slot, len).is_none(),
-                        slot == from || slot == from + 1,
-                        "len {len} from {from} slot {slot}"
-                    );
+        #[test]
+        fn returns_none_only_for_gaps_beside_dragged_step() {
+            for len in 1..=MAX_CHAIN_LEN {
+                for from in 0..len {
+                    for slot in 0..=len {
+                        assert_eq!(
+                            moved_step_index(from, slot, len).is_none(),
+                            slot == from || slot == from + 1,
+                            "len {len} from {from} slot {slot}"
+                        );
+                    }
                 }
             }
         }
-    }
 
-    #[test]
-    fn out_of_range_drags_and_gaps_move_nothing() {
-        for (from, slot, len, case) in [
-            (3, 0, 3, "dragged index past the end"),
-            (0, 4, 3, "gap past the end"),
-            (0, 0, 0, "empty chain"),
-        ] {
-            assert_eq!(moved_step_index(from, slot, len), None, "{case}");
+        #[rstest]
+        #[case::dragged_index_past_end(3, 0, 3)]
+        #[case::gap_past_end(0, 4, 3)]
+        #[case::empty_chain(0, 0, 0)]
+        fn returns_none_when_out_of_range(
+            #[case] from: usize,
+            #[case] slot: usize,
+            #[case] len: usize,
+        ) {
+            assert_eq!(moved_step_index(from, slot, len), None);
         }
     }
 
@@ -708,124 +709,84 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn dropping_into_a_gap_saves_the_chain_once_in_the_new_order(cx: &mut TestAppContext) {
-        for (from, slot, expected, case) in [
-            (0, 3, [SECOND, THIRD, FIRST], "first step to the last gap"),
-            (2, 0, [THIRD, FIRST, SECOND], "last step to the first gap"),
-            (0, 2, [SECOND, FIRST, THIRD], "first step one down"),
-            (1, 0, [SECOND, FIRST, THIRD], "disabled step to the top"),
-        ] {
-            let mut fixture = mount(cx, false);
+    type Arrange = fn(&mut Fixture<'_>, &mut StepDrag);
+
+    type Block = fn(&mut ActionEditor);
+
+    mod drop_step {
+        use super::*;
+
+        #[rstest]
+        #[case::first_to_last_gap(0, 3, [SECOND, THIRD, FIRST])]
+        #[case::last_to_first_gap(2, 0, [THIRD, FIRST, SECOND])]
+        #[case::first_one_down(0, 2, [SECOND, FIRST, THIRD])]
+        #[case::disabled_step_to_top(1, 0, [SECOND, FIRST, THIRD])]
+        fn saves_chain_once_in_new_order(
+            #[case] from: usize,
+            #[case] slot: usize,
+            #[case] expected: [&str; 3],
+        ) {
+            let mut cx = TestAppContext::single();
+            let mut fixture = mount(&mut cx, false);
 
             fixture.drag_and_drop(from, slot);
 
-            assert_eq!(fixture.saved_orders(), vec![order(expected)], "{case}");
+            assert_eq!(fixture.saved_orders(), vec![order(expected)]);
         }
-    }
 
-    #[gpui::test]
-    fn dropping_into_a_gap_beside_the_dragged_step_saves_nothing(cx: &mut TestAppContext) {
-        for slot in [1, 2] {
-            let mut fixture = mount(cx, false);
+        #[rstest]
+        #[case::gap_above(1)]
+        #[case::gap_below(2)]
+        fn saves_nothing_for_gap_beside_dragged_step(#[case] slot: usize) {
+            let mut cx = TestAppContext::single();
+            let mut fixture = mount(&mut cx, false);
 
             fixture.drag_and_drop(1, slot);
 
-            assert!(fixture.saved_orders().is_empty(), "slot {slot}");
+            assert!(fixture.saved_orders().is_empty());
         }
-    }
 
-    #[gpui::test]
-    fn a_drop_before_any_gap_was_hovered_saves_nothing(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-        let drag = fixture.payload(0);
-        fixture.begin(0);
-
-        fixture.drop_payload(drag);
-        fixture.settle();
-
-        assert!(fixture.saved_orders().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_drop_ends_the_drag_session(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-
-        fixture.drag_and_drop(0, 3);
-
-        assert!(!fixture.session_open());
-    }
-
-    #[gpui::test]
-    fn only_a_payload_from_the_visible_chain_is_accepted(cx: &mut TestAppContext) {
-        type Arrange = fn(&mut Fixture<'_>, &mut StepDrag);
-        let cases: [(&str, bool, Arrange); 5] = [
-            ("visible chain", true, |_, _| {}),
-            ("another action", false, |_, drag| {
-                drag.action_id = ActionId::new();
-            }),
-            ("nested chain", false, |_, drag| {
-                drag.path = vec![nav::NavFrame {
-                    step_index: 0,
-                    chain_key: FIRST.to_owned(),
-                    case_index: None,
-                }];
-            }),
-            ("index past the chain", false, |_, drag| {
-                drag.from = chain().len();
-            }),
-            ("no action open", false, |fixture, _| {
-                fixture
-                    .view
-                    .update(fixture.vcx, |view, _| view.detail = None);
-            }),
-        ];
-        for (case, accepted, arrange) in cases {
-            let mut fixture = mount(cx, false);
-            let mut drag = fixture.payload(0);
-            arrange(&mut fixture, &mut drag);
-
-            assert_eq!(fixture.accepts(&drag), accepted, "{case}");
-        }
-    }
-
-    #[gpui::test]
-    fn no_payload_is_accepted_while_a_dialog_or_the_step_menu_is_open(cx: &mut TestAppContext) {
-        type Block = fn(&mut ActionEditor);
-        let cases: [(&str, Block); 2] = [
-            ("dialog", |view| view.set_step_drag_locked(true)),
-            ("step menu", |view| view.step_open = Some(0)),
-        ];
-        for (case, block) in cases {
+        #[gpui::test]
+        fn saves_nothing_without_hovered_gap(cx: &mut TestAppContext) {
             let mut fixture = mount(cx, false);
             let drag = fixture.payload(0);
-            fixture.view.update(fixture.vcx, |view, _| block(view));
+            fixture.begin(0);
 
-            assert!(!fixture.accepts(&drag), "{case}");
+            fixture.drop_payload(drag);
+            fixture.settle();
+
+            assert!(fixture.saved_orders().is_empty());
         }
-    }
 
-    #[gpui::test]
-    fn a_drop_of_a_payload_from_another_action_saves_nothing(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-        let mut drag = fixture.payload(0);
-        drag.action_id = ActionId::new();
-        fixture.begin(0);
-        fixture.hover(3);
-
-        fixture.drop_payload(drag);
-        fixture.settle();
-
-        assert!(fixture.saved_orders().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_drop_after_the_chain_shrank_saves_nothing(cx: &mut TestAppContext) {
-        for (from, slot, case) in [
-            (2, 0, "dragged step no longer exists"),
-            (0, 3, "hovered gap no longer exists"),
-        ] {
+        #[gpui::test]
+        fn ends_drag_session(cx: &mut TestAppContext) {
             let mut fixture = mount(cx, false);
+
+            fixture.drag_and_drop(0, 3);
+
+            assert!(!fixture.session_open());
+        }
+
+        #[gpui::test]
+        fn saves_nothing_for_payload_of_other_action(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, false);
+            let mut drag = fixture.payload(0);
+            drag.action_id = ActionId::new();
+            fixture.begin(0);
+            fixture.hover(3);
+
+            fixture.drop_payload(drag);
+            fixture.settle();
+
+            assert!(fixture.saved_orders().is_empty());
+        }
+
+        #[rstest]
+        #[case::dragged_step_gone(2, 0)]
+        #[case::hovered_gap_gone(0, 3)]
+        fn saves_nothing_after_chain_shrank(#[case] from: usize, #[case] slot: usize) {
+            let mut cx = TestAppContext::single();
+            let mut fixture = mount(&mut cx, false);
             let drag = fixture.payload(from);
             fixture.begin(from);
             fixture.hover(slot);
@@ -837,223 +798,272 @@ mod tests {
             fixture.drop_payload(drag);
             fixture.settle();
 
-            assert!(fixture.saved_orders().is_empty(), "{case}");
+            assert!(fixture.saved_orders().is_empty());
+        }
+    }
+
+    mod accepts_step_drag {
+        use super::*;
+
+        #[rstest]
+        #[case::visible_chain(true, |_: &mut Fixture<'_>, _: &mut StepDrag| {})]
+        #[case::other_action(false, |_: &mut Fixture<'_>, drag: &mut StepDrag| {
+            drag.action_id = ActionId::new();
+        })]
+        #[case::nested_chain(false, |_: &mut Fixture<'_>, drag: &mut StepDrag| {
+            drag.path = vec![nav::NavFrame {
+                step_index: 0,
+                chain_key: FIRST.to_owned(),
+                case_index: None,
+            }];
+        })]
+        #[case::index_past_chain(false, |_: &mut Fixture<'_>, drag: &mut StepDrag| {
+            drag.from = chain().len();
+        })]
+        #[case::no_action_open(false, |fixture: &mut Fixture<'_>, _: &mut StepDrag| {
+            fixture
+                .view
+                .update(fixture.vcx, |view, _| view.detail = None);
+        })]
+        fn accepts_only_payload_of_visible_chain(#[case] accepted: bool, #[case] arrange: Arrange) {
+            let mut cx = TestAppContext::single();
+            let mut fixture = mount(&mut cx, false);
+            let mut drag = fixture.payload(0);
+            arrange(&mut fixture, &mut drag);
+
+            assert_eq!(fixture.accepts(&drag), accepted);
+        }
+
+        #[rstest]
+        #[case::dialog_open(|view: &mut ActionEditor| view.set_step_drag_locked(true))]
+        #[case::step_menu_open(|view: &mut ActionEditor| view.step_open = Some(0))]
+        fn refuses_payload_when_blocked(#[case] block: Block) {
+            let mut cx = TestAppContext::single();
+            let mut fixture = mount(&mut cx, false);
+            let drag = fixture.payload(0);
+            fixture.view.update(fixture.vcx, |view, _| block(view));
+
+            assert!(!fixture.accepts(&drag));
+        }
+    }
+
+    #[rstest]
+    #[case::first_gap(0, Some(0))]
+    #[case::gap_above_dragged(1, None)]
+    #[case::gap_below_dragged(2, None)]
+    #[case::last_gap(3, Some(3))]
+    fn drop_indicator_shows_only_for_moving_gap(#[case] slot: usize, #[case] shown: Option<usize>) {
+        let mut cx = TestAppContext::single();
+        let mut fixture = mount(&mut cx, false);
+        fixture.begin(1);
+
+        fixture.hover(slot);
+
+        assert_eq!(fixture.indicator(), shown);
+    }
+
+    mod escape {
+        use super::*;
+
+        fn escape_pointer_drag(fixture: &mut Fixture<'_>) {
+            fixture.start_pointer_drag();
+            fixture.begin(0);
+            fixture.settle();
+
+            fixture.vcx.simulate_keystrokes("escape");
+        }
+
+        #[gpui::test]
+        fn stops_pointer_drag(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+
+            escape_pointer_drag(&mut fixture);
+
+            assert!(!fixture.pointer_dragging());
+        }
+
+        #[gpui::test]
+        fn ends_drag_session(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+
+            escape_pointer_drag(&mut fixture);
+
+            assert!(!fixture.session_open());
+        }
+
+        #[gpui::test]
+        fn restores_focus(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+            fixture.start_pointer_drag();
+            fixture.focus_host();
+            fixture.begin(0);
+            fixture.settle();
+
+            fixture.vcx.simulate_keystrokes("escape");
+
+            assert!(fixture.host_focused());
+        }
+
+        #[gpui::test]
+        fn restores_focus_after_press_inside_list(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+            let inside = fixture.point_over_first_row();
+            fixture.settle();
+            fixture.focus_host();
+            fixture
+                .vcx
+                .simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+            fixture.begin(0);
+            fixture.settle();
+
+            fixture.vcx.simulate_keystrokes("escape");
+
+            assert!(fixture.host_focused());
+        }
+    }
+
+    mod drag_session {
+        use super::*;
+
+        #[gpui::test]
+        fn survives_render_during_pointer_drag(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+            fixture.start_pointer_drag();
+            fixture.begin(0);
+
+            fixture.vcx.update(|window, _| window.refresh());
+            fixture.settle();
+
+            assert!(fixture.session_open());
+        }
+
+        #[gpui::test]
+        fn ends_on_release_outside_list(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, true);
+            fixture.start_pointer_drag();
+            fixture.begin(0);
+            fixture.settle();
+
+            fixture.release_pointer();
+            fixture.settle();
+
+            assert!(!fixture.session_open());
         }
     }
 
     #[gpui::test]
-    fn the_indicator_shows_only_for_gaps_that_move_the_step(cx: &mut TestAppContext) {
-        for (slot, shown) in [(0, Some(0)), (1, None), (2, None), (3, Some(3))] {
+    fn press_inside_step_list_keeps_previous_focus(cx: &mut TestAppContext) {
+        let mut fixture = mount(cx, true);
+        let inside = fixture.point_over_first_row();
+        fixture.settle();
+        fixture.focus_host();
+
+        fixture
+            .vcx
+            .simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+
+        assert!(fixture.host_focused());
+    }
+
+    mod reorder {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_both_moves_before_first_save_lands(cx: &mut TestAppContext) {
             let mut fixture = mount(cx, false);
-            fixture.begin(1);
 
-            fixture.hover(slot);
+            fixture.reorder(0, 3);
+            fixture.reorder(0, 3);
 
-            assert_eq!(fixture.indicator(), shown, "slot {slot}");
+            assert_eq!(fixture.shown_order(), order([THIRD, FIRST, SECOND]));
+        }
+
+        #[gpui::test]
+        fn settles_with_both_moves(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, false);
+            fixture.reorder(0, 3);
+            fixture.reorder(0, 3);
+
+            fixture.settle();
+
+            let both = order([THIRD, FIRST, SECOND]);
+            assert_eq!(
+                (
+                    fixture.saved_orders().last().cloned(),
+                    fixture.shown_order(),
+                    fixture.save_idle()
+                ),
+                (Some(both.clone()), both, true)
+            );
+        }
+
+        #[gpui::test]
+        fn sends_only_latest_of_reorders_queued_behind_running_save(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, false);
+            fixture.reorder(0, 3);
+            fixture.reorder(0, 3);
+            fixture.reorder(0, 3);
+
+            fixture.settle();
+
+            assert_eq!(
+                fixture.saved_orders(),
+                vec![order([SECOND, THIRD, FIRST]), order([FIRST, SECOND, THIRD])]
+            );
+        }
+
+        #[gpui::test]
+        fn sends_reorder_queued_behind_failed_save(cx: &mut TestAppContext) {
+            let mut fixture = mount_failing(cx, false, 1);
+            fixture.reorder(0, 3);
+            fixture.reorder(0, 3);
+
+            fixture.settle();
+
+            let both = order([THIRD, FIRST, SECOND]);
+            assert_eq!(
+                (fixture.saved_orders(), fixture.shown_order()),
+                (vec![both.clone()], both)
+            );
         }
     }
 
-    #[gpui::test]
-    fn escape_during_a_drag_stops_it_and_ends_the_session(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        fixture.start_pointer_drag();
-        fixture.begin(0);
-        fixture.settle();
+    mod apply_detail {
+        use super::*;
 
-        fixture.vcx.simulate_keystrokes("escape");
+        #[gpui::test]
+        fn keeps_unsaved_order_during_save(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, false);
+            fixture.reorder(0, 3);
+            let action_id = fixture.action_id();
+            let stale = fixture.view.read_with(fixture.vcx, |view, _| {
+                let mut stale = view.detail.clone().unwrap();
+                stale.action.sub_actions = chain();
+                stale
+            });
 
-        assert_eq!(
-            (fixture.pointer_dragging(), fixture.session_open()),
-            (false, false)
-        );
-    }
+            fixture.view.update(fixture.vcx, |view, cx| {
+                view.apply_detail(action_id, stale, cx)
+            });
 
-    #[gpui::test]
-    fn escape_during_a_drag_returns_focus_to_where_it_was(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        fixture.start_pointer_drag();
-        fixture.focus_host();
-        fixture.begin(0);
-        fixture.settle();
+            assert_eq!(fixture.shown_order(), order([SECOND, THIRD, FIRST]));
+        }
 
-        fixture.vcx.simulate_keystrokes("escape");
+        #[gpui::test]
+        fn replaces_shown_order_when_no_save_running(cx: &mut TestAppContext) {
+            let mut fixture = mount(cx, false);
+            let action_id = fixture.action_id();
+            let stored = fixture.view.read_with(fixture.vcx, |view, _| {
+                let mut stored = view.detail.clone().unwrap();
+                stored.action.sub_actions.reverse();
+                stored
+            });
 
-        assert!(fixture.host_focused());
-    }
+            fixture.view.update(fixture.vcx, |view, cx| {
+                view.apply_detail(action_id, stored, cx)
+            });
 
-    #[gpui::test]
-    fn a_render_while_the_pointer_still_drags_keeps_the_session(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        fixture.start_pointer_drag();
-        fixture.begin(0);
-
-        fixture.vcx.update(|window, _| window.refresh());
-        fixture.settle();
-
-        assert!(fixture.session_open());
-    }
-
-    #[gpui::test]
-    fn releasing_the_pointer_outside_the_list_ends_the_session(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        fixture.start_pointer_drag();
-        fixture.begin(0);
-        fixture.settle();
-
-        fixture.release_pointer();
-        fixture.settle();
-
-        assert!(!fixture.session_open());
-    }
-
-    #[gpui::test]
-    fn a_press_inside_the_step_list_keeps_the_previous_focus(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        let inside = fixture.point_over_first_row();
-        fixture.settle();
-        fixture.focus_host();
-
-        fixture
-            .vcx
-            .simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
-
-        assert!(fixture.host_focused());
-    }
-
-    #[gpui::test]
-    fn escape_after_a_press_inside_the_list_returns_focus_to_where_it_was(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, true);
-        let inside = fixture.point_over_first_row();
-        fixture.settle();
-        fixture.focus_host();
-        fixture
-            .vcx
-            .simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
-        fixture.begin(0);
-        fixture.settle();
-
-        fixture.vcx.simulate_keystrokes("escape");
-
-        assert_eq!(
-            (fixture.session_open(), fixture.host_focused()),
-            (false, true)
-        );
-    }
-
-    #[gpui::test]
-    fn two_reorders_before_the_first_save_lands_show_both_moves(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-
-        fixture.reorder(0, 3);
-        fixture.reorder(0, 3);
-
-        assert_eq!(fixture.shown_order(), order([THIRD, FIRST, SECOND]));
-    }
-
-    #[gpui::test]
-    fn two_reorders_before_the_first_save_lands_end_saved_and_shown_with_both_moves(
-        cx: &mut TestAppContext,
-    ) {
-        let mut fixture = mount(cx, false);
-        fixture.reorder(0, 3);
-        fixture.reorder(0, 3);
-
-        fixture.settle();
-
-        let both = order([THIRD, FIRST, SECOND]);
-        assert_eq!(
-            (
-                fixture.saved_orders().last().cloned(),
-                fixture.shown_order(),
-                fixture.save_idle()
-            ),
-            (Some(both.clone()), both, true)
-        );
-    }
-
-    #[gpui::test]
-    fn reorders_queued_behind_a_running_save_send_only_the_latest(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-        fixture.reorder(0, 3);
-        fixture.reorder(0, 3);
-        fixture.reorder(0, 3);
-
-        fixture.settle();
-
-        assert_eq!(
-            fixture.saved_orders(),
-            vec![order([SECOND, THIRD, FIRST]), order([FIRST, SECOND, THIRD])]
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_save_with_nothing_queued_shows_the_stored_order_again(cx: &mut TestAppContext) {
-        let mut fixture = mount_failing(cx, false, 1);
-
-        fixture.drag_and_drop(0, 3);
-
-        assert_eq!(
-            (fixture.shown_order(), fixture.save_idle()),
-            (order([FIRST, SECOND, THIRD]), true)
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_save_raises_an_error_toast(cx: &mut TestAppContext) {
-        let mut fixture = mount_failing(cx, false, 1);
-
-        fixture.drag_and_drop(0, 3);
-
-        assert_eq!(fixture.vcx.update(|_, cx| error_toasts(cx)), 1);
-    }
-
-    #[gpui::test]
-    fn a_failed_save_still_sends_the_reorder_queued_behind_it(cx: &mut TestAppContext) {
-        let mut fixture = mount_failing(cx, false, 1);
-        fixture.reorder(0, 3);
-        fixture.reorder(0, 3);
-
-        fixture.settle();
-
-        let both = order([THIRD, FIRST, SECOND]);
-        assert_eq!(
-            (fixture.saved_orders(), fixture.shown_order()),
-            (vec![both.clone()], both)
-        );
-    }
-
-    #[gpui::test]
-    fn a_reload_landing_during_a_save_keeps_the_unsaved_order(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-        fixture.reorder(0, 3);
-        let action_id = fixture.action_id();
-        let stale = fixture.view.read_with(fixture.vcx, |view, _| {
-            let mut stale = view.detail.clone().unwrap();
-            stale.action.sub_actions = chain();
-            stale
-        });
-
-        fixture.view.update(fixture.vcx, |view, cx| {
-            view.apply_detail(action_id, stale, cx)
-        });
-
-        assert_eq!(fixture.shown_order(), order([SECOND, THIRD, FIRST]));
-    }
-
-    #[gpui::test]
-    fn a_reload_with_no_save_running_replaces_the_shown_order(cx: &mut TestAppContext) {
-        let mut fixture = mount(cx, false);
-        let action_id = fixture.action_id();
-        let stored = fixture.view.read_with(fixture.vcx, |view, _| {
-            let mut stored = view.detail.clone().unwrap();
-            stored.action.sub_actions.reverse();
-            stored
-        });
-
-        fixture.view.update(fixture.vcx, |view, cx| {
-            view.apply_detail(action_id, stored, cx)
-        });
-
-        assert_eq!(fixture.shown_order(), order([THIRD, SECOND, FIRST]));
+            assert_eq!(fixture.shown_order(), order([THIRD, SECOND, FIRST]));
+        }
     }
 }

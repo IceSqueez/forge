@@ -16,6 +16,7 @@ pub(super) fn sends_order_sensitive_overlay(
 mod tests {
     use forge_registry::FormField;
     use forge_types::{SubActionConfig, Variant};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::StubStep;
@@ -71,35 +72,18 @@ mod tests {
         )
     }
 
-    #[test]
-    fn only_a_resolved_order_sensitive_target_raises_the_warning() {
-        for (steps, expected, label) in [
-            (
-                vec![send(ORDERED)],
-                true,
-                "a step sending to an overlay whose delivery order matters",
-            ),
-            (
-                vec![send(UNORDERED)],
-                false,
-                "a step sending to an overlay whose delivery order does not matter",
-            ),
-            (
-                vec![branch(vec![send(ORDERED)])],
-                true,
-                "an ordered overlay inside a branch this screen encoded itself",
-            ),
-            (
-                vec![send("%overlay_target%")],
-                false,
-                "an overlay named by a variable no stored identity matches",
-            ),
-        ] {
-            assert_eq!(
-                sends_order_sensitive_overlay(&steps, &registry(), &|id| id == ORDERED),
-                expected,
-                "{label}"
-            );
-        }
+    #[rstest]
+    #[case::ordered_target(vec![send(ORDERED)], true)]
+    #[case::unordered_target(vec![send(UNORDERED)], false)]
+    #[case::ordered_target_in_branch(vec![branch(vec![send(ORDERED)])], true)]
+    #[case::unmatched_variable_target(vec![send("%overlay_target%")], false)]
+    fn warns_only_for_resolved_order_sensitive_target(
+        #[case] steps: Vec<SubActionStep>,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(
+            sends_order_sensitive_overlay(&steps, &registry(), &|id| id == ORDERED),
+            expected
+        );
     }
 }

@@ -83,10 +83,7 @@ mod tests {
     use forge_integration_lifecycle::LifecycleState;
     use forge_run_kit::test_support::open_integration;
 
-    #[gpui::test]
-    fn opening_an_integration_from_run_history_closes_the_modal_and_navigates_there(
-        cx: &mut TestAppContext,
-    ) {
+    fn open_integration_from_history(cx: &mut TestAppContext) -> (bool, Vec<Screen>) {
         let open = detail(vec![toggled_step("obs.scene.set", true)]);
         let action_id = open.action.id;
         let rig = Rig::open(cx, LifecycleState::Disabled, Some(open));
@@ -105,7 +102,24 @@ mod tests {
             .host
             .read_with(cx, |view, _| view.modals.history.is_some());
         let screens = log.read_with(cx, |log, _| log.screens());
-        assert!(!still_open, "the history modal stayed open");
-        assert_eq!(screens, vec![Screen::BuiltinDetail(obs())]);
+        (still_open, screens)
+    }
+
+    mod opening_integration {
+        use super::*;
+
+        #[gpui::test]
+        fn closes_history_modal(cx: &mut TestAppContext) {
+            let (still_open, _) = open_integration_from_history(cx);
+
+            assert!(!still_open);
+        }
+
+        #[gpui::test]
+        fn navigates_to_integration(cx: &mut TestAppContext) {
+            let (_, screens) = open_integration_from_history(cx);
+
+            assert_eq!(screens, vec![Screen::BuiltinDetail(obs())]);
+        }
     }
 }

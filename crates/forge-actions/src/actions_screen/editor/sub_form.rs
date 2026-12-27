@@ -229,6 +229,7 @@ fn seed_absent_choices(
 mod tests {
     use forge_storage::MockMediaRepo;
     use forge_types::{ClipId, Variant};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::super::tests::{screen_parts, view_with};
@@ -429,84 +430,52 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn saving_a_play_sound_step_without_a_clip_keeps_the_dialog_open_and_saves_nothing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (target, case) in [
-            (SubFormTarget::Edit(0), "edit"),
-            (SubFormTarget::Add, "add"),
-        ] {
+    mod commit {
+        use super::*;
+
+        #[rstest]
+        #[case::edit(SubFormTarget::Edit(0))]
+        #[case::add(SubFormTarget::Add)]
+        fn rejected_save_keeps_dialog_open_unsaved(#[case] target: SubFormTarget) {
+            let mut cx = gpui::TestAppContext::single();
+            let cx = &mut cx;
             let editor = PlaySoundEditor::open(cx);
 
             editor.save(cx, target, "");
 
             assert_eq!(
                 (editor.form(cx).is_some(), editor.saves.saved().len()),
-                (true, 0),
-                "{case}"
+                (true, 0)
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_clipless_play_sound_save_is_attributed_to_the_clip_field(cx: &mut gpui::TestAppContext) {
-        let editor = PlaySoundEditor::open(cx);
-        let form = editor.form(cx).unwrap();
-        let commit = SubFormCommit {
-            target: SubFormTarget::Edit(0),
-            kind_id: PLAY_SOUND.to_owned(),
-            overrides: vec![(CLIP_FIELD.to_owned(), Variant::String(String::new()))],
-            cleared: Vec::new(),
-            continue_on_error: false,
-            condition: None,
-            label: None,
-        };
+        #[gpui::test]
+        fn accepted_save_closes_dialog_storing_clip(cx: &mut gpui::TestAppContext) {
+            let editor = PlaySoundEditor::open(cx);
+            let clip = ClipId::new().to_string();
 
-        let rejection = editor.view.read_with(cx, |view, cx| {
-            view.sub_commit_rejection(&commit, &form.read(cx).field_keys())
-        });
+            editor.save(cx, SubFormTarget::Edit(0), &clip);
 
-        assert_eq!(
-            rejection,
-            Some(StepRejection {
-                field_key: Some(CLIP_FIELD.to_owned()),
-                message: "Required".to_owned(),
-            })
-        );
-    }
+            let stored = editor
+                .saves
+                .saved()
+                .first()
+                .and_then(|action| action.sub_actions.first().cloned())
+                .and_then(|step| step.config.get(CLIP_FIELD).cloned());
+            assert_eq!(
+                (editor.form(cx).is_none(), stored),
+                (true, Some(Variant::String(clip)))
+            );
+        }
 
-    #[gpui::test]
-    fn saving_a_play_sound_step_after_picking_a_clip_closes_the_dialog_and_stores_the_clip(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let editor = PlaySoundEditor::open(cx);
-        let clip = ClipId::new().to_string();
-
-        editor.save(cx, SubFormTarget::Edit(0), &clip);
-
-        let stored = editor
-            .saves
-            .saved()
-            .first()
-            .and_then(|action| action.sub_actions.first().cloned())
-            .and_then(|step| step.config.get(CLIP_FIELD).cloned());
-        assert_eq!(
-            (editor.form(cx).is_none(), stored),
-            (true, Some(Variant::String(clip)))
-        );
-    }
-
-    #[gpui::test]
-    fn a_cleared_key_is_absent_from_the_saved_step_whether_stored_or_overridden(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        const COOLDOWN: &str = "cooldown_amount";
-        const COOLDOWN_UNIT: &str = "cooldown_unit";
-        for (target, case) in [
-            (SubFormTarget::Edit(0), "edit"),
-            (SubFormTarget::Add, "add"),
-        ] {
+        #[rstest]
+        #[case::edit(SubFormTarget::Edit(0))]
+        #[case::add(SubFormTarget::Add)]
+        fn drops_cleared_keys_from_saved_step(#[case] target: SubFormTarget) {
+            const COOLDOWN: &str = "cooldown_amount";
+            const COOLDOWN_UNIT: &str = "cooldown_unit";
+            let mut cx = gpui::TestAppContext::single();
+            let cx = &mut cx;
             let stored: SubActionConfig = [
                 (COOLDOWN.to_owned(), Variant::Int(300)),
                 (
@@ -543,38 +512,80 @@ mod tests {
                 .map(|step| step.config);
             assert_eq!(
                 saved,
-                Some([(CLIP_FIELD.to_owned(), clip)].into_iter().collect()),
-                "{case}"
+                Some([(CLIP_FIELD.to_owned(), clip)].into_iter().collect())
             );
         }
+    }
+
+    #[gpui::test]
+    fn sub_commit_rejection_attributes_problem_to_form_field(cx: &mut gpui::TestAppContext) {
+        let editor = PlaySoundEditor::open(cx);
+        let form = editor.form(cx).unwrap();
+        let commit = SubFormCommit {
+            target: SubFormTarget::Edit(0),
+            kind_id: PLAY_SOUND.to_owned(),
+            overrides: vec![(CLIP_FIELD.to_owned(), Variant::String(String::new()))],
+            cleared: Vec::new(),
+            continue_on_error: false,
+            condition: None,
+            label: None,
+        };
+
+        let rejection = editor.view.read_with(cx, |view, cx| {
+            view.sub_commit_rejection(&commit, &form.read(cx).field_keys())
+        });
+
+        assert_eq!(
+            rejection,
+            Some(StepRejection {
+                field_key: Some(CLIP_FIELD.to_owned()),
+                message: "Required".to_owned(),
+            })
+        );
     }
 
     fn settle(editor: &PlaySoundEditor, cx: &mut gpui::TestAppContext) {
         crate::test_support::settle_runtime_work(cx, &editor.rt);
     }
 
-    #[gpui::test]
-    fn the_save_shortcut_submits_the_step_dialog_through_its_validation(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let clip = Variant::String(ClipId::new().to_string());
-        for (stored, closes, case) in [
-            (SubActionConfig::new(), false, "no clip picked"),
-            (
-                [(CLIP_FIELD.to_owned(), clip.clone())]
-                    .into_iter()
-                    .collect(),
-                true,
-                "clip picked",
-            ),
-        ] {
-            let editor = PlaySoundEditor::open_storing(cx, stored);
+    mod save_shortcut {
+        use super::*;
 
+        fn press_save(cx: &mut gpui::TestAppContext, stored: SubActionConfig) -> PlaySoundEditor {
+            let editor = PlaySoundEditor::open_storing(cx, stored);
             editor.view.update(cx, |view, cx| view.save_open_form(cx));
             settle(&editor, cx);
+            editor
+        }
 
-            assert_eq!(editor.form(cx).is_none(), closes, "{case}");
-            assert!(editor.saves.saved().is_empty(), "{case}: nothing changed");
+        fn picked_clip() -> SubActionConfig {
+            [(
+                CLIP_FIELD.to_owned(),
+                Variant::String(ClipId::new().to_string()),
+            )]
+            .into_iter()
+            .collect()
+        }
+
+        #[gpui::test]
+        fn keeps_dialog_open_when_validation_rejects(cx: &mut gpui::TestAppContext) {
+            let editor = press_save(cx, SubActionConfig::new());
+
+            assert!(editor.form(cx).is_some());
+        }
+
+        #[gpui::test]
+        fn closes_dialog_when_validation_accepts(cx: &mut gpui::TestAppContext) {
+            let editor = press_save(cx, picked_clip());
+
+            assert!(editor.form(cx).is_none());
+        }
+
+        #[gpui::test]
+        fn saves_nothing_for_unchanged_step(cx: &mut gpui::TestAppContext) {
+            let editor = press_save(cx, picked_clip());
+
+            assert!(editor.saves.saved().is_empty());
         }
     }
 
@@ -607,81 +618,77 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn absent_select_and_swatch_values_are_filled_from_the_runner_defaults() {
-        let defaults = config(&[("sender", "default"), ("color", "primary")]);
-        let mut stored = config(&[("message", "hello")]);
+    mod seed_absent_choices {
+        use super::*;
 
-        seed_absent_choices(&choice_specs(), &defaults, &mut stored);
+        #[test]
+        fn fills_absent_choices_from_defaults() {
+            let defaults = config(&[("sender", "default"), ("color", "primary")]);
+            let mut stored = config(&[("message", "hello")]);
 
-        assert_eq!(
-            stored,
-            config(&[
-                ("message", "hello"),
-                ("sender", "default"),
-                ("color", "primary")
-            ])
-        );
-    }
+            seed_absent_choices(&choice_specs(), &defaults, &mut stored);
 
-    #[test]
-    fn stored_choices_are_never_replaced_by_the_defaults() {
-        let defaults = config(&[("sender", "default"), ("color", "primary")]);
-        let mut stored = config(&[("sender", "bot"), ("color", "blue")]);
+            assert_eq!(
+                stored,
+                config(&[
+                    ("message", "hello"),
+                    ("sender", "default"),
+                    ("color", "primary")
+                ])
+            );
+        }
 
-        seed_absent_choices(&choice_specs(), &defaults, &mut stored);
+        #[test]
+        fn keeps_stored_choices() {
+            let defaults = config(&[("sender", "default"), ("color", "primary")]);
+            let mut stored = config(&[("sender", "bot"), ("color", "blue")]);
 
-        assert_eq!(stored, config(&[("sender", "bot"), ("color", "blue")]));
-    }
+            seed_absent_choices(&choice_specs(), &defaults, &mut stored);
 
-    #[test]
-    fn a_choice_without_a_declared_default_stays_absent() {
-        let mut stored = SubActionConfig::new();
+            assert_eq!(stored, config(&[("sender", "bot"), ("color", "blue")]));
+        }
 
-        seed_absent_choices(&choice_specs(), &SubActionConfig::new(), &mut stored);
+        #[test]
+        fn leaves_choice_without_default_absent() {
+            let mut stored = SubActionConfig::new();
 
-        assert!(stored.is_empty());
-    }
+            seed_absent_choices(&choice_specs(), &SubActionConfig::new(), &mut stored);
 
-    #[test]
-    fn only_static_choice_fields_are_seeded() {
-        let specs = vec![
-            FormField::Text {
-                key: "message",
-                label: "Message",
-                placeholder: "",
-            },
-            FormField::DynamicSelect {
-                key: "reward",
-                label: "Reward",
-                options_key: "rewards",
-            },
-            FormField::DependentSelect {
-                key: "source",
-                label: "Source",
-                options_prefix: "sources",
-                depends_on: "scene",
-            },
-            FormField::Optional {
-                key: "voice",
-                label: "Voice",
-                inner: Box::new(FormField::Select {
-                    key: "voice",
-                    label: "Voice",
-                    options: SENDER_OPTIONS,
-                }),
-            },
-        ];
-        let defaults = config(&[
-            ("message", "hi"),
-            ("reward", "r1"),
-            ("source", "cam"),
-            ("voice", "default"),
-        ]);
-        let mut stored = SubActionConfig::new();
+            assert!(stored.is_empty());
+        }
 
-        seed_absent_choices(&specs, &defaults, &mut stored);
+        #[rstest]
+        #[case::text(FormField::Text {
+            key: "field",
+            label: "Field",
+            placeholder: "",
+        })]
+        #[case::dynamic_select(FormField::DynamicSelect {
+            key: "field",
+            label: "Field",
+            options_key: "rewards",
+        })]
+        #[case::dependent_select(FormField::DependentSelect {
+            key: "field",
+            label: "Field",
+            options_prefix: "sources",
+            depends_on: "scene",
+        })]
+        #[case::optional_select(FormField::Optional {
+            key: "field",
+            label: "Field",
+            inner: Box::new(FormField::Select {
+                key: "field",
+                label: "Field",
+                options: SENDER_OPTIONS,
+            }),
+        })]
+        fn ignores_non_static_choice_field(#[case] field: FormField) {
+            let mut stored = SubActionConfig::new();
 
-        assert!(stored.is_empty(), "{stored:?}");
+            seed_absent_choices(&[field], &config(&[("field", "default")]), &mut stored);
+
+            assert!(stored.is_empty(), "{stored:?}");
+        }
     }
 }

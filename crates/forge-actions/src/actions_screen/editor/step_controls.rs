@@ -418,175 +418,235 @@ mod tests {
         steps.iter().map(|kind| (*kind).to_owned()).collect()
     }
 
-    #[gpui::test]
-    fn undo_puts_a_removed_step_back_where_it_was(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove(&screen, cx, 1);
-        assert_eq!(stored(&screen, screen.alpha), expected(&[FIRST, THIRD]));
+    mod undo_remove {
+        use super::*;
 
-        undo(&screen, cx);
+        #[gpui::test]
+        fn restores_step_at_its_position(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove(&screen, cx, 1);
+            assert_eq!(stored(&screen, screen.alpha), expected(&[FIRST, THIRD]));
 
-        assert_eq!(
-            stored(&screen, screen.alpha),
-            expected(&[FIRST, SECOND, THIRD])
-        );
-    }
+            undo(&screen, cx);
 
-    #[gpui::test]
-    fn undo_run_twice_restores_the_step_once(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        remove(&screen, cx, 0);
-        let undo = take_undo(cx);
-        let vcx = cx.add_empty_window();
-
-        for _ in 0..2 {
-            vcx.update(|window, cx| (undo.on_action)(window, cx));
-            screen.settle(vcx);
+            assert_eq!(
+                stored(&screen, screen.alpha),
+                expected(&[FIRST, SECOND, THIRD])
+            );
         }
 
-        assert_eq!(
-            stored(&screen, screen.alpha),
-            expected(&[FIRST, SECOND, THIRD])
-        );
-    }
+        #[gpui::test]
+        fn restores_once_when_run_twice(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            remove(&screen, cx, 0);
+            let undo = take_undo(cx);
+            let vcx = cx.add_empty_window();
 
-    #[gpui::test]
-    fn undo_inserts_into_a_chain_that_changed_after_the_removal(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove(&screen, cx, 1);
-        screen.reorder_shown(cx);
-        screen.settle(cx);
+            for _ in 0..2 {
+                vcx.update(|window, cx| (undo.on_action)(window, cx));
+                screen.settle(vcx);
+            }
 
-        undo(&screen, cx);
-
-        assert_eq!(
-            stored(&screen, screen.alpha),
-            expected(&[THIRD, SECOND, FIRST])
-        );
-    }
-
-    #[gpui::test]
-    fn undo_into_a_chain_shorter_than_the_old_position_appends(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        remove(&screen, cx, 2);
-        let older_undo = take_undo(cx);
-        remove(&screen, cx, 0);
-        remove(&screen, cx, 0);
-
-        let vcx = cx.add_empty_window();
-        vcx.update(|window, cx| (older_undo.on_action)(window, cx));
-        screen.settle(vcx);
-
-        assert_eq!(stored(&screen, screen.alpha), expected(&[THIRD]));
-    }
-
-    #[gpui::test]
-    fn undo_after_moving_to_another_action_restores_the_first_and_leaves_the_second(
-        cx: &mut TestAppContext,
-    ) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove(&screen, cx, 1);
-        let bravo = screen.bravo;
-        screen.tree.update(cx, |view, cx| view.select(bravo, cx));
-        screen.settle(cx);
-
-        undo(&screen, cx);
-
-        assert_eq!(
-            (
+            assert_eq!(
                 stored(&screen, screen.alpha),
-                stored(&screen, screen.bravo),
-                screen.shown(cx).id
-            ),
-            (
-                expected(&[FIRST, SECOND, THIRD]),
-                expected(&[FIRST, SECOND, THIRD]),
-                bravo
-            )
-        );
+                expected(&[FIRST, SECOND, THIRD])
+            );
+        }
+
+        #[gpui::test]
+        fn inserts_into_chain_changed_after_removal(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove(&screen, cx, 1);
+            screen.reorder_shown(cx);
+            screen.settle(cx);
+
+            undo(&screen, cx);
+
+            assert_eq!(
+                stored(&screen, screen.alpha),
+                expected(&[THIRD, SECOND, FIRST])
+            );
+        }
+
+        #[gpui::test]
+        fn appends_when_chain_shorter_than_old_position(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            remove(&screen, cx, 2);
+            let older_undo = take_undo(cx);
+            remove(&screen, cx, 0);
+            remove(&screen, cx, 0);
+
+            let vcx = cx.add_empty_window();
+            vcx.update(|window, cx| (older_undo.on_action)(window, cx));
+            screen.settle(vcx);
+
+            assert_eq!(stored(&screen, screen.alpha), expected(&[THIRD]));
+        }
+
+        fn undo_after_switching_to_bravo(cx: &mut TestAppContext) -> Screen {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove(&screen, cx, 1);
+            move_to_bravo(&screen, cx);
+
+            undo(&screen, cx);
+            screen
+        }
+
+        #[gpui::test]
+        fn restores_original_action_after_switching(cx: &mut TestAppContext) {
+            let screen = undo_after_switching_to_bravo(cx);
+
+            assert_eq!(
+                stored(&screen, screen.alpha),
+                expected(&[FIRST, SECOND, THIRD])
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_other_action_shown_untouched_after_switching(cx: &mut TestAppContext) {
+            let screen = undo_after_switching_to_bravo(cx);
+
+            assert_eq!(
+                (stored(&screen, screen.bravo), screen.shown(cx).id),
+                (expected(&[FIRST, SECOND, THIRD]), screen.bravo)
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_later_edits_after_switching(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove(&screen, cx, 1);
+            screen.reorder_shown(cx);
+            screen.settle(cx);
+            let bravo = screen.bravo;
+            screen.tree.update(cx, |view, cx| view.select(bravo, cx));
+            screen.settle(cx);
+
+            undo(&screen, cx);
+
+            assert_eq!(
+                stored(&screen, screen.alpha),
+                expected(&[THIRD, SECOND, FIRST])
+            );
+        }
+
+        #[gpui::test]
+        fn restores_nested_step_from_root(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let path = remove_nested_step(&screen, cx);
+
+            undo(&screen, cx);
+
+            let chain = nav::resolve_chain(&screen.store.stored(screen.alpha).sub_actions, &path);
+            let restored: Vec<&str> = chain
+                .iter()
+                .filter_map(nav::ChainItem::step)
+                .map(|step| step.kind_id.as_str())
+                .collect();
+            assert_eq!(restored, [SECOND, THIRD]);
+        }
+
+        #[gpui::test]
+        fn keeps_unreadable_neighbour_in_nested_chain(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let path = vec![frame(0)];
+            let mut chain = fresh_steps(&[SECOND]);
+            chain.push(unreadable());
+            set_chain(&screen, cx, &path, chain);
+            remove_at_path(&screen, cx, &path);
+
+            undo(&screen, cx);
+
+            let restored =
+                nav::resolve_chain(&screen.store.stored(screen.alpha).sub_actions, &path);
+            assert_eq!(
+                (
+                    restored
+                        .first()
+                        .and_then(nav::ChainItem::step)
+                        .map(|step| step.kind_id.as_str()),
+                    matches!(restored.get(1), Some(nav::ChainItem::Unreadable(_))),
+                    error_messages(cx).len(),
+                ),
+                (Some(SECOND), true, 0)
+            );
+        }
+
+        #[gpui::test]
+        fn restores_hidden_action_with_pending_write(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let release_write = screen.hold_next_list();
+            remove(&screen, cx, 1);
+            move_to_bravo(&screen, cx);
+            let alpha = screen.alpha;
+            let pending = screen
+                .view
+                .read_with(cx, |view, _| view.has_pending_action_writes(alpha));
+
+            undo(&screen, cx);
+            release_write.send(()).unwrap();
+            screen.settle(cx);
+
+            assert_eq!(
+                (pending, stored(&screen, alpha), screen.shown(cx).id),
+                (true, expected(&[FIRST, SECOND, THIRD]), screen.bravo)
+            );
+        }
+    }
+
+    mod undo_refused_when_owner {
+        use super::*;
+
+        #[gpui::test]
+        fn vanished(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove_nested_step(&screen, cx);
+            set_chain(&screen, cx, &[], Vec::new());
+
+            let untouched = undo_left_the_stored_action_alone(&screen, cx);
+
+            assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
+        }
+
+        #[gpui::test]
+        fn changed_type(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove_nested_step(&screen, cx);
+            set_chain(&screen, cx, &[], fresh_steps(&[THIRD, SECOND]));
+
+            let untouched = undo_left_the_stored_action_alone(&screen, cx);
+
+            assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
+        }
+
+        #[gpui::test]
+        fn was_replaced_by_unreadable_item(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            let outer = vec![frame(0)];
+            let inner = vec![frame(0), frame(0)];
+            set_chain(&screen, cx, &outer, fresh_steps(&[SECOND]));
+            set_chain(&screen, cx, &inner, fresh_steps(&[THIRD, FIRST]));
+            remove_at_path(&screen, cx, &inner);
+            set_chain(&screen, cx, &outer, vec![unreadable()]);
+
+            let untouched = undo_left_the_stored_action_alone(&screen, cx);
+
+            assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
+        }
     }
 
     #[gpui::test]
-    fn undo_after_moving_away_keeps_edits_made_after_the_removal(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove(&screen, cx, 1);
-        screen.reorder_shown(cx);
-        screen.settle(cx);
-        let bravo = screen.bravo;
-        screen.tree.update(cx, |view, cx| view.select(bravo, cx));
-        screen.settle(cx);
-
-        undo(&screen, cx);
-
-        assert_eq!(
-            stored(&screen, screen.alpha),
-            expected(&[THIRD, SECOND, FIRST])
-        );
-    }
-
-    #[gpui::test]
-    fn undo_restores_a_nested_step_after_navigating_back_to_the_root(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let path = remove_nested_step(&screen, cx);
-
-        undo(&screen, cx);
-
-        let chain = nav::resolve_chain(&screen.store.stored(screen.alpha).sub_actions, &path);
-        let restored: Vec<&str> = chain
-            .iter()
-            .filter_map(nav::ChainItem::step)
-            .map(|step| step.kind_id.as_str())
-            .collect();
-        assert_eq!(restored, [SECOND, THIRD]);
-    }
-
-    #[gpui::test]
-    fn undo_is_refused_when_the_owner_of_the_chain_vanished(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove_nested_step(&screen, cx);
-        set_chain(&screen, cx, &[], Vec::new());
-
-        let untouched = undo_left_the_stored_action_alone(&screen, cx);
-
-        assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
-    }
-
-    #[gpui::test]
-    fn undo_is_refused_when_the_owner_of_the_chain_changed_type(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove_nested_step(&screen, cx);
-        set_chain(&screen, cx, &[], fresh_steps(&[THIRD, SECOND]));
-
-        let untouched = undo_left_the_stored_action_alone(&screen, cx);
-
-        assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
-    }
-
-    #[gpui::test]
-    fn undo_is_refused_when_an_unreadable_item_replaced_a_nested_owner(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let outer = vec![frame(0)];
-        let inner = vec![frame(0), frame(0)];
-        set_chain(&screen, cx, &outer, fresh_steps(&[SECOND]));
-        set_chain(&screen, cx, &inner, fresh_steps(&[THIRD, FIRST]));
-        remove_at_path(&screen, cx, &inner);
-        set_chain(&screen, cx, &outer, vec![unreadable()]);
-
-        let untouched = undo_left_the_stored_action_alone(&screen, cx);
-
-        assert_eq!((error_messages(cx), untouched), (steps_gone(), true));
-    }
-
-    #[gpui::test]
-    fn restoring_an_unreadable_item_into_the_root_chain_is_refused(cx: &mut TestAppContext) {
+    fn insert_step_refuses_unreadable_item_at_root(cx: &mut TestAppContext) {
         let screen = Screen::open(cx);
 
         screen.write(
@@ -608,101 +668,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn undo_into_a_nested_chain_keeps_its_unreadable_neighbour(cx: &mut TestAppContext) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let path = vec![frame(0)];
-        let mut chain = fresh_steps(&[SECOND]);
-        chain.push(unreadable());
-        set_chain(&screen, cx, &path, chain);
-        remove_at_path(&screen, cx, &path);
-
-        undo(&screen, cx);
-
-        let restored = nav::resolve_chain(&screen.store.stored(screen.alpha).sub_actions, &path);
-        assert_eq!(
-            (
-                restored
-                    .first()
-                    .and_then(nav::ChainItem::step)
-                    .map(|step| step.kind_id.as_str()),
-                matches!(restored.get(1), Some(nav::ChainItem::Unreadable(_))),
-                error_messages(cx).len(),
-            ),
-            (Some(SECOND), true, 0)
-        );
-    }
-
-    #[gpui::test]
-    fn undo_refused_while_the_action_is_not_shown_keeps_the_screen_on_the_other_action(
-        cx: &mut TestAppContext,
-    ) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove_nested_step(&screen, cx);
-        set_chain(&screen, cx, &[], Vec::new());
-        move_to_bravo(&screen, cx);
-
-        let untouched = undo_left_the_stored_action_alone(&screen, cx);
-
-        assert_eq!(
-            (error_messages(cx), untouched, screen.shown(cx).id),
-            (steps_gone(), true, screen.bravo)
-        );
-    }
-
-    #[gpui::test]
-    fn undo_with_a_pending_write_restores_a_step_of_an_action_that_is_not_shown(
-        cx: &mut TestAppContext,
-    ) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        let release_write = screen.hold_next_list();
-        remove(&screen, cx, 1);
-        move_to_bravo(&screen, cx);
-        let alpha = screen.alpha;
-        let pending = screen
-            .view
-            .read_with(cx, |view, _| view.has_pending_action_writes(alpha));
-
-        undo(&screen, cx);
-        release_write.send(()).unwrap();
-        screen.settle(cx);
-
-        assert_eq!(
-            (pending, stored(&screen, alpha), screen.shown(cx).id),
-            (true, expected(&[FIRST, SECOND, THIRD]), screen.bravo)
-        );
-    }
-
-    #[gpui::test]
-    fn undo_is_refused_at_once_against_the_pending_chain_of_an_action_that_is_not_shown(
-        cx: &mut TestAppContext,
-    ) {
-        let screen = Screen::open(cx);
-        blank_window(cx);
-        remove_nested_step(&screen, cx);
-        let release_write = screen.hold_next_list();
-        set_chain(&screen, cx, &[], Vec::new());
-        move_to_bravo(&screen, cx);
-
-        undo(&screen, cx);
-        let refused_before_the_queue_drained = error_messages(cx);
-        release_write.send(()).unwrap();
-        screen.settle(cx);
-
-        assert_eq!(
-            (
-                refused_before_the_queue_drained,
-                error_messages(cx).len(),
-                stored(&screen, screen.alpha)
-            ),
-            (steps_gone(), 1, Vec::<String>::new())
-        );
-    }
-
-    #[gpui::test]
-    fn removing_past_the_end_of_the_chain_offers_no_undo(cx: &mut TestAppContext) {
+    fn remove_past_chain_end_offers_no_undo(cx: &mut TestAppContext) {
         let screen = Screen::open(cx);
 
         remove(&screen, cx, 3);
@@ -711,5 +677,49 @@ mod tests {
             (undo_toasts(cx), stored(&screen, screen.alpha)),
             (0, expected(&[FIRST, SECOND, THIRD]))
         );
+    }
+
+    mod undo_refused {
+        use super::*;
+
+        #[gpui::test]
+        fn keeps_other_action_shown(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove_nested_step(&screen, cx);
+            set_chain(&screen, cx, &[], Vec::new());
+            move_to_bravo(&screen, cx);
+
+            let untouched = undo_left_the_stored_action_alone(&screen, cx);
+
+            assert_eq!(
+                (error_messages(cx), untouched, screen.shown(cx).id),
+                (steps_gone(), true, screen.bravo)
+            );
+        }
+
+        #[gpui::test]
+        fn immediately_against_pending_chain_of_hidden_action(cx: &mut TestAppContext) {
+            let screen = Screen::open(cx);
+            blank_window(cx);
+            remove_nested_step(&screen, cx);
+            let release_write = screen.hold_next_list();
+            set_chain(&screen, cx, &[], Vec::new());
+            move_to_bravo(&screen, cx);
+
+            undo(&screen, cx);
+            let refused_before_the_queue_drained = error_messages(cx);
+            release_write.send(()).unwrap();
+            screen.settle(cx);
+
+            assert_eq!(
+                (
+                    refused_before_the_queue_drained,
+                    error_messages(cx).len(),
+                    stored(&screen, screen.alpha)
+                ),
+                (steps_gone(), 1, Vec::<String>::new())
+            );
+        }
     }
 }

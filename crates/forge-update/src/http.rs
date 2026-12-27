@@ -530,6 +530,58 @@ mod tests {
         }
     }
 
+    mod timings {
+        use rstest::rstest;
+
+        use super::*;
+
+        const SHORT_BUDGET: Duration = Duration::from_millis(100);
+        const HANG_GUARD: Duration = Duration::from_secs(10);
+        const SHORT_TIMINGS: GatewayTimings = GatewayTimings {
+            interactive_total: SHORT_BUDGET,
+            oauth_total: SHORT_BUDGET,
+            catalog_total: SHORT_BUDGET,
+            media_total: SHORT_BUDGET,
+            streaming_connect: SHORT_BUDGET,
+            streaming_read_idle: SHORT_BUDGET,
+            max_throttle_wait: SHORT_BUDGET,
+        };
+
+        async fn silent_url() -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/asset", listener.local_addr().unwrap());
+            tokio::spawn(async move {
+                let mut held = Vec::new();
+                while let Ok((stream, _)) = listener.accept().await {
+                    held.push(stream);
+                }
+            });
+            url
+        }
+
+        #[rstest]
+        #[case::metadata(Call::Metadata)]
+        #[case::release_file(Call::ReleaseFile)]
+        #[case::artifact(Call::Artifact)]
+        #[tokio::test]
+        async fn configured_budget_ends_unanswered_call(#[case] call: Call) {
+            let url = silent_url().await;
+            let client = UpdateClient::new(UpdateClientConfig {
+                api_limiter: Arc::new(RecordingRateLimiter::granting()),
+                download_limiter: Arc::new(RecordingRateLimiter::granting()),
+                timings: SHORT_TIMINGS,
+            })
+            .unwrap();
+
+            let result = tokio::time::timeout(HANG_GUARD, run(&client, call, &url)).await;
+
+            assert!(
+                matches!(result, Ok(Err(UpdateError::Network(_)))),
+                "{result:?}"
+            );
+        }
+    }
+
     mod github_client {
         use super::*;
 

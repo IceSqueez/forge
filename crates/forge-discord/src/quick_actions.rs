@@ -1,7 +1,8 @@
-use forge_platform_core::{QuickAction, QuickActionAccent, QuickActions};
+use forge_platform_core::{CollectionId, QuickAction, QuickActionAccent, QuickActions};
 use forge_types::{MessageCode, RecoverMutex, SubActionConfig, Variant};
 
 use crate::client::DiscordClient;
+use crate::vocabulary::collection_keys::WEBHOOKS_COLLECTION;
 use crate::vocabulary::{config_keys, labels, sub_action_ids};
 
 const TEST_POST_CONTENT: &str = "forge test post";
@@ -38,6 +39,16 @@ impl QuickActions for DiscordClient {
         };
 
         vec![
+            QuickAction {
+                collection: Some(CollectionId::new(WEBHOOKS_COLLECTION)),
+                ..QuickAction::new(
+                    labels::CHANNEL_BINDINGS,
+                    "webhook",
+                    QuickActionAccent::Brand,
+                    "",
+                )
+                .enabled_if(true)
+            },
             webhook_action(
                 labels::POST_TEXT,
                 "message",

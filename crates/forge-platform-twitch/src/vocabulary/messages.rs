@@ -858,6 +858,7 @@ mod tests {
     fn every_constructor() -> Vec<MessageRef> {
         let mut all = vec![
             MessageRef::new(ENDPOINT_SUMMARY),
+            bot_fallback_active("streamer"),
             user_id_badge("1"),
             coded(subscription_label("k", Some(RaidDirection::Received))),
             coded(subscription_label("k", Some(RaidDirection::Sent))),

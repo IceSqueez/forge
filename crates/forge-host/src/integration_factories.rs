@@ -981,18 +981,23 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn hotkeys_stay_configured_when_every_binding_is_disabled() {
-        let factory = hotkey_factory(vec![disabled_binding()]);
+    mod hotkey_factory {
+        use rstest::rstest;
 
-        assert!(factory.is_configured().await.unwrap());
-    }
+        use super::*;
 
-    #[tokio::test]
-    async fn hotkeys_are_not_configured_without_any_binding() {
-        let factory = hotkey_factory(Vec::new());
+        #[rstest]
+        #[case::all_bindings_disabled(vec![disabled_binding()], true)]
+        #[case::no_binding(Vec::new(), false)]
+        #[tokio::test]
+        async fn is_configured_when_any_binding_exists(
+            #[case] instances: Vec<TriggerInstance>,
+            #[case] configured: bool,
+        ) {
+            let factory = hotkey_factory(instances);
 
-        assert!(!factory.is_configured().await.unwrap());
+            assert_eq!(factory.is_configured().await.unwrap(), configured);
+        }
     }
 
     const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -1005,128 +1010,159 @@ mod tests {
         )
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_platform_teardown_delivers_the_disconnect_its_shutdown_publishes() {
-        let bus = EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let mut observer = bus.subscribe();
-        let platform = Arc::new(forge_events::EventChannel::new(16));
-        let relay = EventRelay::spawn(publisher(&bus), platform.subscribe(), "kick");
-        let closing = Arc::clone(&platform);
+    mod connects_on_launch {
+        use rstest::rstest;
 
-        platform_teardown(TaskGroup::default(), relay, async move {
-            closing.publish(disconnected());
-        })
-        .await;
+        use super::*;
 
-        let delivered = tokio::time::timeout(HANG_GUARD, observer.recv())
-            .await
-            .expect("the final event must reach the bus")
-            .unwrap();
-        assert_eq!(delivered.payload["state"], "disconnected");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_platform_teardown_stops_its_other_tasks_before_the_platform_shuts_down() {
-        let bus = EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let platform = forge_events::EventChannel::new(16);
-        let relay = EventRelay::spawn(publisher(&bus), platform.subscribe(), "kick");
-        let (held, released) = tokio::sync::oneshot::channel::<()>();
-        let mut tasks = TaskGroup::default();
-        tasks.track(tokio::spawn(async move {
-            let _held = held;
-            std::future::pending::<()>().await;
-        }));
-
-        let teardown = platform_teardown(tasks, relay, async move {
-            assert!(released.await.is_err());
-        });
-
-        tokio::time::timeout(HANG_GUARD, teardown)
-            .await
-            .expect("the shutdown must see the task already stopped");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_stalled_relay_costs_the_drain_bound_and_is_aborted() {
-        let held = Arc::new(());
-        let relay = EventRelay::stalled(Arc::clone(&held));
-        let started = tokio::time::Instant::now();
-
-        platform_teardown(TaskGroup::default(), relay, std::future::ready(())).await;
-
-        assert_eq!(started.elapsed(), RELAY_DRAIN_BOUND);
-        crate::test_support::yield_until(|| Arc::strong_count(&held) == 1).await;
-    }
-
-    #[tokio::test]
-    async fn an_abandoned_teardown_aborts_its_relay() {
-        let held = Arc::new(());
-        let relay = EventRelay::stalled(Arc::clone(&held));
-
-        drop(platform_teardown(
-            TaskGroup::default(),
-            relay,
-            std::future::pending::<()>(),
-        ));
-
-        crate::test_support::yield_until(|| Arc::strong_count(&held) == 1).await;
-    }
-
-    #[tokio::test]
-    async fn an_unreadable_twitch_sign_in_fails_the_start_and_asks_to_sign_in_again() {
-        let mut creds = forge_storage::credentials::MockCredentialsRepo::new();
-        creds
-            .expect_load()
-            .returning(|_| Err(StorageError::Decryption));
-        let bus = EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let assembly = forge_platform_twitch::TwitchAssembly::new(
-            &mut SubActionRegistry::new(),
-            Arc::new(creds),
-            &publisher(&bus),
-            &PlatformEndpoints::default(),
-            "factory-test-client".to_owned(),
-        )
-        .unwrap();
-        let factory = TwitchFactory {
-            bus,
-            assembly,
-            channel_emotes: None,
-            parked_revoker: None,
-        };
-
-        let Err(error) = factory.start().await else {
-            panic!("an unreadable sign-in must not start as signed out");
-        };
-
-        assert_eq!(
-            (error.message().code().clone(), error.category()),
-            (
-                forge_platform_twitch::vocabulary::messages::STORED_SIGN_IN_UNREADABLE,
-                StartFailureCategory::Credentials
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn connecting_on_launch_stays_off_when_its_switch_cannot_be_read() {
-        for setting in [&OBS_CONNECT_ON_LAUNCH, &VTUBE_CONNECT_ON_LAUNCH] {
+        #[rstest]
+        #[case::obs(&OBS_CONNECT_ON_LAUNCH)]
+        #[case::vtube(&VTUBE_CONNECT_ON_LAUNCH)]
+        #[tokio::test]
+        async fn reads_stored_switch(#[case] setting: &'static Setting<Flag>) {
             let settings = MemorySettings::new();
             settings.seed(setting, &true).unwrap();
-            let stored = connects_on_launch(&settings, setting).await;
 
+            assert!(super::super::connects_on_launch(&settings, setting).await);
+        }
+
+        #[rstest]
+        #[case::obs(&OBS_CONNECT_ON_LAUNCH)]
+        #[case::vtube(&VTUBE_CONNECT_ON_LAUNCH)]
+        #[tokio::test]
+        async fn stays_off_when_unreadable(#[case] setting: &'static Setting<Flag>) {
+            let settings = MemorySettings::new();
+            settings.seed(setting, &true).unwrap();
             settings.fail_reads_for(setting.name());
-            let unreadable = connects_on_launch(&settings, setting).await;
 
-            assert_eq!((stored, unreadable), (true, false), "{}", setting.name());
+            assert!(!super::super::connects_on_launch(&settings, setting).await);
+        }
+    }
+
+    mod platform_teardown {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn delivers_disconnect_its_shutdown_publishes() {
+            let bus = EventBus::new(
+                Arc::new(forge_bus::NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let mut observer = bus.subscribe();
+            let platform = Arc::new(forge_events::EventChannel::new(16));
+            let relay = EventRelay::spawn(publisher(&bus), platform.subscribe(), "kick");
+            let closing = Arc::clone(&platform);
+
+            platform_teardown(TaskGroup::default(), relay, async move {
+                closing.publish(disconnected());
+            })
+            .await;
+
+            let delivered = tokio::time::timeout(HANG_GUARD, observer.recv())
+                .await
+                .expect("the final event must reach the bus")
+                .unwrap();
+            assert_eq!(delivered.payload["state"], "disconnected");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_tasks_before_platform_shuts_down() {
+            let bus = EventBus::new(
+                Arc::new(forge_bus::NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let platform = forge_events::EventChannel::new(16);
+            let relay = EventRelay::spawn(publisher(&bus), platform.subscribe(), "kick");
+            let (held, released) = tokio::sync::oneshot::channel::<()>();
+            let mut tasks = TaskGroup::default();
+            tasks.track(tokio::spawn(async move {
+                let _held = held;
+                std::future::pending::<()>().await;
+            }));
+
+            let teardown = platform_teardown(tasks, relay, async move {
+                assert!(released.await.is_err());
+            });
+
+            tokio::time::timeout(HANG_GUARD, teardown)
+                .await
+                .expect("the shutdown must see the task already stopped");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn waits_drain_bound_for_stalled_relay() {
+            let relay = EventRelay::stalled(Arc::new(()));
+            let started = tokio::time::Instant::now();
+
+            platform_teardown(TaskGroup::default(), relay, std::future::ready(())).await;
+
+            assert_eq!(started.elapsed(), RELAY_DRAIN_BOUND);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn aborts_stalled_relay() {
+            let held = Arc::new(());
+            let relay = EventRelay::stalled(Arc::clone(&held));
+
+            platform_teardown(TaskGroup::default(), relay, std::future::ready(())).await;
+
+            crate::test_support::yield_until(|| Arc::strong_count(&held) == 1).await;
+        }
+
+        #[tokio::test]
+        async fn aborts_relay_when_dropped() {
+            let held = Arc::new(());
+            let relay = EventRelay::stalled(Arc::clone(&held));
+
+            drop(platform_teardown(
+                TaskGroup::default(),
+                relay,
+                std::future::pending::<()>(),
+            ));
+
+            crate::test_support::yield_until(|| Arc::strong_count(&held) == 1).await;
+        }
+    }
+
+    mod twitch_factory {
+        use super::*;
+
+        #[tokio::test]
+        async fn start_asks_for_sign_in_when_stored_sign_in_unreadable() {
+            let mut creds = forge_storage::credentials::MockCredentialsRepo::new();
+            creds
+                .expect_load()
+                .returning(|_| Err(StorageError::Decryption));
+            let bus = EventBus::new(
+                Arc::new(forge_bus::NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let assembly = forge_platform_twitch::TwitchAssembly::new(
+                &mut SubActionRegistry::new(),
+                Arc::new(creds),
+                &publisher(&bus),
+                &PlatformEndpoints::default(),
+                "factory-test-client".to_owned(),
+            )
+            .unwrap();
+            let factory = TwitchFactory {
+                bus,
+                assembly,
+                channel_emotes: None,
+                parked_revoker: None,
+            };
+
+            let Err(error) = factory.start().await else {
+                panic!("an unreadable sign-in must not start as signed out");
+            };
+
+            assert_eq!(
+                (error.message().code().clone(), error.category()),
+                (
+                    forge_platform_twitch::vocabulary::messages::STORED_SIGN_IN_UNREADABLE,
+                    StartFailureCategory::Credentials
+                )
+            );
         }
     }
 }

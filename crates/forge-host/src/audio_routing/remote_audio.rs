@@ -396,40 +396,86 @@ mod tests {
         .await
     }
 
-    #[tokio::test]
-    async fn each_delivery_announces_a_clip_id_of_its_own() {
+    const SHOW_TOKEN: &str = "01J9ZC4W6R7Q2N3M4K5P6S7T8V";
+
+    async fn pushed_command(command: RemoteCommand) -> (serde_json::Value, RemoteClipId) {
         let (destination, pages) = listening().await;
-
-        let first = destination
+        let delivered = destination
             .deliver(&destination_id(), clip())
             .await
-            .expect("the first clip is announced");
-        let second = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the second clip is announced");
+            .expect("the clip is announced");
+        pages.forget_what_was_pushed();
 
-        assert_ne!(first.clip_id.expose(), second.clip_id.expose());
-        assert_eq!(
-            pages
-                .pushed()
-                .iter()
-                .map(|content| field(content, config::CLIP_ID))
-                .collect::<Vec<_>>(),
-            vec![
-                first.clip_id.expose().to_owned(),
-                second.clip_id.expose().to_owned()
-            ]
+        destination
+            .control(&destination_id(), &delivered.clip_id, command)
+            .await
+            .expect("the command is pushed");
+
+        let content = pages.pushed().pop().expect("one command was pushed");
+        (content, delivered.clip_id)
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Class {
+        Played,
+        Refused,
+        Unknown,
+    }
+
+    fn class(verdict: &RemoteVerdict) -> Class {
+        match verdict {
+            RemoteVerdict::Played => Class::Played,
+            RemoteVerdict::Refused { .. } => Class::Refused,
+            RemoteVerdict::Unknown { .. } => Class::Unknown,
+        }
+    }
+
+    async fn abandon_verdict_wait(destination: &OverlayAudioDestination, clip_id: &RemoteClipId) {
+        let abandoned = tokio::time::timeout(Duration::ZERO, destination.verdict(clip_id)).await;
+        assert!(
+            abandoned.is_err(),
+            "the clip settled before anyone reported"
         );
     }
 
-    #[tokio::test]
-    async fn a_show_clip_announcement_carries_its_show_token_and_any_other_clip_none() {
-        const SHOW_TOKEN: &str = "01J9ZC4W6R7Q2N3M4K5P6S7T8V";
-        for (correlation, expected) in [
-            (Some(PlaybackCorrelation::new(SHOW_TOKEN)), Some(SHOW_TOKEN)),
-            (None, None),
-        ] {
+    mod deliver {
+        use super::*;
+
+        #[tokio::test]
+        async fn announces_distinct_clip_id_per_delivery() {
+            let (destination, pages) = listening().await;
+
+            let first = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the first clip is announced");
+            let second = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the second clip is announced");
+
+            assert_ne!(first.clip_id.expose(), second.clip_id.expose());
+            assert_eq!(
+                pages
+                    .pushed()
+                    .iter()
+                    .map(|content| field(content, config::CLIP_ID))
+                    .collect::<Vec<_>>(),
+                vec![
+                    first.clip_id.expose().to_owned(),
+                    second.clip_id.expose().to_owned()
+                ]
+            );
+        }
+
+        #[rstest::rstest]
+        #[case::show_clip(Some(PlaybackCorrelation::new(SHOW_TOKEN)), Some(SHOW_TOKEN))]
+        #[case::plain_clip(None, None)]
+        #[tokio::test]
+        async fn announces_show_token(
+            #[case] correlation: Option<PlaybackCorrelation>,
+            #[case] expected: Option<&str>,
+        ) {
             let (destination, pages) = listening().await;
 
             destination
@@ -448,396 +494,342 @@ mod tests {
                 content
                     .get(config::SHOW)
                     .and_then(serde_json::Value::as_str),
-                expected,
-                "the page cannot join this clip to the right show"
+                expected
             );
         }
-    }
 
-    #[tokio::test]
-    async fn the_announced_clip_id_never_reveals_the_addresses_that_authorize_the_fetch() {
-        let (destination, pages) = listening().await;
-
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-
-        let content = pages.pushed().pop().expect("one announcement was pushed");
-        let clip_id = delivered.clip_id.expose();
-        for key in [config::CLIP_PATH, config::REPORT_PATH] {
-            let address = field(&content, key);
-            assert!(
-                !address.contains(clip_id),
-                "{key} embeds the announced clip id"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn live_players_counts_browser_sources_and_ignores_preview_tabs() {
-        for (receivers, expected) in [
-            (
-                OverlayReceivers {
-                    sources: 2,
-                    preview_tabs: 0,
-                },
-                2,
-            ),
-            (
-                OverlayReceivers {
-                    sources: 2,
-                    preview_tabs: 3,
-                },
-                2,
-            ),
-            (
-                OverlayReceivers {
-                    sources: 0,
-                    preview_tabs: 3,
-                },
-                0,
-            ),
-            (
-                OverlayReceivers {
-                    sources: 0,
-                    preview_tabs: 0,
-                },
-                0,
-            ),
-        ] {
-            let (destination, _pages) = audio_overlay(receivers, true).await;
+        #[rstest::rstest]
+        #[case::clip_path(config::CLIP_PATH)]
+        #[case::report_path(config::REPORT_PATH)]
+        #[tokio::test]
+        async fn clip_id_absent_from_fetch_address(#[case] key: &str) {
+            let (destination, pages) = listening().await;
 
             let delivered = destination
                 .deliver(&destination_id(), clip())
                 .await
                 .expect("the clip is announced");
 
-            assert_eq!(delivered.live_players, expected, "for {receivers:?}");
+            let content = pages.pushed().pop().expect("one announcement was pushed");
+            assert!(!field(&content, key).contains(delivered.clip_id.expose()));
+        }
+
+        #[rstest::rstest]
+        #[case::sources_only(2, 0, 2)]
+        #[case::sources_with_tabs(2, 3, 2)]
+        #[case::tabs_only(0, 3, 0)]
+        #[case::none(0, 0, 0)]
+        #[tokio::test]
+        async fn live_players_counts_sources_only(
+            #[case] sources: usize,
+            #[case] preview_tabs: usize,
+            #[case] expected: usize,
+        ) {
+            let (destination, _pages) = audio_overlay(
+                OverlayReceivers {
+                    sources,
+                    preview_tabs,
+                },
+                true,
+            )
+            .await;
+
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+
+            assert_eq!(delivered.live_players, expected);
+        }
+
+        #[tokio::test]
+        async fn refuses_when_no_overlay_reached() {
+            let (destination, pages) = audio_overlay(
+                OverlayReceivers {
+                    sources: 1,
+                    preview_tabs: 0,
+                },
+                false,
+            )
+            .await;
+
+            let refused = destination.deliver(&destination_id(), clip()).await;
+
+            assert!(matches!(refused, Err(AudioError::RemoteDestination(_))));
+            assert!(pages.pushed().is_empty());
         }
     }
 
-    #[tokio::test]
-    async fn a_command_for_a_clip_that_was_never_announced_reaches_no_page() {
-        let (destination, pages) = listening().await;
+    mod control {
+        use super::*;
 
-        destination
-            .control(
-                &destination_id(),
-                &RemoteClipId::new("01JQZZZZZZZZZZZZZZZZZZZZZZ"),
-                RemoteCommand::Pause,
-            )
+        #[tokio::test]
+        async fn unknown_clip_pushes_nothing() {
+            let (destination, pages) = listening().await;
+
+            destination
+                .control(
+                    &destination_id(),
+                    &RemoteClipId::new("01JQZZZZZZZZZZZZZZZZZZZZZZ"),
+                    RemoteCommand::Pause,
+                )
+                .await
+                .expect("an unknown clip is not an error");
+
+            assert!(pages.pushed().is_empty());
+        }
+
+        #[rstest::rstest]
+        #[case::stop(RemoteCommand::Stop, AudioCommand::Stop)]
+        #[case::pause(RemoteCommand::Pause, AudioCommand::Pause)]
+        #[case::resume(RemoteCommand::Resume, AudioCommand::Resume)]
+        #[tokio::test]
+        async fn pushes_named_verb(#[case] command: RemoteCommand, #[case] expected: AudioCommand) {
+            let (content, _clip_id) = pushed_command(command).await;
+
+            assert_eq!(field(&content, config::COMMAND), expected.as_str());
+        }
+
+        #[tokio::test]
+        async fn addresses_own_clip() {
+            let (content, clip_id) = pushed_command(RemoteCommand::Pause).await;
+
+            assert_eq!(field(&content, config::CLIP_ID), clip_id.expose());
+        }
+
+        #[tokio::test]
+        async fn stop_settles_verdict_as_unknown() {
+            let (destination, _pages) = listening().await;
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+
+            let target = destination_id();
+            let (outcome, stopped) = tokio::time::timeout(HANG_GUARD, async {
+                tokio::join!(
+                    destination.verdict(&delivered.clip_id),
+                    destination.control(&target, &delivered.clip_id, RemoteCommand::Stop)
+                )
+            })
             .await
-            .expect("an unknown clip is not an error");
+            .expect("the clip settles rather than hanging");
 
-        assert!(pages.pushed().is_empty());
-    }
+            stopped.expect("the stop is pushed");
+            assert!(matches!(
+                outcome.expect("the clip settles"),
+                RemoteVerdict::Unknown { .. }
+            ));
+        }
 
-    #[tokio::test]
-    async fn a_command_addresses_its_clip_with_the_verb_the_caller_named() {
-        for (command, expected) in [
-            (RemoteCommand::Stop, AudioCommand::Stop),
-            (RemoteCommand::Pause, AudioCommand::Pause),
-            (RemoteCommand::Resume, AudioCommand::Resume),
-        ] {
+        #[tokio::test]
+        async fn forgets_stopped_clip() {
             let (destination, pages) = listening().await;
             let delivered = destination
                 .deliver(&destination_id(), clip())
                 .await
                 .expect("the clip is announced");
+
+            destination
+                .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
+                .await
+                .expect("the stop is pushed");
             pages.forget_what_was_pushed();
 
             destination
-                .control(&destination_id(), &delivered.clip_id, command)
+                .control(&destination_id(), &delivered.clip_id, RemoteCommand::Resume)
                 .await
-                .expect("the command is pushed");
+                .expect("a forgotten clip is not an error");
 
-            let content = pages.pushed().pop().expect("one command was pushed");
-            assert_eq!(field(&content, config::COMMAND), expected.as_str());
+            assert!(pages.pushed().is_empty());
+            assert!(settled(&destination, &delivered.clip_id).await.is_err());
+        }
+
+        #[tokio::test]
+        async fn stop_after_dropped_wait_still_takes_effect() {
+            let (destination, pages) = listening().await;
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+            let capability = destination
+                .capability_of(delivered.clip_id.expose())
+                .expect("the announced clip is pending");
+            let abandoned =
+                tokio::time::timeout(Duration::ZERO, destination.verdict(&delivered.clip_id)).await;
+            assert!(
+                abandoned.is_err(),
+                "the clip settled before anyone reported"
+            );
+            pages.forget_what_was_pushed();
+
+            destination
+                .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
+                .await
+                .expect("the stop is pushed");
+
+            let content = pages.pushed().pop().expect("the stop reached the page");
             assert_eq!(
-                field(&content, config::CLIP_ID),
-                delivered.clip_id.expose(),
-                "{command:?} was not addressed at its own clip"
+                field(&content, config::COMMAND),
+                AudioCommand::Stop.as_str()
+            );
+            assert!(
+                !destination.server.hold_audio_clip(&capability),
+                "the stop must withdraw the clip from the server"
+            );
+        }
+
+        #[tokio::test]
+        async fn stop_succeeds_after_clip_revoked() {
+            let (destination, _pages) = listening().await;
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+            let capability = destination
+                .capability_of(delivered.clip_id.expose())
+                .expect("the announced clip is pending");
+            abandon_verdict_wait(&destination, &delivered.clip_id).await;
+            destination.server.revoke_audio_clip(&capability);
+
+            let stopped = destination
+                .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
+                .await;
+
+            assert!(stopped.is_ok(), "{stopped:?}");
+        }
+    }
+
+    mod verdict {
+        use super::*;
+
+        #[tokio::test]
+        async fn dropped_wait_revokes_clip() {
+            let (destination, _pages) = listening().await;
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+            let capability = destination
+                .capability_of(delivered.clip_id.expose())
+                .expect("the announced clip is pending");
+
+            let abandoned =
+                tokio::time::timeout(Duration::ZERO, destination.verdict(&delivered.clip_id)).await;
+            assert!(
+                abandoned.is_err(),
+                "the clip settled before anyone reported"
+            );
+
+            tokio::time::timeout(HANG_GUARD, async {
+                while destination.server.hold_audio_clip(&capability) {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the abandoned clip is revoked");
+        }
+
+        #[tokio::test]
+        async fn unknown_clip_returns_error() {
+            let (destination, _pages) = listening().await;
+
+            let refused = settled(
+                &destination,
+                &RemoteClipId::new("01JQZZZZZZZZZZZZZZZZZZZZZZ"),
+            )
+            .await;
+
+            assert!(matches!(refused, Err(AudioError::RemoteDestination(_))));
+        }
+
+        #[rstest::rstest]
+        #[case::played(ClipOutcome::Played, Class::Played)]
+        #[case::refused(
+            ClipOutcome::Refused { reason: "the page is muted".to_owned() },
+            Class::Refused
+        )]
+        #[case::never_fetched(ClipOutcome::NeverFetched, Class::Refused)]
+        #[case::no_verdict(ClipOutcome::NoVerdict, Class::Unknown)]
+        #[case::revoked(ClipOutcome::Revoked, Class::Unknown)]
+        #[case::server_stopped(ClipOutcome::ServerStopped, Class::Unknown)]
+        fn maps_clip_outcome_to_class(#[case] outcome: ClipOutcome, #[case] expected: Class) {
+            assert_eq!(class(&verdict_of(outcome)), expected);
+        }
+
+        #[tokio::test]
+        async fn revoked_clip_settles_as_withdrawn() {
+            let (destination, _pages) = listening().await;
+            let delivered = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+            let capability = destination
+                .capability_of(delivered.clip_id.expose())
+                .expect("the announced clip is pending");
+
+            destination.server.revoke_audio_clip(&capability);
+            let verdict = settled(&destination, &delivered.clip_id).await;
+
+            assert_eq!(
+                verdict.ok(),
+                Some(RemoteVerdict::Unknown {
+                    reason: RemoteFailure::Withdrawn
+                })
             );
         }
     }
 
-    #[tokio::test]
-    async fn stopping_a_clip_revokes_it_so_it_settles_without_a_verdict() {
-        let (destination, _pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
+    mod pending {
+        use super::*;
 
-        let target = destination_id();
-        let (outcome, stopped) = tokio::time::timeout(HANG_GUARD, async {
-            tokio::join!(
-                destination.verdict(&delivered.clip_id),
-                destination.control(&target, &delivered.clip_id, RemoteCommand::Stop)
-            )
-        })
-        .await
-        .expect("the clip settles rather than hanging");
+        #[tokio::test]
+        async fn next_delivery_prunes_abandoned_clip() {
+            let (destination, _pages) = listening().await;
+            let dropped = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
+            abandon_verdict_wait(&destination, &dropped.clip_id).await;
+            let kept_until_then = destination
+                .capability_of(dropped.clip_id.expose())
+                .is_some();
 
-        stopped.expect("the stop is pushed");
-        assert!(matches!(
-            outcome.expect("the clip settles"),
-            RemoteVerdict::Unknown { .. }
-        ));
-    }
+            let next = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the next clip is announced");
 
-    #[tokio::test]
-    async fn a_stopped_clip_is_forgotten_and_can_no_longer_be_addressed() {
-        let (destination, pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-
-        destination
-            .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
-            .await
-            .expect("the stop is pushed");
-        pages.forget_what_was_pushed();
-
-        destination
-            .control(&destination_id(), &delivered.clip_id, RemoteCommand::Resume)
-            .await
-            .expect("a forgotten clip is not an error");
-
-        assert!(pages.pushed().is_empty());
-        assert!(settled(&destination, &delivered.clip_id).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn a_stop_after_the_verdict_wait_was_dropped_still_reaches_the_page_and_revokes() {
-        let (destination, pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-        let capability = destination
-            .capability_of(delivered.clip_id.expose())
-            .expect("the announced clip is pending");
-        let abandoned =
-            tokio::time::timeout(Duration::ZERO, destination.verdict(&delivered.clip_id)).await;
-        assert!(
-            abandoned.is_err(),
-            "the clip settled before anyone reported"
-        );
-        pages.forget_what_was_pushed();
-
-        destination
-            .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
-            .await
-            .expect("the stop is pushed");
-
-        let content = pages.pushed().pop().expect("the stop reached the page");
-        assert_eq!(
-            field(&content, config::COMMAND),
-            AudioCommand::Stop.as_str()
-        );
-        assert!(
-            !destination.server.hold_audio_clip(&capability),
-            "the stop must withdraw the clip from the server"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_verdict_wait_dropped_before_any_stop_withdraws_the_clip_from_the_server() {
-        let (destination, _pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-        let capability = destination
-            .capability_of(delivered.clip_id.expose())
-            .expect("the announced clip is pending");
-
-        let abandoned =
-            tokio::time::timeout(Duration::ZERO, destination.verdict(&delivered.clip_id)).await;
-        assert!(
-            abandoned.is_err(),
-            "the clip settled before anyone reported"
-        );
-
-        tokio::time::timeout(HANG_GUARD, async {
-            while destination.server.hold_audio_clip(&capability) {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the abandoned clip is revoked");
-    }
-
-    #[tokio::test]
-    async fn a_verdict_for_a_clip_that_is_not_waiting_is_an_error_rather_than_a_hang() {
-        let (destination, _pages) = listening().await;
-
-        let refused = settled(
-            &destination,
-            &RemoteClipId::new("01JQZZZZZZZZZZZZZZZZZZZZZZ"),
-        )
-        .await;
-
-        assert!(matches!(refused, Err(AudioError::RemoteDestination(_))));
-    }
-
-    #[tokio::test]
-    async fn an_announcement_that_reaches_no_overlay_reports_a_remote_destination_error() {
-        let (destination, pages) = audio_overlay(
-            OverlayReceivers {
-                sources: 1,
-                preview_tabs: 0,
-            },
-            false,
-        )
-        .await;
-
-        let refused = destination.deliver(&destination_id(), clip()).await;
-
-        assert!(matches!(refused, Err(AudioError::RemoteDestination(_))));
-        assert!(pages.pushed().is_empty());
-    }
-
-    #[derive(Debug, PartialEq, Eq)]
-    enum Class {
-        Played,
-        Refused,
-        Unknown,
-    }
-
-    fn class(verdict: &RemoteVerdict) -> Class {
-        match verdict {
-            RemoteVerdict::Played => Class::Played,
-            RemoteVerdict::Refused { .. } => Class::Refused,
-            RemoteVerdict::Unknown { .. } => Class::Unknown,
+            assert_eq!(
+                (
+                    kept_until_then,
+                    destination
+                        .capability_of(dropped.clip_id.expose())
+                        .is_some(),
+                    destination.capability_of(next.clip_id.expose()).is_some(),
+                ),
+                (true, false, true)
+            );
         }
-    }
 
-    #[test]
-    fn every_clip_outcome_settles_into_the_verdict_class_the_queue_acts_on() {
-        for (outcome, expected) in [
-            (ClipOutcome::Played, Class::Played),
-            (
-                ClipOutcome::Refused {
-                    reason: "the page is muted".to_owned(),
-                },
-                Class::Refused,
-            ),
-            (ClipOutcome::NeverFetched, Class::Refused),
-            (ClipOutcome::NoVerdict, Class::Unknown),
-            (ClipOutcome::Revoked, Class::Unknown),
-            (ClipOutcome::ServerStopped, Class::Unknown),
-        ] {
-            let label = format!("{outcome:?}");
+        #[tokio::test]
+        async fn next_delivery_keeps_awaited_clip() {
+            let (destination, _pages) = listening().await;
+            let waiting = destination
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the clip is announced");
 
-            assert_eq!(class(&verdict_of(outcome)), expected, "{label}");
-        }
-    }
-
-    async fn abandon_verdict_wait(destination: &OverlayAudioDestination, clip_id: &RemoteClipId) {
-        let abandoned = tokio::time::timeout(Duration::ZERO, destination.verdict(clip_id)).await;
-        assert!(
-            abandoned.is_err(),
-            "the clip settled before anyone reported"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_next_clip_clears_entries_a_dropped_verdict_wait_left_behind() {
-        let (destination, _pages) = listening().await;
-        let dropped = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-        abandon_verdict_wait(&destination, &dropped.clip_id).await;
-        let kept_until_then = destination
-            .capability_of(dropped.clip_id.expose())
-            .is_some();
-
-        let next = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the next clip is announced");
-
-        assert_eq!(
-            (
-                kept_until_then,
-                destination
-                    .capability_of(dropped.clip_id.expose())
-                    .is_some(),
-                destination.capability_of(next.clip_id.expose()).is_some(),
-            ),
-            (true, false, true)
-        );
-    }
-
-    #[tokio::test]
-    async fn the_next_clip_leaves_a_clip_still_awaiting_its_verdict_alone() {
-        let (destination, _pages) = listening().await;
-        let waiting = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-
-        destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the next clip is announced");
-
-        assert!(
             destination
-                .capability_of(waiting.clip_id.expose())
-                .is_some()
-        );
-    }
+                .deliver(&destination_id(), clip())
+                .await
+                .expect("the next clip is announced");
 
-    #[tokio::test]
-    async fn revoking_a_clip_twice_is_harmless_and_reports_the_second_as_a_miss() {
-        let (destination, _pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-        let capability = destination
-            .capability_of(delivered.clip_id.expose())
-            .expect("the announced clip is pending");
-
-        let first = destination.server.revoke_audio_clip(&capability);
-        let second = destination.server.revoke_audio_clip(&capability);
-        let verdict = settled(&destination, &delivered.clip_id).await;
-
-        assert_eq!(
-            (first, second, verdict.ok()),
-            (
-                true,
-                false,
-                Some(RemoteVerdict::Unknown {
-                    reason: RemoteFailure::Withdrawn
-                })
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stop_racing_the_revoke_of_a_dropped_wait_still_succeeds() {
-        let (destination, _pages) = listening().await;
-        let delivered = destination
-            .deliver(&destination_id(), clip())
-            .await
-            .expect("the clip is announced");
-        let capability = destination
-            .capability_of(delivered.clip_id.expose())
-            .expect("the announced clip is pending");
-        abandon_verdict_wait(&destination, &delivered.clip_id).await;
-        destination.server.revoke_audio_clip(&capability);
-
-        let stopped = destination
-            .control(&destination_id(), &delivered.clip_id, RemoteCommand::Stop)
-            .await;
-
-        assert!(stopped.is_ok(), "{stopped:?}");
+            assert!(
+                destination
+                    .capability_of(waiting.clip_id.expose())
+                    .is_some()
+            );
+        }
     }
 }

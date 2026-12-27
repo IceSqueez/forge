@@ -202,9 +202,18 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn forget_clears_only_that_platforms_row_through_its_wired_manager() {
-        for (platform, key) in ROWS {
+    mod forget {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(ROWS[0])]
+        #[case::youtube(ROWS[1])]
+        #[case::kick(ROWS[2])]
+        #[tokio::test]
+        async fn clears_only_its_row_through_wired_manager(#[case] row: (PlatformId, &str)) {
+            let (platform, key) = row;
             let managed = Rows::holding_every_platform();
             let unmanaged = Rows::holding_every_platform();
             let managers = managers_over(&managed, |_| true);
@@ -213,15 +222,17 @@ mod tests {
 
             assert_eq!(
                 (managed.keys(), unmanaged.keys()),
-                (every_row_but(key), every_row()),
-                "{platform:?}"
+                (every_row_but(key), every_row())
             );
         }
-    }
 
-    #[tokio::test]
-    async fn forget_deletes_the_row_directly_only_when_that_platform_has_no_manager() {
-        for (platform, key) in ROWS {
+        #[rstest]
+        #[case::twitch(ROWS[0])]
+        #[case::youtube(ROWS[1])]
+        #[case::kick(ROWS[2])]
+        #[tokio::test]
+        async fn deletes_row_directly_without_manager(#[case] row: (PlatformId, &str)) {
+            let (platform, key) = row;
             let managed = Rows::holding_every_platform();
             let unmanaged = Rows::holding_every_platform();
             let managers = managers_over(&managed, |wired| wired != platform);
@@ -230,26 +241,28 @@ mod tests {
 
             assert_eq!(
                 (managed.keys(), unmanaged.keys()),
-                (every_row(), every_row_but(key)),
-                "{platform:?}"
+                (every_row(), every_row_but(key))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn forget_reports_a_failed_delete_on_the_managed_and_the_direct_path() {
-        for (platform, _) in ROWS {
-            for wired in [true, false] {
-                let refusing = Rows::refusing_deletes();
-                let managers = managers_over(&refusing, |_| wired);
+        #[rstest]
+        #[case::twitch_managed(PlatformId::Twitch, true)]
+        #[case::twitch_direct(PlatformId::Twitch, false)]
+        #[case::youtube_managed(PlatformId::YouTube, true)]
+        #[case::youtube_direct(PlatformId::YouTube, false)]
+        #[case::kick_managed(PlatformId::Kick, true)]
+        #[case::kick_direct(PlatformId::Kick, false)]
+        #[tokio::test]
+        async fn reports_failed_delete(#[case] platform: PlatformId, #[case] wired: bool) {
+            let refusing = Rows::refusing_deletes();
+            let managers = managers_over(&refusing, |_| wired);
 
-                let outcome = managers.forget(platform, refusing.as_ref()).await;
+            let outcome = managers.forget(platform, refusing.as_ref()).await;
 
-                assert!(
-                    matches!(outcome, Err(PlatformError::Storage { .. })),
-                    "{platform:?} wired={wired}: {outcome:?}"
-                );
-            }
+            assert!(
+                matches!(outcome, Err(PlatformError::Storage { .. })),
+                "{outcome:?}"
+            );
         }
     }
 }

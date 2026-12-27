@@ -103,7 +103,7 @@ mod tests {
     use super::{RegistryError, launcher_failure};
 
     #[test]
-    fn url_open_failure_text_carries_only_the_error_kind() {
+    fn launcher_failure_text_carries_only_error_kind() {
         let cause = std::io::Error::other(
             "spawn https://leak-host.example/watch?access_token=QUERY-SECRET",
         );
@@ -113,11 +113,6 @@ mod tests {
         let RegistryError::OsOperationFailed(msg) = err else {
             panic!("expected a Failed launcher error, got {err:?}");
         };
-        assert!(
-            !msg.contains("leak-host.example"),
-            "leaked target host: {msg}"
-        );
-        assert!(!msg.contains("QUERY-SECRET"), "leaked query token: {msg}");
         assert_eq!(
             msg,
             format!("launcher failed: {}", std::io::ErrorKind::Other)

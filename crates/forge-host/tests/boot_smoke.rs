@@ -140,335 +140,353 @@ fn missing_steps(host: &Host, kind_ids: &[&'static str]) -> Vec<&'static str> {
         .collect()
 }
 
-#[test]
-fn every_integration_with_stored_sign_in_gets_a_sign_out_route_at_boot() {
-    if !runs_here_in_isolation(
-        "every_integration_with_stored_sign_in_gets_a_sign_out_route_at_boot",
-    ) {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
+mod ports {
+    use super::*;
 
-        let routed: Vec<String> = declarations()
-            .into_iter()
-            .filter(|declaration| {
-                booted
-                    .host
-                    .integrations
-                    .sign_out
-                    .entry(&declaration.id)
-                    .is_some()
-            })
-            .map(|declaration| declaration.id.to_string())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
+    #[test]
+    fn routes_sign_out_for_every_stored_sign_in() {
+        if !runs_here_in_isolation("ports::routes_sign_out_for_every_stored_sign_in") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
 
-        assert_eq!(routed, ["kick", "obs", "twitch", "vtube", "youtube"]);
-    });
-}
-
-#[test]
-fn sign_in_ports_are_keyed_by_integration_id_at_boot() {
-    if !runs_here_in_isolation("sign_in_ports_are_keyed_by_integration_id_at_boot") {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let ports = &booted.host.integrations.pre_connection;
-
-        let keyed = |has_port: &dyn Fn(&forge_types::IntegrationId) -> bool| {
-            declarations()
+            let routed: Vec<String> = declarations()
                 .into_iter()
-                .filter(|declaration| has_port(&declaration.id))
+                .filter(|declaration| {
+                    booted
+                        .host
+                        .integrations
+                        .sign_out
+                        .entry(&declaration.id)
+                        .is_some()
+                })
                 .map(|declaration| declaration.id.to_string())
                 .collect::<std::collections::BTreeSet<_>>()
-        };
-        let device_code = keyed(&|id| ports.device_code_sign_in(id).is_some());
-        let loopback = keyed(&|id| ports.loopback_sign_in(id).is_some());
+                .into_iter()
+                .collect();
 
-        assert_eq!(
-            (device_code, loopback),
-            (
-                ["twitch".to_owned()].into(),
-                ["kick".to_owned(), "youtube".to_owned()].into()
-            )
-        );
-    });
-}
-
-#[test]
-fn account_role_ports_are_keyed_by_integration_id_at_boot() {
-    if !runs_here_in_isolation("account_role_ports_are_keyed_by_integration_id_at_boot") {
-        return;
+            assert_eq!(routed, ["kick", "obs", "twitch", "vtube", "youtube"]);
+        });
     }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let ports = &booted.host.integrations.pre_connection;
 
-        let keyed: std::collections::BTreeSet<String> = declarations()
-            .into_iter()
-            .filter(|declaration| ports.account_roles(&declaration.id).is_some())
-            .map(|declaration| declaration.id.to_string())
-            .collect();
-
-        assert_eq!(keyed, ["twitch".to_owned()].into());
-    });
-}
-
-#[test]
-fn setup_ports_are_keyed_by_integration_id_at_boot() {
-    if !runs_here_in_isolation("setup_ports_are_keyed_by_integration_id_at_boot") {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let ports = &booted.host.integrations.pre_connection;
-
-        let keyed: std::collections::BTreeSet<String> = declarations()
-            .into_iter()
-            .filter(|declaration| ports.setup(&declaration.id).is_some())
-            .map(|declaration| declaration.id.to_string())
-            .collect();
-
-        assert_eq!(
-            keyed,
-            [
-                "donatello".to_owned(),
-                "monobank".to_owned(),
-                "obs".to_owned(),
-                "vtube".to_owned()
-            ]
-            .into()
-        );
-    });
-}
-
-#[test]
-fn stored_poll_interval_reaches_donatello_setup_at_boot() {
-    if !runs_here_in_isolation("stored_poll_interval_reaches_donatello_setup_at_boot") {
-        return;
-    }
-    on_app_runtime(async {
-        let backend = open_store().await;
-        seed_integrations_and_server_off(backend.settings_repo().as_ref()).await;
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &forge_donatello::DONATELLO_POLL_INTERVAL_SECS,
-            &STORED_POLL_INTERVAL_SECS,
-        )
-        .await
-        .unwrap();
-        let booted = boot_host(
-            Arc::clone(&backend),
-            fake_identities(),
-            Shared::new("anonymous".to_owned()),
-        )
-        .await;
-        let setup = booted
-            .host
-            .integrations
-            .pre_connection
-            .setup(&forge_donatello::DONATELLO_INTEGRATION.id)
-            .unwrap();
-
-        let stored = setup.stored().await.unwrap();
-
-        assert_eq!(
-            stored
-                .live_values
-                .get(forge_donatello::DONATELLO_POLL_INTERVAL_SECS.name()),
-            Some(&QuickActionFieldValue::Int(
-                i64::try_from(STORED_POLL_INTERVAL_SECS).unwrap()
-            ))
-        );
-    });
-}
-
-#[test]
-fn supplied_identities_register_every_platform_step_list_from_first_to_last() {
-    if !runs_here_in_isolation(
-        "supplied_identities_register_every_platform_step_list_from_first_to_last",
-    ) {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-
-        let missing = missing_steps(
-            &booted.host,
-            &[IDENTITY_GATED_STEPS, ALWAYS_WIRED_STEPS].concat(),
-        );
-
-        assert_eq!(missing, Vec::<&str>::new());
-    });
-}
-
-#[test]
-fn a_missing_identity_drops_only_the_steps_that_need_one() {
-    if !runs_here_in_isolation("a_missing_identity_drops_only_the_steps_that_need_one") {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(PlatformIdentities::default()).await;
-
-        let missing_gated = missing_steps(&booted.host, IDENTITY_GATED_STEPS);
-        let missing_wired = missing_steps(&booted.host, ALWAYS_WIRED_STEPS);
-
-        assert_eq!(
-            (missing_gated, missing_wired),
-            (IDENTITY_GATED_STEPS.to_vec(), Vec::new())
-        );
-    });
-}
-
-#[test]
-fn every_integration_is_wired_and_stays_disabled_when_seeded_off() {
-    if !runs_here_in_isolation("every_integration_is_wired_and_stays_disabled_when_seeded_off") {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-
-        let states = booted.host.integrations.supervisor.watch().current();
-
-        for integration in &ALL_INTEGRATIONS {
-            assert!(
-                matches!(states.get(&integration.id), Some(LifecycleState::Disabled)),
-                "{}: {:?}",
-                integration.brand_name,
-                states.get(&integration.id)
-            );
+    #[test]
+    fn keys_sign_in_ports_by_integration_id() {
+        if !runs_here_in_isolation("ports::keys_sign_in_ports_by_integration_id") {
+            return;
         }
-    });
-}
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let ports = &booted.host.integrations.pre_connection;
 
-#[test]
-fn the_scheduler_and_the_stopped_server_answer_after_boot() {
-    if !runs_here_in_isolation("the_scheduler_and_the_stopped_server_answer_after_boot") {
-        return;
+            let keyed = |has_port: &dyn Fn(&forge_types::IntegrationId) -> bool| {
+                declarations()
+                    .into_iter()
+                    .filter(|declaration| has_port(&declaration.id))
+                    .map(|declaration| declaration.id.to_string())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            let device_code = keyed(&|id| ports.device_code_sign_in(id).is_some());
+            let loopback = keyed(&|id| ports.loopback_sign_in(id).is_some());
+
+            assert_eq!(
+                (device_code, loopback),
+                (
+                    ["twitch".to_owned()].into(),
+                    ["kick".to_owned(), "youtube".to_owned()].into()
+                )
+            );
+        });
     }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let host = &booted.host;
 
-        let queues = guarded("the scheduler", host.automation.scheduler.queue_states())
+    #[test]
+    fn keys_account_role_ports_by_integration_id() {
+        if !runs_here_in_isolation("ports::keys_account_role_ports_by_integration_id") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let ports = &booted.host.integrations.pre_connection;
+
+            let keyed: std::collections::BTreeSet<String> = declarations()
+                .into_iter()
+                .filter(|declaration| ports.account_roles(&declaration.id).is_some())
+                .map(|declaration| declaration.id.to_string())
+                .collect();
+
+            assert_eq!(keyed, ["twitch".to_owned()].into());
+        });
+    }
+
+    #[test]
+    fn keys_setup_ports_by_integration_id() {
+        if !runs_here_in_isolation("ports::keys_setup_ports_by_integration_id") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let ports = &booted.host.integrations.pre_connection;
+
+            let keyed: std::collections::BTreeSet<String> = declarations()
+                .into_iter()
+                .filter(|declaration| ports.setup(&declaration.id).is_some())
+                .map(|declaration| declaration.id.to_string())
+                .collect();
+
+            assert_eq!(
+                keyed,
+                [
+                    "donatello".to_owned(),
+                    "monobank".to_owned(),
+                    "obs".to_owned(),
+                    "vtube".to_owned()
+                ]
+                .into()
+            );
+        });
+    }
+
+    #[test]
+    fn hands_stored_poll_interval_to_donatello_setup() {
+        if !runs_here_in_isolation("ports::hands_stored_poll_interval_to_donatello_setup") {
+            return;
+        }
+        on_app_runtime(async {
+            let backend = open_store().await;
+            seed_integrations_and_server_off(backend.settings_repo().as_ref()).await;
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &forge_donatello::DONATELLO_POLL_INTERVAL_SECS,
+                &STORED_POLL_INTERVAL_SECS,
+            )
             .await
             .unwrap();
-        let server = host.server.as_ref().unwrap();
-        guarded("the server", server.snapshot()).await;
+            let booted = boot_host(
+                Arc::clone(&backend),
+                fake_identities(),
+                Shared::new("anonymous".to_owned()),
+            )
+            .await;
+            let setup = booted
+                .host
+                .integrations
+                .pre_connection
+                .setup(&forge_donatello::DONATELLO_INTEGRATION.id)
+                .unwrap();
 
-        assert!(queues.contains_key(&DEFAULT_QUEUE_ID));
-        assert!(!server.run_state().is_running());
-    });
+            let stored = setup.stored().await.unwrap();
+
+            assert_eq!(
+                stored
+                    .live_values
+                    .get(forge_donatello::DONATELLO_POLL_INTERVAL_SECS.name()),
+                Some(&QuickActionFieldValue::Int(
+                    i64::try_from(STORED_POLL_INTERVAL_SECS).unwrap()
+                ))
+            );
+        });
+    }
 }
 
-#[test]
-fn a_custom_event_runs_its_seeded_action_and_leaves_history_and_a_global() {
-    if !runs_here_in_isolation(
-        "a_custom_event_runs_its_seeded_action_and_leaves_history_and_a_global",
-    ) {
-        return;
+mod steps {
+    use super::*;
+
+    #[test]
+    fn registers_all_steps_when_identities_supplied() {
+        if !runs_here_in_isolation("steps::registers_all_steps_when_identities_supplied") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+
+            let missing = missing_steps(
+                &booted.host,
+                &[IDENTITY_GATED_STEPS, ALWAYS_WIRED_STEPS].concat(),
+            );
+
+            assert_eq!(missing, Vec::<&str>::new());
+        });
     }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let host = &booted.host;
-        let mut subscription = host.core.bus.subscribe();
-        let event = Event::new(
-            EventSource::Server,
-            format!("custom.{CUSTOM_EVENT_NAME}"),
-            serde_json::json!({}),
-        );
-        let event_id = event.id;
 
-        host.core.bus.publish(event);
-        guarded("the action run", until_action_done(&mut subscription)).await;
-        host.core.bus.shutdown();
-        guarded("the event and history flush", host.core.bus.await_flush()).await;
+    #[test]
+    fn drops_only_identity_gated_steps_when_identity_missing() {
+        if !runs_here_in_isolation("steps::drops_only_identity_gated_steps_when_identity_missing") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(PlatformIdentities::default()).await;
 
-        let runs = booted
-            .backend
-            .history_repo()
-            .recent_for_action(booted.action, 10)
+            let missing_gated = missing_steps(&booted.host, IDENTITY_GATED_STEPS);
+            let missing_wired = missing_steps(&booted.host, ALWAYS_WIRED_STEPS);
+
+            assert_eq!(
+                (missing_gated, missing_wired),
+                (IDENTITY_GATED_STEPS.to_vec(), Vec::new())
+            );
+        });
+    }
+}
+
+mod integrations {
+    use super::*;
+
+    #[test]
+    fn stay_disabled_when_seeded_off() {
+        if !runs_here_in_isolation("integrations::stay_disabled_when_seeded_off") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+
+            let states = booted.host.integrations.supervisor.watch().current();
+
+            for integration in &ALL_INTEGRATIONS {
+                assert!(
+                    matches!(states.get(&integration.id), Some(LifecycleState::Disabled)),
+                    "{}: {:?}",
+                    integration.brand_name,
+                    states.get(&integration.id)
+                );
+            }
+        });
+    }
+}
+
+mod services {
+    use super::*;
+
+    #[test]
+    fn answer_after_boot() {
+        if !runs_here_in_isolation("services::answer_after_boot") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let host = &booted.host;
+
+            let queues = guarded("the scheduler", host.automation.scheduler.queue_states())
+                .await
+                .unwrap();
+            let server = host.server.as_ref().unwrap();
+            guarded("the server", server.snapshot()).await;
+
+            assert!(queues.contains_key(&DEFAULT_QUEUE_ID));
+            assert!(!server.run_state().is_running());
+        });
+    }
+}
+
+mod custom_event {
+    use super::*;
+
+    #[test]
+    fn runs_seeded_action() {
+        if !runs_here_in_isolation("custom_event::runs_seeded_action") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let host = &booted.host;
+            let mut subscription = host.core.bus.subscribe();
+            let event = Event::new(
+                EventSource::Server,
+                format!("custom.{CUSTOM_EVENT_NAME}"),
+                serde_json::json!({}),
+            );
+            let event_id = event.id;
+
+            host.core.bus.publish(event);
+            guarded("the action run", until_action_done(&mut subscription)).await;
+            host.core.bus.shutdown();
+            guarded("the event and history flush", host.core.bus.await_flush()).await;
+
+            let runs = booted
+                .backend
+                .history_repo()
+                .recent_for_action(booted.action, 10)
+                .await
+                .unwrap();
+            let [run] = runs.as_slice() else {
+                panic!("expected one recorded run, got {}", runs.len());
+            };
+            assert_eq!(run.outcome, ExecutionOutcome::Success);
+            assert!(matches!(
+                run.metadata,
+                ExecutionMetadata::Trigger { event_id: recorded, .. } if recorded == event_id
+            ));
+            let globals: Arc<dyn GlobalsRepo> = booted.backend.globals_repo();
+            assert_eq!(
+                globals.get(GLOBAL_NAME).await.unwrap(),
+                Some(Variant::String(GLOBAL_VALUE.to_owned()))
+            );
+        });
+    }
+}
+
+mod audio {
+    use super::*;
+
+    #[test]
+    fn opens_sink_only_on_first_speech() {
+        if !runs_here_in_isolation("audio::opens_sink_only_on_first_speech") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let host = &booted.host;
+
+            let applied = guarded("the route apply", host.audio.audio_router.apply()).await;
+            let builds_after_apply = booted.sinks.builds();
+            host.audio
+                .audio_router
+                .speech_sink()
+                .play(tone())
+                .await
+                .unwrap();
+
+            assert!(applied.is_some());
+            assert_eq!(
+                (
+                    builds_after_apply,
+                    booted.sinks.builds(),
+                    booted.sinks.sink.calls()
+                ),
+                (0, 1, 1)
+            );
+        });
+    }
+}
+
+mod graceful_stop {
+    use super::*;
+
+    #[test]
+    fn leaves_store_that_reopens_with_settings() {
+        if !runs_here_in_isolation("graceful_stop::leaves_store_that_reopens_with_settings") {
+            return;
+        }
+        on_app_runtime(async {
+            let booted = boot(fake_identities()).await;
+            let host = &booted.host;
+
+            guarded("the graceful stop", host.stop.clone().run()).await;
+            guarded("the flush tasks", host.core.bus.await_flush()).await;
+            guarded("the storage close", booted.backend.shutdown()).await;
+
+            let mut backups = host.core.scheduled_backups.status();
+            guarded(
+                "the scheduled backup stop",
+                backups.wait_for(|status| status.state != ScheduleState::Running),
+            )
             .await
             .unwrap();
-        let [run] = runs.as_slice() else {
-            panic!("expected one recorded run, got {}", runs.len());
-        };
-        assert_eq!(run.outcome, ExecutionOutcome::Success);
-        assert!(matches!(
-            run.metadata,
-            ExecutionMetadata::Trigger { event_id: recorded, .. } if recorded == event_id
-        ));
-        let globals: Arc<dyn GlobalsRepo> = booted.backend.globals_repo();
-        assert_eq!(
-            globals.get(GLOBAL_NAME).await.unwrap(),
-            Some(Variant::String(GLOBAL_VALUE.to_owned()))
-        );
-    });
-}
-
-#[test]
-fn applying_routes_opens_no_sink_and_speech_then_reaches_the_injected_factory() {
-    if !runs_here_in_isolation(
-        "applying_routes_opens_no_sink_and_speech_then_reaches_the_injected_factory",
-    ) {
-        return;
+            let reopened = guarded("the reopen", open_store()).await;
+            let server_enabled = read_setting_or_default(
+                reopened.settings_repo().as_ref(),
+                &forge_server::settings::ENABLED,
+            )
+            .await;
+            assert!(!server_enabled);
+        });
     }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let host = &booted.host;
-
-        let applied = guarded("the route apply", host.audio.audio_router.apply()).await;
-        let builds_after_apply = booted.sinks.builds();
-        host.audio
-            .audio_router
-            .speech_sink()
-            .play(tone())
-            .await
-            .unwrap();
-
-        assert!(applied.is_some());
-        assert_eq!(
-            (
-                builds_after_apply,
-                booted.sinks.builds(),
-                booted.sinks.sink.calls()
-            ),
-            (0, 1, 1)
-        );
-    });
-}
-
-#[test]
-fn the_graceful_stop_returns_and_leaves_a_store_that_reopens_with_its_settings() {
-    if !runs_here_in_isolation(
-        "the_graceful_stop_returns_and_leaves_a_store_that_reopens_with_its_settings",
-    ) {
-        return;
-    }
-    on_app_runtime(async {
-        let booted = boot(fake_identities()).await;
-        let host = &booted.host;
-
-        guarded("the graceful stop", host.stop.clone().run()).await;
-        guarded("the flush tasks", host.core.bus.await_flush()).await;
-        guarded("the storage close", booted.backend.shutdown()).await;
-
-        let mut backups = host.core.scheduled_backups.status();
-        guarded(
-            "the scheduled backup stop",
-            backups.wait_for(|status| status.state != ScheduleState::Running),
-        )
-        .await
-        .unwrap();
-        let reopened = guarded("the reopen", open_store()).await;
-        let server_enabled = read_setting_or_default(
-            reopened.settings_repo().as_ref(),
-            &forge_server::settings::ENABLED,
-        )
-        .await;
-        assert!(!server_enabled);
-    });
 }

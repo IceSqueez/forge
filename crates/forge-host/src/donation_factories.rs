@@ -307,44 +307,48 @@ mod tests {
         assert_eq!(state, expected);
     }
 
-    #[tokio::test]
-    async fn each_start_subscribes_to_the_donation_feed_exactly_once() {
-        let service = Arc::new(FakeService::new());
-        let supervisor = supervised(&service);
-        let id = service.id.clone();
+    mod donation_feed {
+        use super::*;
 
-        switch(&supervisor, &id, true).await;
-        switch(&supervisor, &id, false).await;
-        switch(&supervisor, &id, true).await;
+        #[tokio::test]
+        async fn subscribed_once_per_start() {
+            let service = Arc::new(FakeService::new());
+            let supervisor = supervised(&service);
+            let id = service.id.clone();
 
-        assert_eq!(service.subscriptions.load(Ordering::SeqCst), 2);
-    }
+            switch(&supervisor, &id, true).await;
+            switch(&supervisor, &id, false).await;
+            switch(&supervisor, &id, true).await;
 
-    #[tokio::test]
-    async fn switching_the_service_off_stops_draining_its_donation_feed() {
-        let service = Arc::new(FakeService::new());
-        let supervisor = supervised(&service);
-        let id = service.id.clone();
-        switch(&supervisor, &id, true).await;
-        let feed = service.last_feed();
+            assert_eq!(service.subscriptions.load(Ordering::SeqCst), 2);
+        }
 
-        switch(&supervisor, &id, false).await;
+        #[tokio::test]
+        async fn stops_draining_when_switched_off() {
+            let service = Arc::new(FakeService::new());
+            let supervisor = supervised(&service);
+            let id = service.id.clone();
+            switch(&supervisor, &id, true).await;
+            let feed = service.last_feed();
 
-        assert!(
-            tokio::time::timeout(SETTLE, feed.closed()).await.is_ok(),
-            "the drain task still holds the donation feed"
-        );
-    }
+            switch(&supervisor, &id, false).await;
 
-    #[tokio::test]
-    async fn a_running_service_keeps_draining_its_donation_feed() {
-        let service = Arc::new(FakeService::new());
-        let supervisor = supervised(&service);
-        let id = service.id.clone();
+            assert!(
+                tokio::time::timeout(SETTLE, feed.closed()).await.is_ok(),
+                "the drain task still holds the donation feed"
+            );
+        }
 
-        switch(&supervisor, &id, true).await;
-        tokio::task::yield_now().await;
+        #[tokio::test]
+        async fn keeps_draining_while_running() {
+            let service = Arc::new(FakeService::new());
+            let supervisor = supervised(&service);
+            let id = service.id.clone();
 
-        assert!(!service.last_feed().is_closed());
+            switch(&supervisor, &id, true).await;
+            tokio::task::yield_now().await;
+
+            assert!(!service.last_feed().is_closed());
+        }
     }
 }

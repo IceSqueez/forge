@@ -72,7 +72,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn the_erased_notice_is_a_core_event_naming_the_platform_with_no_cause() {
+    async fn publishes_local_core_event_naming_platform() {
         let capture = CapturingPublisher::shared();
         let notice = PlatformDataErasedNotice::new(Arc::clone(&capture) as Arc<dyn EventPublisher>);
 

@@ -102,40 +102,44 @@ mod tests {
         .expect("the live alias set never reached the wanted keys");
     }
 
-    #[tokio::test]
-    async fn an_erasure_swaps_the_live_aliases_for_the_ones_still_stored() {
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_list()
-            .returning(|| Ok(vec![alias("kick:7"), alias("twitch:2")]));
-        let (speak, _events) = speak_queue(vec![alias("twitch:1"), alias("twitch:2")]);
-        let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
+    mod erase {
+        use super::*;
 
-        reload
-            .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
-            .await;
+        #[tokio::test]
+        async fn replaces_live_aliases_with_stored_ones() {
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_list()
+                .returning(|| Ok(vec![alias("kick:7"), alias("twitch:2")]));
+            let (speak, _events) = speak_queue(vec![alias("twitch:1"), alias("twitch:2")]);
+            let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
 
-        wait_for_live_keys(&speak, &["kick:7", "twitch:2"]).await;
-    }
+            reload
+                .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
+                .await;
 
-    #[tokio::test]
-    async fn an_erasure_whose_alias_reload_fails_leaves_the_live_aliases_alone() {
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_list().returning(|| {
-            Err(StorageError::Connection {
-                reason: "closed".to_owned(),
-            })
-        });
-        let (speak, _events) = speak_queue(vec![alias("twitch:1")]);
-        let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
+            wait_for_live_keys(&speak, &["kick:7", "twitch:2"]).await;
+        }
 
-        reload
-            .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
-            .await;
-        speak
-            .send(SpeakCommand::SetAlias(alias("barrier")))
-            .await
-            .expect("queue alive");
+        #[tokio::test]
+        async fn keeps_live_aliases_when_reload_fails() {
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_list().returning(|| {
+                Err(StorageError::Connection {
+                    reason: "closed".to_owned(),
+                })
+            });
+            let (speak, _events) = speak_queue(vec![alias("twitch:1")]);
+            let reload = SpeakAliasReload::new(Arc::new(repo), speak.clone());
 
-        wait_for_live_keys(&speak, &["barrier", "twitch:1"]).await;
+            reload
+                .erase(PlatformId::Twitch, OffsetDateTime::UNIX_EPOCH)
+                .await;
+            speak
+                .send(SpeakCommand::SetAlias(alias("barrier")))
+                .await
+                .expect("queue alive");
+
+            wait_for_live_keys(&speak, &["barrier", "twitch:1"]).await;
+        }
     }
 }

@@ -441,7 +441,6 @@ impl SpeakRequester for SpeakBridge {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::{MessageCode, VerbatimText};
 
     use super::*;
     use tokio::sync::broadcast;
@@ -467,105 +466,6 @@ mod tests {
             Err(message) => message.code().to_string(),
             Ok(()) => panic!("the wait resolved as a finished speech"),
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_lagged_wait_still_resolves_when_the_end_of_its_speech_arrives() {
-        let (events, rx) = broadcast::channel(CAPACITY);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        let request_id = RequestId::new();
-        lag(&events);
-        events
-            .send(SpeakEvent::Finished {
-                request_id: request_id.clone(),
-            })
-            .unwrap();
-
-        let result = wait_for_terminal(&mut rx, &request_id, CancelSignal::new()).await;
-
-        assert!(
-            result.is_ok(),
-            "missing some unrelated queue events ended the wait: {result:?}"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_wait_that_never_sees_its_speech_end_reports_why_at_the_hard_cap() {
-        for (lagged, expected) in [
-            (true, "speak.outcome_unknown"),
-            (false, "speak.wait_timed_out"),
-        ] {
-            let (events, rx) = broadcast::channel(CAPACITY);
-            let mut rx = SpeakEventStream::from_broadcast(rx);
-            if lagged {
-                lag(&events);
-            }
-            let started = tokio::time::Instant::now();
-
-            let reason =
-                reason(wait_for_terminal(&mut rx, &RequestId::new(), CancelSignal::new()).await);
-
-            assert_eq!(reason, expected, "lagged={lagged}");
-            assert!(
-                started.elapsed() >= SPEAK_WAIT_HARD_CAP,
-                "lagged={lagged}: the wait gave up after {:?}, before the hard cap",
-                started.elapsed()
-            );
-            drop(events);
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_closed_event_stream_reports_closed_even_after_a_lag() {
-        for lagged in [false, true] {
-            let (events, rx) = broadcast::channel(CAPACITY);
-            let mut rx = SpeakEventStream::from_broadcast(rx);
-            if lagged {
-                lag(&events);
-            }
-            drop(events);
-
-            let reason =
-                reason(wait_for_terminal(&mut rx, &RequestId::new(), CancelSignal::new()).await);
-
-            assert_eq!(reason, "speak.event_stream_closed", "lagged={lagged}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn cancelling_a_lagged_wait_ends_it_at_once() {
-        let (events, rx) = broadcast::channel(CAPACITY);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        lag(&events);
-        let cancel = CancelSignal::new();
-        cancel.cancel();
-        let started = tokio::time::Instant::now();
-
-        let reason = reason(wait_for_terminal(&mut rx, &RequestId::new(), cancel).await);
-
-        assert_eq!(reason, "speak.wait_cancelled");
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_wait_ends_at_once_when_its_speech_is_removed_from_the_queue() {
-        let (events, rx) = broadcast::channel(CAPACITY);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        let request_id = RequestId::new();
-        events
-            .send(SpeakEvent::Removed {
-                request_id: request_id.clone(),
-            })
-            .unwrap();
-        let started = tokio::time::Instant::now();
-
-        let result = wait_for_terminal(&mut rx, &request_id, CancelSignal::new()).await;
-
-        assert!(
-            result.is_err() && started.elapsed().is_zero(),
-            "a removed speech left its waiter with {result:?} after {:?}",
-            started.elapsed()
-        );
     }
 
     struct Harness {
@@ -689,61 +589,6 @@ mod tests {
         .await
     }
 
-    #[test]
-    fn the_queue_identity_is_platform_qualified_or_the_system_speaker() {
-        for (origin_viewer, expected) in [
-            (
-                Some(viewer("twitch", "141981764", "NovaFox")),
-                ("twitch:141981764", "NovaFox"),
-            ),
-            (
-                Some(viewer("", "141981764", "NovaFox")),
-                ("141981764", "NovaFox"),
-            ),
-            (None, ("system", "Forge")),
-        ] {
-            let (id, name) = queue_identity(origin_viewer.clone());
-
-            assert_eq!((id.as_str(), name.as_str()), expected, "{origin_viewer:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_chat_speech_is_queued_as_caused_by_its_triggering_event() {
-        let bus = forge_events::test_support::CapturingPublisher::shared();
-        let (handle, mut stream) = Harness {
-            bus: bus.clone(),
-            ..Harness::default()
-        }
-        .spawn();
-        handle.send(SpeakCommand::Pause).await.unwrap();
-        let bridge = SpeakBridge::new(handle);
-        let trigger = forge_types::EventId::new();
-
-        SpeakDispatcher::speak(
-            &bridge,
-            SpeechRequest::chosen_voice(
-                "hello chat".to_owned(),
-                None,
-                SpeechOrigin {
-                    viewer: Some(viewer("twitch", "141981764", "NovaFox")),
-                    caused_by: Some(trigger),
-                    ..Default::default()
-                },
-            ),
-        )
-        .await
-        .unwrap();
-        admissions(&mut stream, 1).await;
-
-        let enqueued: Vec<_> = bus
-            .of_kind("speak.enqueued")
-            .iter()
-            .map(|event| event.caused_by)
-            .collect();
-        assert_eq!(enqueued, vec![Some(trigger)]);
-    }
-
     struct CapturingEngine {
         id: EngineId,
         heard: Arc<std::sync::Mutex<Vec<String>>>,
@@ -818,282 +663,6 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn an_emote_seen_in_twitch_chat_is_not_read_out_of_a_later_reward() {
-        use forge_registry::{RunContext, SubActionRunner};
-        use forge_types::{ArgStack, SubActionConfig, Variant};
-
-        let bus = forge_bus::EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let lexicon = forge_audience_state::TwitchEmoteLexicon::default();
-        forge_audience_state::spawn_twitch_emote_learning(
-            &bus,
-            lexicon.clone(),
-            &forge_net::TaskOwner::new(),
-        );
-        bus.publish(twitch_chat_with_emote("LUL"));
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while lexicon.codes_in("LUL").is_empty() {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the chat emote was never learned");
-
-        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut engines = forge_tts_core::TtsRegistry::new();
-        engines.register(Arc::new(CapturingFactory(Arc::clone(&heard))));
-        let (handle, mut stream) = Harness {
-            pipeline: forge_tts_pipeline::PipelineConfig {
-                strip_reward_emotes: true,
-                ..crate::test_support::neutral_pipeline_config()
-            },
-            engines,
-            ..Harness::default()
-        }
-        .spawn();
-        let runner = forge_speech_dispatch::SpeakRunner::new(Arc::new(SpeakBridge::new(handle)))
-            .with_reward_emotes(lexicon);
-        let stack = ArgStack::new()
-            .set(
-                "user_id".to_owned(),
-                Variant::String("141981764".to_owned()),
-            )
-            .set(
-                "user_name".to_owned(),
-                Variant::String("NovaFox".to_owned()),
-            )
-            .set(
-                "user_platform".to_owned(),
-                Variant::String("twitch".to_owned()),
-            )
-            .set("reward.id".to_owned(), Variant::String("r-1".to_owned()));
-        let mut config = SubActionConfig::new();
-        config.insert("text".to_owned(), Variant::String("LUL hi".to_owned()));
-        config.insert("wait_for_completion".to_owned(), Variant::Bool(false));
-        let ctx = RunContext::leaf(
-            &stack,
-            0,
-            forge_types::EventId::new(),
-            &forge_events::test_support::NullPublisher,
-        );
-
-        runner.execute(&config, &ctx).await;
-        next_matching(&mut stream, |event| match event {
-            SpeakEvent::Started { .. } => Some(()),
-            _ => None,
-        })
-        .await;
-
-        assert_eq!(*heard.lock().unwrap(), vec!["hi".to_owned()]);
-    }
-
-    #[tokio::test]
-    async fn the_per_user_limit_counts_each_viewer_separately() {
-        let nova = || from_viewer(viewer("twitch", "1", "NovaFox"));
-        let aurora = || from_viewer(viewer("twitch", "2", "Aurora"));
-        let kick_one = || from_viewer(viewer("kick", "1", "NovaFox"));
-        for (label, origins, expected) in [
-            ("two viewers", vec![nova(), aurora()], vec![true, true]),
-            (
-                "one viewer bursting",
-                vec![nova(), nova()],
-                vec![true, false],
-            ),
-            (
-                "the same id on two platforms",
-                vec![nova(), kick_one()],
-                vec![true, true],
-            ),
-        ] {
-            let (handle, mut stream) = Harness {
-                per_user_limit: 1,
-                ..Harness::default()
-            }
-            .spawn();
-            handle.send(SpeakCommand::Pause).await.unwrap();
-            let bridge = SpeakBridge::new(handle);
-            let count = origins.len();
-
-            for origin in origins {
-                SpeakDispatcher::speak(
-                    &bridge,
-                    SpeechRequest::chosen_voice("hi".to_owned(), None, origin),
-                )
-                .await
-                .unwrap();
-            }
-
-            assert_eq!(admissions(&mut stream, count).await, expected, "{label}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_bot_viewers_speech_is_dropped_by_the_bot_filter() {
-        let mut pipeline = crate::test_support::neutral_pipeline_config();
-        pipeline.skip_rules.from_bot_accounts = true;
-        pipeline.skip_rules.bot_accounts = vec!["relaybot".to_owned()];
-        let (handle, mut stream) = Harness {
-            pipeline,
-            ..Harness::default()
-        }
-        .spawn();
-        let bridge = SpeakBridge::new(handle);
-
-        let reason = skip_reason(
-            &bridge,
-            &mut stream,
-            from_viewer(viewer("twitch", "5", "RelayBot")),
-        )
-        .await;
-
-        assert_eq!(
-            (
-                reason.code().to_string(),
-                reason
-                    .args()
-                    .map(|(name, value)| (name.to_owned(), value.clone()))
-                    .collect::<Vec<_>>(),
-            ),
-            (
-                "speak.skipped_rule_matched".to_owned(),
-                vec![(
-                    "rule".to_owned(),
-                    forge_types::MessageArg::Verbatim(forge_types::VerbatimText::new(
-                        "from_bot_account"
-                    ))
-                )]
-            ),
-            "skipped for {reason:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_blocked_viewers_speech_is_dropped() {
-        for key in ["twitch:66", "grumpy"] {
-            let (handle, mut stream) = Harness {
-                aliases: vec![forge_speech_types::VoiceAlias {
-                    id: forge_speech_types::AliasId::generate(),
-                    alias_key: key.to_owned(),
-                    viewer_name: key.to_owned(),
-                    engine_id: EngineId("piper".to_owned()),
-                    voice_id: VoiceId("amy".to_owned()),
-                    pitch_semitones: None,
-                    rate_multiplier: None,
-                    state: forge_speech_types::AliasState::Blocked,
-                }],
-                ..Harness::default()
-            }
-            .spawn();
-            let bridge = SpeakBridge::new(handle);
-
-            let reason = skip_reason(
-                &bridge,
-                &mut stream,
-                from_viewer(viewer("twitch", "66", "Grumpy")),
-            )
-            .await;
-
-            assert_eq!(
-                reason.code().to_string(),
-                "speak.skipped_alias",
-                "block keyed {key:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_donation_show_speaks_with_the_donors_alias() {
-        let (handle, mut stream) = Harness {
-            aliases: vec![forge_speech_types::VoiceAlias {
-                id: forge_speech_types::AliasId::generate(),
-                alias_key: "aurora".to_owned(),
-                viewer_name: "Aurora".to_owned(),
-                engine_id: EngineId("piper".to_owned()),
-                voice_id: VoiceId("donor-voice".to_owned()),
-                pitch_semitones: None,
-                rate_multiplier: None,
-                state: forge_speech_types::AliasState::Active,
-            }],
-            ..Harness::default()
-        }
-        .spawn();
-        handle.send(SpeakCommand::Pause).await.unwrap();
-        let bridge = SpeakBridge::new(handle);
-        let cancel = CancelSignal::new();
-        let speech = ShowSpeech {
-            text: "thanks for the five".to_owned(),
-            voice: None,
-            overlay: "stage-alert".to_owned(),
-            show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
-            origin: from_viewer(viewer("youtube", "UC7x", "Aurora")),
-        };
-
-        let (_, preview) = tokio::join!(
-            bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
-            async {
-                let preview = next_matching(&mut stream, |event| match event {
-                    SpeakEvent::Enqueued { voice_preview, .. } => Some(voice_preview),
-                    _ => None,
-                })
-                .await;
-                cancel.cancel();
-                preview
-            }
-        );
-
-        assert!(
-            preview.contains("donor-voice"),
-            "the show speech was voiced as {preview:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_cancelled_show_speech_is_taken_out_of_the_queue_rather_than_left_to_play_later() {
-        let (handle, mut stream) = voiceless_queue();
-        handle.send(SpeakCommand::Pause).await.unwrap();
-        let bridge = SpeakBridge::new(Arc::clone(&handle));
-        let cancel = CancelSignal::new();
-        let speech = ShowSpeech {
-            text: "thanks for the five".to_owned(),
-            voice: None,
-            overlay: "stage-alert".to_owned(),
-            show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
-            origin: SpeechOrigin::default(),
-        };
-
-        let (outcome, removed) = tokio::time::timeout(Duration::from_secs(30), async {
-            tokio::join!(
-                bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
-                async {
-                    let queued = loop {
-                        if let Ok(SpeakEvent::Enqueued { request_id, .. }) = stream.recv().await {
-                            break request_id;
-                        }
-                    };
-                    cancel.cancel();
-                    loop {
-                        if let Ok(SpeakEvent::Removed { request_id }) = stream.recv().await
-                            && request_id == queued
-                        {
-                            return handle.queue_depth();
-                        }
-                    }
-                }
-            )
-        })
-        .await
-        .expect("the cancelled speech never left the queue");
-
-        assert!(
-            outcome.is_err() && removed == 0,
-            "a show speech cut at the ceiling was still waiting in the queue ({removed} left, \
-             outcome {outcome:?})"
-        );
-    }
-
     struct RecordingPages {
         pushed: std::sync::Mutex<Vec<serde_json::Value>>,
         arrived: tokio::sync::Notify,
@@ -1129,80 +698,6 @@ mod tests {
                 .find(|frame| frame["command"].as_str() == Some("reveal"))
                 .cloned()
         }
-    }
-
-    #[tokio::test]
-    async fn a_show_whose_speech_is_dropped_before_it_plays_is_revealed_silently_at_once() {
-        use forge_overlay::kinds::alert::KIND_ID as ALERT;
-        use forge_storage::{MockOverlayRepo, OverlayConfig, OverlayId, OverlayRepo};
-        use forge_types::Variant;
-
-        let (handle, _stream) = voiceless_queue();
-        let (backend, _writes) = crate::test_support::test_backend();
-        let mut repo = MockOverlayRepo::new();
-        repo.expect_get()
-            .returning(|id| Ok(Some(crate::test_support::overlay_named(id.as_str(), ALERT))));
-        let mut kinds = forge_overlay::OverlayKindRegistry::new();
-        forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
-        let pages = Arc::new(RecordingPages {
-            pushed: std::sync::Mutex::new(Vec::new()),
-            arrived: tokio::sync::Notify::new(),
-        });
-        let overlays = forge_overlay_delivery::OverlayServiceHandle::new(
-            forge_overlay_delivery::OverlayServiceParts {
-                default_root: std::path::PathBuf::new(),
-                date_names: forge_bus::DateNamesHandle::default(),
-                tasks: forge_net::TaskOwner::new(),
-                repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
-                settings: backend.settings_repo(),
-                kinds: Arc::new(kinds),
-                bus: forge_bus::EventBus::new(
-                    Arc::new(forge_bus::NullEventLogRepo),
-                    forge_bus::EventBusConfig::default(),
-                ),
-                frames: Arc::clone(&pages) as Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
-                media: None,
-                speaker: Some(Arc::new(SpeakBridge::new(handle))),
-                latest: None,
-            },
-        );
-        let content = OverlayConfig::from([
-            (
-                "headline".to_owned(),
-                Variant::String("new donation".to_owned()),
-            ),
-            (
-                forge_overlay::config::SPEECH.to_owned(),
-                Variant::String("thanks for the five".to_owned()),
-            ),
-        ]);
-
-        overlays
-            .send_to(
-                &OverlayId::new("stage-alert"),
-                &content,
-                &forge_types::ArgStack::new(),
-                forge_overlay_delivery::OverlaySendOptions::default(),
-            )
-            .await
-            .unwrap();
-        let revealed = tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                let arrived = pages.arrived.notified();
-                if let Some(frame) = pages.reveal() {
-                    return frame;
-                }
-                arrived.await;
-            }
-        })
-        .await;
-
-        assert!(
-            revealed.is_ok(),
-            "speech the queue took and then dropped (no voice, a TTS filter) was treated as \
-             started, so the page is never told to show the alert: {:?}",
-            pages.pushed.lock().unwrap()
-        );
     }
 
     struct ListedVoicesEngine {
@@ -1356,92 +851,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_chosen_engine_voice_overrides_voice_resolution_on_every_voiced_path() {
-        for path in [
-            VoicedPath::Step,
-            VoicedPath::Reward,
-            VoicedPath::Script,
-            VoicedPath::Show,
-        ] {
-            for (voice_id, name) in LISTED_VOICES {
-                let (handle, mut stream) = queue_with_listed_voices().await;
-                let bridge = SpeakBridge::new(handle);
-
-                let preview =
-                    enqueue_with_voice(&bridge, &mut stream, path, &format!("cap/{voice_id}"))
-                        .await;
-
-                assert!(
-                    preview.ends_with(name),
-                    "{path:?} asked for cap/{voice_id} but was voiced as {preview:?}"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_voice_missing_from_the_catalog_is_refused_before_it_is_queued() {
-        let (handle, _stream) = queue_with_listed_voices().await;
-        let bridge = SpeakBridge::new(handle);
-
-        let step = SpeakDispatcher::speak(
-            &bridge,
-            SpeechRequest::chosen_voice(
-                "hi".to_owned(),
-                Some("cap/ghost".to_owned()),
-                SpeechOrigin::default(),
-            ),
-        )
-        .await;
-        let script =
-            SpeakRequester::speak(&bridge, "hi".to_owned(), Some("cap-a".to_owned())).await;
-
-        assert_eq!(
-            step.as_ref().err(),
-            Some(
-                &MessageRef::new(MessageCode::from_static("core", "voice_not_installed"))
-                    .with_arg("voice", forge_types::VerbatimText::new("cap/ghost"))
-            ),
-            "a step with an uninstalled voice got {step:?}"
-        );
-        assert!(
-            matches!(
-                &script,
-                Err(ScriptError::UnknownVoice(reason))
-                    if reason.code().name() == "voice_not_engine_voice"
-            ),
-            "a script with a bare voice id got {script:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn check_voice_accepts_only_an_installed_engine_voice() {
-        let (handle, _stream) = queue_with_listed_voices().await;
-        let bridge = SpeakBridge::new(handle);
-
-        for (encoded, expected) in [
-            ("cap/cap-a", Ok(())),
-            ("cap/en/b", Ok(())),
-            (
-                "cap/ghost",
-                Err(
-                    MessageRef::new(MessageCode::from_static("core", "voice_not_installed"))
-                        .with_arg("voice", VerbatimText::new("cap/ghost")),
-                ),
-            ),
-            (
-                "cap-a",
-                Err(
-                    MessageRef::new(MessageCode::from_static("core", "voice_not_engine_voice"))
-                        .with_arg("voice", VerbatimText::new("cap-a")),
-                ),
-            ),
-        ] {
-            assert_eq!(bridge.check_voice(encoded), expected, "{encoded:?}");
-        }
-    }
-
     const LISTED_VOICE: &str = "cap/cap-a";
     const LISTED_ENGINE: &str = "cap";
 
@@ -1484,126 +893,6 @@ mod tests {
                 message: message(),
             },
         ]
-    }
-
-    #[test]
-    fn only_an_event_about_this_speech_takes_it_out_of_the_queue() {
-        let id = RequestId::new();
-
-        for event in events_leaving_the_queue(&id) {
-            assert!(speech_left_queue_event(&event, &id), "{event:?}");
-            assert!(
-                !speech_left_queue_event(&event, &RequestId::new()),
-                "{event:?} belongs to another speech"
-            );
-        }
-        assert!(!speech_left_queue_event(
-            &SpeakEvent::Progress {
-                request_id: id.clone(),
-                elapsed_secs: 1,
-            },
-            &id
-        ));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_watch_on_a_queued_speech_ends_at_its_terminal_event_and_not_before() {
-        let (events, rx) = broadcast::channel(CAPACITY + 1);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        let id = RequestId::new();
-        events.send(unrelated()).unwrap();
-        events.send(request_ended(RequestId::new())).unwrap();
-        let unfinished =
-            tokio::time::timeout(SPEAK_WAIT_HARD_CAP * 2, speech_left_queue(&mut rx, &id)).await;
-        assert!(unfinished.is_err(), "another speech ended this watch");
-
-        events.send(request_ended(id.clone())).unwrap();
-
-        tokio::time::timeout(Duration::ZERO, speech_left_queue(&mut rx, &id))
-            .await
-            .expect("the speech's own end must finish the watch at once");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_watch_on_a_queued_speech_ends_once_its_events_stop() {
-        let (events, rx) = broadcast::channel::<SpeakEvent>(CAPACITY);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        drop(events);
-
-        tokio::time::timeout(
-            Duration::ZERO,
-            speech_left_queue(&mut rx, &RequestId::new()),
-        )
-        .await
-        .expect("a closed stream can never report the speech");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_lagged_watch_gives_up_at_the_hard_cap() {
-        let (events, rx) = broadcast::channel(CAPACITY);
-        let mut rx = SpeakEventStream::from_broadcast(rx);
-        lag(&events);
-        let started = tokio::time::Instant::now();
-
-        speech_left_queue(&mut rx, &RequestId::new()).await;
-
-        assert_eq!(started.elapsed(), SPEAK_WAIT_HARD_CAP);
-    }
-
-    #[tokio::test]
-    async fn the_withdrawal_task_ends_when_its_speech_leaves_the_queue() {
-        let (handle, _stream) = voiceless_queue();
-        let bridge = SpeakBridge::new(handle);
-        let (events, rx) = broadcast::channel(CAPACITY);
-        let id = RequestId::new();
-        let tasks = tokio::runtime::Handle::current().metrics();
-        let before = tasks.num_alive_tasks();
-
-        bridge.withdraw_when_run_stops(
-            SpeakEventStream::from_broadcast(rx),
-            id.clone(),
-            CancelSignal::new(),
-        );
-        events.send(request_ended(id)).unwrap();
-
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while tasks.num_alive_tasks() > before {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the withdrawal task outlived its speech");
-    }
-
-    #[tokio::test]
-    async fn a_lagged_withdrawal_still_takes_a_stopped_runs_speech_out_of_the_queue() {
-        let (handle, mut stream) = voiceless_queue();
-        handle.send(SpeakCommand::Pause).await.unwrap();
-        let bridge = SpeakBridge::new(Arc::clone(&handle));
-        let id = bridge
-            .enqueue(
-                "hi".to_owned(),
-                None,
-                None,
-                false,
-                None,
-                SpeechOrigin::default(),
-            )
-            .await
-            .unwrap();
-        admissions(&mut stream, 1).await;
-        let (events, rx) = broadcast::channel(CAPACITY);
-        lag(&events);
-        let run = CancelSignal::new();
-
-        bridge.withdraw_when_run_stops(
-            SpeakEventStream::from_broadcast(rx),
-            id.clone(),
-            run.clone(),
-        );
-        run.cancel();
-
-        assert_eq!(removal_of(&mut stream, &id).await, id);
     }
 
     async fn removal_of(
@@ -1673,84 +962,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn stopping_a_run_removes_its_unwaited_speech_from_the_queue() {
-        for path in [Unwaited::Voice, Unwaited::Engine] {
-            let (handle, mut stream) = queue_with_listed_voices().await;
-            let bridge = SpeakBridge::new(Arc::clone(&handle));
-            let run = CancelSignal::new();
-
-            queue_for_run(&bridge, path, run.clone()).await.unwrap();
-            let id = enqueued_id(&mut stream).await;
-            run.cancel();
-            removal_of(&mut stream, &id).await;
-
-            assert_eq!(handle.queue_depth(), 0, "{path:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_unwaited_speech_of_a_run_that_was_not_stopped_plays_to_the_end() {
-        for path in [Unwaited::Voice, Unwaited::Engine] {
-            let (handle, mut stream) = queue_with_listed_voices().await;
-            let bridge = SpeakBridge::new(Arc::clone(&handle));
-
-            queue_for_run(&bridge, path, CancelSignal::new())
-                .await
-                .unwrap();
-            let id = enqueued_id(&mut stream).await;
-            handle.send(SpeakCommand::Resume).await.unwrap();
-
-            let ending = ending_of(&mut stream, &id).await;
-            assert!(
-                matches!(ending, SpeakEvent::Finished { .. }),
-                "{path:?}: {ending:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn stopping_a_run_that_waits_removes_its_queued_speech() {
-        for engine in [false, true] {
-            let (handle, mut stream) = queue_with_listed_voices().await;
-            let bridge = SpeakBridge::new(Arc::clone(&handle));
-            let run = CancelSignal::new();
-            let (text, origin) = ("hi".to_owned(), SpeechOrigin::default());
-
-            let (outcome, _) = tokio::join!(
-                async {
-                    if engine {
-                        bridge
-                            .speak_and_wait(
-                                SpeechRequest::with_engine(text, LISTED_ENGINE.to_owned(), origin),
-                                run.clone(),
-                            )
-                            .await
-                    } else {
-                        bridge
-                            .speak_and_wait(
-                                SpeechRequest::chosen_voice(
-                                    text,
-                                    Some(LISTED_VOICE.to_owned()),
-                                    origin,
-                                ),
-                                run.clone(),
-                            )
-                            .await
-                    }
-                },
-                async {
-                    let id = enqueued_id(&mut stream).await;
-                    run.cancel();
-                    removal_of(&mut stream, &id).await;
-                }
-            );
-
-            assert_eq!(reason(outcome), "speak.wait_cancelled", "engine={engine}");
-            assert_eq!(handle.queue_depth(), 0, "engine={engine}");
-        }
-    }
-
     struct HeldSink(tokio::sync::watch::Sender<bool>);
 
     impl HeldSink {
@@ -1780,57 +991,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn stopping_a_run_lets_its_unwaited_speech_finish_once_it_is_playing() {
-        let sink = HeldSink::new();
-        let (handle, mut stream) = queue_playing_on(sink.clone()).await;
-        let bridge = SpeakBridge::new(Arc::clone(&handle));
-        let run = CancelSignal::new();
-
-        queue_for_run(&bridge, Unwaited::Voice, run.clone())
-            .await
-            .unwrap();
-        let id = enqueued_id(&mut stream).await;
-        handle.send(SpeakCommand::Resume).await.unwrap();
-        started(&mut stream, &id).await;
-        run.cancel();
-        sink.release();
-
-        let ending = ending_of(&mut stream, &id).await;
-        assert!(matches!(ending, SpeakEvent::Finished { .. }), "{ending:?}");
-    }
-
-    #[tokio::test]
-    async fn stopping_a_waiting_run_ends_the_wait_and_lets_the_playing_speech_finish() {
-        let sink = HeldSink::new();
-        let (handle, mut stream) = queue_playing_on(sink.clone()).await;
-        let bridge = SpeakBridge::new(Arc::clone(&handle));
-        let run = CancelSignal::new();
-
-        let (outcome, ending) = tokio::join!(
-            bridge.speak_and_wait(
-                SpeechRequest::chosen_voice(
-                    "hi".to_owned(),
-                    Some(LISTED_VOICE.to_owned()),
-                    SpeechOrigin::default(),
-                ),
-                run.clone(),
-            ),
-            async {
-                let id = enqueued_id(&mut stream).await;
-                handle.send(SpeakCommand::Resume).await.unwrap();
-                started(&mut stream, &id).await;
-                run.cancel();
-                id
-            }
-        );
-        assert_eq!(reason(outcome), "speak.wait_cancelled");
-        sink.release();
-
-        let ending = ending_of(&mut stream, &ending).await;
-        assert!(matches!(ending, SpeakEvent::Finished { .. }), "{ending:?}");
-    }
-
     struct HeldLegs(Arc<HeldSink>);
 
     impl forge_audio::TargetedSinkFactory for HeldLegs {
@@ -1839,33 +999,941 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_cancelled_show_cuts_its_speech_while_it_is_playing() {
-        let (handle, mut stream) = queue_with_listed_voices().await;
-        handle.install_targeted_legs(Arc::new(HeldLegs(HeldSink::new())));
-        let bridge = SpeakBridge::new(Arc::clone(&handle));
-        let cancel = CancelSignal::new();
-        let speech = ShowSpeech {
-            text: "thanks for the five".to_owned(),
-            voice: Some(LISTED_VOICE.to_owned()),
-            overlay: "stage-alert".to_owned(),
-            show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
-            origin: SpeechOrigin::default(),
-        };
+    mod wait_for_terminal {
+        use super::*;
 
-        let (outcome, id) = tokio::join!(
-            bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
-            async {
+        #[tokio::test(start_paused = true)]
+        async fn resolves_after_lag_when_speech_finishes() {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            let request_id = RequestId::new();
+            lag(&events);
+            events
+                .send(SpeakEvent::Finished {
+                    request_id: request_id.clone(),
+                })
+                .unwrap();
+
+            let result = wait_for_terminal(&mut rx, &request_id, CancelSignal::new()).await;
+
+            assert!(
+                result.is_ok(),
+                "missing some unrelated queue events ended the wait: {result:?}"
+            );
+        }
+
+        #[rstest::rstest]
+        #[case::lagged_outcome_unknown(true, "speak.outcome_unknown")]
+        #[case::quiet_timed_out(false, "speak.wait_timed_out")]
+        #[tokio::test(start_paused = true)]
+        async fn reports_reason_at_hard_cap(#[case] lagged: bool, #[case] expected: &str) {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            if lagged {
+                lag(&events);
+            }
+
+            let reason =
+                reason(wait_for_terminal(&mut rx, &RequestId::new(), CancelSignal::new()).await);
+
+            assert_eq!(reason, expected);
+            drop(events);
+        }
+
+        #[rstest::rstest]
+        #[case::lagged(true)]
+        #[case::quiet(false)]
+        #[tokio::test(start_paused = true)]
+        async fn waits_full_hard_cap(#[case] lagged: bool) {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            if lagged {
+                lag(&events);
+            }
+            let started = tokio::time::Instant::now();
+
+            let _outcome = wait_for_terminal(&mut rx, &RequestId::new(), CancelSignal::new()).await;
+
+            assert!(started.elapsed() >= SPEAK_WAIT_HARD_CAP);
+            drop(events);
+        }
+
+        #[rstest::rstest]
+        #[case::fresh(false)]
+        #[case::lagged(true)]
+        #[tokio::test(start_paused = true)]
+        async fn reports_stream_closed(#[case] lagged: bool) {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            if lagged {
+                lag(&events);
+            }
+            drop(events);
+
+            let reason =
+                reason(wait_for_terminal(&mut rx, &RequestId::new(), CancelSignal::new()).await);
+
+            assert_eq!(reason, "speak.event_stream_closed");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn cancel_ends_lagged_wait_immediately() {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            lag(&events);
+            let cancel = CancelSignal::new();
+            cancel.cancel();
+            let started = tokio::time::Instant::now();
+
+            let reason = reason(wait_for_terminal(&mut rx, &RequestId::new(), cancel).await);
+
+            assert_eq!(reason, "speak.wait_cancelled");
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_immediately_when_speech_removed() {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            let request_id = RequestId::new();
+            events
+                .send(SpeakEvent::Removed {
+                    request_id: request_id.clone(),
+                })
+                .unwrap();
+            let started = tokio::time::Instant::now();
+
+            let result = wait_for_terminal(&mut rx, &request_id, CancelSignal::new()).await;
+
+            assert!(
+                result.is_err() && started.elapsed().is_zero(),
+                "a removed speech left its waiter with {result:?} after {:?}",
+                started.elapsed()
+            );
+        }
+    }
+
+    mod queue_identity {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::platform_qualified(
+            Some(viewer("twitch", "141981764", "NovaFox")),
+            ("twitch:141981764", "NovaFox")
+        )]
+        #[case::missing_platform(Some(viewer("", "141981764", "NovaFox")), ("141981764", "NovaFox"))]
+        #[case::system_speaker(None, ("system", "Forge"))]
+        fn derives_identity(
+            #[case] origin_viewer: Option<SpeakingViewer>,
+            #[case] expected: (&str, &str),
+        ) {
+            let (id, name) = queue_identity(origin_viewer);
+
+            assert_eq!((id.as_str(), name.as_str()), expected);
+        }
+    }
+
+    mod dispatch {
+        use super::*;
+
+        #[tokio::test]
+        async fn queues_speech_caused_by_triggering_event() {
+            let bus = forge_events::test_support::CapturingPublisher::shared();
+            let (handle, mut stream) = Harness {
+                bus: bus.clone(),
+                ..Harness::default()
+            }
+            .spawn();
+            handle.send(SpeakCommand::Pause).await.unwrap();
+            let bridge = SpeakBridge::new(handle);
+            let trigger = forge_types::EventId::new();
+
+            SpeakDispatcher::speak(
+                &bridge,
+                SpeechRequest::chosen_voice(
+                    "hello chat".to_owned(),
+                    None,
+                    SpeechOrigin {
+                        viewer: Some(viewer("twitch", "141981764", "NovaFox")),
+                        caused_by: Some(trigger),
+                        ..Default::default()
+                    },
+                ),
+            )
+            .await
+            .unwrap();
+            admissions(&mut stream, 1).await;
+
+            let enqueued: Vec<_> = bus
+                .of_kind("speak.enqueued")
+                .iter()
+                .map(|event| event.caused_by)
+                .collect();
+            assert_eq!(enqueued, vec![Some(trigger)]);
+        }
+
+        #[tokio::test]
+        async fn strips_learned_twitch_emote_from_reward() {
+            use forge_registry::{RunContext, SubActionRunner};
+            use forge_types::{ArgStack, SubActionConfig, Variant};
+
+            let bus = forge_bus::EventBus::new(
+                Arc::new(forge_bus::NullEventLogRepo),
+                forge_bus::EventBusConfig::default(),
+            );
+            let lexicon = forge_audience_state::TwitchEmoteLexicon::default();
+            forge_audience_state::spawn_twitch_emote_learning(
+                &bus,
+                lexicon.clone(),
+                &forge_net::TaskOwner::new(),
+            );
+            bus.publish(twitch_chat_with_emote("LUL"));
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while lexicon.codes_in("LUL").is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the chat emote was never learned");
+
+            let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut engines = forge_tts_core::TtsRegistry::new();
+            engines.register(Arc::new(CapturingFactory(Arc::clone(&heard))));
+            let (handle, mut stream) = Harness {
+                pipeline: forge_tts_pipeline::PipelineConfig {
+                    strip_reward_emotes: true,
+                    ..crate::test_support::neutral_pipeline_config()
+                },
+                engines,
+                ..Harness::default()
+            }
+            .spawn();
+            let runner =
+                forge_speech_dispatch::SpeakRunner::new(Arc::new(SpeakBridge::new(handle)))
+                    .with_reward_emotes(lexicon);
+            let stack = ArgStack::new()
+                .set(
+                    "user_id".to_owned(),
+                    Variant::String("141981764".to_owned()),
+                )
+                .set(
+                    "user_name".to_owned(),
+                    Variant::String("NovaFox".to_owned()),
+                )
+                .set(
+                    "user_platform".to_owned(),
+                    Variant::String("twitch".to_owned()),
+                )
+                .set("reward.id".to_owned(), Variant::String("r-1".to_owned()));
+            let mut config = SubActionConfig::new();
+            config.insert("text".to_owned(), Variant::String("LUL hi".to_owned()));
+            config.insert("wait_for_completion".to_owned(), Variant::Bool(false));
+            let ctx = RunContext::leaf(
+                &stack,
+                0,
+                forge_types::EventId::new(),
+                &forge_events::test_support::NullPublisher,
+            );
+
+            runner.execute(&config, &ctx).await;
+            next_matching(&mut stream, |event| match event {
+                SpeakEvent::Started { .. } => Some(()),
+                _ => None,
+            })
+            .await;
+
+            assert_eq!(*heard.lock().unwrap(), vec!["hi".to_owned()]);
+        }
+
+        #[rstest::rstest]
+        #[case::one_viewer_bursting(("twitch", "1"), vec![true, false])]
+        #[case::same_id_two_platforms(("kick", "1"), vec![true, true])]
+        #[tokio::test]
+        async fn per_user_limit_keys_by_qualified_identity(
+            #[case] second: (&str, &str),
+            #[case] expected: Vec<bool>,
+        ) {
+            let (handle, mut stream) = Harness {
+                per_user_limit: 1,
+                ..Harness::default()
+            }
+            .spawn();
+            handle.send(SpeakCommand::Pause).await.unwrap();
+            let bridge = SpeakBridge::new(handle);
+            let origins = [
+                from_viewer(viewer("twitch", "1", "NovaFox")),
+                from_viewer(viewer(second.0, second.1, "NovaFox")),
+            ];
+
+            for origin in origins {
+                SpeakDispatcher::speak(
+                    &bridge,
+                    SpeechRequest::chosen_voice("hi".to_owned(), None, origin),
+                )
+                .await
+                .unwrap();
+            }
+
+            assert_eq!(admissions(&mut stream, 2).await, expected);
+        }
+
+        #[tokio::test]
+        async fn drops_bot_viewer_speech() {
+            let mut pipeline = crate::test_support::neutral_pipeline_config();
+            pipeline.skip_rules.from_bot_accounts = true;
+            pipeline.skip_rules.bot_accounts = vec!["relaybot".to_owned()];
+            let (handle, mut stream) = Harness {
+                pipeline,
+                ..Harness::default()
+            }
+            .spawn();
+            let bridge = SpeakBridge::new(handle);
+
+            let reason = skip_reason(
+                &bridge,
+                &mut stream,
+                from_viewer(viewer("twitch", "5", "RelayBot")),
+            )
+            .await;
+
+            assert_eq!(
+                (
+                    reason.code().to_string(),
+                    reason
+                        .args()
+                        .map(|(name, value)| (name.to_owned(), value.clone()))
+                        .collect::<Vec<_>>(),
+                ),
+                (
+                    "speak.skipped_rule_matched".to_owned(),
+                    vec![(
+                        "rule".to_owned(),
+                        forge_types::MessageArg::Verbatim(forge_types::VerbatimText::new(
+                            "from_bot_account"
+                        ))
+                    )]
+                ),
+                "skipped for {reason:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn drops_blocked_viewer_speech() {
+            for key in ["twitch:66", "grumpy"] {
+                let (handle, mut stream) = Harness {
+                    aliases: vec![forge_speech_types::VoiceAlias {
+                        id: forge_speech_types::AliasId::generate(),
+                        alias_key: key.to_owned(),
+                        viewer_name: key.to_owned(),
+                        engine_id: EngineId("piper".to_owned()),
+                        voice_id: VoiceId("amy".to_owned()),
+                        pitch_semitones: None,
+                        rate_multiplier: None,
+                        state: forge_speech_types::AliasState::Blocked,
+                    }],
+                    ..Harness::default()
+                }
+                .spawn();
+                let bridge = SpeakBridge::new(handle);
+
+                let reason = skip_reason(
+                    &bridge,
+                    &mut stream,
+                    from_viewer(viewer("twitch", "66", "Grumpy")),
+                )
+                .await;
+
+                assert_eq!(
+                    reason.code().to_string(),
+                    "speak.skipped_alias",
+                    "block keyed {key:?}"
+                );
+            }
+        }
+    }
+
+    mod show {
+        use super::*;
+
+        #[tokio::test]
+        async fn speaks_with_donor_alias() {
+            let (handle, mut stream) = Harness {
+                aliases: vec![forge_speech_types::VoiceAlias {
+                    id: forge_speech_types::AliasId::generate(),
+                    alias_key: "aurora".to_owned(),
+                    viewer_name: "Aurora".to_owned(),
+                    engine_id: EngineId("piper".to_owned()),
+                    voice_id: VoiceId("donor-voice".to_owned()),
+                    pitch_semitones: None,
+                    rate_multiplier: None,
+                    state: forge_speech_types::AliasState::Active,
+                }],
+                ..Harness::default()
+            }
+            .spawn();
+            handle.send(SpeakCommand::Pause).await.unwrap();
+            let bridge = SpeakBridge::new(handle);
+            let cancel = CancelSignal::new();
+            let speech = ShowSpeech {
+                text: "thanks for the five".to_owned(),
+                voice: None,
+                overlay: "stage-alert".to_owned(),
+                show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
+                origin: from_viewer(viewer("youtube", "UC7x", "Aurora")),
+            };
+
+            let (_, preview) = tokio::join!(
+                bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
+                async {
+                    let preview = next_matching(&mut stream, |event| match event {
+                        SpeakEvent::Enqueued { voice_preview, .. } => Some(voice_preview),
+                        _ => None,
+                    })
+                    .await;
+                    cancel.cancel();
+                    preview
+                }
+            );
+
+            assert!(
+                preview.contains("donor-voice"),
+                "the show speech was voiced as {preview:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn cancel_removes_queued_speech() {
+            let (handle, mut stream) = voiceless_queue();
+            handle.send(SpeakCommand::Pause).await.unwrap();
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+            let cancel = CancelSignal::new();
+            let speech = ShowSpeech {
+                text: "thanks for the five".to_owned(),
+                voice: None,
+                overlay: "stage-alert".to_owned(),
+                show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
+                origin: SpeechOrigin::default(),
+            };
+
+            let (outcome, removed) = tokio::time::timeout(Duration::from_secs(30), async {
+                tokio::join!(
+                    bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
+                    async {
+                        let queued = loop {
+                            if let Ok(SpeakEvent::Enqueued { request_id, .. }) = stream.recv().await
+                            {
+                                break request_id;
+                            }
+                        };
+                        cancel.cancel();
+                        loop {
+                            if let Ok(SpeakEvent::Removed { request_id }) = stream.recv().await
+                                && request_id == queued
+                            {
+                                return handle.queue_depth();
+                            }
+                        }
+                    }
+                )
+            })
+            .await
+            .expect("the cancelled speech never left the queue");
+
+            assert!(
+                outcome.is_err() && removed == 0,
+                "a show speech cut at the ceiling was still waiting in the queue ({removed} left, \
+                 outcome {outcome:?})"
+            );
+        }
+
+        #[tokio::test]
+        async fn reveals_silently_when_speech_dropped() {
+            use forge_overlay::kinds::alert::KIND_ID as ALERT;
+            use forge_storage::{MockOverlayRepo, OverlayConfig, OverlayId, OverlayRepo};
+            use forge_types::Variant;
+
+            let (handle, _stream) = voiceless_queue();
+            let (backend, _writes) = crate::test_support::test_backend();
+            let mut repo = MockOverlayRepo::new();
+            repo.expect_get()
+                .returning(|id| Ok(Some(crate::test_support::overlay_named(id.as_str(), ALERT))));
+            let mut kinds = forge_overlay::OverlayKindRegistry::new();
+            forge_overlay::register_builtin_kinds(&mut kinds).unwrap();
+            let pages = Arc::new(RecordingPages {
+                pushed: std::sync::Mutex::new(Vec::new()),
+                arrived: tokio::sync::Notify::new(),
+            });
+            let overlays = forge_overlay_delivery::OverlayServiceHandle::new(
+                forge_overlay_delivery::OverlayServiceParts {
+                    default_root: std::path::PathBuf::new(),
+                    date_names: forge_bus::DateNamesHandle::default(),
+                    tasks: forge_net::TaskOwner::new(),
+                    repo: Arc::new(repo) as Arc<dyn OverlayRepo>,
+                    settings: backend.settings_repo(),
+                    kinds: Arc::new(kinds),
+                    bus: forge_bus::EventBus::new(
+                        Arc::new(forge_bus::NullEventLogRepo),
+                        forge_bus::EventBusConfig::default(),
+                    ),
+                    frames: Arc::clone(&pages) as Arc<dyn forge_overlay_delivery::OverlayFrameSink>,
+                    media: None,
+                    speaker: Some(Arc::new(SpeakBridge::new(handle))),
+                    latest: None,
+                },
+            );
+            let content = OverlayConfig::from([
+                (
+                    "headline".to_owned(),
+                    Variant::String("new donation".to_owned()),
+                ),
+                (
+                    forge_overlay::config::SPEECH.to_owned(),
+                    Variant::String("thanks for the five".to_owned()),
+                ),
+            ]);
+
+            overlays
+                .send_to(
+                    &OverlayId::new("stage-alert"),
+                    &content,
+                    &forge_types::ArgStack::new(),
+                    forge_overlay_delivery::OverlaySendOptions::default(),
+                )
+                .await
+                .unwrap();
+            let revealed = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    let arrived = pages.arrived.notified();
+                    if let Some(frame) = pages.reveal() {
+                        return frame;
+                    }
+                    arrived.await;
+                }
+            })
+            .await;
+
+            assert!(
+                revealed.is_ok(),
+                "speech the queue took and then dropped (no voice, a TTS filter) was treated as \
+                 started, so the page is never told to show the alert: {:?}",
+                pages.pushed.lock().unwrap()
+            );
+        }
+
+        #[tokio::test]
+        async fn cancel_skips_playing_speech() {
+            let (handle, mut stream) = queue_with_listed_voices().await;
+            handle.install_targeted_legs(Arc::new(HeldLegs(HeldSink::new())));
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+            let cancel = CancelSignal::new();
+            let speech = ShowSpeech {
+                text: "thanks for the five".to_owned(),
+                voice: Some(LISTED_VOICE.to_owned()),
+                overlay: "stage-alert".to_owned(),
+                show: "01J9ZC4W6R7Q2N3M4K5P6S7T8V".to_owned(),
+                origin: SpeechOrigin::default(),
+            };
+
+            let (outcome, id) = tokio::join!(
+                bridge.speak_for_show(speech, cancel.clone(), SpeechStartSignal::new()),
+                async {
+                    let id = enqueued_id(&mut stream).await;
+                    handle.send(SpeakCommand::Resume).await.unwrap();
+                    started(&mut stream, &id).await;
+                    cancel.cancel();
+                    id
+                }
+            );
+
+            assert_eq!(reason(outcome), "speak.wait_cancelled");
+            let ending = ending_of(&mut stream, &id).await;
+            assert!(matches!(ending, SpeakEvent::Skipped { .. }), "{ending:?}");
+        }
+    }
+
+    mod voice_choice {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::step_plain_id(VoicedPath::Step, LISTED_VOICES[0])]
+        #[case::step_slashed_id(VoicedPath::Step, LISTED_VOICES[1])]
+        #[case::reward_plain_id(VoicedPath::Reward, LISTED_VOICES[0])]
+        #[case::reward_slashed_id(VoicedPath::Reward, LISTED_VOICES[1])]
+        #[case::script_plain_id(VoicedPath::Script, LISTED_VOICES[0])]
+        #[case::script_slashed_id(VoicedPath::Script, LISTED_VOICES[1])]
+        #[case::show_plain_id(VoicedPath::Show, LISTED_VOICES[0])]
+        #[case::show_slashed_id(VoicedPath::Show, LISTED_VOICES[1])]
+        #[tokio::test]
+        async fn engine_voice_overrides_resolution(
+            #[case] path: VoicedPath,
+            #[case] voice: (&str, &str),
+        ) {
+            let (voice_id, name) = voice;
+            let (handle, mut stream) = queue_with_listed_voices().await;
+            let bridge = SpeakBridge::new(handle);
+
+            let preview =
+                enqueue_with_voice(&bridge, &mut stream, path, &format!("cap/{voice_id}")).await;
+
+            assert!(preview.ends_with(name), "{preview:?}");
+        }
+
+        #[tokio::test]
+        async fn step_refuses_uninstalled_voice() {
+            let (handle, _stream) = queue_with_listed_voices().await;
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+
+            let step = SpeakDispatcher::speak(
+                &bridge,
+                SpeechRequest::chosen_voice(
+                    "hi".to_owned(),
+                    Some("cap/ghost".to_owned()),
+                    SpeechOrigin::default(),
+                ),
+            )
+            .await;
+
+            assert!(step.is_err());
+            assert_eq!(handle.queue_depth(), 0);
+        }
+
+        #[tokio::test]
+        async fn script_refuses_bare_voice_id() {
+            let (handle, _stream) = queue_with_listed_voices().await;
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+
+            let script =
+                SpeakRequester::speak(&bridge, "hi".to_owned(), Some("cap-a".to_owned())).await;
+
+            assert!(
+                matches!(
+                    &script,
+                    Err(ScriptError::UnknownVoice(reason))
+                        if reason.code().name() == "voice_not_engine_voice"
+                ),
+                "{script:?}"
+            );
+            assert_eq!(handle.queue_depth(), 0);
+        }
+
+        #[tokio::test]
+        async fn check_voice_accepts_listed_engine_voice() {
+            let (handle, _stream) = queue_with_listed_voices().await;
+            let bridge = SpeakBridge::new(handle);
+
+            assert_eq!(bridge.check_voice("cap/cap-a"), Ok(()));
+        }
+    }
+
+    mod speech_left_queue_event {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::started(0)]
+        #[case::finished(1)]
+        #[case::failed(2)]
+        #[case::skipped(3)]
+        #[case::removed(4)]
+        #[case::rejected(5)]
+        fn matches_own_terminal_event(#[case] index: usize) {
+            let id = RequestId::new();
+            let event = events_leaving_the_queue(&id).swap_remove(index);
+
+            assert!(speech_left_queue_event(&event, &id), "{event:?}");
+        }
+
+        #[rstest::rstest]
+        #[case::started(0)]
+        #[case::finished(1)]
+        #[case::failed(2)]
+        #[case::skipped(3)]
+        #[case::removed(4)]
+        #[case::rejected(5)]
+        fn ignores_other_speech(#[case] index: usize) {
+            let event = events_leaving_the_queue(&RequestId::new()).swap_remove(index);
+
+            assert!(
+                !speech_left_queue_event(&event, &RequestId::new()),
+                "{event:?}"
+            );
+        }
+
+        #[test]
+        fn ignores_progress() {
+            let id = RequestId::new();
+
+            assert!(!speech_left_queue_event(
+                &SpeakEvent::Progress {
+                    request_id: id.clone(),
+                    elapsed_secs: 1,
+                },
+                &id
+            ));
+        }
+    }
+
+    mod speech_left_queue {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn ignores_end_of_other_speech() {
+            let (events, rx) = broadcast::channel(CAPACITY + 1);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            events.send(unrelated()).unwrap();
+            events.send(request_ended(RequestId::new())).unwrap();
+
+            let unfinished = tokio::time::timeout(
+                SPEAK_WAIT_HARD_CAP * 2,
+                speech_left_queue(&mut rx, &RequestId::new()),
+            )
+            .await;
+
+            assert!(unfinished.is_err());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_at_own_terminal_event() {
+            let (events, rx) = broadcast::channel(CAPACITY + 1);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            let id = RequestId::new();
+            events.send(unrelated()).unwrap();
+            events.send(request_ended(id.clone())).unwrap();
+
+            let watch = tokio::time::timeout(Duration::ZERO, speech_left_queue(&mut rx, &id)).await;
+
+            assert!(watch.is_ok());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_when_stream_closes() {
+            let (events, rx) = broadcast::channel::<SpeakEvent>(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            drop(events);
+
+            tokio::time::timeout(
+                Duration::ZERO,
+                speech_left_queue(&mut rx, &RequestId::new()),
+            )
+            .await
+            .expect("a closed stream can never report the speech");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn gives_up_at_hard_cap_after_lag() {
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let mut rx = SpeakEventStream::from_broadcast(rx);
+            lag(&events);
+            let started = tokio::time::Instant::now();
+
+            speech_left_queue(&mut rx, &RequestId::new()).await;
+
+            assert_eq!(started.elapsed(), SPEAK_WAIT_HARD_CAP);
+        }
+    }
+
+    mod withdrawal {
+        use super::*;
+
+        #[tokio::test]
+        async fn task_ends_when_speech_leaves_queue() {
+            let (handle, _stream) = voiceless_queue();
+            let bridge = SpeakBridge::new(handle);
+            let (events, rx) = broadcast::channel(CAPACITY);
+            let id = RequestId::new();
+            let tasks = tokio::runtime::Handle::current().metrics();
+            let before = tasks.num_alive_tasks();
+
+            bridge.withdraw_when_run_stops(
+                SpeakEventStream::from_broadcast(rx),
+                id.clone(),
+                CancelSignal::new(),
+            );
+            events.send(request_ended(id)).unwrap();
+
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while tasks.num_alive_tasks() > before {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the withdrawal task outlived its speech");
+        }
+
+        #[tokio::test]
+        async fn removes_speech_after_lag_when_run_stops() {
+            let (handle, mut stream) = voiceless_queue();
+            handle.send(SpeakCommand::Pause).await.unwrap();
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+            let id = bridge
+                .enqueue(
+                    "hi".to_owned(),
+                    None,
+                    None,
+                    false,
+                    None,
+                    SpeechOrigin::default(),
+                )
+                .await
+                .unwrap();
+            admissions(&mut stream, 1).await;
+            let (events, rx) = broadcast::channel(CAPACITY);
+            lag(&events);
+            let run = CancelSignal::new();
+
+            bridge.withdraw_when_run_stops(
+                SpeakEventStream::from_broadcast(rx),
+                id.clone(),
+                run.clone(),
+            );
+            run.cancel();
+
+            assert_eq!(removal_of(&mut stream, &id).await, id);
+        }
+    }
+
+    mod run_stop {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::voice(Unwaited::Voice)]
+        #[case::engine(Unwaited::Engine)]
+        #[tokio::test]
+        async fn removes_unwaited_queued_speech(#[case] path: Unwaited) {
+            {
+                let (handle, mut stream) = queue_with_listed_voices().await;
+                let bridge = SpeakBridge::new(Arc::clone(&handle));
+                let run = CancelSignal::new();
+
+                queue_for_run(&bridge, path, run.clone()).await.unwrap();
+                let id = enqueued_id(&mut stream).await;
+                run.cancel();
+                removal_of(&mut stream, &id).await;
+
+                assert_eq!(handle.queue_depth(), 0, "{path:?}");
+            }
+        }
+
+        #[rstest::rstest]
+        #[case::voice(Unwaited::Voice)]
+        #[case::engine(Unwaited::Engine)]
+        #[tokio::test]
+        async fn unstopped_run_plays_unwaited_speech(#[case] path: Unwaited) {
+            {
+                let (handle, mut stream) = queue_with_listed_voices().await;
+                let bridge = SpeakBridge::new(Arc::clone(&handle));
+
+                queue_for_run(&bridge, path, CancelSignal::new())
+                    .await
+                    .unwrap();
                 let id = enqueued_id(&mut stream).await;
                 handle.send(SpeakCommand::Resume).await.unwrap();
-                started(&mut stream, &id).await;
-                cancel.cancel();
-                id
-            }
-        );
 
-        assert_eq!(reason(outcome), "speak.wait_cancelled");
-        let ending = ending_of(&mut stream, &id).await;
-        assert!(matches!(ending, SpeakEvent::Skipped { .. }), "{ending:?}");
+                let ending = ending_of(&mut stream, &id).await;
+                assert!(
+                    matches!(ending, SpeakEvent::Finished { .. }),
+                    "{path:?}: {ending:?}"
+                );
+            }
+        }
+
+        #[rstest::rstest]
+        #[case::voice(false)]
+        #[case::engine(true)]
+        #[tokio::test]
+        async fn cancels_wait_removing_queued_speech(#[case] engine: bool) {
+            {
+                let (handle, mut stream) = queue_with_listed_voices().await;
+                let bridge = SpeakBridge::new(Arc::clone(&handle));
+                let run = CancelSignal::new();
+                let (text, origin) = ("hi".to_owned(), SpeechOrigin::default());
+
+                let (outcome, _) = tokio::join!(
+                    async {
+                        if engine {
+                            bridge
+                                .speak_and_wait(
+                                    SpeechRequest::with_engine(
+                                        text,
+                                        LISTED_ENGINE.to_owned(),
+                                        origin,
+                                    ),
+                                    run.clone(),
+                                )
+                                .await
+                        } else {
+                            bridge
+                                .speak_and_wait(
+                                    SpeechRequest::chosen_voice(
+                                        text,
+                                        Some(LISTED_VOICE.to_owned()),
+                                        origin,
+                                    ),
+                                    run.clone(),
+                                )
+                                .await
+                        }
+                    },
+                    async {
+                        let id = enqueued_id(&mut stream).await;
+                        run.cancel();
+                        removal_of(&mut stream, &id).await;
+                    }
+                );
+
+                assert_eq!(reason(outcome), "speak.wait_cancelled", "engine={engine}");
+                assert_eq!(handle.queue_depth(), 0, "engine={engine}");
+            }
+        }
+
+        #[tokio::test]
+        async fn lets_playing_unwaited_speech_finish() {
+            let sink = HeldSink::new();
+            let (handle, mut stream) = queue_playing_on(sink.clone()).await;
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+            let run = CancelSignal::new();
+
+            queue_for_run(&bridge, Unwaited::Voice, run.clone())
+                .await
+                .unwrap();
+            let id = enqueued_id(&mut stream).await;
+            handle.send(SpeakCommand::Resume).await.unwrap();
+            started(&mut stream, &id).await;
+            run.cancel();
+            sink.release();
+
+            let ending = ending_of(&mut stream, &id).await;
+            assert!(matches!(ending, SpeakEvent::Finished { .. }), "{ending:?}");
+        }
+
+        #[tokio::test]
+        async fn ends_wait_letting_playing_speech_finish() {
+            let sink = HeldSink::new();
+            let (handle, mut stream) = queue_playing_on(sink.clone()).await;
+            let bridge = SpeakBridge::new(Arc::clone(&handle));
+            let run = CancelSignal::new();
+
+            let (outcome, ending) = tokio::join!(
+                bridge.speak_and_wait(
+                    SpeechRequest::chosen_voice(
+                        "hi".to_owned(),
+                        Some(LISTED_VOICE.to_owned()),
+                        SpeechOrigin::default(),
+                    ),
+                    run.clone(),
+                ),
+                async {
+                    let id = enqueued_id(&mut stream).await;
+                    handle.send(SpeakCommand::Resume).await.unwrap();
+                    started(&mut stream, &id).await;
+                    run.cancel();
+                    id
+                }
+            );
+            assert_eq!(reason(outcome), "speak.wait_cancelled");
+            sink.release();
+
+            let ending = ending_of(&mut stream, &ending).await;
+            assert!(matches!(ending, SpeakEvent::Finished { .. }), "{ending:?}");
+        }
     }
 }

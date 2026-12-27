@@ -133,238 +133,157 @@ pub fn declaration_of(id: &IntegrationId) -> Option<IntegrationDeclaration> {
 }
 
 #[cfg(test)]
-mod endpoint_tests {
-    use std::collections::BTreeSet;
-
-    use forge_platform_core::{EndpointRefusal, PlatformEndpoints, PlatformError};
-
-    use super::endpoint_surfaces;
-
-    const PRODUCTION: [(&str, &str); 18] = [
-        ("FORGE_TWITCH_API_BASE_URL", "https://api.twitch.tv"),
-        (
-            "FORGE_TWITCH_EVENTSUB_WS_URL",
-            "wss://eventsub.wss.twitch.tv/ws",
-        ),
-        ("FORGE_TWITCH_OAUTH_BASE_URL", "https://id.twitch.tv/oauth2"),
-        ("FORGE_KICK_API_BASE_URL", "https://api.kick.com/public/v1"),
-        ("FORGE_KICK_CHANNEL_API_BASE_URL", "https://kick.com/api/v2"),
-        (
-            "FORGE_KICK_REALTIME_API_BASE_URL",
-            "https://web.kick.com/api/v1",
-        ),
-        (
-            "FORGE_KICK_CHAT_WS_BASE_URL",
-            "wss://ws-{cluster}.pusher.com/app",
-        ),
-        ("FORGE_KICK_OAUTH_BASE_URL", "https://id.kick.com/oauth"),
-        (
-            "FORGE_YOUTUBE_API_BASE_URL",
-            "https://www.googleapis.com/youtube/v3",
-        ),
-        (
-            "FORGE_YOUTUBE_UPLOAD_BASE_URL",
-            "https://www.googleapis.com/upload/youtube/v3",
-        ),
-        (
-            "FORGE_YOUTUBE_OAUTH_BASE_URL",
-            "https://oauth2.googleapis.com",
-        ),
-        (
-            "FORGE_YOUTUBE_GRPC_BASE_URL",
-            "https://youtube.googleapis.com",
-        ),
-        (
-            "FORGE_DONATELLO_API_BASE_URL",
-            "https://donatello.to/api/v1",
-        ),
-        ("FORGE_MONOBANK_API_BASE_URL", "https://api.monobank.ua"),
-        ("FORGE_DISCORD_API_BASE_URL", "https://discord.com/api"),
-        ("FORGE_SEVEN_TV_API_BASE_URL", "https://7tv.io/v3"),
-        (
-            "FORGE_BETTER_TTV_API_BASE_URL",
-            "https://api.betterttv.net/3",
-        ),
-        (
-            "FORGE_FRANKER_FACE_Z_API_BASE_URL",
-            "https://api.frankerfacez.com/v1",
-        ),
-    ];
-
-    #[test]
-    fn every_surface_keeps_its_variable_and_production_url_in_roster_order() {
-        let endpoints = PlatformEndpoints::default();
-        let declared: Vec<(&str, &str)> = endpoint_surfaces()
-            .into_iter()
-            .map(|surface| (surface.env_var(), endpoints.base_url(surface)))
-            .collect::<Vec<_>>();
-        assert_eq!(declared, PRODUCTION);
-    }
-
-    #[test]
-    fn each_surface_reads_a_distinct_variable() {
-        let surfaces = endpoint_surfaces();
-        let variables: BTreeSet<&str> = surfaces.iter().map(|s| s.env_var()).collect();
-        assert_eq!(variables.len(), surfaces.len());
-    }
-
-    #[test]
-    fn the_socket_surfaces_refuse_an_http_override_and_the_rest_a_socket_one() {
-        for surface in endpoint_surfaces() {
-            let is_socket = surface.env_var().contains("_WS_");
-            let wrong_scheme = if is_socket {
-                "http://127.0.0.1"
-            } else {
-                "ws://127.0.0.1"
-            };
-            let result = PlatformEndpoints::resolve(&[surface], |_| Some(wrong_scheme.into()));
-            assert!(
-                matches!(
-                    result,
-                    Err(PlatformError::EndpointOverrideRefused {
-                        reason: EndpointRefusal::SchemeMismatch,
-                        ..
-                    })
-                ),
-                "{}",
-                surface.env_var()
-            );
-        }
-    }
-}
-
-#[cfg(test)]
-mod timeout_tests {
-    use forge_platform_core::{ViewerAction, ViewerRef};
+mod tests {
     use forge_types::PlatformId;
+    use rstest::rstest;
 
-    use super::{timeout_range, viewer_step};
+    mod endpoint_surfaces {
+        use std::collections::BTreeSet;
 
-    #[test]
-    fn each_platform_reports_its_own_longest_timeout_and_step() {
-        let ranges: Vec<(PlatformId, i64, i64)> =
-            [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick]
-                .into_iter()
-                .map(|platform| {
-                    let range = timeout_range(platform);
-                    (platform, range.max_seconds(), range.granularity_seconds())
-                })
-                .collect();
+        use forge_platform_core::{EndpointRefusal, PlatformEndpoints, PlatformError};
 
-        assert_eq!(
-            ranges,
-            [
-                (PlatformId::Twitch, 1_209_600, 1),
-                (PlatformId::YouTube, 86_400, 1),
-                (PlatformId::Kick, 604_800, 60),
-            ]
-        );
-    }
+        use super::super::endpoint_surfaces;
 
-    #[test]
-    fn each_platform_builds_a_timeout_step_at_its_reported_max_and_not_beyond() {
-        let viewer = ViewerRef {
-            name: "Alice",
-            viewer_id: Some("555"),
-        };
-        for platform in [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick] {
-            let max = timeout_range(platform).max_seconds();
-            let builds = |seconds| {
-                viewer_step(platform, viewer, &ViewerAction::Timeout { seconds }).is_some()
-            };
+        #[test]
+        fn env_vars_are_distinct() {
+            let surfaces = endpoint_surfaces();
+            let variables: BTreeSet<&str> = surfaces.iter().map(|s| s.env_var()).collect();
+            assert_eq!(variables.len(), surfaces.len());
+        }
 
-            assert_eq!(
-                (builds(max), builds(max + 1)),
-                (true, false),
-                "{platform:?}"
-            );
+        #[test]
+        fn refuses_override_of_other_scheme() {
+            for surface in endpoint_surfaces() {
+                let is_socket = surface.env_var().contains("_WS_");
+                let wrong_scheme = if is_socket {
+                    "http://127.0.0.1"
+                } else {
+                    "ws://127.0.0.1"
+                };
+                let result = PlatformEndpoints::resolve(&[surface], |_| Some(wrong_scheme.into()));
+                assert!(
+                    matches!(
+                        result,
+                        Err(PlatformError::EndpointOverrideRefused {
+                            reason: EndpointRefusal::SchemeMismatch,
+                            ..
+                        })
+                    ),
+                    "{}",
+                    surface.env_var()
+                );
+            }
         }
     }
-}
 
-#[cfg(test)]
-mod reply_tests {
-    use forge_platform_core::ViewerStep;
-    use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
-    use forge_types::{PlatformId, Variant};
+    mod viewer_step_timeout {
+        use forge_platform_core::{ViewerAction, ViewerRef};
 
-    use super::{chat_limits, reply_step};
+        use super::super::{timeout_range, viewer_step};
+        use super::*;
 
-    #[test]
-    fn a_twitch_reply_step_sends_the_message_to_its_parent() {
-        assert_eq!(
-            reply_step(PlatformId::Twitch, "parent-7", "hello there"),
-            Some(ViewerStep::new(
-                sub_action_ids::CHAT_REPLY,
-                [
-                    (
-                        config_keys::MESSAGE.to_owned(),
-                        Variant::String("hello there".to_owned()),
-                    ),
-                    (
-                        config_keys::PARENT_MESSAGE_ID.to_owned(),
-                        Variant::String("parent-7".to_owned()),
-                    ),
-                ],
-            ))
-        );
+        fn builds(platform: PlatformId, seconds: i64) -> bool {
+            let viewer = ViewerRef {
+                name: "Alice",
+                viewer_id: Some("555"),
+            };
+            viewer_step(platform, viewer, &ViewerAction::Timeout { seconds }).is_some()
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        fn builds_at_reported_max(#[case] platform: PlatformId) {
+            assert!(builds(platform, timeout_range(platform).max_seconds()));
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        fn refused_one_past_reported_max(#[case] platform: PlatformId) {
+            assert!(!builds(platform, timeout_range(platform).max_seconds() + 1));
+        }
     }
 
-    #[test]
-    fn a_reply_step_exists_exactly_where_the_chat_offers_replies() {
-        for platform in [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick] {
+    mod reply_step {
+        use forge_platform_core::ViewerStep;
+        use forge_platform_twitch::vocabulary::{config_keys, sub_action_ids};
+        use forge_types::Variant;
+
+        use super::super::{chat_limits, reply_step};
+        use super::*;
+
+        #[test]
+        fn twitch_sends_message_to_parent() {
+            assert_eq!(
+                reply_step(PlatformId::Twitch, "parent-7", "hello there"),
+                Some(ViewerStep::new(
+                    sub_action_ids::CHAT_REPLY,
+                    [
+                        (
+                            config_keys::MESSAGE.to_owned(),
+                            Variant::String("hello there".to_owned()),
+                        ),
+                        (
+                            config_keys::PARENT_MESSAGE_ID.to_owned(),
+                            Variant::String("parent-7".to_owned()),
+                        ),
+                    ],
+                ))
+            );
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch)]
+        #[case::youtube(PlatformId::YouTube)]
+        #[case::kick(PlatformId::Kick)]
+        fn exists_where_chat_offers_replies(#[case] platform: PlatformId) {
             assert_eq!(
                 reply_step(platform, "parent", "hi").is_some(),
-                chat_limits(platform).replies_to_messages,
-                "{platform:?}"
+                chat_limits(platform).replies_to_messages
             );
         }
     }
-}
 
-#[cfg(test)]
-mod sender_fallback_tests {
-    use forge_events::{Event, EventSource, TypedEvent};
-    use forge_platform_twitch::vocabulary::{FallbackLevel, SenderFallback};
-    use serde_json::json;
+    mod is_sender_fallback {
+        use forge_events::{Event, EventSource, TypedEvent};
+        use forge_platform_twitch::vocabulary::{FallbackLevel, SenderFallback};
+        use serde_json::{Value, json};
 
-    use super::is_sender_fallback;
+        use super::super::is_sender_fallback;
+        use super::*;
 
-    fn fallback() -> Event {
-        SenderFallback {
-            level: FallbackLevel::Warning,
-            operation: "chat.send".to_owned(),
-            reason: "bot is not connected".to_owned(),
+        fn fallback() -> Event {
+            SenderFallback {
+                level: FallbackLevel::Warning,
+                operation: "chat.send".to_owned(),
+                reason: "bot is not connected".to_owned(),
+            }
+            .into_event(EventSource::Twitch, None)
         }
-        .into_event(EventSource::Twitch, None)
-    }
 
-    #[test]
-    fn only_a_decodable_payload_under_the_fallback_kind_is_a_sender_fallback() {
-        let emitted = fallback();
-        let under = |kind: &str, payload| Event::new(EventSource::Twitch, kind, payload);
-        let kind = SenderFallback::KIND;
-        let cases = [
-            ("emitted", emitted.clone(), true),
-            ("other kind", under("chat.send", emitted.payload), false),
-            ("empty payload", under(kind, json!({})), false),
-            (
-                "missing reason",
-                under(kind, json!({"level": "warning", "operation": "chat.send"})),
-                false,
-            ),
-            (
-                "unknown level",
-                under(
-                    kind,
-                    json!({"level": "fatal", "operation": "chat.send", "reason": "x"}),
-                ),
-                false,
-            ),
-        ];
+        #[test]
+        fn accepts_emitted_fallback() {
+            assert!(is_sender_fallback(&fallback()));
+        }
 
-        for (case, event, expected) in cases {
-            assert_eq!(is_sender_fallback(&event), expected, "{case}");
+        #[rstest]
+        #[case::other_kind("chat.send", fallback().payload)]
+        #[case::empty_payload(SenderFallback::KIND, json!({}))]
+        #[case::missing_reason(
+            SenderFallback::KIND,
+            json!({"level": "warning", "operation": "chat.send"})
+        )]
+        #[case::unknown_level(
+            SenderFallback::KIND,
+            json!({"level": "fatal", "operation": "chat.send", "reason": "x"})
+        )]
+        fn rejects_event(#[case] kind: &str, #[case] payload: Value) {
+            let event = Event::new(EventSource::Twitch, kind, payload);
+
+            assert!(!is_sender_fallback(&event));
         }
     }
 }

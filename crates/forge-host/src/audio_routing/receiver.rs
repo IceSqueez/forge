@@ -85,7 +85,7 @@ mod tests {
     use forge_storage::settings::core_settings::AUDIO_OVERLAY_ID;
 
     use super::*;
-    use crate::audio_routing::routes::{CLIPS_ROUTE, SPEECH_ROUTE};
+    use crate::audio_routing::routes::{AudioRoutes, CLIPS_ROUTE, SPEECH_ROUTE};
     use crate::test_support::test_backend;
 
     const RECEIVER: &str = "stage-audio";
@@ -94,8 +94,7 @@ mod tests {
         OverlayId::new(RECEIVER)
     }
 
-    #[tokio::test]
-    async fn choosing_a_receiver_moves_local_routes_onto_it_and_leaves_overlay_ones() {
+    async fn routes_after_choosing_receiver() -> AudioRoutes {
         let (backend, _writes) = test_backend();
         backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Both.as_str());
 
@@ -103,15 +102,35 @@ mod tests {
             .await
             .expect("every write lands");
 
-        let stored = load_audio_routes(backend.settings_repo().as_ref()).await;
+        load_audio_routes(backend.settings_repo().as_ref()).await
+    }
+
+    #[tokio::test]
+    async fn moves_local_route_onto_receiver() {
         assert_eq!(
-            (stored.speech, stored.clips, stored.destination),
-            (AudioRoute::Both, AudioRoute::Overlay, Some(receiver()))
+            routes_after_choosing_receiver().await.clips,
+            AudioRoute::Overlay
         );
     }
 
     #[tokio::test]
-    async fn a_refused_destination_write_puts_both_claimed_routes_back() {
+    async fn keeps_route_already_playing_overlay() {
+        assert_eq!(
+            routes_after_choosing_receiver().await.speech,
+            AudioRoute::Both
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_chosen_destination() {
+        assert_eq!(
+            routes_after_choosing_receiver().await.destination,
+            Some(receiver())
+        );
+    }
+
+    #[tokio::test]
+    async fn restores_routes_when_destination_write_fails() {
         let (backend, _writes) = test_backend();
         backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Local.as_str());
         backend.seed_raw(&CLIPS_ROUTE, AudioRoute::Local.as_str());
@@ -127,7 +146,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_second_route_puts_the_first_back_and_sets_no_destination() {
+    async fn restores_first_route_when_second_write_fails() {
         let (backend, _writes) = test_backend();
         backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Local.as_str());
         backend.fail_writes(CLIPS_ROUTE.name());
@@ -142,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn clearing_the_receiver_leaves_the_routes_as_they_are() {
+    async fn clearing_destination_keeps_routes() {
         let (backend, _writes) = test_backend();
         backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Overlay.as_str());
         backend.seed_raw(&AUDIO_OVERLAY_ID, RECEIVER);

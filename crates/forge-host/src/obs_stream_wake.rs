@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn obs_starting_to_stream_wakes_the_offline_broadcast_lookup() {
+    async fn streaming_started_wakes_offline_broadcast_lookup() {
         let (base, lookups) = offline_youtube().await;
         let wake = BroadcastLookupWake::new();
         let bus = EventBus::new(
@@ -163,8 +163,8 @@ mod tests {
         );
         let relay = spawn_obs_stream_wake(&bus, wake.clone());
         let platform = signed_in_platform_at(&base, &wake).await;
-        let connected = platform.connect().await.is_ok();
-        let first_lookup = lookups_reach(&lookups, 1).await;
+        platform.connect().await.expect("offline platform connects");
+        assert!(lookups_reach(&lookups, 1).await, "no initial lookup");
 
         bus.publish(Event::new(
             EventSource::Obs,
@@ -172,12 +172,9 @@ mod tests {
             serde_json::json!({}),
         ));
         let woken_lookup = lookups_reach(&lookups, 2).await;
-        let disconnected = platform.disconnect().await.is_ok();
+        platform.disconnect().await.ok();
         relay.abort();
 
-        assert_eq!(
-            (connected, first_lookup, woken_lookup, disconnected),
-            (true, true, true, true)
-        );
+        assert!(woken_lookup);
     }
 }

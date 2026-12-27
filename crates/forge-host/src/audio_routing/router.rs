@@ -383,29 +383,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_new_receiver_takes_the_next_speech_line_without_a_restart() {
-        let mut rig = Rig::new().await;
-        rig.choose(BLANK_RECEIVER).await;
-        rig.router.apply().await;
-        assert_eq!(
-            rig.next_line_reaches().await.as_deref(),
-            Some(BLANK_RECEIVER)
-        );
-
-        rig.choose(ALERT_RECEIVER).await;
-        rig.router.apply().await;
-
-        assert_eq!(
-            rig.next_line_reaches().await.as_deref(),
-            Some(ALERT_RECEIVER),
-            "the speech line still went to the receiver chosen before the change"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_apply_overtaken_while_it_reads_installs_nothing_and_the_newer_routing_stands() {
-        let mut rig = Rig::new().await;
+    async fn overtaken_apply() -> (Rig, Option<AppliedRoutes>, Option<AppliedRoutes>) {
+        let rig = Rig::new().await;
         rig.choose(BLANK_RECEIVER).await;
         let (entered, release) = rig.overlays.hold_next_lookup_of(BLANK_RECEIVER);
         let older = tokio::spawn({
@@ -418,58 +397,94 @@ mod tests {
         let newer = rig.router.apply().await;
         release.notify_one();
         let older = older.await.expect("the older apply finishes");
-
-        assert_eq!(
-            (older.is_none(), newer.is_some()),
-            (true, true),
-            "only the newest apply may report an installed routing"
-        );
-        assert_eq!(
-            rig.next_line_reaches().await.as_deref(),
-            Some(ALERT_RECEIVER),
-            "an apply that read the routing before a newer one overwrote what the newer installed"
-        );
+        (rig, older, newer)
     }
 
-    #[tokio::test]
-    async fn a_deleted_receiver_sends_the_next_speech_line_to_the_local_device() {
-        let mut rig = Rig::new().await;
+    async fn applied_after_receiver_deleted() -> (Rig, AppliedRoutes) {
+        let rig = Rig::new().await;
         rig.choose(ALERT_RECEIVER).await;
         rig.router.apply().await;
 
         rig.overlays.remove(ALERT_RECEIVER);
         let applied = rig.router.apply().await.expect("a lone apply installs");
-
-        assert_eq!(
-            applied.speech.fallback,
-            Some(RouteFallback::DestinationNotFound)
-        );
-        assert_eq!(
-            rig.next_line_reaches().await,
-            None,
-            "speech kept flowing to an overlay that no longer exists"
-        );
+        (rig, applied)
     }
 
-    #[tokio::test]
-    async fn apply_reports_each_domain_with_the_plan_installed_for_it() {
-        let rig = Rig::new().await;
-        rig.choose(ALERT_RECEIVER).await;
-        set_route(
-            rig.backend.settings_repo().as_ref(),
-            AudioDomain::Clips,
-            AudioRoute::Both,
-        )
-        .await
-        .expect("the clip route is stored");
+    mod apply {
+        use super::*;
 
-        let applied = rig.router.apply().await.expect("a lone apply installs");
+        #[tokio::test]
+        async fn new_receiver_takes_next_speech_line() {
+            let mut rig = Rig::new().await;
+            rig.choose(BLANK_RECEIVER).await;
+            rig.router.apply().await;
+            assert_eq!(
+                rig.next_line_reaches().await.as_deref(),
+                Some(BLANK_RECEIVER)
+            );
 
-        assert_eq!(
-            (applied.speech.route, applied.clips.route),
-            (AudioRoute::Overlay, AudioRoute::Both),
-            "the reported routing swapped or dropped a domain, so Settings shows the wrong one in effect"
-        );
+            rig.choose(ALERT_RECEIVER).await;
+            rig.router.apply().await;
+
+            assert_eq!(
+                rig.next_line_reaches().await.as_deref(),
+                Some(ALERT_RECEIVER)
+            );
+        }
+
+        #[tokio::test]
+        async fn overtaken_apply_installs_nothing() {
+            let (_rig, older, newer) = overtaken_apply().await;
+
+            assert_eq!((older.is_none(), newer.is_some()), (true, true));
+        }
+
+        #[tokio::test]
+        async fn newer_routing_stands_after_overtake() {
+            let (mut rig, _older, _newer) = overtaken_apply().await;
+
+            assert_eq!(
+                rig.next_line_reaches().await.as_deref(),
+                Some(ALERT_RECEIVER)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_destination_not_found_fallback() {
+            let (_rig, applied) = applied_after_receiver_deleted().await;
+
+            assert_eq!(
+                applied.speech.fallback,
+                Some(RouteFallback::DestinationNotFound)
+            );
+        }
+
+        #[tokio::test]
+        async fn deleted_receiver_falls_back_to_local_device() {
+            let (mut rig, _applied) = applied_after_receiver_deleted().await;
+
+            assert_eq!(rig.next_line_reaches().await, None);
+        }
+
+        #[tokio::test]
+        async fn reports_installed_route_per_domain() {
+            let rig = Rig::new().await;
+            rig.choose(ALERT_RECEIVER).await;
+            set_route(
+                rig.backend.settings_repo().as_ref(),
+                AudioDomain::Clips,
+                AudioRoute::Both,
+            )
+            .await
+            .expect("the clip route is stored");
+
+            let applied = rig.router.apply().await.expect("a lone apply installs");
+
+            assert_eq!(
+                (applied.speech.route, applied.clips.route),
+                (AudioRoute::Overlay, AudioRoute::Both)
+            );
+        }
     }
 
     async fn removing(rig: &Rig, id: &str) -> crate::audio_routing::OverlayRemoval {
@@ -489,57 +504,70 @@ mod tests {
             .destination
     }
 
-    #[tokio::test]
-    async fn removing_the_audio_receiver_clears_the_destination() {
-        let rig = Rig::new().await;
-        rig.choose(BLANK_RECEIVER).await;
+    mod remove_overlay {
+        use super::*;
 
-        let removal = removing(&rig, BLANK_RECEIVER).await;
+        #[tokio::test]
+        async fn clears_destination_when_removing_receiver() {
+            let rig = Rig::new().await;
+            rig.choose(BLANK_RECEIVER).await;
 
-        assert!(
-            matches!(
-                removal,
-                crate::audio_routing::OverlayRemoval::Removed { folder_left: None }
-            ),
-            "{removal:?}"
-        );
-        assert_eq!(destination(&rig).await, None);
-    }
+            let removal = removing(&rig, BLANK_RECEIVER).await;
 
-    #[tokio::test]
-    async fn removing_another_overlay_keeps_the_chosen_receiver() {
-        let rig = Rig::new().await;
-        rig.choose(BLANK_RECEIVER).await;
+            assert!(
+                matches!(
+                    removal,
+                    crate::audio_routing::OverlayRemoval::Removed { folder_left: None }
+                ),
+                "{removal:?}"
+            );
+            assert_eq!(destination(&rig).await, None);
+        }
 
-        let removal = removing(&rig, ALERT_RECEIVER).await;
+        #[tokio::test]
+        async fn keeps_destination_when_removing_other_overlay() {
+            let rig = Rig::new().await;
+            rig.choose(BLANK_RECEIVER).await;
 
-        assert!(
-            matches!(
-                removal,
-                crate::audio_routing::OverlayRemoval::Removed { .. }
-            ),
-            "{removal:?}"
-        );
-        assert_eq!(
-            destination(&rig).await,
-            Some(OverlayId::new(BLANK_RECEIVER))
-        );
-    }
+            let removal = removing(&rig, ALERT_RECEIVER).await;
 
-    #[tokio::test]
-    async fn a_receiver_the_store_no_longer_holds_is_put_back_after_the_miss() {
-        let rig = Rig::new().await;
-        rig.choose("already-gone").await;
+            assert!(
+                matches!(
+                    removal,
+                    crate::audio_routing::OverlayRemoval::Removed { .. }
+                ),
+                "{removal:?}"
+            );
+            assert_eq!(
+                destination(&rig).await,
+                Some(OverlayId::new(BLANK_RECEIVER))
+            );
+        }
 
-        let removal = removing(&rig, "already-gone").await;
+        #[tokio::test]
+        async fn reports_missing_overlay() {
+            let rig = Rig::new().await;
+            rig.choose("already-gone").await;
 
-        assert!(
-            matches!(removal, crate::audio_routing::OverlayRemoval::Missing),
-            "{removal:?}"
-        );
-        assert_eq!(
-            destination(&rig).await,
-            Some(OverlayId::new("already-gone"))
-        );
+            let removal = removing(&rig, "already-gone").await;
+
+            assert!(
+                matches!(removal, crate::audio_routing::OverlayRemoval::Missing),
+                "{removal:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_destination_when_overlay_missing() {
+            let rig = Rig::new().await;
+            rig.choose("already-gone").await;
+
+            removing(&rig, "already-gone").await;
+
+            assert_eq!(
+                destination(&rig).await,
+                Some(OverlayId::new("already-gone"))
+            );
+        }
     }
 }

@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_install_leaves_a_playback_already_under_way_on_the_earlier_sink() {
+    async fn install_keeps_in_flight_playback_on_earlier_sink() {
         let (started, mut starts) = unbounded_channel();
         let playing_sink = Arc::new(GatedSink::new(started));
         let installed = RecordingSink::new();
@@ -131,21 +131,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_playback_method_reaches_the_currently_installed_sink() {
+    async fn play_reaches_installed_sink() {
         let replaced = RecordingSink::new();
         let installed = RecordingSink::new();
         let routed = RoutedSink::new(Arc::clone(&replaced) as Arc<dyn AudioSink>);
 
         routed.install(Arc::clone(&installed) as Arc<dyn AudioSink>);
         routed.play(tone()).await.expect("play reaches a sink");
-        routed.start(tone()).await.expect("start reaches a sink");
 
-        assert_eq!(installed.calls(), 2);
-        assert_eq!(replaced.calls(), 0);
+        assert_eq!((installed.calls(), replaced.calls()), (1, 0));
     }
 
     #[tokio::test]
-    async fn playback_still_reaches_a_sink_after_the_lock_is_poisoned() {
+    async fn start_reaches_installed_sink() {
+        let replaced = RecordingSink::new();
+        let installed = RecordingSink::new();
+        let routed = RoutedSink::new(Arc::clone(&replaced) as Arc<dyn AudioSink>);
+
+        routed.install(Arc::clone(&installed) as Arc<dyn AudioSink>);
+        routed.start(tone()).await.expect("start reaches a sink");
+
+        assert_eq!((installed.calls(), replaced.calls()), (1, 0));
+    }
+
+    #[tokio::test]
+    async fn plays_after_lock_poisoned() {
         let routed = RoutedSink::new(Arc::new(PanicsWhenDropped) as Arc<dyn AudioSink>);
         let installed = RecordingSink::new();
 

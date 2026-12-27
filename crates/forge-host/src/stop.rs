@@ -751,73 +751,6 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_flush_that_outlasts_its_budget_logs_the_rows_left_unwritten_once_even_behind_stalled_intake()
-     {
-        for (intake, label) in [
-            (Intake::idle as fn() -> Intake, "idle intake"),
-            (
-                Intake::stalled,
-                "stalled timer, scheduled runs and trigger evaluator",
-            ),
-        ] {
-            forge_test_support::install_tracing_interest_floor();
-            let captured = Captured::default();
-            let sink = captured.clone();
-            let _logs = tracing::subscriber::set_default(
-                tracing_subscriber::fmt()
-                    .with_ansi(false)
-                    .with_writer(move || sink.clone())
-                    .finish(),
-            );
-            let bus = EventBus::new(
-                Arc::new(StuckEventLog),
-                forge_bus::EventBusConfig::default(),
-            );
-            EventBus::spawn_flush_task(Arc::clone(&bus));
-            let handles = handles_over(Arc::clone(&bus), intake());
-            for kind in ["a", "b", "c"] {
-                bus.publish(Event::new(EventSource::Core, kind, serde_json::Value::Null));
-            }
-
-            handles.run_graceful().await;
-
-            let lines = captured.lines_containing("flush budget ran out");
-            assert!(
-                matches!(lines.as_slice(), [only] if only.contains("rows=3")),
-                "{label}: {lines:?}"
-            );
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn scheduled_runs_keep_serving_until_the_timer_stop_finishes_or_runs_out_of_budget() {
-        let bus = EventBus::new(
-            Arc::new(RecordedEventLog::default()),
-            forge_bus::EventBusConfig::default(),
-        );
-        let handles = handles_over(Arc::clone(&bus), Intake::idle().with_stalled_timer());
-        let probe = handles.scheduled_runs.clone();
-        settle().await;
-        let shutting_down = tokio::spawn(handles.run_graceful());
-
-        tokio::time::advance(TIMER_STOP_BUDGET / 2).await;
-        settle().await;
-        let during_timer_stop = probe.run_now(ScheduledRunId::new(1)).await;
-        tokio::time::advance(TIMER_STOP_BUDGET).await;
-        settle().await;
-        let after_timer_stop = probe.run_now(ScheduledRunId::new(1)).await;
-
-        assert!(
-            matches!(
-                (during_timer_stop, after_timer_stop),
-                (Ok(HandOff::NotPending), Err(EngineError::SchedulerStopped))
-            ),
-            "the scheduled runs were stopped before the timer scheduler"
-        );
-        shutting_down.abort();
-    }
-
     struct EvaluationProbe {
         loads: Arc<AtomicUsize>,
         revision: CatalogRevision,
@@ -854,39 +787,7 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_trigger_evaluator_keeps_evaluating_until_the_scheduled_runs_stop_runs_out_of_budget()
-     {
-        let (probe, evaluator_catalog) = EvaluationProbe::new();
-        let bus = EventBus::new(
-            Arc::new(RecordedEventLog::default()),
-            forge_bus::EventBusConfig::default(),
-        );
-        let handles = handles_over(
-            Arc::clone(&bus),
-            Intake::idle()
-                .with_stalled_runs()
-                .with_evaluator_catalog(evaluator_catalog),
-        );
-        settle().await;
-        let shutting_down = tokio::spawn(handles.run_graceful());
-
-        tokio::time::advance(SCHEDULED_RUNS_STOP_BUDGET / 2).await;
-        settle().await;
-        let during_scheduled_runs_stop = probe.evaluates(&bus).await;
-        tokio::time::advance(SCHEDULED_RUNS_STOP_BUDGET).await;
-        settle().await;
-        let after_scheduled_runs_stop = probe.evaluates(&bus).await;
-
-        assert_eq!(
-            (during_scheduled_runs_stop, after_scheduled_runs_stop),
-            (true, false)
-        );
-        shutting_down.abort();
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_tick_fired_before_shutdown_is_flushed_and_none_fires_after() {
+    async fn ticks_around_shutdown() -> (usize, usize) {
         let log = Arc::new(RecordedEventLog::default());
         let bus = EventBus::new(
             Arc::clone(&log) as Arc<dyn EventLogRepo>,
@@ -914,24 +815,7 @@ mod tests {
                 published += 1;
             }
         }
-        assert_eq!((logged, published), (1, 1));
-    }
-
-    #[test]
-    fn every_step_budget_up_to_the_unwritten_row_count_fits_inside_the_graceful_budget() {
-        let worst_case = TIMER_STOP_BUDGET
-            + SCHEDULED_RUNS_STOP_BUDGET
-            + TRIGGER_EVALUATOR_STOP_BUDGET
-            + SETTLE
-            + SERVER_STOP_BUDGET
-            + SPEAK_STOP_BUDGET
-            + FLUSH_BUDGET
-            + ABANDON_BUDGET;
-
-        assert!(
-            worst_case <= GRACEFUL_BUDGET,
-            "{worst_case:?} of steps before the count is logged, {GRACEFUL_BUDGET:?} allowed"
-        );
+        (logged, published)
     }
 
     const RUNNING_DEADLINE: Duration = Duration::from_secs(600);
@@ -945,42 +829,6 @@ mod tests {
         .await
         .expect("the gated backup never reported Running")
         .unwrap();
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn stopping_scheduled_backups_returns_once_the_cancelled_run_ends_inside_the_budget() {
-        let schedule = crate::test_support::gated_running_schedule();
-        until_running(&schedule.handle).await;
-        let started = tokio::time::Instant::now();
-
-        let run_ends = async {
-            tokio::task::yield_now().await;
-            schedule.export_gate.notify_one();
-        };
-        tokio::join!(stop_scheduled_backups(schedule.handle.clone()), run_ends);
-
-        let state = schedule.handle.status().current().state;
-        assert!(
-            state != ScheduleState::Running && started.elapsed() < SCHEDULED_BACKUP_STOP_BUDGET,
-            "{state:?} after {:?}",
-            started.elapsed()
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn stopping_scheduled_backups_gives_up_at_the_budget_when_the_run_never_ends() {
-        let schedule = crate::test_support::gated_running_schedule();
-        until_running(&schedule.handle).await;
-        let started = tokio::time::Instant::now();
-
-        stop_scheduled_backups(schedule.handle.clone()).await;
-
-        let state = schedule.handle.status().current().state;
-        assert!(
-            state == ScheduleState::Running && started.elapsed() >= SCHEDULED_BACKUP_STOP_BUDGET,
-            "{state:?} after {:?}",
-            started.elapsed()
-        );
     }
 
     struct RetiringIntegration {
@@ -1096,144 +944,293 @@ mod tests {
         Arc::new(forge_storage::test_support::MemorySettings::new())
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn runtime_services_end_before_storage_closes() {
-        let milestones = Milestones::default();
-        let bus = EventBus::new(
-            Arc::new(RecordedEventLog::default()),
-            forge_bus::EventBusConfig::default(),
-        );
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        let services = TaskOwner::new();
-        let stopped = milestone(&milestones, "services stopped");
-        services.spawn({
-            let services = services.clone();
-            async move {
-                services.stopped().await;
-                stopped();
+    mod graceful_stop {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::idle_intake(Intake::idle)]
+        #[case::stalled_intake(Intake::stalled)]
+        #[tokio::test(start_paused = true)]
+        async fn logs_unwritten_rows_once_when_flush_budget_expires(
+            #[case] intake: fn() -> Intake,
+        ) {
+            forge_test_support::install_tracing_interest_floor();
+            let captured = Captured::default();
+            let sink = captured.clone();
+            let _logs = tracing::subscriber::set_default(
+                tracing_subscriber::fmt()
+                    .with_ansi(false)
+                    .with_writer(move || sink.clone())
+                    .finish(),
+            );
+            let bus = EventBus::new(
+                Arc::new(StuckEventLog),
+                forge_bus::EventBusConfig::default(),
+            );
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let handles = handles_over(Arc::clone(&bus), intake());
+            for kind in ["a", "b", "c"] {
+                bus.publish(Event::new(EventSource::Core, kind, serde_json::Value::Null));
             }
-        });
-        let handles = StopSequence {
-            services,
-            storage: crate::test_support::test_backend_observing_shutdown(milestone(
-                &milestones,
-                "storage closed",
-            )),
-            ..handles_over(Arc::clone(&bus), Intake::idle())
-        };
 
-        handles.run_graceful().await;
+            handles.run_graceful().await;
 
-        assert_eq!(
-            *milestones.lock().unwrap(),
-            ["services stopped", "storage closed"]
-        );
+            let lines = captured.lines_containing("flush budget ran out");
+            assert!(
+                matches!(lines.as_slice(), [only] if only.contains("rows=3")),
+                "{lines:?}"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_scheduled_runs_after_timer() {
+            let bus = EventBus::new(
+                Arc::new(RecordedEventLog::default()),
+                forge_bus::EventBusConfig::default(),
+            );
+            let handles = handles_over(Arc::clone(&bus), Intake::idle().with_stalled_timer());
+            let probe = handles.scheduled_runs.clone();
+            settle().await;
+            let shutting_down = tokio::spawn(handles.run_graceful());
+
+            tokio::time::advance(TIMER_STOP_BUDGET / 2).await;
+            settle().await;
+            let during_timer_stop = probe.run_now(ScheduledRunId::new(1)).await;
+            tokio::time::advance(TIMER_STOP_BUDGET).await;
+            settle().await;
+            let after_timer_stop = probe.run_now(ScheduledRunId::new(1)).await;
+
+            assert!(
+                matches!(
+                    (during_timer_stop, after_timer_stop),
+                    (Ok(HandOff::NotPending), Err(EngineError::SchedulerStopped))
+                ),
+                "the scheduled runs were stopped before the timer scheduler"
+            );
+            shutting_down.abort();
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_trigger_evaluator_after_scheduled_runs() {
+            let (probe, evaluator_catalog) = EvaluationProbe::new();
+            let bus = EventBus::new(
+                Arc::new(RecordedEventLog::default()),
+                forge_bus::EventBusConfig::default(),
+            );
+            let handles = handles_over(
+                Arc::clone(&bus),
+                Intake::idle()
+                    .with_stalled_runs()
+                    .with_evaluator_catalog(evaluator_catalog),
+            );
+            settle().await;
+            let shutting_down = tokio::spawn(handles.run_graceful());
+
+            tokio::time::advance(SCHEDULED_RUNS_STOP_BUDGET / 2).await;
+            settle().await;
+            let during_scheduled_runs_stop = probe.evaluates(&bus).await;
+            tokio::time::advance(SCHEDULED_RUNS_STOP_BUDGET).await;
+            settle().await;
+            let after_scheduled_runs_stop = probe.evaluates(&bus).await;
+
+            assert_eq!(
+                (during_scheduled_runs_stop, after_scheduled_runs_stop),
+                (true, false)
+            );
+            shutting_down.abort();
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn flushes_tick_fired_before_shutdown() {
+            assert_eq!(ticks_around_shutdown().await.0, 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn fires_no_tick_after_shutdown() {
+            assert_eq!(ticks_around_shutdown().await.1, 1);
+        }
+
+        #[test]
+        fn step_budgets_fit_graceful_budget() {
+            let worst_case = TIMER_STOP_BUDGET
+                + SCHEDULED_RUNS_STOP_BUDGET
+                + TRIGGER_EVALUATOR_STOP_BUDGET
+                + SETTLE
+                + SERVER_STOP_BUDGET
+                + SPEAK_STOP_BUDGET
+                + FLUSH_BUDGET
+                + ABANDON_BUDGET;
+
+            assert!(
+                worst_case <= GRACEFUL_BUDGET,
+                "{worst_case:?} of steps before the count is logged, {GRACEFUL_BUDGET:?} allowed"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn retires_stalled_relay_within_integrations_budget() {
+            let factory = StalledRelayIntegration;
+            let id = forge_integration_lifecycle::IntegrationFactory::id(&factory);
+            let supervisor = IntegrationSupervisor::launch(
+                vec![Arc::new(factory)
+                    as Arc<
+                        dyn forge_integration_lifecycle::IntegrationFactory<
+                                crate::integrations::BuiltinObject,
+                            >,
+                    >],
+                settings_store(),
+                forge_integration_lifecycle::IntegrationGate::new(),
+                Arc::new(crate::integrations::BuiltinRegistry::default()),
+                spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
+            );
+            supervisor
+                .slot(&id)
+                .unwrap()
+                .set_enabled(true)
+                .await
+                .unwrap();
+
+            supervisor.shutdown(INTEGRATIONS_STOP_BUDGET).await;
+
+            assert_eq!(
+                supervisor.state_of(&id),
+                forge_integration_lifecycle::LifecycleState::Disabled
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn flushes_event_from_retiring_integration() {
+            const FAREWELL: &str = "integration.farewell";
+            let log = Arc::new(RecordedEventLog::default());
+            let bus = EventBus::new(
+                Arc::clone(&log) as Arc<dyn EventLogRepo>,
+                forge_bus::EventBusConfig::default(),
+            );
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let publisher = Arc::clone(&bus);
+            let integrations = running_integration(settings_store(), false, move || {
+                publisher.publish(Event::new(
+                    EventSource::Core,
+                    FAREWELL,
+                    serde_json::Value::Null,
+                ));
+            })
+            .await;
+            let handles = StopSequence {
+                integrations: Some(integrations),
+                ..handles_over(Arc::clone(&bus), Intake::idle())
+            };
+
+            handles.run_graceful().await;
+
+            assert!(log.kinds().iter().any(|kind| kind == FAREWELL));
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn integrations_retire_before_storage_closes() {
-        let milestones = Milestones::default();
-        let bus = EventBus::new(
-            Arc::new(RecordedEventLog::default()),
-            forge_bus::EventBusConfig::default(),
-        );
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        let integrations =
-            running_integration(settings_store(), false, milestone(&milestones, "teardown")).await;
-        let handles = StopSequence {
-            integrations: Some(integrations),
-            storage: crate::test_support::test_backend_observing_shutdown(milestone(
-                &milestones,
-                "storage closed",
-            )),
-            ..handles_over(Arc::clone(&bus), Intake::idle())
-        };
+    mod scheduled_backups {
+        use super::*;
 
-        handles.run_graceful().await;
+        #[tokio::test(start_paused = true)]
+        async fn stop_returns_when_cancelled_run_ends() {
+            let schedule = crate::test_support::gated_running_schedule();
+            until_running(&schedule.handle).await;
+            let started = tokio::time::Instant::now();
 
-        assert_eq!(*milestones.lock().unwrap(), ["teardown", "storage closed"]);
+            let run_ends = async {
+                tokio::task::yield_now().await;
+                schedule.export_gate.notify_one();
+            };
+            tokio::join!(stop_scheduled_backups(schedule.handle.clone()), run_ends);
+
+            let state = schedule.handle.status().current().state;
+            assert!(
+                state != ScheduleState::Running && started.elapsed() < SCHEDULED_BACKUP_STOP_BUDGET,
+                "{state:?} after {:?}",
+                started.elapsed()
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stop_gives_up_at_budget() {
+            let schedule = crate::test_support::gated_running_schedule();
+            until_running(&schedule.handle).await;
+            let started = tokio::time::Instant::now();
+
+            stop_scheduled_backups(schedule.handle.clone()).await;
+
+            let state = schedule.handle.status().current().state;
+            assert!(
+                state == ScheduleState::Running
+                    && started.elapsed() >= SCHEDULED_BACKUP_STOP_BUDGET,
+                "{state:?} after {:?}",
+                started.elapsed()
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_hung_integration_costs_its_budget_and_storage_still_closes() {
-        let milestones = Milestones::default();
-        let bus = EventBus::new(
-            Arc::new(RecordedEventLog::default()),
-            forge_bus::EventBusConfig::default(),
-        );
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        let integrations =
-            running_integration(settings_store(), true, milestone(&milestones, "teardown")).await;
-        let handles = StopSequence {
-            integrations: Some(integrations),
-            storage: crate::test_support::test_backend_observing_shutdown(milestone(
-                &milestones,
-                "storage closed",
-            )),
-            ..handles_over(Arc::clone(&bus), Intake::idle())
-        };
+    mod storage_close {
+        use super::*;
 
-        handles.run_graceful().await;
+        #[tokio::test(start_paused = true)]
+        async fn follows_runtime_services() {
+            let milestones = Milestones::default();
+            let bus = EventBus::new(
+                Arc::new(RecordedEventLog::default()),
+                forge_bus::EventBusConfig::default(),
+            );
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let services = TaskOwner::new();
+            let stopped = milestone(&milestones, "services stopped");
+            services.spawn({
+                let services = services.clone();
+                async move {
+                    services.stopped().await;
+                    stopped();
+                }
+            });
+            let handles = StopSequence {
+                services,
+                storage: crate::test_support::test_backend_observing_shutdown(milestone(
+                    &milestones,
+                    "storage closed",
+                )),
+                ..handles_over(Arc::clone(&bus), Intake::idle())
+            };
 
-        assert_eq!(*milestones.lock().unwrap(), ["teardown", "storage closed"]);
-    }
+            handles.run_graceful().await;
 
-    #[tokio::test(start_paused = true)]
-    async fn a_stalled_event_relay_retires_inside_the_integrations_stop_budget() {
-        let factory = StalledRelayIntegration;
-        let id = forge_integration_lifecycle::IntegrationFactory::id(&factory);
-        let supervisor = IntegrationSupervisor::launch(
-            vec![Arc::new(factory)
-                as Arc<
-                    dyn forge_integration_lifecycle::IntegrationFactory<
-                            crate::integrations::BuiltinObject,
-                        >,
-                >],
-            settings_store(),
-            forge_integration_lifecycle::IntegrationGate::new(),
-            Arc::new(crate::integrations::BuiltinRegistry::default()),
-            spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
-        );
-        supervisor
-            .slot(&id)
-            .unwrap()
-            .set_enabled(true)
-            .await
-            .unwrap();
+            assert_eq!(
+                *milestones.lock().unwrap(),
+                ["services stopped", "storage closed"]
+            );
+        }
 
-        supervisor.shutdown(INTEGRATIONS_STOP_BUDGET).await;
+        #[rstest::rstest]
+        #[case::clean_teardown(false)]
+        #[case::hung_teardown(true)]
+        #[tokio::test(start_paused = true)]
+        async fn follows_integration_teardown(#[case] hangs: bool) {
+            let milestones = Milestones::default();
+            let bus = EventBus::new(
+                Arc::new(RecordedEventLog::default()),
+                forge_bus::EventBusConfig::default(),
+            );
+            EventBus::spawn_flush_task(Arc::clone(&bus));
+            let integrations =
+                running_integration(settings_store(), hangs, milestone(&milestones, "teardown"))
+                    .await;
+            let handles = StopSequence {
+                integrations: Some(integrations),
+                storage: crate::test_support::test_backend_observing_shutdown(milestone(
+                    &milestones,
+                    "storage closed",
+                )),
+                ..handles_over(Arc::clone(&bus), Intake::idle())
+            };
 
-        assert_eq!(
-            supervisor.state_of(&id),
-            forge_integration_lifecycle::LifecycleState::Disabled
-        );
-    }
+            handles.run_graceful().await;
 
-    #[tokio::test(start_paused = true)]
-    async fn an_event_published_by_a_retiring_integration_is_flushed() {
-        const FAREWELL: &str = "integration.farewell";
-        let log = Arc::new(RecordedEventLog::default());
-        let bus = EventBus::new(
-            Arc::clone(&log) as Arc<dyn EventLogRepo>,
-            forge_bus::EventBusConfig::default(),
-        );
-        EventBus::spawn_flush_task(Arc::clone(&bus));
-        let publisher = Arc::clone(&bus);
-        let integrations = running_integration(settings_store(), false, move || {
-            publisher.publish(Event::new(
-                EventSource::Core,
-                FAREWELL,
-                serde_json::Value::Null,
-            ));
-        })
-        .await;
-        let handles = StopSequence {
-            integrations: Some(integrations),
-            ..handles_over(Arc::clone(&bus), Intake::idle())
-        };
-
-        handles.run_graceful().await;
-
-        assert!(log.kinds().iter().any(|kind| kind == FAREWELL));
+            assert_eq!(*milestones.lock().unwrap(), ["teardown", "storage closed"]);
+        }
     }
 }

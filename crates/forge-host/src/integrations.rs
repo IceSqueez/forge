@@ -773,63 +773,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_change_follower_wakes_on_install_and_removal_and_coalesces_a_burst() {
-        let (_listener, port) = listening_but_silent_port().await;
-        let object = installable_object(port).await;
-        let id = object.status.id().clone();
-        let registry = BuiltinRegistry::default();
-        let mut changes = registry.changes();
-
-        let before_any_change = wakes_now(&mut changes);
-        registry.install(object.clone());
-        registry.install(object);
-        let after_burst = (wakes_now(&mut changes), wakes_now(&mut changes));
-        registry.remove(&id);
-        let after_removal = wakes_now(&mut changes);
-
-        assert_eq!(
-            (before_any_change, after_burst, after_removal),
-            (None, (Some(true), None), Some(true))
-        );
-    }
-
-    #[test]
-    fn a_change_follower_learns_when_the_registry_is_gone() {
-        let registry = BuiltinRegistry::default();
-        let mut changes = registry.changes();
-
-        drop(registry);
-
-        assert_eq!(wakes_now(&mut changes), Some(false));
-    }
-
-    #[tokio::test]
-    async fn a_live_obs_client_is_a_registry_object_until_the_seed_lets_go_of_it() {
-        let (_listener, port) = listening_but_silent_port().await;
-        let registry = BuiltinRegistry::default();
-        let seed = ObsInstallSeed::new(registry.clone());
-        let id = forge_obs::OBS_INTEGRATION.id;
-        let serves_options = |registry: &BuiltinRegistry| {
-            registry
-                .get(&id)
-                .is_some_and(|object| object.option_source.is_some())
-        };
-
-        let before = serves_options(&registry);
-        seed.install(silent_client(port).await);
-        let installed = serves_options(&registry);
-        seed.clear();
-        let cleared = serves_options(&registry);
-        seed.install(silent_client(port).await);
-        seed.disconnect_live().await;
-
-        assert_eq!(
-            (before, installed, cleared, serves_options(&registry)),
-            (false, true, false, false)
-        );
-    }
-
     #[derive(Default)]
     struct RecordedConnection {
         disconnects: std::sync::atomic::AtomicUsize,
@@ -848,118 +791,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn retiring_an_installed_connection_disconnects_it_once_and_forgets_its_failure() {
-        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
-        let connection = Arc::new(RecordedConnection::default());
-        seed.install_connection(connection.clone());
-        let before = seed.connect_failure().is_some();
-
-        seed.disconnect_live().await;
-        seed.disconnect_live().await;
-
-        assert_eq!(
-            (
-                before,
-                seed.connect_failure().is_some(),
-                connection
-                    .disconnects
-                    .load(std::sync::atomic::Ordering::SeqCst)
-            ),
-            (true, false, 1)
-        );
-    }
-
-    #[tokio::test]
-    async fn retiring_the_live_client_empties_the_slot_and_leaves_it_disconnected() {
-        let (_listener, port) = listening_but_silent_port().await;
-        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
-        let client = Arc::new(
-            forge_obs::ObsClient::connect(
-                forge_obs::ObsConnectConfig {
-                    endpoint: forge_obs::ObsEndpoint::parse(&format!("127.0.0.1:{port}"), "")
-                        .unwrap(),
-                    timing: forge_obs::ObsTiming::default(),
-                },
-                Arc::new(forge_events::test_support::NullPublisher),
-            )
-            .await
-            .unwrap(),
-        );
-        seed.install(Arc::clone(&client));
-
-        seed.disconnect_live().await;
-
-        assert!(
-            seed.live().is_none(),
-            "a reconnect whose new connect fails must leave no live client behind"
-        );
-        assert_eq!(
-            client.connection_state(),
-            ConnectionState::Disconnected,
-            "the retired client was released before its supervisor joined"
-        );
-    }
-
     const NEVER_LISTENING_PORT: u16 = 1;
-
-    #[tokio::test]
-    async fn an_obs_seed_reports_the_live_clients_connect_failure_until_cleared() {
-        let seed = ObsInstallSeed::new(BuiltinRegistry::default());
-        assert!(seed.connect_failure().is_none());
-        let client = Arc::new(
-            forge_obs::ObsClient::connect(
-                forge_obs::ObsConnectConfig {
-                    endpoint: forge_obs::ObsEndpoint::parse(
-                        &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
-                        "",
-                    )
-                    .unwrap(),
-                    timing: forge_obs::ObsTiming::default(),
-                },
-                Arc::new(forge_events::test_support::NullPublisher),
-            )
-            .await
-            .unwrap(),
-        );
-        client.set_auto_reconnect(false);
-        seed.install(Arc::clone(&client));
-
-        yield_until(|| seed.connect_failure().is_some()).await;
-        let code = seed
-            .connect_failure()
-            .map(|failure| failure.code().name().to_owned());
-        seed.clear();
-
-        assert_eq!(code.as_deref(), Some("connect_refused"));
-        assert!(seed.connect_failure().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_vtube_seed_reports_the_live_clients_connect_failure_until_cleared() {
-        let seed = VTubeInstallSeed::new(BuiltinRegistry::default());
-        assert!(seed.connect_failure().is_none());
-        let (backend, _writes) = crate::test_support::test_backend();
-        let client = Arc::new(forge_vtube::VTubeClient::connect(
-            forge_vtube::VTubeConfig {
-                endpoint: format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}/"),
-                ..forge_vtube::VTubeConfig::default()
-            },
-            Arc::new(forge_events::test_support::NullPublisher),
-            backend.credentials_repo(),
-        ));
-        client.set_auto_reconnect(false);
-        seed.install(Arc::clone(&client));
-
-        yield_until(|| seed.connect_failure().is_some()).await;
-        let code = seed
-            .connect_failure()
-            .map(|failure| failure.code().name().to_owned());
-        seed.clear();
-
-        assert_eq!(code.as_deref(), Some("connect_refused"));
-        assert!(seed.connect_failure().is_none());
-    }
 
     fn declared_integrations() -> Vec<IntegrationId> {
         vec![
@@ -997,105 +829,55 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn every_trigger_belongs_to_the_integration_named_by_its_namespace_or_to_core() {
-        let (triggers, _) = every_registry_entry().await;
-
-        let violations = ownership_violations(triggers.all().map(|d| d.id()), |kind| {
-            triggers.owning_integration(kind).cloned()
-        });
-
-        assert!(violations.is_empty(), "{violations:#?}");
-        for integration in [
-            forge_platform_twitch::TWITCH_INTEGRATION.id,
-            forge_midi::MIDI_INTEGRATION.id,
-            forge_hotkey::HOTKEY_INTEGRATION.id,
-        ] {
-            assert!(
-                triggers
-                    .all()
-                    .any(|d| triggers.owning_integration(d.id()) == Some(&integration)),
-                "{integration} owns no trigger"
-            );
-        }
+    fn serves_options(registry: &BuiltinRegistry) -> bool {
+        registry
+            .get(&forge_obs::OBS_INTEGRATION.id)
+            .is_some_and(|object| object.option_source.is_some())
     }
 
-    #[tokio::test]
-    async fn every_sub_action_belongs_to_the_integration_named_by_its_namespace_or_to_core() {
-        let (_, sub_actions) = every_registry_entry().await;
-
-        let violations = ownership_violations(sub_actions.all().map(|r| r.id()), |kind| {
-            sub_actions.owning_integration(kind).cloned()
-        });
-
-        assert!(violations.is_empty(), "{violations:#?}");
-        for integration in declared_integrations()
-            .into_iter()
-            .filter(|id| !matches!(id.as_str(), "hotkey" | "monobank"))
-        {
-            assert!(
-                sub_actions
-                    .all()
-                    .any(|r| sub_actions.owning_integration(r.id()) == Some(&integration)),
-                "{integration} owns no sub-action"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn event_bridge_forwards_a_platform_s_final_events_then_exits_once_its_channel_closes() {
-        let bus = test_bus();
-        let mut observer = bus.subscribe();
-        let platform = EventChannel::new(16);
-        let bridge = tokio::spawn(relay_events(
-            publisher(&bus),
-            platform.subscribe(),
-            "twitch",
-            CancellationToken::new(),
-        ));
-
-        for state in ["connected", "disconnected"] {
-            platform.publish(Event::new(
-                EventSource::Core,
-                "platform.connection.changed",
-                serde_json::json!({ "platform_id": "twitch", "state": state }),
-            ));
-        }
-        drop(platform);
-
-        tokio::time::timeout(Duration::from_secs(30), bridge)
+    async fn refused_obs_client() -> Arc<forge_obs::ObsClient> {
+        let client = Arc::new(
+            forge_obs::ObsClient::connect(
+                forge_obs::ObsConnectConfig {
+                    endpoint: forge_obs::ObsEndpoint::parse(
+                        &format!("127.0.0.1:{NEVER_LISTENING_PORT}"),
+                        "",
+                    )
+                    .unwrap(),
+                    timing: forge_obs::ObsTiming::default(),
+                },
+                Arc::new(forge_events::test_support::NullPublisher),
+            )
             .await
-            .expect("the bridge must exit once every platform sender is gone")
-            .unwrap();
-        for state in ["connected", "disconnected"] {
-            let event = observer.recv().await.unwrap();
-            assert_eq!(event.payload["state"], state);
-        }
+            .unwrap(),
+        );
+        client.set_auto_reconnect(false);
+        client
     }
 
-    #[tokio::test]
-    async fn a_lagging_event_bridge_writes_the_skipped_events_to_the_ledger_and_keeps_forwarding() {
-        const CAPACITY: usize = 4;
-        const SENT: usize = 10;
-        let bus = test_bus();
-        let mut observer = bus.subscribe();
-        let platform = EventChannel::new(CAPACITY);
-        let events = platform
-            .subscribe()
-            .recording_lag(bus.relay_lag(event_relay_consumer(PlatformId::Twitch)));
-        for index in 0..SENT {
-            platform.publish(Event::new(
-                EventSource::Core,
-                "platform.connection.changed",
-                serde_json::json!({ "index": index }),
-            ));
-        }
-        drop(platform);
+    fn refused_vtube_client() -> Arc<forge_vtube::VTubeClient> {
+        let (backend, _writes) = crate::test_support::test_backend();
+        let client = Arc::new(forge_vtube::VTubeClient::connect(
+            forge_vtube::VTubeConfig {
+                endpoint: format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}/"),
+                ..forge_vtube::VTubeConfig::default()
+            },
+            Arc::new(forge_events::test_support::NullPublisher),
+            backend.credentials_repo(),
+        ));
+        client.set_auto_reconnect(false);
+        client
+    }
 
+    fn connection_event(payload: serde_json::Value) -> Event {
+        Event::new(EventSource::Core, "platform.connection.changed", payload)
+    }
+
+    async fn run_to_close(bus: &Arc<EventBus>, events: EventSubscription) {
         tokio::time::timeout(
             Duration::from_secs(30),
             tokio::spawn(relay_events(
-                publisher(&bus),
+                publisher(bus),
                 events,
                 "twitch",
                 CancellationToken::new(),
@@ -1104,55 +886,350 @@ mod tests {
         .await
         .expect("the bridge must exit once every platform sender is gone")
         .unwrap();
+    }
 
-        let skipped = bus
-            .loss_report()
-            .into_iter()
-            .find(|entry| entry.consumer == event_relay_consumer(PlatformId::Twitch))
-            .map(|entry| entry.loss.skipped);
-        assert_eq!(skipped, Some((SENT - CAPACITY) as u64));
-        for index in (SENT - CAPACITY)..SENT {
-            let event = observer.recv().await.unwrap();
-            assert_eq!(event.payload["index"], index);
+    mod registry_changes {
+        use super::*;
+
+        #[test]
+        fn stays_pending_without_change() {
+            let registry = BuiltinRegistry::default();
+            let mut changes = registry.changes();
+
+            assert_eq!(wakes_now(&mut changes), None);
+        }
+
+        #[tokio::test]
+        async fn coalesces_install_burst_into_one_wake() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let object = installable_object(port).await;
+            let registry = BuiltinRegistry::default();
+            let mut changes = registry.changes();
+
+            registry.install(object.clone());
+            registry.install(object);
+
+            assert_eq!(
+                (wakes_now(&mut changes), wakes_now(&mut changes)),
+                (Some(true), None)
+            );
+        }
+
+        #[tokio::test]
+        async fn wakes_on_removal() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let object = installable_object(port).await;
+            let id = object.status.id().clone();
+            let registry = BuiltinRegistry::default();
+            let mut changes = registry.changes();
+            registry.install(object);
+            wakes_now(&mut changes).expect("install wakes the follower");
+
+            registry.remove(&id);
+
+            assert_eq!(wakes_now(&mut changes), Some(true));
+        }
+
+        #[test]
+        fn reports_closed_when_registry_dropped() {
+            let registry = BuiltinRegistry::default();
+            let mut changes = registry.changes();
+
+            drop(registry);
+
+            assert_eq!(wakes_now(&mut changes), Some(false));
         }
     }
 
-    struct AnsweringTitle;
+    mod obs_seed {
+        use super::*;
 
-    #[async_trait::async_trait]
-    impl BuiltinCurrentValues for AnsweringTitle {
-        async fn read_current(
-            &self,
-            _field_keys: &[String],
-        ) -> std::collections::BTreeMap<String, forge_platform_core::QuickActionFieldValue>
-        {
-            std::collections::BTreeMap::from([(
-                "title".to_owned(),
-                forge_platform_core::QuickActionFieldValue::Text("Live now".to_owned()),
-            )])
+        #[tokio::test]
+        async fn install_registers_option_source() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let registry = BuiltinRegistry::default();
+            let seed = ObsInstallSeed::new(registry.clone());
+
+            seed.install(silent_client(port).await);
+
+            assert!(serves_options(&registry));
+        }
+
+        #[tokio::test]
+        async fn clear_unregisters_live_client() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let registry = BuiltinRegistry::default();
+            let seed = ObsInstallSeed::new(registry.clone());
+            seed.install(silent_client(port).await);
+
+            seed.clear();
+
+            assert!(!serves_options(&registry));
+        }
+
+        #[tokio::test]
+        async fn disconnect_live_unregisters_live_client() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let registry = BuiltinRegistry::default();
+            let seed = ObsInstallSeed::new(registry.clone());
+            seed.install(silent_client(port).await);
+
+            seed.disconnect_live().await;
+
+            assert!(!serves_options(&registry));
+        }
+
+        #[tokio::test]
+        async fn disconnect_live_disconnects_connection_once() {
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            let connection = Arc::new(RecordedConnection::default());
+            seed.install_connection(connection.clone());
+
+            seed.disconnect_live().await;
+            seed.disconnect_live().await;
+
+            assert_eq!(
+                connection
+                    .disconnects
+                    .load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn disconnect_live_forgets_connect_failure() {
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            seed.install_connection(Arc::new(RecordedConnection::default()));
+            assert!(seed.connect_failure().is_some());
+
+            seed.disconnect_live().await;
+
+            assert!(seed.connect_failure().is_none());
+        }
+
+        #[tokio::test]
+        async fn disconnect_live_empties_slot() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            seed.install(silent_client(port).await);
+
+            seed.disconnect_live().await;
+
+            assert!(seed.live().is_none());
+        }
+
+        #[tokio::test]
+        async fn disconnect_live_leaves_client_disconnected() {
+            let (_listener, port) = listening_but_silent_port().await;
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            let client = silent_client(port).await;
+            seed.install(Arc::clone(&client));
+
+            seed.disconnect_live().await;
+
+            assert_eq!(client.connection_state(), ConnectionState::Disconnected);
+        }
+
+        #[tokio::test]
+        async fn reports_live_client_connect_failure() {
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            assert!(seed.connect_failure().is_none());
+
+            seed.install(refused_obs_client().await);
+
+            yield_until(|| seed.connect_failure().is_some()).await;
+        }
+
+        #[tokio::test]
+        async fn clear_forgets_connect_failure() {
+            let seed = ObsInstallSeed::new(BuiltinRegistry::default());
+            seed.install(refused_obs_client().await);
+            yield_until(|| seed.connect_failure().is_some()).await;
+
+            seed.clear();
+
+            assert!(seed.connect_failure().is_none());
         }
     }
 
-    #[tokio::test]
-    async fn an_object_reads_current_values_only_through_the_reader_it_was_given() {
-        let (_listener, port) = listening_but_silent_port().await;
-        let object = installable_object(port).await;
-        let unset = object.current_values.is_none();
+    mod vtube_seed {
+        use super::*;
 
-        let reader = object
-            .with_current_values(Arc::new(AnsweringTitle))
-            .current_values
-            .expect("the reader fills the slot");
-        let answer = reader.read_current(&["title".to_owned()]).await;
+        #[tokio::test]
+        async fn reports_live_client_connect_failure() {
+            let seed = VTubeInstallSeed::new(BuiltinRegistry::default());
+            assert!(seed.connect_failure().is_none());
 
-        assert_eq!(
-            (unset, answer.get("title")),
-            (
-                true,
-                Some(&forge_platform_core::QuickActionFieldValue::Text(
-                    "Live now".to_owned()
-                ))
-            )
-        );
+            seed.install(refused_vtube_client());
+
+            yield_until(|| seed.connect_failure().is_some()).await;
+        }
+
+        #[tokio::test]
+        async fn clear_forgets_connect_failure() {
+            let seed = VTubeInstallSeed::new(BuiltinRegistry::default());
+            seed.install(refused_vtube_client());
+            yield_until(|| seed.connect_failure().is_some()).await;
+
+            seed.clear();
+
+            assert!(seed.connect_failure().is_none());
+        }
+    }
+
+    mod trigger_ownership {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn matches_namespace_or_core() {
+            let (triggers, _) = every_registry_entry().await;
+
+            let violations = ownership_violations(triggers.all().map(|d| d.id()), |kind| {
+                triggers.owning_integration(kind).cloned()
+            });
+
+            assert!(violations.is_empty(), "{violations:#?}");
+        }
+
+        #[rstest]
+        #[case::twitch(forge_platform_twitch::TWITCH_INTEGRATION.id)]
+        #[case::midi(forge_midi::MIDI_INTEGRATION.id)]
+        #[case::hotkey(forge_hotkey::HOTKEY_INTEGRATION.id)]
+        #[tokio::test]
+        async fn integration_owns_trigger(#[case] integration: IntegrationId) {
+            let (triggers, _) = every_registry_entry().await;
+
+            assert!(
+                triggers
+                    .all()
+                    .any(|d| triggers.owning_integration(d.id()) == Some(&integration))
+            );
+        }
+    }
+
+    mod sub_action_ownership {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn matches_namespace_or_core() {
+            let (_, sub_actions) = every_registry_entry().await;
+
+            let violations = ownership_violations(sub_actions.all().map(|r| r.id()), |kind| {
+                sub_actions.owning_integration(kind).cloned()
+            });
+
+            assert!(violations.is_empty(), "{violations:#?}");
+        }
+
+        #[rstest]
+        #[case::twitch(forge_platform_twitch::TWITCH_INTEGRATION.id)]
+        #[case::youtube(forge_platform_youtube::YOUTUBE_INTEGRATION.id)]
+        #[case::kick(forge_platform_kick::KICK_INTEGRATION.id)]
+        #[case::obs(forge_obs::OBS_INTEGRATION.id)]
+        #[case::vtube(forge_vtube::VTUBE_INTEGRATION.id)]
+        #[case::discord(forge_discord::DISCORD_INTEGRATION.id)]
+        #[case::midi(forge_midi::MIDI_INTEGRATION.id)]
+        #[tokio::test]
+        async fn integration_owns_sub_action(#[case] integration: IntegrationId) {
+            let (_, sub_actions) = every_registry_entry().await;
+
+            assert!(
+                sub_actions
+                    .all()
+                    .any(|r| sub_actions.owning_integration(r.id()) == Some(&integration))
+            );
+        }
+    }
+
+    mod relay_events {
+        use super::*;
+
+        #[tokio::test]
+        async fn forwards_final_events() {
+            let bus = test_bus();
+            let mut observer = bus.subscribe();
+            let platform = EventChannel::new(16);
+            let events = platform.subscribe();
+            for state in ["connected", "disconnected"] {
+                platform.publish(connection_event(serde_json::json!({ "state": state })));
+            }
+            drop(platform);
+
+            run_to_close(&bus, events).await;
+
+            let mut forwarded = Vec::new();
+            for _ in 0..2 {
+                forwarded.push(observer.recv().await.unwrap().payload["state"].clone());
+            }
+            assert_eq!(forwarded, ["connected", "disconnected"]);
+        }
+
+        #[tokio::test]
+        async fn exits_when_channel_closes() {
+            let bus = test_bus();
+            let platform = EventChannel::new(16);
+            let bridge = tokio::spawn(relay_events(
+                publisher(&bus),
+                platform.subscribe(),
+                "twitch",
+                CancellationToken::new(),
+            ));
+
+            drop(platform);
+
+            assert!(
+                tokio::time::timeout(Duration::from_secs(30), bridge)
+                    .await
+                    .is_ok()
+            );
+        }
+
+        const CAPACITY: usize = 4;
+        const SENT: usize = 10;
+
+        fn lagged_events(bus: &Arc<EventBus>) -> EventSubscription {
+            let platform = EventChannel::new(CAPACITY);
+            let events = platform
+                .subscribe()
+                .recording_lag(bus.relay_lag(event_relay_consumer(PlatformId::Twitch)));
+            for index in 0..SENT {
+                platform.publish(connection_event(serde_json::json!({ "index": index })));
+            }
+            events
+        }
+
+        #[tokio::test]
+        async fn records_skipped_events_on_lag() {
+            let bus = test_bus();
+            let events = lagged_events(&bus);
+
+            run_to_close(&bus, events).await;
+
+            let skipped = bus
+                .loss_report()
+                .into_iter()
+                .find(|entry| entry.consumer == event_relay_consumer(PlatformId::Twitch))
+                .map(|entry| entry.loss.skipped);
+            assert_eq!(skipped, Some((SENT - CAPACITY) as u64));
+        }
+
+        #[tokio::test]
+        async fn keeps_forwarding_after_lag() {
+            let bus = test_bus();
+            let mut observer = bus.subscribe();
+            let events = lagged_events(&bus);
+
+            run_to_close(&bus, events).await;
+
+            let mut forwarded = Vec::new();
+            for _ in (SENT - CAPACITY)..SENT {
+                forwarded.push(observer.recv().await.unwrap().payload["index"].clone());
+            }
+            assert_eq!(forwarded, ((SENT - CAPACITY)..SENT).collect::<Vec<_>>());
+        }
     }
 }

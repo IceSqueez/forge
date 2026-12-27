@@ -81,34 +81,39 @@ fn bind_failure_cause(error: &ServerError) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::{console_line, signal_fields};
 
-    #[test]
-    fn bind_failure_line_names_the_cause_and_ends_with_the_error() {
-        let addr: SocketAddr = "127.0.0.1:40000".parse().unwrap();
-        for (error, cause) in [
-            (
-                ServerError::Bind {
-                    addr: addr.to_string(),
-                    source: std::io::ErrorKind::AddrInUse.into(),
-                },
-                "address_unavailable",
-            ),
-            (
-                ServerError::LanBindNotEnabled {
-                    addr: "0.0.0.0:40000".to_owned(),
-                },
-                "lan_bind_disabled",
-            ),
-            (
-                ServerError::Storage(forge_storage::StorageError::Connection {
-                    reason: "database is locked".to_owned(),
-                }),
-                "other",
-            ),
-        ] {
+    mod server_bind_failed {
+        use super::*;
+
+        #[rstest]
+        #[case::address_in_use(
+            ServerError::Bind {
+                addr: "127.0.0.1:40000".to_owned(),
+                source: std::io::ErrorKind::AddrInUse.into(),
+            },
+            "address_unavailable"
+        )]
+        #[case::lan_bind_disabled(
+            ServerError::LanBindNotEnabled {
+                addr: "0.0.0.0:40000".to_owned(),
+            },
+            "lan_bind_disabled"
+        )]
+        #[case::storage_other(
+            ServerError::Storage(forge_storage::StorageError::Connection {
+                reason: "database is locked".to_owned(),
+            }),
+            "other"
+        )]
+        fn logs_cause_with_error(#[case] error: ServerError, #[case] cause: &str) {
+            let addr: SocketAddr = "127.0.0.1:40000".parse().unwrap();
+
             let line = console_line(|| server_bind_failed(addr, &error));
+
             assert_eq!(
                 signal_fields(&line),
                 format!(

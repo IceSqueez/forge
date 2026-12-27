@@ -140,56 +140,66 @@ mod tests {
             .count()
     }
 
-    #[test]
-    fn a_free_lock_trims_at_boot_at_once() {
-        let boot = boot_keeping_one(3);
+    mod boot_prune {
+        use rstest::rstest;
 
-        boot.spawn();
+        use super::*;
 
-        boot.await_copies(1);
-    }
+        fn spawn_behind_transfers(boot: &Boot, transfers: usize) -> forge_transfer::TransferGuard {
+            let mut running = boot.exclusivity.try_acquire().unwrap();
+            boot.spawn();
+            for attempt in 1..transfers {
+                boot.await_prune_attempt(attempt);
+                drop(running);
+                running = boot.exclusivity.try_acquire().unwrap();
+            }
+            running
+        }
 
-    #[test]
-    fn a_boot_prune_blocked_by_a_transfer_trims_once_the_transfer_ends() {
-        let boot = boot_keeping_one(3);
-        let running = boot.exclusivity.try_acquire().unwrap();
-        boot.spawn();
-        boot.await_prune_attempt(1);
-        let untouched_while_held = boot.copies();
+        #[test]
+        fn trims_immediately_when_lock_is_free() {
+            let boot = boot_keeping_one(3);
 
-        drop(running);
-        boot.await_prune_attempt(2);
+            boot.spawn();
 
-        assert_eq!(untouched_while_held, 3);
-        boot.await_copies(1);
-    }
+            boot.await_copies(1);
+        }
 
-    #[test]
-    fn a_boot_prune_waits_out_several_transfers_in_a_row() {
-        let boot = boot_keeping_one(3);
-        let first = boot.exclusivity.try_acquire().unwrap();
-        boot.spawn();
-        boot.await_prune_attempt(1);
-        drop(first);
-        let second = boot.exclusivity.try_acquire().unwrap();
-        boot.await_prune_attempt(2);
-        let untouched_through_the_handover = boot.copies();
+        #[rstest]
+        #[case::one_transfer(1)]
+        #[case::two_consecutive(2)]
+        fn leaves_copies_untouched_while_transfers_hold_lock(#[case] transfers: usize) {
+            let boot = boot_keeping_one(3);
+            let running = spawn_behind_transfers(&boot, transfers);
 
-        drop(second);
-        boot.await_prune_attempt(3);
+            boot.await_prune_attempt(transfers);
 
-        assert_eq!(untouched_through_the_handover, 3);
-        boot.await_copies(1);
-    }
+            assert_eq!(boot.copies(), 3);
+            drop(running);
+        }
 
-    #[test]
-    fn the_boot_prune_stops_after_its_one_real_run() {
-        let boot = boot_keeping_one(3);
-        let background_tasks = alive_tasks(&boot.rt);
+        #[rstest]
+        #[case::one_transfer(1)]
+        #[case::two_consecutive(2)]
+        fn trims_after_blocking_transfers_end(#[case] transfers: usize) {
+            let boot = boot_keeping_one(3);
+            let running = spawn_behind_transfers(&boot, transfers);
+            boot.await_prune_attempt(transfers);
 
-        boot.spawn();
-        pump_until(&boot.rt, || alive_tasks(&boot.rt) == background_tasks);
+            drop(running);
 
-        assert_eq!((boot.copies(), boot.prune_attempts()), (1, 1));
+            boot.await_copies(1);
+        }
+
+        #[test]
+        fn stops_after_single_run() {
+            let boot = boot_keeping_one(3);
+            let background_tasks = alive_tasks(&boot.rt);
+
+            boot.spawn();
+            pump_until(&boot.rt, || alive_tasks(&boot.rt) == background_tasks);
+
+            assert_eq!((boot.copies(), boot.prune_attempts()), (1, 1));
+        }
     }
 }

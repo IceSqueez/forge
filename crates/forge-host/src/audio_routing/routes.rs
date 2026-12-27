@@ -304,281 +304,6 @@ mod tests {
         repo
     }
 
-    #[tokio::test]
-    async fn absent_settings_leave_both_domains_on_the_local_device() {
-        let (backend, _writes) = test_backend();
-
-        assert_eq!(
-            load_audio_routes(backend.settings_repo().as_ref()).await,
-            AudioRoutes {
-                speech: AudioRoute::Local,
-                clips: AudioRoute::Local,
-                destination: None,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn each_domain_is_read_back_from_its_own_key() {
-        let (backend, _writes) = test_backend();
-        set_route(
-            backend.settings_repo().as_ref(),
-            AudioDomain::Speech,
-            AudioRoute::Overlay,
-        )
-        .await
-        .expect("the route is stored");
-        set_route(
-            backend.settings_repo().as_ref(),
-            AudioDomain::Clips,
-            AudioRoute::Both,
-        )
-        .await
-        .expect("the route is stored");
-
-        let routes = load_audio_routes(backend.settings_repo().as_ref()).await;
-
-        assert_eq!(routes.speech, AudioRoute::Overlay);
-        assert_eq!(routes.clips, AudioRoute::Both);
-    }
-
-    #[tokio::test]
-    async fn every_route_survives_a_write_and_a_read() {
-        for domain in [AudioDomain::Speech, AudioDomain::Clips] {
-            for route in [AudioRoute::Local, AudioRoute::Overlay, AudioRoute::Both] {
-                let (backend, _writes) = test_backend();
-                set_route(backend.settings_repo().as_ref(), domain, route)
-                    .await
-                    .expect("the route is stored");
-
-                let stored = load_audio_routes(backend.settings_repo().as_ref()).await;
-                let read_back = match domain {
-                    AudioDomain::Speech => stored.speech,
-                    AudioDomain::Clips => stored.clips,
-                };
-
-                assert_eq!(read_back, route, "{domain:?} lost {route:?} in storage");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_stored_route_that_cannot_be_parsed_falls_back_to_the_local_device() {
-        for stored in ["", "   ", "remote", "obs", "local overlay"] {
-            let (backend, _writes) = test_backend();
-            backend.seed_raw(&SPEECH_ROUTE, stored);
-
-            assert_eq!(
-                load_audio_routes(backend.settings_repo().as_ref())
-                    .await
-                    .speech,
-                AudioRoute::Local,
-                "{stored:?} was not treated as unusable"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn settings_that_cannot_be_read_still_yield_a_playable_route() {
-        assert_eq!(
-            load_audio_routes(&unreadable_settings()).await,
-            AudioRoutes::default()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stored_destination_that_names_nothing_is_read_as_no_destination() {
-        for blank in ["", "   ", "\t\n"] {
-            let (backend, _writes) = test_backend();
-            backend.seed_raw(&AUDIO_OVERLAY_ID, blank);
-
-            assert_eq!(
-                load_audio_routes(backend.settings_repo().as_ref())
-                    .await
-                    .destination,
-                None,
-                "{blank:?} was read as a destination"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_destination_that_names_nothing_removes_the_key_rather_than_blanking_it() {
-        for cleared in [None, Some(""), Some("   ")] {
-            let (backend, _writes) = test_backend();
-            set_destination(
-                backend.settings_repo().as_ref(),
-                Some(&OverlayId::new(CHOSEN)),
-            )
-            .await
-            .expect("the destination is written");
-
-            set_destination(
-                backend.settings_repo().as_ref(),
-                cleared.map(OverlayId::new).as_ref(),
-            )
-            .await
-            .expect("the destination is cleared");
-
-            assert_eq!(
-                backend.row(AUDIO_OVERLAY_ID.name()),
-                None,
-                "{cleared:?} was stored instead of clearing the key"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn choosing_a_second_receiver_moves_the_audio_off_the_first() {
-        let (backend, _writes) = test_backend();
-        for receiver in ["sub-alert", CHOSEN] {
-            set_destination(
-                backend.settings_repo().as_ref(),
-                Some(&OverlayId::new(receiver)),
-            )
-            .await
-            .expect("the receiver is chosen");
-        }
-
-        assert_eq!(
-            load_audio_routes(backend.settings_repo().as_ref())
-                .await
-                .destination,
-            Some(OverlayId::new(CHOSEN)),
-            "two overlays both believe they receive the audio, so every clip plays twice"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_padded_destination_is_stored_and_read_without_its_padding() {
-        let (backend, _writes) = test_backend();
-        set_destination(
-            backend.settings_repo().as_ref(),
-            Some(&OverlayId::new("  stage-audio  ")),
-        )
-        .await
-        .expect("the destination is written");
-
-        assert_eq!(
-            load_audio_routes(backend.settings_repo().as_ref())
-                .await
-                .destination,
-            Some(OverlayId::new(CHOSEN))
-        );
-    }
-
-    #[tokio::test]
-    async fn every_lookup_state_has_its_own_destination_verdict() {
-        let chosen = OverlayId::new(CHOSEN);
-        for (server_available, destination, lookup, expected) in [
-            (true, None, Lookup::ABlankOverlay, AudioDestination::Unset),
-            (false, None, Lookup::ABlankOverlay, AudioDestination::Unset),
-            (
-                false,
-                Some(&chosen),
-                Lookup::ABlankOverlay,
-                AudioDestination::ServerOff,
-            ),
-            (
-                true,
-                Some(&chosen),
-                Lookup::AFailure,
-                AudioDestination::Unreadable,
-            ),
-            (
-                true,
-                Some(&chosen),
-                Lookup::Nothing,
-                AudioDestination::NotFound,
-            ),
-            (
-                true,
-                Some(&chosen),
-                Lookup::AnotherLook,
-                AudioDestination::Ready(OverlayId::new(CHOSEN)),
-            ),
-            (
-                true,
-                Some(&chosen),
-                Lookup::ABlankOverlay,
-                AudioDestination::Ready(OverlayId::new(CHOSEN)),
-            ),
-        ] {
-            let repo = overlays(lookup);
-
-            assert_eq!(
-                resolve_destination(repo.as_ref(), server_available, destination).await,
-                expected,
-                "server_available={server_available} destination={destination:?} lookup={lookup:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn only_a_ready_destination_lets_an_overlay_route_stand() {
-        let ready = OverlayId::new(CHOSEN);
-        let unusable = [
-            (AudioDestination::Unset, RouteFallback::NoDestinationChosen),
-            (
-                AudioDestination::ServerOff,
-                RouteFallback::ServerUnavailable,
-            ),
-            (
-                AudioDestination::Unreadable,
-                RouteFallback::DestinationUnreadable,
-            ),
-            (
-                AudioDestination::NotFound,
-                RouteFallback::DestinationNotFound,
-            ),
-        ];
-
-        for requested in [AudioRoute::Overlay, AudioRoute::Both] {
-            assert_eq!(
-                plan_route(requested, &AudioDestination::Ready(ready.clone())),
-                RoutePlan {
-                    route: requested,
-                    destination: Some(ready.clone()),
-                    fallback: None,
-                },
-                "{requested:?} lost its ready destination"
-            );
-
-            for (state, fallback) in &unusable {
-                assert_eq!(
-                    plan_route(requested, state),
-                    RoutePlan {
-                        route: AudioRoute::Local,
-                        destination: None,
-                        fallback: Some(*fallback),
-                    },
-                    "{requested:?} against {state:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_local_route_never_picks_up_a_destination() {
-        for state in [
-            AudioDestination::Ready(OverlayId::new(CHOSEN)),
-            AudioDestination::Unset,
-            AudioDestination::ServerOff,
-            AudioDestination::Unreadable,
-            AudioDestination::NotFound,
-        ] {
-            assert_eq!(
-                plan_route(AudioRoute::Local, &state),
-                RoutePlan {
-                    route: AudioRoute::Local,
-                    destination: None,
-                    fallback: None,
-                },
-                "a local route reacted to {state:?}"
-            );
-        }
-    }
-
     fn plan_with(route: AudioRoute, destination: Option<&str>) -> RoutePlan {
         RoutePlan {
             route,
@@ -587,167 +312,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn playback_reaches_exactly_the_legs_the_plan_names() {
-        for (route, destination, offered_overlay, local_plays, overlay_plays) in [
-            (AudioRoute::Local, None, true, 1, 0),
-            (AudioRoute::Overlay, Some(CHOSEN), true, 0, 1),
-            (AudioRoute::Both, Some(CHOSEN), true, 1, 1),
-            (AudioRoute::Overlay, Some(CHOSEN), false, 1, 0),
-            (AudioRoute::Overlay, None, true, 1, 0),
-            (AudioRoute::Both, None, true, 1, 0),
-        ] {
-            let local = RecordingSink::new();
-            let overlay = RecordingSink::new();
-            let sink = compose_sink(
-                &plan_with(route, destination),
-                Arc::clone(&local) as Arc<dyn AudioSink>,
-                offered_overlay.then(|| Arc::clone(&overlay) as Arc<dyn AudioSink>),
-            );
-
-            sink.play(tone()).await.expect("the composed sink plays");
-
-            let label = format!("{route:?}/{destination:?}/offered={offered_overlay}");
-            assert_eq!(local.calls(), local_plays, "local leg for {label}");
-            assert_eq!(overlay.calls(), overlay_plays, "overlay leg for {label}");
-        }
-    }
-
-    #[test]
-    fn a_single_leg_is_handed_back_unwrapped() {
-        let local = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
-        let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
-
-        assert!(Arc::ptr_eq(
-            &compose_sink(
-                &plan_with(AudioRoute::Local, None),
-                Arc::clone(&local),
-                Some(Arc::clone(&overlay)),
-            ),
-            &local
-        ));
-        assert!(Arc::ptr_eq(
-            &compose_sink(
-                &plan_with(AudioRoute::Overlay, Some(CHOSEN)),
-                Arc::clone(&local),
-                Some(Arc::clone(&overlay)),
-            ),
-            &overlay
-        ));
-    }
-
     fn overlay_plan(route: AudioRoute) -> RoutePlan {
         plan_with(route, route.plays_overlay().then_some(CHOSEN))
-    }
-
-    #[test]
-    fn the_overlay_sink_is_built_once_and_only_where_a_ready_destination_is_played() {
-        let ready = AudioDestination::Ready(OverlayId::new(CHOSEN));
-        for (speech, clips, destination, expected) in [
-            (AudioRoute::Local, AudioRoute::Local, ready.clone(), 0),
-            (AudioRoute::Overlay, AudioRoute::Local, ready.clone(), 1),
-            (AudioRoute::Local, AudioRoute::Overlay, ready.clone(), 1),
-            (AudioRoute::Overlay, AudioRoute::Overlay, ready.clone(), 1),
-            (AudioRoute::Both, AudioRoute::Both, ready.clone(), 1),
-            (
-                AudioRoute::Overlay,
-                AudioRoute::Overlay,
-                AudioDestination::Unset,
-                0,
-            ),
-            (
-                AudioRoute::Overlay,
-                AudioRoute::Overlay,
-                AudioDestination::ServerOff,
-                0,
-            ),
-            (
-                AudioRoute::Both,
-                AudioRoute::Both,
-                AudioDestination::Unreadable,
-                0,
-            ),
-            (
-                AudioRoute::Both,
-                AudioRoute::Both,
-                AudioDestination::NotFound,
-                0,
-            ),
-        ] {
-            let built = Cell::new(0_usize);
-
-            let _install = compose_routes(
-                &overlay_plan(speech),
-                &overlay_plan(clips),
-                &destination,
-                RecordingSink::new() as Arc<dyn AudioSink>,
-                |_| {
-                    built.set(built.get() + 1);
-                    Some(RecordingSink::new() as Arc<dyn AudioSink>)
-                },
-            );
-
-            assert_eq!(
-                built.get(),
-                expected,
-                "speech={speech:?} clips={clips:?} against {destination:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_speech_side_takes_the_overlay_only_when_its_own_route_plays_it() {
-        for (speech, clips, speech_takes_the_overlay) in [
-            (AudioRoute::Local, AudioRoute::Overlay, false),
-            (AudioRoute::Overlay, AudioRoute::Local, true),
-            (AudioRoute::Overlay, AudioRoute::Overlay, true),
-        ] {
-            let local = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
-            let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
-
-            let install = compose_routes(
-                &overlay_plan(speech),
-                &overlay_plan(clips),
-                &AudioDestination::Ready(OverlayId::new(CHOSEN)),
-                Arc::clone(&local),
-                |_| Some(Arc::clone(&overlay)),
-            );
-
-            let expected = if speech_takes_the_overlay {
-                &overlay
-            } else {
-                &local
-            };
-            assert!(
-                Arc::ptr_eq(&install.speech_sink, expected),
-                "speech={speech:?} clips={clips:?} composed the wrong speech sink"
-            );
-        }
-    }
-
-    #[test]
-    fn the_clip_route_is_handed_the_same_overlay_sink_as_the_speech_side() {
-        let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
-
-        let install = compose_routes(
-            &overlay_plan(AudioRoute::Overlay),
-            &overlay_plan(AudioRoute::Overlay),
-            &AudioDestination::Ready(OverlayId::new(CHOSEN)),
-            RecordingSink::new() as Arc<dyn AudioSink>,
-            |_| Some(Arc::clone(&overlay)),
-        );
-
-        assert!(
-            Arc::ptr_eq(&install.speech_sink, &overlay),
-            "the speech side was not given the sink the factory built"
-        );
-        let held_by_both = Arc::strong_count(&overlay);
-        drop(install.clip_route);
-        assert_eq!(
-            Arc::strong_count(&overlay),
-            held_by_both - 1,
-            "the clip route was not holding the overlay sink the speech side got"
-        );
     }
 
     #[derive(Default)]
@@ -784,15 +350,473 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn show_speech_reaches_the_showing_overlay_and_the_local_device_only_when_speech_plays_locally()
-     {
+    mod load_audio_routes {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn defaults_to_local_when_settings_absent() {
+            let (backend, _writes) = test_backend();
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref()).await,
+                AudioRoutes {
+                    speech: AudioRoute::Local,
+                    clips: AudioRoute::Local,
+                    destination: None,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::whitespace("   ")]
+        #[case::remote("remote")]
+        #[case::obs("obs")]
+        #[case::two_words("local overlay")]
+        #[tokio::test]
+        async fn falls_back_to_local_when_route_unparsable(#[case] stored: &str) {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&SPEECH_ROUTE, stored);
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .speech,
+                AudioRoute::Local
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_defaults_when_settings_unreadable() {
+            assert_eq!(
+                load_audio_routes(&unreadable_settings()).await,
+                AudioRoutes::default()
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::tab_newline("\t\n")]
+        #[tokio::test]
+        async fn reads_blank_destination_as_none(#[case] blank: &str) {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&AUDIO_OVERLAY_ID, blank);
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .destination,
+                None
+            );
+        }
+    }
+
+    mod set_route {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::local(AudioRoute::Local)]
+        #[case::overlay(AudioRoute::Overlay)]
+        #[case::both(AudioRoute::Both)]
+        #[tokio::test]
+        async fn round_trips_speech_route(#[case] route: AudioRoute) {
+            let (backend, _writes) = test_backend();
+            set_route(backend.settings_repo().as_ref(), AudioDomain::Speech, route)
+                .await
+                .expect("the route is stored");
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .speech,
+                route
+            );
+        }
+
+        #[rstest]
+        #[case::local(AudioRoute::Local)]
+        #[case::overlay(AudioRoute::Overlay)]
+        #[case::both(AudioRoute::Both)]
+        #[tokio::test]
+        async fn round_trips_clips_route(#[case] route: AudioRoute) {
+            let (backend, _writes) = test_backend();
+            set_route(backend.settings_repo().as_ref(), AudioDomain::Clips, route)
+                .await
+                .expect("the route is stored");
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .clips,
+                route
+            );
+        }
+    }
+
+    mod set_destination {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::none(None)]
+        #[case::empty(Some(""))]
+        #[case::spaces(Some("   "))]
+        #[tokio::test]
+        async fn removes_key_when_cleared(#[case] cleared: Option<&str>) {
+            let (backend, _writes) = test_backend();
+            set_destination(
+                backend.settings_repo().as_ref(),
+                Some(&OverlayId::new(CHOSEN)),
+            )
+            .await
+            .expect("the destination is written");
+
+            set_destination(
+                backend.settings_repo().as_ref(),
+                cleared.map(OverlayId::new).as_ref(),
+            )
+            .await
+            .expect("the destination is cleared");
+
+            assert_eq!(backend.row(AUDIO_OVERLAY_ID.name()), None);
+        }
+
+        #[tokio::test]
+        async fn second_choice_replaces_first() {
+            let (backend, _writes) = test_backend();
+            for receiver in ["sub-alert", CHOSEN] {
+                set_destination(
+                    backend.settings_repo().as_ref(),
+                    Some(&OverlayId::new(receiver)),
+                )
+                .await
+                .expect("the receiver is chosen");
+            }
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .destination,
+                Some(OverlayId::new(CHOSEN))
+            );
+        }
+
+        #[tokio::test]
+        async fn trims_padding() {
+            let (backend, _writes) = test_backend();
+            set_destination(
+                backend.settings_repo().as_ref(),
+                Some(&OverlayId::new("  stage-audio  ")),
+            )
+            .await
+            .expect("the destination is written");
+
+            assert_eq!(
+                load_audio_routes(backend.settings_repo().as_ref())
+                    .await
+                    .destination,
+                Some(OverlayId::new(CHOSEN))
+            );
+        }
+    }
+
+    mod resolve_destination {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::unset_server_on(true, false, Lookup::ABlankOverlay, AudioDestination::Unset)]
+        #[case::unset_server_off(false, false, Lookup::ABlankOverlay, AudioDestination::Unset)]
+        #[case::server_off(false, true, Lookup::ABlankOverlay, AudioDestination::ServerOff)]
+        #[case::lookup_failure(true, true, Lookup::AFailure, AudioDestination::Unreadable)]
+        #[case::not_found(true, true, Lookup::Nothing, AudioDestination::NotFound)]
+        #[case::ready_other_kind(
+            true,
+            true,
+            Lookup::AnotherLook,
+            AudioDestination::Ready(OverlayId::new(CHOSEN))
+        )]
+        #[case::ready_blank_kind(
+            true,
+            true,
+            Lookup::ABlankOverlay,
+            AudioDestination::Ready(OverlayId::new(CHOSEN))
+        )]
+        #[tokio::test]
+        async fn returns_verdict(
+            #[case] server_available: bool,
+            #[case] chosen: bool,
+            #[case] lookup: Lookup,
+            #[case] expected: AudioDestination,
+        ) {
+            let destination = chosen.then(|| OverlayId::new(CHOSEN));
+            let repo = overlays(lookup);
+
+            assert_eq!(
+                resolve_destination(repo.as_ref(), server_available, destination.as_ref()).await,
+                expected
+            );
+        }
+    }
+
+    mod plan_route {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::overlay(AudioRoute::Overlay)]
+        #[case::both(AudioRoute::Both)]
+        fn keeps_ready_destination(#[case] requested: AudioRoute) {
+            let ready = OverlayId::new(CHOSEN);
+
+            assert_eq!(
+                plan_route(requested, &AudioDestination::Ready(ready.clone())),
+                RoutePlan {
+                    route: requested,
+                    destination: Some(ready),
+                    fallback: None,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::overlay_unset(
+            AudioRoute::Overlay,
+            AudioDestination::Unset,
+            RouteFallback::NoDestinationChosen
+        )]
+        #[case::overlay_server_off(
+            AudioRoute::Overlay,
+            AudioDestination::ServerOff,
+            RouteFallback::ServerUnavailable
+        )]
+        #[case::overlay_unreadable(
+            AudioRoute::Overlay,
+            AudioDestination::Unreadable,
+            RouteFallback::DestinationUnreadable
+        )]
+        #[case::overlay_not_found(
+            AudioRoute::Overlay,
+            AudioDestination::NotFound,
+            RouteFallback::DestinationNotFound
+        )]
+        #[case::both_unset(
+            AudioRoute::Both,
+            AudioDestination::Unset,
+            RouteFallback::NoDestinationChosen
+        )]
+        #[case::both_server_off(
+            AudioRoute::Both,
+            AudioDestination::ServerOff,
+            RouteFallback::ServerUnavailable
+        )]
+        #[case::both_unreadable(
+            AudioRoute::Both,
+            AudioDestination::Unreadable,
+            RouteFallback::DestinationUnreadable
+        )]
+        #[case::both_not_found(
+            AudioRoute::Both,
+            AudioDestination::NotFound,
+            RouteFallback::DestinationNotFound
+        )]
+        fn falls_back_to_local(
+            #[case] requested: AudioRoute,
+            #[case] state: AudioDestination,
+            #[case] fallback: RouteFallback,
+        ) {
+            assert_eq!(
+                plan_route(requested, &state),
+                RoutePlan {
+                    route: AudioRoute::Local,
+                    destination: None,
+                    fallback: Some(fallback),
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::ready(AudioDestination::Ready(OverlayId::new(CHOSEN)))]
+        #[case::unset(AudioDestination::Unset)]
+        #[case::server_off(AudioDestination::ServerOff)]
+        #[case::unreadable(AudioDestination::Unreadable)]
+        #[case::not_found(AudioDestination::NotFound)]
+        fn local_route_ignores_destination(#[case] state: AudioDestination) {
+            assert_eq!(
+                plan_route(AudioRoute::Local, &state),
+                RoutePlan {
+                    route: AudioRoute::Local,
+                    destination: None,
+                    fallback: None,
+                }
+            );
+        }
+    }
+
+    mod compose_sink {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::local(AudioRoute::Local, None, true, (1, 0))]
+        #[case::overlay(AudioRoute::Overlay, Some(CHOSEN), true, (0, 1))]
+        #[case::both(AudioRoute::Both, Some(CHOSEN), true, (1, 1))]
+        #[case::overlay_not_offered(AudioRoute::Overlay, Some(CHOSEN), false, (1, 0))]
+        #[case::overlay_without_destination(AudioRoute::Overlay, None, true, (1, 0))]
+        #[case::both_without_destination(AudioRoute::Both, None, true, (1, 0))]
+        #[tokio::test]
+        async fn plays_named_legs(
+            #[case] route: AudioRoute,
+            #[case] destination: Option<&str>,
+            #[case] offered_overlay: bool,
+            #[case] plays: (usize, usize),
+        ) {
+            let local = RecordingSink::new();
+            let overlay = RecordingSink::new();
+            let sink = compose_sink(
+                &plan_with(route, destination),
+                Arc::clone(&local) as Arc<dyn AudioSink>,
+                offered_overlay.then(|| Arc::clone(&overlay) as Arc<dyn AudioSink>),
+            );
+
+            sink.play(tone()).await.expect("the composed sink plays");
+
+            assert_eq!((local.calls(), overlay.calls()), plays);
+        }
+
+        #[test]
+        fn returns_local_leg_unwrapped() {
+            let local = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+            let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+
+            let sink = compose_sink(
+                &plan_with(AudioRoute::Local, None),
+                Arc::clone(&local),
+                Some(overlay),
+            );
+
+            assert!(Arc::ptr_eq(&sink, &local));
+        }
+
+        #[test]
+        fn returns_overlay_leg_unwrapped() {
+            let local = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+            let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+
+            let sink = compose_sink(
+                &plan_with(AudioRoute::Overlay, Some(CHOSEN)),
+                local,
+                Some(Arc::clone(&overlay)),
+            );
+
+            assert!(Arc::ptr_eq(&sink, &overlay));
+        }
+    }
+
+    mod compose_routes {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn ready() -> AudioDestination {
+            AudioDestination::Ready(OverlayId::new(CHOSEN))
+        }
+
+        #[rstest]
+        #[case::both_local(AudioRoute::Local, AudioRoute::Local, ready(), 0)]
+        #[case::speech_overlay(AudioRoute::Overlay, AudioRoute::Local, ready(), 1)]
+        #[case::clips_overlay(AudioRoute::Local, AudioRoute::Overlay, ready(), 1)]
+        #[case::both_overlay(AudioRoute::Overlay, AudioRoute::Overlay, ready(), 1)]
+        #[case::both_both(AudioRoute::Both, AudioRoute::Both, ready(), 1)]
+        #[case::unset(AudioRoute::Overlay, AudioRoute::Overlay, AudioDestination::Unset, 0)]
+        #[case::server_off(
+            AudioRoute::Overlay,
+            AudioRoute::Overlay,
+            AudioDestination::ServerOff,
+            0
+        )]
+        #[case::unreadable(AudioRoute::Both, AudioRoute::Both, AudioDestination::Unreadable, 0)]
+        #[case::not_found(AudioRoute::Both, AudioRoute::Both, AudioDestination::NotFound, 0)]
+        fn builds_overlay_sink_at_most_once(
+            #[case] speech: AudioRoute,
+            #[case] clips: AudioRoute,
+            #[case] destination: AudioDestination,
+            #[case] expected: usize,
+        ) {
+            let built = Cell::new(0_usize);
+
+            let _install = compose_routes(
+                &overlay_plan(speech),
+                &overlay_plan(clips),
+                &destination,
+                RecordingSink::new() as Arc<dyn AudioSink>,
+                |_| {
+                    built.set(built.get() + 1);
+                    Some(RecordingSink::new() as Arc<dyn AudioSink>)
+                },
+            );
+
+            assert_eq!(built.get(), expected);
+        }
+
+        #[rstest]
+        #[case::speech_local(AudioRoute::Local, AudioRoute::Overlay, false)]
+        #[case::speech_overlay(AudioRoute::Overlay, AudioRoute::Local, true)]
+        #[case::both_overlay(AudioRoute::Overlay, AudioRoute::Overlay, true)]
+        fn speech_sink_follows_speech_route(
+            #[case] speech: AudioRoute,
+            #[case] clips: AudioRoute,
+            #[case] takes_overlay: bool,
+        ) {
+            let local = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+            let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+
+            let install = compose_routes(
+                &overlay_plan(speech),
+                &overlay_plan(clips),
+                &ready(),
+                Arc::clone(&local),
+                |_| Some(Arc::clone(&overlay)),
+            );
+
+            assert_eq!(Arc::ptr_eq(&install.speech_sink, &overlay), takes_overlay);
+        }
+
+        #[test]
+        fn clip_route_shares_overlay_sink() {
+            let overlay = Arc::new(RecordingSink::default()) as Arc<dyn AudioSink>;
+            let install = compose_routes(
+                &overlay_plan(AudioRoute::Overlay),
+                &overlay_plan(AudioRoute::Overlay),
+                &ready(),
+                RecordingSink::new() as Arc<dyn AudioSink>,
+                |_| Some(Arc::clone(&overlay)),
+            );
+            let held_by_both = Arc::strong_count(&overlay);
+
+            drop(install.clip_route);
+
+            assert_eq!(Arc::strong_count(&overlay), held_by_both - 1);
+        }
+    }
+
+    mod show_speech_legs {
+        use rstest::rstest;
+
+        use super::*;
+
         const SHOWING: &str = "stage-alert";
-        for (route, local_plays) in [
-            (AudioRoute::Local, 1),
-            (AudioRoute::Overlay, 0),
-            (AudioRoute::Both, 1),
-        ] {
+
+        async fn play_show_speech(route: AudioRoute) -> (usize, Vec<String>) {
             let local = RecordingSink::new();
             let remote = Arc::new(DeliveredTo::default());
             let legs = show_speech_legs(
@@ -811,11 +835,26 @@ mod tests {
             .await
             .expect("the show legs finish");
 
-            assert_eq!(
-                (local.calls(), remote.0.lock().unwrap().clone()),
-                (local_plays, vec![SHOWING.to_owned()]),
-                "{route:?}: show speech took the wrong legs or reached the global receiver"
-            );
+            let delivered = remote.0.lock().unwrap().clone();
+            (local.calls(), delivered)
+        }
+
+        #[rstest]
+        #[case::local(AudioRoute::Local, 1)]
+        #[case::overlay(AudioRoute::Overlay, 0)]
+        #[case::both(AudioRoute::Both, 1)]
+        #[tokio::test]
+        async fn local_leg_plays_per_route(#[case] route: AudioRoute, #[case] local_plays: usize) {
+            assert_eq!(play_show_speech(route).await.0, local_plays);
+        }
+
+        #[rstest]
+        #[case::local(AudioRoute::Local)]
+        #[case::overlay(AudioRoute::Overlay)]
+        #[case::both(AudioRoute::Both)]
+        #[tokio::test]
+        async fn delivers_to_showing_overlay(#[case] route: AudioRoute) {
+            assert_eq!(play_show_speech(route).await.1, vec![SHOWING.to_owned()]);
         }
     }
 }

@@ -386,6 +386,57 @@ mod tests {
         );
     }
 
+    fn message_from(sender_id: Value, badges: Value) -> Value {
+        let mut raw = fixture_message_with_badges(badges);
+        raw["sender"]["id"] = sender_id;
+        raw
+    }
+
+    #[test]
+    fn chat_author_class_follows_the_streamer_account_id_before_any_badge_and_never_mirrors() {
+        let bot = json!([{ "type": "bot", "text": "Bot" }]);
+        let moderator = json!([{ "type": "moderator", "text": "Moderator" }]);
+        let broadcaster = json!([{ "type": "broadcaster", "text": "Broadcaster" }]);
+        for (sender_id, badges, expected) in [
+            (json!(STREAMER_USER_ID), json!([]), AuthorAccount::Streamer),
+            (
+                json!(STREAMER_USER_ID),
+                bot.clone(),
+                AuthorAccount::Streamer,
+            ),
+            (json!(99), bot.clone(), AuthorAccount::PossiblyBot),
+            (json!(99), moderator, AuthorAccount::Other),
+            (json!(99), broadcaster, AuthorAccount::Other),
+            (json!(99), json!([]), AuthorAccount::Other),
+        ] {
+            let payload = chat_message_chat_payload(
+                &message_from(sender_id.clone(), badges.clone()),
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            );
+            assert_eq!(
+                (payload.author_account, payload.mirrored),
+                (expected, false),
+                "sender {sender_id} badges {badges}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sender_without_a_numeric_id_falls_back_to_the_widest_author_class() {
+        let bot = json!([{ "type": "bot", "text": "Bot" }]);
+        for sender_id in [Value::Null, json!("99"), json!(-1), json!(1.5)] {
+            let payload = chat_message_chat_payload(
+                &message_from(sender_id.clone(), bot.clone()),
+                ChatAuthors::of_streamer(STREAMER_USER_ID),
+            );
+            assert_eq!(
+                payload.author_account,
+                AuthorAccount::default(),
+                "sender {sender_id}"
+            );
+        }
+    }
+
     #[test]
     fn chat_message_sent_reply_id_reads_metadata_original_message() {
         let out = chat_message_sent(&json!({

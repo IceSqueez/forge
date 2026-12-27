@@ -253,6 +253,8 @@ fn map_connect_error(err: KickError) -> PlatformError {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod receive_health;
+
     use forge_storage::test_support::MemoryCredentials;
     use forge_types::OAuthToken;
 

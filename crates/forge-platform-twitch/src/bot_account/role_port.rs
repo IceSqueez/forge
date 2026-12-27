@@ -104,3 +104,188 @@ fn bot_role() -> AccountRoleDeclaration {
         sends_as: Some(SenderRole::Bot),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_platform_core::{AccountRoleState, AccountRoleStatus};
+    use rstest::rstest;
+    use wiremock::ResponseTemplate;
+
+    use super::*;
+    use crate::bot_account::BotModerator;
+    use crate::test_support::MockTransport;
+    use crate::test_support::bot_account::BotHarness;
+
+    fn bot() -> AccountRoleId {
+        AccountRoleId::new(BOT_ROLE)
+    }
+
+    fn port(harness: &BotHarness) -> TwitchAccountRoles {
+        TwitchAccountRoles::new(Arc::clone(&harness.bot))
+    }
+
+    fn bot_status(roles: &TwitchAccountRoles) -> AccountRoleStatus {
+        roles.watch().current().roles[&bot()].clone()
+    }
+
+    async fn not_moderator_bot(after_lookup: Result<serde_json::Value, TwitchError>) -> BotHarness {
+        let harness = BotHarness::connected().await;
+        harness
+            .broadcaster
+            .route_to(Arc::new(MockTransport::returning_sequence(vec![
+                Ok(serde_json::json!({"data": []})),
+                after_lookup,
+            ])));
+        harness.bot.refresh_moderator_status().await;
+        assert_eq!(harness.bot.moderator_status(), BotModerator::NotModerator);
+        harness
+    }
+
+    fn bot_is_vip() -> Result<serde_json::Value, TwitchError> {
+        Err(TwitchError::Http {
+            status: forge_net::status::UNPROCESSABLE_ENTITY,
+            body: String::new(),
+        })
+    }
+
+    mod sign_in {
+        use super::*;
+
+        #[tokio::test]
+        async fn offers_device_code_for_bot_role() {
+            let harness = BotHarness::without_bot_row().await;
+
+            let sign_in = port(&harness).sign_in(&bot());
+
+            assert!(matches!(sign_in, Some(AccountRoleSignIn::DeviceCode(_))));
+        }
+
+        #[tokio::test]
+        async fn offers_nothing_for_foreign_role() {
+            let harness = BotHarness::without_bot_row().await;
+
+            let sign_in = port(&harness).sign_in(&AccountRoleId::new("editor"));
+
+            assert!(sign_in.is_none());
+        }
+    }
+
+    mod run_operation {
+        use super::*;
+
+        #[rstest]
+        #[case::foreign_role("editor", MAKE_MODERATOR)]
+        #[case::foreign_operation(BOT_ROLE, "make_vip")]
+        #[tokio::test]
+        async fn is_unsupported_outside_bot_make_moderator(
+            #[case] role: &str,
+            #[case] operation: &str,
+        ) {
+            let harness = BotHarness::connected().await;
+
+            let outcome = port(&harness)
+                .run_operation(&AccountRoleId::new(role), operation)
+                .await;
+
+            assert_eq!(outcome, Err(AccountRoleFailure::Unsupported));
+        }
+
+        #[tokio::test]
+        async fn make_moderator_success_clears_moderator_remediation() {
+            let harness = not_moderator_bot(Ok(serde_json::json!({}))).await;
+            let roles = port(&harness);
+            assert!(!bot_status(&roles).remediations.is_empty());
+
+            roles.run_operation(&bot(), MAKE_MODERATOR).await.unwrap();
+
+            assert!(bot_status(&roles).remediations.is_empty());
+        }
+
+        #[tokio::test]
+        async fn make_moderator_failure_reports_failed_with_cause_text() {
+            let harness = not_moderator_bot(bot_is_vip()).await;
+
+            let outcome = port(&harness).run_operation(&bot(), MAKE_MODERATOR).await;
+
+            assert_eq!(
+                outcome,
+                Err(AccountRoleFailure::Failed(
+                    TwitchError::BotIsVip.moderator_change_failure().into()
+                ))
+            );
+        }
+
+        #[tokio::test]
+        async fn make_moderator_failure_keeps_moderator_remediation() {
+            let harness = not_moderator_bot(bot_is_vip()).await;
+            let roles = port(&harness);
+
+            let _failed = roles.run_operation(&bot(), MAKE_MODERATOR).await;
+
+            assert!(!bot_status(&roles).remediations.is_empty());
+        }
+
+        #[tokio::test]
+        async fn make_moderator_asks_primary_sign_in_when_streamer_token_rejected() {
+            let harness = not_moderator_bot(Err(TwitchError::ReauthRequired)).await;
+
+            let outcome = port(&harness).run_operation(&bot(), MAKE_MODERATOR).await;
+
+            assert_eq!(
+                outcome,
+                Err(AccountRoleFailure::PrimarySignInRequired(
+                    TwitchError::BroadcasterReauthRequired
+                        .moderator_change_failure()
+                        .into()
+                ))
+            );
+        }
+    }
+
+    mod sign_out {
+        use super::*;
+
+        #[tokio::test]
+        async fn leaves_bot_role_absent() {
+            let harness = BotHarness::connected().await;
+            harness
+                .mount(
+                    "POST",
+                    "/revoke",
+                    ResponseTemplate::new(reqwest::StatusCode::OK),
+                )
+                .await;
+            let roles = port(&harness);
+
+            roles.sign_out(&bot()).await.unwrap();
+
+            assert_eq!(bot_status(&roles).state, AccountRoleState::Absent);
+        }
+
+        #[tokio::test]
+        async fn is_unsupported_for_foreign_role() {
+            let harness = BotHarness::connected().await;
+
+            let outcome = port(&harness).sign_out(&AccountRoleId::new("editor")).await;
+
+            assert_eq!(outcome, Err(AccountRoleFailure::Unsupported));
+        }
+
+        #[tokio::test]
+        async fn reports_failed_when_credentials_cannot_be_cleared() {
+            let harness = BotHarness::connected().await;
+            harness
+                .repo
+                .fail_loads_with(|| forge_storage::StorageError::Connection {
+                    reason: "offline".to_owned(),
+                });
+
+            let outcome = port(&harness).sign_out(&bot()).await;
+
+            assert!(
+                matches!(outcome, Err(AccountRoleFailure::Failed(_))),
+                "{outcome:?}"
+            );
+        }
+    }
+}

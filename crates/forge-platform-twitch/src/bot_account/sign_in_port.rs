@@ -83,3 +83,166 @@ fn grant_failure(error: TwitchError) -> PlatformError {
         other => other.into_platform_error(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::sync::Notify;
+    use wiremock::matchers::path;
+    use wiremock::{Mock, Request, Respond, ResponseTemplate};
+
+    use super::*;
+    use crate::auth::{DeviceTiming, TwitchAccountRole, TwitchAuthFlowConfig};
+    use crate::credentials::TWITCH_BOT_CREDENTIAL_ID;
+    use crate::test_support::SELF_USER_ID;
+    use crate::test_support::bot_account::{BotHarness, CLIENT_ID};
+    use crate::test_support::{helix_gateway_at, oauth_client_at};
+
+    const QUICK_POLL: Duration = Duration::from_millis(5);
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+
+    fn ok(body: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body)
+    }
+
+    async fn device_harness() -> BotHarness {
+        let harness = BotHarness::without_bot_row().await;
+        harness
+            .mount(
+                "POST",
+                "/device",
+                ok(serde_json::json!({
+                    "device_code": "BOT_DEVICE",
+                    "user_code": "ABCD-EFGH",
+                    "verification_uri": "https://www.twitch.tv/activate",
+                    "expires_in": 1800,
+                    "interval": 5,
+                })),
+            )
+            .await;
+        harness
+    }
+
+    async fn granting_streamer_account() -> BotHarness {
+        let harness = device_harness().await;
+        harness
+            .mount(
+                "POST",
+                "/token",
+                ok(serde_json::json!({
+                    "access_token": "GRANT_ACCESS_SENTINEL_s7",
+                    "refresh_token": "GRANT_REFRESH_SENTINEL_s7",
+                    "expires_in": 3600,
+                })),
+            )
+            .await;
+        harness
+            .mount(
+                "GET",
+                "/validate",
+                ok(serde_json::json!({
+                    "client_id": CLIENT_ID,
+                    "login": "streamer",
+                    "user_id": SELF_USER_ID,
+                    "scopes": [],
+                    "expires_in": 3600,
+                })),
+            )
+            .await;
+        harness
+            .mount(
+                "GET",
+                "/helix/users",
+                ok(serde_json::json!({ "data": [{ "id": SELF_USER_ID, "login": "streamer" }] })),
+            )
+            .await;
+        harness
+            .mount(
+                "POST",
+                "/revoke",
+                ResponseTemplate::new(reqwest::StatusCode::OK),
+            )
+            .await;
+        harness
+    }
+
+    fn quick_attempt(harness: &BotHarness) -> BotDeviceCodeAttempt {
+        BotDeviceCodeAttempt {
+            flow: TwitchAuthFlow::new(
+                oauth_client_at(&harness.server.uri(), CLIENT_ID),
+                helix_gateway_at(&harness.server.uri()),
+                TwitchAuthFlowConfig {
+                    role: TwitchAccountRole::Bot,
+                    timing: DeviceTiming {
+                        poll_interval: Some(QUICK_POLL),
+                        ..DeviceTiming::default()
+                    },
+                },
+            ),
+            bot: Arc::clone(&harness.bot),
+        }
+    }
+
+    async fn completed(
+        harness: &BotHarness,
+        cancelled: SignInCancelled,
+    ) -> Result<(), PlatformError> {
+        let mut attempt = Box::new(quick_attempt(harness));
+        attempt.start().await.unwrap();
+        tokio::time::timeout(HANG_GUARD, attempt.complete(cancelled))
+            .await
+            .expect("complete must end on its own")
+    }
+
+    fn never() -> SignInCancelled {
+        Box::pin(std::future::pending())
+    }
+
+    struct HeldPoll(Arc<Notify>);
+
+    impl Respond for HeldPoll {
+        fn respond(&self, _: &Request) -> ResponseTemplate {
+            self.0.notify_one();
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_delay(HANG_GUARD * 2)
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_refuses_streamer_own_account() {
+        let harness = granting_streamer_account().await;
+
+        let outcome = completed(&harness, never()).await;
+
+        assert!(
+            matches!(
+                outcome,
+                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Refused))
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn complete_ends_cancelled_without_storing_when_cancelled_during_poll() {
+        let harness = device_harness().await;
+        let polled = Arc::new(Notify::new());
+        Mock::given(path("/token"))
+            .respond_with(HeldPoll(Arc::clone(&polled)))
+            .mount(&harness.server)
+            .await;
+        let reached = Arc::clone(&polled);
+        let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
+
+        let outcome = completed(&harness, cancelled).await;
+
+        assert!(
+            matches!(
+                outcome,
+                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+            ),
+            "{outcome:?}"
+        );
+        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
+    }
+}

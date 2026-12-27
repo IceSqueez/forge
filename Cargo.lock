@@ -3486,6 +3486,7 @@ dependencies = [
  "futures-util",
  "regex",
  "reqwest",
+ "rstest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

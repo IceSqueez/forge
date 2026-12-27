@@ -422,11 +422,37 @@ mod tests {
         }
     }
 
+    const PLAIN_TEXT_CODES: [MessageCode; 1] = [TEST_POST_CONTENT];
+
     #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
+    fn every_plain_text_code_resolves_without_variables_in_both_languages() {
+        let en = ftl_variables(DISCORD_MESSAGES.en_ftl);
+        let uk = ftl_variables(DISCORD_MESSAGES.uk_ftl);
+        for code in PLAIN_TEXT_CODES {
+            assert!(
+                DISCORD_MESSAGES.codes.contains(&code),
+                "{code} not catalogued"
+            );
+            for (language, variables) in [(NamesLanguage::En, &en), (NamesLanguage::Uk, &uk)] {
+                assert!(
+                    DISCORD_MESSAGES.plain_text(&code, language).is_some(),
+                    "{code} has no plain text in {language:?}"
+                );
+                assert_eq!(
+                    variables.get(&code.ftl_key()),
+                    Some(&BTreeSet::new()),
+                    "{code} must not take variables in {language:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_catalogued_code_has_a_constructor_or_plain_text_reader() {
         let produced: BTreeSet<MessageCode> = every_constructor()
             .iter()
             .map(|m| m.code().clone())
+            .chain(PLAIN_TEXT_CODES)
             .collect();
         let catalogued: BTreeSet<MessageCode> = DISCORD_MESSAGES
             .codes

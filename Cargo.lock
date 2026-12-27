@@ -2884,6 +2884,7 @@ dependencies = [
  "forge-test-support",
  "forge-types",
  "reqwest",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",

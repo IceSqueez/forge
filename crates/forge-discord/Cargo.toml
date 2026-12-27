@@ -31,6 +31,7 @@ tracing = { workspace = true }
 forge-test-support = { path = "../forge-test-support" }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 reqwest = { workspace = true }
+rstest = { workspace = true }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 tempfile = { workspace = true }

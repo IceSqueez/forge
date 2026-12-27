@@ -558,4 +558,91 @@ mod tests {
 
         assert_eq!(client.webhook_names(), ["alerts"]);
     }
+
+    mod revisions {
+        use super::*;
+        use forge_platform_core::CollectionRevisions;
+
+        fn moved(revisions: &mut CollectionRevisions) -> bool {
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            let changed = std::pin::pin!(revisions.changed());
+            changed.poll(&mut context).is_ready()
+        }
+
+        async fn listed_client(creds: &Arc<MemoryCredentials>) -> Arc<DiscordClient> {
+            let client = client_with(creds);
+            client.list_webhooks().await.unwrap();
+            client
+        }
+
+        #[tokio::test]
+        async fn relisting_unchanged_storage_keeps_revision() {
+            let creds = Arc::new(MemoryCredentials::default());
+            creds.put(
+                "discord:alerts",
+                &serde_json::json!({ "url": secret_url() }).to_string(),
+            );
+            let client = listed_client(&creds).await;
+            let mut revisions = client.status_signal().subscribe();
+
+            client.list_webhooks().await.unwrap();
+
+            assert!(!moved(&mut revisions));
+        }
+
+        #[tokio::test]
+        async fn relisting_after_storage_change_bumps_revision() {
+            let creds = Arc::new(MemoryCredentials::default());
+            let client = listed_client(&creds).await;
+            let mut revisions = client.status_signal().subscribe();
+            creds.put(
+                "discord:alerts",
+                &serde_json::json!({ "url": secret_url() }).to_string(),
+            );
+
+            client.list_webhooks().await.unwrap();
+
+            assert!(moved(&mut revisions));
+        }
+
+        #[tokio::test]
+        async fn saving_bumps_revision() {
+            let creds = Arc::new(MemoryCredentials::default());
+            let client = listed_client(&creds).await;
+            let mut revisions = client.status_signal().subscribe();
+
+            client.save_webhook("alerts", &secret_url()).await.unwrap();
+
+            assert!(moved(&mut revisions));
+        }
+
+        #[tokio::test]
+        async fn deleting_bumps_revision() {
+            let creds = Arc::new(MemoryCredentials::default());
+            creds.put(
+                "discord:alerts",
+                &serde_json::json!({ "url": secret_url() }).to_string(),
+            );
+            let client = listed_client(&creds).await;
+            let mut revisions = client.status_signal().subscribe();
+
+            client.delete_webhook("alerts").await.unwrap();
+
+            assert!(moved(&mut revisions));
+        }
+
+        #[tokio::test]
+        async fn rejected_save_keeps_revision() {
+            let creds = Arc::new(MemoryCredentials::default());
+            let client = listed_client(&creds).await;
+            let mut revisions = client.status_signal().subscribe();
+
+            client
+                .save_webhook("alerts", "not a url")
+                .await
+                .unwrap_err();
+
+            assert!(!moved(&mut revisions));
+        }
+    }
 }

@@ -711,17 +711,17 @@ pub(crate) mod tests {
     const UNROUTABLE_API_BASE: &str = "https://192.0.2.1/api";
     const NEVER_LISTENING_PORT: u16 = 1;
 
-    fn refused_api_base() -> String {
+    pub(crate) fn refused_api_base() -> String {
         format!("http://127.0.0.1:{NEVER_LISTENING_PORT}/api")
     }
-    const OVER_CAP_HINT_SECS: f64 = 30.0;
+    pub(crate) const OVER_CAP_HINT_SECS: f64 = 30.0;
     const SHORT_HINT_SECS: f64 = 0.05;
 
     pub(crate) fn hook_url(host: &str, query: &str) -> String {
         format!("https://{host}/api/webhooks/{HOOK_ID}/{HOOK_TOKEN}{query}")
     }
 
-    fn hook_path() -> String {
+    pub(crate) fn hook_path() -> String {
         format!("/webhooks/{HOOK_ID}/{HOOK_TOKEN}")
     }
 
@@ -756,7 +756,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn store_hook(creds: &MemoryCredentials, name: &str, url: &str) {
+    pub(crate) fn store_hook(creds: &MemoryCredentials, name: &str, url: &str) {
         creds.put(
             &format!("{}{name}", crate::credentials::DISCORD_CRED_PREFIX),
             &serde_json::json!({ "url": url }).to_string(),
@@ -770,7 +770,7 @@ pub(crate) mod tests {
             .insert_header("x-ratelimit-reset-after", "1.0")
     }
 
-    fn make_standard_response(message_id: &str) -> ResponseTemplate {
+    pub(crate) fn make_standard_response(message_id: &str) -> ResponseTemplate {
         with_bucket_headers(
             ResponseTemplate::new(reqwest::StatusCode::OK)
                 .set_body_json(serde_json::json!({ "id": message_id })),
@@ -778,13 +778,13 @@ pub(crate) mod tests {
         )
     }
 
-    fn make_429_response(retry_after_secs: f64) -> ResponseTemplate {
+    pub(crate) fn make_429_response(retry_after_secs: f64) -> ResponseTemplate {
         ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
             .set_body_json(serde_json::json!({ "retry_after": retry_after_secs }))
             .insert_header("retry-after", retry_after_secs.to_string().as_str())
     }
 
-    fn client_at(
+    pub(crate) fn client_at(
         api_base: &str,
         publisher: &Arc<CapturingPublisher>,
         creds: &Arc<MemoryCredentials>,

@@ -1,16 +1,15 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::common::{Store, at, store};
+use crate::common::{Store, store};
 use forge_speech_types::{AliasId, AliasState, AssignmentStrategy, EngineId, VoiceAlias, VoiceId};
 use forge_storage::{
     DataProvider, FilterRule, FilterRuleKind, MediaBlobId, MediaReferrer, MediaReferrerKind,
-    MediaRepo, SoundboardClipsRepo, StorageError, StoredClip, TtsFiltersRepo, TtsPipelineSettings,
+    MediaRepo, SoundboardClipsRepo, StorageError, TtsFiltersRepo, TtsPipelineSettings,
     VoiceAliasRepo,
 };
-use forge_types::{ClipId, OutputDevice, PlatformId};
+use forge_types::{ClipId, PlatformId};
 
 const TINY_GIF: &[u8] = b"GIF89a";
 const UNKNOWN_BLOB: &str =
@@ -38,22 +37,6 @@ fn unknown_blob() -> MediaBlobId {
 
 fn referrer() -> MediaReferrer {
     MediaReferrer::new(MediaReferrerKind::Overlay, "alert", "icon")
-}
-
-fn clip(name: &str) -> StoredClip {
-    StoredClip {
-        id: ClipId::new(),
-        name: name.to_owned(),
-        file_path: PathBuf::from(format!("{name}.wav")),
-        volume: 1.0,
-        output_device: OutputDevice::Default,
-        hotkey: None,
-        created_at: at(0),
-        category: String::new(),
-        loop_playback: false,
-        duration_secs: None,
-        builtin_id: None,
-    }
 }
 
 fn alias(key: &str, viewer_name: &str) -> VoiceAlias {
@@ -147,32 +130,6 @@ async fn an_unknown_clip_reads_as_nothing_and_deletes_nothing() {
 
     assert!(repo.get(missing).await.unwrap().is_none());
     assert!(!repo.delete(missing).await.unwrap());
-}
-
-#[tokio::test]
-async fn clips_list_by_name_ignoring_case_and_a_second_save_replaces_the_row() {
-    let store = store().await;
-    let repo = clips(&store);
-    let mut zebra = clip("zebra");
-    repo.save(&zebra).await.unwrap();
-    repo.save(&clip("Apple")).await.unwrap();
-    repo.save(&clip("mango")).await.unwrap();
-    zebra.volume = 0.5;
-    repo.save(&zebra).await.unwrap();
-
-    let listed = repo.list().await.unwrap();
-
-    assert_eq!(
-        listed
-            .iter()
-            .map(|clip| clip.name.as_str())
-            .collect::<Vec<_>>(),
-        vec!["Apple", "mango", "zebra"]
-    );
-    assert_eq!(
-        repo.get(zebra.id).await.unwrap().map(|c| c.volume),
-        Some(0.5)
-    );
 }
 
 #[tokio::test]

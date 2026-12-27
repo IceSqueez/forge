@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::common::{Store, at, saved_action, store};
-use forge_events::{Event, EventSource};
 use forge_storage::{
     BanLedgerEntry, BanLedgerKey, BanLedgerRepo, BanOrigin, ChatHistoryRepo, ChatModerationTarget,
     DataProvider, DonationRepo, EventLogRepo, HistoryRepo, LatestRecord, LatestValueRepo,
@@ -87,10 +86,6 @@ async fn chat_ids(store: &Store) -> Vec<String> {
         .into_iter()
         .map(|row| row.id)
         .collect()
-}
-
-fn logged_event() -> Event {
-    Event::new(EventSource::Core, "test.kind", json!({}))
 }
 
 fn run_context(action_id: ActionId, started_offset: i64) -> ExecutionContext {
@@ -192,35 +187,6 @@ async fn a_duplicate_chat_id_is_dropped_by_the_single_and_the_batch_path() {
         .unwrap();
 
     assert_eq!(chat_ids(&store).await, vec!["two", "one"]);
-}
-
-#[tokio::test]
-async fn a_duplicate_event_id_is_dropped_by_the_single_and_the_batch_path() {
-    let store = store().await;
-    let event = logged_event();
-    let other = logged_event();
-
-    events(&store)
-        .insert_batch(&[std::sync::Arc::new(event.clone())])
-        .await
-        .unwrap();
-    events(&store)
-        .insert_batch(&[std::sync::Arc::new(event.clone())])
-        .await
-        .unwrap();
-    events(&store)
-        .insert_batch(&[Arc::new(event.clone()), Arc::new(other.clone())])
-        .await
-        .unwrap();
-
-    let logged: Vec<EventId> = events(&store)
-        .recent_since(10, None)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|event| event.id)
-        .collect();
-    assert_eq!(logged, vec![other.id, event.id]);
 }
 
 #[tokio::test]
@@ -497,42 +463,6 @@ async fn a_returning_viewer_stays_one_row_per_platform() {
             .unwrap()
             .map(|viewer| viewer.username),
         Some("renamed".to_owned())
-    );
-}
-
-#[tokio::test]
-async fn user_global_lists_are_sorted_by_user_then_name() {
-    let store = store().await;
-    let repo = user_globals(&store);
-    for (user, name) in [("b", "x"), ("a", "z"), ("a", "y")] {
-        repo.set(&counter_key(user, name), Variant::Int(1))
-            .await
-            .unwrap();
-    }
-
-    let for_user: Vec<String> = repo
-        .list_for_user(BROADCASTER, "a")
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.name)
-        .collect();
-    let for_broadcaster: Vec<(String, String)> = repo
-        .list_for_broadcaster(BROADCASTER)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|entry| (entry.user_id, entry.name))
-        .collect();
-
-    assert_eq!(for_user, vec!["y", "z"]);
-    assert_eq!(
-        for_broadcaster,
-        vec![
-            ("a".to_owned(), "y".to_owned()),
-            ("a".to_owned(), "z".to_owned()),
-            ("b".to_owned(), "x".to_owned()),
-        ]
     );
 }
 

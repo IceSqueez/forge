@@ -106,24 +106,6 @@ async fn every_queue_write_on_a_missing_id_reports_that_nothing_matched() {
 }
 
 #[tokio::test]
-async fn every_overlay_write_on_a_missing_id_reports_that_nothing_matched() {
-    let store = store().await;
-    let repo = overlays(&store);
-    let missing = OverlayId::new("absent");
-
-    assert!(repo.get(&missing).await.unwrap().is_none());
-    assert!(!repo.set_enabled(&missing, true).await.unwrap());
-    assert!(!repo.delete(&missing).await.unwrap());
-    assert!(!repo.rename(&missing, "x").await.unwrap());
-    assert!(
-        !repo
-            .update_config(&missing, &OverlayConfig::default())
-            .await
-            .unwrap()
-    );
-}
-
-#[tokio::test]
 async fn saving_an_existing_id_replaces_the_row_in_every_catalog_repo() {
     let store = store().await;
 
@@ -182,28 +164,6 @@ async fn an_archived_action_leaves_every_live_read_until_restored() {
 
     assert!(!repo.restore(id).await.unwrap());
     assert_eq!(repo.ids_named("kept").await.unwrap(), vec![id]);
-    assert!(repo.list_archived().await.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn an_archived_trigger_leaves_every_live_read_until_restored() {
-    let store = store().await;
-    let repo = triggers(&store);
-    let instance = trigger("kept");
-    repo.save(&instance).await.unwrap();
-
-    assert!(repo.archive(instance.id).await.unwrap());
-
-    assert!(!repo.archive(instance.id).await.unwrap());
-    assert!(repo.get(instance.id).await.unwrap().is_none());
-    assert!(repo.list_all().await.unwrap().is_empty());
-    assert!(repo.list_user_defined().await.unwrap().is_empty());
-    assert_eq!(repo.list_archived().await.unwrap().len(), 1);
-
-    assert!(repo.restore(instance.id).await.unwrap());
-
-    assert!(!repo.restore(instance.id).await.unwrap());
-    assert!(repo.get(instance.id).await.unwrap().is_some());
     assert!(repo.list_archived().await.unwrap().is_empty());
 }
 

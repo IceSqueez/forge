@@ -1,4 +1,4 @@
-use forge_speak_queue::{FilterMappingError, SpeakError};
+use forge_speak_queue::SpeakError;
 use forge_speech_types::{AliasState, VoiceAlias};
 use forge_tts_core::TtsError;
 use forge_ui_base::RepoFailure;
@@ -9,10 +9,6 @@ pub fn tts_failure(error: TtsError) -> RepoFailure {
 
 pub fn speak_failure(error: SpeakError) -> RepoFailure {
     crate::audio_failure::speak_failure(error)
-}
-
-pub fn filter_mapping_failure(error: FilterMappingError) -> RepoFailure {
-    crate::audio_failure::filter_mapping_failure(error)
 }
 
 #[derive(Debug, Clone, PartialEq)]

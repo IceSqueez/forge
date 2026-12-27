@@ -52,9 +52,9 @@ mod tests {
         TriggerCategory, TriggerKindDescriptor,
     };
     use forge_types::{PlatformId, TriggerConfig, Variant};
+    use rstest::rstest;
 
     use super::{trigger_form_defaults, trigger_form_specs};
-    use crate::config_form::sparse_overrides;
     use crate::test_support::{Declares, StubTrigger};
 
     const KEYWORD: FormField = FormField::Text {
@@ -91,131 +91,148 @@ mod tests {
             .count()
     }
 
-    #[test]
-    fn every_chat_family_form_gains_one_ignore_bot_toggle_after_its_own_fields() {
-        for family in [ChatTriggerFamily::Message, ChatTriggerFamily::Command] {
+    fn follow() -> Option<StubTrigger> {
+        Some(follow_trigger())
+    }
+
+    fn as_descriptor(descriptor: &Option<StubTrigger>) -> Option<&dyn TriggerKindDescriptor> {
+        descriptor
+            .as_ref()
+            .map(|descriptor| descriptor as &dyn TriggerKindDescriptor)
+    }
+
+    mod trigger_form_specs {
+        use super::*;
+
+        #[rstest]
+        #[case::message(ChatTriggerFamily::Message)]
+        #[case::command(ChatTriggerFamily::Command)]
+        fn chat_family_keeps_own_fields_first(#[case] family: ChatTriggerFamily) {
             let descriptor = chat_trigger(family);
 
             let specs = trigger_form_specs(Some(&descriptor as &dyn TriggerKindDescriptor));
 
-            assert_eq!(
-                specs.first().map(FormField::key),
-                Some("keyword"),
-                "{family:?}"
-            );
+            assert_eq!(specs.first().map(FormField::key), Some("keyword"));
+        }
+
+        #[rstest]
+        #[case::message(ChatTriggerFamily::Message)]
+        #[case::command(ChatTriggerFamily::Command)]
+        fn chat_family_appends_one_ignore_bot_toggle_last(#[case] family: ChatTriggerFamily) {
+            let descriptor = chat_trigger(family);
+
+            let specs = trigger_form_specs(Some(&descriptor as &dyn TriggerKindDescriptor));
+
             assert!(
-                matches!(specs.last(), Some(FormField::Toggle { key, .. }) if *key == IGNORE_BOT_MESSAGES_KEY),
-                "{family:?}"
+                matches!(specs.last(), Some(FormField::Toggle { key, .. }) if *key == IGNORE_BOT_MESSAGES_KEY)
             );
-            assert_eq!(bot_toggles(&specs), 1, "{family:?}");
+            assert_eq!(bot_toggles(&specs), 1);
         }
-    }
 
-    #[test]
-    fn chat_family_form_defaults_ignore_the_bot() {
-        let descriptor = chat_trigger(ChatTriggerFamily::Message);
-
-        let defaults = trigger_form_defaults(Some(&descriptor as &dyn TriggerKindDescriptor));
-
-        assert_eq!(
-            defaults.get(IGNORE_BOT_MESSAGES_KEY),
-            Some(&Variant::Bool(true))
-        );
-    }
-
-    #[test]
-    fn non_chat_and_unknown_kinds_get_no_bot_toggle_or_default() {
-        let follow = follow_trigger();
-        for descriptor in [Some(&follow as &dyn TriggerKindDescriptor), None] {
-            let specs = trigger_form_specs(descriptor);
-            let defaults = trigger_form_defaults(descriptor);
-
-            assert_eq!(bot_toggles(&specs), 0);
-            assert!(!defaults.contains_key(IGNORE_BOT_MESSAGES_KEY));
+        #[rstest]
+        #[case::non_chat(follow())]
+        #[case::unknown(None)]
+        fn offers_no_bot_toggle_outside_chat(#[case] descriptor: Option<StubTrigger>) {
+            assert_eq!(
+                bot_toggles(&trigger_form_specs(as_descriptor(&descriptor))),
+                0
+            );
         }
-    }
 
-    #[test]
-    fn a_descriptor_declaring_the_toggle_itself_keeps_its_field_and_default() {
-        let declared = FormField::Toggle {
-            key: IGNORE_BOT_MESSAGES_KEY,
-            label: "Skip bot",
-        };
-        let descriptor = chat_trigger(ChatTriggerFamily::Command)
-            .with_fields(vec![declared])
-            .with_defaults(TriggerConfig::from([(
-                IGNORE_BOT_MESSAGES_KEY.to_owned(),
-                Variant::Bool(false),
-            )]));
-        let descriptor = &descriptor as &dyn TriggerKindDescriptor;
+        #[test]
+        fn keeps_descriptor_declared_toggle_without_duplicate() {
+            let descriptor = self_declaring_trigger();
 
-        let specs = trigger_form_specs(Some(descriptor));
-        let defaults = trigger_form_defaults(Some(descriptor));
+            let specs = trigger_form_specs(Some(&descriptor as &dyn TriggerKindDescriptor));
 
-        assert!(
-            matches!(
+            assert!(matches!(
                 specs.as_slice(),
                 [FormField::Toggle {
                     label: "Skip bot",
                     ..
                 }]
-            ),
-            "the descriptor's own toggle must not be duplicated"
-        );
-        assert_eq!(
-            defaults.get(IGNORE_BOT_MESSAGES_KEY),
-            Some(&Variant::Bool(false))
-        );
-    }
+            ));
+        }
 
-    #[test]
-    fn saving_a_chat_trigger_stores_the_bot_option_only_when_switched_off() {
-        let descriptor = chat_trigger(ChatTriggerFamily::Message);
-        let defaults = trigger_form_defaults(Some(&descriptor as &dyn TriggerKindDescriptor));
-        let mut switched_off = defaults.clone();
-        switched_off.insert(IGNORE_BOT_MESSAGES_KEY.to_owned(), Variant::Bool(false));
-
-        let untouched = sparse_overrides(&defaults, &defaults);
-        let off = sparse_overrides(&defaults, &switched_off);
-
-        assert!(untouched.is_empty());
-        assert_eq!(
-            off,
-            TriggerConfig::from([(IGNORE_BOT_MESSAGES_KEY.to_owned(), Variant::Bool(false))])
-        );
-    }
-
-    #[test]
-    fn the_bot_toggle_is_offered_only_where_a_twitch_bot_message_can_arrive() {
-        for (contract, offered) in [
-            (KindPlatformContract::Universal, true),
-            (
-                KindPlatformContract::PlatformSpecific(PlatformId::Twitch),
-                true,
-            ),
-            (
-                KindPlatformContract::PlatformSpecific(PlatformId::Kick),
-                false,
-            ),
-            (
-                KindPlatformContract::PlatformSpecific(PlatformId::YouTube),
-                false,
-            ),
-        ] {
+        #[rstest]
+        #[case::universal(KindPlatformContract::Universal, true)]
+        #[case::twitch(KindPlatformContract::PlatformSpecific(PlatformId::Twitch), true)]
+        #[case::kick(KindPlatformContract::PlatformSpecific(PlatformId::Kick), false)]
+        #[case::youtube(KindPlatformContract::PlatformSpecific(PlatformId::YouTube), false)]
+        fn offers_bot_toggle_only_where_twitch_bot_can_post(
+            #[case] contract: KindPlatformContract,
+            #[case] offered: bool,
+        ) {
             let descriptor = chat_trigger(ChatTriggerFamily::Message).with_contract(contract);
-            let descriptor = &descriptor as &dyn TriggerKindDescriptor;
 
-            let specs = trigger_form_specs(Some(descriptor));
-            let defaults = trigger_form_defaults(Some(descriptor));
+            let specs = trigger_form_specs(Some(&descriptor as &dyn TriggerKindDescriptor));
+
+            assert_eq!(bot_toggles(&specs) == 1, offered);
+        }
+    }
+
+    mod trigger_form_defaults {
+        use super::*;
+
+        #[test]
+        fn chat_family_ignores_bot() {
+            let descriptor = chat_trigger(ChatTriggerFamily::Message);
+
+            let defaults = trigger_form_defaults(Some(&descriptor as &dyn TriggerKindDescriptor));
 
             assert_eq!(
-                (
-                    bot_toggles(&specs) == 1,
-                    defaults.contains_key(IGNORE_BOT_MESSAGES_KEY)
-                ),
-                (offered, offered),
-                "{contract:?}"
+                defaults.get(IGNORE_BOT_MESSAGES_KEY),
+                Some(&Variant::Bool(true))
             );
         }
+
+        #[rstest]
+        #[case::non_chat(follow())]
+        #[case::unknown(None)]
+        fn sets_no_bot_default_outside_chat(#[case] descriptor: Option<StubTrigger>) {
+            let defaults = trigger_form_defaults(as_descriptor(&descriptor));
+
+            assert!(!defaults.contains_key(IGNORE_BOT_MESSAGES_KEY));
+        }
+
+        #[test]
+        fn keeps_descriptor_declared_default() {
+            let descriptor = self_declaring_trigger();
+
+            let defaults = trigger_form_defaults(Some(&descriptor as &dyn TriggerKindDescriptor));
+
+            assert_eq!(
+                defaults.get(IGNORE_BOT_MESSAGES_KEY),
+                Some(&Variant::Bool(false))
+            );
+        }
+
+        #[rstest]
+        #[case::universal(KindPlatformContract::Universal, true)]
+        #[case::twitch(KindPlatformContract::PlatformSpecific(PlatformId::Twitch), true)]
+        #[case::kick(KindPlatformContract::PlatformSpecific(PlatformId::Kick), false)]
+        #[case::youtube(KindPlatformContract::PlatformSpecific(PlatformId::YouTube), false)]
+        fn sets_bot_default_only_where_twitch_bot_can_post(
+            #[case] contract: KindPlatformContract,
+            #[case] offered: bool,
+        ) {
+            let descriptor = chat_trigger(ChatTriggerFamily::Message).with_contract(contract);
+
+            let defaults = trigger_form_defaults(Some(&descriptor as &dyn TriggerKindDescriptor));
+
+            assert_eq!(defaults.contains_key(IGNORE_BOT_MESSAGES_KEY), offered);
+        }
+    }
+
+    fn self_declaring_trigger() -> StubTrigger {
+        chat_trigger(ChatTriggerFamily::Command)
+            .with_fields(vec![FormField::Toggle {
+                key: IGNORE_BOT_MESSAGES_KEY,
+                label: "Skip bot",
+            }])
+            .with_defaults(TriggerConfig::from([(
+                IGNORE_BOT_MESSAGES_KEY.to_owned(),
+                Variant::Bool(false),
+            )]))
     }
 }

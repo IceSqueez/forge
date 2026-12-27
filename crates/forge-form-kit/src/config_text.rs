@@ -40,6 +40,8 @@ fn is_scalar(value: &Variant) -> bool {
 mod tests {
     use std::collections::BTreeMap;
 
+    use rstest::rstest;
+
     use super::*;
 
     fn text(s: &str) -> Variant {
@@ -56,72 +58,83 @@ mod tests {
         ]))
     }
 
-    #[test]
-    fn editable_text_renders_each_shape_as_editable_source() {
-        for (value, expected) in [
-            (
-                Variant::Array(vec![text("one"), Variant::Int(2), Variant::Float(2.5)]),
-                "one\n2\n2.5",
-            ),
-            (Variant::Array(vec![]), ""),
-            (
-                Variant::Array(vec![Variant::Array(vec![Variant::Int(1)]), text("b")]),
-                "[\n  [\n    1\n  ],\n  \"b\"\n]",
-            ),
-            (
-                object(),
-                "{\n  \"a\": 1,\n  \"list\": [\n    \"x\",\n    true\n  ]\n}",
-            ),
-            (Variant::Object(BTreeMap::new()), "{}"),
-            (text("line one\nline two"), "line one\nline two"),
-            (Variant::Int(-7), "-7"),
-            (Variant::Bool(false), "false"),
-        ] {
-            assert_eq!(editable_text(&value), expected, "{value:?}");
-        }
+    fn nested_array() -> Variant {
+        Variant::Array(vec![Variant::Array(vec![Variant::Int(1)]), text("b")])
     }
 
-    #[test]
-    fn editable_line_renders_containers_as_compact_json() {
-        for (value, expected) in [
-            (object(), r#"{"a":1,"list":["x",true]}"#),
-            (Variant::Object(BTreeMap::new()), "{}"),
-            (
-                Variant::Array(vec![text("a"), Variant::Int(1)]),
-                r#"["a",1]"#,
-            ),
-            (text("plain"), "plain"),
-            (Variant::Float(0.25), "0.25"),
-        ] {
-            assert_eq!(editable_line(&value), expected, "{value:?}");
-        }
-    }
+    mod editable_text {
+        use super::*;
 
-    #[test]
-    fn container_text_parses_back_to_the_same_value() {
-        for value in [
+        #[rstest]
+        #[case::flat_array_one_item_per_line(
+            Variant::Array(vec![text("one"), Variant::Int(2), Variant::Float(2.5)]),
+            "one\n2\n2.5"
+        )]
+        #[case::empty_array(Variant::Array(vec![]), "")]
+        #[case::nested_array_as_pretty_json(nested_array(), "[\n  [\n    1\n  ],\n  \"b\"\n]")]
+        #[case::object_as_pretty_json(
             object(),
-            Variant::Array(vec![Variant::Array(vec![Variant::Int(1)]), text("b")]),
-        ] {
-            for rendered in [editable_text(&value), editable_line(&value)] {
-                let json: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-                assert_eq!(Variant::from_plain_json(json).unwrap(), value, "{rendered}");
-            }
+            "{\n  \"a\": 1,\n  \"list\": [\n    \"x\",\n    true\n  ]\n}"
+        )]
+        #[case::empty_object(Variant::Object(BTreeMap::new()), "{}")]
+        #[case::multiline_string(text("line one\nline two"), "line one\nline two")]
+        #[case::negative_int(Variant::Int(-7), "-7")]
+        #[case::bool(Variant::Bool(false), "false")]
+        fn renders_shape_as_editable_source(#[case] value: Variant, #[case] expected: &str) {
+            assert_eq!(editable_text(&value), expected);
         }
     }
 
-    #[test]
-    fn a_stored_number_is_shown_one_higher_and_anything_else_is_left_alone() {
-        for (stored, shown) in [
-            ("0", "1"),
-            ("15", "16"),
-            (" 3 ", "4"),
-            ("-1", "0"),
-            ("", ""),
-            ("%channel%", "%channel%"),
-            ("1.5", "1.5"),
-        ] {
-            assert_eq!(shown_one_based(stored), shown, "{stored:?}");
+    mod editable_line {
+        use super::*;
+
+        #[rstest]
+        #[case::object(object(), r#"{"a":1,"list":["x",true]}"#)]
+        #[case::empty_object(Variant::Object(BTreeMap::new()), "{}")]
+        #[case::array(Variant::Array(vec![text("a"), Variant::Int(1)]), r#"["a",1]"#)]
+        #[case::string(text("plain"), "plain")]
+        #[case::float(Variant::Float(0.25), "0.25")]
+        fn renders_containers_as_compact_json(#[case] value: Variant, #[case] expected: &str) {
+            assert_eq!(editable_line(&value), expected);
+        }
+    }
+
+    mod container_text {
+        use super::*;
+
+        #[rstest]
+        #[case::object_text(object(), editable_text)]
+        #[case::object_line(object(), editable_line)]
+        #[case::nested_array_text(nested_array(), editable_text)]
+        #[case::nested_array_line(nested_array(), editable_line)]
+        fn parses_back_to_same_value(
+            #[case] value: Variant,
+            #[case] render: fn(&Variant) -> String,
+        ) {
+            let json: serde_json::Value = serde_json::from_str(&render(&value)).unwrap();
+
+            assert_eq!(Variant::from_plain_json(json).unwrap(), value);
+        }
+    }
+
+    mod shown_one_based {
+        use super::*;
+
+        #[rstest]
+        #[case::zero("0", "1")]
+        #[case::positive("15", "16")]
+        #[case::padded(" 3 ", "4")]
+        #[case::negative("-1", "0")]
+        fn adds_one_to_stored_number(#[case] stored: &str, #[case] shown: &str) {
+            assert_eq!(shown_one_based(stored), shown);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::placeholder("%channel%")]
+        #[case::fraction("1.5")]
+        fn leaves_non_integer_text_unchanged(#[case] stored: &str) {
+            assert_eq!(shown_one_based(stored), stored);
         }
     }
 }

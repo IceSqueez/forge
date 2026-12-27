@@ -25,6 +25,7 @@ pub fn option_hint_text(hint: &OptionHint) -> String {
 #[cfg(test)]
 mod tests {
     use forge_storage::Language;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{install_language, message_in};
@@ -33,71 +34,59 @@ mod tests {
         text.replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    #[test]
-    fn every_failure_kind_shows_its_own_forge_message_never_the_integration_text() {
-        const INTEGRATION_TEXT: &str = "obs said: scene collection locked";
-        install_language(Language::Uk);
-        for (failure, key) in [
-            (
-                CollectionFailure::NotConnected,
-                "integration_qa_field_unavailable",
-            ),
-            (
-                CollectionFailure::Unauthorized,
-                "integration_qa_options_unauthorized",
-            ),
-            (
-                CollectionFailure::RateLimited,
-                "integration_qa_options_rate_limited",
-            ),
-            (
-                CollectionFailure::InvalidInput {
-                    field: Some("scene".to_owned()),
-                    message: forge_types::MessageRef::new(forge_types::MessageCode::from_static(
-                        "obs",
-                        "scene_not_in_obs",
-                    )),
-                },
-                "integration_qa_options_rejected",
-            ),
-            (
-                CollectionFailure::Transport,
-                "integration_qa_options_transport",
-            ),
-            (
-                CollectionFailure::NotOwned,
-                "integration_qa_options_not_listable",
-            ),
-            (
-                CollectionFailure::CapacityReached,
-                "integration_qa_options_not_listable",
-            ),
-            (
-                CollectionFailure::NotEligible,
-                "integration_qa_options_not_listable",
-            ),
-        ] {
-            let expected = message_in(Language::Uk, key);
-            let shown = option_failure_message(&failure);
+    mod option_failure_message {
+        use super::*;
 
+        #[rstest]
+        #[case::not_connected(CollectionFailure::NotConnected, "integration_qa_field_unavailable")]
+        #[case::unauthorized(
+            CollectionFailure::Unauthorized,
+            "integration_qa_options_unauthorized"
+        )]
+        #[case::rate_limited(CollectionFailure::RateLimited, "integration_qa_options_rate_limited")]
+        #[case::invalid_input(
+            CollectionFailure::InvalidInput {
+                field: Some("scene".to_owned()),
+                message: forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+                    "obs",
+                    "scene_not_in_obs",
+                )),
+            },
+            "integration_qa_options_rejected"
+        )]
+        #[case::transport(CollectionFailure::Transport, "integration_qa_options_transport")]
+        #[case::not_owned(CollectionFailure::NotOwned, "integration_qa_options_not_listable")]
+        #[case::capacity_reached(
+            CollectionFailure::CapacityReached,
+            "integration_qa_options_not_listable"
+        )]
+        #[case::not_eligible(CollectionFailure::NotEligible, "integration_qa_options_not_listable")]
+        fn shows_forge_message_of_failure_kind(
+            #[case] failure: CollectionFailure,
+            #[case] key: &str,
+        ) {
+            install_language(Language::Uk);
+            let expected = message_in(Language::Uk, key);
             assert_ne!(expected, key, "uk {key} is missing");
-            assert_eq!(shown, expected, "{failure:?}");
-            assert!(!shown.contains(INTEGRATION_TEXT), "{failure:?}");
+
+            assert_eq!(option_failure_message(&failure), expected);
         }
     }
 
-    #[test]
-    fn a_hint_resolves_through_the_ui_bundle_with_its_arguments() {
-        install_language(Language::Uk);
-        for (hint, expected) in [
-            (
-                OptionHint::new("option_hint_current_scene").arg("scene", "Main"),
-                "Зараз: Main (В ЕФІРІ)",
-            ),
-            (OptionHint::new("option_hint_live"), "в ефірі"),
-            (OptionHint::new("option_hint_hidden"), "приховане"),
-        ] {
-            assert_eq!(plain(option_hint_text(&hint)), expected, "{}", hint.key);
+    mod option_hint_text {
+        use super::*;
+
+        #[rstest]
+        #[case::with_argument(
+            OptionHint::new("option_hint_current_scene").arg("scene", "Main"),
+            "Зараз: Main (В ЕФІРІ)"
+        )]
+        #[case::live(OptionHint::new("option_hint_live"), "в ефірі")]
+        #[case::hidden(OptionHint::new("option_hint_hidden"), "приховане")]
+        fn resolves_through_ui_bundle(#[case] hint: OptionHint, #[case] expected: &str) {
+            install_language(Language::Uk);
+
+            assert_eq!(plain(option_hint_text(&hint)), expected);
         }
     }
 }

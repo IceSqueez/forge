@@ -171,6 +171,7 @@ fn duration_unit_label(unit: &str) -> String {
 mod tests {
     use super::*;
     use forge_registry::{AmountUnit, UnitAmountBounds};
+    use rstest::rstest;
 
     const KEY: &str = "timeout_ms";
     const UNIT_KEY: &str = "delay_unit";
@@ -212,197 +213,216 @@ mod tests {
         (unit.to_owned(), amount.to_owned())
     }
 
-    #[test]
-    fn a_stored_duration_seeds_in_the_largest_unit_that_shows_it_exactly() {
-        for (scale, millis, expected) in [
-            (POLL, 500, pair(DURATION_UNIT_MILLISECONDS, "500")),
-            (TIMEOUT, 30_000, pair(DURATION_UNIT_SECONDS, "30")),
-            (TIMEOUT, 120_000, pair(DURATION_UNIT_MINUTES, "2")),
-            (TIMEOUT, 1_500, pair(DURATION_UNIT_MILLISECONDS, "1500")),
-            (TIMEOUT, 0, pair(DURATION_UNIT_MILLISECONDS, "0")),
-            (BAN, 600, pair(DURATION_UNIT_MINUTES, "10")),
-            (BAN, 86_400, pair(DURATION_UNIT_DAYS, "1")),
-            (BAN, 0, pair(DURATION_UNIT_SECONDS, "0")),
-            (INTERVAL, 90, pair(DURATION_UNIT_MINUTES, "90")),
-            (INTERVAL, 120, pair(DURATION_UNIT_HOURS, "2")),
-        ] {
+    mod seed {
+        use super::*;
+
+        #[rstest]
+        #[case::poll_millis(POLL, 500, DURATION_UNIT_MILLISECONDS, "500")]
+        #[case::timeout_seconds(TIMEOUT, 30_000, DURATION_UNIT_SECONDS, "30")]
+        #[case::timeout_minutes(TIMEOUT, 120_000, DURATION_UNIT_MINUTES, "2")]
+        #[case::timeout_inexact_seconds_stay_millis(
+            TIMEOUT,
+            1_500,
+            DURATION_UNIT_MILLISECONDS,
+            "1500"
+        )]
+        #[case::timeout_zero(TIMEOUT, 0, DURATION_UNIT_MILLISECONDS, "0")]
+        #[case::ban_minutes(BAN, 600, DURATION_UNIT_MINUTES, "10")]
+        #[case::ban_days(BAN, 86_400, DURATION_UNIT_DAYS, "1")]
+        #[case::ban_zero(BAN, 0, DURATION_UNIT_SECONDS, "0")]
+        #[case::interval_inexact_hours_stay_minutes(INTERVAL, 90, DURATION_UNIT_MINUTES, "90")]
+        #[case::interval_hours(INTERVAL, 120, DURATION_UNIT_HOURS, "2")]
+        fn picks_largest_exact_unit(
+            #[case] scale: AmountScale,
+            #[case] stored_amount: i64,
+            #[case] unit: &str,
+            #[case] amount: &str,
+        ) {
             assert_eq!(
-                shown(scale, Some(Variant::Int(millis))),
-                expected,
-                "{millis} in {scale:?}"
+                shown(scale, Some(Variant::Int(stored_amount))),
+                pair(unit, amount)
+            );
+        }
+
+        #[test]
+        fn reads_numeric_text_like_number() {
+            assert_eq!(
+                shown(TIMEOUT, Some(Variant::String(" 2000 ".to_owned()))),
+                pair(DURATION_UNIT_SECONDS, "2")
+            );
+        }
+
+        #[rstest]
+        #[case::missing(None, "")]
+        #[case::placeholder(Some(Variant::String("%delay%".to_owned())), "%delay%")]
+        fn keeps_non_number_verbatim_in_first_unit(
+            #[case] value: Option<Variant>,
+            #[case] amount: &str,
+        ) {
+            assert_eq!(
+                shown(TIMEOUT, value),
+                pair(DURATION_UNIT_MILLISECONDS, amount)
             );
         }
     }
 
-    #[test]
-    fn a_duration_stored_as_numeric_text_seeds_like_the_number() {
-        assert_eq!(
-            shown(TIMEOUT, Some(Variant::String(" 2000 ".to_owned()))),
-            pair(DURATION_UNIT_SECONDS, "2")
-        );
-    }
+    mod amount_after_unit_switch {
+        use super::*;
 
-    #[test]
-    fn a_missing_or_non_numeric_duration_seeds_verbatim_in_the_first_unit() {
-        for (value, amount) in [
-            (None, ""),
-            (Some(Variant::String("%delay%".to_owned())), "%delay%"),
-        ] {
-            assert_eq!(
-                shown(TIMEOUT, value.clone()),
-                pair(DURATION_UNIT_MILLISECONDS, amount),
-                "stored {value:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn switching_a_duration_unit_converts_the_typed_amount_to_the_nearest_whole_amount() {
-        for (typed, from, to, expected) in [
-            (
-                "2",
-                DURATION_UNIT_SECONDS,
-                DURATION_UNIT_MILLISECONDS,
-                "2000",
-            ),
-            (" 3 ", DURATION_UNIT_MINUTES, DURATION_UNIT_SECONDS, "180"),
-            (
-                "1500",
-                DURATION_UNIT_MILLISECONDS,
-                DURATION_UNIT_SECONDS,
-                "2",
-            ),
-        ] {
+        #[rstest]
+        #[case::seconds_to_millis("2", DURATION_UNIT_SECONDS, DURATION_UNIT_MILLISECONDS, "2000")]
+        #[case::padded_minutes_to_seconds(
+            " 3 ",
+            DURATION_UNIT_MINUTES,
+            DURATION_UNIT_SECONDS,
+            "180"
+        )]
+        #[case::millis_rounded_to_seconds(
+            "1500",
+            DURATION_UNIT_MILLISECONDS,
+            DURATION_UNIT_SECONDS,
+            "2"
+        )]
+        fn converts_to_nearest_whole_amount(
+            #[case] typed: &str,
+            #[case] from: &str,
+            #[case] to: &str,
+            #[case] expected: &str,
+        ) {
             assert_eq!(
                 TIMEOUT.amount_after_unit_switch(typed, from, to),
-                Some(expected.to_owned()),
-                "{typed:?} {from} -> {to}"
+                Some(expected.to_owned())
             );
         }
-    }
 
-    #[test]
-    fn switching_units_leaves_non_numeric_text_and_stored_unit_amounts_untouched() {
-        for (scale, typed) in [(TIMEOUT, "%delay%"), (TIMEOUT, ""), (STORED_UNIT, "2")] {
+        #[rstest]
+        #[case::placeholder(TIMEOUT, "%delay%")]
+        #[case::empty(TIMEOUT, "")]
+        #[case::stored_unit_scale(STORED_UNIT, "2")]
+        fn leaves_amount_untouched(#[case] scale: AmountScale, #[case] typed: &str) {
             assert_eq!(
                 scale.amount_after_unit_switch(typed, "seconds", "minutes"),
-                None,
-                "{scale:?} typed {typed:?}"
+                None
             );
         }
     }
 
-    #[test]
-    fn a_duration_stores_only_its_base_unit_amount_under_its_own_key() {
-        for (scale, unit, amount, expected) in [
-            (TIMEOUT, DURATION_UNIT_MINUTES, 2, 120_000),
-            (BAN, DURATION_UNIT_MINUTES, 2, 120),
-            (INTERVAL, DURATION_UNIT_HOURS, 24, 1_440),
-        ] {
+    mod stored_values {
+        use super::*;
+
+        #[rstest]
+        #[case::timeout_minutes(TIMEOUT, DURATION_UNIT_MINUTES, 2, 120_000)]
+        #[case::ban_minutes(BAN, DURATION_UNIT_MINUTES, 2, 120)]
+        #[case::interval_hours(INTERVAL, DURATION_UNIT_HOURS, 24, 1_440)]
+        fn duration_stores_base_unit_amount_under_own_key(
+            #[case] scale: AmountScale,
+            #[case] unit: &str,
+            #[case] amount: i64,
+            #[case] expected: i64,
+        ) {
             assert_eq!(
                 scale.stored_values(KEY, unit, Some(amount)),
-                [(KEY.to_owned(), Variant::Int(expected))],
-                "{amount} {unit} in {scale:?}"
+                [(KEY.to_owned(), Variant::Int(expected))]
             );
         }
-    }
 
-    #[test]
-    fn a_duration_with_no_parsed_amount_stores_nothing() {
-        assert!(
-            TIMEOUT
-                .stored_values(KEY, DURATION_UNIT_SECONDS, None)
-                .is_empty()
-        );
-    }
+        #[test]
+        fn duration_without_parsed_amount_stores_nothing() {
+            assert!(
+                TIMEOUT
+                    .stored_values(KEY, DURATION_UNIT_SECONDS, None)
+                    .is_empty()
+            );
+        }
 
-    #[test]
-    fn a_unit_amount_stores_its_unit_and_its_amount_under_their_own_keys() {
-        for (amount, expected) in [
-            (
-                Some(2),
+        #[test]
+        fn unit_amount_stores_unit_beside_amount() {
+            assert_eq!(
+                STORED_UNIT.stored_values(KEY, "minutes", Some(2)),
                 vec![
                     (UNIT_KEY.to_owned(), Variant::String("minutes".to_owned())),
                     (KEY.to_owned(), Variant::Int(2)),
-                ],
-            ),
-            (
-                None,
-                vec![(UNIT_KEY.to_owned(), Variant::String("minutes".to_owned()))],
-            ),
-        ] {
-            assert_eq!(
-                STORED_UNIT.stored_values(KEY, "minutes", amount),
-                expected,
-                "amount {amount:?}"
+                ]
             );
         }
-    }
 
-    #[test]
-    fn saving_an_unedited_duration_writes_back_the_same_stored_amount() {
-        for (scale, millis) in [
-            (POLL, 100),
-            (POLL, 500),
-            (POLL, 30_000),
-            (TIMEOUT, 1_500),
-            (TIMEOUT, 90_000),
-            (TIMEOUT, 120_000),
-            (TIMEOUT, 600_000),
-            (TIMEOUT, 0),
-            (BAN, 1),
-            (BAN, 90),
-            (BAN, 3_600),
-            (BAN, 1_209_600),
-            (BAN, 0),
-            (INTERVAL, 1),
-            (INTERVAL, 30),
-            (INTERVAL, 90),
-            (INTERVAL, 1_440),
-        ] {
-            let AmountSeed { unit, amount } = scale.seed(KEY, &stored(Some(Variant::Int(millis))));
+        #[test]
+        fn unit_amount_without_amount_stores_only_unit() {
+            assert_eq!(
+                STORED_UNIT.stored_values(KEY, "minutes", None),
+                vec![(UNIT_KEY.to_owned(), Variant::String("minutes".to_owned()))]
+            );
+        }
+
+        #[rstest]
+        #[case::poll_min(POLL, 100)]
+        #[case::poll_mid(POLL, 500)]
+        #[case::poll_max(POLL, 30_000)]
+        #[case::timeout_inexact(TIMEOUT, 1_500)]
+        #[case::timeout_ninety_seconds(TIMEOUT, 90_000)]
+        #[case::timeout_two_minutes(TIMEOUT, 120_000)]
+        #[case::timeout_max(TIMEOUT, 600_000)]
+        #[case::timeout_zero(TIMEOUT, 0)]
+        #[case::ban_min(BAN, 1)]
+        #[case::ban_ninety_seconds(BAN, 90)]
+        #[case::ban_hour(BAN, 3_600)]
+        #[case::ban_max(BAN, 1_209_600)]
+        #[case::ban_zero(BAN, 0)]
+        #[case::interval_min(INTERVAL, 1)]
+        #[case::interval_half_hour(INTERVAL, 30)]
+        #[case::interval_ninety_minutes(INTERVAL, 90)]
+        #[case::interval_max(INTERVAL, 1_440)]
+        fn unedited_duration_writes_back_stored_amount(
+            #[case] scale: AmountScale,
+            #[case] stored_amount: i64,
+        ) {
+            let AmountSeed { unit, amount } =
+                scale.seed(KEY, &stored(Some(Variant::Int(stored_amount))));
             let amount = amount.parse::<i64>().ok();
 
             assert_eq!(
                 scale.stored_values(KEY, &unit, amount),
-                [(KEY.to_owned(), Variant::Int(millis))],
-                "{millis} in {scale:?} shown as {amount:?} {unit}"
+                [(KEY.to_owned(), Variant::Int(stored_amount))]
             );
         }
     }
 
-    #[test]
-    fn stored_delay_units_read_in_ukrainian_instead_of_the_wire_value() {
-        crate::test_support::install_language(forge_storage::Language::Uk);
-        let delay = AmountScale::StoredUnit {
-            unit_key: UNIT_KEY,
-            bounds: UnitAmountBounds {
-                min: 1,
-                max_base_units: 1_440,
-                units: &[
-                    AmountUnit {
-                        value: "minutes",
-                        base_units: 1,
-                    },
-                    AmountUnit {
-                        value: "hours",
-                        base_units: 60,
-                    },
-                    AmountUnit {
-                        value: "days",
-                        base_units: 1_440,
-                    },
-                ],
-            },
-        };
+    mod unit_options {
+        use super::*;
 
-        assert_eq!(
-            delay.unit_options(),
-            vec![
-                ChoiceOption::new("minutes", "Хвилини"),
-                ChoiceOption::new("hours", "Години"),
-                ChoiceOption::new("days", "Дні"),
-            ]
-        );
+        #[test]
+        fn stored_delay_units_read_in_ukrainian() {
+            crate::test_support::install_language(forge_storage::Language::Uk);
+            let delay = AmountScale::StoredUnit {
+                unit_key: UNIT_KEY,
+                bounds: UnitAmountBounds {
+                    min: 1,
+                    max_base_units: 1_440,
+                    units: &[
+                        AmountUnit {
+                            value: "minutes",
+                            base_units: 1,
+                        },
+                        AmountUnit {
+                            value: "hours",
+                            base_units: 60,
+                        },
+                        AmountUnit {
+                            value: "days",
+                            base_units: 1_440,
+                        },
+                    ],
+                },
+            };
+
+            assert_eq!(
+                delay.unit_options(),
+                vec![
+                    ChoiceOption::new("minutes", "Хвилини"),
+                    ChoiceOption::new("hours", "Години"),
+                    ChoiceOption::new("days", "Дні"),
+                ]
+            );
+        }
     }
 }

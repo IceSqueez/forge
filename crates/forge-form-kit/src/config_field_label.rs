@@ -77,6 +77,7 @@ mod tests {
     use super::*;
     use forge_components::{CatalogLanguage, install_thread_language};
     use forge_storage::Language;
+    use rstest::rstest;
     use std::collections::BTreeSet;
 
     use crate::test_support::every_registry_entry;
@@ -277,20 +278,6 @@ field_label_k3 = Global
             .collect()
     }
 
-    #[test]
-    fn row_label_uses_the_label_at_the_row_index_or_falls_back_to_the_field_key() {
-        let labels = vec![SharedString::from("Канал")];
-        let field = ConfigField::Hint {
-            key: "cases".to_owned(),
-        };
-        for (index, expected) in [(0, "Канал"), (1, "cases")] {
-            assert_eq!(
-                row_label(&labels, index, &field),
-                SharedString::from(expected)
-            );
-        }
-    }
-
     fn labelled_form() -> Vec<FormField> {
         vec![
             FormField::Text {
@@ -330,126 +317,214 @@ field_label_k3 = Global
         ]
     }
 
-    #[test]
-    fn form_field_label_names_any_declared_key_by_its_short_english_label() {
-        install_language(Language::En);
-        let fields = labelled_form();
-        for (key, expected) in [
-            ("scene", Some("Scene")),
-            ("from_user", Some("From user")),
-            ("only_live", Some("Only while live")),
-            ("pattern", Some("Match text")),
-            ("amount", Some("Timeout length")),
-            ("amount_unit", Some("Timeout length")),
-            ("hint_only", None),
-            ("not_on_form", None),
-        ] {
+    mod row_label {
+        use super::*;
+
+        fn hint() -> ConfigField {
+            ConfigField::Hint {
+                key: "cases".to_owned(),
+            }
+        }
+
+        #[test]
+        fn uses_label_at_row_index() {
+            let labels = vec![SharedString::from("Канал")];
+
+            assert_eq!(row_label(&labels, 0, &hint()), SharedString::from("Канал"));
+        }
+
+        #[test]
+        fn falls_back_to_field_key_past_labels() {
+            let labels = vec![SharedString::from("Канал")];
+
+            assert_eq!(row_label(&labels, 1, &hint()), SharedString::from("cases"));
+        }
+    }
+
+    mod form_field_label {
+        use super::*;
+
+        #[rstest]
+        #[case::text("scene", Some("Scene"))]
+        #[case::parenthetical_dropped("from_user", Some("From user"))]
+        #[case::optional_toggle("only_live", Some("Only while live"))]
+        #[case::optional_inner("pattern", Some("Match text"))]
+        #[case::unit_amount("amount", Some("Timeout length"))]
+        #[case::unit_amount_unit("amount_unit", Some("Timeout length"))]
+        #[case::label_only_parenthetical("hint_only", None)]
+        #[case::not_on_form("not_on_form", None)]
+        fn names_declared_key_by_short_english_label(
+            #[case] key: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            install_language(Language::En);
+
             assert_eq!(
-                form_field_label("test.step", &fields, key).as_deref(),
-                expected,
-                "key {key:?}"
+                form_field_label("test.step", &labelled_form(), key).as_deref(),
+                expected
+            );
+        }
+
+        #[test]
+        fn names_shared_optional_key_by_inner_value_field() {
+            install_language(Language::En);
+
+            assert_eq!(
+                form_field_label("midi.note_on", &[midi_channel_filter()], "channel").as_deref(),
+                Some("Channel")
             );
         }
     }
 
-    #[test]
-    fn field_label_prefers_kind_then_namespace_then_global_then_the_descriptor_english() {
-        install_ftl(PRECEDENCE_FTL);
-        for (kind_id, key, expected) in [
-            ("demo.step.alpha", "k1", "Kind"),
-            ("demo.step.beta", "k1", "Namespace"),
-            ("demo.step.alpha", "k2", "Namespace"),
-            ("other.step", "k2", "Global"),
-            ("demo.step.alpha", "k3", "Global"),
-            ("demo.step.alpha", "k4", "English"),
-            ("demo", "k1", "Namespace"),
-        ] {
+    mod field_label {
+        use super::*;
+
+        #[rstest]
+        #[case::kind_entry("demo.step.alpha", "k1", "Kind")]
+        #[case::namespace_for_other_kind("demo.step.beta", "k1", "Namespace")]
+        #[case::namespace_without_kind_entry("demo.step.alpha", "k2", "Namespace")]
+        #[case::global_for_other_namespace("other.step", "k2", "Global")]
+        #[case::global_without_scoped_entry("demo.step.alpha", "k3", "Global")]
+        #[case::descriptor_english_without_entry("demo.step.alpha", "k4", "English")]
+        #[case::bare_namespace_kind("demo", "k1", "Namespace")]
+        fn prefers_kind_then_namespace_then_global_then_english(
+            #[case] kind_id: &str,
+            #[case] key: &'static str,
+            #[case] expected: &str,
+        ) {
+            install_ftl(PRECEDENCE_FTL);
+
+            assert_eq!(field_label(kind_id, &text(key, "English")), expected);
+        }
+
+        #[rstest]
+        #[case::kind_override(
+            "core.string.regex_match",
+            "into_var",
+            "Змінна для результату (bool)"
+        )]
+        #[case::namespace_default("core.math.evaluate", "into_var", "Змінна для результату")]
+        #[case::global("kick.chat", "case_sensitive", "З урахуванням регістру")]
+        #[case::no_entry("kick.chat", "into_var", "English")]
+        fn resolves_from_real_catalog(
+            #[case] kind_id: &str,
+            #[case] key: &'static str,
+            #[case] expected: &str,
+        ) {
+            install_language(Language::Uk);
+
+            assert_eq!(field_label(kind_id, &text(key, "English")), expected);
+        }
+    }
+
+    mod config_field_labels {
+        use super::*;
+
+        #[test]
+        fn optional_toggle_reads_own_copy_over_inner_value_label() {
+            install_language(Language::En);
+            let mut labels = Vec::new();
+
+            config_field_labels("midi.note_on", &midi_channel_filter(), &mut labels);
+
             assert_eq!(
-                field_label(kind_id, &text(key, "English")),
-                expected,
-                "{kind_id} {key}"
+                labels,
+                vec![
+                    SharedString::from("Filter by channel"),
+                    SharedString::from("Channel"),
+                ]
             );
         }
     }
 
-    #[test]
-    fn real_catalog_kind_override_beats_the_namespace_default_and_globals_apply_anywhere() {
-        install_language(Language::Uk);
-        for (kind_id, key, expected) in [
-            (
-                "core.string.regex_match",
-                "into_var",
-                "Змінна для результату (bool)",
-            ),
-            ("core.math.evaluate", "into_var", "Змінна для результату"),
-            ("kick.chat", "case_sensitive", "З урахуванням регістру"),
-            ("kick.chat", "into_var", "English"),
-        ] {
+    mod field_placeholder {
+        use super::*;
+
+        #[test]
+        fn keeps_empty_english_placeholder_empty_despite_kind_entry() {
+            install_language(Language::En);
+
+            assert_eq!(field_placeholder("core.args.set", "value", ""), "");
+        }
+
+        #[test]
+        fn reads_kind_entry() {
+            install_language(Language::Uk);
+
             assert_eq!(
-                field_label(kind_id, &text(key, "English")),
-                expected,
-                "{kind_id} {key}"
+                field_placeholder("core.args.set", "value", "hello"),
+                "привіт"
             );
+        }
+
+        #[test]
+        fn falls_back_to_english_without_entry() {
+            install_language(Language::Uk);
+
+            assert_eq!(field_placeholder("kick.chat", "value", "hello"), "hello");
         }
     }
 
-    #[test]
-    fn optional_toggle_reads_its_own_copy_and_the_inner_field_keeps_the_value_label() {
-        install_language(Language::En);
-        let mut labels = Vec::new();
-        config_field_labels("midi.note_on", &midi_channel_filter(), &mut labels);
-        assert_eq!(
-            labels,
-            vec![
-                SharedString::from("Filter by channel"),
-                SharedString::from("Channel"),
-            ]
-        );
+    mod sender_field_helper {
+        use super::*;
+
+        #[test]
+        fn shows_under_chat_send_sender() {
+            assert!(sender_field_helper(CHAT_SEND_KIND_ID, SENDER_FIELD).is_some());
+        }
+
+        #[rstest]
+        #[case::other_field(CHAT_SEND_KIND_ID, "message")]
+        #[case::reply_sender("twitch.chat.reply", SENDER_FIELD)]
+        #[case::whisper_sender("twitch.chat.send_whisper", SENDER_FIELD)]
+        fn stays_hidden_elsewhere(#[case] kind: &str, #[case] key: &str) {
+            assert!(sender_field_helper(kind, key).is_none());
+        }
     }
 
-    #[test]
-    fn form_field_label_names_a_shared_optional_key_by_the_inner_value_field() {
-        install_language(Language::En);
-        assert_eq!(
-            form_field_label("midi.note_on", &[midi_channel_filter()], "channel").as_deref(),
-            Some("Channel")
-        );
+    mod sender_bot_warning {
+        use super::*;
+
+        #[test]
+        fn shows_for_bot_choice_on_chat_send() {
+            assert!(sender_bot_warning(CHAT_SEND_KIND_ID, SENDER_FIELD, "bot").is_some());
+        }
+
+        #[rstest]
+        #[case::streamer_choice(CHAT_SEND_KIND_ID, SENDER_FIELD, "streamer")]
+        #[case::default_choice(CHAT_SEND_KIND_ID, SENDER_FIELD, "default")]
+        #[case::other_field(CHAT_SEND_KIND_ID, "message", "bot")]
+        #[case::reply_step("twitch.chat.reply", SENDER_FIELD, "bot")]
+        fn stays_hidden_elsewhere(#[case] kind: &str, #[case] key: &str, #[case] selected: &str) {
+            assert!(sender_bot_warning(kind, key, selected).is_none());
+        }
     }
 
-    #[test]
-    fn field_placeholder_keeps_an_empty_english_placeholder_empty_even_with_a_kind_entry() {
-        install_language(Language::En);
-        assert_eq!(field_placeholder("core.args.set", "value", ""), "");
-    }
+    mod catalog {
+        use super::*;
 
-    #[test]
-    fn field_placeholder_reads_the_kind_entry_and_falls_back_to_english() {
-        install_language(Language::Uk);
-        let localized = field_placeholder("core.args.set", "value", "hello");
-        assert_ne!(localized, "hello");
-        assert_eq!(field_placeholder("kick.chat", "value", "hello"), "hello");
-    }
+        #[test]
+        fn ukrainian_field_keys_match_english() {
+            let keys = |source| -> BTreeSet<&str> {
+                field_entries(source)
+                    .into_iter()
+                    .map(|(key, _)| key)
+                    .collect()
+            };
+            let en = keys(EN_FTL);
+            let uk = keys(UK_FTL);
+            assert!(!en.is_empty());
 
-    #[test]
-    fn field_copy_keys_are_identical_in_en_and_uk() {
-        let keys = |source| -> BTreeSet<&str> {
-            field_entries(source)
-                .into_iter()
-                .map(|(key, _)| key)
-                .collect()
-        };
-        let en = keys(EN_FTL);
-        let uk = keys(UK_FTL);
-        assert!(!en.is_empty());
-        assert_eq!(
-            en.symmetric_difference(&uk).collect::<Vec<_>>(),
-            Vec::<&&str>::new()
-        );
-    }
+            assert_eq!(
+                en.symmetric_difference(&uk).collect::<Vec<_>>(),
+                Vec::<&&str>::new()
+            );
+        }
 
-    #[test]
-    fn field_copy_values_carry_no_em_or_en_dashes() {
-        for source in [EN_FTL, UK_FTL] {
+        #[rstest]
+        #[case::en(EN_FTL)]
+        #[case::uk(UK_FTL)]
+        fn field_values_carry_no_long_dashes(#[case] source: &str) {
             for (key, value) in field_entries(source) {
                 assert!(
                     !value.contains(['\u{2014}', '\u{2013}', '\u{2012}', '\u{2015}']),
@@ -457,131 +532,100 @@ field_label_k3 = Global
                 );
             }
         }
-    }
 
-    #[tokio::test]
-    async fn every_kind_scoped_field_copy_entry_names_a_registered_kind_or_namespace() {
-        let (triggers, sub_actions) = every_registry_entry().await;
-        let scopes: BTreeSet<String> = triggers
-            .all()
-            .map(|descriptor| descriptor.id().to_owned())
-            .chain(sub_actions.all().map(|runner| runner.id().to_owned()))
-            .flat_map(|kind_id| {
-                let namespace = kind_id.split('.').next().unwrap_or_default().to_owned();
-                [kind_id.replace('.', "_"), namespace]
-            })
-            .collect();
-        let orphans: Vec<&str> = [EN_FTL, UK_FTL]
-            .into_iter()
-            .flat_map(field_entries)
-            .map(|(key, _)| key)
-            .filter(|key| {
-                [LABEL_PREFIX, OPTIONAL_PREFIX, PLACEHOLDER_PREFIX]
-                    .iter()
-                    .find_map(|prefix| key.strip_prefix(prefix))
-                    .and_then(|scoped| scoped.split_once("__"))
-                    .is_some_and(|(scope, _)| !scopes.contains(scope))
-            })
-            .collect();
-        assert!(
-            orphans.is_empty(),
-            "{} field copy entries name no registered kind: {orphans:#?}",
-            orphans.len()
-        );
-    }
-
-    #[tokio::test]
-    async fn every_registered_step_and_trigger_field_has_uk_copy() {
-        let fields = every_registry_field().await;
-        install_language(Language::Uk);
-        let untranslated: Vec<String> = fields
-            .iter()
-            .filter(|field| !field.has_bundle_copy())
-            .map(|field| {
-                let kind = if field.is_trigger { "trigger" } else { "step" };
-                format!("{kind} {}", field.describe())
-            })
-            .collect();
-        assert!(
-            untranslated.is_empty(),
-            "{} fields without uk copy: {untranslated:#?}",
-            untranslated.len()
-        );
-    }
-
-    #[tokio::test]
-    async fn every_registry_field_resolves_in_en_to_its_own_descriptor_label() {
-        let fields = every_registry_field().await;
-        install_language(Language::En);
-        let mismatched: Vec<String> = fields
-            .iter()
-            .filter_map(|field| {
-                let english = field.spec.label();
-                let resolved = field_label(&field.kind_id, &field.spec);
-                let reworded = INTENTIONAL_EN_REWORDINGS.contains(&(
-                    field.namespace(),
-                    english,
-                    resolved.as_str(),
-                ));
-                (!reworded && resolved.to_lowercase() != english.to_lowercase())
-                    .then(|| format!("{}: {english:?} -> {resolved:?}", field.describe()))
-            })
-            .collect();
-        assert!(
-            mismatched.is_empty(),
-            "{} mismatches: {mismatched:#?}",
-            mismatched.len()
-        );
-    }
-
-    #[tokio::test]
-    async fn every_registry_placeholder_resolves_in_en_to_its_own_descriptor_placeholder() {
-        let fields = every_registry_field().await;
-        install_language(Language::En);
-        let mismatched: Vec<String> = fields
-            .iter()
-            .filter_map(|field| match &field.spec {
-                FormField::Text { placeholder, .. } => {
-                    let resolved = field_placeholder(&field.kind_id, field.spec.key(), placeholder);
-                    (resolved != *placeholder)
-                        .then(|| format!("{}: {placeholder:?} -> {resolved:?}", field.describe()))
-                }
-                _ => None,
-            })
-            .collect();
-        assert!(mismatched.is_empty(), "{mismatched:#?}");
-    }
-
-    #[test]
-    fn twitch_only_helper_shows_only_under_the_platform_neutral_send_step_sender() {
-        for (kind, key, shown) in [
-            (CHAT_SEND_KIND_ID, SENDER_FIELD, true),
-            (CHAT_SEND_KIND_ID, "message", false),
-            ("twitch.chat.reply", SENDER_FIELD, false),
-            ("twitch.chat.send_whisper", SENDER_FIELD, false),
-        ] {
-            assert_eq!(
-                sender_field_helper(kind, key).is_some(),
-                shown,
-                "{kind}/{key}"
+        #[tokio::test]
+        async fn every_scoped_entry_names_registered_kind_or_namespace() {
+            let (triggers, sub_actions) = every_registry_entry().await;
+            let scopes: BTreeSet<String> = triggers
+                .all()
+                .map(|descriptor| descriptor.id().to_owned())
+                .chain(sub_actions.all().map(|runner| runner.id().to_owned()))
+                .flat_map(|kind_id| {
+                    let namespace = kind_id.split('.').next().unwrap_or_default().to_owned();
+                    [kind_id.replace('.', "_"), namespace]
+                })
+                .collect();
+            let orphans: Vec<&str> = [EN_FTL, UK_FTL]
+                .into_iter()
+                .flat_map(field_entries)
+                .map(|(key, _)| key)
+                .filter(|key| {
+                    [LABEL_PREFIX, OPTIONAL_PREFIX, PLACEHOLDER_PREFIX]
+                        .iter()
+                        .find_map(|prefix| key.strip_prefix(prefix))
+                        .and_then(|scoped| scoped.split_once("__"))
+                        .is_some_and(|(scope, _)| !scopes.contains(scope))
+                })
+                .collect();
+            assert!(
+                orphans.is_empty(),
+                "{} field copy entries name no registered kind: {orphans:#?}",
+                orphans.len()
             );
         }
-    }
 
-    #[test]
-    fn bot_warning_shows_only_for_the_bot_choice_on_the_platform_neutral_send_step() {
-        for (kind, key, selected, shown) in [
-            (CHAT_SEND_KIND_ID, SENDER_FIELD, "bot", true),
-            (CHAT_SEND_KIND_ID, SENDER_FIELD, "streamer", false),
-            (CHAT_SEND_KIND_ID, SENDER_FIELD, "default", false),
-            (CHAT_SEND_KIND_ID, "message", "bot", false),
-            ("twitch.chat.reply", SENDER_FIELD, "bot", false),
-        ] {
-            assert_eq!(
-                sender_bot_warning(kind, key, selected).is_some(),
-                shown,
-                "{kind}/{key}/{selected}"
+        #[tokio::test]
+        async fn every_registered_field_has_ukrainian_copy() {
+            let fields = every_registry_field().await;
+            install_language(Language::Uk);
+            let untranslated: Vec<String> = fields
+                .iter()
+                .filter(|field| !field.has_bundle_copy())
+                .map(|field| {
+                    let kind = if field.is_trigger { "trigger" } else { "step" };
+                    format!("{kind} {}", field.describe())
+                })
+                .collect();
+            assert!(
+                untranslated.is_empty(),
+                "{} fields without uk copy: {untranslated:#?}",
+                untranslated.len()
             );
+        }
+
+        #[tokio::test]
+        async fn english_label_matches_descriptor_label() {
+            let fields = every_registry_field().await;
+            install_language(Language::En);
+            let mismatched: Vec<String> = fields
+                .iter()
+                .filter_map(|field| {
+                    let english = field.spec.label();
+                    let resolved = field_label(&field.kind_id, &field.spec);
+                    let reworded = INTENTIONAL_EN_REWORDINGS.contains(&(
+                        field.namespace(),
+                        english,
+                        resolved.as_str(),
+                    ));
+                    (!reworded && resolved.to_lowercase() != english.to_lowercase())
+                        .then(|| format!("{}: {english:?} -> {resolved:?}", field.describe()))
+                })
+                .collect();
+            assert!(
+                mismatched.is_empty(),
+                "{} mismatches: {mismatched:#?}",
+                mismatched.len()
+            );
+        }
+
+        #[tokio::test]
+        async fn english_placeholder_matches_descriptor_placeholder() {
+            let fields = every_registry_field().await;
+            install_language(Language::En);
+            let mismatched: Vec<String> = fields
+                .iter()
+                .filter_map(|field| match &field.spec {
+                    FormField::Text { placeholder, .. } => {
+                        let resolved =
+                            field_placeholder(&field.kind_id, field.spec.key(), placeholder);
+                        (resolved != *placeholder).then(|| {
+                            format!("{}: {placeholder:?} -> {resolved:?}", field.describe())
+                        })
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(mismatched.is_empty(), "{mismatched:#?}");
         }
     }
 }

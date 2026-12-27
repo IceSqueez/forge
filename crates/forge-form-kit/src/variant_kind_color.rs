@@ -21,7 +21,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn variant_type_colors_do_not_follow_the_accent() {
+    fn variant_type_colors_ignore_accent() {
         for theme in ThemeId::ALL {
             let base = theme.palette();
             for accent in AccentColor::ALL {

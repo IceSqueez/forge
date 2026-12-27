@@ -327,6 +327,7 @@ mod tests {
         OptionListMetadata, QuickActionFieldValue,
     };
     use gpui::{AppContext, TestAppContext};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{FakeCollections, foreign_reward, owned_reward, runtime};
@@ -420,219 +421,6 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn integration_keys_are_picked_up_once_each_even_when_wrapped_optional() {
-        let specs = vec![
-            select(SCENES_KEY),
-            FormField::Optional {
-                key: "target",
-                label: "Target",
-                inner: Box::new(select(OWNED_REWARD_KEY)),
-            },
-            select(SCENES_KEY),
-            FormField::Text {
-                key: "note",
-                label: "Note",
-                placeholder: "",
-            },
-        ];
-
-        assert_eq!(
-            integration_option_keys(&specs),
-            keys(&[SCENES_KEY, OWNED_REWARD_KEY])
-        );
-    }
-
-    #[test]
-    fn keys_the_app_fills_itself_never_reach_the_integration_resolver() {
-        let specs: Vec<FormField> = [
-            forge_registry::ACTION_OPTIONS_KEY,
-            ENGINE_OPTIONS_KEY,
-            ENGINE_VOICE_OPTIONS_KEY,
-            VOICE_OPTIONS_PREFIX,
-            DONATION_PROVIDER_OPTIONS_KEY,
-            ALIAS_OPTIONS_KEY,
-            CHAT_TARGET_OPTIONS_KEY,
-        ]
-        .into_iter()
-        .map(select)
-        .collect();
-
-        assert_eq!(integration_option_keys(&specs), Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_list_key_resolves_through_whichever_integration_declares_it() {
-        let lists = FakeLists::offering(SCENES_KEY, &["Main", "Intro"]);
-        let builtins = installed(vec![
-            FakeLists::offering("other.list", &["Unrelated"]).object("other"),
-            lists.object("not-named-after-the-key"),
-        ]);
-
-        let options = runtime().block_on(resolve_options(builtins, keys(&[SCENES_KEY])));
-
-        assert_eq!(
-            options[SCENES_KEY],
-            [
-                ChoiceOption::new("Main", "Main label"),
-                ChoiceOption::new("Intro", "Intro label"),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_key_nobody_serves_right_now_offers_an_empty_list_instead_of_staying_unset() {
-        for builtins in [
-            BuiltinRegistry::default(),
-            installed(vec![
-                FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::NotConnected))
-                    .object("obs"),
-            ]),
-            installed(vec![
-                FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::Transport)).object("obs"),
-            ]),
-        ] {
-            let options = runtime().block_on(resolve_options(builtins, keys(&[SCENES_KEY])));
-
-            assert_eq!(options.get(SCENES_KEY), Some(&Vec::new()));
-        }
-    }
-
-    #[test]
-    fn a_key_that_fails_leaves_the_other_keys_of_the_form_filled() {
-        let audio_key = "obs.audio_input_names";
-        let rewards = FakeCollections::listing(Ok(mixed_rewards()));
-        let builtins = rewards.installed_as("twitch");
-        builtins.install(
-            FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::Transport)).object("obs"),
-        );
-        builtins.install(FakeLists::offering(audio_key, &["Mic"]).object("audio"));
-
-        let options = runtime().block_on(resolve_options(
-            builtins,
-            keys(&[SCENES_KEY, audio_key, OWNED_REWARD_KEY]),
-        ));
-
-        assert_eq!(
-            (
-                titles(&options[SCENES_KEY]),
-                titles(&options[audio_key]),
-                titles(&options[OWNED_REWARD_KEY]),
-            ),
-            (vec![], vec!["Mic label"], vec!["Hydrate"])
-        );
-    }
-
-    #[test]
-    fn a_failed_listing_leaves_a_sibling_integrations_collection_filled() {
-        let failing = FakeCollections::listing(Err(CollectionFailure::Transport));
-        let builtins = failing.installed_as("twitch");
-        let kick_key = "collections.kick.rewards";
-        let kick = FakeCollections::listing(Ok(mixed_rewards()));
-        for object in kick.installed_as("kick").snapshot() {
-            builtins.install(object);
-        }
-
-        let options = runtime().block_on(resolve_options(
-            builtins,
-            keys(&[REWARD_KEY, kick_key, "collections.kick.rewards.manageable"]),
-        ));
-
-        assert_eq!(
-            (
-                titles(&options[REWARD_KEY]),
-                titles(&options[kick_key]),
-                titles(&options["collections.kick.rewards.manageable"]),
-            ),
-            (
-                vec![],
-                vec!["Hydrate", "Highlight my message"],
-                vec!["Hydrate"],
-            )
-        );
-    }
-
-    #[test]
-    fn owned_only_choices_drop_rewards_forge_cannot_modify_while_plain_choices_keep_all() {
-        let rewards = mixed_rewards();
-
-        assert_eq!(
-            (
-                titles(&collection_choices(&rewards, true)),
-                titles(&collection_choices(&rewards, false)),
-            ),
-            (vec!["Hydrate"], vec!["Hydrate", "Highlight my message"])
-        );
-    }
-
-    #[test]
-    fn a_choice_stores_the_reward_id_and_shows_its_title() {
-        assert_eq!(
-            collection_choices(&[owned_reward("r-owned", "Hydrate")], false),
-            vec![ChoiceOption::new("r-owned", "Hydrate")]
-        );
-    }
-
-    #[test]
-    fn plain_and_owned_keys_over_one_collection_fill_from_a_single_listing() {
-        let fake = FakeCollections::listing(Ok(mixed_rewards()));
-        let builtins = fake.installed_as("twitch");
-
-        let options = runtime().block_on(resolve_options(
-            builtins,
-            keys(&[REWARD_KEY, OWNED_REWARD_KEY]),
-        ));
-
-        assert_eq!(
-            (
-                titles(&options[REWARD_KEY]),
-                titles(&options[OWNED_REWARD_KEY]),
-                fake.list_calls(),
-            ),
-            (vec!["Hydrate", "Highlight my message"], vec!["Hydrate"], 1)
-        );
-    }
-
-    #[test]
-    fn a_failed_listing_clears_the_key_instead_of_leaving_it_unset() {
-        for failure in [
-            CollectionFailure::NotConnected,
-            CollectionFailure::NotEligible,
-            CollectionFailure::Transport,
-        ] {
-            let fake = FakeCollections::listing(Err(failure.clone()));
-
-            let options = runtime().block_on(resolve_options(
-                fake.installed_as("twitch"),
-                keys(&[REWARD_KEY]),
-            ));
-
-            assert_eq!(
-                options.get(REWARD_KEY),
-                Some(&Vec::new()),
-                "{failure:?} must replace stale rewards with an empty list"
-            );
-        }
-    }
-
-    #[test]
-    fn a_collection_key_of_another_integration_or_a_malformed_one_offers_an_empty_list() {
-        for key in [
-            REWARD_KEY,
-            "collections.kick",
-            "collections.kick.rewards.extra",
-            "collections.kick.manageable",
-            "collections..rewards",
-        ] {
-            let fake = FakeCollections::listing(Ok(mixed_rewards()));
-
-            let options =
-                runtime().block_on(resolve_options(fake.installed_as("kick"), keys(&[key])));
-
-            assert_eq!(options.get(key), Some(&Vec::new()), "{key:?}");
-        }
-    }
-
     struct Watcher {
         reloads: usize,
         _watch: Option<Task<()>>,
@@ -662,101 +450,315 @@ mod tests {
         cx.update(|cx| watcher.read(cx).reloads)
     }
 
-    #[gpui::test]
-    fn a_revision_bump_reloads_once_even_when_two_keys_share_the_collection(
-        cx: &mut TestAppContext,
-    ) {
-        let fake = FakeCollections::listing(Ok(Vec::new()));
-        let builtins = fake.installed_as("twitch");
-        let watcher = watching(cx, &builtins, &[REWARD_KEY, OWNED_REWARD_KEY]);
+    mod integration_option_keys {
+        use super::*;
 
-        fake.bump();
+        #[test]
+        fn collects_each_key_once_through_optional_wrappers() {
+            let specs = vec![
+                select(SCENES_KEY),
+                FormField::Optional {
+                    key: "target",
+                    label: "Target",
+                    inner: Box::new(select(OWNED_REWARD_KEY)),
+                },
+                select(SCENES_KEY),
+                FormField::Text {
+                    key: "note",
+                    label: "Note",
+                    placeholder: "",
+                },
+            ];
 
-        assert_eq!(reloads(cx, &watcher), 1);
+            assert_eq!(
+                integration_option_keys(&specs),
+                keys(&[SCENES_KEY, OWNED_REWARD_KEY])
+            );
+        }
+
+        #[test]
+        fn skips_keys_app_fills_itself() {
+            let specs: Vec<FormField> = [
+                forge_registry::ACTION_OPTIONS_KEY,
+                ENGINE_OPTIONS_KEY,
+                ENGINE_VOICE_OPTIONS_KEY,
+                VOICE_OPTIONS_PREFIX,
+                DONATION_PROVIDER_OPTIONS_KEY,
+                ALIAS_OPTIONS_KEY,
+                CHAT_TARGET_OPTIONS_KEY,
+            ]
+            .into_iter()
+            .map(select)
+            .collect();
+
+            assert_eq!(integration_option_keys(&specs), Vec::<String>::new());
+        }
     }
 
-    #[gpui::test]
-    fn a_form_without_integration_keys_watches_nothing(cx: &mut TestAppContext) {
-        let lists = FakeLists::offering(SCENES_KEY, &[]);
-        let builtins = installed(vec![lists.object("obs")]);
-        let watcher = watching(cx, &builtins, &[]);
+    mod resolve_options {
+        use super::*;
 
-        lists.signal.bump();
-        builtins.install(lists.object("obs"));
+        #[rstest]
+        #[case::no_integration(BuiltinRegistry::default())]
+        #[case::not_connected(installed(vec![
+            FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::NotConnected)).object("obs"),
+        ]))]
+        #[case::transport(installed(vec![
+            FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::Transport)).object("obs"),
+        ]))]
+        fn offers_empty_list_for_unserved_key(#[case] builtins: BuiltinRegistry) {
+            let options = runtime().block_on(resolve_options(builtins, keys(&[SCENES_KEY])));
 
-        assert_eq!(reloads(cx, &watcher), 0);
+            assert_eq!(options.get(SCENES_KEY), Some(&Vec::new()));
+        }
+
+        #[test]
+        fn resolves_key_through_declaring_integration() {
+            let lists = FakeLists::offering(SCENES_KEY, &["Main", "Intro"]);
+            let builtins = installed(vec![
+                FakeLists::offering("other.list", &["Unrelated"]).object("other"),
+                lists.object("not-named-after-the-key"),
+            ]);
+
+            let options = runtime().block_on(resolve_options(builtins, keys(&[SCENES_KEY])));
+
+            assert_eq!(
+                options[SCENES_KEY],
+                [
+                    ChoiceOption::new("Main", "Main label"),
+                    ChoiceOption::new("Intro", "Intro label"),
+                ]
+            );
+        }
+
+        #[test]
+        fn failed_key_leaves_other_keys_filled() {
+            let audio_key = "obs.audio_input_names";
+            let rewards = FakeCollections::listing(Ok(mixed_rewards()));
+            let builtins = rewards.installed_as("twitch");
+            builtins.install(
+                FakeLists::resolving(SCENES_KEY, Err(CollectionFailure::Transport)).object("obs"),
+            );
+            builtins.install(FakeLists::offering(audio_key, &["Mic"]).object("audio"));
+
+            let options = runtime().block_on(resolve_options(
+                builtins,
+                keys(&[SCENES_KEY, audio_key, OWNED_REWARD_KEY]),
+            ));
+
+            assert_eq!(
+                (
+                    titles(&options[SCENES_KEY]),
+                    titles(&options[audio_key]),
+                    titles(&options[OWNED_REWARD_KEY]),
+                ),
+                (vec![], vec!["Mic label"], vec!["Hydrate"])
+            );
+        }
+
+        #[test]
+        fn failed_listing_leaves_sibling_integration_filled() {
+            let failing = FakeCollections::listing(Err(CollectionFailure::Transport));
+            let builtins = failing.installed_as("twitch");
+            let kick_key = "collections.kick.rewards";
+            let kick = FakeCollections::listing(Ok(mixed_rewards()));
+            for object in kick.installed_as("kick").snapshot() {
+                builtins.install(object);
+            }
+
+            let options = runtime().block_on(resolve_options(
+                builtins,
+                keys(&[REWARD_KEY, kick_key, "collections.kick.rewards.manageable"]),
+            ));
+
+            assert_eq!(
+                (
+                    titles(&options[REWARD_KEY]),
+                    titles(&options[kick_key]),
+                    titles(&options["collections.kick.rewards.manageable"]),
+                ),
+                (
+                    vec![],
+                    vec!["Hydrate", "Highlight my message"],
+                    vec!["Hydrate"],
+                )
+            );
+        }
+
+        #[test]
+        fn fills_plain_with_owned_keys_from_one_listing() {
+            let fake = FakeCollections::listing(Ok(mixed_rewards()));
+            let builtins = fake.installed_as("twitch");
+
+            let options = runtime().block_on(resolve_options(
+                builtins,
+                keys(&[REWARD_KEY, OWNED_REWARD_KEY]),
+            ));
+
+            assert_eq!(
+                (
+                    titles(&options[REWARD_KEY]),
+                    titles(&options[OWNED_REWARD_KEY]),
+                    fake.list_calls(),
+                ),
+                (vec!["Hydrate", "Highlight my message"], vec!["Hydrate"], 1)
+            );
+        }
+
+        #[rstest]
+        #[case::not_connected(CollectionFailure::NotConnected)]
+        #[case::not_eligible(CollectionFailure::NotEligible)]
+        #[case::transport(CollectionFailure::Transport)]
+        fn failed_listing_clears_key(#[case] failure: CollectionFailure) {
+            let fake = FakeCollections::listing(Err(failure));
+
+            let options = runtime().block_on(resolve_options(
+                fake.installed_as("twitch"),
+                keys(&[REWARD_KEY]),
+            ));
+
+            assert_eq!(options.get(REWARD_KEY), Some(&Vec::new()));
+        }
+
+        #[rstest]
+        #[case::other_integration(REWARD_KEY)]
+        #[case::missing_collection("collections.kick")]
+        #[case::trailing_segment("collections.kick.rewards.extra")]
+        #[case::manageable_without_collection("collections.kick.manageable")]
+        #[case::empty_integration("collections..rewards")]
+        fn offers_empty_list_for_foreign_or_malformed_collection_key(#[case] key: &str) {
+            let fake = FakeCollections::listing(Ok(mixed_rewards()));
+
+            let options =
+                runtime().block_on(resolve_options(fake.installed_as("kick"), keys(&[key])));
+
+            assert_eq!(options.get(key), Some(&Vec::new()));
+        }
     }
 
-    #[gpui::test]
-    fn a_form_opened_before_the_integration_exists_follows_the_object_once_installed(
-        cx: &mut TestAppContext,
-    ) {
-        let builtins = BuiltinRegistry::default();
-        let watcher = watching(cx, &builtins, &[SCENES_KEY]);
-        let lists = FakeLists::offering(SCENES_KEY, &[]);
+    mod collection_choices {
+        use super::*;
 
-        builtins.install(lists.object("obs"));
-        let after_install = reloads(cx, &watcher);
-        lists.signal.bump();
+        #[test]
+        fn owned_only_drops_rewards_forge_cannot_modify() {
+            assert_eq!(
+                titles(&collection_choices(&mixed_rewards(), true)),
+                vec!["Hydrate"]
+            );
+        }
 
-        assert_eq!((after_install, reloads(cx, &watcher)), (1, 2));
+        #[test]
+        fn plain_keeps_every_reward() {
+            assert_eq!(
+                titles(&collection_choices(&mixed_rewards(), false)),
+                vec!["Hydrate", "Highlight my message"]
+            );
+        }
+
+        #[test]
+        fn stores_reward_id_under_title() {
+            assert_eq!(
+                collection_choices(&[owned_reward("r-owned", "Hydrate")], false),
+                vec![ChoiceOption::new("r-owned", "Hydrate")]
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_replaced_object_is_followed_and_the_retired_one_is_not(cx: &mut TestAppContext) {
-        let retired = FakeLists::offering(SCENES_KEY, &[]);
-        let builtins = installed(vec![retired.object("obs")]);
-        let watcher = watching(cx, &builtins, &[SCENES_KEY]);
-        let replacement = FakeLists::offering(SCENES_KEY, &[]);
+    mod watch_option_changes {
+        use super::*;
 
-        builtins.install(replacement.object("obs"));
-        let after_swap = reloads(cx, &watcher);
-        retired.signal.bump();
-        let after_retired_bump = reloads(cx, &watcher);
-        replacement.signal.bump();
+        #[gpui::test]
+        fn reloads_once_per_bump_of_shared_collection(cx: &mut TestAppContext) {
+            let fake = FakeCollections::listing(Ok(Vec::new()));
+            let builtins = fake.installed_as("twitch");
+            let watcher = watching(cx, &builtins, &[REWARD_KEY, OWNED_REWARD_KEY]);
 
-        assert_eq!(
-            (after_swap, after_retired_bump, reloads(cx, &watcher)),
-            (1, 1, 2)
-        );
-    }
+            fake.bump();
 
-    #[gpui::test]
-    fn a_removed_integration_reloads_the_form_and_stops_signalling_it(cx: &mut TestAppContext) {
-        let lists = FakeLists::offering(SCENES_KEY, &[]);
-        let object = lists.object("obs");
-        let id = object.status.id().clone();
-        let builtins = installed(vec![object]);
-        let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+            assert_eq!(reloads(cx, &watcher), 1);
+        }
 
-        builtins.remove(&id);
-        let after_removal = reloads(cx, &watcher);
-        lists.signal.bump();
+        #[gpui::test]
+        fn ignores_everything_without_integration_keys(cx: &mut TestAppContext) {
+            let lists = FakeLists::offering(SCENES_KEY, &[]);
+            let builtins = installed(vec![lists.object("obs")]);
+            let watcher = watching(cx, &builtins, &[]);
 
-        assert_eq!((after_removal, reloads(cx, &watcher)), (1, 1));
-    }
+            lists.signal.bump();
+            builtins.install(lists.object("obs"));
 
-    #[gpui::test]
-    fn a_collection_bump_the_form_does_not_use_reloads_nothing(cx: &mut TestAppContext) {
-        let rewards = FakeCollections::listing(Ok(Vec::new()));
-        let builtins = rewards.installed_as("twitch");
-        builtins.install(FakeLists::offering(SCENES_KEY, &[]).object("obs"));
-        let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+            assert_eq!(reloads(cx, &watcher), 0);
+        }
 
-        rewards.bump();
+        #[gpui::test]
+        fn follows_integration_installed_after_form_opened(cx: &mut TestAppContext) {
+            let builtins = BuiltinRegistry::default();
+            let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+            let lists = FakeLists::offering(SCENES_KEY, &[]);
 
-        assert_eq!(reloads(cx, &watcher), 0);
-    }
+            builtins.install(lists.object("obs"));
+            let after_install = reloads(cx, &watcher);
+            lists.signal.bump();
 
-    #[gpui::test]
-    fn a_bump_of_an_integration_the_form_does_not_use_reloads_nothing(cx: &mut TestAppContext) {
-        let unrelated = FakeLists::offering("other.list", &[]);
-        let used = FakeLists::offering(SCENES_KEY, &[]);
-        let builtins = installed(vec![unrelated.object("other"), used.object("obs")]);
-        let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+            assert_eq!((after_install, reloads(cx, &watcher)), (1, 2));
+        }
 
-        unrelated.signal.bump();
+        #[gpui::test]
+        fn follows_replacement_over_retired_object(cx: &mut TestAppContext) {
+            let retired = FakeLists::offering(SCENES_KEY, &[]);
+            let builtins = installed(vec![retired.object("obs")]);
+            let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+            let replacement = FakeLists::offering(SCENES_KEY, &[]);
 
-        assert_eq!(reloads(cx, &watcher), 0);
+            builtins.install(replacement.object("obs"));
+            let after_swap = reloads(cx, &watcher);
+            retired.signal.bump();
+            let after_retired_bump = reloads(cx, &watcher);
+            replacement.signal.bump();
+
+            assert_eq!(
+                (after_swap, after_retired_bump, reloads(cx, &watcher)),
+                (1, 1, 2)
+            );
+        }
+
+        #[gpui::test]
+        fn reloads_once_when_integration_removed(cx: &mut TestAppContext) {
+            let lists = FakeLists::offering(SCENES_KEY, &[]);
+            let object = lists.object("obs");
+            let id = object.status.id().clone();
+            let builtins = installed(vec![object]);
+            let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+
+            builtins.remove(&id);
+            let after_removal = reloads(cx, &watcher);
+            lists.signal.bump();
+
+            assert_eq!((after_removal, reloads(cx, &watcher)), (1, 1));
+        }
+
+        #[gpui::test]
+        fn ignores_bump_of_unused_collection(cx: &mut TestAppContext) {
+            let rewards = FakeCollections::listing(Ok(Vec::new()));
+            let builtins = rewards.installed_as("twitch");
+            builtins.install(FakeLists::offering(SCENES_KEY, &[]).object("obs"));
+            let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+
+            rewards.bump();
+
+            assert_eq!(reloads(cx, &watcher), 0);
+        }
+
+        #[gpui::test]
+        fn ignores_bump_of_unused_integration(cx: &mut TestAppContext) {
+            let unrelated = FakeLists::offering("other.list", &[]);
+            let used = FakeLists::offering(SCENES_KEY, &[]);
+            let builtins = installed(vec![unrelated.object("other"), used.object("obs")]);
+            let watcher = watching(cx, &builtins, &[SCENES_KEY]);
+
+            unrelated.signal.bump();
+
+            assert_eq!(reloads(cx, &watcher), 0);
+        }
     }
 }

@@ -114,6 +114,7 @@ mod tests {
     use forge_components::item_matches;
     use forge_speech_types::{EngineId, VoiceGender, VoiceId};
     use forge_storage::Language;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::install_language;
@@ -128,26 +129,6 @@ mod tests {
             is_neural: false,
             sample_rate_hint: 22_050,
         }
-    }
-
-    #[test]
-    fn options_encode_the_engine_voice_and_sort_by_their_label() {
-        let voices = [
-            voice("piper", "en_US/amy", "amy", "en_US"),
-            voice("sapi", "zira", "Zira", ""),
-            voice("nsspeech", "uk.lesya", "Lesya", "uk-UA"),
-        ];
-
-        let options = engine_voice_options(&voices);
-
-        assert_eq!(
-            options,
-            vec![
-                ChoiceOption::new("nsspeech/uk.lesya", "Apple AVSpeech - Lesya (uk-UA)"),
-                ChoiceOption::new("sapi/zira", "Microsoft SAPI 5 - Zira"),
-                ChoiceOption::new("piper/en_US/amy", "Piper - amy (en_US)"),
-            ]
-        );
     }
 
     fn catalog() -> Vec<TtsVoice> {
@@ -176,92 +157,133 @@ mod tests {
         (label.to_owned(), Some(sublabel.to_owned()))
     }
 
-    #[test]
-    fn the_picker_lists_the_chosen_engine_alphabetically_with_the_locale_in_the_row() {
-        let choices = alias_voice_choices(&catalog(), Some("piper"), "uk_UA/lada");
+    mod engine_voice_options {
+        use super::*;
 
-        assert_eq!(
-            rows(&choices),
-            [
-                row("amy", "Piper - en-US"),
-                row("Eva", "Piper - de-DE"),
-                row("Lada", "Piper - uk-UA"),
-            ]
-        );
-        assert_eq!(choices.current.as_deref(), Some("1"));
+        #[test]
+        fn encode_engine_voice_sorted_by_label() {
+            let voices = [
+                voice("piper", "en_US/amy", "amy", "en_US"),
+                voice("sapi", "zira", "Zira", ""),
+                voice("nsspeech", "uk.lesya", "Lesya", "uk-UA"),
+            ];
+
+            let options = engine_voice_options(&voices);
+
+            assert_eq!(
+                options,
+                vec![
+                    ChoiceOption::new("nsspeech/uk.lesya", "Apple AVSpeech - Lesya (uk-UA)"),
+                    ChoiceOption::new("sapi/zira", "Microsoft SAPI 5 - Zira"),
+                    ChoiceOption::new("piper/en_US/amy", "Piper - amy (en_US)"),
+                ]
+            );
+        }
     }
 
-    #[test]
-    fn without_an_engine_every_voice_is_offered_with_its_engine() {
-        let choices = alias_voice_choices(&catalog(), None, "");
+    mod alias_voice_choices {
+        use super::*;
 
-        assert_eq!(choices.items.len(), 4);
-        assert_eq!(choices.current, None);
-        assert_eq!(
-            rows(&choices).last(),
-            Some(&row("Zira", "Microsoft SAPI 5"))
-        );
-    }
+        #[test]
+        fn lists_chosen_engine_alphabetically_with_locale_in_row() {
+            let choices = alias_voice_choices(&catalog(), Some("piper"), "uk_UA/lada");
 
-    #[test]
-    fn a_stored_voice_that_is_gone_stays_on_top_as_the_current_entry() {
-        install_language(Language::En);
-        for (label, engine, stored) in [
-            ("uninstalled", Some("piper"), "uk_UA/gone"),
-            ("installed on another engine", Some("sapi"), "en_US/amy"),
-        ] {
+            assert_eq!(
+                rows(&choices),
+                [
+                    row("amy", "Piper - en-US"),
+                    row("Eva", "Piper - de-DE"),
+                    row("Lada", "Piper - uk-UA"),
+                ]
+            );
+        }
+
+        #[test]
+        fn marks_stored_voice_as_current() {
+            let choices = alias_voice_choices(&catalog(), Some("piper"), "uk_UA/lada");
+
+            assert_eq!(choices.current.as_deref(), Some("1"));
+        }
+
+        #[test]
+        fn offers_every_voice_with_engine_when_engine_unset() {
+            let choices = alias_voice_choices(&catalog(), None, "");
+
+            assert_eq!(choices.items.len(), 4);
+            assert_eq!(
+                rows(&choices).last(),
+                Some(&row("Zira", "Microsoft SAPI 5"))
+            );
+        }
+
+        #[test]
+        fn marks_nothing_current_when_nothing_stored() {
+            let choices = alias_voice_choices(&catalog(), None, "");
+
+            assert_eq!(choices.current, None);
+        }
+
+        #[rstest]
+        #[case::uninstalled(Some("piper"), "uk_UA/gone")]
+        #[case::installed_on_other_engine(Some("sapi"), "en_US/amy")]
+        fn keeps_missing_stored_voice_on_top_as_current(
+            #[case] engine: Option<&str>,
+            #[case] stored: &str,
+        ) {
+            install_language(Language::En);
+
             let choices = alias_voice_choices(&catalog(), engine, stored);
 
-            assert_eq!(
-                rows(&choices).first(),
-                Some(&row(stored, "Not installed")),
-                "{label}"
-            );
-            assert_eq!(
-                choices.current.as_deref(),
-                Some(UNLISTED_STORED_VOICE),
-                "{label}"
-            );
-            assert_eq!(
-                alias_voice_field(&catalog(), engine, stored),
-                Some(format!("{stored} - Not installed")),
-                "{label}"
-            );
+            assert_eq!(rows(&choices).first(), Some(&row(stored, "Not installed")));
+            assert_eq!(choices.current.as_deref(), Some(UNLISTED_STORED_VOICE));
         }
-    }
 
-    #[test]
-    fn the_field_names_an_installed_voice_and_stays_blank_without_one() {
-        for (stored, expected) in [
-            ("uk_UA/lada", Some("Lada (uk-UA)")),
-            ("zira", Some("Zira")),
-            ("", None),
-        ] {
-            assert_eq!(
-                alias_voice_field(&catalog(), None, stored).as_deref(),
-                expected,
-                "{stored:?}"
-            );
-        }
-    }
+        #[rstest]
+        #[case::name("lad", vec!["Lada"])]
+        #[case::locale("uk-UA", vec!["Lada"])]
+        #[case::locale_prefix("de", vec!["Eva"])]
+        #[case::no_match("fr-FR", vec![])]
+        fn search_finds_voice_by_name_or_locale(#[case] query: &str, #[case] expected: Vec<&str>) {
+            let choices = alias_voice_choices(&catalog(), Some("piper"), "");
 
-    #[test]
-    fn search_finds_a_voice_by_name_or_locale_in_any_case() {
-        let choices = alias_voice_choices(&catalog(), Some("piper"), "");
-        for (query, expected) in [
-            ("uk-UA", vec!["Lada"]),
-            ("uk-ua", vec!["Lada"]),
-            ("lad", vec!["Lada"]),
-            ("de", vec!["Eva"]),
-            ("fr-FR", vec![]),
-        ] {
             let found: Vec<&str> = choices
                 .items
                 .iter()
                 .filter(|item| item_matches(&item.label, item.sublabel.as_deref(), query))
                 .map(|item| item.label.as_ref())
                 .collect();
-            assert_eq!(found, expected, "{query}");
+
+            assert_eq!(found, expected);
+        }
+    }
+
+    mod alias_voice_field {
+        use super::*;
+
+        #[rstest]
+        #[case::installed_with_locale("uk_UA/lada", Some("Lada (uk-UA)"))]
+        #[case::installed_without_locale("zira", Some("Zira"))]
+        #[case::nothing_stored("", None)]
+        fn names_installed_voice(#[case] stored: &str, #[case] expected: Option<&str>) {
+            assert_eq!(
+                alias_voice_field(&catalog(), None, stored).as_deref(),
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::uninstalled(Some("piper"), "uk_UA/gone")]
+        #[case::installed_on_other_engine(Some("sapi"), "en_US/amy")]
+        fn marks_missing_stored_voice_not_installed(
+            #[case] engine: Option<&str>,
+            #[case] stored: &str,
+        ) {
+            install_language(Language::En);
+
+            assert_eq!(
+                alias_voice_field(&catalog(), engine, stored),
+                Some(format!("{stored} - Not installed"))
+            );
         }
     }
 }

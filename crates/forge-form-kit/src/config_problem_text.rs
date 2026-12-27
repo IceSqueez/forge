@@ -27,6 +27,7 @@ mod tests {
     use forge_registry::ValueBounds;
     use forge_storage::Language;
     use forge_types::{MessageCode, MessageRef, UpstreamDetail};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::install_language;
@@ -86,153 +87,110 @@ mod tests {
         max: None,
     };
 
-    #[test]
-    fn every_reason_renders_its_own_english_sentence() {
-        for (reason, expected) in [
-            (ConfigReason::Required, "Required"),
-            (ConfigReason::NotANumber, "Must be a number"),
-            (
-                range(ValueBounds::between(1, 10080)),
-                "Must be between 1 and 10080",
-            ),
-            (range(ValueBounds::at_least(-1)), "Must be at least -1"),
-            (range(ValueBounds::at_most(100)), "Must be at most 100"),
-            (range(UNBOUNDED), "Out of the allowed range"),
-            (
-                length(ValueBounds::between(1, 140)),
-                "Must be 1 to 140 characters long",
-            ),
-            (
-                length(ValueBounds::at_least(1)),
-                "Must be at least 1 character long",
-            ),
-            (
-                length(ValueBounds::at_most(500)),
-                "Must be at most 500 characters long",
-            ),
-            (length(UNBOUNDED), "Out of the allowed range"),
-            (
-                ConfigReason::choices(["public", "unlisted", "private"]),
-                "Must be one of: public, unlisted, private",
-            ),
-            (
-                coded("not_a_datetime"),
-                "Must be a date and time or a unix timestamp",
-            ),
-            (
-                ConfigReason::Coded(not_json_with_cause()),
-                "Must be valid JSON (expected value)",
-            ),
-            (ConfigReason::NotText, "Must be text"),
-            (
-                count(ValueBounds::between(2, 10)),
-                "Must list 2 to 10 items",
-            ),
-            (count(ValueBounds::at_least(1)), "Must list at least 1 item"),
-            (
-                count(ValueBounds::at_least(2)),
-                "Must list at least 2 items",
-            ),
-            (count(ValueBounds::at_most(1)), "Must list at most 1 item"),
-            (
-                count(ValueBounds::at_most(25)),
-                "Must list at most 25 items",
-            ),
-            (count(UNBOUNDED), "Out of the allowed range"),
-        ] {
-            assert_eq!(
-                reason_in(Language::En, reason.clone()),
-                expected,
-                "{reason:?}"
-            );
-        }
-    }
+    mod config_reason_text {
+        use super::*;
 
-    #[test]
-    fn every_reason_renders_its_own_ukrainian_sentence() {
-        for (reason, expected) in [
-            (ConfigReason::Required, "Обов'язкове поле"),
-            (ConfigReason::NotANumber, "Має бути числом"),
-            (range(ValueBounds::between(1, 10)), "Має бути від 1 до 10"),
-            (range(ValueBounds::at_least(-1)), "Має бути не менше ніж -1"),
-            (
-                range(ValueBounds::at_most(100)),
-                "Має бути не більше ніж 100",
-            ),
-            (range(UNBOUNDED), "Значення поза допустимими межами"),
-            (
-                length(ValueBounds::between(1, 140)),
-                "Довжина має бути від 1 до 140 символів",
-            ),
-            (
-                ConfigReason::choices(["public", "private"]),
-                "Допустимі значення: public, private",
-            ),
-            (coded("not_json"), "Має бути коректним JSON"),
-            (ConfigReason::NotText, "Має бути текстом"),
-            (
-                count(ValueBounds::between(1, 5)),
-                "Має містити від 1 до 5 елементів",
-            ),
-        ] {
-            assert_eq!(
-                reason_in(Language::Uk, reason.clone()),
-                expected,
-                "{reason:?}"
-            );
+        #[rstest]
+        #[case::required(ConfigReason::Required, "Required")]
+        #[case::not_a_number(ConfigReason::NotANumber, "Must be a number")]
+        #[case::range_between(range(ValueBounds::between(1, 10080)), "Must be between 1 and 10080")]
+        #[case::range_at_least(range(ValueBounds::at_least(-1)), "Must be at least -1")]
+        #[case::range_at_most(range(ValueBounds::at_most(100)), "Must be at most 100")]
+        #[case::range_unbounded(range(UNBOUNDED), "Out of the allowed range")]
+        #[case::length_between(
+            length(ValueBounds::between(1, 140)),
+            "Must be 1 to 140 characters long"
+        )]
+        #[case::length_at_least_one(
+            length(ValueBounds::at_least(1)),
+            "Must be at least 1 character long"
+        )]
+        #[case::length_at_most_one(
+            length(ValueBounds::at_most(1)),
+            "Must be at most 1 character long"
+        )]
+        #[case::length_at_most_two(
+            length(ValueBounds::at_most(2)),
+            "Must be at most 2 characters long"
+        )]
+        #[case::length_at_most_many(
+            length(ValueBounds::at_most(500)),
+            "Must be at most 500 characters long"
+        )]
+        #[case::length_unbounded(length(UNBOUNDED), "Out of the allowed range")]
+        #[case::choices(
+            ConfigReason::choices(["public", "unlisted", "private"]),
+            "Must be one of: public, unlisted, private"
+        )]
+        #[case::coded(coded("not_a_datetime"), "Must be a date and time or a unix timestamp")]
+        #[case::coded_with_detail(
+            ConfigReason::Coded(not_json_with_cause()),
+            "Must be valid JSON (expected value)"
+        )]
+        #[case::not_text(ConfigReason::NotText, "Must be text")]
+        #[case::count_between(count(ValueBounds::between(2, 10)), "Must list 2 to 10 items")]
+        #[case::count_at_least_one(count(ValueBounds::at_least(1)), "Must list at least 1 item")]
+        #[case::count_at_least_many(count(ValueBounds::at_least(2)), "Must list at least 2 items")]
+        #[case::count_at_most_one(count(ValueBounds::at_most(1)), "Must list at most 1 item")]
+        #[case::count_at_most_many(count(ValueBounds::at_most(25)), "Must list at most 25 items")]
+        #[case::count_unbounded(count(UNBOUNDED), "Out of the allowed range")]
+        fn renders_english_sentence(#[case] reason: ConfigReason, #[case] expected: &str) {
+            assert_eq!(reason_in(Language::En, reason), expected);
         }
-    }
 
-    #[test]
-    fn ukrainian_length_bounds_pick_the_plural_form_of_the_count() {
-        for (count, at_least, at_most) in [
-            (1, "Щонайменше 1 символ", "Щонайбільше 1 символ"),
-            (2, "Щонайменше 2 символи", "Щонайбільше 2 символи"),
-            (5, "Щонайменше 5 символів", "Щонайбільше 5 символів"),
-        ] {
-            assert_eq!(
-                reason_in(Language::Uk, length(ValueBounds::at_least(count))),
-                at_least
-            );
-            assert_eq!(
-                reason_in(Language::Uk, length(ValueBounds::at_most(count))),
-                at_most
-            );
+        #[rstest]
+        #[case::required(ConfigReason::Required, "Обов'язкове поле")]
+        #[case::not_a_number(ConfigReason::NotANumber, "Має бути числом")]
+        #[case::range_between(range(ValueBounds::between(1, 10)), "Має бути від 1 до 10")]
+        #[case::range_at_least(range(ValueBounds::at_least(-1)), "Має бути не менше ніж -1")]
+        #[case::range_at_most(range(ValueBounds::at_most(100)), "Має бути не більше ніж 100")]
+        #[case::range_unbounded(range(UNBOUNDED), "Значення поза допустимими межами")]
+        #[case::length_between(
+            length(ValueBounds::between(1, 140)),
+            "Довжина має бути від 1 до 140 символів"
+        )]
+        #[case::length_at_least_one(length(ValueBounds::at_least(1)), "Щонайменше 1 символ")]
+        #[case::length_at_least_few(length(ValueBounds::at_least(2)), "Щонайменше 2 символи")]
+        #[case::length_at_least_many(length(ValueBounds::at_least(5)), "Щонайменше 5 символів")]
+        #[case::length_at_most_one(length(ValueBounds::at_most(1)), "Щонайбільше 1 символ")]
+        #[case::length_at_most_few(length(ValueBounds::at_most(2)), "Щонайбільше 2 символи")]
+        #[case::length_at_most_many(length(ValueBounds::at_most(5)), "Щонайбільше 5 символів")]
+        #[case::choices(
+            ConfigReason::choices(["public", "private"]),
+            "Допустимі значення: public, private"
+        )]
+        #[case::coded(coded("not_json"), "Має бути коректним JSON")]
+        #[case::not_text(ConfigReason::NotText, "Має бути текстом")]
+        #[case::count_between(
+            count(ValueBounds::between(1, 5)),
+            "Має містити від 1 до 5 елементів"
+        )]
+        #[case::count_at_least_one(count(ValueBounds::at_least(1)), "Щонайменше 1 елемент")]
+        #[case::count_at_least_few(count(ValueBounds::at_least(2)), "Щонайменше 2 елементи")]
+        #[case::count_at_least_many(count(ValueBounds::at_least(5)), "Щонайменше 5 елементів")]
+        #[case::count_at_most_one(count(ValueBounds::at_most(1)), "Щонайбільше 1 елемент")]
+        #[case::count_at_most_few(count(ValueBounds::at_most(2)), "Щонайбільше 2 елементи")]
+        #[case::count_at_most_many(count(ValueBounds::at_most(5)), "Щонайбільше 5 елементів")]
+        fn renders_ukrainian_sentence(#[case] reason: ConfigReason, #[case] expected: &str) {
+            assert_eq!(reason_in(Language::Uk, reason), expected);
         }
-    }
 
-    #[test]
-    fn ukrainian_count_bounds_pick_the_plural_form_of_the_count() {
-        for (n, at_least, at_most) in [
-            (1, "Щонайменше 1 елемент", "Щонайбільше 1 елемент"),
-            (2, "Щонайменше 2 елементи", "Щонайбільше 2 елементи"),
-            (5, "Щонайменше 5 елементів", "Щонайбільше 5 елементів"),
-        ] {
-            assert_eq!(
-                reason_in(Language::Uk, count(ValueBounds::at_least(n))),
-                at_least
-            );
-            assert_eq!(
-                reason_in(Language::Uk, count(ValueBounds::at_most(n))),
-                at_most
-            );
-        }
-    }
-
-    #[test]
-    fn any_of_required_names_each_field_by_its_form_label_or_its_key_when_off_the_form() {
-        let reason = ConfigReason::any_of(["title", "category_id", "tags"]);
-        for (language, expected) in [
-            (
-                Language::En,
-                "Fill in at least one of: Stream title, Category ID, tags",
-            ),
-            (
-                Language::Uk,
-                "Заповніть хоча б одне з полів: Stream title, Category ID, tags",
-            ),
-        ] {
+        #[rstest]
+        #[case::en(
+            Language::En,
+            "Fill in at least one of: Stream title, Category ID, tags"
+        )]
+        #[case::uk(
+            Language::Uk,
+            "Заповніть хоча б одне з полів: Stream title, Category ID, tags"
+        )]
+        fn any_of_names_fields_by_form_label_or_key(
+            #[case] language: Language,
+            #[case] expected: &str,
+        ) {
+            let reason = ConfigReason::any_of(["title", "category_id", "tags"]);
             install_language(language);
+
             assert_eq!(
                 plain(config_reason_text(&reason, "test.step", &form())),
                 expected
@@ -240,37 +198,26 @@ mod tests {
         }
     }
 
-    #[test]
-    fn english_length_bounds_pick_singular_only_for_one() {
-        for (count, expected) in [
-            (1, "Must be at most 1 character long"),
-            (2, "Must be at most 2 characters long"),
-        ] {
-            assert_eq!(
-                reason_in(Language::En, length(ValueBounds::at_most(count))),
-                expected
-            );
-        }
-    }
+    mod config_problem_text {
+        use super::*;
 
-    #[test]
-    fn a_problem_names_its_field_by_label_after_the_reason_and_a_whole_config_problem_does_not() {
-        install_language(Language::En);
-        for (problem, expected) in [
-            (
-                ConfigProblem::field("scene", ConfigReason::Required),
-                "Required (Scene)",
-            ),
-            (
-                ConfigProblem::field("volume", ConfigReason::Required),
-                "Required (volume)",
-            ),
-            (ConfigProblem::whole(ConfigReason::Required), "Required"),
-            (
-                ConfigProblem::field("scene", ConfigReason::Coded(not_json_with_cause())),
-                "Must be valid JSON (Scene) (expected value)",
-            ),
-        ] {
+        #[rstest]
+        #[case::labelled_field(
+            ConfigProblem::field("scene", ConfigReason::Required),
+            "Required (Scene)"
+        )]
+        #[case::field_off_form(
+            ConfigProblem::field("volume", ConfigReason::Required),
+            "Required (volume)"
+        )]
+        #[case::whole_config(ConfigProblem::whole(ConfigReason::Required), "Required")]
+        #[case::coded_with_detail(
+            ConfigProblem::field("scene", ConfigReason::Coded(not_json_with_cause())),
+            "Must be valid JSON (Scene) (expected value)"
+        )]
+        fn names_field_after_reason(#[case] problem: ConfigProblem, #[case] expected: &str) {
+            install_language(Language::En);
+
             assert_eq!(
                 plain(config_problem_text(&problem, "test.step", &form())),
                 expected

@@ -198,112 +198,6 @@ mod tests {
         keys
     }
 
-    #[test]
-    fn the_kind_picker_orders_platforms_first_then_built_in_sources_and_other_last() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let registry = stub_registry(&[
-            ("stub.loose", TriggerCategory::Chat),
-            ("core.startup", TriggerCategory::Core),
-            ("script.exec", TriggerCategory::Core),
-            ("timer.tick", TriggerCategory::Timer),
-            ("donation.received", TriggerCategory::Donations),
-            ("obs.scene_changed", TriggerCategory::Integration),
-            ("kick.chat", TriggerCategory::Chat),
-            ("youtube.chat", TriggerCategory::Chat),
-            ("twitch.chat", TriggerCategory::Chat),
-        ]);
-
-        assert_eq!(
-            section_keys(&registry),
-            [
-                "twitch", "youtube", "kick", "obs", "donation", "timer", "script", "core", "other",
-            ]
-        );
-    }
-
-    #[test]
-    fn the_kind_picker_orders_the_groups_inside_a_section_by_the_canonical_category_order() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let registry = stub_registry(&[
-            ("twitch.ban", TriggerCategory::Moderation),
-            ("twitch.raid", TriggerCategory::Raids),
-            ("twitch.chat", TriggerCategory::Chat),
-        ]);
-
-        let firsts: Vec<String> = sectioned(&registry)
-            .into_iter()
-            .map(|(_, _, ids)| ids[0].clone())
-            .collect();
-
-        assert_eq!(
-            firsts,
-            ["kind-twitch.chat", "kind-twitch.raid", "kind-twitch.ban"]
-        );
-    }
-
-    #[test]
-    fn subscription_kinds_of_different_platforms_land_in_different_sections() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let registry = stub_registry(&[
-            ("kick.sub", TriggerCategory::Subscriptions),
-            ("youtube.sub", TriggerCategory::Subscriptions),
-            ("twitch.sub", TriggerCategory::Subscriptions),
-        ]);
-
-        let placed: Vec<(String, Vec<String>)> = sectioned(&registry)
-            .into_iter()
-            .map(|(key, _, ids)| (key, ids))
-            .collect();
-
-        assert_eq!(
-            placed,
-            [
-                ("twitch", "kind-twitch.sub"),
-                ("youtube", "kind-youtube.sub"),
-                ("kick", "kind-kick.sub"),
-            ]
-            .map(|(key, id)| (key.to_owned(), vec![id.to_owned()]))
-        );
-    }
-
-    #[test]
-    fn integration_kinds_share_the_other_subgroup_of_their_section() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let registry = stub_registry(&[
-            ("obs.b_loose", TriggerCategory::Ungrouped),
-            ("obs.a_owned", TriggerCategory::Integration),
-        ]);
-
-        assert_eq!(
-            sectioned(&registry),
-            [(
-                "obs".to_owned(),
-                "Other".to_owned(),
-                vec!["kind-obs.a_owned".to_owned(), "kind-obs.b_loose".to_owned()],
-            )]
-        );
-    }
-
-    #[test]
-    fn kind_cards_are_tinted_with_their_platform_color() {
-        let registry = stub_registry(&[
-            ("kick.chat", TriggerCategory::Chat),
-            ("twitch.chat", TriggerCategory::Chat),
-        ]);
-        let palette = forge_components::FORGE_DEFAULT;
-        let expected =
-            ["twitch.chat", "kick.chat"].map(|id| platform_dot_color(id, &registry, &palette));
-        assert_ne!(expected[0], expected[1]);
-
-        let (groups, _) = build_kind_groups(&registry, &palette);
-        let tints: Vec<Rgba> = groups
-            .iter()
-            .flat_map(|group| group.items.iter().map(|item| item.tint))
-            .collect();
-
-        assert_eq!(tints, expected);
-    }
-
     fn successor(category: TriggerCategory) -> Option<TriggerCategory> {
         use TriggerCategory as C;
         match category {
@@ -330,20 +224,135 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_trigger_category_has_a_place_in_the_kind_picker() {
-        let every_category: Vec<TriggerCategory> =
-            std::iter::successors(Some(TriggerCategory::Chat), |c| successor(*c)).collect();
+    mod build_kind_groups {
+        use super::*;
 
-        let missing: Vec<TriggerCategory> = every_category
-            .iter()
-            .copied()
-            .filter(|category| !CATEGORY_ORDER.contains(category))
-            .collect();
+        #[test]
+        fn orders_sections_platforms_then_built_ins_then_other() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let registry = stub_registry(&[
+                ("stub.loose", TriggerCategory::Chat),
+                ("core.startup", TriggerCategory::Core),
+                ("script.exec", TriggerCategory::Core),
+                ("timer.tick", TriggerCategory::Timer),
+                ("donation.received", TriggerCategory::Donations),
+                ("obs.scene_changed", TriggerCategory::Integration),
+                ("kick.chat", TriggerCategory::Chat),
+                ("youtube.chat", TriggerCategory::Chat),
+                ("twitch.chat", TriggerCategory::Chat),
+            ]);
 
-        assert_eq!(
-            (missing, CATEGORY_ORDER.len()),
-            (Vec::new(), every_category.len())
-        );
+            assert_eq!(
+                section_keys(&registry),
+                [
+                    "twitch", "youtube", "kick", "obs", "donation", "timer", "script", "core",
+                    "other",
+                ]
+            );
+        }
+
+        #[test]
+        fn orders_groups_inside_section_by_category_order() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let registry = stub_registry(&[
+                ("twitch.ban", TriggerCategory::Moderation),
+                ("twitch.raid", TriggerCategory::Raids),
+                ("twitch.chat", TriggerCategory::Chat),
+            ]);
+
+            let firsts: Vec<String> = sectioned(&registry)
+                .into_iter()
+                .map(|(_, _, ids)| ids[0].clone())
+                .collect();
+
+            assert_eq!(
+                firsts,
+                ["kind-twitch.chat", "kind-twitch.raid", "kind-twitch.ban"]
+            );
+        }
+
+        #[test]
+        fn places_subscriptions_in_own_platform_section() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let registry = stub_registry(&[
+                ("kick.sub", TriggerCategory::Subscriptions),
+                ("youtube.sub", TriggerCategory::Subscriptions),
+                ("twitch.sub", TriggerCategory::Subscriptions),
+            ]);
+
+            let placed: Vec<(String, Vec<String>)> = sectioned(&registry)
+                .into_iter()
+                .map(|(key, _, ids)| (key, ids))
+                .collect();
+
+            assert_eq!(
+                placed,
+                [
+                    ("twitch", "kind-twitch.sub"),
+                    ("youtube", "kind-youtube.sub"),
+                    ("kick", "kind-kick.sub"),
+                ]
+                .map(|(key, id)| (key.to_owned(), vec![id.to_owned()]))
+            );
+        }
+
+        #[test]
+        fn puts_integration_kinds_in_other_subgroup() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let registry = stub_registry(&[
+                ("obs.b_loose", TriggerCategory::Ungrouped),
+                ("obs.a_owned", TriggerCategory::Integration),
+            ]);
+
+            assert_eq!(
+                sectioned(&registry),
+                [(
+                    "obs".to_owned(),
+                    "Other".to_owned(),
+                    vec!["kind-obs.a_owned".to_owned(), "kind-obs.b_loose".to_owned()],
+                )]
+            );
+        }
+
+        #[test]
+        fn tints_kind_cards_with_platform_color() {
+            let registry = stub_registry(&[
+                ("kick.chat", TriggerCategory::Chat),
+                ("twitch.chat", TriggerCategory::Chat),
+            ]);
+            let palette = forge_components::FORGE_DEFAULT;
+            let expected =
+                ["twitch.chat", "kick.chat"].map(|id| platform_dot_color(id, &registry, &palette));
+            assert_ne!(expected[0], expected[1]);
+
+            let (groups, _) = build_kind_groups(&registry, &palette);
+            let tints: Vec<Rgba> = groups
+                .iter()
+                .flat_map(|group| group.items.iter().map(|item| item.tint))
+                .collect();
+
+            assert_eq!(tints, expected);
+        }
+    }
+
+    mod category_order {
+        use super::*;
+
+        #[test]
+        fn covers_every_trigger_category() {
+            let every_category: Vec<TriggerCategory> =
+                std::iter::successors(Some(TriggerCategory::Chat), |c| successor(*c)).collect();
+
+            let missing: Vec<TriggerCategory> = every_category
+                .iter()
+                .copied()
+                .filter(|category| !CATEGORY_ORDER.contains(category))
+                .collect();
+
+            assert_eq!(
+                (missing, CATEGORY_ORDER.len()),
+                (Vec::new(), every_category.len())
+            );
+        }
     }
 }

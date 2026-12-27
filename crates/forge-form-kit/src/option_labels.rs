@@ -44,12 +44,12 @@ mod tests {
     use forge_registry::FormField;
     use forge_storage::Language;
     use forge_types::{LATEST_DONATION_SLOT, NOW_PLAYING_SLOT};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::every_registry_entry;
     use crate::test_support::install_language;
 
-    const LANGUAGES: [Language; 2] = [Language::En, Language::Uk];
     const DASHES: [char; 4] = ['\u{2014}', '\u{2013}', '\u{2012}', '\u{2015}'];
     const SELECT_KEYS_WITH_UNTRANSLATED_OPTIONS: &[&str] = &[
         "content_type",
@@ -137,19 +137,24 @@ mod tests {
         tr_find(&ftl_id(&id), None).is_some()
     }
 
-    #[tokio::test]
-    async fn every_declared_option_has_a_catalog_key_in_each_language() {
-        let declared = declared_options().await;
-        assert!(declared.shared.contains(&("delay_unit", "minutes")));
-        assert!(
-            declared
-                .scoped
-                .iter()
-                .any(|(_, key, option)| *key == SENDER_FIELD && *option == "streamer")
-        );
+    mod catalog {
+        use super::*;
 
-        for language in LANGUAGES {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        #[tokio::test]
+        async fn every_declared_option_has_catalog_key(#[case] language: Language) {
+            let declared = declared_options().await;
+            assert!(declared.shared.contains(&("delay_unit", "minutes")));
+            assert!(
+                declared
+                    .scoped
+                    .iter()
+                    .any(|(_, key, option)| *key == SENDER_FIELD && *option == "streamer")
+            );
             install_language(language);
+
             let scoped: Vec<String> = declared
                 .scoped
                 .iter()
@@ -165,15 +170,16 @@ mod tests {
             assert_eq!(
                 (scoped, shared),
                 (Vec::new(), Vec::new()),
-                "{language:?} labels fall back to the raw wire value"
+                "labels fall back to the raw wire value"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn options_of_one_field_never_share_a_label() {
-        let declared = declared_options().await;
-        for language in LANGUAGES {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        #[tokio::test]
+        async fn options_of_one_field_have_distinct_labels(#[case] language: Language) {
+            let declared = declared_options().await;
             install_language(language);
             let mut fields: BTreeMap<(String, &str), Vec<String>> = BTreeMap::new();
             for (kind, key, option) in &declared.scoped {
@@ -188,133 +194,156 @@ mod tests {
                     .or_default()
                     .push(shared_option_label(key, option));
             }
+
             for (field, labels) in fields {
                 let distinct: BTreeSet<&String> = labels.iter().collect();
-                assert_eq!(
-                    distinct.len(),
-                    labels.len(),
-                    "{language:?} {field:?}: {labels:?}"
+                assert_eq!(distinct.len(), labels.len(), "{field:?}: {labels:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn ukrainian_labels_use_plain_hyphens_only() {
+            let declared = declared_options().await;
+            install_language(Language::Uk);
+            let labels = declared
+                .scoped
+                .iter()
+                .map(|(kind, key, option)| option_label(kind, key, option))
+                .chain(
+                    declared
+                        .shared
+                        .iter()
+                        .map(|(key, option)| shared_option_label(key, option)),
                 );
+
+            for label in labels {
+                assert!(!label.contains(DASHES), "{label}");
             }
         }
     }
 
-    #[tokio::test]
-    async fn ukrainian_labels_use_plain_hyphens_only() {
-        let declared = declared_options().await;
-        install_language(Language::Uk);
-        let labels = declared
-            .scoped
-            .iter()
-            .map(|(kind, key, option)| option_label(kind, key, option))
-            .chain(
-                declared
-                    .shared
-                    .iter()
-                    .map(|(key, option)| shared_option_label(key, option)),
-            );
-        for label in labels {
-            assert!(!label.contains(DASHES), "{label}");
-        }
-    }
+    mod option_label {
+        use super::*;
 
-    #[test]
-    fn unknown_values_and_fields_fall_back_to_the_raw_value() {
-        install_language(Language::En);
-        for (kind, key, option) in [
-            ("core.string.trim", "mode", "teleport"),
-            ("core.string.trim", "mode", "BOTH"),
-            ("core.string.trim", "urgency", ""),
-            ("twitch.chat.send_announcement", "color", "red"),
-            ("twitch.chat.send_announcement", "color", "Blue"),
-            ("twitch.chat.send_message", SENDER_FIELD, "moderator"),
-            ("twitch.chat.send_message", SENDER_FIELD, "Bot"),
-            ("twitch.chat.send_message", "no_such_field", "on"),
-            ("no.such.kind", "duration_seconds", "soon"),
-            ("no.such.kind", "duration_seconds", "-5"),
-            ("no.such.kind", "duration_seconds", "4294967296"),
-        ] {
+        #[rstest]
+        #[case::unknown_value("core.string.trim", "mode", "teleport")]
+        #[case::wrong_case_value("core.string.trim", "mode", "BOTH")]
+        #[case::empty_value("core.string.trim", "urgency", "")]
+        #[case::unknown_color("twitch.chat.send_announcement", "color", "red")]
+        #[case::wrong_case_color("twitch.chat.send_announcement", "color", "Blue")]
+        #[case::unknown_sender("twitch.chat.send_message", SENDER_FIELD, "moderator")]
+        #[case::wrong_case_sender("twitch.chat.send_message", SENDER_FIELD, "Bot")]
+        #[case::unknown_field("twitch.chat.send_message", "no_such_field", "on")]
+        #[case::non_numeric_seconds("no.such.kind", "duration_seconds", "soon")]
+        #[case::negative_seconds("no.such.kind", "duration_seconds", "-5")]
+        #[case::seconds_past_u32_max("no.such.kind", "duration_seconds", "4294967296")]
+        fn falls_back_to_raw_value(#[case] kind: &str, #[case] key: &str, #[case] option: &str) {
+            install_language(Language::En);
+
+            assert_eq!(option_label(kind, key, option), option);
+        }
+
+        #[rstest]
+        #[case::announcement_color("twitch.chat.send_announcement", "color", "blue", "Blue")]
+        #[case::time_format("core.time.now", "format", "iso8601", "ISO 8601")]
+        #[case::time_unit("core.time.add", "unit", "hours", "Hours")]
+        #[case::midi_direction("midi.send", "direction", "input", "Input")]
+        #[case::file_mode("core.file.write", "mode", "append", "Append")]
+        #[case::global_urgency("any.kind", "urgency", "low", "Low")]
+        fn resolves_scoped_label_for_owner(
+            #[case] kind: &str,
+            #[case] key: &str,
+            #[case] option: &str,
+            #[case] expected: &str,
+        ) {
+            install_language(Language::En);
+
+            assert_eq!(option_label(kind, key, option), expected);
+        }
+
+        #[rstest]
+        #[case::reply_color("twitch.chat.reply", "color", "blue")]
+        #[case::file_format("core.file.write", "format", "iso8601")]
+        #[case::poll_unit("twitch.poll.create", "unit", "hours")]
+        #[case::obs_direction("obs.send", "direction", "input")]
+        #[case::trim_mode("core.string.trim", "mode", "append")]
+        fn keeps_scoped_label_from_other_kind(
+            #[case] kind: &str,
+            #[case] key: &str,
+            #[case] option: &str,
+        ) {
+            install_language(Language::En);
+
+            assert_eq!(option_label(kind, key, option), option);
+        }
+
+        #[test]
+        fn reaches_key_of_wire_value_with_spaces() {
+            install_language(Language::Uk);
+
             assert_eq!(
-                option_label(kind, key, option),
-                option,
-                "{kind} {key}={option}"
-            );
-        }
-    }
-
-    #[test]
-    fn shared_labels_fall_back_to_the_raw_value() {
-        install_language(Language::En);
-        for (key, option) in [
-            (SLOT, "written_by_a_newer_build"),
-            ("platform", LATEST_DONATION_SLOT),
-            (ENTRANCE, "teleport"),
-            ("no_such_field", "on"),
-        ] {
-            assert_eq!(shared_option_label(key, option), option, "{key}={option}");
-        }
-    }
-
-    #[test]
-    fn scoped_labels_resolve_for_their_owner_and_never_leak_to_another_kind() {
-        install_language(Language::En);
-        for (kind, key, option, expected) in [
-            ("twitch.chat.send_announcement", "color", "blue", "Blue"),
-            ("twitch.chat.reply", "color", "blue", "blue"),
-            ("core.time.now", "format", "iso8601", "ISO 8601"),
-            ("core.file.write", "format", "iso8601", "iso8601"),
-            ("core.time.add", "unit", "hours", "Hours"),
-            ("twitch.poll.create", "unit", "hours", "hours"),
-            ("midi.send", "direction", "input", "Input"),
-            ("obs.send", "direction", "input", "input"),
-            ("core.file.write", "mode", "append", "Append"),
-            ("core.string.trim", "mode", "append", "append"),
-            ("any.kind", "urgency", "low", "Low"),
-        ] {
-            assert_eq!(
-                option_label(kind, key, option),
-                expected,
-                "{kind} {key}={option}"
-            );
-        }
-    }
-
-    #[test]
-    fn wire_values_outside_the_identifier_alphabet_reach_their_keys() {
-        install_language(Language::Uk);
-        assert_eq!(
-            (
                 option_label("core.file.read", "read_as", "Lines array"),
-                shared_option_label(ENTRANCE, "slide-up"),
-            ),
-            ("Масив рядків".to_owned(), "Виїзд знизу".to_owned())
-        );
+                "Масив рядків"
+            );
+        }
+
+        #[rstest]
+        #[case::en_zero(Language::En, "0", "s")]
+        #[case::en_small(Language::En, "7", "s")]
+        #[case::en_u32_max(Language::En, "4294967295", "s")]
+        #[case::uk_zero(Language::Uk, "0", "с")]
+        #[case::uk_small(Language::Uk, "7", "с")]
+        #[case::uk_u32_max(Language::Uk, "4294967295", "с")]
+        fn reads_duration_seconds_up_to_u32_max(
+            #[case] language: Language,
+            #[case] option: &str,
+            #[case] unit: &str,
+        ) {
+            install_language(language);
+
+            let label = option_label("any.kind", DURATION_SECONDS_KEY, option)
+                .replace(crate::test_support::FORMAT_ISOLATES, "");
+
+            assert_eq!(label, format!("{option} {unit}"));
+        }
     }
 
-    #[test]
-    fn the_two_latest_slots_read_differently_in_each_language() {
-        for language in LANGUAGES {
+    mod shared_option_label {
+        use super::*;
+
+        #[rstest]
+        #[case::slot_from_newer_build(SLOT, "written_by_a_newer_build")]
+        #[case::slot_value_under_other_field("platform", LATEST_DONATION_SLOT)]
+        #[case::unknown_entrance(ENTRANCE, "teleport")]
+        #[case::unknown_field("no_such_field", "on")]
+        fn falls_back_to_raw_value(#[case] key: &str, #[case] option: &str) {
+            install_language(Language::En);
+
+            assert_eq!(shared_option_label(key, option), option);
+        }
+
+        #[test]
+        fn reaches_key_of_hyphenated_wire_value() {
+            install_language(Language::Uk);
+
+            assert_eq!(shared_option_label(ENTRANCE, "slide-up"), "Виїзд знизу");
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn latest_slots_read_as_distinct_translated_labels(#[case] language: Language) {
             install_language(language);
+
             let donation = shared_option_label(SLOT, LATEST_DONATION_SLOT);
             let playing = shared_option_label(SLOT, NOW_PLAYING_SLOT);
+
             assert!(
                 donation != playing
                     && donation != LATEST_DONATION_SLOT
                     && playing != NOW_PLAYING_SLOT,
-                "{language:?}: {donation} / {playing}"
+                "{donation} / {playing}"
             );
-        }
-    }
-
-    #[test]
-    fn duration_seconds_accepts_unsigned_integers_up_to_the_u32_maximum() {
-        for (language, unit) in [(Language::En, "s"), (Language::Uk, "с")] {
-            install_language(language);
-            for option in ["0", "7", "4294967295"] {
-                let label = option_label("any.kind", DURATION_SECONDS_KEY, option)
-                    .replace(crate::test_support::FORMAT_ISOLATES, "");
-                assert_eq!(label, format!("{option} {unit}"), "{language:?}");
-            }
         }
     }
 }

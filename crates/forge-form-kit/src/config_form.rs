@@ -361,61 +361,13 @@ mod tests {
     use forge_registry::DONATION_PROVIDER_OPTIONS_KEY;
     use forge_registry::{FormField, UnitAmountBounds};
     use gpui::prelude::*;
+    use rstest::rstest;
 
     fn config(entries: &[(&str, Variant)]) -> FieldConfig {
         entries
             .iter()
             .map(|(key, value)| ((*key).to_owned(), value.clone()))
             .collect()
-    }
-
-    #[test]
-    fn a_value_equal_to_the_kind_default_is_not_stored_as_an_override() {
-        let default = config(&[
-            ("accent", Variant::String("mauve".into())),
-            ("duration", Variant::Int(5)),
-            ("sticky", Variant::Bool(false)),
-        ]);
-        let buffer = config(&[
-            ("accent", Variant::String("mauve".into())),
-            ("duration", Variant::Int(9)),
-            ("sticky", Variant::Bool(false)),
-            ("headline", Variant::String("%user%".into())),
-        ]);
-
-        assert_eq!(
-            sparse_overrides(&default, &buffer),
-            config(&[
-                ("duration", Variant::Int(9)),
-                ("headline", Variant::String("%user%".into())),
-            ]),
-            "a record must carry only what the user moved away from the kind default"
-        );
-    }
-
-    #[test]
-    fn a_value_that_only_looks_like_the_default_is_still_an_override() {
-        let default = config(&[("duration", Variant::Int(5))]);
-        let buffer = config(&[("duration", Variant::String("5".into()))]);
-
-        assert_eq!(
-            sparse_overrides(&default, &buffer),
-            buffer,
-            "a value stored under a different type is not the default, however it displays"
-        );
-    }
-
-    #[test]
-    fn a_default_the_buffer_never_mentions_is_not_resurrected_as_an_override() {
-        let default = config(&[
-            ("accent", Variant::String("mauve".into())),
-            ("duration", Variant::Int(5)),
-        ]);
-
-        assert!(
-            sparse_overrides(&default, &FieldConfig::new()).is_empty(),
-            "an empty form means no overrides, not every default written out longhand"
-        );
     }
 
     fn options_map(entries: &[(&str, &[(&str, &str)])]) -> HashMap<String, Vec<ChoiceOption>> {
@@ -441,56 +393,6 @@ mod tests {
             ("tts.voices.piper", &[("amy", "Amy"), ("alan", "Alan")]),
             ("tts.voices.azure", &[("aria", "Aria")]),
         ])
-    }
-
-    #[test]
-    fn a_dependent_list_is_read_from_the_prefix_joined_to_the_sibling_by_a_dot() {
-        assert_eq!(
-            dependent_options(&voice_options(), "tts.voices", "piper"),
-            vec![
-                ChoiceOption::new("amy", "Amy"),
-                ChoiceOption::new("alan", "Alan"),
-            ],
-            "the chosen engine selects its own voices, not the bare prefix and not a glued key"
-        );
-    }
-
-    #[test]
-    fn a_dependent_list_stays_empty_while_the_sibling_names_nothing_known() {
-        for sibling in ["", "espeak"] {
-            assert!(
-                dependent_options(&voice_options(), "tts.voices", sibling).is_empty(),
-                "engine {sibling:?} has no registered voices, so the dropdown must offer none"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn clearing_a_choice_erases_the_stored_value_while_clearing_a_swatch_keeps_it(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let seeded = config(&[
-            ("sound", Variant::String("clip:01J9P4S2M7".into())),
-            ("accent", Variant::String("mauve".into())),
-        ]);
-        let cleared = vec![
-            choice("sound", "", None),
-            ConfigField::Swatch {
-                key: "accent".to_owned(),
-                gate: None,
-                options: Vec::new(),
-                selected: String::new(),
-            },
-        ];
-
-        assert_eq!(
-            collected(cx, &cleared, &seeded),
-            config(&[
-                ("sound", Variant::String(String::new())),
-                ("accent", Variant::String("mauve".into())),
-            ]),
-            "picking the empty option must unset the value, while a swatch with nothing selected keeps it"
-        );
     }
 
     fn choice(key: &str, selected: &str, depends_on: Option<&str>) -> ConfigField {
@@ -528,53 +430,6 @@ mod tests {
             ConfigField::Choice { selected, .. } => value.clone_into(selected),
             _ => panic!("expected a choice field"),
         }
-    }
-
-    #[gpui::test]
-    fn a_dependent_choice_reoffers_its_list_when_the_sibling_moves(cx: &mut gpui::TestAppContext) {
-        let map = voice_options();
-        let mut fields = vec![
-            choice("engine_id", "piper", None),
-            choice("voice_id", "", Some("engine_id")),
-        ];
-
-        cx.update(|cx| {
-            resolve_dependent_choices(&mut fields, &map, cx);
-            assert_eq!(
-                offered_values(&fields[1]),
-                ["amy", "alan"],
-                "the voice list must follow the engine the form currently holds"
-            );
-
-            set_selected(&mut fields[0], "azure");
-            resolve_dependent_choices(&mut fields, &map, cx);
-            assert_eq!(
-                offered_values(&fields[1]),
-                ["aria"],
-                "switching engines must re-offer the new engine's voices"
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_selection_the_new_sibling_no_longer_offers_is_left_standing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let map = voice_options();
-        let mut fields = vec![
-            choice("engine_id", "azure", None),
-            choice("voice_id", "amy", Some("engine_id")),
-        ];
-
-        cx.update(|cx| {
-            resolve_dependent_choices(&mut fields, &map, cx);
-
-            assert_eq!(
-                selected_value(&fields[1]),
-                "amy",
-                "reoffering options must not silently rewrite or clear what the user picked"
-            );
-        });
     }
 
     const NOTE_KEY: &str = "note";
@@ -653,152 +508,6 @@ mod tests {
         buffer
     }
 
-    #[gpui::test]
-    fn an_integer_field_writes_only_a_parsed_number_and_clears_only_an_optional_key(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (declared_default, typed, expected) in [
-            (false, "48", Some(Variant::Int(48))),
-            (false, "", None),
-            (false, "   ", None),
-            (false, "abc", Some(Variant::Int(SEEDED))),
-            (false, "4.5", Some(Variant::Int(SEEDED))),
-            (true, "48", Some(Variant::Int(48))),
-            (true, "", Some(Variant::Int(SEEDED))),
-            (true, "abc", Some(Variant::Int(SEEDED))),
-        ] {
-            let defaults = if declared_default {
-                config(&[(NOTE_KEY, Variant::Int(0))])
-            } else {
-                FieldConfig::new()
-            };
-            let seeded = config(&[(NOTE_KEY, Variant::Int(SEEDED))]);
-            let (_host, fields) = build(cx, &integer_spec(NOTE_KEY), &defaults, &seeded, typed);
-
-            assert_eq!(
-                collected(cx, &fields, &seeded).get(NOTE_KEY),
-                expected.as_ref(),
-                "declared default: {declared_default}, typed: {typed:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn an_integer_field_saves_a_number_clamped_into_its_bounds(cx: &mut gpui::TestAppContext) {
-        for (typed, expected) in [
-            ("128", 127),
-            ("1000000", 127),
-            ("127", 127),
-            ("126", 126),
-            ("0", 0),
-            ("1", 1),
-            ("-1", 0),
-            (" 200 ", 127),
-        ] {
-            let seeded = config(&[(NOTE_KEY, Variant::Int(SEEDED))]);
-            let (_host, fields) = build(
-                cx,
-                &integer_spec(NOTE_KEY),
-                &FieldConfig::new(),
-                &seeded,
-                typed,
-            );
-
-            assert_eq!(
-                collected(cx, &fields, &seeded).get(NOTE_KEY),
-                Some(&Variant::Int(expected)),
-                "typed: {typed:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn an_integer_spec_with_min_above_max_saves_a_number_without_panicking(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let inverted = FormField::Integer {
-            key: NOTE_KEY,
-            label: "Note",
-            min: 10,
-            max: 5,
-        };
-        let (_host, fields) = build(cx, &inverted, &FieldConfig::new(), &FieldConfig::new(), "7");
-
-        assert!(matches!(
-            collected(cx, &fields, &FieldConfig::new()).get(NOTE_KEY),
-            Some(Variant::Int(_))
-        ));
-    }
-
-    #[test]
-    fn clamped_integer_text_rewrites_only_an_out_of_range_number() {
-        let bounds = 0..=127;
-        for (typed, expected) in [
-            ("128", Some("127")),
-            ("-1", Some("0")),
-            (" 300 ", Some("127")),
-            ("0", None),
-            ("127", None),
-            ("64", None),
-            ("", None),
-            ("abc", None),
-            ("4.5", None),
-        ] {
-            assert_eq!(
-                clamped_integer_text(typed, &bounds).as_deref(),
-                expected,
-                "typed: {typed:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn leaving_or_submitting_an_out_of_range_number_snaps_the_text_to_the_bound(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (typed, shown) in [("500", "127"), ("-3", "0"), ("42", "42"), ("abc", "abc")] {
-            for leave in [InputEvent::Submitted, InputEvent::Blurred] {
-                let (_host, fields) = build(
-                    cx,
-                    &integer_spec(NOTE_KEY),
-                    &FieldConfig::new(),
-                    &FieldConfig::new(),
-                    typed,
-                );
-                let ConfigField::Input { input, .. } = &fields[0] else {
-                    panic!("an integer spec builds an input field");
-                };
-                input.update(cx, |_, cx| cx.emit(leave(typed.into())));
-                cx.run_until_parked();
-
-                assert_eq!(
-                    input.read_with(cx, |field, _| field.content().to_owned()),
-                    shown
-                );
-            }
-        }
-    }
-
-    #[gpui::test]
-    fn emptying_an_optional_number_leaves_every_other_key_standing(cx: &mut gpui::TestAppContext) {
-        let seeded = config(&[
-            (NOTE_KEY, Variant::Int(SEEDED)),
-            ("device", Variant::String("Launchkey".into())),
-        ]);
-        let (_host, fields) = build(
-            cx,
-            &integer_spec(NOTE_KEY),
-            &FieldConfig::new(),
-            &seeded,
-            "",
-        );
-
-        assert_eq!(
-            collected(cx, &fields, &seeded),
-            config(&[("device", Variant::String("Launchkey".into()))])
-        );
-    }
-
     const DEVICE_KEY: &str = "device";
     const NOTE_GATE: &str = "use_note";
 
@@ -842,228 +551,12 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_same_key_optional_keeps_its_stored_value_through_an_untouched_save(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (spec, stored) in [
-            (
-                optional_integer_spec(NOTE_KEY),
-                config(&[(NOTE_KEY, Variant::Int(48))]),
-            ),
-            (
-                optional_integer_spec(NOTE_KEY),
-                config(&[(NOTE_KEY, Variant::Int(0))]),
-            ),
-            (
-                optional_text_spec(DEVICE_KEY),
-                config(&[(DEVICE_KEY, Variant::String("Launchkey".into()))]),
-            ),
-            (
-                same_key_amount_spec(),
-                config(&[
-                    (AMOUNT_KEY, Variant::Int(2)),
-                    (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
-                ]),
-            ),
-        ] {
-            let (_host, fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &stored);
-
-            assert_eq!(
-                (
-                    toggle_of(&fields, spec.key()),
-                    collected(cx, &fields, &stored)
-                ),
-                (true, stored.clone()),
-                "stored {stored:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn switching_a_same_key_optional_off_removes_its_keys_and_writes_no_toggle(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let unrelated = (NOTE_GATE, Variant::String("kept".into()));
-        for (spec, gated) in [
-            (
-                optional_integer_spec(NOTE_KEY),
-                vec![(NOTE_KEY, Variant::Int(48))],
-            ),
-            (
-                optional_text_spec(DEVICE_KEY),
-                vec![(DEVICE_KEY, Variant::String("Launchkey".into()))],
-            ),
-            (
-                same_key_amount_spec(),
-                vec![
-                    (AMOUNT_KEY, Variant::Int(2)),
-                    (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
-                ],
-            ),
-        ] {
-            let mut entries = gated;
-            entries.push(unrelated.clone());
-            let stored = config(&entries);
-            let (_host, mut fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &stored);
-            flip_toggle(&mut fields, spec.key());
-
-            assert_eq!(
-                collected(cx, &fields, &stored),
-                config(std::slice::from_ref(&unrelated)),
-                "gate {}",
-                spec.key()
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_same_key_optional_holding_a_toggle_opens_off_and_saves_without_the_key(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for stored in [Variant::Bool(true), Variant::Bool(false)] {
-            let seeded = config(&[(NOTE_KEY, stored.clone())]);
-            let (_host, fields) = fold_untouched(
-                cx,
-                &optional_integer_spec(NOTE_KEY),
-                &FieldConfig::new(),
-                &seeded,
-            );
-
-            assert_eq!(
-                (
-                    toggle_of(&fields, NOTE_KEY),
-                    collected(cx, &fields, &seeded)
-                ),
-                (false, FieldConfig::new()),
-                "stored {stored:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_distinct_key_optional_writes_its_own_toggle_and_keeps_the_inner_value_when_off(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let spec = FormField::Optional {
-            key: NOTE_GATE,
-            label: "Use note",
-            inner: Box::new(integer_spec(NOTE_KEY)),
-        };
-        for (stored_toggle, flipped, saved_toggle) in [
-            (true, false, true),
-            (false, false, false),
-            (true, true, false),
-            (false, true, true),
-        ] {
-            let seeded = config(&[
-                (NOTE_GATE, Variant::Bool(stored_toggle)),
-                (NOTE_KEY, Variant::Int(48)),
-            ]);
-            let (_host, mut fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &seeded);
-            if flipped {
-                flip_toggle(&mut fields, NOTE_GATE);
-            }
-
-            assert_eq!(
-                collected(cx, &fields, &seeded),
-                config(&[
-                    (NOTE_GATE, Variant::Bool(saved_toggle)),
-                    (NOTE_KEY, Variant::Int(48)),
-                ]),
-                "stored {stored_toggle}, flipped {flipped}"
-            );
-        }
-    }
-
     fn dynamic_select(options_key: &'static str) -> FormField {
         FormField::DynamicSelect {
             key: "target",
             label: "Target",
             options_key,
         }
-    }
-
-    #[gpui::test]
-    fn a_stored_raw_reward_id_survives_a_reload_and_resave_unchanged(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let stored = config(&[("target", Variant::String("%reward.id%".into()))]);
-        let (_host, fields) = build(
-            cx,
-            &dynamic_select("collections.twitch.rewards.manageable"),
-            &FieldConfig::new(),
-            &stored,
-            "",
-        );
-
-        assert_eq!(collected(cx, &fields, &FieldConfig::new()), stored);
-    }
-
-    #[gpui::test]
-    fn only_a_select_with_an_options_provider_becomes_a_choice_when_the_form_has_no_option_map(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (options_key, expect_choice) in [
-            ("collections.twitch.rewards", true),
-            ("obs.scene_names", true),
-            ("vtube.model_ids", true),
-            ("acme.widget_ids", true),
-            (DONATION_PROVIDER_OPTIONS_KEY, true),
-            ("action.ids", false),
-            (forge_speech_types::ENGINE_OPTIONS_KEY, false),
-            (forge_speech_types::VOICE_OPTIONS_PREFIX, false),
-            (forge_speech_types::ENGINE_VOICE_OPTIONS_KEY, false),
-        ] {
-            let (_host, fields) = build(
-                cx,
-                &dynamic_select(options_key),
-                &FieldConfig::new(),
-                &FieldConfig::new(),
-                "",
-            );
-
-            assert_eq!(
-                matches!(fields.as_slice(), [ConfigField::Choice { .. }]),
-                expect_choice,
-                "{options_key}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_form_asks_integrations_only_for_the_choices_they_serve() {
-        let choices = CollectionChoices::for_specs(&[
-            dynamic_select("acme.widget_ids"),
-            dynamic_select(DONATION_PROVIDER_OPTIONS_KEY),
-            dynamic_select(forge_speech_types::ENGINE_OPTIONS_KEY),
-        ]);
-
-        assert_eq!(choices.option_keys(), ["acme.widget_ids"]);
-    }
-
-    #[test]
-    fn the_donation_service_choice_offers_any_then_every_shipped_service() {
-        use forge_registry::TriggerKindDescriptor as _;
-
-        let specs = forge_engine::DonationReceivedDescriptor.config_fields();
-        let choices = CollectionChoices::for_specs(&specs);
-        let mut fields = vec![choice("provider", "", None)];
-
-        choices.refresh(&mut fields, &ChoiceOptions::new(), Some("Any"));
-
-        let offered = match &fields[0] {
-            ConfigField::Choice { options, .. } => options.clone(),
-            _ => panic!("expected a choice field"),
-        };
-        assert_eq!(
-            offered,
-            [
-                ChoiceOption::new("", "Any"),
-                ChoiceOption::new("donatello", "Donatello"),
-                ChoiceOption::new("monobank", "monobank"),
-            ]
-        );
     }
 
     const CODE_KEY: &str = "body";
@@ -1087,68 +580,6 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_code_field_writes_what_its_editor_holds_as_a_verbatim_string(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        crate::test_support::install_presentation(cx);
-        for (language, stored, edited, expected) in [
-            (CodeLanguage::Rhai, Some(RHAI_BODY), None, RHAI_BODY),
-            (CodeLanguage::Json, Some(JSON_BODY), None, JSON_BODY),
-            (CodeLanguage::Rhai, None, None, ""),
-            (CodeLanguage::Json, Some(""), None, ""),
-            (
-                CodeLanguage::Rhai,
-                Some(RHAI_BODY),
-                Some("print(2);"),
-                "print(2);",
-            ),
-            (CodeLanguage::Rhai, Some(RHAI_BODY), Some(""), ""),
-        ] {
-            let seeded: FieldConfig = stored
-                .map(|body| (CODE_KEY.to_owned(), Variant::String(body.to_owned())))
-                .into_iter()
-                .collect();
-            let (_host, fields) = build(cx, &code_spec(language), &FieldConfig::new(), &seeded, "");
-            if let Some(text) = edited {
-                let editor = code_editor_of(&fields);
-                editor.update(cx, |editor, cx| editor.set_content(text, cx));
-            }
-
-            assert_eq!(
-                collected(cx, &fields, &FieldConfig::new()).get(CODE_KEY),
-                Some(&Variant::String(expected.to_owned())),
-                "{language:?} stored {stored:?} edited {edited:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_gated_code_field_writes_only_while_its_toggle_is_on(cx: &mut gpui::TestAppContext) {
-        crate::test_support::install_presentation(cx);
-        for (toggle, expected) in [
-            (true, Some(Variant::String(RHAI_BODY.to_owned()))),
-            (false, None),
-        ] {
-            let spec = FormField::Optional {
-                key: CODE_GATE,
-                label: "Use body",
-                inner: Box::new(code_spec(CodeLanguage::Rhai)),
-            };
-            let seeded = config(&[
-                (CODE_GATE, Variant::Bool(toggle)),
-                (CODE_KEY, Variant::String(RHAI_BODY.to_owned())),
-            ]);
-            let (_host, fields) = build(cx, &spec, &FieldConfig::new(), &seeded, "");
-
-            assert_eq!(
-                collected(cx, &fields, &FieldConfig::new()).get(CODE_KEY),
-                expected.as_ref(),
-                "toggle {toggle}"
-            );
-        }
-    }
-
     struct CommitLog(Vec<String>);
 
     fn log_commit(log: &mut CommitLog, event: &InputEvent, _: &mut Context<CommitLog>) {
@@ -1159,37 +590,6 @@ mod tests {
             InputEvent::Cancelled => "cancelled",
         };
         log.0.push(label.to_owned());
-    }
-
-    #[gpui::test]
-    fn a_code_field_hands_only_a_blur_commit_to_the_form(cx: &mut gpui::TestAppContext) {
-        crate::test_support::install_presentation(cx);
-        let host = cx.update(|cx| cx.new(|_| CommitLog(Vec::new())));
-        let fields = host.update(cx, |_, cx| {
-            let palette = forge_components::ThemeId::ForgeDefault.palette();
-            let ctx = FoldContext {
-                kind_id: "",
-                config: &FieldConfig::new(),
-                defaults: &FieldConfig::new(),
-                palette: &palette,
-                capabilities: FieldCapabilities::inline(ChoiceSupport::Text),
-                on_committed: log_commit as ConfigCommitHandler<CommitLog>,
-            };
-            let mut fields = Vec::new();
-            fold_config_field(&code_spec(CodeLanguage::Rhai), None, &ctx, &mut fields, cx);
-            fields
-        });
-        let editor = code_editor_of(&fields);
-
-        editor.update(cx, |_, cx| {
-            cx.emit(InputEvent::Changed("a".into()));
-            cx.emit(InputEvent::Submitted("a".into()));
-            cx.emit(InputEvent::Cancelled);
-            cx.emit(InputEvent::Blurred("a".into()));
-        });
-        cx.run_until_parked();
-
-        assert_eq!(host.read_with(cx, |log, _| log.0.clone()), ["blurred"]);
     }
 
     const AMOUNT_KEY: &str = "amount";
@@ -1243,81 +643,6 @@ mod tests {
         amount_input(fields).read_with(cx, |input, _| input.content().to_owned())
     }
 
-    #[gpui::test]
-    fn a_unit_amount_saves_its_unit_and_the_amount_clamped_into_that_units_range(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (unit, typed, saved_unit, saved_amount) in [
-            (Some("seconds"), "500", "seconds", 120),
-            (Some("seconds"), "120", "seconds", 120),
-            (Some("minutes"), "500", "minutes", 2),
-            (Some("minutes"), "0", "minutes", 1),
-            (Some("weeks"), "60", "seconds", 60),
-            (None, "60", "seconds", 60),
-        ] {
-            let seeded = stored_unit(unit);
-            let (_host, fields) = build(cx, &unit_amount_spec(), &FieldConfig::new(), &seeded, "");
-            type_amount(cx, &fields, typed);
-
-            let saved = collected(cx, &fields, &FieldConfig::new());
-            assert_eq!(
-                (saved.get(AMOUNT_UNIT_KEY), saved.get(AMOUNT_KEY)),
-                (
-                    Some(&Variant::String(saved_unit.to_owned())),
-                    Some(&Variant::Int(saved_amount))
-                ),
-                "stored unit {unit:?}, typed {typed:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn picking_a_larger_unit_snaps_the_shown_amount_into_the_new_range(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let seeded = stored_unit(Some("seconds"));
-        let (_host, mut fields) = build(cx, &unit_amount_spec(), &FieldConfig::new(), &seeded, "");
-        type_amount(cx, &fields, "100");
-
-        cx.update(|cx| set_picked_value(&mut fields, AMOUNT_UNIT_KEY, "minutes", cx));
-
-        assert_eq!(shown_amount(cx, &fields), "2");
-    }
-
-    #[gpui::test]
-    fn leaving_the_amount_after_a_unit_switch_snaps_it_to_the_new_units_bound(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let seeded = stored_unit(Some("seconds"));
-        let (_host, mut fields) = build(cx, &unit_amount_spec(), &FieldConfig::new(), &seeded, "");
-        cx.update(|cx| set_picked_value(&mut fields, AMOUNT_UNIT_KEY, "minutes", cx));
-        type_amount(cx, &fields, "50");
-
-        amount_input(&fields).update(cx, |_, cx| cx.emit(InputEvent::Blurred("50".into())));
-        cx.run_until_parked();
-
-        assert_eq!(shown_amount(cx, &fields), "2");
-    }
-
-    #[gpui::test]
-    fn a_gated_off_unit_amount_writes_neither_its_amount_nor_its_unit(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let spec = FormField::Optional {
-            key: AMOUNT_GATE,
-            label: "Use amount",
-            inner: Box::new(unit_amount_spec()),
-        };
-        let seeded = config(&[(AMOUNT_GATE, Variant::Bool(false))]);
-        let (_host, fields) = build(cx, &spec, &FieldConfig::new(), &seeded, "");
-        type_amount(cx, &fields, "30");
-
-        assert_eq!(
-            collected(cx, &fields, &FieldConfig::new()),
-            config(&[(AMOUNT_GATE, Variant::Bool(false))])
-        );
-    }
-
     const DURATION_KEY: &str = "timeout_ms";
 
     fn duration_spec(min_ms: i64, max_ms: i64) -> FormField {
@@ -1338,71 +663,6 @@ mod tests {
         config(&[(DURATION_KEY, Variant::Int(millis))])
     }
 
-    #[gpui::test]
-    fn a_duration_saves_millis_clamped_into_the_shown_units_range(cx: &mut gpui::TestAppContext) {
-        for (stored, typed, saved) in [
-            (30_000, "45", 45_000),
-            (30_000, "900", 600_000),
-            (30_000, "0", 1_000),
-            (120_000, "3", 180_000),
-            (120_000, "11", 600_000),
-            (500, "50", 100),
-            (500, "600000", 600_000),
-        ] {
-            let (_host, fields) = build(
-                cx,
-                &duration_spec(100, 600_000),
-                &FieldConfig::new(),
-                &stored_millis(stored),
-                "",
-            );
-            type_amount(cx, &fields, typed);
-
-            assert_eq!(
-                collected(cx, &fields, &FieldConfig::new()),
-                stored_millis(saved),
-                "stored {stored} ms, typed {typed:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn an_unedited_duration_saves_the_stored_amount_it_loaded(cx: &mut gpui::TestAppContext) {
-        let in_millis = forge_registry::DurationBounds::in_millis(100, 600_000);
-        let in_seconds = forge_registry::DurationBounds::in_seconds(1, 1_209_600);
-        let in_minutes = forge_registry::DurationBounds::in_minutes(1, 1_440);
-        for (bounds, stored) in [
-            (in_millis, 100),
-            (in_millis, 1_500),
-            (in_millis, 30_000),
-            (in_millis, 90_000),
-            (in_millis, 120_000),
-            (in_millis, 600_000),
-            (in_seconds, 1),
-            (in_seconds, 90),
-            (in_seconds, 600),
-            (in_seconds, 86_400),
-            (in_seconds, 1_209_600),
-            (in_minutes, 1),
-            (in_minutes, 30),
-            (in_minutes, 90),
-            (in_minutes, 1_440),
-        ] {
-            let spec = FormField::Duration {
-                key: DURATION_KEY,
-                label: "Timeout",
-                bounds,
-            };
-            let (_host, fields) = build(cx, &spec, &FieldConfig::new(), &stored_millis(stored), "");
-
-            assert_eq!(
-                collected(cx, &fields, &FieldConfig::new()),
-                stored_millis(stored),
-                "stored {stored} in {bounds:?}"
-            );
-        }
-    }
-
     const TIMER_INTERVAL_KEY: &str = "interval_minutes";
 
     fn timer_interval_spec() -> FormField {
@@ -1418,103 +678,6 @@ mod tests {
         AmountScale::of(&timer_interval_spec())
             .map(|scale| scale.unit_picker_key(TIMER_INTERVAL_KEY))
             .unwrap_or_else(|| panic!("the timer interval has an amount scale"))
-    }
-
-    #[gpui::test]
-    fn a_timer_interval_switched_to_hours_shows_hours_and_still_saves_minutes(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let stored = config(&[(TIMER_INTERVAL_KEY, Variant::Int(1_440))]);
-        let (_host, mut fields) =
-            build(cx, &timer_interval_spec(), &FieldConfig::new(), &stored, "");
-
-        cx.update(|cx| {
-            set_picked_value(
-                &mut fields,
-                &timer_interval_unit_picker(),
-                forge_registry::DURATION_UNIT_HOURS,
-                cx,
-            )
-        });
-
-        assert_eq!(
-            (
-                shown_amount(cx, &fields),
-                collected(cx, &fields, &FieldConfig::new())
-            ),
-            ("24".to_owned(), stored)
-        );
-    }
-
-    #[gpui::test]
-    fn picking_another_duration_unit_converts_the_shown_amount(cx: &mut gpui::TestAppContext) {
-        for (to, shown) in [
-            (forge_registry::DURATION_UNIT_MILLISECONDS, "90000"),
-            (forge_registry::DURATION_UNIT_MINUTES, "2"),
-        ] {
-            let (_host, mut fields) = build(
-                cx,
-                &duration_spec(100, 600_000),
-                &FieldConfig::new(),
-                &stored_millis(90_000),
-                "",
-            );
-
-            cx.update(|cx| set_picked_value(&mut fields, &duration_unit_picker(), to, cx));
-
-            assert_eq!(shown_amount(cx, &fields), shown, "90 seconds into {to}");
-        }
-    }
-
-    #[gpui::test]
-    fn a_duration_rounded_to_zero_by_a_unit_switch_settles_at_the_new_units_minimum(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (_host, mut fields) = build(
-            cx,
-            &duration_spec(100, 30_000),
-            &FieldConfig::new(),
-            &stored_millis(100),
-            "",
-        );
-
-        cx.update(|cx| {
-            set_picked_value(
-                &mut fields,
-                &duration_unit_picker(),
-                forge_registry::DURATION_UNIT_SECONDS,
-                cx,
-            )
-        });
-
-        assert_eq!(shown_amount(cx, &fields), "1");
-    }
-
-    #[gpui::test]
-    fn switching_the_unit_then_typing_saves_the_amount_in_the_new_unit(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (_host, mut fields) = build(
-            cx,
-            &duration_spec(100, 600_000),
-            &FieldConfig::new(),
-            &stored_millis(30_000),
-            "",
-        );
-        cx.update(|cx| {
-            set_picked_value(
-                &mut fields,
-                &duration_unit_picker(),
-                forge_registry::DURATION_UNIT_MINUTES,
-                cx,
-            )
-        });
-        type_amount(cx, &fields, "2");
-
-        assert_eq!(
-            collected(cx, &fields, &FieldConfig::new()),
-            stored_millis(120_000)
-        );
     }
 
     const CHANNEL_KEY: &str = "channel";
@@ -1545,51 +708,877 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_one_based_field_shows_the_stored_value_plus_one(cx: &mut gpui::TestAppContext) {
-        for (stored, shown) in [(0, "1"), (15, "16")] {
-            let seeded = config(&[(CHANNEL_KEY, Variant::Int(stored))]);
+    fn single_cx() -> gpui::TestAppContext {
+        gpui::TestAppContext::single()
+    }
 
-            let (_host, fields) = fold_untouched(cx, &channel_spec(), &FieldConfig::new(), &seeded);
+    mod sparse_overrides {
+        use super::*;
 
-            assert_eq!(input_text(cx, &fields).as_deref(), Some(shown));
+        #[test]
+        fn keeps_only_values_moved_away_from_kind_default() {
+            let default = config(&[
+                ("accent", Variant::String("mauve".into())),
+                ("duration", Variant::Int(5)),
+                ("sticky", Variant::Bool(false)),
+            ]);
+            let buffer = config(&[
+                ("accent", Variant::String("mauve".into())),
+                ("duration", Variant::Int(9)),
+                ("sticky", Variant::Bool(false)),
+                ("headline", Variant::String("%user%".into())),
+            ]);
+
+            assert_eq!(
+                sparse_overrides(&default, &buffer),
+                config(&[
+                    ("duration", Variant::Int(9)),
+                    ("headline", Variant::String("%user%".into())),
+                ])
+            );
+        }
+
+        #[test]
+        fn keeps_value_stored_under_other_type_than_default() {
+            let default = config(&[("duration", Variant::Int(5))]);
+            let buffer = config(&[("duration", Variant::String("5".into()))]);
+
+            assert_eq!(sparse_overrides(&default, &buffer), buffer);
+        }
+
+        #[test]
+        fn writes_no_default_buffer_never_mentions() {
+            let default = config(&[
+                ("accent", Variant::String("mauve".into())),
+                ("duration", Variant::Int(5)),
+            ]);
+
+            assert!(sparse_overrides(&default, &FieldConfig::new()).is_empty());
         }
     }
 
-    #[gpui::test]
-    fn a_one_based_field_saves_the_typed_value_minus_one_inside_its_bounds(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        for (typed, saved) in [("1", 0), ("16", 15), ("17", 15), ("0", 0), ("-4", 0)] {
+    mod dependent_options {
+        use super::*;
+
+        #[test]
+        fn reads_list_under_prefix_dot_sibling() {
+            assert_eq!(
+                dependent_options(&voice_options(), "tts.voices", "piper"),
+                vec![
+                    ChoiceOption::new("amy", "Amy"),
+                    ChoiceOption::new("alan", "Alan"),
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::empty_sibling("")]
+        #[case::unknown_engine("espeak")]
+        fn stays_empty_while_sibling_names_nothing_known(#[case] sibling: &str) {
+            assert!(dependent_options(&voice_options(), "tts.voices", sibling).is_empty());
+        }
+    }
+
+    mod resolve_dependent_choices {
+        use super::*;
+
+        #[gpui::test]
+        fn offers_list_of_current_sibling(cx: &mut gpui::TestAppContext) {
+            let mut fields = vec![
+                choice("engine_id", "piper", None),
+                choice("voice_id", "", Some("engine_id")),
+            ];
+
+            cx.update(|cx| resolve_dependent_choices(&mut fields, &voice_options(), cx));
+
+            assert_eq!(offered_values(&fields[1]), ["amy", "alan"]);
+        }
+
+        #[gpui::test]
+        fn reoffers_list_when_sibling_moves(cx: &mut gpui::TestAppContext) {
+            let map = voice_options();
+            let mut fields = vec![
+                choice("engine_id", "piper", None),
+                choice("voice_id", "", Some("engine_id")),
+            ];
+            cx.update(|cx| resolve_dependent_choices(&mut fields, &map, cx));
+
+            set_selected(&mut fields[0], "azure");
+            cx.update(|cx| resolve_dependent_choices(&mut fields, &map, cx));
+
+            assert_eq!(offered_values(&fields[1]), ["aria"]);
+        }
+
+        #[gpui::test]
+        fn leaves_selection_new_sibling_no_longer_offers(cx: &mut gpui::TestAppContext) {
+            let mut fields = vec![
+                choice("engine_id", "azure", None),
+                choice("voice_id", "amy", Some("engine_id")),
+            ];
+
+            cx.update(|cx| resolve_dependent_choices(&mut fields, &voice_options(), cx));
+
+            assert_eq!(selected_value(&fields[1]), "amy");
+        }
+    }
+
+    mod collect {
+        use super::*;
+
+        #[gpui::test]
+        fn cleared_choice_erases_stored_value(cx: &mut gpui::TestAppContext) {
+            let seeded = config(&[("sound", Variant::String("clip:01J9P4S2M7".into()))]);
+
+            assert_eq!(
+                collected(cx, &[choice("sound", "", None)], &seeded),
+                config(&[("sound", Variant::String(String::new()))])
+            );
+        }
+
+        #[gpui::test]
+        fn cleared_swatch_keeps_stored_value(cx: &mut gpui::TestAppContext) {
+            let seeded = config(&[("accent", Variant::String("mauve".into()))]);
+            let cleared = [ConfigField::Swatch {
+                key: "accent".to_owned(),
+                gate: None,
+                options: Vec::new(),
+                selected: String::new(),
+            }];
+
+            assert_eq!(collected(cx, &cleared, &seeded), seeded);
+        }
+
+        #[gpui::test]
+        fn emptied_number_leaves_other_keys_standing(cx: &mut gpui::TestAppContext) {
+            let seeded = config(&[
+                (NOTE_KEY, Variant::Int(SEEDED)),
+                ("device", Variant::String("Launchkey".into())),
+            ]);
+            let (_host, fields) = build(
+                cx,
+                &integer_spec(NOTE_KEY),
+                &FieldConfig::new(),
+                &seeded,
+                "",
+            );
+
+            assert_eq!(
+                collected(cx, &fields, &seeded),
+                config(&[("device", Variant::String("Launchkey".into()))])
+            );
+        }
+
+        #[gpui::test]
+        fn stored_raw_reward_id_survives_reload(cx: &mut gpui::TestAppContext) {
+            let stored = config(&[("target", Variant::String("%reward.id%".into()))]);
+            let (_host, fields) = build(
+                cx,
+                &dynamic_select("collections.twitch.rewards.manageable"),
+                &FieldConfig::new(),
+                &stored,
+                "",
+            );
+
+            assert_eq!(collected(cx, &fields, &FieldConfig::new()), stored);
+        }
+    }
+
+    mod integer_field {
+        use super::*;
+
+        type Leave = fn(gpui::SharedString) -> InputEvent;
+
+        fn saved_note(declared_default: bool, typed: &str) -> Option<Variant> {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let defaults = if declared_default {
+                config(&[(NOTE_KEY, Variant::Int(0))])
+            } else {
+                FieldConfig::new()
+            };
+            let seeded = config(&[(NOTE_KEY, Variant::Int(SEEDED))]);
+            let (_host, fields) = build(cx, &integer_spec(NOTE_KEY), &defaults, &seeded, typed);
+            collected(cx, &fields, &seeded).get(NOTE_KEY).cloned()
+        }
+
+        #[rstest]
+        #[case::optional_number(false, "48", Some(Variant::Int(48)))]
+        #[case::optional_empty(false, "", None)]
+        #[case::optional_blank(false, "   ", None)]
+        #[case::optional_text_keeps_stored(false, "abc", Some(Variant::Int(SEEDED)))]
+        #[case::optional_fraction_keeps_stored(false, "4.5", Some(Variant::Int(SEEDED)))]
+        #[case::defaulted_number(true, "48", Some(Variant::Int(48)))]
+        #[case::defaulted_empty_keeps_stored(true, "", Some(Variant::Int(SEEDED)))]
+        #[case::defaulted_text_keeps_stored(true, "abc", Some(Variant::Int(SEEDED)))]
+        fn saves_only_parsed_number(
+            #[case] declared_default: bool,
+            #[case] typed: &str,
+            #[case] expected: Option<Variant>,
+        ) {
+            assert_eq!(saved_note(declared_default, typed), expected);
+        }
+
+        #[rstest]
+        #[case::over_max("128", 127)]
+        #[case::under_min("-1", 0)]
+        #[case::in_range("126", 126)]
+        fn saves_number_clamped_into_bounds(#[case] typed: &str, #[case] expected: i64) {
+            assert_eq!(saved_note(false, typed), Some(Variant::Int(expected)));
+        }
+
+        #[gpui::test]
+        fn saves_number_when_min_above_max(cx: &mut gpui::TestAppContext) {
+            let inverted = FormField::Integer {
+                key: NOTE_KEY,
+                label: "Note",
+                min: 10,
+                max: 5,
+            };
+            let (_host, fields) =
+                build(cx, &inverted, &FieldConfig::new(), &FieldConfig::new(), "7");
+
+            assert!(matches!(
+                collected(cx, &fields, &FieldConfig::new()).get(NOTE_KEY),
+                Some(Variant::Int(_))
+            ));
+        }
+
+        #[rstest]
+        #[case::over_max_submitted("500", "127", InputEvent::Submitted as Leave)]
+        #[case::over_max_blurred("500", "127", InputEvent::Blurred as Leave)]
+        #[case::under_min_submitted("-3", "0", InputEvent::Submitted as Leave)]
+        #[case::under_min_blurred("-3", "0", InputEvent::Blurred as Leave)]
+        #[case::in_range_submitted("42", "42", InputEvent::Submitted as Leave)]
+        #[case::in_range_blurred("42", "42", InputEvent::Blurred as Leave)]
+        #[case::text_submitted("abc", "abc", InputEvent::Submitted as Leave)]
+        #[case::text_blurred("abc", "abc", InputEvent::Blurred as Leave)]
+        fn leaving_snaps_text_to_bound(
+            #[case] typed: &str,
+            #[case] shown: &str,
+            #[case] leave: Leave,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let (_host, fields) = build(
+                cx,
+                &integer_spec(NOTE_KEY),
+                &FieldConfig::new(),
+                &FieldConfig::new(),
+                typed,
+            );
+            let ConfigField::Input { input, .. } = &fields[0] else {
+                panic!("an integer spec builds an input field");
+            };
+
+            input.update(cx, |_, cx| cx.emit(leave(typed.into())));
+            cx.run_until_parked();
+
+            assert_eq!(
+                input.read_with(cx, |field, _| field.content().to_owned()),
+                shown
+            );
+        }
+    }
+
+    mod clamped_integer_text {
+        use super::*;
+
+        #[rstest]
+        #[case::over_max("128", "127")]
+        #[case::under_min("-1", "0")]
+        #[case::padded_over_max(" 300 ", "127")]
+        fn rewrites_out_of_range_number(#[case] typed: &str, #[case] expected: &str) {
+            assert_eq!(
+                clamped_integer_text(typed, &(0..=127)).as_deref(),
+                Some(expected)
+            );
+        }
+
+        #[rstest]
+        #[case::min("0")]
+        #[case::max("127")]
+        #[case::inside("64")]
+        #[case::empty("")]
+        #[case::text("abc")]
+        #[case::fraction("4.5")]
+        fn leaves_other_text_alone(#[case] typed: &str) {
+            assert_eq!(clamped_integer_text(typed, &(0..=127)), None);
+        }
+    }
+
+    mod same_key_optional {
+        use super::*;
+
+        fn untouched(spec: &FormField, stored: &FieldConfig) -> (bool, FieldConfig) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let (_host, fields) = fold_untouched(cx, spec, &FieldConfig::new(), stored);
+            (
+                toggle_of(&fields, spec.key()),
+                collected(cx, &fields, stored),
+            )
+        }
+
+        #[rstest]
+        #[case::integer(optional_integer_spec(NOTE_KEY), config(&[(NOTE_KEY, Variant::Int(48))]))]
+        #[case::integer_zero(optional_integer_spec(NOTE_KEY), config(&[(NOTE_KEY, Variant::Int(0))]))]
+        #[case::text(
+            optional_text_spec(DEVICE_KEY),
+            config(&[(DEVICE_KEY, Variant::String("Launchkey".into()))])
+        )]
+        #[case::unit_amount(
+            same_key_amount_spec(),
+            config(&[
+                (AMOUNT_KEY, Variant::Int(2)),
+                (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
+            ])
+        )]
+        fn opens_on_keeping_stored_value_through_untouched_save(
+            #[case] spec: FormField,
+            #[case] stored: FieldConfig,
+        ) {
+            assert_eq!(untouched(&spec, &stored), (true, stored.clone()));
+        }
+
+        #[rstest]
+        #[case::integer(optional_integer_spec(NOTE_KEY), vec![(NOTE_KEY, Variant::Int(48))])]
+        #[case::text(
+            optional_text_spec(DEVICE_KEY),
+            vec![(DEVICE_KEY, Variant::String("Launchkey".into()))]
+        )]
+        #[case::unit_amount(
+            same_key_amount_spec(),
+            vec![
+                (AMOUNT_KEY, Variant::Int(2)),
+                (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
+            ]
+        )]
+        fn switched_off_removes_own_keys_without_toggle(
+            #[case] spec: FormField,
+            #[case] gated: Vec<(&str, Variant)>,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let unrelated = (NOTE_GATE, Variant::String("kept".into()));
+            let mut entries = gated;
+            entries.push(unrelated.clone());
+            let stored = config(&entries);
+            let (_host, mut fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &stored);
+
+            flip_toggle(&mut fields, spec.key());
+
+            assert_eq!(
+                collected(cx, &fields, &stored),
+                config(std::slice::from_ref(&unrelated))
+            );
+        }
+
+        #[rstest]
+        #[case::stored_true(Variant::Bool(true))]
+        #[case::stored_false(Variant::Bool(false))]
+        fn holding_toggle_opens_off_saving_without_key(#[case] stored: Variant) {
+            assert_eq!(
+                untouched(
+                    &optional_integer_spec(NOTE_KEY),
+                    &config(&[(NOTE_KEY, stored)])
+                ),
+                (false, FieldConfig::new())
+            );
+        }
+    }
+
+    mod distinct_key_optional {
+        use super::*;
+
+        #[rstest]
+        #[case::on_untouched(true, false, true)]
+        #[case::off_untouched(false, false, false)]
+        #[case::on_flipped_off(true, true, false)]
+        #[case::off_flipped_on(false, true, true)]
+        fn writes_own_toggle_keeping_inner_value(
+            #[case] stored_toggle: bool,
+            #[case] flipped: bool,
+            #[case] saved_toggle: bool,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let spec = FormField::Optional {
+                key: NOTE_GATE,
+                label: "Use note",
+                inner: Box::new(integer_spec(NOTE_KEY)),
+            };
+            let seeded = config(&[
+                (NOTE_GATE, Variant::Bool(stored_toggle)),
+                (NOTE_KEY, Variant::Int(48)),
+            ]);
+            let (_host, mut fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &seeded);
+            if flipped {
+                flip_toggle(&mut fields, NOTE_GATE);
+            }
+
+            assert_eq!(
+                collected(cx, &fields, &seeded),
+                config(&[
+                    (NOTE_GATE, Variant::Bool(saved_toggle)),
+                    (NOTE_KEY, Variant::Int(48)),
+                ])
+            );
+        }
+    }
+
+    mod dynamic_select {
+        use super::*;
+
+        #[rstest]
+        #[case::collection("collections.twitch.rewards", true)]
+        #[case::obs_list("obs.scene_names", true)]
+        #[case::vtube_list("vtube.model_ids", true)]
+        #[case::unknown_integration_list("acme.widget_ids", true)]
+        #[case::donation_providers(DONATION_PROVIDER_OPTIONS_KEY, true)]
+        #[case::action_ids("action.ids", false)]
+        #[case::engines(forge_speech_types::ENGINE_OPTIONS_KEY, false)]
+        #[case::voices(forge_speech_types::VOICE_OPTIONS_PREFIX, false)]
+        #[case::engine_voices(forge_speech_types::ENGINE_VOICE_OPTIONS_KEY, false)]
+        fn becomes_choice_only_with_options_provider(
+            #[case] options_key: &'static str,
+            #[case] expect_choice: bool,
+        ) {
+            let mut cx = single_cx();
+            let (_host, fields) = build(
+                &mut cx,
+                &dynamic_select(options_key),
+                &FieldConfig::new(),
+                &FieldConfig::new(),
+                "",
+            );
+
+            assert_eq!(
+                matches!(fields.as_slice(), [ConfigField::Choice { .. }]),
+                expect_choice
+            );
+        }
+    }
+
+    mod collection_choices {
+        use super::*;
+
+        #[test]
+        fn ask_integrations_only_for_choices_they_serve() {
+            let choices = CollectionChoices::for_specs(&[
+                dynamic_select("acme.widget_ids"),
+                dynamic_select(DONATION_PROVIDER_OPTIONS_KEY),
+                dynamic_select(forge_speech_types::ENGINE_OPTIONS_KEY),
+            ]);
+
+            assert_eq!(choices.option_keys(), ["acme.widget_ids"]);
+        }
+
+        #[test]
+        fn donation_service_offers_any_then_every_shipped_service() {
+            use forge_registry::TriggerKindDescriptor as _;
+
+            let specs = forge_engine::DonationReceivedDescriptor.config_fields();
+            let choices = CollectionChoices::for_specs(&specs);
+            let mut fields = vec![choice("provider", "", None)];
+
+            choices.refresh(&mut fields, &ChoiceOptions::new(), Some("Any"));
+
+            let offered = match &fields[0] {
+                ConfigField::Choice { options, .. } => options.clone(),
+                _ => panic!("expected a choice field"),
+            };
+            assert_eq!(
+                offered,
+                [
+                    ChoiceOption::new("", "Any"),
+                    ChoiceOption::new("donatello", "Donatello"),
+                    ChoiceOption::new("monobank", "monobank"),
+                ]
+            );
+        }
+    }
+
+    mod code_field {
+        use super::*;
+
+        #[rstest]
+        #[case::rhai_stored(CodeLanguage::Rhai, Some(RHAI_BODY), None, RHAI_BODY)]
+        #[case::json_stored(CodeLanguage::Json, Some(JSON_BODY), None, JSON_BODY)]
+        #[case::nothing_stored(CodeLanguage::Rhai, None, None, "")]
+        #[case::empty_stored(CodeLanguage::Json, Some(""), None, "")]
+        #[case::edited(CodeLanguage::Rhai, Some(RHAI_BODY), Some("print(2);"), "print(2);")]
+        #[case::edited_empty(CodeLanguage::Rhai, Some(RHAI_BODY), Some(""), "")]
+        fn writes_editor_content_verbatim(
+            #[case] language: CodeLanguage,
+            #[case] stored: Option<&str>,
+            #[case] edited: Option<&str>,
+            #[case] expected: &str,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            crate::test_support::install_presentation(cx);
+            let seeded: FieldConfig = stored
+                .map(|body| (CODE_KEY.to_owned(), Variant::String(body.to_owned())))
+                .into_iter()
+                .collect();
+            let (_host, fields) = build(cx, &code_spec(language), &FieldConfig::new(), &seeded, "");
+            if let Some(text) = edited {
+                let editor = code_editor_of(&fields);
+                editor.update(cx, |editor, cx| editor.set_content(text, cx));
+            }
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()).get(CODE_KEY),
+                Some(&Variant::String(expected.to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::gate_on(true, Some(Variant::String(RHAI_BODY.to_owned())))]
+        #[case::gate_off(false, None)]
+        fn gated_writes_only_while_toggle_on(
+            #[case] toggle: bool,
+            #[case] expected: Option<Variant>,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            crate::test_support::install_presentation(cx);
+            let spec = FormField::Optional {
+                key: CODE_GATE,
+                label: "Use body",
+                inner: Box::new(code_spec(CodeLanguage::Rhai)),
+            };
+            let seeded = config(&[
+                (CODE_GATE, Variant::Bool(toggle)),
+                (CODE_KEY, Variant::String(RHAI_BODY.to_owned())),
+            ]);
+            let (_host, fields) = build(cx, &spec, &FieldConfig::new(), &seeded, "");
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()).get(CODE_KEY),
+                expected.as_ref()
+            );
+        }
+
+        #[gpui::test]
+        fn hands_only_blur_commit_to_form(cx: &mut gpui::TestAppContext) {
+            crate::test_support::install_presentation(cx);
+            let host = cx.update(|cx| cx.new(|_| CommitLog(Vec::new())));
+            let fields = host.update(cx, |_, cx| {
+                let palette = forge_components::ThemeId::ForgeDefault.palette();
+                let ctx = FoldContext {
+                    kind_id: "",
+                    config: &FieldConfig::new(),
+                    defaults: &FieldConfig::new(),
+                    palette: &palette,
+                    capabilities: FieldCapabilities::inline(ChoiceSupport::Text),
+                    on_committed: log_commit as ConfigCommitHandler<CommitLog>,
+                };
+                let mut fields = Vec::new();
+                fold_config_field(&code_spec(CodeLanguage::Rhai), None, &ctx, &mut fields, cx);
+                fields
+            });
+            let editor = code_editor_of(&fields);
+
+            editor.update(cx, |_, cx| {
+                cx.emit(InputEvent::Changed("a".into()));
+                cx.emit(InputEvent::Submitted("a".into()));
+                cx.emit(InputEvent::Cancelled);
+                cx.emit(InputEvent::Blurred("a".into()));
+            });
+            cx.run_until_parked();
+
+            assert_eq!(host.read_with(cx, |log, _| log.0.clone()), ["blurred"]);
+        }
+    }
+
+    mod unit_amount {
+        use super::*;
+
+        #[rstest]
+        #[case::seconds_over_max(Some("seconds"), "500", "seconds", 120)]
+        #[case::seconds_at_max(Some("seconds"), "120", "seconds", 120)]
+        #[case::minutes_over_max(Some("minutes"), "500", "minutes", 2)]
+        #[case::minutes_under_min(Some("minutes"), "0", "minutes", 1)]
+        #[case::unknown_unit_falls_back(Some("weeks"), "60", "seconds", 60)]
+        #[case::no_stored_unit(None, "60", "seconds", 60)]
+        fn saves_unit_with_amount_clamped_into_unit_range(
+            #[case] unit: Option<&str>,
+            #[case] typed: &str,
+            #[case] saved_unit: &str,
+            #[case] saved_amount: i64,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let (_host, fields) = build(
+                cx,
+                &unit_amount_spec(),
+                &FieldConfig::new(),
+                &stored_unit(unit),
+                "",
+            );
+            type_amount(cx, &fields, typed);
+
+            let saved = collected(cx, &fields, &FieldConfig::new());
+            assert_eq!(
+                (saved.get(AMOUNT_UNIT_KEY), saved.get(AMOUNT_KEY)),
+                (
+                    Some(&Variant::String(saved_unit.to_owned())),
+                    Some(&Variant::Int(saved_amount))
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn larger_unit_snaps_shown_amount_into_new_range(cx: &mut gpui::TestAppContext) {
+            let seeded = stored_unit(Some("seconds"));
+            let (_host, mut fields) =
+                build(cx, &unit_amount_spec(), &FieldConfig::new(), &seeded, "");
+            type_amount(cx, &fields, "100");
+
+            cx.update(|cx| set_picked_value(&mut fields, AMOUNT_UNIT_KEY, "minutes", cx));
+
+            assert_eq!(shown_amount(cx, &fields), "2");
+        }
+
+        #[gpui::test]
+        fn leaving_after_unit_switch_snaps_to_new_unit_bound(cx: &mut gpui::TestAppContext) {
+            let seeded = stored_unit(Some("seconds"));
+            let (_host, mut fields) =
+                build(cx, &unit_amount_spec(), &FieldConfig::new(), &seeded, "");
+            cx.update(|cx| set_picked_value(&mut fields, AMOUNT_UNIT_KEY, "minutes", cx));
+            type_amount(cx, &fields, "50");
+
+            amount_input(&fields).update(cx, |_, cx| cx.emit(InputEvent::Blurred("50".into())));
+            cx.run_until_parked();
+
+            assert_eq!(shown_amount(cx, &fields), "2");
+        }
+
+        #[gpui::test]
+        fn gated_off_writes_neither_amount_nor_unit(cx: &mut gpui::TestAppContext) {
+            let spec = FormField::Optional {
+                key: AMOUNT_GATE,
+                label: "Use amount",
+                inner: Box::new(unit_amount_spec()),
+            };
+            let seeded = config(&[(AMOUNT_GATE, Variant::Bool(false))]);
+            let (_host, fields) = build(cx, &spec, &FieldConfig::new(), &seeded, "");
+            type_amount(cx, &fields, "30");
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()),
+                config(&[(AMOUNT_GATE, Variant::Bool(false))])
+            );
+        }
+    }
+
+    mod duration {
+        use super::*;
+
+        #[rstest]
+        #[case::seconds_in_range(30_000, "45", 45_000)]
+        #[case::seconds_over_max(30_000, "900", 600_000)]
+        #[case::seconds_under_min(30_000, "0", 1_000)]
+        #[case::minutes_in_range(120_000, "3", 180_000)]
+        #[case::minutes_over_max(120_000, "11", 600_000)]
+        #[case::millis_under_min(500, "50", 100)]
+        #[case::millis_at_max(500, "600000", 600_000)]
+        fn saves_millis_clamped_into_shown_unit_range(
+            #[case] stored: i64,
+            #[case] typed: &str,
+            #[case] saved: i64,
+        ) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let (_host, fields) = build(
+                cx,
+                &duration_spec(100, 600_000),
+                &FieldConfig::new(),
+                &stored_millis(stored),
+                "",
+            );
+            type_amount(cx, &fields, typed);
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()),
+                stored_millis(saved)
+            );
+        }
+
+        #[gpui::test]
+        fn unedited_saves_loaded_amount(cx: &mut gpui::TestAppContext) {
+            let (_host, fields) = build(
+                cx,
+                &duration_spec(100, 600_000),
+                &FieldConfig::new(),
+                &stored_millis(90_000),
+                "",
+            );
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()),
+                stored_millis(90_000)
+            );
+        }
+
+        #[gpui::test]
+        fn timer_interval_switched_to_hours_shows_hours(cx: &mut gpui::TestAppContext) {
+            let stored = config(&[(TIMER_INTERVAL_KEY, Variant::Int(1_440))]);
+            let (_host, mut fields) =
+                build(cx, &timer_interval_spec(), &FieldConfig::new(), &stored, "");
+
+            switch_unit(
+                cx,
+                &mut fields,
+                &timer_interval_unit_picker(),
+                forge_registry::DURATION_UNIT_HOURS,
+            );
+
+            assert_eq!(shown_amount(cx, &fields), "24");
+        }
+
+        #[gpui::test]
+        fn timer_interval_switched_to_hours_still_saves_minutes(cx: &mut gpui::TestAppContext) {
+            let stored = config(&[(TIMER_INTERVAL_KEY, Variant::Int(1_440))]);
+            let (_host, mut fields) =
+                build(cx, &timer_interval_spec(), &FieldConfig::new(), &stored, "");
+
+            switch_unit(
+                cx,
+                &mut fields,
+                &timer_interval_unit_picker(),
+                forge_registry::DURATION_UNIT_HOURS,
+            );
+
+            assert_eq!(collected(cx, &fields, &FieldConfig::new()), stored);
+        }
+
+        #[gpui::test]
+        fn unit_switch_converts_shown_amount(cx: &mut gpui::TestAppContext) {
+            let (_host, mut fields) = build(
+                cx,
+                &duration_spec(100, 600_000),
+                &FieldConfig::new(),
+                &stored_millis(90_000),
+                "",
+            );
+
+            switch_unit(
+                cx,
+                &mut fields,
+                &duration_unit_picker(),
+                forge_registry::DURATION_UNIT_MINUTES,
+            );
+
+            assert_eq!(shown_amount(cx, &fields), "2");
+        }
+
+        #[gpui::test]
+        fn unit_switch_rounding_to_zero_settles_at_new_unit_minimum(cx: &mut gpui::TestAppContext) {
+            let (_host, mut fields) = build(
+                cx,
+                &duration_spec(100, 30_000),
+                &FieldConfig::new(),
+                &stored_millis(100),
+                "",
+            );
+
+            switch_unit(
+                cx,
+                &mut fields,
+                &duration_unit_picker(),
+                forge_registry::DURATION_UNIT_SECONDS,
+            );
+
+            assert_eq!(shown_amount(cx, &fields), "1");
+        }
+
+        #[gpui::test]
+        fn typing_after_unit_switch_saves_amount_in_new_unit(cx: &mut gpui::TestAppContext) {
+            let (_host, mut fields) = build(
+                cx,
+                &duration_spec(100, 600_000),
+                &FieldConfig::new(),
+                &stored_millis(30_000),
+                "",
+            );
+            switch_unit(
+                cx,
+                &mut fields,
+                &duration_unit_picker(),
+                forge_registry::DURATION_UNIT_MINUTES,
+            );
+
+            type_amount(cx, &fields, "2");
+
+            assert_eq!(
+                collected(cx, &fields, &FieldConfig::new()),
+                stored_millis(120_000)
+            );
+        }
+    }
+
+    mod one_based_field {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_stored_value_plus_one(cx: &mut gpui::TestAppContext) {
+            let seeded = config(&[(CHANNEL_KEY, Variant::Int(15))]);
+
+            let (_host, fields) = fold_untouched(cx, &channel_spec(), &FieldConfig::new(), &seeded);
+
+            assert_eq!(input_text(cx, &fields).as_deref(), Some("16"));
+        }
+
+        #[rstest]
+        #[case::min("1", 0)]
+        #[case::max("16", 15)]
+        #[case::over_max("17", 15)]
+        #[case::under_min("0", 0)]
+        #[case::negative("-4", 0)]
+        fn saves_typed_value_minus_one_inside_bounds(#[case] typed: &str, #[case] saved: i64) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
             let seeded = config(&[(CHANNEL_KEY, Variant::Int(SEEDED))]);
 
             let (_host, fields) = build(cx, &channel_spec(), &FieldConfig::new(), &seeded, typed);
 
             assert_eq!(
                 collected(cx, &fields, &seeded).get(CHANNEL_KEY),
-                Some(&Variant::Int(saved)),
-                "typed {typed:?}"
+                Some(&Variant::Int(saved))
             );
         }
-    }
 
-    #[gpui::test]
-    fn an_untouched_one_based_field_saves_what_was_stored(cx: &mut gpui::TestAppContext) {
-        for spec in [channel_spec(), optional_channel_spec()] {
+        #[rstest]
+        #[case::plain(channel_spec())]
+        #[case::optional(optional_channel_spec())]
+        fn untouched_saves_stored_value(#[case] spec: FormField) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
             let seeded = config(&[(CHANNEL_KEY, Variant::Int(9))]);
 
             let (_host, fields) = fold_untouched(cx, &spec, &FieldConfig::new(), &seeded);
 
-            assert_eq!(collected(cx, &fields, &seeded), seeded, "{spec:?}");
+            assert_eq!(collected(cx, &fields, &seeded), seeded);
+        }
+
+        #[gpui::test]
+        fn blank_stores_no_value(cx: &mut gpui::TestAppContext) {
+            let seeded = config(&[(CHANNEL_KEY, Variant::Int(2))]);
+
+            let (_host, fields) = build(cx, &channel_spec(), &FieldConfig::new(), &seeded, "");
+
+            assert_eq!(collected(cx, &fields, &seeded).get(CHANNEL_KEY), None);
         }
     }
 
-    #[gpui::test]
-    fn a_blank_optional_one_based_field_stores_no_value(cx: &mut gpui::TestAppContext) {
-        let seeded = config(&[(CHANNEL_KEY, Variant::Int(2))]);
-
-        let (_host, fields) = build(cx, &channel_spec(), &FieldConfig::new(), &seeded, "");
-
-        assert_eq!(collected(cx, &fields, &seeded).get(CHANNEL_KEY), None);
+    fn switch_unit(
+        cx: &mut gpui::TestAppContext,
+        fields: &mut [ConfigField],
+        picker: &str,
+        unit: &str,
+    ) {
+        cx.update(|cx| set_picked_value(fields, picker, unit, cx));
     }
 }

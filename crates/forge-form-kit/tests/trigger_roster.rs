@@ -1,29 +1,31 @@
-use forge_conformance::every_registered_trigger;
-use forge_form_kit::{TriggerPlatform, build_kind_groups};
+mod every_registered_trigger_kind {
+    use forge_conformance::every_registered_trigger;
+    use forge_form_kit::{TriggerPlatform, build_kind_groups};
 
-#[test]
-fn every_registered_trigger_kind_can_be_picked_when_creating_a_trigger() {
-    let registry = every_registered_trigger();
+    #[test]
+    fn is_pickable_in_kind_picker() {
+        let registry = every_registered_trigger();
 
-    let (_, picks) = build_kind_groups(&registry, &forge_components::FORGE_DEFAULT);
+        let (_, picks) = build_kind_groups(&registry, &forge_components::FORGE_DEFAULT);
 
-    let unreachable: Vec<&str> = registry
-        .all()
-        .map(|descriptor| descriptor.id())
-        .filter(|id| !picks.values().any(|picked| picked == id))
-        .collect();
-    assert_eq!(unreachable, Vec::<&str>::new());
-}
+        let unreachable: Vec<&str> = registry
+            .all()
+            .map(|descriptor| descriptor.id())
+            .filter(|id| !picks.values().any(|picked| picked == id))
+            .collect();
+        assert_eq!(unreachable, Vec::<&str>::new());
+    }
 
-#[test]
-fn every_registered_trigger_kind_has_a_source_chip() {
-    let registry = every_registered_trigger();
+    #[test]
+    fn has_source_chip() {
+        let registry = every_registered_trigger();
 
-    let chipless: Vec<&str> = registry
-        .all()
-        .map(|descriptor| descriptor.id())
-        .filter(|kind_id| TriggerPlatform::from_kind_id(kind_id, &registry).is_none())
-        .collect();
+        let chipless: Vec<&str> = registry
+            .all()
+            .map(|descriptor| descriptor.id())
+            .filter(|kind_id| TriggerPlatform::from_kind_id(kind_id, &registry).is_none())
+            .collect();
 
-    assert!(chipless.is_empty(), "kinds without a chip: {chipless:?}");
+        assert!(chipless.is_empty(), "kinds without a chip: {chipless:?}");
+    }
 }

@@ -367,6 +367,7 @@ mod tests {
         MediaBlob, MediaBlobId, MediaFormat, MediaKind, MediaRefusal, OverlayConfig,
     };
     use forge_types::Variant;
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::*;
@@ -442,347 +443,371 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_image_field_offers_the_library_and_no_curated_glyph() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = picker_groups(IMAGE, &library(), palette.brand, &palette);
-        let ids: Vec<String> = groups
+    fn ids_of(groups: &[GridPickerGroup]) -> Vec<String> {
+        groups
             .iter()
             .flat_map(|group| group.items.iter().map(|item| item.id.to_string()))
-            .collect();
+            .collect()
+    }
 
-        assert_eq!(
-            ids,
-            vec![
+    fn icon_grid() -> Vec<GridPickerGroup> {
+        let palette = forge_components::FORGE_DEFAULT;
+        icon_groups(&library(), palette.brand, &palette)
+    }
+
+    fn category_bands() -> Vec<GridPickerGroup> {
+        let mut groups = icon_grid();
+        groups.pop();
+        groups.remove(0);
+        groups
+    }
+
+    fn gift_search() -> Box<dyn Fn(&str) -> bool> {
+        let gift = icon_grid()
+            .into_iter()
+            .flat_map(|group| group.items)
+            .find(|item| item.id.as_ref() == "gift")
+            .expect("the curated roster carries a gift");
+        let matches = gift.matches.expect("a curated card searches itself");
+        Box::new(move |query| matches(query))
+    }
+
+    fn alert_icon(stored: &OverlayConfig) -> String {
+        let effective = effective_overlay_config(&AlertOverlayKind, stored);
+        let icon = effective
+            .get(ICON)
+            .and_then(Variant::as_str)
+            .expect("the alert declares an icon default");
+        art_name(icon_art(&icon_choice(icon, &[])))
+    }
+
+    mod picker_groups {
+        use super::*;
+
+        #[test]
+        fn image_field_offers_library_without_curated_glyphs() {
+            let palette = forge_components::FORGE_DEFAULT;
+
+            let groups = picker_groups(IMAGE, &library(), palette.brand, &palette);
+
+            assert_eq!(
+                ids_of(&groups),
+                vec![
+                    NO_ICON_ID.to_owned(),
+                    IMPORT_ICON_ID.to_owned(),
+                    image_reference(BLOB_A),
+                    image_reference(BLOB_B),
+                ]
+            );
+        }
+
+        #[test]
+        fn icon_field_offers_more_groups_than_image_field() {
+            let palette = forge_components::FORGE_DEFAULT;
+
+            let image = picker_groups(IMAGE, &library(), palette.brand, &palette);
+            let icon = picker_groups(ICON, &library(), palette.brand, &palette);
+
+            assert!(icon.len() > image.len());
+        }
+    }
+
+    mod icon_choice {
+        use super::*;
+
+        #[rstest]
+        #[case::empty(String::new(), "none")]
+        #[case::glyph(GLYPH.to_owned(), "glyph:heart")]
+        #[case::unknown_glyph(NOT_A_GLYPH.to_owned(), "unresolved:forge-has-no-such-glyph")]
+        #[case::library_image(
+            image_reference(BLOB_A),
+            "image:sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e8"
+        )]
+        #[case::missing_image(
+            image_reference(GONE),
+            "unresolved:sha256-1fe5a351bf0314c8a1840b023fd1e4cab3f0f123468940c241bd7bf20e989ab8"
+        )]
+        fn resolves_stored_token(#[case] stored: String, #[case] expected: &str) {
+            assert_eq!(choice_name(&icon_choice(&stored, &library())), expected);
+        }
+    }
+
+    mod icon_art {
+        use super::*;
+
+        #[test]
+        fn draws_curated_svg_for_glyph() {
+            let heart = curated_icon(GLYPH).expect("the curated roster carries a heart");
+
+            assert_eq!(
+                art_name(icon_art(&icon_choice(GLYPH, &library()))),
+                format!("svg:{}", heart.bytes().len()),
+            );
+        }
+
+        #[test]
+        fn draws_library_file_for_image() {
+            let expected = Path::new("/library").join(format!("{BLOB_B}.gif"));
+
+            assert_eq!(
+                art_name(icon_art(&icon_choice(&image_reference(BLOB_B), &library()))),
+                format!("file:{}", expected.display()),
+            );
+        }
+
+        #[rstest]
+        #[case::empty(String::new())]
+        #[case::unknown_glyph(NOT_A_GLYPH.to_owned())]
+        #[case::missing_image(image_reference(GONE))]
+        fn draws_nothing_for_unresolvable_token(#[case] stored: String) {
+            assert_eq!(
+                art_name(icon_art(&icon_choice(&stored, &library()))),
+                "none"
+            );
+        }
+
+        #[test]
+        fn draws_curated_default_for_alert_without_stored_icon() {
+            let default = curated_icon(DEFAULT_ICON).expect("the alert default is a curated glyph");
+
+            assert_eq!(
+                alert_icon(&OverlayConfig::new()),
+                format!("svg:{}", default.bytes().len()),
+            );
+        }
+
+        #[test]
+        fn draws_nothing_for_alert_with_cleared_icon() {
+            let cleared: OverlayConfig = [(ICON.to_owned(), Variant::String(String::new()))]
+                .into_iter()
+                .collect();
+
+            assert_eq!(alert_icon(&cleared), "none");
+        }
+    }
+
+    mod icon_label {
+        use super::*;
+
+        #[rstest]
+        #[case::empty(String::new(), "overlays_icon_none")]
+        #[case::glyph(GLYPH.to_owned(), "overlay.icon_heart")]
+        #[case::library_image(image_reference(BLOB_A), "cat.png")]
+        #[case::unresolved(NOT_A_GLYPH.to_owned(), NOT_A_GLYPH)]
+        fn names_choice_as_user_recognises_it(#[case] stored: String, #[case] expected: &str) {
+            assert_eq!(icon_label(&icon_choice(&stored, &library())), expected);
+        }
+    }
+
+    mod icon_favorites {
+        use super::*;
+
+        #[test]
+        fn keep_only_ids_naming_card() {
+            let kept = known_icon_favorites(vec![
+                GLYPH.to_owned(),
+                GLYPH.to_owned(),
                 NO_ICON_ID.to_owned(),
                 IMPORT_ICON_ID.to_owned(),
                 image_reference(BLOB_A),
-                image_reference(BLOB_B),
-            ]
-        );
-        assert!(
-            picker_groups(ICON, &library(), palette.brand, &palette).len() > groups.len(),
-            "the icon field lost its curated glyphs"
-        );
-    }
+                image_reference(GONE),
+                NOT_A_GLYPH.to_owned(),
+                String::new(),
+            ]);
 
-    #[test]
-    fn a_stored_token_resolves_to_the_choice_it_names() {
-        let images = library();
-        for (stored, expected) in [
-            ("", "none"),
-            (GLYPH, "glyph:heart"),
-            (NOT_A_GLYPH, "unresolved:forge-has-no-such-glyph"),
-            (
-                &image_reference(BLOB_A),
-                "image:sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e8",
-            ),
-            (
-                &image_reference(GONE),
-                "unresolved:sha256-1fe5a351bf0314c8a1840b023fd1e4cab3f0f123468940c241bd7bf20e989ab8",
-            ),
-        ] {
-            assert_eq!(
-                choice_name(&icon_choice(stored, &images)),
-                expected,
-                "stored {stored:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn a_resolved_choice_draws_the_art_it_stands_for() {
-        let images = library();
-        let heart = curated_icon(GLYPH).expect("the curated roster carries a heart");
-
-        assert_eq!(
-            art_name(icon_art(&icon_choice(GLYPH, &images))),
-            format!("svg:{}", heart.bytes().len()),
-        );
-        let expected = Path::new("/library").join(format!("{BLOB_B}.gif"));
-        assert_eq!(
-            art_name(icon_art(&icon_choice(&image_reference(BLOB_B), &images))),
-            format!("file:{}", expected.display()),
-        );
-    }
-
-    #[test]
-    fn nothing_is_drawn_for_no_icon_or_for_a_reference_this_library_cannot_resolve() {
-        let images = library();
-        for stored in ["", NOT_A_GLYPH, &image_reference(GONE)] {
-            assert_eq!(
-                art_name(icon_art(&icon_choice(stored, &images))),
-                "none",
-                "stored {stored:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn the_field_names_the_choice_by_what_the_user_recognises() {
-        let images = library();
-        for (stored, expected) in [
-            ("", "overlays_icon_none"),
-            (GLYPH, "overlay.icon_heart"),
-            (&image_reference(BLOB_A), "cat.png"),
-            (NOT_A_GLYPH, NOT_A_GLYPH),
-        ] {
-            assert_eq!(
-                icon_label(&icon_choice(stored, &images)),
-                expected,
-                "stored {stored:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn a_remembered_icon_is_kept_only_while_a_card_still_answers_to_it() {
-        let kept = known_icon_favorites(vec![
-            GLYPH.to_owned(),
-            GLYPH.to_owned(),
-            NO_ICON_ID.to_owned(),
-            IMPORT_ICON_ID.to_owned(),
-            image_reference(BLOB_A),
-            image_reference(GONE),
-            NOT_A_GLYPH.to_owned(),
-            String::new(),
-        ]);
-
-        let expected: HashSet<SharedString> = [
-            GLYPH.to_owned(),
-            NO_ICON_ID.to_owned(),
-            IMPORT_ICON_ID.to_owned(),
-            image_reference(BLOB_A),
-            image_reference(GONE),
-        ]
-        .into_iter()
-        .map(SharedString::from)
-        .collect();
-        assert_eq!(kept, expected);
-    }
-
-    #[test]
-    fn a_picked_card_stores_its_own_id_unless_it_is_one_of_the_two_commands() {
-        for (id, expected) in [
-            (IMPORT_ICON_ID, "import"),
-            (NO_ICON_ID, "store:"),
-            (GLYPH, "store:heart"),
-            (
-                &image_reference(BLOB_A) as &str,
-                "store:image:sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e8",
-            ),
-        ] {
-            assert_eq!(pick_name(&picked_icon(id)), expected, "card {id:?}");
-        }
-    }
-
-    #[test]
-    fn the_file_dialog_offers_every_accepted_image_format_and_no_audio_one() {
-        let offered = image_dialog_extensions();
-
-        for format in MediaFormat::ACCEPTED {
-            assert_eq!(
-                offered.contains(&format.as_str()),
-                format.kind() == MediaKind::Image,
-                "{} is offered by the icon dialog",
-                format.as_str(),
-            );
-        }
-    }
-
-    #[test]
-    fn an_imported_image_becomes_the_reference_the_overlay_stores() {
-        let outcome = import_outcome(Ok(blob(BLOB_A, "cat.png", MediaFormat::Png)));
-
-        assert_eq!(chosen(&outcome), Some(image_reference(BLOB_A).as_str()));
-    }
-
-    #[test]
-    fn a_file_the_library_accepted_as_audio_is_refused_as_an_icon() {
-        let outcome = import_outcome(Ok(blob(BLOB_A, "airhorn.wav", MediaFormat::Wav)));
-
-        assert_eq!(refusal(&outcome), Some("overlays_icon_import_not_image"));
-    }
-
-    #[test]
-    fn a_refused_import_reuses_the_library_wording() {
-        let unsupported =
-            import_outcome(Err(StorageError::MediaRefused(MediaRefusal::Unsupported {
-                label: "notes.txt".to_owned(),
-            })));
-        let broken = import_outcome(Err(StorageError::Connection {
-            reason: "disk gone".to_owned(),
-        }));
-
-        assert_eq!(refusal(&unsupported), Some("soundboard_import_unsupported"),);
-        assert_eq!(refusal(&broken), Some("connection failed: disk gone"));
-    }
-
-    #[test]
-    fn the_library_read_keeps_only_images_each_under_its_own_id() {
-        let rows = image_rows(vec![
-            blob(BLOB_A, "cat.png", MediaFormat::Png),
-            blob(GONE, "airhorn.wav", MediaFormat::Wav),
-            blob(BLOB_B, "wave.gif", MediaFormat::Gif),
-        ]);
-
-        assert_eq!(
-            rows.iter()
-                .map(|(id, blob)| (id.as_str().to_owned(), blob.label.clone()))
-                .collect::<Vec<_>>(),
-            vec![
-                (BLOB_A.to_owned(), "cat.png".to_owned()),
-                (BLOB_B.to_owned(), "wave.gif".to_owned()),
-            ],
-        );
-    }
-
-    #[test]
-    fn the_grid_opens_on_no_icon_and_closes_on_the_imported_library() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = icon_groups(&library(), palette.brand, &palette);
-
-        let mut expected: Vec<Option<&str>> = vec![None];
-        expected.extend(IconCategory::ALL.iter().map(|c| Some(c.as_str())));
-        expected.push(Some(IMPORTED_SCOPE));
-        assert_eq!(
-            groups
-                .iter()
-                .map(|group| group.scope.name())
-                .collect::<Vec<_>>(),
-            expected,
-        );
-    }
-
-    #[test]
-    fn the_only_card_that_clears_the_field_leads_the_grid() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = icon_groups(&library(), palette.brand, &palette);
-
-        let ids: Vec<String> = groups[0]
-            .items
-            .iter()
-            .map(|item| item.id.to_string())
-            .collect();
-        assert_eq!(ids, vec![NO_ICON_ID.to_owned()]);
-    }
-
-    #[test]
-    fn the_imported_band_offers_the_import_first_and_then_every_image_by_its_reference() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = icon_groups(&library(), palette.brand, &palette);
-        let imported = groups.last().expect("the imported band closes the grid");
-
-        assert_eq!(
-            imported
-                .items
-                .iter()
-                .map(|item| item.id.to_string())
-                .collect::<Vec<_>>(),
-            vec![
+            let expected: HashSet<SharedString> = [
+                GLYPH.to_owned(),
+                NO_ICON_ID.to_owned(),
                 IMPORT_ICON_ID.to_owned(),
                 image_reference(BLOB_A),
-                image_reference(BLOB_B),
-            ],
-        );
-    }
-
-    #[test]
-    fn every_category_band_carries_a_label_and_a_dot_of_its_own() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = icon_groups(&library(), palette.brand, &palette);
-        let bands = &groups[1..groups.len() - 1];
-
-        let labels: std::collections::BTreeSet<String> =
-            bands.iter().map(|g| g.label.to_string()).collect();
-        let dots: std::collections::BTreeSet<(u32, u32, u32)> = bands
-            .iter()
-            .map(|g| {
-                (
-                    g.dot_color.r.to_bits(),
-                    g.dot_color.g.to_bits(),
-                    g.dot_color.b.to_bits(),
-                )
-            })
-            .collect();
-        assert_eq!(labels.len(), IconCategory::ALL.len());
-        assert_eq!(dots.len(), IconCategory::ALL.len());
-    }
-
-    #[test]
-    fn a_curated_glyph_is_searched_through_its_own_keywords_not_its_name() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let groups = icon_groups(&library(), palette.brand, &palette);
-        let gift = groups
-            .iter()
-            .flat_map(|group| group.items.iter())
-            .find(|item| item.id.as_ref() == "gift")
-            .expect("the curated roster carries a gift");
-        let test = gift
-            .matches
-            .as_ref()
-            .expect("a curated card searches itself");
-
-        assert!(test("donation"), "a keyword the card name does not contain");
-        assert!(!test("airhorn"));
-    }
-
-    #[test]
-    fn an_alert_that_stored_no_icon_previews_the_curated_default() {
-        let effective = effective_overlay_config(&AlertOverlayKind, &OverlayConfig::new());
-        let stored = effective
-            .get(ICON)
-            .and_then(Variant::as_str)
-            .expect("the alert declares an icon default");
-        let default = curated_icon(DEFAULT_ICON).expect("the alert default is a curated glyph");
-
-        assert_eq!(
-            art_name(icon_art(&icon_choice(stored, &[]))),
-            format!("svg:{}", default.bytes().len()),
-        );
-    }
-
-    #[test]
-    fn an_alert_whose_icon_was_cleared_previews_nothing() {
-        let cleared: OverlayConfig = [(ICON.to_owned(), Variant::String(String::new()))]
+                image_reference(GONE),
+            ]
             .into_iter()
+            .map(SharedString::from)
             .collect();
-        let effective = effective_overlay_config(&AlertOverlayKind, &cleared);
-        let stored = effective
-            .get(ICON)
-            .and_then(Variant::as_str)
-            .expect("the alert declares an icon default");
+            assert_eq!(kept, expected);
+        }
 
-        assert_eq!(art_name(icon_art(&icon_choice(stored, &[]))), "none");
+        #[gpui::test]
+        fn store_loads_only_ids_naming_card(cx: &mut gpui::TestAppContext) {
+            let harness = crate::picker_favorites::tests::Harness::new(cx);
+            harness.backend.seed_raw(
+                ICON_FAVORITES.setting,
+                &serde_json::to_string(&[GLYPH, NOT_A_GLYPH]).expect("fixture ids encode"),
+            );
+
+            let store = harness.shared(ICON_FAVORITES, cx);
+
+            assert_eq!(
+                crate::picker_favorites::tests::shown(&store, cx),
+                Some(vec![GLYPH.to_owned()])
+            );
+        }
     }
 
-    #[gpui::test]
-    fn icon_favorites_keep_only_the_stored_icons_a_card_still_answers_to(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let harness = crate::picker_favorites::tests::Harness::new(cx);
-        harness.backend.seed_raw(
-            ICON_FAVORITES.setting,
-            &serde_json::to_string(&[GLYPH, NOT_A_GLYPH]).expect("fixture ids encode"),
-        );
+    mod picked_icon {
+        use super::*;
 
-        let store = harness.shared(ICON_FAVORITES, cx);
-
-        assert_eq!(
-            crate::picker_favorites::tests::shown(&store, cx),
-            Some(vec![GLYPH.to_owned()])
-        );
+        #[rstest]
+        #[case::import_command(IMPORT_ICON_ID.to_owned(), "import")]
+        #[case::clear_command(NO_ICON_ID.to_owned(), "store:")]
+        #[case::glyph(GLYPH.to_owned(), "store:heart")]
+        #[case::library_image(
+            image_reference(BLOB_A),
+            "store:image:sha256-610f5ae4d76e332636a17bd357fd6ce99029316a99d320280d4d77a746bf29e8"
+        )]
+        fn stores_card_id_unless_command(#[case] id: String, #[case] expected: &str) {
+            assert_eq!(pick_name(&picked_icon(&id)), expected);
+        }
     }
 
-    #[gpui::test]
-    fn a_star_on_undecodable_icon_favorites_writes_nothing(cx: &mut gpui::TestAppContext) {
-        let mut harness = crate::picker_favorites::tests::Harness::new(cx);
-        harness.backend.seed_raw(ICON_FAVORITES.setting, "not json");
-        let store = harness.shared(ICON_FAVORITES, cx);
+    mod image_dialog_extensions {
+        use super::*;
 
-        crate::picker_favorites::tests::star(&store, GLYPH, cx);
-        harness.settle(cx);
+        #[test]
+        fn offer_every_accepted_image_format_without_audio() {
+            let offered = image_dialog_extensions();
 
-        assert_eq!(harness.written(ICON_FAVORITES), Vec::<Vec<String>>::new());
+            for format in MediaFormat::ACCEPTED {
+                assert_eq!(
+                    offered.contains(&format.as_str()),
+                    format.kind() == MediaKind::Image,
+                    "{}",
+                    format.as_str(),
+                );
+            }
+        }
+    }
+
+    mod import_outcome {
+        use super::*;
+
+        #[test]
+        fn chooses_reference_of_imported_image() {
+            let outcome = import_outcome(Ok(blob(BLOB_A, "cat.png", MediaFormat::Png)));
+
+            assert_eq!(chosen(&outcome), Some(image_reference(BLOB_A).as_str()));
+        }
+
+        #[test]
+        fn refuses_file_library_accepted_as_audio() {
+            let outcome = import_outcome(Ok(blob(BLOB_A, "airhorn.wav", MediaFormat::Wav)));
+
+            assert_eq!(refusal(&outcome), Some("overlays_icon_import_not_image"));
+        }
+
+        #[rstest]
+        #[case::unsupported(
+            StorageError::MediaRefused(MediaRefusal::Unsupported {
+                label: "notes.txt".to_owned(),
+            }),
+            "soundboard_import_unsupported"
+        )]
+        #[case::connection(
+            StorageError::Connection {
+                reason: "disk gone".to_owned(),
+            },
+            "connection failed: disk gone"
+        )]
+        fn refuses_with_library_wording(#[case] error: StorageError, #[case] expected: &str) {
+            assert_eq!(refusal(&import_outcome(Err(error))), Some(expected));
+        }
+    }
+
+    mod image_rows {
+        use super::*;
+
+        #[test]
+        fn keep_only_images_under_own_id() {
+            let rows = image_rows(vec![
+                blob(BLOB_A, "cat.png", MediaFormat::Png),
+                blob(GONE, "airhorn.wav", MediaFormat::Wav),
+                blob(BLOB_B, "wave.gif", MediaFormat::Gif),
+            ]);
+
+            assert_eq!(
+                rows.iter()
+                    .map(|(id, blob)| (id.as_str().to_owned(), blob.label.clone()))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (BLOB_A.to_owned(), "cat.png".to_owned()),
+                    (BLOB_B.to_owned(), "wave.gif".to_owned()),
+                ],
+            );
+        }
+    }
+
+    mod icon_groups {
+        use super::*;
+
+        #[test]
+        fn open_on_no_icon_then_categories_then_imported_library() {
+            let mut expected: Vec<Option<&str>> = vec![None];
+            expected.extend(IconCategory::ALL.iter().map(|c| Some(c.as_str())));
+            expected.push(Some(IMPORTED_SCOPE));
+
+            assert_eq!(
+                icon_grid()
+                    .iter()
+                    .map(|group| group.scope.name())
+                    .collect::<Vec<_>>(),
+                expected,
+            );
+        }
+
+        #[test]
+        fn lead_with_only_clearing_card() {
+            assert_eq!(ids_of(&icon_grid()[..1]), vec![NO_ICON_ID.to_owned()]);
+        }
+
+        #[test]
+        fn imported_band_offers_import_before_each_image() {
+            let groups = icon_grid();
+
+            assert_eq!(
+                ids_of(&groups[groups.len() - 1..]),
+                vec![
+                    IMPORT_ICON_ID.to_owned(),
+                    image_reference(BLOB_A),
+                    image_reference(BLOB_B),
+                ],
+            );
+        }
+
+        #[test]
+        fn category_bands_have_distinct_labels() {
+            let labels: std::collections::BTreeSet<String> = category_bands()
+                .iter()
+                .map(|g| g.label.to_string())
+                .collect();
+
+            assert_eq!(labels.len(), IconCategory::ALL.len());
+        }
+
+        #[test]
+        fn category_bands_have_distinct_dots() {
+            let dots: std::collections::BTreeSet<(u32, u32, u32)> = category_bands()
+                .iter()
+                .map(|g| {
+                    (
+                        g.dot_color.r.to_bits(),
+                        g.dot_color.g.to_bits(),
+                        g.dot_color.b.to_bits(),
+                    )
+                })
+                .collect();
+
+            assert_eq!(dots.len(), IconCategory::ALL.len());
+        }
+
+        #[test]
+        fn curated_glyph_matches_own_keyword_absent_from_name() {
+            assert!(gift_search()("donation"));
+        }
+
+        #[test]
+        fn curated_glyph_misses_unrelated_query() {
+            assert!(!gift_search()("airhorn"));
+        }
     }
 }

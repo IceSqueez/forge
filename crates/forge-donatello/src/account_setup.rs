@@ -270,10 +270,14 @@ mod tests {
     fn every_setup_text() -> Vec<UserText> {
         let token = token_field();
         let link = token.link.map(|link| link.label);
-        let mut texts: Vec<UserText> = [token.field.label, poll_setting().label]
+        let poll = poll_live_setting().field;
+        let mut texts: Vec<UserText> = [SETUP_SUBTITLE.into(), token.field.label, poll.label]
             .into_iter()
             .chain(token.field.placeholder)
+            .chain(token.field.hint)
             .chain(link)
+            .chain(poll.placeholder)
+            .chain(poll.hint)
             .collect();
         for (anonymous, named) in [
             (SETUP_TOKEN_WORKS, SETUP_TOKEN_WORKS_AS),

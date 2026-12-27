@@ -323,11 +323,23 @@ mod tests {
     fn every_setup_text() -> Vec<UserText> {
         let token = token_field();
         let link = token.link.map(|link| link.label);
-        let mut texts: Vec<UserText> = [token.field.label, SETUP_JAR_NONE.into()]
-            .into_iter()
-            .chain(token.field.placeholder)
-            .chain(link)
-            .collect();
+        let jar_texts = jar_texts();
+        let mut texts: Vec<UserText> = [
+            SETUP_SUBTITLE.into(),
+            token.field.label,
+            SETUP_JAR_NONE.into(),
+            jar_texts.label,
+            jar_texts.hint,
+            jar_texts.load.idle,
+            jar_texts.load.busy,
+            jar_texts.confirm,
+            jar_texts.forget_body,
+        ]
+        .into_iter()
+        .chain(token.field.placeholder)
+        .chain(token.field.hint)
+        .chain(link)
+        .collect();
         for jar in [full_jar(), bare_jar()] {
             let target = target_of(&jar);
             texts.push(target.title);

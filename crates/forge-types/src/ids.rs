@@ -56,6 +56,7 @@ pub const DEFAULT_QUEUE_ID: QueueId = QueueId(Ulid::nil());
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     mod event_id {
         use super::*;
@@ -68,6 +69,25 @@ mod tests {
         #[test]
         fn displays_as_parseable_ulid() {
             assert!(ulid::Ulid::from_string(&EventId::new().to_string()).is_ok());
+        }
+
+        #[test]
+        fn deserializes_from_its_display_string() {
+            let id = EventId::new();
+
+            let parsed: EventId =
+                serde_json::from_value(serde_json::json!(id.to_string())).unwrap();
+
+            assert_eq!(parsed, id);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank(" ")]
+        #[case::not_ulid("not-an-event-id")]
+        #[case::one_char_short("01ARZ3NDEKTSV4RRFFQ69G5FA")]
+        fn deserialize_rejects_non_canonical_string(#[case] raw: &str) {
+            assert!(serde_json::from_value::<EventId>(serde_json::json!(raw)).is_err());
         }
     }
 }

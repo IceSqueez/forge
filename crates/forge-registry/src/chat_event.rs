@@ -68,48 +68,54 @@ impl ChatEventKind {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn every_kind_round_trips_through_its_wire_id() {
-        for kind in ChatEventKind::ALL {
-            assert_eq!(ChatEventKind::from_wire_id(kind.wire_id()), Some(kind));
+    mod from_wire_id {
+        use super::*;
+
+        #[test]
+        fn round_trips_every_kind_through_its_wire_id() {
+            for kind in ChatEventKind::ALL {
+                assert_eq!(ChatEventKind::from_wire_id(kind.wire_id()), Some(kind));
+            }
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::unknown("host")]
+        #[case::capitalized("Raid")]
+        #[case::trailing_space("raid ")]
+        #[case::leading_space(" raid")]
+        #[case::hyphenated("super-chat")]
+        #[case::spaced("gift sub")]
+        fn returns_none_for_non_canonical_id(#[case] wire: &str) {
+            assert_eq!(ChatEventKind::from_wire_id(wire), None);
         }
     }
 
-    #[test]
-    fn from_wire_id_rejects_unknown_and_non_canonical_ids() {
-        for wire in [
-            "",
-            "host",
-            "Raid",
-            "raid ",
-            " raid",
-            "super-chat",
-            "gift sub",
-        ] {
-            assert_eq!(ChatEventKind::from_wire_id(wire), None, "{wire:?}");
-        }
-    }
+    mod of_run {
+        use super::*;
 
-    #[test]
-    fn of_run_reads_back_the_kind_a_run_was_marked_with() {
-        for kind in ChatEventKind::ALL {
-            assert_eq!(
-                ChatEventKind::of_run(&kind.marked(ArgStack::new())),
-                Some(kind)
-            );
+        #[test]
+        fn reads_back_kind_run_was_marked_with() {
+            for kind in ChatEventKind::ALL {
+                assert_eq!(
+                    ChatEventKind::of_run(&kind.marked(ArgStack::new())),
+                    Some(kind)
+                );
+            }
         }
-    }
 
-    #[test]
-    fn of_run_ignores_an_absent_unknown_or_non_string_marker() {
-        let unknown = ArgStack::new().set(
+        #[rstest]
+        #[case::absent(ArgStack::new())]
+        #[case::unknown(ArgStack::new().set(
             CHAT_EVENT_VARIABLE.to_owned(),
             Variant::String("host".to_owned()),
-        );
-        let non_string = ArgStack::new().set(CHAT_EVENT_VARIABLE.to_owned(), Variant::Int(5));
-        for args in [ArgStack::new(), unknown, non_string] {
+        ))]
+        #[case::non_string(ArgStack::new().set(CHAT_EVENT_VARIABLE.to_owned(), Variant::Int(5)))]
+        fn returns_none_for_unusable_marker(#[case] args: ArgStack) {
             assert_eq!(ChatEventKind::of_run(&args), None);
         }
     }

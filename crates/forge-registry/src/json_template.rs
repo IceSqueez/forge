@@ -70,7 +70,7 @@ mod tests {
     use super::interpolate_json;
 
     #[test]
-    fn an_unresolved_bare_reference_with_a_quote_keeps_string_tracking_in_step_with_the_output() {
+    fn keeps_string_tracking_after_unresolved_reference_with_quote() {
         let args = ArgStack::new().set("msg".to_owned(), Variant::String("a\"b".to_owned()));
 
         assert_eq!(

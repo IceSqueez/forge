@@ -32,5 +32,6 @@ path = "tests/main.rs"
 [dev-dependencies]
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-registry = { path = ".", features = ["test-support"] }
+rstest = { workspace = true }
 tempfile = { workspace = true }
 time = { workspace = true }

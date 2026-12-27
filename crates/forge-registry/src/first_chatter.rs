@@ -48,6 +48,7 @@ pub fn chat_message_condition(config: &TriggerConfig) -> UserText {
 #[cfg(test)]
 mod tests {
     use forge_events::EventSource;
+    use rstest::rstest;
 
     use super::*;
 
@@ -69,43 +70,59 @@ mod tests {
             .unwrap_or_default()
     }
 
-    #[test]
-    fn the_filter_admits_every_chatter_unless_it_is_on_and_then_only_a_first_message() {
-        let on = || filter(Some(Variant::Bool(true)));
-        let off = || filter(Some(Variant::Bool(false)));
-        for (config, envelope, admitted) in [
-            (filter(None), Some(false), true),
-            (filter(None), None, true),
-            (off(), Some(false), true),
-            (off(), Some(true), true),
-            (on(), Some(true), true),
-            (on(), Some(false), false),
-            (on(), None, false),
-            (
-                filter(Some(Variant::String("true".to_owned()))),
-                Some(false),
-                true,
-            ),
-        ] {
-            assert_eq!(
-                admits_chatter(&config, &chat_line(envelope)),
-                admitted,
-                "config {config:?} envelope {envelope:?}"
-            );
+    mod admits_chatter {
+        use super::*;
+
+        #[rstest]
+        #[case::unset_repeat_chatter(None, Some(false))]
+        #[case::unset_without_envelope(None, None)]
+        #[case::off_repeat_chatter(Some(Variant::Bool(false)), Some(false))]
+        #[case::off_first_chatter(Some(Variant::Bool(false)), Some(true))]
+        #[case::non_bool_value(Some(Variant::String("true".to_owned())), Some(false))]
+        fn admits_every_chatter_when_filter_is_not_on(
+            #[case] value: Option<Variant>,
+            #[case] envelope: Option<bool>,
+        ) {
+            assert!(admits_chatter(&filter(value), &chat_line(envelope)));
+        }
+
+        #[test]
+        fn admits_first_message_when_filter_is_on() {
+            assert!(admits_chatter(
+                &filter(Some(Variant::Bool(true))),
+                &chat_line(Some(true))
+            ));
+        }
+
+        #[rstest]
+        #[case::repeat_chatter(Some(false))]
+        #[case::without_envelope(None)]
+        fn rejects_line_not_known_as_first_message_when_filter_is_on(
+            #[case] envelope: Option<bool>,
+        ) {
+            assert!(!admits_chatter(
+                &filter(Some(Variant::Bool(true))),
+                &chat_line(envelope)
+            ));
         }
     }
 
-    #[test]
-    fn the_condition_reads_first_time_chatters_only_while_the_filter_is_on() {
-        for (config, expected) in [
-            (
-                filter(Some(Variant::Bool(true))),
-                first_time_chatters_condition(),
-            ),
-            (filter(Some(Variant::Bool(false))), any_condition()),
-            (filter(None), any_condition()),
-        ] {
-            assert_eq!(chat_message_condition(&config), expected, "{config:?}");
+    mod chat_message_condition {
+        use super::*;
+
+        #[test]
+        fn reads_first_time_chatters_when_filter_is_on() {
+            assert_eq!(
+                chat_message_condition(&filter(Some(Variant::Bool(true)))),
+                first_time_chatters_condition()
+            );
+        }
+
+        #[rstest]
+        #[case::off(Some(Variant::Bool(false)))]
+        #[case::unset(None)]
+        fn reads_any_when_filter_is_not_on(#[case] value: Option<Variant>) {
+            assert_eq!(chat_message_condition(&filter(value)), any_condition());
         }
     }
 }

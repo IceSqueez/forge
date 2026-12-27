@@ -8,6 +8,7 @@ use forge_registry::{
     nested_chains, rename_step_kinds, rewrite_steps, walk_steps,
 };
 use forge_types::{SubActionConfig, SubActionStep, Variant};
+use rstest::rstest;
 
 use crate::fakes::{FakeRunner, runner, step};
 
@@ -22,12 +23,6 @@ const DEFAULT_KEY: &str = "default_chain";
 const OPTIONAL_BODY_KEY: &str = "body";
 const OLD_LEAF: &str = "leaf.old";
 const NEW_LEAF: &str = "leaf.new";
-
-const DRIFT_CASES: &[(&str, &str)] = &[
-    ("nested_chains.json", "nested_chains.resaved.json"),
-    ("canonical_chains.json", "canonical_chains.json"),
-    ("malformed_mixed.json", "malformed_mixed.json"),
-];
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -130,106 +125,6 @@ fn rename(kind_id: &mut String, _: &mut SubActionConfig) -> bool {
     true
 }
 
-#[test]
-fn decode_step_names_the_reason_for_every_malformed_shape() {
-    let kind = || ("kind_id", s(OLD_LEAF));
-    for (raw, reason) in [
-        (s("not a step"), UndecodableReason::NotAnObject),
-        (Variant::Array(vec![]), UndecodableReason::NotAnObject),
-        (Variant::Int(7), UndecodableReason::NotAnObject),
-        (obj([]), UndecodableReason::MissingKind),
-        (
-            obj([("config", obj([])), ("enabled", Variant::Bool(true))]),
-            UndecodableReason::MissingKind,
-        ),
-        (
-            obj([("kind_id", Variant::Int(7))]),
-            UndecodableReason::MalformedField("kind_id"),
-        ),
-        (
-            obj([kind(), ("enabled", s("yes"))]),
-            UndecodableReason::MalformedField("enabled"),
-        ),
-        (
-            obj([kind(), ("continue_on_error", Variant::Int(1))]),
-            UndecodableReason::MalformedField("continue_on_error"),
-        ),
-        (
-            obj([kind(), ("condition", Variant::Bool(true))]),
-            UndecodableReason::MalformedField("condition"),
-        ),
-        (
-            obj([kind(), ("label", Variant::Array(vec![]))]),
-            UndecodableReason::MalformedField("label"),
-        ),
-        (
-            obj([kind(), ("config", s("not an object"))]),
-            UndecodableReason::MalformedField("config"),
-        ),
-        (
-            obj([kind(), ("config", Variant::Array(vec![]))]),
-            UndecodableReason::MalformedField("config"),
-        ),
-    ] {
-        assert_eq!(decode_step(&raw), Err(reason), "{raw:?}");
-    }
-}
-
-#[test]
-fn decode_chain_keeps_each_undecodable_entry_verbatim_at_its_stored_position() {
-    let missing_kind = obj([("config", obj([]))]);
-    let chain = Variant::Array(vec![
-        leaf(OLD_LEAF),
-        s("not a step"),
-        leaf(NEW_LEAF),
-        missing_kind.clone(),
-    ]);
-
-    let decoded = decode_chain(Some(&chain));
-
-    assert_eq!(
-        decoded.entries(),
-        [
-            ChainEntry::Step(top(OLD_LEAF, true, [])),
-            ChainEntry::Undecodable(UndecodableStep {
-                position: 1,
-                reason: UndecodableReason::NotAnObject,
-                raw: s("not a step"),
-            }),
-            ChainEntry::Step(top(NEW_LEAF, true, [])),
-            ChainEntry::Undecodable(UndecodableStep {
-                position: 3,
-                reason: UndecodableReason::MissingKind,
-                raw: missing_kind,
-            }),
-        ]
-    );
-}
-
-#[test]
-fn stored_chains_re_encode_to_the_golden_bytes() {
-    let mut drifted = Vec::new();
-    for (stored, golden) in DRIFT_CASES {
-        let chains: Vec<Variant> =
-            serde_json::from_str(&fixture(stored)).expect("the fixture holds variant chains");
-
-        let resaved: Vec<Variant> = chains
-            .iter()
-            .map(|chain| encode_chain(decode_chain(Some(chain)).entries()))
-            .collect();
-
-        let resaved = format!("{}\n", serde_json::to_string_pretty(&resaved).unwrap());
-        if resaved != fixture(golden) {
-            drifted.push(format!("{stored} -> {golden}:\n{resaved}"));
-        }
-    }
-    assert!(
-        drifted.is_empty(),
-        "step chains drifted:\n{}",
-        drifted.join("\n")
-    );
-}
-
 fn walk_fixture() -> Vec<SubActionStep> {
     let switch = entry(
         SWITCH_KIND,
@@ -275,13 +170,146 @@ fn walk_fixture() -> Vec<SubActionStep> {
     ]
 }
 
-#[test]
-fn walk_visits_the_steps_each_reach_allows() {
-    for (label, input, expected) in [
-        (
-            "walk_visits_parents_before_children_in_field_and_case_order",
-            StepReach::All,
-            vec![
+fn current_of(id: &str) -> Option<String> {
+    (id == OLD_LEAF).then(|| NEW_LEAF.to_owned())
+}
+
+fn kind() -> (&'static str, Variant) {
+    ("kind_id", s(OLD_LEAF))
+}
+
+fn undecodable_entry(kind_id: &str) -> Variant {
+    obj([
+        ("enabled", s("yes")),
+        ("kind_id", s(kind_id)),
+        ("x_extra", Variant::Int(1)),
+    ])
+}
+
+fn deep_cases(kind_id: &str) -> Variant {
+    obj([(
+        "cases",
+        Variant::Array(vec![obj([(
+            "chain",
+            Variant::Array(vec![leaf(kind_id), undecodable_entry(kind_id)]),
+        )])]),
+    )])
+}
+
+mod decode_step {
+    use super::*;
+
+    #[rstest]
+    #[case::string(s("not a step"), UndecodableReason::NotAnObject)]
+    #[case::array(Variant::Array(vec![]), UndecodableReason::NotAnObject)]
+    #[case::int(Variant::Int(7), UndecodableReason::NotAnObject)]
+    #[case::empty_object(obj([]), UndecodableReason::MissingKind)]
+    #[case::fields_without_kind(
+        obj([("config", obj([])), ("enabled", Variant::Bool(true))]),
+        UndecodableReason::MissingKind
+    )]
+    #[case::non_string_kind(
+        obj([("kind_id", Variant::Int(7))]),
+        UndecodableReason::MalformedField("kind_id")
+    )]
+    #[case::non_bool_enabled(
+        obj([kind(), ("enabled", s("yes"))]),
+        UndecodableReason::MalformedField("enabled")
+    )]
+    #[case::non_bool_continue_on_error(
+        obj([kind(), ("continue_on_error", Variant::Int(1))]),
+        UndecodableReason::MalformedField("continue_on_error")
+    )]
+    #[case::non_string_condition(
+        obj([kind(), ("condition", Variant::Bool(true))]),
+        UndecodableReason::MalformedField("condition")
+    )]
+    #[case::non_string_label(
+        obj([kind(), ("label", Variant::Array(vec![]))]),
+        UndecodableReason::MalformedField("label")
+    )]
+    #[case::string_config(
+        obj([kind(), ("config", s("not an object"))]),
+        UndecodableReason::MalformedField("config")
+    )]
+    #[case::array_config(
+        obj([kind(), ("config", Variant::Array(vec![]))]),
+        UndecodableReason::MalformedField("config")
+    )]
+    fn rejects_malformed_shape_with_its_reason(
+        #[case] raw: Variant,
+        #[case] reason: UndecodableReason,
+    ) {
+        assert_eq!(decode_step(&raw), Err(reason));
+    }
+}
+
+mod decode_chain {
+    use super::*;
+
+    #[test]
+    fn keeps_each_undecodable_entry_verbatim_at_its_stored_position() {
+        let missing_kind = obj([("config", obj([]))]);
+        let chain = Variant::Array(vec![
+            leaf(OLD_LEAF),
+            s("not a step"),
+            leaf(NEW_LEAF),
+            missing_kind.clone(),
+        ]);
+
+        let decoded = decode_chain(Some(&chain));
+
+        assert_eq!(
+            decoded.entries(),
+            [
+                ChainEntry::Step(top(OLD_LEAF, true, [])),
+                ChainEntry::Undecodable(UndecodableStep {
+                    position: 1,
+                    reason: UndecodableReason::NotAnObject,
+                    raw: s("not a step"),
+                }),
+                ChainEntry::Step(top(NEW_LEAF, true, [])),
+                ChainEntry::Undecodable(UndecodableStep {
+                    position: 3,
+                    reason: UndecodableReason::MissingKind,
+                    raw: missing_kind,
+                }),
+            ]
+        );
+    }
+}
+
+mod encode_chain {
+    use super::*;
+
+    #[rstest]
+    #[case::nested_chains("nested_chains.json", "nested_chains.resaved.json")]
+    #[case::canonical_chains("canonical_chains.json", "canonical_chains.json")]
+    #[case::malformed_mixed("malformed_mixed.json", "malformed_mixed.json")]
+    fn stored_chains_re_encode_to_golden_bytes(#[case] stored: &str, #[case] golden: &str) {
+        let chains: Vec<Variant> =
+            serde_json::from_str(&fixture(stored)).expect("the fixture holds variant chains");
+
+        let resaved: Vec<Variant> = chains
+            .iter()
+            .map(|chain| encode_chain(decode_chain(Some(chain)).entries()))
+            .collect();
+
+        assert_eq!(
+            format!("{}\n", serde_json::to_string_pretty(&resaved).unwrap()),
+            fixture(golden)
+        );
+    }
+}
+
+mod walk_steps {
+    use super::*;
+
+    #[test]
+    fn visits_parents_before_children_in_field_and_case_order() {
+        assert_eq!(
+            visited(&walk_fixture(), StepReach::All),
+            [
                 BRANCH_KIND,
                 "then.0",
                 "#1",
@@ -296,12 +324,15 @@ fn walk_visits_the_steps_each_reach_allows() {
                 OPTIONAL_KIND,
                 "optional.0",
                 "last",
-            ],
-        ),
-        (
-            "walk_over_enabled_steps_skips_each_disabled_step_with_its_whole_subtree",
-            StepReach::Enabled,
-            vec![
+            ]
+        );
+    }
+
+    #[test]
+    fn enabled_reach_skips_each_disabled_step_with_its_whole_subtree() {
+        assert_eq!(
+            visited(&walk_fixture(), StepReach::Enabled),
+            [
                 BRANCH_KIND,
                 "then.0",
                 "#1",
@@ -311,159 +342,178 @@ fn walk_visits_the_steps_each_reach_allows() {
                 "default",
                 "else.0",
                 "last",
-            ],
-        ),
-    ] {
-        assert_eq!(visited(&walk_fixture(), input), expected, "{label}");
+            ]
+        );
     }
 }
 
-#[test]
-fn nested_chains_reach_a_chain_behind_an_optional_field() {
-    let step = top(
-        OPTIONAL_KIND,
-        true,
-        [(OPTIONAL_BODY_KEY, Variant::Array(vec![leaf(OLD_LEAF)]))],
-    );
+mod nested_chains {
+    use super::*;
 
-    let chains = nested_chains(&step, &registry());
+    #[test]
+    fn reach_chain_behind_optional_field() {
+        let step = top(
+            OPTIONAL_KIND,
+            true,
+            [(OPTIONAL_BODY_KEY, Variant::Array(vec![leaf(OLD_LEAF)]))],
+        );
 
-    let kinds: Vec<Vec<&str>> = chains
-        .iter()
-        .map(|chain| chain.steps().map(|step| step.kind_id.as_str()).collect())
-        .collect();
-    assert_eq!(kinds, [[OLD_LEAF]]);
+        let chains = nested_chains(&step, &registry());
+
+        let kinds: Vec<Vec<&str>> = chains
+            .iter()
+            .map(|chain| chain.steps().map(|step| step.kind_id.as_str()).collect())
+            .collect();
+        assert_eq!(kinds, [[OLD_LEAF]]);
+    }
 }
 
-#[test]
-fn rewrite_renames_kinds_at_every_depth_and_descends_through_the_new_id() {
-    let mut steps = vec![top(
-        BRANCH_KIND,
-        true,
-        [(
-            THEN_KEY,
-            Variant::Array(vec![
-                entry(OLD_LEAF, false, obj([])),
-                entry(
-                    BRANCH_KIND,
-                    true,
-                    obj([(THEN_KEY, Variant::Array(vec![leaf(OLD_LEAF)]))]),
-                ),
-            ]),
-        )],
-    )];
+mod rewrite_steps {
+    use super::*;
 
-    let changed = rewrite_steps(&mut steps, &registry(), &mut rename);
-
-    assert!(changed);
-    assert_eq!(
-        steps,
-        [top(
-            RENAMED_BRANCH_KIND,
+    fn branch_tree(branch: &str, leaf_kind: &str) -> Vec<SubActionStep> {
+        vec![top(
+            branch,
             true,
             [(
                 THEN_KEY,
                 Variant::Array(vec![
-                    entry(NEW_LEAF, false, obj([])),
+                    entry(leaf_kind, false, obj([])),
                     entry(
-                        RENAMED_BRANCH_KIND,
+                        branch,
                         true,
-                        obj([(THEN_KEY, Variant::Array(vec![leaf(NEW_LEAF)]))]),
+                        obj([(THEN_KEY, Variant::Array(vec![leaf(leaf_kind)]))]),
                     ),
                 ]),
             )],
         )]
-    );
-}
+    }
 
-#[test]
-fn rewrite_keeps_bare_entries_bare_and_leaves_undecodable_entries_untouched() {
-    let wrong_flag = obj([("enabled", s("yes")), ("kind_id", s(OLD_LEAF))]);
-    let chain = |bare_kind: &str| {
-        Variant::Array(vec![
-            obj([("kind_id", s(bare_kind))]),
+    #[test]
+    fn renames_kinds_at_every_depth_descending_through_new_id() {
+        let mut steps = branch_tree(BRANCH_KIND, OLD_LEAF);
+
+        rewrite_steps(&mut steps, &registry(), &mut rename);
+
+        assert_eq!(steps, branch_tree(RENAMED_BRANCH_KIND, NEW_LEAF));
+    }
+
+    #[test]
+    fn reports_change_when_edit_renames_kind() {
+        let mut steps = branch_tree(BRANCH_KIND, OLD_LEAF);
+
+        assert!(rewrite_steps(&mut steps, &registry(), &mut rename));
+    }
+
+    #[test]
+    fn keeps_bare_entry_bare() {
+        let bare = |kind_id: &str| Variant::Array(vec![obj([("kind_id", s(kind_id))])]);
+        let mut steps = vec![top(SWITCH_KIND, true, [(DEFAULT_KEY, bare(OLD_LEAF))])];
+
+        rewrite_steps(&mut steps, &registry(), &mut rename);
+
+        assert_eq!(
+            steps,
+            [top(SWITCH_KIND, true, [(DEFAULT_KEY, bare(NEW_LEAF))])]
+        );
+    }
+
+    #[test]
+    fn leaves_undecodable_entries_untouched() {
+        let undecodable = Variant::Array(vec![
             obj([("kind_id", Variant::Int(7))]),
-            wrong_flag.clone(),
-        ])
-    };
-    let mut steps = vec![top(SWITCH_KIND, true, [(DEFAULT_KEY, chain(OLD_LEAF))])];
+            obj([("enabled", s("yes")), ("kind_id", s(OLD_LEAF))]),
+        ]);
+        let original = vec![top(SWITCH_KIND, true, [(DEFAULT_KEY, undecodable)])];
+        let mut steps = original.clone();
 
-    rewrite_steps(&mut steps, &registry(), &mut rename);
+        rewrite_steps(&mut steps, &registry(), &mut rename);
 
-    assert_eq!(
-        steps,
-        [top(SWITCH_KIND, true, [(DEFAULT_KEY, chain(NEW_LEAF))])]
-    );
-}
+        assert_eq!(steps, original);
+    }
 
-#[test]
-fn rewrite_edits_only_kind_and_config_of_a_nested_entry() {
-    let stored = |kind_id: &str, config: Variant| {
-        obj([
-            ("condition", s("%armed%")),
-            ("config", config),
-            ("continue_on_error", Variant::Bool(true)),
-            ("enabled", Variant::Bool(false)),
-            ("kind_id", s(kind_id)),
-            ("label", s("мітка")),
-            ("note", s("unknown key")),
-        ])
-    };
-    let mut steps = vec![top(
-        BRANCH_KIND,
-        true,
-        [(
-            ELSE_KEY,
-            Variant::Array(vec![stored(OLD_LEAF, obj([("level", s("info"))]))]),
-        )],
-    )];
-
-    rewrite_steps(&mut steps, &registry(), &mut |kind_id, config| {
-        if kind_id != OLD_LEAF {
-            return false;
-        }
-        *kind_id = NEW_LEAF.to_owned();
-        config.insert("level".to_owned(), s("warn"));
-        true
-    });
-
-    assert_eq!(
-        steps,
-        [top(
+    #[test]
+    fn edits_only_kind_and_config_of_nested_entry() {
+        let stored = |kind_id: &str, config: Variant| {
+            obj([
+                ("condition", s("%armed%")),
+                ("config", config),
+                ("continue_on_error", Variant::Bool(true)),
+                ("enabled", Variant::Bool(false)),
+                ("kind_id", s(kind_id)),
+                ("label", s("мітка")),
+                ("note", s("unknown key")),
+            ])
+        };
+        let mut steps = vec![top(
             BRANCH_KIND,
             true,
             [(
                 ELSE_KEY,
-                Variant::Array(vec![stored(NEW_LEAF, obj([("level", s("warn"))]))]),
+                Variant::Array(vec![stored(OLD_LEAF, obj([("level", s("info"))]))]),
             )],
-        )]
-    );
+        )];
+
+        rewrite_steps(&mut steps, &registry(), &mut |kind_id, config| {
+            if kind_id != OLD_LEAF {
+                return false;
+            }
+            *kind_id = NEW_LEAF.to_owned();
+            config.insert("level".to_owned(), s("warn"));
+            true
+        });
+
+        assert_eq!(
+            steps,
+            [top(
+                BRANCH_KIND,
+                true,
+                [(
+                    ELSE_KEY,
+                    Variant::Array(vec![stored(NEW_LEAF, obj([("level", s("warn"))]))]),
+                )],
+            )]
+        );
+    }
+
+    #[test]
+    fn reports_no_change_for_noop_edit() {
+        let mut steps = walk_fixture();
+
+        assert!(!rewrite_steps(&mut steps, &registry(), &mut |_, _| false));
+    }
+
+    #[test]
+    fn keeps_tree_for_noop_edit() {
+        let original = walk_fixture();
+        let mut steps = original.clone();
+
+        rewrite_steps(&mut steps, &registry(), &mut |_, _| false);
+
+        assert_eq!(steps, original);
+    }
 }
 
-#[test]
-fn rewrite_with_an_edit_that_changes_nothing_reports_no_change_and_keeps_the_tree() {
-    let original = walk_fixture();
-    let mut steps = original.clone();
+mod encode_step_onto {
+    use super::*;
 
-    let changed = rewrite_steps(&mut steps, &registry(), &mut |_, _| false);
+    fn bare() -> Variant {
+        obj([("kind_id", s(OLD_LEAF)), ("x_extra", Variant::Int(1))])
+    }
 
-    assert!(!changed);
-    assert_eq!(steps, original);
-}
+    fn annotated() -> Variant {
+        obj([
+            ("kind_id", s(OLD_LEAF)),
+            ("config", obj([])),
+            ("enabled", Variant::Bool(true)),
+            ("continue_on_error", Variant::Bool(false)),
+            ("condition", s("%user% == \"bob\"")),
+            ("label", s("greet")),
+            ("x_extra", Variant::Int(1)),
+        ])
+    }
 
-#[test]
-fn encode_onto_stored_keeps_unchanged_entries_verbatim_and_unknown_keys_on_edit() {
-    let bare = obj([("kind_id", s(OLD_LEAF)), ("x_extra", Variant::Int(1))]);
-    let annotated = obj([
-        ("kind_id", s(OLD_LEAF)),
-        ("config", obj([])),
-        ("enabled", Variant::Bool(true)),
-        ("continue_on_error", Variant::Bool(false)),
-        ("condition", s("%user% == \"bob\"")),
-        ("label", s("greet")),
-        ("x_extra", Variant::Int(1)),
-    ]);
-    let edited = |enabled: bool| {
+    fn edited(enabled: bool) -> Variant {
         obj([
             ("kind_id", s(OLD_LEAF)),
             ("config", obj([])),
@@ -471,124 +521,77 @@ fn encode_onto_stored_keeps_unchanged_entries_verbatim_and_unknown_keys_on_edit(
             ("continue_on_error", Variant::Bool(false)),
             ("x_extra", Variant::Int(1)),
         ])
-    };
-    let fresh = obj([
-        ("kind_id", s(OLD_LEAF)),
-        ("config", obj([])),
-        ("enabled", Variant::Bool(true)),
-        ("continue_on_error", Variant::Bool(false)),
-    ]);
-    for (case, edit, stored, expected) in [
-        (
-            "unchanged bare entry",
-            step(OLD_LEAF, cfg([]), true),
-            bare.clone(),
-            bare.clone(),
-        ),
-        (
-            "edited entry",
-            step(OLD_LEAF, cfg([]), false),
-            bare,
-            edited(false),
-        ),
-        (
-            "condition and label cleared",
-            step(OLD_LEAF, cfg([]), true),
-            annotated,
-            edited(true),
-        ),
-        (
-            "stored value is not an entry",
-            step(OLD_LEAF, cfg([]), true),
-            s("not a step"),
-            fresh,
-        ),
-    ] {
-        assert_eq!(encode_step_onto(&edit, &stored), expected, "{case}");
+    }
+
+    fn fresh() -> Variant {
+        obj([
+            ("kind_id", s(OLD_LEAF)),
+            ("config", obj([])),
+            ("enabled", Variant::Bool(true)),
+            ("continue_on_error", Variant::Bool(false)),
+        ])
+    }
+
+    #[rstest]
+    #[case::unchanged_bare_entry_stays_verbatim(true, bare(), bare())]
+    #[case::edited_entry_keeps_unknown_keys(false, bare(), edited(false))]
+    #[case::annotations_cleared(true, annotated(), edited(true))]
+    #[case::stored_value_not_entry_encodes_fresh(true, s("not a step"), fresh())]
+    fn writes_step_onto_stored_value(
+        #[case] enabled: bool,
+        #[case] stored: Variant,
+        #[case] expected: Variant,
+    ) {
+        let edit = step(OLD_LEAF, cfg([]), enabled);
+
+        assert_eq!(encode_step_onto(&edit, &stored), expected);
     }
 }
 
-fn current_of(id: &str) -> Option<String> {
-    (id == OLD_LEAF).then(|| NEW_LEAF.to_owned())
-}
+mod rename_step_kinds {
+    use super::*;
 
-#[test]
-fn rename_step_kinds_renames_kind_ids_at_every_depth_and_nothing_else() {
-    let undecodable = |kind_id: &str| {
-        obj([
-            ("enabled", s("yes")),
-            ("kind_id", s(kind_id)),
-            ("x_extra", Variant::Int(1)),
-        ])
-    };
-    let deep = |kind_id: &str| {
-        obj([(
-            "cases",
-            Variant::Array(vec![obj([(
-                "chain",
-                Variant::Array(vec![leaf(kind_id), undecodable(kind_id)]),
-            )])]),
-        )])
-    };
-    for (case, (kind_id, config), (expected_kind, expected_config), expected_changed) in [
-        (
-            "top-level kind",
-            (OLD_LEAF, cfg([("message", s("hi"))])),
-            (NEW_LEAF, cfg([("message", s("hi"))])),
-            true,
-        ),
-        (
-            "nested entries at depth, decodable or not",
-            (BRANCH_KIND, cfg([(THEN_KEY, deep(OLD_LEAF))])),
-            (BRANCH_KIND, cfg([(THEN_KEY, deep(NEW_LEAF))])),
-            true,
-        ),
-        (
-            "config text naming a retired id",
-            (BRANCH_KIND, cfg([("message", s(OLD_LEAF))])),
-            (BRANCH_KIND, cfg([("message", s(OLD_LEAF))])),
-            false,
-        ),
-        (
-            "non-string kind id",
-            (
-                BRANCH_KIND,
-                cfg([(
-                    THEN_KEY,
-                    Variant::Array(vec![obj([("kind_id", Variant::Int(7))])]),
-                )]),
-            ),
-            (
-                BRANCH_KIND,
-                cfg([(
-                    THEN_KEY,
-                    Variant::Array(vec![obj([("kind_id", Variant::Int(7))])]),
-                )]),
-            ),
-            false,
-        ),
-        (
-            "no retired id anywhere",
-            (
-                BRANCH_KIND,
-                cfg([(THEN_KEY, Variant::Array(vec![leaf(NEW_LEAF)]))]),
-            ),
-            (
-                BRANCH_KIND,
-                cfg([(THEN_KEY, Variant::Array(vec![leaf(NEW_LEAF)]))]),
-            ),
-            false,
-        ),
-    ] {
+    #[rstest]
+    #[case::top_level_kind(
+        (OLD_LEAF, cfg([("message", s("hi"))])),
+        (NEW_LEAF, cfg([("message", s("hi"))]))
+    )]
+    #[case::nested_entries_decodable_or_not(
+        (BRANCH_KIND, cfg([(THEN_KEY, deep_cases(OLD_LEAF))])),
+        (BRANCH_KIND, cfg([(THEN_KEY, deep_cases(NEW_LEAF))]))
+    )]
+    fn renames_retired_kind_id_at_every_depth(
+        #[case] stored: (&str, SubActionConfig),
+        #[case] expected: (&str, SubActionConfig),
+    ) {
+        let (kind_id, mut config) = stored;
         let mut kind_id = kind_id.to_owned();
-        let mut config = config;
 
         let changed = rename_step_kinds(&mut kind_id, &mut config, &current_of);
 
         assert_eq!(
             (changed, kind_id.as_str(), config),
-            (expected_changed, expected_kind, expected_config),
-            "{case}"
+            (true, expected.0, expected.1)
+        );
+    }
+
+    #[rstest]
+    #[case::config_text_naming_retired_id(cfg([("message", s(OLD_LEAF))]))]
+    #[case::non_string_kind_id(cfg([(
+        THEN_KEY,
+        Variant::Array(vec![obj([("kind_id", Variant::Int(7))])]),
+    )]))]
+    #[case::no_retired_id_anywhere(cfg([(THEN_KEY, Variant::Array(vec![leaf(NEW_LEAF)]))]))]
+    fn leaves_step_without_retired_kind_id_unchanged(#[case] config: SubActionConfig) {
+        let original = config.clone();
+        let mut config = config;
+        let mut kind_id = BRANCH_KIND.to_owned();
+
+        let changed = rename_step_kinds(&mut kind_id, &mut config, &current_of);
+
+        assert_eq!(
+            (changed, kind_id.as_str(), config),
+            (false, BRANCH_KIND, original)
         );
     }
 }

@@ -5,6 +5,7 @@ use forge_registry::{
     TextEditor, TypedField, ValueBounds,
 };
 use forge_types::{ArgStack, SubActionConfig, Variant};
+use rstest::rstest;
 
 const NICK: BoundedTextField = BoundedTextField {
     key: "nick",
@@ -77,192 +78,230 @@ fn reason<T: std::fmt::Debug>(result: Result<T, ConfigProblem>, key: &str) -> Co
     problem.reason
 }
 
-#[test]
-fn bounded_text_admits_literals_from_the_minimum_to_the_maximum_length() {
-    for literal in ["ab", "abcd", "abcde", "їжак"] {
+mod bounded_text {
+    use super::*;
+
+    #[rstest]
+    #[case::at_minimum("ab")]
+    #[case::at_maximum("abcde")]
+    fn admits_literal_inside_length_bounds(#[case] literal: &str) {
         assert_eq!(read_literal(&NICK, text(literal)).unwrap(), literal);
     }
-}
 
-#[test]
-fn bounded_text_refuses_literals_one_outside_the_length_bounds() {
-    for literal in ["a", "abcdef", "їжачок"] {
+    #[rstest]
+    #[case::one_below_minimum("a")]
+    #[case::one_above_maximum("abcdef")]
+    fn refuses_literal_one_outside_length_bounds(#[case] literal: &str) {
         assert_eq!(
             reason(read_literal(&NICK, text(literal)), "nick"),
-            ConfigReason::LengthOutOfRange(NICK.length),
-            "{literal:?}"
+            ConfigReason::LengthOutOfRange(NICK.length)
         );
     }
-}
 
-#[test]
-fn bounded_text_counts_characters_not_bytes() {
-    assert_eq!(read_literal(&NOTE, text("їїї")).unwrap(), "їїї");
-}
+    #[test]
+    fn counts_characters_not_bytes() {
+        assert_eq!(read_literal(&NOTE, text("їїї")).unwrap(), "їїї");
+    }
 
-#[test]
-fn required_bounded_text_refuses_blank_and_whitespace_only_values() {
-    for blank in ["", "   ", "\t\n"] {
+    #[rstest]
+    #[case::empty("")]
+    #[case::spaces("   ")]
+    #[case::tab_newline("\t\n")]
+    fn required_refuses_blank_value(#[case] blank: &str) {
         assert_eq!(
             reason(read_literal(&NICK, text(blank)), "nick"),
-            ConfigReason::Required,
-            "{blank:?}"
+            ConfigReason::Required
         );
     }
-}
 
-#[test]
-fn optional_bounded_text_admits_an_empty_value() {
-    assert_eq!(read_literal(&NOTE, text("")).unwrap(), "");
-}
+    #[test]
+    fn optional_admits_empty_value() {
+        assert_eq!(read_literal(&NOTE, text("")).unwrap(), "");
+    }
 
-#[test]
-fn bounded_text_refuses_a_non_text_value() {
-    assert_eq!(
-        reason(read_literal(&NICK, Variant::Int(7)), "nick"),
-        ConfigReason::NotText
-    );
-}
+    #[test]
+    fn refuses_non_text_value() {
+        assert_eq!(
+            reason(read_literal(&NICK, Variant::Int(7)), "nick"),
+            ConfigReason::NotText
+        );
+    }
 
-#[test]
-fn bounded_text_reads_a_missing_key_as_its_default() {
-    assert_eq!(
-        NICK.read(&SubActionConfig::new(), &ArgStack::new())
-            .unwrap(),
-        "anon"
-    );
-}
+    #[test]
+    fn reads_missing_key_as_its_default() {
+        assert_eq!(
+            NICK.read(&SubActionConfig::new(), &ArgStack::new())
+                .unwrap(),
+            "anon"
+        );
+    }
 
-#[test]
-fn bounded_text_defers_the_length_check_of_a_template_to_run_time() {
-    let config = stored("nick", text("x%who%"));
+    #[test]
+    fn deferred_peek_skips_length_check_of_template() {
+        let config = stored("nick", text("x%who%"));
 
-    assert_eq!(NICK.peek(&config, Interpolation::Deferred), Ok(None));
-    assert_eq!(NICK.read(&config, &args("who", "yz")).unwrap(), "xyz");
-    assert_eq!(
-        reason(NICK.read(&config, &args("who", "yzabc")), "nick"),
-        ConfigReason::LengthOutOfRange(NICK.length)
-    );
-}
+        assert_eq!(NICK.peek(&config, Interpolation::Deferred), Ok(None));
+    }
 
-#[test]
-fn bounded_text_checks_the_interpolated_length_when_validating_against_arguments() {
-    let config = stored("note", text("%who%"));
+    #[test]
+    fn read_admits_template_interpolating_inside_length_bounds() {
+        let config = stored("nick", text("x%who%"));
 
-    assert_eq!(
-        NOTE.peek(&config, Interpolation::Against(&args("who", "four"))),
-        Err(ConfigProblem::field(
-            "note",
-            ConfigReason::LengthOutOfRange(NOTE.length)
-        ))
-    );
-}
+        assert_eq!(NICK.read(&config, &args("who", "yz")).unwrap(), "xyz");
+    }
 
-#[test]
-fn required_bounded_text_refuses_an_argument_that_interpolates_to_blank() {
-    let config = stored("nick", text("%who%"));
-    for blank in ["", "   "] {
+    #[test]
+    fn read_refuses_template_interpolating_past_length_bounds() {
+        let config = stored("nick", text("x%who%"));
+
+        assert_eq!(
+            reason(NICK.read(&config, &args("who", "yzabc")), "nick"),
+            ConfigReason::LengthOutOfRange(NICK.length)
+        );
+    }
+
+    #[test]
+    fn peek_against_arguments_checks_interpolated_length() {
+        let config = stored("note", text("%who%"));
+
+        assert_eq!(
+            NOTE.peek(&config, Interpolation::Against(&args("who", "four"))),
+            Err(ConfigProblem::field(
+                "note",
+                ConfigReason::LengthOutOfRange(NOTE.length)
+            ))
+        );
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::spaces("   ")]
+    fn required_refuses_argument_that_interpolates_to_blank(#[case] blank: &str) {
+        let config = stored("nick", text("%who%"));
+
         assert_eq!(
             NICK.peek(&config, Interpolation::Against(&args("who", blank))),
-            Err(ConfigProblem::field("nick", ConfigReason::Required)),
-            "{blank:?}"
+            Err(ConfigProblem::field("nick", ConfigReason::Required))
         );
     }
-}
 
-#[test]
-fn optional_bounded_text_admits_an_argument_that_interpolates_to_empty() {
-    let config = stored("note", text("%who%"));
+    #[test]
+    fn optional_admits_argument_that_interpolates_to_empty() {
+        let config = stored("note", text("%who%"));
 
-    assert_eq!(
-        NOTE.peek(&config, Interpolation::Against(&args("who", ""))),
-        Ok(Some(String::new()))
-    );
-}
+        assert_eq!(
+            NOTE.peek(&config, Interpolation::Against(&args("who", ""))),
+            Ok(Some(String::new()))
+        );
+    }
 
-#[test]
-fn bounded_text_form_field_follows_its_editor() {
-    assert!(matches!(
-        NICK.form_field(),
-        FormField::Text { key: "nick", .. }
-    ));
-    assert!(matches!(
-        NOTE.form_field(),
-        FormField::TextArea { key: "note", .. }
-    ));
-}
+    #[test]
+    fn line_editor_offers_text_form_field() {
+        assert!(matches!(
+            NICK.form_field(),
+            FormField::Text { key: "nick", .. }
+        ));
+    }
 
-#[test]
-fn separated_list_splits_on_newlines_and_commas_trimming_and_dropping_blanks() {
-    for (raw, expected) in [
-        (" ab ,\n cd\n\n, ,ef ", vec!["ab", "cd", "ef"]),
-        ("ab\r\ncd", vec!["ab", "cd"]),
-        ("їж,ак", vec!["їж", "ак"]),
-        ("", vec![]),
-        (" ,\n , ", vec![]),
-    ] {
-        assert_eq!(read_literal(&TAGS, text(raw)).unwrap(), expected, "{raw:?}");
+    #[test]
+    fn area_editor_offers_text_area_form_field() {
+        assert!(matches!(
+            NOTE.form_field(),
+            FormField::TextArea { key: "note", .. }
+        ));
     }
 }
 
-#[test]
-fn separated_list_item_length_bound_is_inclusive() {
-    assert_eq!(read_literal(&TAGS, text("abcd")).unwrap(), vec!["abcd"]);
-    assert_eq!(
-        reason(read_literal(&TAGS, text("ok,abcde")), "tags"),
-        ConfigReason::LengthOutOfRange(TAGS.item_length)
-    );
-}
+mod separated_list {
+    use super::*;
 
-#[test]
-fn separated_list_item_count_bounds_are_inclusive() {
-    assert_eq!(read_literal(&TAGS, text("a,b,c")).unwrap().len(), 3);
-    assert_eq!(
-        reason(read_literal(&TAGS, text("a,b,c,d")), "tags"),
-        ConfigReason::CountOutOfRange(TAGS.count)
-    );
-    assert_eq!(
-        reason(read_literal(&PAIR, text("solo")), "pair"),
-        ConfigReason::CountOutOfRange(PAIR.count)
-    );
-}
+    #[rstest]
+    #[case::commas_newlines_and_padding(" ab ,\n cd\n\n, ,ef ", vec!["ab", "cd", "ef"])]
+    #[case::crlf("ab\r\ncd", vec!["ab", "cd"])]
+    #[case::unicode("їж,ак", vec!["їж", "ак"])]
+    #[case::empty("", vec![])]
+    #[case::only_separators(" ,\n , ", vec![])]
+    fn splits_on_separators_dropping_blank_items(#[case] raw: &str, #[case] expected: Vec<&str>) {
+        assert_eq!(read_literal(&TAGS, text(raw)).unwrap(), expected);
+    }
 
-#[test]
-fn separated_list_refuses_a_non_text_value() {
-    assert_eq!(
-        reason(read_literal(&TAGS, Variant::Int(1)), "tags"),
-        ConfigReason::NotText
-    );
-}
+    #[test]
+    fn admits_item_at_maximum_length() {
+        assert_eq!(read_literal(&TAGS, text("abcd")).unwrap(), vec!["abcd"]);
+    }
 
-#[test]
-fn separated_list_reads_a_missing_key_as_its_default() {
-    assert_eq!(
-        PAIR.read(&SubActionConfig::new(), &ArgStack::new())
-            .unwrap(),
-        vec!["a", "b"]
-    );
-}
+    #[test]
+    fn refuses_item_one_past_maximum_length() {
+        assert_eq!(
+            reason(read_literal(&TAGS, text("ok,abcde")), "tags"),
+            ConfigReason::LengthOutOfRange(TAGS.item_length)
+        );
+    }
 
-#[test]
-fn separated_list_splits_and_bounds_a_template_after_interpolation() {
-    let config = stored("tags", text("x,%more%"));
+    #[test]
+    fn admits_item_count_at_maximum() {
+        assert_eq!(read_literal(&TAGS, text("a,b,c")).unwrap().len(), 3);
+    }
 
-    assert_eq!(TAGS.peek(&config, Interpolation::Deferred), Ok(None));
-    assert_eq!(
-        TAGS.read(&config, &args("more", "y\nz")).unwrap(),
-        vec!["x", "y", "z"]
-    );
-    assert_eq!(
-        reason(TAGS.read(&config, &args("more", "y,z,w")), "tags"),
-        ConfigReason::CountOutOfRange(TAGS.count)
-    );
-}
+    #[rstest]
+    #[case::one_past_maximum(&TAGS, "a,b,c,d")]
+    #[case::one_below_minimum(&PAIR, "solo")]
+    fn refuses_item_count_outside_bounds(#[case] field: &SeparatedListField, #[case] raw: &str) {
+        assert_eq!(
+            reason(read_literal(field, text(raw)), field.key),
+            ConfigReason::CountOutOfRange(field.count)
+        );
+    }
 
-#[test]
-fn separated_list_edits_in_a_text_area() {
-    assert!(matches!(
-        TAGS.form_field(),
-        FormField::TextArea { key: "tags", .. }
-    ));
+    #[test]
+    fn refuses_non_text_value() {
+        assert_eq!(
+            reason(read_literal(&TAGS, Variant::Int(1)), "tags"),
+            ConfigReason::NotText
+        );
+    }
+
+    #[test]
+    fn reads_missing_key_as_its_default() {
+        assert_eq!(
+            PAIR.read(&SubActionConfig::new(), &ArgStack::new())
+                .unwrap(),
+            vec!["a", "b"]
+        );
+    }
+
+    #[test]
+    fn deferred_peek_skips_template() {
+        let config = stored("tags", text("x,%more%"));
+
+        assert_eq!(TAGS.peek(&config, Interpolation::Deferred), Ok(None));
+    }
+
+    #[test]
+    fn read_splits_template_after_interpolation() {
+        let config = stored("tags", text("x,%more%"));
+
+        assert_eq!(
+            TAGS.read(&config, &args("more", "y\nz")).unwrap(),
+            vec!["x", "y", "z"]
+        );
+    }
+
+    #[test]
+    fn read_bounds_item_count_after_interpolation() {
+        let config = stored("tags", text("x,%more%"));
+
+        assert_eq!(
+            reason(TAGS.read(&config, &args("more", "y,z,w")), "tags"),
+            ConfigReason::CountOutOfRange(TAGS.count)
+        );
+    }
+
+    #[test]
+    fn edits_in_text_area() {
+        assert!(matches!(
+            TAGS.form_field(),
+            FormField::TextArea { key: "tags", .. }
+        ));
+    }
 }

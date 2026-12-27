@@ -4,6 +4,7 @@ mod chat_author_look;
 mod declared_field_kinds;
 mod declared_fields_more;
 mod declared_variables;
+mod event_trigger;
 mod fakes;
 mod file_sandbox;
 mod integration_references;

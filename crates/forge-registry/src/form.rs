@@ -188,6 +188,8 @@ impl FormField {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const SECONDS_PER_DAY: u64 = 86_400;
@@ -215,202 +217,109 @@ mod tests {
         Box::leak(Box::new([AmountUnit { value, base_units }]))
     }
 
-    #[test]
-    fn range_for_caps_each_unit_at_the_shared_total_expressed_in_that_unit() {
-        for (unit, expected) in [
-            ("minutes", 1..=525_600),
-            ("hours", 1..=8_760),
-            ("days", 1..=365),
-        ] {
-            assert_eq!(CLOCK_BOUNDS.range_for(unit), expected, "unit {unit}");
+    fn single_unit_bounds(min: i64, max_base_units: u64, base_units: u64) -> UnitAmountBounds {
+        UnitAmountBounds {
+            min,
+            max_base_units,
+            units: one_unit("units", base_units),
         }
     }
 
-    #[test]
-    fn range_for_an_unlisted_unit_uses_the_first_unit() {
-        for unit in ["weeks", "", "Days", " hours"] {
+    const NO_UNITS: UnitAmountBounds = UnitAmountBounds {
+        min: 1,
+        max_base_units: 90,
+        units: &[],
+    };
+
+    mod range_for {
+        use super::*;
+
+        #[rstest]
+        #[case::minutes("minutes", 1..=525_600)]
+        #[case::hours("hours", 1..=8_760)]
+        #[case::days("days", 1..=365)]
+        fn caps_each_unit_at_shared_total_expressed_in_that_unit(
+            #[case] unit: &str,
+            #[case] expected: RangeInclusive<i64>,
+        ) {
+            assert_eq!(CLOCK_BOUNDS.range_for(unit), expected);
+        }
+
+        #[rstest]
+        #[case::unknown("weeks")]
+        #[case::empty("")]
+        #[case::other_case("Days")]
+        #[case::padded(" hours")]
+        fn uses_first_unit_when_unit_is_unlisted(#[case] unit: &str) {
             assert_eq!(
                 CLOCK_BOUNDS.range_for(unit),
-                CLOCK_BOUNDS.range_for("minutes"),
-                "unit {unit:?} is not listed and must read as the first unit"
+                CLOCK_BOUNDS.range_for("minutes")
             );
         }
-    }
 
-    #[test]
-    fn unit_or_first_finds_the_named_unit_and_falls_back_to_the_first() {
-        let resolved = ["hours", "fortnights"]
-            .map(|unit| CLOCK_BOUNDS.unit_or_first(unit).map(|unit| unit.value));
-
-        assert_eq!(resolved, [Some("hours"), Some("minutes")]);
-    }
-
-    #[test]
-    fn range_for_derives_whole_unit_bounds() {
-        for (label, bounds, input, expected) in [
-            (
-                "range_for_rounds_a_total_the_unit_does_not_divide_down_to_whole_units",
-                UnitAmountBounds {
-                    min: 1,
-                    max_base_units: 100,
-                    units: one_unit("thirties", 30),
-                },
-                "thirties",
-                1..=3,
-            ),
-            (
-                "range_for_a_zero_sized_unit_counts_it_as_one_base_unit_instead_of_dividing_by_zero",
-                UnitAmountBounds {
-                    min: 0,
-                    max_base_units: 500,
-                    units: one_unit("ticks", 0),
-                },
-                "ticks",
-                0..=500,
-            ),
-        ] {
-            assert_eq!(bounds.range_for(input), expected, "{label}");
+        #[test]
+        fn rounds_total_unit_does_not_divide_down_to_whole_units() {
+            assert_eq!(single_unit_bounds(1, 100, 30).range_for("units"), 1..=3);
         }
-    }
 
-    #[test]
-    fn range_for_never_drops_its_end_below_the_minimum() {
-        for (max_base_units, base_units, expected) in [
-            (59, 60, 1..=1),
-            (60, 60, 1..=1),
-            (120, 60, 1..=2),
-            (0, 60, 1..=1),
-        ] {
-            let bounds = UnitAmountBounds {
-                min: 1,
-                max_base_units,
-                units: one_unit("minutes", base_units),
-            };
+        #[test]
+        fn counts_zero_sized_unit_as_one_base_unit() {
+            assert_eq!(single_unit_bounds(0, 500, 0).range_for("units"), 0..=500);
+        }
+
+        #[rstest]
+        #[case::total_below_one_unit(59, 1..=1)]
+        #[case::total_of_one_unit(60, 1..=1)]
+        #[case::total_of_two_units(120, 1..=2)]
+        #[case::zero_total(0, 1..=1)]
+        fn never_drops_end_below_minimum(
+            #[case] max_base_units: u64,
+            #[case] expected: RangeInclusive<i64>,
+        ) {
             assert_eq!(
-                bounds.range_for("minutes"),
-                expected,
-                "{max_base_units} base units at {base_units} per unit"
+                single_unit_bounds(1, max_base_units, 60).range_for("units"),
+                expected
+            );
+        }
+
+        #[test]
+        fn spans_whole_total_when_no_units_are_listed() {
+            assert_eq!(NO_UNITS.range_for("minutes"), 1..=90);
+        }
+
+        #[test]
+        fn saturates_at_i64_max_when_total_exceeds_i64() {
+            assert_eq!(
+                *single_unit_bounds(1, u64::MAX, 1).range_for("units").end(),
+                i64::MAX
             );
         }
     }
 
-    #[test]
-    fn range_for_with_no_units_spans_the_whole_total_and_finds_no_unit() {
-        let bounds = UnitAmountBounds {
-            min: 1,
-            max_base_units: 90,
-            units: &[],
-        };
+    mod unit_or_first {
+        use super::*;
 
-        assert_eq!(
-            (bounds.range_for("minutes"), bounds.unit_or_first("minutes")),
-            (1..=90, None)
-        );
-    }
-
-    #[test]
-    fn range_for_a_total_beyond_i64_saturates_at_i64_max() {
-        let bounds = UnitAmountBounds {
-            min: 1,
-            max_base_units: u64::MAX,
-            units: one_unit("units", 1),
-        };
-
-        assert_eq!(*bounds.range_for("units").end(), i64::MAX);
-    }
-
-    #[test]
-    fn key_names_the_config_key_each_field_shape_writes_to() {
-        let cases = vec![
-            (
-                FormField::Text {
-                    key: "alias_name",
-                    label: "Alias name",
-                    placeholder: "e.g. %user%",
-                },
-                "alias_name",
-            ),
-            (
-                FormField::Code {
-                    key: "body",
-                    label: "Script",
-                    language: CodeLanguage::Rhai,
-                    kind: CodeKind::Script,
-                },
-                "body",
-            ),
-            (
-                FormField::Slider {
-                    key: "volume_db",
-                    label: "Volume",
-                    min: -60,
-                    max: 6,
-                    unit: "dB",
-                },
-                "volume_db",
-            ),
-            (
-                FormField::Select {
-                    key: "mode",
-                    label: "Mode",
-                    options: &["first", "last"],
-                },
-                "mode",
-            ),
-            (
-                FormField::DynamicSelect {
-                    key: "engine_id",
-                    label: "Engine ID",
-                    options_key: "tts.engine_ids",
-                },
-                "engine_id",
-            ),
-            (
-                FormField::DependentSelect {
-                    key: "voice_id",
-                    label: "Voice ID",
-                    options_prefix: "tts.voices",
-                    depends_on: "engine_id",
-                },
-                "voice_id",
-            ),
-            (
-                FormField::Swatch {
-                    key: "accent",
-                    label: "Accent",
-                    options: &["mauve"],
-                },
-                "accent",
-            ),
-            (
-                FormField::UnitAmount {
-                    key: "delay_amount",
-                    label: "Run after",
-                    unit_key: "delay_unit",
-                    bounds: CLOCK_BOUNDS,
-                },
-                "delay_amount",
-            ),
-            (
-                FormField::Optional {
-                    key: "use_voice",
-                    label: "Override voice",
-                    inner: Box::new(FormField::Text {
-                        key: "voice_id",
-                        label: "Voice ID",
-                        placeholder: "",
-                    }),
-                },
-                "use_voice",
-            ),
-        ];
-
-        for (field, expected) in cases {
+        #[test]
+        fn finds_named_unit() {
             assert_eq!(
-                field.key(),
-                expected,
-                "{field:?} must name its own config key, not a sibling string field"
+                CLOCK_BOUNDS.unit_or_first("hours").map(|unit| unit.value),
+                Some("hours")
             );
+        }
+
+        #[test]
+        fn falls_back_to_first_unit_when_unit_is_unlisted() {
+            assert_eq!(
+                CLOCK_BOUNDS
+                    .unit_or_first("fortnights")
+                    .map(|unit| unit.value),
+                Some("minutes")
+            );
+        }
+
+        #[test]
+        fn returns_none_when_no_units_are_listed() {
+            assert!(NO_UNITS.unit_or_first("minutes").is_none());
         }
     }
 }

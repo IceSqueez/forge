@@ -141,6 +141,7 @@ fn is_dot_segment(segment: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use forge_types::{ArgStack, Variant};
+    use rstest::rstest;
 
     use super::{interpolate_form_values, interpolate_url};
     use crate::config_messages::{url_dot_segment, url_host_unsafe};
@@ -151,164 +152,134 @@ mod tests {
         })
     }
 
-    #[test]
-    fn url_values_after_the_authority_are_percent_encoded_with_the_unreserved_set() {
-        for (template, value, expected) in [
-            (
-                "https://h.example/search?q=%x%",
-                "a&admin=1",
-                "https://h.example/search?q=a%26admin%3D1",
-            ),
-            (
-                "https://h.example?q=%x%",
-                "a b",
-                "https://h.example?q=a%20b",
-            ),
-            (
-                "https://h.example/p/%x%",
-                "a/b",
-                "https://h.example/p/a%2Fb",
-            ),
-            (
-                "https://h.example/p/%x%",
-                "../a",
-                "https://h.example/p/..%2Fa",
-            ),
-            (
-                "https://h.example/p/%x%",
-                "%2E%2e",
-                "https://h.example/p/%252E%252e",
-            ),
-            (
-                "https://h.example/#%x%",
-                "#top",
-                "https://h.example/#%23top",
-            ),
-            (
-                "https://h.example/%x%",
-                "AZaz09-._~",
-                "https://h.example/AZaz09-._~",
-            ),
-            (
-                "https://h.example/%x%",
-                "мир",
-                "https://h.example/%D0%BC%D0%B8%D1%80",
-            ),
-        ] {
+    mod url {
+        use super::*;
+
+        #[rstest]
+        #[case::query_delimiters(
+            "https://h.example/search?q=%x%",
+            "a&admin=1",
+            "https://h.example/search?q=a%26admin%3D1"
+        )]
+        #[case::space("https://h.example?q=%x%", "a b", "https://h.example?q=a%20b")]
+        #[case::slash("https://h.example/p/%x%", "a/b", "https://h.example/p/a%2Fb")]
+        #[case::parent_path("https://h.example/p/%x%", "../a", "https://h.example/p/..%2Fa")]
+        #[case::encoded_dots("https://h.example/p/%x%", "%2E%2e", "https://h.example/p/%252E%252e")]
+        #[case::fragment("https://h.example/#%x%", "#top", "https://h.example/#%23top")]
+        #[case::unreserved("https://h.example/%x%", "AZaz09-._~", "https://h.example/AZaz09-._~")]
+        #[case::cyrillic("https://h.example/%x%", "мир", "https://h.example/%D0%BC%D0%B8%D1%80")]
+        fn percent_encodes_values_after_authority_with_unreserved_set(
+            #[case] template: &str,
+            #[case] value: &str,
+            #[case] expected: &str,
+        ) {
             assert_eq!(
                 interpolate_url(template, &args(&[("x", value)])),
-                Ok(expected.to_owned()),
-                "{template} {value}"
+                Ok(expected.to_owned())
             );
         }
-    }
 
-    #[test]
-    fn url_values_opening_the_url_are_kept_verbatim() {
-        for (template, expected) in [
-            ("%base%", "https://h.example/a?b=c"),
-            ("%base%/p", "https://h.example/a?b=c/p"),
-            ("%base%/p/%x%", "https://h.example/a?b=c/p/a%2Fb"),
-        ] {
+        #[rstest]
+        #[case::whole_url("%base%", "https://h.example/a?b=c")]
+        #[case::with_path("%base%/p", "https://h.example/a?b=c/p")]
+        #[case::with_encoded_value("%base%/p/%x%", "https://h.example/a?b=c/p/a%2Fb")]
+        fn keeps_value_opening_url_verbatim(#[case] template: &str, #[case] expected: &str) {
             let stack = args(&[("base", "https://h.example/a?b=c"), ("x", "a/b")]);
 
-            assert_eq!(
-                interpolate_url(template, &stack),
-                Ok(expected.to_owned()),
-                "{template}"
-            );
+            assert_eq!(interpolate_url(template, &stack), Ok(expected.to_owned()));
         }
-    }
 
-    #[test]
-    fn url_host_values_with_host_and_port_characters_only_are_kept_raw() {
-        for value in ["api-1.x", ":8080", "host:443"] {
+        #[rstest]
+        #[case::hyphen_and_dot("api-1.x")]
+        #[case::port_only(":8080")]
+        #[case::host_and_port("host:443")]
+        fn keeps_host_value_raw_when_it_holds_only_host_and_port_characters(#[case] value: &str) {
             assert_eq!(
                 interpolate_url("https://%s%.x.com/", &args(&[("s", value)])),
-                Ok(format!("https://{value}.x.com/")),
-                "{value}"
+                Ok(format!("https://{value}.x.com/"))
             );
         }
-    }
 
-    #[test]
-    fn url_host_values_with_characters_a_host_cannot_hold_are_refused() {
-        for value in ["evil.com/?", "a@b", "a b", "%41", "ü", "a:", "a:x"] {
+        #[rstest]
+        #[case::path_and_query("evil.com/?")]
+        #[case::userinfo("a@b")]
+        #[case::space("a b")]
+        #[case::percent_escape("%41")]
+        #[case::non_ascii("ü")]
+        #[case::empty_port("a:")]
+        #[case::non_numeric_port("a:x")]
+        fn refuses_host_value_with_characters_host_cannot_hold(#[case] value: &str) {
             assert_eq!(
                 interpolate_url("https://%s%.x.com/", &args(&[("s", value)])),
-                Err(url_host_unsafe()),
-                "{value}"
+                Err(url_host_unsafe())
             );
         }
-    }
 
-    #[test]
-    fn url_value_appended_to_a_leading_base_is_checked_as_a_host() {
-        let stack = args(&[("base", "https://h.example"), ("x", "evil.com/?")]);
+        #[test]
+        fn checks_value_appended_to_leading_base_as_host() {
+            let stack = args(&[("base", "https://h.example"), ("x", "evil.com/?")]);
 
-        assert_eq!(interpolate_url("%base%%x%", &stack), Err(url_host_unsafe()));
-    }
+            assert_eq!(interpolate_url("%base%%x%", &stack), Err(url_host_unsafe()));
+        }
 
-    #[test]
-    fn url_values_forming_a_dot_segment_in_the_path_are_refused() {
-        for (template, value) in [
-            ("https://h.example/p/%x%/q", ".."),
-            ("https://h.example/p/%x%/q", "."),
-            ("https://h.example/p/%x%", ".."),
-            ("https://h.example/p/.%x%/q", "."),
-            ("https://h.example/p/%x%%2e/q", "."),
-            ("https://h.example/p/%x%%2E/q", "."),
-        ] {
+        #[rstest]
+        #[case::parent_segment("https://h.example/p/%x%/q", "..")]
+        #[case::current_segment("https://h.example/p/%x%/q", ".")]
+        #[case::trailing_parent("https://h.example/p/%x%", "..")]
+        #[case::completes_literal_dot("https://h.example/p/.%x%/q", ".")]
+        #[case::completes_encoded_lower_dot("https://h.example/p/%x%%2e/q", ".")]
+        #[case::completes_encoded_upper_dot("https://h.example/p/%x%%2E/q", ".")]
+        fn refuses_value_forming_dot_segment_in_path(#[case] template: &str, #[case] value: &str) {
             assert_eq!(
                 interpolate_url(template, &args(&[("x", value)])),
-                Err(url_dot_segment()),
-                "{template} {value}"
+                Err(url_dot_segment())
+            );
+        }
+
+        #[rstest]
+        #[case::three_dots("https://h.example/p/%x%/q", "...")]
+        #[case::in_query("https://h.example/p?q=%x%", "..")]
+        #[case::in_fragment("https://h.example/p#%x%", "..")]
+        #[case::literal_dot_segment("https://h.example/a/../%x%", "b")]
+        fn allows_dots_not_forming_value_made_dot_segment(
+            #[case] template: &str,
+            #[case] value: &str,
+        ) {
+            assert!(interpolate_url(template, &args(&[("x", value)])).is_ok());
+        }
+
+        #[test]
+        fn leaves_reference_to_unknown_variable_as_written() {
+            assert_eq!(
+                interpolate_url("https://h.example/%ghost%", &ArgStack::new()),
+                Ok("https://h.example/%ghost%".to_owned())
             );
         }
     }
 
-    #[test]
-    fn url_dots_that_do_not_form_a_value_made_dot_segment_are_allowed() {
-        for (template, value) in [
-            ("https://h.example/p/%x%/q", "..."),
-            ("https://h.example/p?q=%x%", ".."),
-            ("https://h.example/p#%x%", ".."),
-            ("https://h.example/a/../%x%", "b"),
-        ] {
-            assert!(
-                interpolate_url(template, &args(&[("x", value)])).is_ok(),
-                "{template} {value}"
-            );
-        }
-    }
+    mod form_values {
+        use super::*;
 
-    #[test]
-    fn url_reference_to_an_unknown_variable_is_left_as_written() {
-        assert_eq!(
-            interpolate_url("https://h.example/%ghost%", &ArgStack::new()),
-            Ok("https://h.example/%ghost%".to_owned())
-        );
-    }
-
-    #[test]
-    fn form_values_are_percent_encoded_wherever_they_appear() {
-        for (template, value, expected) in [
-            ("text=%x%&lang=en", "a&b=c d", "text=a%26b%3Dc%20d&lang=en"),
-            ("%x%", "https://h.example/", "https%3A%2F%2Fh.example%2F"),
-        ] {
+        #[rstest]
+        #[case::inside_pairs("text=%x%&lang=en", "a&b=c d", "text=a%26b%3Dc%20d&lang=en")]
+        #[case::whole_body("%x%", "https://h.example/", "https%3A%2F%2Fh.example%2F")]
+        fn percent_encodes_values_wherever_they_appear(
+            #[case] template: &str,
+            #[case] value: &str,
+            #[case] expected: &str,
+        ) {
             assert_eq!(
                 interpolate_form_values(template, &args(&[("x", value)])),
-                expected,
-                "{template}"
+                expected
             );
         }
-    }
 
-    #[test]
-    fn form_reference_to_an_unknown_variable_is_left_as_written() {
-        assert_eq!(
-            interpolate_form_values("a=%ghost%", &ArgStack::new()),
-            "a=%ghost%"
-        );
+        #[test]
+        fn leaves_reference_to_unknown_variable_as_written() {
+            assert_eq!(
+                interpolate_form_values("a=%ghost%", &ArgStack::new()),
+                "a=%ghost%"
+            );
+        }
     }
 }

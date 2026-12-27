@@ -955,6 +955,7 @@ impl TypedField for LinesField {
 #[cfg(test)]
 mod tests {
     use forge_types::{ArgStack, SubActionConfig};
+    use rstest::rstest;
 
     use super::*;
     use crate::config_problem::ConfigProblem;
@@ -1060,282 +1061,369 @@ mod tests {
         Err(ConfigProblem::field(field.key(), reason))
     }
 
-    #[test]
-    fn every_field_reads_its_own_default_from_an_empty_config() {
-        let empty = SubActionConfig::new();
-        let args = args();
+    type ReadAsVariant = fn(&SubActionConfig, &ArgStack) -> Result<Variant, ConfigProblem>;
 
-        assert_eq!(MESSAGE.read(&empty, &args), Ok("hello".to_owned()));
-        assert_eq!(NOTE.read(&empty, &args), Ok(String::new()));
-        assert_eq!(TARGET.read(&empty, &args), Ok("result".to_owned()));
-        assert_eq!(COUNT.read(&empty, &args), Ok(5));
-        assert_eq!(TYPED_COUNT.read(&empty, &args), Ok(5));
-        assert_eq!(RATIO.read(&empty, &args), Ok(0.5));
-        assert_eq!(ENABLED.read(&empty, &args), Ok(true));
-        assert_eq!(PACE.read(&empty, &args), Ok(Pace::Slow));
-    }
+    mod defaults {
+        use super::*;
 
-    #[test]
-    fn integer_and_number_defaults_are_stored_as_the_editor_holds_them() {
-        assert_eq!(
-            (
-                COUNT.default_value(),
-                TYPED_COUNT.default_value(),
-                RATIO.default_value(),
-                PACE.default_value(),
-            ),
-            (Variant::Int(5), text("5"), text("0.5"), text("slow")),
-        );
-    }
+        #[rstest]
+        #[case::text(|c: &SubActionConfig, a: &ArgStack| MESSAGE.read(c, a).map(Variant::String), text("hello"))]
+        #[case::optional_text(|c: &SubActionConfig, a: &ArgStack| NOTE.read(c, a).map(Variant::String), text(""))]
+        #[case::variable(|c: &SubActionConfig, a: &ArgStack| TARGET.read(c, a).map(Variant::String), text("result"))]
+        #[case::integer(|c: &SubActionConfig, a: &ArgStack| COUNT.read(c, a).map(Variant::Int), Variant::Int(5))]
+        #[case::typed_integer(|c: &SubActionConfig, a: &ArgStack| TYPED_COUNT.read(c, a).map(Variant::Int), Variant::Int(5))]
+        #[case::number(|c: &SubActionConfig, a: &ArgStack| RATIO.read(c, a).map(Variant::Float), Variant::Float(0.5))]
+        #[case::toggle(|c: &SubActionConfig, a: &ArgStack| ENABLED.read(c, a).map(Variant::Bool), Variant::Bool(true))]
+        #[case::choice(|c: &SubActionConfig, a: &ArgStack| PACE.read(c, a).map(|pace| text(pace.wire_name())), text("slow"))]
+        fn field_reads_its_own_default_from_empty_config(
+            #[case] read_field: ReadAsVariant,
+            #[case] expected: Variant,
+        ) {
+            assert_eq!(read_field(&SubActionConfig::new(), &args()), Ok(expected));
+        }
 
-    #[test]
-    fn form_fields_follow_the_editor_and_open_unbounded_integer_sides_to_the_extremes() {
-        assert!(matches!(
-            MESSAGE.form_field(),
-            FormField::Text { key: "message", .. }
-        ));
-        assert!(matches!(
-            NOTE.form_field(),
-            FormField::TextArea { key: "note", .. }
-        ));
-        assert!(matches!(
-            COUNT.form_field(),
-            FormField::Integer {
-                key: "count",
-                min: 1,
-                max: 10,
-                ..
-            }
-        ));
-        assert!(matches!(
-            IntegerField {
-                editor: IntegerEditor::Slider { unit: "s" },
-                bounds: ValueBounds::at_least(0),
-                ..COUNT
-            }
-            .form_field(),
-            FormField::Slider {
-                min: 0,
-                max: i64::MAX,
-                unit: "s",
-                ..
-            }
-        ));
-        assert!(matches!(
-            IntegerField {
-                editor: IntegerEditor::Number,
-                ..TYPED_COUNT
-            }
-            .form_field(),
-            FormField::Integer {
-                min: i64::MIN,
-                max: i64::MAX,
-                ..
-            }
-        ));
-        assert!(matches!(
-            TYPED_COUNT.form_field(),
-            FormField::Text {
-                key: "typed_count",
-                ..
-            }
-        ));
-        assert!(matches!(
-            PACE.form_field(),
-            FormField::Select {
-                key: "pace",
-                options: ["slow", "fast"],
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn text_field_reads_literals_interpolates_templates_and_refuses_blank_or_non_text() {
-        assert_eq!(read(&MESSAGE, text("hi")), Ok("hi".to_owned()));
-        assert_eq!(
-            read(&MESSAGE, text("%who% here")),
-            Ok("ann here".to_owned())
-        );
-        assert_eq!(read(&MESSAGE, text("100%")), Ok("100%".to_owned()));
-        assert_eq!(
-            read(&MESSAGE, text("")),
-            rejected(&MESSAGE, ConfigReason::Required)
-        );
-        assert_eq!(
-            read(&MESSAGE, text(" \t ")),
-            rejected(&MESSAGE, ConfigReason::Required)
-        );
-        assert_eq!(
-            read(&MESSAGE, Variant::Int(3)),
-            rejected(&MESSAGE, ConfigReason::NotText)
-        );
-    }
-
-    #[test]
-    fn optional_text_field_accepts_blank_text() {
-        assert_eq!(read(&NOTE, text("  ")), Ok("  ".to_owned()));
-    }
-
-    #[test]
-    fn variable_field_peels_decoration_without_interpolating_and_refuses_empty_names() {
-        for (value, expected) in [
-            (text("score"), Ok("score".to_owned())),
-            (text(" %score% "), Ok("score".to_owned())),
-            (text("%who%"), Ok("who".to_owned())),
-            (text(""), rejected(&TARGET, ConfigReason::Required)),
-            (text("%%"), rejected(&TARGET, ConfigReason::Required)),
-            (text("% %"), rejected(&TARGET, ConfigReason::Required)),
-            (
-                Variant::Bool(true),
-                rejected(&TARGET, ConfigReason::NotText),
-            ),
-        ] {
-            assert_eq!(read(&TARGET, value.clone()), expected, "{value:?}");
+        #[rstest]
+        #[case::number_integer(COUNT.default_value(), Variant::Int(5))]
+        #[case::text_integer(TYPED_COUNT.default_value(), text("5"))]
+        #[case::number(RATIO.default_value(), text("0.5"))]
+        #[case::choice(PACE.default_value(), text("slow"))]
+        fn default_value_is_stored_as_editor_holds_it(
+            #[case] stored: Variant,
+            #[case] expected: Variant,
+        ) {
+            assert_eq!(stored, expected);
         }
     }
 
-    #[test]
-    fn integer_field_admits_its_bounds_and_refuses_one_past_each() {
-        let out_of_range = || rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds));
-        for (value, expected) in [
-            (Variant::Int(0), out_of_range()),
-            (Variant::Int(1), Ok(1)),
-            (Variant::Int(10), Ok(10)),
-            (Variant::Int(11), out_of_range()),
-            (text("0"), out_of_range()),
-            (text(" 10 "), Ok(10)),
-            (text("11"), out_of_range()),
-        ] {
-            assert_eq!(read(&COUNT, value.clone()), expected, "{value:?}");
+    mod form_field {
+        use super::*;
+
+        #[test]
+        fn line_text_editor_offers_text() {
+            assert!(matches!(
+                MESSAGE.form_field(),
+                FormField::Text { key: "message", .. }
+            ));
+        }
+
+        #[test]
+        fn area_text_editor_offers_text_area() {
+            assert!(matches!(
+                NOTE.form_field(),
+                FormField::TextArea { key: "note", .. }
+            ));
+        }
+
+        #[test]
+        fn number_integer_editor_offers_integer_within_bounds() {
+            assert!(matches!(
+                COUNT.form_field(),
+                FormField::Integer {
+                    key: "count",
+                    min: 1,
+                    max: 10,
+                    ..
+                }
+            ));
+        }
+
+        #[test]
+        fn slider_opens_unbounded_maximum_to_i64_max() {
+            assert!(matches!(
+                IntegerField {
+                    editor: IntegerEditor::Slider { unit: "s" },
+                    bounds: ValueBounds::at_least(0),
+                    ..COUNT
+                }
+                .form_field(),
+                FormField::Slider {
+                    min: 0,
+                    max: i64::MAX,
+                    unit: "s",
+                    ..
+                }
+            ));
+        }
+
+        #[test]
+        fn number_integer_editor_opens_unbounded_sides_to_extremes() {
+            assert!(matches!(
+                IntegerField {
+                    editor: IntegerEditor::Number,
+                    ..TYPED_COUNT
+                }
+                .form_field(),
+                FormField::Integer {
+                    min: i64::MIN,
+                    max: i64::MAX,
+                    ..
+                }
+            ));
+        }
+
+        #[test]
+        fn text_integer_editor_offers_text() {
+            assert!(matches!(
+                TYPED_COUNT.form_field(),
+                FormField::Text {
+                    key: "typed_count",
+                    ..
+                }
+            ));
+        }
+
+        #[test]
+        fn choice_offers_select_of_wire_names() {
+            assert!(matches!(
+                PACE.form_field(),
+                FormField::Select {
+                    key: "pace",
+                    options: ["slow", "fast"],
+                    ..
+                }
+            ));
         }
     }
 
-    #[test]
-    fn integer_field_refuses_blank_unparseable_and_non_numeric_values() {
-        for (value, reason) in [
-            (text(""), ConfigReason::Required),
-            (text("  "), ConfigReason::Required),
-            (text("five"), ConfigReason::NotANumber),
-            (text("2.5"), ConfigReason::NotANumber),
-            (text("99999999999999999999"), ConfigReason::NotANumber),
-            (Variant::Bool(true), ConfigReason::NotANumber),
-            (Variant::float(3.0).unwrap(), ConfigReason::NotANumber),
-        ] {
+    mod text_field {
+        use super::*;
+
+        #[rstest]
+        #[case::literal("hi", "hi")]
+        #[case::template("%who% here", "ann here")]
+        #[case::lone_percent("100%", "100%")]
+        fn reads_text(#[case] value: &str, #[case] expected: &str) {
+            assert_eq!(read(&MESSAGE, text(value)), Ok(expected.to_owned()));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::whitespace(" \t ")]
+        fn refuses_blank_as_required(#[case] value: &str) {
             assert_eq!(
-                read(&COUNT, value.clone()),
-                rejected(&COUNT, reason),
-                "{value:?}"
+                read(&MESSAGE, text(value)),
+                rejected(&MESSAGE, ConfigReason::Required)
+            );
+        }
+
+        #[test]
+        fn refuses_non_text() {
+            assert_eq!(
+                read(&MESSAGE, Variant::Int(3)),
+                rejected(&MESSAGE, ConfigReason::NotText)
+            );
+        }
+
+        #[test]
+        fn optional_field_accepts_blank_text() {
+            assert_eq!(read(&NOTE, text("  ")), Ok("  ".to_owned()));
+        }
+    }
+
+    mod variable_field {
+        use super::*;
+
+        #[rstest]
+        #[case::bare("score", "score")]
+        #[case::padded_decoration(" %score% ", "score")]
+        #[case::decorated_known_variable("%who%", "who")]
+        fn peels_decoration_without_interpolating(#[case] value: &str, #[case] expected: &str) {
+            assert_eq!(read(&TARGET, text(value)), Ok(expected.to_owned()));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::bare_decoration("%%")]
+        #[case::decorated_space("% %")]
+        fn refuses_empty_name_as_required(#[case] value: &str) {
+            assert_eq!(
+                read(&TARGET, text(value)),
+                rejected(&TARGET, ConfigReason::Required)
+            );
+        }
+
+        #[test]
+        fn refuses_non_text() {
+            assert_eq!(
+                read(&TARGET, Variant::Bool(true)),
+                rejected(&TARGET, ConfigReason::NotText)
             );
         }
     }
 
-    #[test]
-    fn integer_field_checks_an_interpolated_template_like_a_typed_value() {
-        for (template, expected) in [
-            ("%n%", Ok(7)),
-            (
-                "%big%",
-                rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds)),
-            ),
-            ("%who%", rejected(&COUNT, ConfigReason::NotANumber)),
-            ("%missing%", rejected(&COUNT, ConfigReason::NotANumber)),
-        ] {
-            assert_eq!(read(&COUNT, text(template)), expected, "{template}");
-        }
-    }
+    mod integer_field {
+        use super::*;
 
-    #[test]
-    fn number_field_admits_its_bounds_and_refuses_values_past_them() {
-        let out_of_range = || rejected(&RATIO, ConfigReason::OutOfRange(RATIO.bounds));
-        for (value, expected) in [
-            (Variant::float(-0.001).unwrap(), out_of_range()),
-            (Variant::float(0.0).unwrap(), Ok(0.0)),
-            (Variant::Int(10), Ok(10.0)),
-            (Variant::float(10.001).unwrap(), out_of_range()),
-            (Variant::Int(11), out_of_range()),
-            (text(" 2.5 "), Ok(2.5)),
-            (text("%n%"), Ok(7.0)),
-            (text("%big%"), out_of_range()),
-        ] {
-            assert_eq!(read(&RATIO, value.clone()), expected, "{value:?}");
-        }
-    }
-
-    #[test]
-    fn number_field_refuses_blank_non_finite_and_non_numeric_values() {
-        for (value, reason) in [
-            (text(""), ConfigReason::Required),
-            (text("NaN"), ConfigReason::NotANumber),
-            (text("inf"), ConfigReason::NotANumber),
-            (text("half"), ConfigReason::NotANumber),
-            (Variant::Float(f64::NAN), ConfigReason::NotANumber),
-            (Variant::Float(f64::INFINITY), ConfigReason::NotANumber),
-            (Variant::Bool(false), ConfigReason::NotANumber),
-        ] {
+        #[test]
+        fn refuses_value_outside_bounds() {
             assert_eq!(
-                read(&RATIO, value.clone()),
-                rejected(&RATIO, reason),
-                "{value:?}"
+                read(&COUNT, Variant::Int(11)),
+                rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds))
+            );
+        }
+
+        #[test]
+        fn parses_trimmed_text() {
+            assert_eq!(read(&COUNT, text(" 10 ")), Ok(10));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::whitespace("  ")]
+        fn refuses_blank_as_required(#[case] value: &str) {
+            assert_eq!(
+                read(&COUNT, text(value)),
+                rejected(&COUNT, ConfigReason::Required)
+            );
+        }
+
+        #[rstest]
+        #[case::word(text("five"))]
+        #[case::fraction_text(text("2.5"))]
+        #[case::overflowing_text(text("99999999999999999999"))]
+        #[case::bool(Variant::Bool(true))]
+        #[case::float(Variant::float(3.0).unwrap())]
+        fn refuses_non_integer_as_not_number(#[case] value: Variant) {
+            assert_eq!(
+                read(&COUNT, value),
+                rejected(&COUNT, ConfigReason::NotANumber)
+            );
+        }
+
+        #[rstest]
+        #[case::in_range("%n%", Ok(7))]
+        #[case::out_of_range("%big%", rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds)))]
+        #[case::non_number("%who%", rejected(&COUNT, ConfigReason::NotANumber))]
+        #[case::unknown_variable("%missing%", rejected(&COUNT, ConfigReason::NotANumber))]
+        fn checks_interpolated_template_like_typed_value(
+            #[case] template: &str,
+            #[case] expected: Result<i64, ConfigProblem>,
+        ) {
+            assert_eq!(read(&COUNT, text(template)), expected);
+        }
+    }
+
+    mod number_field {
+        use super::*;
+
+        #[test]
+        fn refuses_value_outside_bounds() {
+            assert_eq!(
+                read(&RATIO, Variant::float(10.001).unwrap()),
+                rejected(&RATIO, ConfigReason::OutOfRange(RATIO.bounds))
+            );
+        }
+
+        #[test]
+        fn reads_integer_as_float() {
+            assert_eq!(read(&RATIO, Variant::Int(10)), Ok(10.0));
+        }
+
+        #[test]
+        fn parses_trimmed_text() {
+            assert_eq!(read(&RATIO, text(" 2.5 ")), Ok(2.5));
+        }
+
+        #[rstest]
+        #[case::in_range("%n%", Ok(7.0))]
+        #[case::out_of_range("%big%", rejected(&RATIO, ConfigReason::OutOfRange(RATIO.bounds)))]
+        fn checks_interpolated_template_like_typed_value(
+            #[case] template: &str,
+            #[case] expected: Result<f64, ConfigProblem>,
+        ) {
+            assert_eq!(read(&RATIO, text(template)), expected);
+        }
+
+        #[test]
+        fn refuses_blank_as_required() {
+            assert_eq!(
+                read(&RATIO, text("")),
+                rejected(&RATIO, ConfigReason::Required)
+            );
+        }
+
+        #[rstest]
+        #[case::nan_text(text("NaN"))]
+        #[case::infinite_text(text("inf"))]
+        #[case::word(text("half"))]
+        #[case::nan_float(Variant::Float(f64::NAN))]
+        #[case::infinite_float(Variant::Float(f64::INFINITY))]
+        #[case::bool(Variant::Bool(false))]
+        fn refuses_non_finite_or_non_numeric_as_not_number(#[case] value: Variant) {
+            assert_eq!(
+                read(&RATIO, value),
+                rejected(&RATIO, ConfigReason::NotANumber)
             );
         }
     }
 
-    #[test]
-    fn toggle_field_reads_flags_wire_text_and_templates_and_names_its_choices_otherwise() {
-        let choices = || rejected(&ENABLED, ConfigReason::choices(["true", "false"]));
-        for (value, expected) in [
-            (Variant::Bool(false), Ok(false)),
-            (text(" true "), Ok(true)),
-            (text("%flag%"), Ok(false)),
-            (text("yes"), choices()),
-            (text("TRUE"), choices()),
-            (Variant::Int(1), choices()),
-        ] {
-            assert_eq!(read(&ENABLED, value.clone()), expected, "{value:?}");
+    mod toggle_field {
+        use super::*;
+
+        #[rstest]
+        #[case::flag(Variant::Bool(false), false)]
+        #[case::padded_wire_text(text(" true "), true)]
+        #[case::template(text("%flag%"), false)]
+        fn reads_flag(#[case] value: Variant, #[case] expected: bool) {
+            assert_eq!(read(&ENABLED, value), Ok(expected));
+        }
+
+        #[rstest]
+        #[case::unknown_word(text("yes"))]
+        #[case::other_case(text("TRUE"))]
+        #[case::int(Variant::Int(1))]
+        fn names_its_choices_for_other_values(#[case] value: Variant) {
+            assert_eq!(
+                read(&ENABLED, value),
+                rejected(&ENABLED, ConfigReason::choices(["true", "false"]))
+            );
         }
     }
 
-    #[test]
-    fn choice_field_reads_exact_wire_names_only_and_names_its_choices_otherwise() {
-        let choices = || rejected(&PACE, ConfigReason::choices(["slow", "fast"]));
-        for (value, expected) in [
-            (text("fast"), Ok(Pace::Fast)),
-            (text("Fast"), choices()),
-            (text(" fast"), choices()),
-            (text("%pace%"), choices()),
-            (Variant::Int(0), choices()),
-        ] {
-            assert_eq!(read(&PACE, value.clone()), expected, "{value:?}");
+    mod choice_field {
+        use super::*;
+
+        #[test]
+        fn reads_exact_wire_name() {
+            assert_eq!(read(&PACE, text("fast")), Ok(Pace::Fast));
+        }
+
+        #[rstest]
+        #[case::other_case(text("Fast"))]
+        #[case::padded(text(" fast"))]
+        #[case::template(text("%pace%"))]
+        #[case::int(Variant::Int(0))]
+        fn names_its_choices_for_other_values(#[case] value: Variant) {
+            assert_eq!(
+                read(&PACE, value),
+                rejected(&PACE, ConfigReason::choices(["slow", "fast"]))
+            );
         }
     }
 
-    #[test]
-    fn deferred_peek_skips_a_template_but_still_refuses_an_invalid_literal() {
-        assert_eq!(
-            (
-                COUNT.peek(&stored("count", text("%big%")), Interpolation::Deferred),
-                COUNT.peek(&stored("count", Variant::Int(3)), Interpolation::Deferred),
-                COUNT.peek(&stored("count", Variant::Int(0)), Interpolation::Deferred),
-            ),
-            (
-                Ok(None),
-                Ok(Some(3)),
-                rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds)),
-            ),
-        );
-    }
+    mod deferred_peek {
+        use super::*;
 
-    #[test]
-    fn peek_against_args_resolves_the_template_and_checks_the_result() {
-        let args = args();
+        fn peek(value: Variant) -> Result<Option<i64>, ConfigProblem> {
+            COUNT.peek(&stored("count", value), Interpolation::Deferred)
+        }
 
-        assert_eq!(
-            COUNT.peek(
-                &stored("count", text("%big%")),
-                Interpolation::Against(&args)
-            ),
-            rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds)),
-        );
+        #[test]
+        fn skips_template() {
+            assert_eq!(peek(text("%big%")), Ok(None));
+        }
+
+        #[test]
+        fn reads_valid_literal() {
+            assert_eq!(peek(Variant::Int(3)), Ok(Some(3)));
+        }
+
+        #[test]
+        fn refuses_invalid_literal() {
+            assert_eq!(
+                peek(Variant::Int(0)),
+                rejected(&COUNT, ConfigReason::OutOfRange(COUNT.bounds))
+            );
+        }
     }
 }

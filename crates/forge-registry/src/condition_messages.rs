@@ -117,6 +117,8 @@ mod tests {
 
     use forge_types::{MessageArg, Variant};
 
+    use rstest::rstest;
+
     use super::*;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
@@ -185,93 +187,129 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(CONDITION_MESSAGES.en_ftl);
-        let uk = ftl_variables(CONDITION_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                CONDITION_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
-            );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+    mod catalogue {
+        use super::*;
+
+        #[test]
+        fn every_constructor_code_is_catalogued() {
+            for message in every_constructor() {
+                assert!(
+                    CONDITION_MESSAGES.codes.contains(message.code()),
+                    "{} not catalogued",
+                    message.code()
+                );
             }
         }
-    }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = CONDITION_MESSAGES.codes.iter().cloned().collect();
-        assert_eq!(produced, catalogued);
-    }
+        #[rstest]
+        #[case::english(CONDITION_MESSAGES.en_ftl)]
+        #[case::ukrainian(CONDITION_MESSAGES.uk_ftl)]
+        fn every_constructor_code_is_localized(#[case] ftl: &str) {
+            let localized = ftl_variables(ftl);
+            for message in every_constructor() {
+                assert!(
+                    localized.contains_key(&message.code().ftl_key()),
+                    "{} missing",
+                    message.code()
+                );
+            }
+        }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(CONDITION_MESSAGES.en_ftl),
-            ftl_variables(CONDITION_MESSAGES.uk_ftl)
-        );
-    }
+        #[rstest]
+        #[case::english(CONDITION_MESSAGES.en_ftl)]
+        #[case::ukrainian(CONDITION_MESSAGES.uk_ftl)]
+        fn every_constructor_passes_variables_its_message_uses(#[case] ftl: &str) {
+            let localized = ftl_variables(ftl);
+            for message in every_constructor() {
+                let passed: BTreeSet<String> =
+                    message.args().map(|(name, _)| name.to_owned()).collect();
+                let used = localized
+                    .get(&message.code().ftl_key())
+                    .cloned()
+                    .unwrap_or_default();
+                assert_eq!(used, passed, "{} variables", message.code());
+            }
+        }
 
-    #[test]
-    fn a_chat_command_without_a_usable_phrase_reads_as_any() {
-        for config in [
-            TriggerConfig::new(),
-            phrase_config(Variant::String(String::new())),
-            phrase_config(Variant::Int(7)),
-        ] {
+        #[test]
+        fn every_catalogued_code_has_constructor_in_table() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> =
+                CONDITION_MESSAGES.codes.iter().cloned().collect();
+            assert_eq!(produced, catalogued);
+        }
+
+        #[test]
+        fn ukrainian_declares_same_messages_with_same_variables_as_english() {
             assert_eq!(
-                chat_command_condition(&config),
-                any_condition(),
-                "{config:?}"
+                ftl_variables(CONDITION_MESSAGES.uk_ftl),
+                ftl_variables(CONDITION_MESSAGES.en_ftl)
             );
         }
     }
 
-    #[test]
-    fn a_chat_command_phrase_stays_verbatim() {
-        let phrase = "!{ $not_fluent }";
-        let message = message_of(chat_command_condition(&phrase_config(Variant::String(
-            phrase.to_owned(),
-        ))));
-        let args: Vec<(&str, &MessageArg)> = message.args().collect();
-        assert!(
-            matches!(args.as_slice(), [(PHRASE_ARG, MessageArg::Verbatim(text))] if text.as_str() == phrase),
-            "{args:?}"
-        );
+    mod chat_command_condition {
+        use super::*;
+
+        #[rstest]
+        #[case::missing(TriggerConfig::new())]
+        #[case::empty(phrase_config(Variant::String(String::new())))]
+        #[case::not_text(phrase_config(Variant::Int(7)))]
+        fn reads_as_any_without_usable_phrase(#[case] config: TriggerConfig) {
+            assert_eq!(
+                super::super::chat_command_condition(&config),
+                any_condition()
+            );
+        }
+
+        #[test]
+        fn keeps_phrase_verbatim() {
+            let phrase = "!{ $not_fluent }";
+            let message = message_of(super::super::chat_command_condition(&phrase_config(
+                Variant::String(phrase.to_owned()),
+            )));
+            let args: Vec<(&str, &MessageArg)> = message.args().collect();
+            assert!(
+                matches!(args.as_slice(), [(PHRASE_ARG, MessageArg::Verbatim(text))] if text.as_str() == phrase),
+                "{args:?}"
+            );
+        }
     }
 
-    #[test]
-    fn joining_no_parts_reads_as_any_and_one_part_stays_unwrapped() {
-        let part = MessageRef::new(FIRST_TIME_CHATTERS);
-        assert_eq!(joined_condition([]), any_condition());
-        assert_eq!(joined_condition([part.clone()]), UserText::from(part));
-    }
+    mod joined_condition {
+        use super::*;
 
-    #[test]
-    fn joining_three_parts_keeps_their_order() {
-        let [first, second, third] =
-            [ANY, FIRST_TIME_CHATTERS, DATE_PATTERN_EMPTY].map(MessageRef::new);
-        let inner = MessageRef::new(JOINED)
-            .with_arg(FIRST_ARG, first.clone())
-            .with_arg(NEXT_ARG, second.clone());
-        let expected = MessageRef::new(JOINED)
-            .with_arg(FIRST_ARG, inner)
-            .with_arg(NEXT_ARG, third.clone());
-        assert_eq!(
-            joined_condition([first, second, third]),
-            UserText::from(expected)
-        );
+        #[test]
+        fn reads_as_any_without_parts() {
+            assert_eq!(super::super::joined_condition([]), any_condition());
+        }
+
+        #[test]
+        fn keeps_single_part_unwrapped() {
+            let part = MessageRef::new(FIRST_TIME_CHATTERS);
+            assert_eq!(
+                super::super::joined_condition([part.clone()]),
+                UserText::from(part)
+            );
+        }
+
+        #[test]
+        fn nests_three_parts_in_their_order() {
+            let [first, second, third] =
+                [ANY, FIRST_TIME_CHATTERS, DATE_PATTERN_EMPTY].map(MessageRef::new);
+            let inner = MessageRef::new(JOINED)
+                .with_arg(FIRST_ARG, first.clone())
+                .with_arg(NEXT_ARG, second.clone());
+            let expected = MessageRef::new(JOINED)
+                .with_arg(FIRST_ARG, inner)
+                .with_arg(NEXT_ARG, third.clone());
+            assert_eq!(
+                super::super::joined_condition([first, second, third]),
+                UserText::from(expected)
+            );
+        }
     }
 }

@@ -143,140 +143,144 @@ impl fmt::Display for ConfigProblem {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::config_messages::{invalid_id, step_rejected};
     use crate::error::RegistryError;
 
-    #[test]
-    fn display_prefixes_the_field_the_word_value_or_the_word_step_before_each_reason() {
-        let keyed = |reason| ConfigProblem::field("k", reason);
-        for (problem, expected) in [
-            (keyed(ConfigReason::Required), "'k' is required"),
-            (
-                ConfigProblem::whole(ConfigReason::Required),
-                "value is required",
-            ),
-            (keyed(invalid_id()), "'k' is invalid: config.invalid_id"),
-            (
-                ConfigProblem::whole(invalid_id()),
-                "value is invalid: config.invalid_id",
-            ),
-            (
-                keyed(ConfigReason::OutOfRange(ValueBounds::between(1, 10))),
-                "'k' must be between 1 and 10",
-            ),
-            (
-                keyed(ConfigReason::OutOfRange(ValueBounds::at_least(-1))),
-                "'k' must be at least -1",
-            ),
-            (
-                keyed(ConfigReason::OutOfRange(ValueBounds::at_most(5))),
-                "'k' must be at most 5",
-            ),
-            (
-                keyed(ConfigReason::OutOfRange(ValueBounds {
-                    min: None,
-                    max: None,
-                })),
-                "'k' must be within its allowed range",
-            ),
-            (
-                keyed(ConfigReason::LengthOutOfRange(ValueBounds::at_most(100))),
-                "'k' must be at most 100 characters long",
-            ),
-            (keyed(ConfigReason::NotANumber), "'k' must be a number"),
-            (keyed(ConfigReason::NotText), "'k' must be text"),
-            (
-                keyed(ConfigReason::CountOutOfRange(ValueBounds::at_most(25))),
-                "'k' must list at most 25 items",
-            ),
-            (
-                ConfigProblem::whole(ConfigReason::any_of(["title", "cost"])),
-                "step needs at least one of: title, cost",
-            ),
-            (
-                keyed(ConfigReason::choices(["public", "unlisted"])),
-                "'k' must be one of: public, unlisted",
-            ),
-        ] {
+    mod display {
+        use super::*;
+
+        fn keyed(reason: ConfigReason) -> ConfigProblem {
+            ConfigProblem::field("k", reason)
+        }
+
+        #[rstest]
+        #[case::field_required(keyed(ConfigReason::Required), "'k' is required")]
+        #[case::value_required(ConfigProblem::whole(ConfigReason::Required), "value is required")]
+        #[case::field_coded(keyed(invalid_id()), "'k' is invalid: config.invalid_id")]
+        #[case::value_coded(
+            ConfigProblem::whole(invalid_id()),
+            "value is invalid: config.invalid_id"
+        )]
+        #[case::field_between(
+            keyed(ConfigReason::OutOfRange(ValueBounds::between(1, 10))),
+            "'k' must be between 1 and 10"
+        )]
+        #[case::field_at_least(keyed(ConfigReason::OutOfRange(ValueBounds::at_least(-1))), "'k' must be at least -1")]
+        #[case::field_at_most(
+            keyed(ConfigReason::OutOfRange(ValueBounds::at_most(5))),
+            "'k' must be at most 5"
+        )]
+        #[case::field_unbounded(
+            keyed(ConfigReason::OutOfRange(ValueBounds::UNBOUNDED)),
+            "'k' must be within its allowed range"
+        )]
+        #[case::field_length(
+            keyed(ConfigReason::LengthOutOfRange(ValueBounds::at_most(100))),
+            "'k' must be at most 100 characters long"
+        )]
+        #[case::field_not_a_number(keyed(ConfigReason::NotANumber), "'k' must be a number")]
+        #[case::field_not_text(keyed(ConfigReason::NotText), "'k' must be text")]
+        #[case::field_count(
+            keyed(ConfigReason::CountOutOfRange(ValueBounds::at_most(25))),
+            "'k' must list at most 25 items"
+        )]
+        #[case::step_any_of(ConfigProblem::whole(ConfigReason::any_of(["title", "cost"])), "step needs at least one of: title, cost")]
+        #[case::field_choices(keyed(ConfigReason::choices(["public", "unlisted"])), "'k' must be one of: public, unlisted")]
+        fn prefixes_subject_before_reason(#[case] problem: ConfigProblem, #[case] expected: &str) {
             assert_eq!(problem.to_string(), expected);
         }
     }
 
-    #[test]
-    fn bounds_beyond_i64_saturate_to_i64_max_while_in_range_values_pass_through() {
-        assert_eq!(
-            ValueBounds::between(-3_i32, usize::MAX),
-            ValueBounds {
-                min: Some(-3),
-                max: Some(i64::MAX),
-            }
-        );
-        assert_eq!(ValueBounds::at_least(u64::MAX).min, Some(i64::MAX));
+    mod value_bounds {
+        use super::*;
+
+        #[test]
+        fn between_saturates_max_beyond_i64_to_i64_max() {
+            assert_eq!(ValueBounds::between(-3_i32, usize::MAX).max, Some(i64::MAX));
+        }
+
+        #[test]
+        fn between_keeps_in_range_min() {
+            assert_eq!(ValueBounds::between(-3_i32, usize::MAX).min, Some(-3));
+        }
+
+        #[test]
+        fn at_least_saturates_min_beyond_i64_to_i64_max() {
+            assert_eq!(ValueBounds::at_least(u64::MAX).min, Some(i64::MAX));
+        }
+
+        #[rstest]
+        #[case::min(ValueBounds::between(1, 10), 1)]
+        #[case::max(ValueBounds::between(1, 10), 10)]
+        #[case::at_least_open_top(ValueBounds::at_least(1), i64::MAX)]
+        #[case::at_most_open_bottom(ValueBounds::at_most(10), i64::MIN)]
+        #[case::unbounded_min(ValueBounds::UNBOUNDED, i64::MIN)]
+        #[case::unbounded_max(ValueBounds::UNBOUNDED, i64::MAX)]
+        fn admits_whole_includes_each_bound(#[case] bounds: ValueBounds, #[case] value: i64) {
+            assert!(bounds.admits_whole(value));
+        }
+
+        #[rstest]
+        #[case::below_min(ValueBounds::between(1, 10), 0)]
+        #[case::above_max(ValueBounds::between(1, 10), 11)]
+        #[case::below_at_least(ValueBounds::at_least(1), 0)]
+        #[case::above_at_most(ValueBounds::at_most(10), 11)]
+        fn admits_whole_excludes_one_past_each_bound(
+            #[case] bounds: ValueBounds,
+            #[case] value: i64,
+        ) {
+            assert!(!bounds.admits_whole(value));
+        }
+
+        #[rstest]
+        #[case::min(ValueBounds::between(1, 10), 1.0)]
+        #[case::inside(ValueBounds::between(1, 10), 5.5)]
+        #[case::max(ValueBounds::between(1, 10), 10.0)]
+        #[case::at_least_open_top(ValueBounds::at_least(1), f64::MAX)]
+        #[case::at_most_open_bottom(ValueBounds::at_most(10), f64::MIN)]
+        fn admits_includes_each_bound(#[case] bounds: ValueBounds, #[case] value: f64) {
+            assert!(bounds.admits(value));
+        }
+
+        #[rstest]
+        #[case::below_min(0.999)]
+        #[case::above_max(10.001)]
+        fn admits_excludes_fractions_past_bounds(#[case] value: f64) {
+            assert!(!ValueBounds::between(1, 10).admits(value));
+        }
+
+        #[test]
+        fn admits_refuses_nan() {
+            assert!(!ValueBounds::between(1, 10).admits(f64::NAN));
+        }
     }
 
-    #[test]
-    fn admits_whole_includes_each_bound_and_excludes_one_past_it() {
-        let bounded = ValueBounds::between(1, 10);
-        for (bounds, value, admitted) in [
-            (bounded, 0, false),
-            (bounded, 1, true),
-            (bounded, 10, true),
-            (bounded, 11, false),
-            (ValueBounds::at_least(1), i64::MAX, true),
-            (ValueBounds::at_least(1), 0, false),
-            (ValueBounds::at_most(10), i64::MIN, true),
-            (ValueBounds::at_most(10), 11, false),
-            (ValueBounds::UNBOUNDED, i64::MIN, true),
-            (ValueBounds::UNBOUNDED, i64::MAX, true),
-        ] {
+    mod into_config_problem {
+        use super::*;
+
+        #[test]
+        fn keeps_invalid_config_problem_intact() {
+            let problem = ConfigProblem::field("volume", ConfigReason::NotANumber);
+
             assert_eq!(
-                bounds.admits_whole(value),
-                admitted,
-                "{bounds:?} with {value}"
+                RegistryError::InvalidConfig(problem.clone()).into_config_problem(),
+                problem
             );
         }
-    }
 
-    #[test]
-    fn admits_includes_each_bound_and_excludes_fractions_past_it() {
-        let bounded = ValueBounds::between(1, 10);
-        for (bounds, value, admitted) in [
-            (bounded, 0.999, false),
-            (bounded, 1.0, true),
-            (bounded, 5.5, true),
-            (bounded, 10.0, true),
-            (bounded, 10.001, false),
-            (bounded, f64::NAN, false),
-            (ValueBounds::at_least(1), f64::MAX, true),
-            (ValueBounds::at_most(10), f64::MIN, true),
-        ] {
-            assert_eq!(bounds.admits(value), admitted, "{bounds:?} with {value}");
-        }
-    }
-
-    #[test]
-    fn into_config_problem_keeps_an_invalid_config_problem_intact() {
-        let problem = ConfigProblem::field("volume", ConfigReason::NotANumber);
-
-        assert_eq!(
-            RegistryError::InvalidConfig(problem.clone()).into_config_problem(),
-            problem
-        );
-    }
-
-    #[test]
-    fn into_config_problem_folds_other_errors_into_a_whole_config_rejection() {
-        for error in [
-            RegistryError::DuplicateId("a.b".to_owned()),
-            RegistryError::UnknownKindId("a.b".to_owned()),
-            RegistryError::DepthExceeded(9),
-            RegistryError::InvalidRemap {
-                namespace: "action".to_owned(),
-                value: "x".to_owned(),
-            },
-            RegistryError::RunnerInit("boom".to_owned()),
-        ] {
+        #[rstest]
+        #[case::duplicate_id(RegistryError::DuplicateId("a.b".to_owned()))]
+        #[case::unknown_kind_id(RegistryError::UnknownKindId("a.b".to_owned()))]
+        #[case::depth_exceeded(RegistryError::DepthExceeded(9))]
+        #[case::invalid_remap(RegistryError::InvalidRemap {
+            namespace: "action".to_owned(),
+            value: "x".to_owned(),
+        })]
+        #[case::runner_init(RegistryError::RunnerInit("boom".to_owned()))]
+        fn folds_other_errors_into_whole_config_rejection(#[case] error: RegistryError) {
             assert_eq!(
                 error.into_config_problem(),
                 ConfigProblem::whole(step_rejected())

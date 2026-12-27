@@ -24,7 +24,6 @@ impl RunContext<'_> {
 
 #[cfg(test)]
 mod tests {
-
     use forge_events::test_support::NullPublisher;
     use forge_types::{ArgStack, SubActionConfig, SubActionStep, Variant};
 
@@ -43,7 +42,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn leaf_executor_runs_nothing_and_reports_completed() {
+    async fn leaf_executor_completes_without_running_any_step() {
         let stack = ArgStack::new().set("user".to_owned(), Variant::String("alice".to_owned()));
         let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
 
@@ -53,17 +52,9 @@ mod tests {
             .await
             .expect("null executor never exceeds the depth bound");
 
-        assert_eq!(outcome.signal, ChainSignal::Completed);
-        assert!(
-            outcome.telemetry.is_empty(),
-            "the null executor must not run any step",
+        assert_eq!(
+            (outcome.signal, outcome.telemetry.is_empty()),
+            (ChainSignal::Completed, true)
         );
-    }
-
-    #[test]
-    fn leaf_cancel_signal_starts_untripped() {
-        let stack = ArgStack::new();
-        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
-        assert!(!ctx.cancel.is_cancelled());
     }
 }

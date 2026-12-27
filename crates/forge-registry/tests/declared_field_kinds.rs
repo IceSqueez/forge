@@ -11,6 +11,7 @@ use forge_registry::{
     TextEditor, TextField, TypedField, UnitAmountBounds, UnitAmountField, ValueBounds, ValueField,
 };
 use forge_types::{ActionId, ArgStack, MessageCode, MessageRef, SubActionConfig, Variant};
+use rstest::rstest;
 use serde_json::json;
 use time::OffsetDateTime;
 
@@ -211,375 +212,6 @@ fn not_a_known_entry() -> ConfigReason {
     config_code("unknown_entry")
 }
 
-#[test]
-fn every_field_kind_seeds_its_stored_default_shape() {
-    let expected = SubActionConfig::from([
-        ("script".to_owned(), text("1 + 1")),
-        ("action_id".to_owned(), text("")),
-        ("fallback_id".to_owned(), text("")),
-        ("source".to_owned(), text("")),
-        ("hold".to_owned(), Variant::Int(5)),
-        ("when".to_owned(), text("")),
-        ("body".to_owned(), Variant::Array(Vec::new())),
-        ("payload".to_owned(), text("{}")),
-        ("greeting".to_owned(), text("hi %who%")),
-        ("value".to_owned(), text("")),
-        ("items".to_owned(), text("")),
-        ("slot".to_owned(), text("donation")),
-        ("delay_amount".to_owned(), Variant::Int(10)),
-        ("delay_unit".to_owned(), text("minutes")),
-        ("skip_late".to_owned(), Variant::Bool(false)),
-        ("grace".to_owned(), Variant::Int(2)),
-        ("show_caption".to_owned(), Variant::Bool(true)),
-        ("caption".to_owned(), text("none")),
-    ]);
-
-    assert_eq!(EVERY_KIND.default_config(), expected);
-}
-
-#[test]
-fn every_field_kind_offers_its_own_editor() {
-    let fields = EVERY_KIND.form_fields();
-    let offered = |key: &str| {
-        fields
-            .iter()
-            .find(|field| field.key() == key)
-            .unwrap_or_else(|| panic!("no form field for {key}"))
-            .clone()
-    };
-
-    assert!(matches!(
-        offered("script"),
-        FormField::Code {
-            language: CodeLanguage::Rhai,
-            kind: CodeKind::Script,
-            ..
-        }
-    ));
-    assert!(matches!(
-        offered("action_id"),
-        FormField::DynamicSelect {
-            options_key: "action.ids",
-            ..
-        }
-    ));
-    assert!(matches!(
-        offered("fallback_id"),
-        FormField::DynamicSelect {
-            options_key: "action.ids",
-            ..
-        }
-    ));
-    assert!(matches!(
-        offered("source"),
-        FormField::DependentSelect {
-            options_prefix: "obs.sources.",
-            depends_on: "scene",
-            ..
-        }
-    ));
-    assert!(matches!(
-        offered("hold"),
-        FormField::Duration { bounds, .. } if bounds == HOLD.bounds
-    ));
-    assert!(matches!(offered("when"), FormField::DateTime { .. }));
-    assert!(matches!(offered("body"), FormField::SubChain { .. }));
-    assert!(matches!(offered("cases"), FormField::CaseList { .. }));
-    assert!(matches!(offered("payload"), FormField::TextArea { .. }));
-    assert!(matches!(offered("greeting"), FormField::Text { .. }));
-    assert!(matches!(offered("items"), FormField::TextArea { .. }));
-    assert!(matches!(
-        offered("slot"),
-        FormField::Select {
-            options: ["donation", "now_playing"],
-            ..
-        }
-    ));
-    assert!(matches!(
-        offered("delay_amount"),
-        FormField::UnitAmount {
-            unit_key: "delay_unit",
-            bounds,
-            ..
-        } if bounds == DELAY_BOUNDS
-    ));
-}
-
-#[test]
-fn every_field_kind_default_config_validates_once_required_selections_are_filled() {
-    let mut config = EVERY_KIND.default_config();
-    config.insert("action_id".to_owned(), text(ACTION_ULID));
-    config.insert("source".to_owned(), text("Camera"));
-    config.insert("when".to_owned(), text("2026-10-29T12:00:00Z"));
-
-    assert_eq!(
-        EVERY_KIND.validate(&config, Interpolation::Deferred),
-        Ok(())
-    );
-}
-
-#[test]
-fn code_field_returns_the_text_raw_without_interpolating() {
-    for value in ["%who% + 1", "  let x = 1;\n", "100%"] {
-        assert_eq!(
-            read(&SCRIPT, text(value)),
-            Ok(value.to_owned()),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn code_field_refuses_blank_only_when_required_and_never_accepts_non_text() {
-    for (field, value, expected) in [
-        (
-            &SCRIPT,
-            text(" \n "),
-            rejected("script", ConfigReason::Required),
-        ),
-        (&NOTES, text(" \n "), Ok(" \n ".to_owned())),
-        (
-            &SCRIPT,
-            Variant::Int(1),
-            rejected("script", ConfigReason::NotText),
-        ),
-        (
-            &NOTES,
-            Variant::Bool(true),
-            rejected("notes", ConfigReason::NotText),
-        ),
-    ] {
-        assert_eq!(
-            read(field, value.clone()),
-            expected,
-            "{}: {value:?}",
-            field.key
-        );
-    }
-}
-
-#[test]
-fn dynamic_select_reads_a_trimmed_literal_or_an_interpolated_reference() {
-    for value in [
-        text(ACTION_ULID),
-        text(&format!(" {ACTION_ULID}\t")),
-        text("%picked%"),
-    ] {
-        assert_eq!(read(&ACTION, value.clone()), Ok(action()), "{value:?}");
-    }
-}
-
-#[test]
-fn dynamic_select_refuses_blank_unknown_and_non_text_without_echoing_the_value() {
-    for (value, reason) in [
-        (text(""), ConfigReason::Required),
-        (text("   "), ConfigReason::Required),
-        (text("%nothing%"), ConfigReason::Required),
-        (text("not-an-action-typed-by-a-viewer"), not_a_known_entry()),
-        (text("%missing%"), not_a_known_entry()),
-        (Variant::Int(3), ConfigReason::NotText),
-    ] {
-        let result = read(&ACTION, value.clone());
-        assert_eq!(result, rejected("action_id", reason), "{value:?}");
-        assert!(
-            !result.unwrap_err().to_string().contains("viewer"),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn dynamic_select_defers_a_reference_but_refuses_an_unknown_literal_while_editing() {
-    assert_eq!(
-        (
-            deferred(&ACTION, text("%picked%")),
-            deferred(&ACTION, text("nope")),
-        ),
-        (Ok(None), rejected("action_id", not_a_known_entry())),
-    );
-}
-
-#[test]
-fn dynamic_select_with_a_default_reads_it_when_the_key_is_absent() {
-    let with_default = ACTION.with_default(ACTION_ULID);
-
-    assert_eq!(
-        with_default.read(&SubActionConfig::new(), &args()),
-        Ok(action())
-    );
-}
-
-#[test]
-fn blankable_select_reads_blank_as_none_and_a_known_entry_as_some() {
-    for (value, expected) in [
-        (text(""), Ok(None)),
-        (text("  "), Ok(None)),
-        (text("%nothing%"), Ok(None)),
-        (text(ACTION_ULID), Ok(Some(action()))),
-        (text("%picked%"), Ok(Some(action()))),
-        (text("nope"), rejected("fallback_id", not_a_known_entry())),
-        (
-            Variant::Bool(false),
-            rejected("fallback_id", ConfigReason::NotText),
-        ),
-    ] {
-        assert_eq!(read(&MAYBE_ACTION, value.clone()), expected, "{value:?}");
-    }
-}
-
-#[test]
-fn dependent_select_reads_trimmed_text_and_refuses_blank_or_non_text() {
-    for (value, expected) in [
-        (text(" Camera "), Ok("Camera".to_owned())),
-        (text("%who% cam"), Ok("ann cam".to_owned())),
-        (text(""), rejected("source", ConfigReason::Required)),
-        (
-            text("%nothing%"),
-            rejected("source", ConfigReason::Required),
-        ),
-        (Variant::Int(2), rejected("source", ConfigReason::NotText)),
-    ] {
-        assert_eq!(read(&SOURCE, value.clone()), expected, "{value:?}");
-    }
-}
-
-#[test]
-fn duration_field_converts_its_base_unit_and_admits_both_bounds() {
-    for (field, value, expected) in [
-        (&HOLD, Variant::Int(1), Duration::from_secs(1)),
-        (&HOLD, Variant::Int(60), Duration::from_secs(60)),
-        (&HOLD, text(" 30 "), Duration::from_secs(30)),
-        (&HOLD, text("%n%"), Duration::from_secs(7)),
-        (&GRACE, Variant::Int(2), Duration::from_secs(120)),
-        (&GRACE, Variant::Int(10), Duration::from_secs(600)),
-    ] {
-        assert_eq!(
-            read(field, value.clone()),
-            Ok(expected),
-            "{}: {value:?}",
-            field.key
-        );
-    }
-}
-
-#[test]
-fn duration_field_fails_one_past_each_bound_instead_of_clamping() {
-    let out_of_range = || {
-        rejected(
-            "hold",
-            ConfigReason::OutOfRange(ValueBounds::between(1, 60)),
-        )
-    };
-    for value in [
-        Variant::Int(0),
-        Variant::Int(61),
-        Variant::Int(-1),
-        Variant::Int(i64::MIN),
-        text("61"),
-    ] {
-        assert_eq!(read(&HOLD, value.clone()), out_of_range(), "{value:?}");
-    }
-}
-
-#[test]
-fn duration_field_refuses_blank_unparseable_and_non_whole_values() {
-    for (value, reason) in [
-        (text(""), ConfigReason::Required),
-        (text("%nothing%"), ConfigReason::Required),
-        (text("five"), ConfigReason::NotANumber),
-        (text("1.5"), ConfigReason::NotANumber),
-        (Variant::Float(1.0), ConfigReason::NotANumber),
-        (Variant::Bool(true), ConfigReason::NotANumber),
-    ] {
-        assert_eq!(
-            read(&HOLD, value.clone()),
-            rejected("hold", reason),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn duration_field_defers_a_reference_while_editing_and_checks_it_at_run_time() {
-    let big = stored("hold", text("%n%"));
-    let too_big = ArgStack::new().set("n".to_owned(), Variant::Int(61));
-
-    assert_eq!(
-        (
-            HOLD.peek(&big, Interpolation::Deferred),
-            HOLD.peek(&big, Interpolation::Against(&too_big)),
-        ),
-        (
-            Ok(None),
-            rejected(
-                "hold",
-                ConfigReason::OutOfRange(ValueBounds::between(1, 60))
-            ),
-        ),
-    );
-}
-
-#[test]
-fn date_time_field_reads_every_accepted_spelling_of_the_same_instant() {
-    for value in [
-        Variant::Datetime(instant()),
-        Variant::Int(UNIX_SECS),
-        text("2026-09-21T14:13:20Z"),
-        text(&format!(" {UNIX_SECS} ")),
-        text("%at%"),
-    ] {
-        assert_eq!(read(&WHEN, value.clone()), Ok(instant()), "{value:?}");
-    }
-}
-
-#[test]
-fn date_time_field_refuses_blank_unreadable_out_of_range_and_non_text() {
-    for (value, reason) in [
-        (text(""), ConfigReason::Required),
-        (text("%nothing%"), ConfigReason::Required),
-        (text("next tuesday"), config_code("not_a_datetime")),
-        (Variant::Bool(true), ConfigReason::NotText),
-        (
-            Variant::Int(i64::MAX),
-            config_code("timestamp_out_of_range"),
-        ),
-    ] {
-        assert_eq!(
-            read(&WHEN, value.clone()),
-            rejected("when", reason),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn step_chain_field_accepts_an_absent_or_listed_chain_and_refuses_anything_else() {
-    let not_a_list = || Err(ConfigProblem::field("body", config_code("not_a_step_list")));
-    for (config, expected) in [
-        (SubActionConfig::new(), Ok(())),
-        (stored("body", Variant::Array(Vec::new())), Ok(())),
-        (stored("body", Variant::Int(7)), not_a_list()),
-        (stored("body", text("[]")), not_a_list()),
-    ] {
-        assert_eq!(
-            BODY.check(&config, Interpolation::Deferred),
-            expected,
-            "{config:?}"
-        );
-    }
-}
-
-#[test]
-fn json_object_field_parses_nested_objects_and_keeps_nulls() {
-    assert_eq!(
-        read(&PAYLOAD, text(r#"{"a": null, "b": {"c": [1, "x"]}}"#)),
-        Ok(json!({"a": null, "b": {"c": [1, "x"]}})
-            .as_object()
-            .unwrap()
-            .clone())
-    );
-}
-
 const AWKWARD_MESSAGE: &str = "say \"hi\" to C:\\temp\nnext line";
 
 fn json_args() -> ArgStack {
@@ -605,429 +237,777 @@ fn read_json(template: &str) -> Result<serde_json::Map<String, serde_json::Value
     PAYLOAD.read(&stored("payload", text(template)), &json_args())
 }
 
-#[test]
-fn json_object_field_substitutes_a_reference_inside_a_string() {
-    assert_eq!(
-        read_json(r#"{"who": "hi %who%!"}"#),
-        Ok(json_map(json!({"who": "hi ann!"})))
-    );
-}
-
-#[test]
-fn json_object_field_escapes_a_value_with_quotes_backslashes_and_newlines_inside_a_string() {
-    assert_eq!(
-        read_json(r#"{"m": "%msg%", "after": %who%}"#),
-        Ok(json_map(json!({"m": AWKWARD_MESSAGE, "after": "ann"})))
-    );
-}
-
-#[test]
-fn json_object_field_follows_escaped_quotes_and_backslashes_written_in_the_template() {
-    for (template, expected) in [
-        (r#"{"q": "say \"%who%\""}"#, json!({"q": "say \"ann\""})),
-        (
-            r#"{"p": "C:\\", "w": %who%}"#,
-            json!({"p": "C:\\", "w": "ann"}),
-        ),
-    ] {
-        assert_eq!(read_json(template), Ok(json_map(expected)), "{template}");
-    }
-}
-
-#[test]
-fn json_object_field_inserts_a_bare_reference_as_its_json_value() {
-    assert_eq!(
-        read_json(r#"{"n": %n%, "s": %who%, "f": %ratio%, "b": %on%, "o": %obj%, "l": %list%}"#),
-        Ok(json_map(json!({
-            "n": 7,
-            "s": "ann",
-            "f": 1.5,
-            "b": true,
-            "o": {"k": 1},
-            "l": ["a", 2],
-        })))
-    );
-}
-
-#[test]
-fn json_object_field_quotes_a_bare_formatted_reference_as_a_string() {
-    assert_eq!(
-        read_json(r#"{"n": %n:x%}"#),
-        Ok(json_map(json!({"n": "7"})))
-    );
-}
-
-#[test]
-fn json_object_field_keeps_an_unknown_reference_inside_a_string_verbatim() {
-    assert_eq!(
-        read_json(r#"{"g": "%ghost%"}"#),
-        Ok(json_map(json!({"g": "%ghost%"})))
-    );
-}
-
-#[test]
-fn json_object_field_refuses_an_unknown_bare_reference_as_not_json() {
-    assert!(matches!(
-        read_json(r#"{"g": %ghost%}"#),
+fn json_problem_named(result: &Result<impl std::fmt::Debug, ConfigProblem>, name: &str) -> bool {
+    matches!(
+        result,
         Err(ConfigProblem {
             reason: ConfigReason::Coded(message),
             ..
-        }) if message.code().name() == "not_json"
-    ));
+        }) if message.code().name() == name
+    )
 }
 
-#[test]
-fn json_object_field_leaves_a_reference_after_a_pending_escape_unresolved() {
-    for msg in [r#"", "evil": true, "x": ""#, "n"] {
-        let scope = ArgStack::new().set("msg".to_owned(), text(msg));
-        let result = PAYLOAD.read(&stored("payload", text(r#"{"text": "\%msg%"}"#)), &scope);
-        assert!(
-            matches!(
-                &result,
-                Err(ConfigProblem {
-                    reason: ConfigReason::Coded(message),
-                    ..
-                }) if message.code().name() == "not_json"
-            ),
-            "{msg:?}: {result:?}"
-        );
+fn late_config(on: Variant, grace: Variant) -> SubActionConfig {
+    SubActionConfig::from([("skip_late".to_owned(), on), ("grace".to_owned(), grace)])
+}
+
+fn delay_config(amount: Variant, unit: Option<Variant>) -> SubActionConfig {
+    let mut config = stored("delay_amount", amount);
+    if let Some(unit) = unit {
+        config.insert("delay_unit".to_owned(), unit);
     }
+    config
 }
 
-#[test]
-fn json_object_field_keeps_percent_signs_that_are_not_references() {
-    let template = r#"{"a":"50%","b":"20%"}"#;
-    let expected = json_map(json!({"a": "50%", "b": "20%"}));
+mod every_field_kind {
+    use super::*;
 
-    assert_eq!(
-        (read_json(template), deferred(&PAYLOAD, text(template))),
-        (Ok(expected.clone()), Ok(Some(expected)))
-    );
-}
-
-#[test]
-fn json_object_field_defers_text_with_references_but_still_refuses_a_literal_non_object() {
-    assert_eq!(
-        (
-            deferred(&PAYLOAD, text(r#"{"text": "%who%"}"#)),
-            deferred(&PAYLOAD, text(r#"{"vol": %n%}"#)),
-            deferred(&PAYLOAD, text("[1]")),
-        ),
-        (
-            Ok(None),
-            Ok(None),
-            rejected("payload", config_code("not_a_json_object")),
-        )
-    );
-}
-
-#[test]
-fn optional_json_object_field_renders_references_json_aware() {
-    let optional_payload = OptionalField {
-        field: PAYLOAD,
-        switch: OptionalSwitch::SharedKey { label: None },
-    };
-
-    assert_eq!(
-        optional_payload.read(&stored("payload", text(r#"{"m": "%msg%"}"#)), &json_args()),
-        Ok(Some(json_map(json!({"m": AWKWARD_MESSAGE}))))
-    );
-}
-
-#[test]
-fn json_object_field_reads_blank_text_as_an_empty_object() {
-    for value in ["", "  \n"] {
-        assert_eq!(
-            read(&PAYLOAD, text(value)),
-            Ok(serde_json::Map::new()),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn json_object_field_accepts_a_stored_object() {
-    let stored_object = Variant::Object(BTreeMap::from([
-        ("n".to_owned(), Variant::Int(2)),
-        ("tags".to_owned(), Variant::Array(vec![text("a")])),
-    ]));
-
-    assert_eq!(
-        read(&PAYLOAD, stored_object),
-        Ok(json!({"n": 2, "tags": ["a"]}).as_object().unwrap().clone())
-    );
-}
-
-#[test]
-fn json_object_field_refuses_non_objects_invalid_json_and_non_text() {
-    let not_an_object = || rejected("payload", config_code("not_a_json_object"));
-    for (value, expected) in [
-        (text("[1]"), not_an_object()),
-        (text("null"), not_an_object()),
-        (text("\"x\""), not_an_object()),
-        (Variant::Int(1), rejected("payload", ConfigReason::NotText)),
-        (
-            Variant::Array(Vec::new()),
-            rejected("payload", ConfigReason::NotText),
-        ),
-    ] {
-        assert_eq!(read(&PAYLOAD, value.clone()), expected, "{value:?}");
-    }
-    assert!(matches!(
-        read(&PAYLOAD, text("object{0}")),
-        Err(ConfigProblem {
-            reason: ConfigReason::Coded(message),
-            ..
-        }) if message.code().name() == "not_json" && message.detail().is_some()
-    ));
-}
-
-#[test]
-fn template_field_returns_the_text_uninterpolated() {
-    assert_eq!(read(&GREETING, text("hi %who%")), Ok("hi %who%".to_owned()));
-}
-
-#[test]
-fn template_field_refuses_blank_when_required_and_non_text() {
-    for (value, reason) in [
-        (text("  "), ConfigReason::Required),
-        (Variant::Int(1), ConfigReason::NotText),
-    ] {
-        assert_eq!(
-            read(&GREETING, value.clone()),
-            rejected("greeting", reason),
-            "{value:?}"
-        );
-    }
-}
-
-#[test]
-fn value_field_keeps_typed_values_and_interpolates_references_into_text() {
-    for (value, expected) in [
-        (Variant::Int(3), Variant::Int(3)),
-        (Variant::Bool(false), Variant::Bool(false)),
-        (text("plain"), text("plain")),
-        (text("%who%!"), text("ann!")),
-        (text("%n%"), text("7")),
-    ] {
-        assert_eq!(read(&VALUE, value.clone()), Ok(expected), "{value:?}");
-    }
-}
-
-#[test]
-fn value_field_defers_a_reference_while_editing() {
-    assert_eq!(deferred(&VALUE, text("%who%")), Ok(None));
-}
-
-#[test]
-fn lines_field_splits_text_into_one_entry_per_line() {
-    for (value, expected) in [
-        ("a\nb", vec![text("a"), text("b")]),
-        ("a\r\n\nb\n", vec![text("a"), text(""), text("b")]),
-        ("", Vec::new()),
-        ("%who%", vec![text("%who%")]),
-    ] {
-        assert_eq!(read(&ITEMS, text(value)), Ok(expected), "{value:?}");
-    }
-}
-
-#[test]
-fn lines_field_keeps_a_stored_array_and_refuses_other_shapes() {
-    let entries = vec![Variant::Int(1), text("x")];
-
-    assert_eq!(
-        (
-            read(&ITEMS, Variant::Array(entries.clone())),
-            read(&ITEMS, Variant::Int(1)),
-        ),
-        (Ok(entries), rejected("items", ConfigReason::NotText)),
-    );
-}
-
-#[test]
-fn listed_choice_field_reads_exact_options_and_lists_them_for_anything_else() {
-    let listing = || rejected("slot", ConfigReason::choices(["donation", "now_playing"]));
-    for (value, expected) in [
-        (text("now_playing"), Ok("now_playing")),
-        (text(""), listing()),
-        (text(" donation"), listing()),
-        (text("Donation"), listing()),
-        (text("%slot%"), listing()),
-        (Variant::Int(0), listing()),
-    ] {
-        assert_eq!(read(&SLOT, value.clone()), expected, "{value:?}");
-    }
-}
-
-#[test]
-fn toggled_optional_field_reads_its_inner_value_only_while_switched_on() {
-    let config = |on: Variant, grace: Variant| {
-        SubActionConfig::from([("skip_late".to_owned(), on), ("grace".to_owned(), grace)])
-    };
-    for (stored_config, expected) in [
-        (SubActionConfig::new(), Ok(None)),
-        (config(Variant::Bool(false), Variant::Int(3)), Ok(None)),
-        (config(Variant::Bool(false), text("not a number")), Ok(None)),
-        (
-            config(Variant::Bool(true), Variant::Int(3)),
-            Ok(Some(Duration::from_secs(180))),
-        ),
-        (
-            config(text("%switch%"), Variant::Int(3)),
-            Ok(Some(Duration::from_secs(180))),
-        ),
-        (
-            config(Variant::Bool(true), Variant::Int(11)),
-            rejected(
-                "grace",
-                ConfigReason::OutOfRange(ValueBounds::between(1, 10)),
-            ),
-        ),
-        (
-            config(text("yes"), Variant::Int(3)),
-            rejected("skip_late", ConfigReason::choices(["true", "false"])),
-        ),
-    ] {
-        let args = ArgStack::new().set("switch".to_owned(), text("true"));
-        assert_eq!(
-            LATE.read(&stored_config, &args),
-            expected,
-            "{stored_config:?}"
-        );
-    }
-}
-
-#[test]
-fn toggled_optional_field_switched_on_by_default_reads_its_inner_default() {
-    assert_eq!(
-        CAPTION.read(&SubActionConfig::new(), &ArgStack::new()),
-        Ok(Some("none".to_owned()))
-    );
-}
-
-#[test]
-fn toggled_optional_field_defers_a_referenced_switch_while_editing() {
-    let config = |on: Variant| {
-        SubActionConfig::from([
-            ("skip_late".to_owned(), on),
-            ("grace".to_owned(), Variant::Int(3)),
-        ])
-    };
-
-    assert_eq!(
-        (
-            LATE.peek(&config(text("%switch%")), Interpolation::Deferred),
-            LATE.peek(&config(Variant::Bool(false)), Interpolation::Deferred),
-            LATE.peek(&config(Variant::Bool(true)), Interpolation::Deferred),
-        ),
-        (
-            Ok(None),
-            Ok(Some(None)),
-            Ok(Some(Some(Duration::from_secs(180))))
-        ),
-    );
-}
-
-#[test]
-fn toggled_optional_field_offers_its_switch_around_the_inner_editor() {
-    let FormField::Optional { key, label, inner } = TypedField::form_field(&LATE) else {
-        panic!("expected an optional form field");
-    };
-
-    assert_eq!(
-        (key, label, inner.key()),
-        ("skip_late", "Skip when late", "grace")
-    );
-}
-
-#[test]
-fn shared_optional_field_takes_an_explicit_label_over_the_inner_one() {
-    let relabelled = OptionalField {
-        field: GREETING,
-        switch: OptionalSwitch::SharedKey {
-            label: Some("Custom greeting"),
-        },
-    };
-    let FormField::Optional { key, label, .. } = TypedField::form_field(&relabelled) else {
-        panic!("expected an optional form field");
-    };
-
-    assert_eq!((key, label), ("greeting", "Custom greeting"));
-}
-
-#[test]
-fn unit_amount_field_scales_the_amount_by_its_unit() {
-    let config = |amount: Variant, unit: Option<&str>| {
-        let mut config = stored("delay_amount", amount);
-        if let Some(unit) = unit {
-            config.insert("delay_unit".to_owned(), text(unit));
-        }
-        config
-    };
-    for (stored_config, expected) in [
-        (config(Variant::Int(3), None), 180),
-        (config(Variant::Int(1), Some("minutes")), 60),
-        (config(Variant::Int(120), Some("minutes")), 7_200),
-        (config(Variant::Int(2), Some("hours")), 7_200),
-        (config(text("%n%"), Some("minutes")), 420),
-    ] {
-        assert_eq!(
-            DELAY.read(&stored_config, &args()),
-            Ok(expected),
-            "{stored_config:?}"
-        );
-    }
-}
-
-#[test]
-fn unit_amount_field_refuses_an_amount_outside_the_range_of_its_unit() {
-    for (amount, unit, max) in [
-        (0, "minutes", 120),
-        (121, "minutes", 120),
-        (-1, "hours", 2),
-        (3, "hours", 2),
-    ] {
-        let config = SubActionConfig::from([
-            ("delay_amount".to_owned(), Variant::Int(amount)),
-            ("delay_unit".to_owned(), text(unit)),
+    #[test]
+    fn seeds_its_stored_default_shape() {
+        let expected = SubActionConfig::from([
+            ("script".to_owned(), text("1 + 1")),
+            ("action_id".to_owned(), text("")),
+            ("fallback_id".to_owned(), text("")),
+            ("source".to_owned(), text("")),
+            ("hold".to_owned(), Variant::Int(5)),
+            ("when".to_owned(), text("")),
+            ("body".to_owned(), Variant::Array(Vec::new())),
+            ("payload".to_owned(), text("{}")),
+            ("greeting".to_owned(), text("hi %who%")),
+            ("value".to_owned(), text("")),
+            ("items".to_owned(), text("")),
+            ("slot".to_owned(), text("donation")),
+            ("delay_amount".to_owned(), Variant::Int(10)),
+            ("delay_unit".to_owned(), text("minutes")),
+            ("skip_late".to_owned(), Variant::Bool(false)),
+            ("grace".to_owned(), Variant::Int(2)),
+            ("show_caption".to_owned(), Variant::Bool(true)),
+            ("caption".to_owned(), text("none")),
         ]);
+
+        assert_eq!(EVERY_KIND.default_config(), expected);
+    }
+
+    #[rstest]
+    #[case::code("script", |field| matches!(
+        field,
+        FormField::Code { language: CodeLanguage::Rhai, kind: CodeKind::Script, .. }
+    ))]
+    #[case::dynamic_select("action_id", |field| matches!(
+        field,
+        FormField::DynamicSelect { options_key: "action.ids", .. }
+    ))]
+    #[case::blankable_select("fallback_id", |field| matches!(
+        field,
+        FormField::DynamicSelect { options_key: "action.ids", .. }
+    ))]
+    #[case::dependent_select("source", |field| matches!(
+        field,
+        FormField::DependentSelect { options_prefix: "obs.sources.", depends_on: "scene", .. }
+    ))]
+    #[case::duration("hold", |field| matches!(
+        field,
+        FormField::Duration { bounds, .. } if bounds == HOLD.bounds
+    ))]
+    #[case::date_time("when", |field| matches!(field, FormField::DateTime { .. }))]
+    #[case::step_chain("body", |field| matches!(field, FormField::SubChain { .. }))]
+    #[case::case_chain("cases", |field| matches!(field, FormField::CaseList { .. }))]
+    #[case::json_object("payload", |field| matches!(field, FormField::TextArea { .. }))]
+    #[case::template("greeting", |field| matches!(field, FormField::Text { .. }))]
+    #[case::lines("items", |field| matches!(field, FormField::TextArea { .. }))]
+    #[case::listed_choice("slot", |field| matches!(
+        field,
+        FormField::Select { options: ["donation", "now_playing"], .. }
+    ))]
+    #[case::unit_amount("delay_amount", |field| matches!(
+        field,
+        FormField::UnitAmount { unit_key: "delay_unit", bounds, .. } if bounds == DELAY_BOUNDS
+    ))]
+    fn offers_its_own_editor(#[case] key: &str, #[case] is_expected: fn(FormField) -> bool) {
+        let fields = EVERY_KIND.form_fields();
+
+        let offered = fields
+            .iter()
+            .find(|field| field.key() == key)
+            .unwrap_or_else(|| panic!("no form field for {key}"))
+            .clone();
+
+        assert!(is_expected(offered));
+    }
+
+    #[test]
+    fn default_config_validates_once_required_selections_are_filled() {
+        let mut config = EVERY_KIND.default_config();
+        config.insert("action_id".to_owned(), text(ACTION_ULID));
+        config.insert("source".to_owned(), text("Camera"));
+        config.insert("when".to_owned(), text("2026-10-29T12:00:00Z"));
+
+        assert_eq!(
+            EVERY_KIND.validate(&config, Interpolation::Deferred),
+            Ok(())
+        );
+    }
+}
+
+mod code_field {
+    use super::*;
+
+    #[rstest]
+    #[case::reference("%who% + 1")]
+    #[case::padded_lines("  let x = 1;\n")]
+    #[case::lone_percent("100%")]
+    fn returns_text_raw_without_interpolating(#[case] value: &str) {
+        assert_eq!(read(&SCRIPT, text(value)), Ok(value.to_owned()));
+    }
+
+    #[test]
+    fn required_refuses_blank() {
+        assert_eq!(
+            read(&SCRIPT, text(" \n ")),
+            rejected("script", ConfigReason::Required)
+        );
+    }
+
+    #[test]
+    fn optional_keeps_blank_text() {
+        assert_eq!(read(&NOTES, text(" \n ")), Ok(" \n ".to_owned()));
+    }
+
+    #[rstest]
+    #[case::required_int(&SCRIPT, Variant::Int(1))]
+    #[case::optional_bool(&NOTES, Variant::Bool(true))]
+    fn refuses_non_text(#[case] field: &CodeField, #[case] value: Variant) {
+        assert_eq!(
+            read(field, value),
+            rejected(field.key, ConfigReason::NotText)
+        );
+    }
+}
+
+mod dynamic_select {
+    use super::*;
+
+    #[rstest]
+    #[case::literal(text(ACTION_ULID))]
+    #[case::padded_literal(text(&format!(" {ACTION_ULID}\t")))]
+    #[case::reference(text("%picked%"))]
+    fn reads_entry(#[case] value: Variant) {
+        assert_eq!(read(&ACTION, value), Ok(action()));
+    }
+
+    #[rstest]
+    #[case::empty(text(""), ConfigReason::Required)]
+    #[case::blank(text("   "), ConfigReason::Required)]
+    #[case::reference_to_blank(text("%nothing%"), ConfigReason::Required)]
+    #[case::unknown_literal(text("not-an-action-typed-by-a-viewer"), not_a_known_entry())]
+    #[case::unknown_reference(text("%missing%"), not_a_known_entry())]
+    #[case::non_text(Variant::Int(3), ConfigReason::NotText)]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&ACTION, value), rejected("action_id", reason));
+    }
+
+    #[test]
+    fn refusal_does_not_echo_typed_value() {
+        let problem = read(&ACTION, text("not-an-action-typed-by-a-viewer")).unwrap_err();
+
+        assert!(!problem.to_string().contains("viewer"));
+    }
+
+    #[test]
+    fn deferred_peek_skips_reference() {
+        assert_eq!(deferred(&ACTION, text("%picked%")), Ok(None));
+    }
+
+    #[test]
+    fn deferred_peek_refuses_unknown_literal() {
+        assert_eq!(
+            deferred(&ACTION, text("nope")),
+            rejected("action_id", not_a_known_entry())
+        );
+    }
+
+    #[test]
+    fn with_default_reads_it_when_key_is_absent() {
+        let with_default = ACTION.with_default(ACTION_ULID);
+
+        assert_eq!(
+            with_default.read(&SubActionConfig::new(), &args()),
+            Ok(action())
+        );
+    }
+}
+
+mod blankable_select {
+    use super::*;
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::blank("  ")]
+    #[case::reference_to_blank("%nothing%")]
+    fn reads_blank_as_none(#[case] value: &str) {
+        assert_eq!(read(&MAYBE_ACTION, text(value)), Ok(None));
+    }
+
+    #[rstest]
+    #[case::literal(ACTION_ULID)]
+    #[case::reference("%picked%")]
+    fn reads_known_entry_as_some(#[case] value: &str) {
+        assert_eq!(read(&MAYBE_ACTION, text(value)), Ok(Some(action())));
+    }
+
+    #[rstest]
+    #[case::unknown_entry(text("nope"), not_a_known_entry())]
+    #[case::non_text(Variant::Bool(false), ConfigReason::NotText)]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&MAYBE_ACTION, value), rejected("fallback_id", reason));
+    }
+}
+
+mod dependent_select {
+    use super::*;
+
+    #[rstest]
+    #[case::padded_literal(" Camera ", "Camera")]
+    #[case::template("%who% cam", "ann cam")]
+    fn reads_trimmed_text(#[case] value: &str, #[case] expected: &str) {
+        assert_eq!(read(&SOURCE, text(value)), Ok(expected.to_owned()));
+    }
+
+    #[rstest]
+    #[case::empty(text(""), ConfigReason::Required)]
+    #[case::reference_to_blank(text("%nothing%"), ConfigReason::Required)]
+    #[case::non_text(Variant::Int(2), ConfigReason::NotText)]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&SOURCE, value), rejected("source", reason));
+    }
+}
+
+mod duration_field {
+    use super::*;
+
+    #[rstest]
+    #[case::padded_text(&HOLD, text(" 30 "), 30)]
+    #[case::reference(&HOLD, text("%n%"), 7)]
+    #[case::minutes(&GRACE, Variant::Int(2), 120)]
+    fn converts_amount_from_its_base_unit(
+        #[case] field: &DurationField,
+        #[case] value: Variant,
+        #[case] secs: u64,
+    ) {
+        assert_eq!(read(field, value), Ok(Duration::from_secs(secs)));
+    }
+
+    #[rstest]
+    #[case::seconds_minimum(&HOLD, 1, 1)]
+    #[case::seconds_maximum(&HOLD, 60, 60)]
+    #[case::minutes_maximum(&GRACE, 10, 600)]
+    fn admits_bound(#[case] field: &DurationField, #[case] amount: i64, #[case] secs: u64) {
+        assert_eq!(
+            read(field, Variant::Int(amount)),
+            Ok(Duration::from_secs(secs))
+        );
+    }
+
+    #[rstest]
+    #[case::one_below_minimum(Variant::Int(0))]
+    #[case::one_above_maximum(Variant::Int(61))]
+    #[case::negative(Variant::Int(-1))]
+    #[case::int_minimum(Variant::Int(i64::MIN))]
+    #[case::text_above_maximum(text("61"))]
+    fn fails_past_bound_instead_of_clamping(#[case] value: Variant) {
+        assert_eq!(
+            read(&HOLD, value),
+            rejected(
+                "hold",
+                ConfigReason::OutOfRange(ValueBounds::between(1, 60))
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::empty(text(""), ConfigReason::Required)]
+    #[case::reference_to_blank(text("%nothing%"), ConfigReason::Required)]
+    #[case::word(text("five"), ConfigReason::NotANumber)]
+    #[case::fraction_text(text("1.5"), ConfigReason::NotANumber)]
+    #[case::float(Variant::Float(1.0), ConfigReason::NotANumber)]
+    #[case::bool(Variant::Bool(true), ConfigReason::NotANumber)]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&HOLD, value), rejected("hold", reason));
+    }
+
+    #[test]
+    fn deferred_peek_skips_reference() {
+        assert_eq!(deferred(&HOLD, text("%n%")), Ok(None));
+    }
+
+    #[test]
+    fn peek_against_arguments_checks_resolved_reference() {
+        let too_big = ArgStack::new().set("n".to_owned(), Variant::Int(61));
+
+        assert_eq!(
+            HOLD.peek(
+                &stored("hold", text("%n%")),
+                Interpolation::Against(&too_big)
+            ),
+            rejected(
+                "hold",
+                ConfigReason::OutOfRange(ValueBounds::between(1, 60))
+            )
+        );
+    }
+}
+
+mod date_time_field {
+    use super::*;
+
+    #[rstest]
+    #[case::datetime(Variant::Datetime(instant()))]
+    #[case::unix_seconds(Variant::Int(UNIX_SECS))]
+    #[case::rfc3339_text(text("2026-09-21T14:13:20Z"))]
+    #[case::padded_unix_seconds_text(text(&format!(" {UNIX_SECS} ")))]
+    #[case::reference(text("%at%"))]
+    fn reads_accepted_spelling_of_instant(#[case] value: Variant) {
+        assert_eq!(read(&WHEN, value), Ok(instant()));
+    }
+
+    #[rstest]
+    #[case::empty(text(""), ConfigReason::Required)]
+    #[case::reference_to_blank(text("%nothing%"), ConfigReason::Required)]
+    #[case::unreadable(text("next tuesday"), config_code("not_a_datetime"))]
+    #[case::non_text(Variant::Bool(true), ConfigReason::NotText)]
+    #[case::out_of_range(Variant::Int(i64::MAX), config_code("timestamp_out_of_range"))]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&WHEN, value), rejected("when", reason));
+    }
+}
+
+mod step_chain_field {
+    use super::*;
+
+    #[rstest]
+    #[case::absent(SubActionConfig::new())]
+    #[case::listed(stored("body", Variant::Array(Vec::new())))]
+    fn accepts_chain(#[case] config: SubActionConfig) {
+        assert_eq!(BODY.check(&config, Interpolation::Deferred), Ok(()));
+    }
+
+    #[rstest]
+    #[case::int(Variant::Int(7))]
+    #[case::list_text(text("[]"))]
+    fn refuses_non_list(#[case] value: Variant) {
+        assert_eq!(
+            BODY.check(&stored("body", value), Interpolation::Deferred),
+            Err(ConfigProblem::field("body", config_code("not_a_step_list")))
+        );
+    }
+}
+
+mod json_object_field {
+    use super::*;
+
+    #[test]
+    fn parses_nested_objects_keeping_nulls() {
+        assert_eq!(
+            read(&PAYLOAD, text(r#"{"a": null, "b": {"c": [1, "x"]}}"#)),
+            Ok(json_map(json!({"a": null, "b": {"c": [1, "x"]}})))
+        );
+    }
+
+    #[test]
+    fn substitutes_reference_inside_string() {
+        assert_eq!(
+            read_json(r#"{"who": "hi %who%!"}"#),
+            Ok(json_map(json!({"who": "hi ann!"})))
+        );
+    }
+
+    #[test]
+    fn escapes_awkward_value_inside_string() {
+        assert_eq!(
+            read_json(r#"{"m": "%msg%", "after": %who%}"#),
+            Ok(json_map(json!({"m": AWKWARD_MESSAGE, "after": "ann"})))
+        );
+    }
+
+    #[rstest]
+    #[case::escaped_quotes(r#"{"q": "say \"%who%\""}"#, json!({"q": "say \"ann\""}))]
+    #[case::escaped_backslash(r#"{"p": "C:\\", "w": %who%}"#, json!({"p": "C:\\", "w": "ann"}))]
+    fn follows_escapes_written_in_template(
+        #[case] template: &str,
+        #[case] expected: serde_json::Value,
+    ) {
+        assert_eq!(read_json(template), Ok(json_map(expected)));
+    }
+
+    #[test]
+    fn inserts_bare_reference_as_its_json_value() {
+        assert_eq!(
+            read_json(
+                r#"{"n": %n%, "s": %who%, "f": %ratio%, "b": %on%, "o": %obj%, "l": %list%}"#
+            ),
+            Ok(json_map(json!({
+                "n": 7,
+                "s": "ann",
+                "f": 1.5,
+                "b": true,
+                "o": {"k": 1},
+                "l": ["a", 2],
+            })))
+        );
+    }
+
+    #[test]
+    fn quotes_bare_formatted_reference_as_string() {
+        assert_eq!(
+            read_json(r#"{"n": %n:x%}"#),
+            Ok(json_map(json!({"n": "7"})))
+        );
+    }
+
+    #[test]
+    fn keeps_unknown_reference_inside_string_verbatim() {
+        assert_eq!(
+            read_json(r#"{"g": "%ghost%"}"#),
+            Ok(json_map(json!({"g": "%ghost%"})))
+        );
+    }
+
+    #[test]
+    fn refuses_unknown_bare_reference_as_not_json() {
+        assert!(json_problem_named(
+            &read_json(r#"{"g": %ghost%}"#),
+            "not_json"
+        ));
+    }
+
+    #[rstest]
+    #[case::injection_attempt(r#"", "evil": true, "x": ""#)]
+    #[case::plain_letter("n")]
+    fn leaves_reference_after_pending_escape_unresolved(#[case] msg: &str) {
+        let scope = ArgStack::new().set("msg".to_owned(), text(msg));
+
+        let result = PAYLOAD.read(&stored("payload", text(r#"{"text": "\%msg%"}"#)), &scope);
+
+        assert!(json_problem_named(&result, "not_json"), "{result:?}");
+    }
+
+    #[test]
+    fn read_keeps_percent_signs_that_are_not_references() {
+        assert_eq!(
+            read_json(r#"{"a":"50%","b":"20%"}"#),
+            Ok(json_map(json!({"a": "50%", "b": "20%"})))
+        );
+    }
+
+    #[test]
+    fn deferred_peek_checks_text_whose_percent_signs_are_not_references() {
+        assert_eq!(
+            deferred(&PAYLOAD, text(r#"{"a":"50%","b":"20%"}"#)),
+            Ok(Some(json_map(json!({"a": "50%", "b": "20%"}))))
+        );
+    }
+
+    #[rstest]
+    #[case::reference_inside_string(r#"{"text": "%who%"}"#)]
+    #[case::bare_reference(r#"{"vol": %n%}"#)]
+    fn deferred_peek_skips_text_with_references(#[case] template: &str) {
+        assert_eq!(deferred(&PAYLOAD, text(template)), Ok(None));
+    }
+
+    #[test]
+    fn deferred_peek_refuses_literal_non_object() {
+        assert_eq!(
+            deferred(&PAYLOAD, text("[1]")),
+            rejected("payload", config_code("not_a_json_object"))
+        );
+    }
+
+    #[test]
+    fn optional_wrapper_renders_references_json_aware() {
+        let optional_payload = OptionalField {
+            field: PAYLOAD,
+            switch: OptionalSwitch::SharedKey { label: None },
+        };
+
+        assert_eq!(
+            optional_payload.read(&stored("payload", text(r#"{"m": "%msg%"}"#)), &json_args()),
+            Ok(Some(json_map(json!({"m": AWKWARD_MESSAGE}))))
+        );
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::whitespace("  \n")]
+    fn reads_blank_text_as_empty_object(#[case] value: &str) {
+        assert_eq!(read(&PAYLOAD, text(value)), Ok(serde_json::Map::new()));
+    }
+
+    #[test]
+    fn accepts_stored_object() {
+        let stored_object = Variant::Object(BTreeMap::from([
+            ("n".to_owned(), Variant::Int(2)),
+            ("tags".to_owned(), Variant::Array(vec![text("a")])),
+        ]));
+
+        assert_eq!(
+            read(&PAYLOAD, stored_object),
+            Ok(json_map(json!({"n": 2, "tags": ["a"]})))
+        );
+    }
+
+    #[rstest]
+    #[case::array_text(text("[1]"), config_code("not_a_json_object"))]
+    #[case::null_text(text("null"), config_code("not_a_json_object"))]
+    #[case::string_text(text("\"x\""), config_code("not_a_json_object"))]
+    #[case::int(Variant::Int(1), ConfigReason::NotText)]
+    #[case::array(Variant::Array(Vec::new()), ConfigReason::NotText)]
+    fn refuses_non_object(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&PAYLOAD, value), rejected("payload", reason));
+    }
+
+    #[test]
+    fn refuses_invalid_json_carrying_parser_detail() {
+        assert!(matches!(
+            read(&PAYLOAD, text("object{0}")),
+            Err(ConfigProblem {
+                reason: ConfigReason::Coded(message),
+                ..
+            }) if message.code().name() == "not_json" && message.detail().is_some()
+        ));
+    }
+}
+
+mod template_field {
+    use super::*;
+
+    #[test]
+    fn returns_text_uninterpolated() {
+        assert_eq!(read(&GREETING, text("hi %who%")), Ok("hi %who%".to_owned()));
+    }
+
+    #[rstest]
+    #[case::blank(text("  "), ConfigReason::Required)]
+    #[case::non_text(Variant::Int(1), ConfigReason::NotText)]
+    fn refuses_unusable_value(#[case] value: Variant, #[case] reason: ConfigReason) {
+        assert_eq!(read(&GREETING, value), rejected("greeting", reason));
+    }
+}
+
+mod value_field {
+    use super::*;
+
+    #[rstest]
+    #[case::int(Variant::Int(3))]
+    #[case::bool(Variant::Bool(false))]
+    #[case::plain_text(text("plain"))]
+    fn keeps_typed_value(#[case] value: Variant) {
+        assert_eq!(read(&VALUE, value.clone()), Ok(value));
+    }
+
+    #[rstest]
+    #[case::text_reference("%who%!", "ann!")]
+    #[case::int_reference("%n%", "7")]
+    fn interpolates_reference_into_text(#[case] value: &str, #[case] expected: &str) {
+        assert_eq!(read(&VALUE, text(value)), Ok(text(expected)));
+    }
+
+    #[test]
+    fn deferred_peek_skips_reference() {
+        assert_eq!(deferred(&VALUE, text("%who%")), Ok(None));
+    }
+}
+
+mod lines_field {
+    use super::*;
+
+    #[rstest]
+    #[case::two_lines("a\nb", vec![text("a"), text("b")])]
+    #[case::crlf_and_blank_line("a\r\n\nb\n", vec![text("a"), text(""), text("b")])]
+    #[case::empty("", Vec::new())]
+    #[case::reference_kept_raw("%who%", vec![text("%who%")])]
+    fn splits_text_into_one_entry_per_line(#[case] value: &str, #[case] expected: Vec<Variant>) {
+        assert_eq!(read(&ITEMS, text(value)), Ok(expected));
+    }
+
+    #[test]
+    fn keeps_stored_array() {
+        let entries = vec![Variant::Int(1), text("x")];
+
+        assert_eq!(read(&ITEMS, Variant::Array(entries.clone())), Ok(entries));
+    }
+
+    #[test]
+    fn refuses_non_text_non_array() {
+        assert_eq!(
+            read(&ITEMS, Variant::Int(1)),
+            rejected("items", ConfigReason::NotText)
+        );
+    }
+}
+
+mod listed_choice_field {
+    use super::*;
+
+    #[test]
+    fn reads_exact_option() {
+        assert_eq!(read(&SLOT, text("now_playing")), Ok("now_playing"));
+    }
+
+    #[rstest]
+    #[case::empty(text(""))]
+    #[case::padded(text(" donation"))]
+    #[case::other_case(text("Donation"))]
+    #[case::reference(text("%slot%"))]
+    #[case::non_text(Variant::Int(0))]
+    fn lists_options_for_anything_else(#[case] value: Variant) {
+        assert_eq!(
+            read(&SLOT, value),
+            rejected("slot", ConfigReason::choices(["donation", "now_playing"]))
+        );
+    }
+}
+
+mod toggled_optional_field {
+    use super::*;
+
+    #[rstest]
+    #[case::absent(SubActionConfig::new(), Ok(None))]
+    #[case::switched_off(late_config(Variant::Bool(false), Variant::Int(3)), Ok(None))]
+    #[case::switched_off_over_invalid_inner(
+        late_config(Variant::Bool(false), text("not a number")),
+        Ok(None)
+    )]
+    #[case::switched_on(
+        late_config(Variant::Bool(true), Variant::Int(3)),
+        Ok(Some(Duration::from_secs(180)))
+    )]
+    #[case::switched_on_by_reference(
+        late_config(text("%switch%"), Variant::Int(3)),
+        Ok(Some(Duration::from_secs(180)))
+    )]
+    #[case::switched_on_over_out_of_range_inner(
+        late_config(Variant::Bool(true), Variant::Int(11)),
+        rejected("grace", ConfigReason::OutOfRange(ValueBounds::between(1, 10)))
+    )]
+    #[case::unreadable_switch(
+        late_config(text("yes"), Variant::Int(3)),
+        rejected("skip_late", ConfigReason::choices(["true", "false"]))
+    )]
+    fn reads_inner_value_only_while_switched_on(
+        #[case] config: SubActionConfig,
+        #[case] expected: Result<Option<Duration>, ConfigProblem>,
+    ) {
+        let args = ArgStack::new().set("switch".to_owned(), text("true"));
+
+        assert_eq!(LATE.read(&config, &args), expected);
+    }
+
+    #[test]
+    fn switched_on_by_default_reads_its_inner_default() {
+        assert_eq!(
+            CAPTION.read(&SubActionConfig::new(), &ArgStack::new()),
+            Ok(Some("none".to_owned()))
+        );
+    }
+
+    #[rstest]
+    #[case::referenced_switch(text("%switch%"), Ok(None))]
+    #[case::switched_off(Variant::Bool(false), Ok(Some(None)))]
+    #[case::switched_on(Variant::Bool(true), Ok(Some(Some(Duration::from_secs(180)))))]
+    fn deferred_peek_defers_only_referenced_switch(
+        #[case] on: Variant,
+        #[case] expected: Result<Option<Option<Duration>>, ConfigProblem>,
+    ) {
+        assert_eq!(
+            LATE.peek(&late_config(on, Variant::Int(3)), Interpolation::Deferred),
+            expected
+        );
+    }
+
+    #[test]
+    fn offers_its_switch_around_inner_editor() {
+        let FormField::Optional { key, label, inner } = TypedField::form_field(&LATE) else {
+            panic!("expected an optional form field");
+        };
+
+        assert_eq!(
+            (key, label, inner.key()),
+            ("skip_late", "Skip when late", "grace")
+        );
+    }
+}
+
+mod shared_optional_field {
+    use super::*;
+
+    #[test]
+    fn takes_explicit_label_over_inner_one() {
+        let relabelled = OptionalField {
+            field: GREETING,
+            switch: OptionalSwitch::SharedKey {
+                label: Some("Custom greeting"),
+            },
+        };
+        let FormField::Optional { key, label, .. } = TypedField::form_field(&relabelled) else {
+            panic!("expected an optional form field");
+        };
+
+        assert_eq!((key, label), ("greeting", "Custom greeting"));
+    }
+}
+
+mod unit_amount_field {
+    use super::*;
+
+    #[rstest]
+    #[case::default_unit(delay_config(Variant::Int(3), None), 180)]
+    #[case::minutes_minimum(delay_config(Variant::Int(1), Some(text("minutes"))), 60)]
+    #[case::minutes_maximum(delay_config(Variant::Int(120), Some(text("minutes"))), 7_200)]
+    #[case::hours_maximum(delay_config(Variant::Int(2), Some(text("hours"))), 7_200)]
+    #[case::reference(delay_config(text("%n%"), Some(text("minutes"))), 420)]
+    fn scales_amount_by_its_unit(#[case] config: SubActionConfig, #[case] expected: u64) {
+        assert_eq!(DELAY.read(&config, &args()), Ok(expected));
+    }
+
+    #[rstest]
+    #[case::below_minutes_minimum(0, "minutes", 120)]
+    #[case::above_minutes_maximum(121, "minutes", 120)]
+    #[case::below_hours_minimum(-1, "hours", 2)]
+    #[case::above_hours_maximum(3, "hours", 2)]
+    fn refuses_amount_outside_range_of_its_unit(
+        #[case] amount: i64,
+        #[case] unit: &str,
+        #[case] max: i64,
+    ) {
+        let config = delay_config(Variant::Int(amount), Some(text(unit)));
+
         assert_eq!(
             DELAY.read(&config, &args()),
             rejected(
                 "delay_amount",
                 ConfigReason::OutOfRange(ValueBounds::between(1, max))
-            ),
-            "{amount} {unit}"
+            )
         );
     }
-}
 
-#[test]
-fn unit_amount_field_refuses_a_unit_it_does_not_offer() {
-    for unit in [
-        text("weeks"),
-        text("Minutes"),
-        text("%unit%"),
-        Variant::Int(60),
-    ] {
-        let config = SubActionConfig::from([
-            ("delay_amount".to_owned(), Variant::Int(1)),
-            ("delay_unit".to_owned(), unit.clone()),
-        ]);
+    #[rstest]
+    #[case::unknown(text("weeks"))]
+    #[case::other_case(text("Minutes"))]
+    #[case::reference(text("%unit%"))]
+    #[case::non_text(Variant::Int(60))]
+    fn refuses_unit_it_does_not_offer(#[case] unit: Variant) {
+        let config = delay_config(Variant::Int(1), Some(unit));
+
         assert_eq!(
             DELAY.read(&config, &args()),
-            rejected("delay_unit", ConfigReason::choices(["minutes", "hours"])),
-            "{unit:?}"
+            rejected("delay_unit", ConfigReason::choices(["minutes", "hours"]))
         );
     }
-}
 
-#[test]
-fn unit_amount_field_defers_a_referenced_amount_while_editing() {
-    let config = SubActionConfig::from([
-        ("delay_amount".to_owned(), text("%n%")),
-        ("delay_unit".to_owned(), text("hours")),
-    ]);
+    #[test]
+    fn deferred_check_skips_referenced_amount() {
+        let config = delay_config(text("%n%"), Some(text("hours")));
 
-    assert_eq!(DELAY.check(&config, Interpolation::Deferred), Ok(()));
+        assert_eq!(DELAY.check(&config, Interpolation::Deferred), Ok(()));
+    }
 }

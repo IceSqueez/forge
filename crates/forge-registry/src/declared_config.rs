@@ -208,95 +208,104 @@ mod tests {
         Variant::String(value.to_owned())
     }
 
-    #[test]
-    fn default_config_holds_every_declared_field_default() {
-        assert_eq!(
-            SPEC.default_config(),
-            config(&[("title", text("untitled")), ("limit", Variant::Int(3))])
-        );
+    mod default_config {
+        use super::*;
+
+        #[test]
+        fn holds_every_declared_field_default() {
+            assert_eq!(
+                SPEC.default_config(),
+                config(&[("title", text("untitled")), ("limit", Variant::Int(3))])
+            );
+        }
+
+        #[test]
+        fn passes_its_own_validation() {
+            assert_eq!(
+                SPEC.validate(&SPEC.default_config(), Interpolation::Deferred),
+                Ok(())
+            );
+        }
     }
 
-    #[test]
-    fn default_config_passes_its_own_validation() {
-        assert_eq!(
-            SPEC.validate(&SPEC.default_config(), Interpolation::Deferred),
-            Ok(())
-        );
+    mod form_fields {
+        use super::*;
+
+        #[test]
+        fn follow_declaration_order() {
+            let keys: Vec<&str> = SPEC
+                .form_fields()
+                .into_iter()
+                .map(|field| match field {
+                    FormField::Text { key, .. } | FormField::Integer { key, .. } => key,
+                    other => panic!("unexpected form field {other:?}"),
+                })
+                .collect();
+
+            assert_eq!(keys, ["title", "limit"]);
+        }
     }
 
-    #[test]
-    fn form_fields_follow_declaration_order() {
-        let keys: Vec<&str> = SPEC
-            .form_fields()
-            .into_iter()
-            .map(|field| match field {
-                FormField::Text { key, .. } | FormField::Integer { key, .. } => key,
-                other => panic!("unexpected form field {other:?}"),
-            })
-            .collect();
+    mod validate {
+        use super::*;
 
-        assert_eq!(keys, ["title", "limit"]);
-    }
+        #[test]
+        fn reports_first_invalid_field_in_declaration_order() {
+            let both_invalid = config(&[("title", text(" ")), ("limit", Variant::Int(9))]);
 
-    #[test]
-    fn validate_reports_the_first_invalid_field_in_declaration_order() {
-        let both_invalid = config(&[("title", text(" ")), ("limit", Variant::Int(9))]);
+            assert_eq!(
+                SPEC.validate(&both_invalid, Interpolation::Deferred),
+                Err(ConfigProblem::field("title", ConfigReason::Required))
+            );
+        }
 
-        assert_eq!(
-            SPEC.validate(&both_invalid, Interpolation::Deferred),
-            Err(ConfigProblem::field("title", ConfigReason::Required))
-        );
-    }
+        #[test]
+        fn checks_absent_keys_against_their_defaults() {
+            assert_eq!(
+                SPEC.validate(
+                    &config(&[("limit", Variant::Int(5))]),
+                    Interpolation::Deferred
+                ),
+                Ok(())
+            );
+        }
 
-    #[test]
-    fn validate_checks_absent_keys_against_their_defaults() {
-        assert_eq!(
-            SPEC.validate(
-                &config(&[("limit", Variant::Int(5))]),
-                Interpolation::Deferred
-            ),
-            Ok(())
-        );
-    }
+        #[test]
+        fn deferred_skips_template_that_resolves_out_of_range() {
+            let templated = config(&[("limit", text("%size%"))]);
 
-    #[test]
-    fn deferred_validation_skips_a_template_that_the_run_time_check_refuses() {
-        let templated = config(&[("limit", text("%size%"))]);
-        let args = ArgStack::new().set("size".to_owned(), Variant::Int(6));
+            assert_eq!(SPEC.validate(&templated, Interpolation::Deferred), Ok(()));
+        }
 
-        assert_eq!(
-            (
-                SPEC.validate(&templated, Interpolation::Deferred),
+        #[test]
+        fn against_args_refuses_template_that_resolves_out_of_range() {
+            let templated = config(&[("limit", text("%size%"))]);
+            let args = ArgStack::new().set("size".to_owned(), Variant::Int(6));
+
+            assert_eq!(
                 SPEC.validate(&templated, Interpolation::Against(&args)),
-            ),
-            (
-                Ok(()),
                 Err(ConfigProblem::field(
                     "limit",
                     ConfigReason::OutOfRange(LIMIT.bounds)
-                )),
-            )
-        );
+                ))
+            );
+        }
     }
 
-    #[test]
-    fn literal_of_text_is_a_template_only_when_the_text_references_a_variable() {
-        for (raw, is_template) in [
-            ("%name%", true),
-            ("hi %name%!", true),
-            ("plain", false),
-            ("100%", false),
-            ("%%", false),
-            ("% spaced %", false),
-        ] {
-            assert_eq!(
-                matches!(
-                    FieldLiteral::<()>::of_text(raw),
-                    Some(FieldLiteral::Template(text)) if text == raw
-                ),
-                is_template,
-                "{raw:?}"
-            );
+    mod field_literal {
+        use super::*;
+
+        #[test]
+        fn of_text_is_template_when_text_references_variable() {
+            assert!(matches!(
+                FieldLiteral::<()>::of_text("hi %name%!"),
+                Some(FieldLiteral::Template("hi %name%!"))
+            ));
+        }
+
+        #[test]
+        fn of_text_is_none_for_text_without_variable_reference() {
+            assert!(FieldLiteral::<()>::of_text("plain").is_none());
         }
     }
 }

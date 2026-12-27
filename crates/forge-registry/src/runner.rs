@@ -94,6 +94,7 @@ pub fn validate_declared_config<R: SubActionRunner + ?Sized>(
 #[cfg(test)]
 mod tests {
     use forge_types::Variant;
+    use rstest::rstest;
 
     use super::*;
     use crate::config_problem::{ConfigReason, ValueBounds};
@@ -172,79 +173,97 @@ mod tests {
         SubActionConfig::from([("limit".to_owned(), value)])
     }
 
-    #[test]
-    fn declared_config_runs_the_runner_cross_check_only_after_every_field_passes() {
-        for (value, expected) in [
-            (Variant::Int(3), Ok(())),
-            (Variant::Int(4), Err(cross_check_problem())),
-            (
-                Variant::Int(9),
-                Err(ConfigProblem::field(
-                    "limit",
-                    ConfigReason::OutOfRange(LIMIT.bounds),
-                )),
-            ),
-        ] {
+    mod validate_declared_config {
+        use super::*;
+
+        #[rstest]
+        #[case::field_within_bounds(Variant::Int(3), Ok(()))]
+        #[case::cross_check_refusal(Variant::Int(4), Err(cross_check_problem()))]
+        #[case::field_out_of_bounds(
+            Variant::Int(9),
+            Err(ConfigProblem::field("limit", ConfigReason::OutOfRange(LIMIT.bounds)))
+        )]
+        fn runs_cross_check_only_after_every_field_passes(
+            #[case] value: Variant,
+            #[case] expected: Result<(), ConfigProblem>,
+        ) {
+            assert_eq!(
+                validate_declared_config(&DECLARING, &limit(value), Interpolation::Deferred),
+                expected
+            );
+        }
+
+        #[test]
+        fn accepts_any_config_when_runner_declares_no_spec() {
             assert_eq!(
                 validate_declared_config(
-                    &DECLARING,
-                    &limit(value.clone()),
+                    &UNDECLARED,
+                    &limit(Variant::Int(4)),
                     Interpolation::Deferred
                 ),
-                expected,
-                "{value:?}"
+                Ok(())
             );
         }
     }
 
-    #[test]
-    fn a_runner_without_a_declared_spec_accepts_any_config_and_skips_its_cross_check() {
-        assert_eq!(
-            validate_declared_config(
-                &UNDECLARED,
-                &limit(Variant::Int(4)),
-                Interpolation::Deferred
-            ),
-            Ok(())
-        );
+    mod validate_config {
+        use super::*;
+
+        #[test]
+        fn wraps_declared_problem_as_invalid_config() {
+            let refused = DECLARING.validate_config(&limit(Variant::Int(0)));
+
+            assert!(
+                matches!(
+                    &refused,
+                    Err(RegistryError::InvalidConfig(problem))
+                        if *problem == ConfigProblem::field("limit", ConfigReason::OutOfRange(LIMIT.bounds))
+                ),
+                "{refused:?}"
+            );
+        }
+
+        #[test]
+        fn defers_template_value() {
+            assert!(
+                DECLARING
+                    .validate_config(&limit(Variant::String("%anything%".to_owned())))
+                    .is_ok()
+            );
+        }
     }
 
-    #[test]
-    fn validate_config_wraps_the_declared_problem_and_defers_templates() {
-        let refused = DECLARING.validate_config(&limit(Variant::Int(0)));
+    mod declared_spec {
+        use super::*;
 
-        assert!(
-            matches!(
-                &refused,
-                Err(RegistryError::InvalidConfig(problem))
-                    if *problem == ConfigProblem::field("limit", ConfigReason::OutOfRange(LIMIT.bounds))
-            ),
-            "{refused:?}"
-        );
-        assert!(
-            DECLARING
-                .validate_config(&limit(Variant::String("%anything%".to_owned())))
-                .is_ok()
-        );
-    }
+        #[rstest]
+        #[case::declared(&DECLARING, limit(Variant::Int(3)))]
+        #[case::undeclared(&UNDECLARED, SubActionConfig::new())]
+        fn default_config_holds_declared_field_defaults(
+            #[case] runner: &DeclaringRunner,
+            #[case] expected: SubActionConfig,
+        ) {
+            assert_eq!(runner.default_config(), expected);
+        }
 
-    #[test]
-    fn declaring_a_spec_derives_defaults_form_and_live_checking() {
-        assert_eq!(
-            (
-                DECLARING.default_config(),
-                DECLARING.config_fields().len(),
-                DECLARING.checks_config_while_editing(),
-            ),
-            (limit(Variant::Int(3)), 1, true)
-        );
-        assert_eq!(
-            (
-                UNDECLARED.default_config(),
-                UNDECLARED.config_fields().len(),
-                UNDECLARED.checks_config_while_editing(),
-            ),
-            (SubActionConfig::new(), 0, false)
-        );
+        #[rstest]
+        #[case::declared(&DECLARING, 1)]
+        #[case::undeclared(&UNDECLARED, 0)]
+        fn config_fields_list_declared_fields(
+            #[case] runner: &DeclaringRunner,
+            #[case] expected: usize,
+        ) {
+            assert_eq!(runner.config_fields().len(), expected);
+        }
+
+        #[rstest]
+        #[case::declared(&DECLARING, true)]
+        #[case::undeclared(&UNDECLARED, false)]
+        fn checks_config_while_editing_only_with_declared_spec(
+            #[case] runner: &DeclaringRunner,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(runner.checks_config_while_editing(), expected);
+        }
     }
 }

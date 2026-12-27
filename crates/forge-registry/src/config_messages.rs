@@ -180,6 +180,8 @@ fn bounds_message(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use rstest::rstest;
+
     use super::*;
 
     const UNBOUNDED: ValueBounds = ValueBounds {
@@ -257,178 +259,248 @@ mod tests {
         messages
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(CONFIG_MESSAGES.en_ftl);
-        let uk = ftl_variables(CONFIG_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                CONFIG_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
-            );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+    fn verbatim(text: &str) -> MessageArg {
+        MessageArg::Verbatim(VerbatimText::new(text))
+    }
+
+    mod catalogue {
+        use super::*;
+
+        #[test]
+        fn every_constructor_code_is_catalogued() {
+            for message in every_constructor() {
+                assert!(
+                    CONFIG_MESSAGES.codes.contains(message.code()),
+                    "{} not catalogued",
+                    message.code()
+                );
             }
+        }
+
+        #[rstest]
+        #[case::english(CONFIG_MESSAGES.en_ftl)]
+        #[case::ukrainian(CONFIG_MESSAGES.uk_ftl)]
+        fn every_constructor_code_is_localized(#[case] ftl: &str) {
+            let localized = ftl_variables(ftl);
+            for message in every_constructor() {
+                assert!(
+                    localized.contains_key(&message.code().ftl_key()),
+                    "{} missing",
+                    message.code()
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::english(CONFIG_MESSAGES.en_ftl)]
+        #[case::ukrainian(CONFIG_MESSAGES.uk_ftl)]
+        fn every_constructor_passes_variables_its_message_uses(#[case] ftl: &str) {
+            let localized = ftl_variables(ftl);
+            for message in every_constructor() {
+                let passed: BTreeSet<String> =
+                    message.args().map(|(name, _)| name.to_owned()).collect();
+                let used = localized
+                    .get(&message.code().ftl_key())
+                    .cloned()
+                    .unwrap_or_default();
+                assert_eq!(used, passed, "{} variables", message.code());
+            }
+        }
+
+        #[test]
+        fn every_catalogued_code_has_constructor_in_table() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = CONFIG_MESSAGES.codes.iter().cloned().collect();
+            assert_eq!(produced, catalogued);
+        }
+
+        #[test]
+        fn ukrainian_declares_same_messages_with_same_variables_as_english() {
+            assert_eq!(
+                ftl_variables(CONFIG_MESSAGES.uk_ftl),
+                ftl_variables(CONFIG_MESSAGES.en_ftl)
+            );
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = CONFIG_MESSAGES.codes.iter().cloned().collect();
-        assert_eq!(produced, catalogued);
-    }
+    mod reason_message {
+        use super::*;
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(CONFIG_MESSAGES.en_ftl),
-            ftl_variables(CONFIG_MESSAGES.uk_ftl)
-        );
-    }
+        fn coded_not_json() -> MessageRef {
+            let ConfigReason::Coded(failure) = not_json("expected value at line 1") else {
+                panic!("not_json is a coded reason");
+            };
+            failure
+        }
 
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
-        let ConfigReason::Coded(failure) = not_json("expected value at line 1") else {
-            panic!("not_json is a coded reason");
-        };
+        #[test]
+        fn not_json_carries_upstream_cause_as_detail() {
+            assert_eq!(
+                coded_not_json().detail().map(|d| d.as_str()),
+                Some("expected value at line 1")
+            );
+        }
 
-        assert_eq!(
-            failure.detail().map(|d| d.as_str()),
-            Some("expected value at line 1")
-        );
-        assert_eq!(failure.args().count(), 0);
-    }
+        #[test]
+        fn not_json_never_passes_upstream_cause_as_argument() {
+            assert_eq!(coded_not_json().args().count(), 0);
+        }
 
-    #[test]
-    fn plain_reasons_map_to_their_own_code_without_arguments() {
-        for (reason, code) in [
-            (ConfigReason::Required, REQUIRED),
-            (ConfigReason::NotANumber, NOT_A_NUMBER),
-            (ConfigReason::NotText, NOT_TEXT),
-        ] {
+        fn min_max(min: i64, max: i64) -> Vec<(String, MessageArg)> {
+            vec![
+                (MAX_ARG.to_owned(), MessageArg::Int(max)),
+                (MIN_ARG.to_owned(), MessageArg::Int(min)),
+            ]
+        }
+
+        fn min_only(min: i64) -> Vec<(String, MessageArg)> {
+            vec![(MIN_ARG.to_owned(), MessageArg::Int(min))]
+        }
+
+        fn max_only(max: i64) -> Vec<(String, MessageArg)> {
+            vec![(MAX_ARG.to_owned(), MessageArg::Int(max))]
+        }
+
+        #[rstest]
+        #[case::value_between(
+            ConfigReason::OutOfRange(ValueBounds::between(1, 2)),
+            BETWEEN,
+            min_max(1, 2)
+        )]
+        #[case::value_at_least(
+            ConfigReason::OutOfRange(ValueBounds::at_least(3)),
+            AT_LEAST,
+            min_only(3)
+        )]
+        #[case::value_at_most(
+            ConfigReason::OutOfRange(ValueBounds::at_most(9)),
+            AT_MOST,
+            max_only(9)
+        )]
+        #[case::value_unbounded(ConfigReason::OutOfRange(UNBOUNDED), OUT_OF_RANGE, Vec::new())]
+        #[case::length_between(
+            ConfigReason::LengthOutOfRange(ValueBounds::between(1, 2)),
+            LENGTH_BETWEEN,
+            min_max(1, 2)
+        )]
+        #[case::length_at_least(
+            ConfigReason::LengthOutOfRange(ValueBounds::at_least(3)),
+            LENGTH_AT_LEAST,
+            min_only(3)
+        )]
+        #[case::length_at_most(
+            ConfigReason::LengthOutOfRange(ValueBounds::at_most(9)),
+            LENGTH_AT_MOST,
+            max_only(9)
+        )]
+        #[case::length_unbounded(
+            ConfigReason::LengthOutOfRange(UNBOUNDED),
+            OUT_OF_RANGE,
+            Vec::new()
+        )]
+        #[case::count_between(
+            ConfigReason::CountOutOfRange(ValueBounds::between(1, 2)),
+            COUNT_BETWEEN,
+            min_max(1, 2)
+        )]
+        #[case::count_at_least(
+            ConfigReason::CountOutOfRange(ValueBounds::at_least(3)),
+            COUNT_AT_LEAST,
+            min_only(3)
+        )]
+        #[case::count_at_most(
+            ConfigReason::CountOutOfRange(ValueBounds::at_most(9)),
+            COUNT_AT_MOST,
+            max_only(9)
+        )]
+        #[case::count_unbounded(ConfigReason::CountOutOfRange(UNBOUNDED), OUT_OF_RANGE, Vec::new())]
+        fn bounds_shape_picks_its_code_with_only_bounds_it_has(
+            #[case] reason: ConfigReason,
+            #[case] code: MessageCode,
+            #[case] args: Vec<(String, MessageArg)>,
+        ) {
             let message = rendered(&reason);
 
-            assert_eq!(message.code(), &code);
-            assert_eq!(message.args().count(), 0, "{reason:?}");
+            assert_eq!((message.code().clone(), int_args(&message)), (code, args));
+        }
+
+        #[test]
+        fn invalid_choice_lists_choices_as_verbatim_text() {
+            let message = rendered(&ConfigReason::choices(["public", "unlisted"]));
+
+            assert_eq!(
+                (message.code(), message.arg(CHOICES_ARG)),
+                (&INVALID_CHOICE, Some(&verbatim("public, unlisted")))
+            );
+        }
+
+        #[test]
+        fn any_of_required_names_its_fields_through_caller() {
+            let message = rendered(&ConfigReason::any_of(["title", "cost"]));
+
+            assert_eq!(
+                (message.code(), message.arg(FIELDS_ARG)),
+                (&ANY_OF_REQUIRED, Some(&verbatim("title+cost")))
+            );
         }
     }
 
-    #[test]
-    fn each_bounds_shape_picks_its_code_and_passes_only_the_bounds_it_has() {
-        let both = |range: i64| {
-            vec![
-                (MAX_ARG.to_owned(), MessageArg::Int(range + 1)),
-                (MIN_ARG.to_owned(), MessageArg::Int(range)),
-            ]
-        };
-        let min_only = vec![(MIN_ARG.to_owned(), MessageArg::Int(3))];
-        let max_only = vec![(MAX_ARG.to_owned(), MessageArg::Int(9))];
-        for (wrap, codes) in [
-            (
-                ConfigReason::OutOfRange as fn(ValueBounds) -> ConfigReason,
-                [BETWEEN, AT_LEAST, AT_MOST],
-            ),
-            (
-                ConfigReason::LengthOutOfRange,
-                [LENGTH_BETWEEN, LENGTH_AT_LEAST, LENGTH_AT_MOST],
-            ),
-            (
-                ConfigReason::CountOutOfRange,
-                [COUNT_BETWEEN, COUNT_AT_LEAST, COUNT_AT_MOST],
-            ),
-        ] {
-            let [between, at_least, at_most] = codes;
-            for (bounds, code, args) in [
-                (ValueBounds::between(1, 2), between, both(1)),
-                (ValueBounds::at_least(3), at_least, min_only.clone()),
-                (ValueBounds::at_most(9), at_most, max_only.clone()),
-                (UNBOUNDED, OUT_OF_RANGE, Vec::new()),
-            ] {
-                let message = rendered(&wrap(bounds));
+    mod problem_message {
+        use super::*;
 
-                assert_eq!(message.code(), &code);
-                assert_eq!(int_args(&message), args, "{bounds:?}");
-            }
+        #[test]
+        fn whole_problem_is_its_reason_message_unwrapped() {
+            let reason = ConfigReason::any_of(["a"]);
+
+            assert_eq!(
+                ConfigProblem::whole(reason.clone()).message(verbatim_names),
+                rendered(&reason)
+            );
         }
-    }
 
-    #[test]
-    fn invalid_choice_lists_the_choices_as_verbatim_text() {
-        let message = rendered(&ConfigReason::choices(["public", "unlisted"]));
+        #[test]
+        fn field_problem_nests_reason_message() {
+            let reason = ConfigReason::OutOfRange(ValueBounds::at_most(5));
 
-        assert_eq!(message.code(), &INVALID_CHOICE);
-        assert_eq!(
-            message.arg(CHOICES_ARG),
-            Some(&MessageArg::Verbatim(VerbatimText::new("public, unlisted")))
-        );
-    }
+            let message = ConfigProblem::field("volume", reason.clone()).message(verbatim_names);
 
-    #[test]
-    fn any_of_required_names_its_fields_through_the_caller() {
-        let message = rendered(&ConfigReason::any_of(["title", "cost"]));
+            assert_eq!(
+                (message.code(), message.arg(PROBLEM_ARG)),
+                (
+                    &FIELD_PROBLEM,
+                    Some(&MessageArg::Message(Box::new(rendered(&reason))))
+                )
+            );
+        }
 
-        assert_eq!(message.code(), &ANY_OF_REQUIRED);
-        assert_eq!(
-            message.arg(FIELDS_ARG),
-            Some(&MessageArg::Verbatim(VerbatimText::new("title+cost")))
-        );
-    }
+        #[test]
+        fn field_problem_names_field_through_caller() {
+            let message =
+                ConfigProblem::field("volume", ConfigReason::Required).message(verbatim_names);
 
-    #[test]
-    fn a_coded_reason_renders_as_the_message_it_carries() {
-        let carried = MessageRef::new(MessageCode::from_static("probe", "own"))
-            .with_arg("n", 7_i64)
-            .with_detail(UpstreamDetail::from_redacted("cause"));
+            assert_eq!(message.arg(FIELD_ARG), Some(&verbatim("volume")));
+        }
 
-        assert_eq!(rendered(&ConfigReason::Coded(carried.clone())), carried);
-    }
+        #[test]
+        fn field_problem_has_no_detail_when_reason_has_none() {
+            let message =
+                ConfigProblem::field("volume", ConfigReason::Required).message(verbatim_names);
 
-    #[test]
-    fn a_whole_config_problem_is_its_reason_message_unwrapped() {
-        let reason = ConfigReason::any_of(["a"]);
+            assert!(message.detail().is_none());
+        }
 
-        assert_eq!(
-            ConfigProblem::whole(reason.clone()).message(verbatim_names),
-            rendered(&reason)
-        );
-    }
+        #[test]
+        fn field_problem_hoists_reason_detail_to_outer_message() {
+            let message =
+                ConfigProblem::field("payload", not_json("expected value")).message(verbatim_names);
 
-    #[test]
-    fn a_field_problem_nests_the_reason_message_and_names_the_field_through_the_caller() {
-        let reason = ConfigReason::OutOfRange(ValueBounds::at_most(5));
-
-        let message = ConfigProblem::field("volume", reason.clone()).message(verbatim_names);
-
-        assert_eq!(message.code(), &FIELD_PROBLEM);
-        assert_eq!(
-            message.arg(FIELD_ARG),
-            Some(&MessageArg::Verbatim(VerbatimText::new("volume")))
-        );
-        assert_eq!(
-            message.arg(PROBLEM_ARG),
-            Some(&MessageArg::Message(Box::new(rendered(&reason))))
-        );
-        assert!(message.detail().is_none());
-    }
-
-    #[test]
-    fn a_field_problem_hoists_the_reason_detail_to_the_outer_message() {
-        let message =
-            ConfigProblem::field("payload", not_json("expected value")).message(verbatim_names);
-
-        assert_eq!(
-            message.detail().map(|detail| detail.as_str()),
-            Some("expected value")
-        );
+            assert_eq!(
+                message.detail().map(|detail| detail.as_str()),
+                Some("expected value")
+            );
+        }
     }
 }

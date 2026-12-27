@@ -6,6 +6,7 @@ use forge_registry::{
 use forge_types::{
     ArgStack, AuthorAccount, BadgeImage, ChatPayload, UserBadge, Variant, VariantKind,
 };
+use rstest::rstest;
 use serde_json::{Value, json};
 
 const LOOK_NAMES: [&str; 3] = [
@@ -57,116 +58,6 @@ fn text(value: &str) -> Option<Variant> {
     Some(Variant::String(value.to_owned()))
 }
 
-#[test]
-fn every_badge_reads_as_its_label_in_the_order_the_platform_sent_it() {
-    let badges = vec![
-        UserBadge::Broadcaster,
-        UserBadge::Moderator,
-        UserBadge::Vip,
-        UserBadge::Subscriber { months: 14 },
-        UserBadge::Member {
-            level: "gold".to_owned(),
-        },
-        UserBadge::Bot,
-        UserBadge::Partner,
-        UserBadge::Premium,
-        UserBadge::Founder,
-        UserBadge::Turbo,
-        UserBadge::HypeTrain,
-        UserBadge::Bits { amount: 1000 },
-        UserBadge::BitsLeader { rank: 1 },
-    ];
-
-    let stack = look_of(&chat_line(envelope(badges, None)), None);
-
-    assert_eq!(
-        stack.get(USER_BADGES_VARIABLE).cloned(),
-        text(
-            "BROADCASTER MOD VIP SUB MEMBER BOT PARTNER PRIME FOUNDER TURBO HYPE BITS BITS-LEADER"
-        )
-    );
-}
-
-#[test]
-fn a_chatter_without_badges_publishes_an_empty_badge_list() {
-    let stack = look_of(&chat_line(envelope(Vec::new(), None)), None);
-
-    assert_eq!(stack.get(USER_BADGES_VARIABLE).cloned(), text(""));
-}
-
-#[test]
-fn the_name_color_is_the_chat_envelopes_author_color() {
-    let stack = look_of(&chat_line(envelope(Vec::new(), Some("#1E90FF"))), None);
-
-    assert_eq!(stack.get(USER_COLOR_VARIABLE).cloned(), text("#1E90FF"));
-}
-
-#[test]
-fn a_chatter_who_never_picked_a_color_publishes_an_empty_color() {
-    let stack = look_of(&chat_line(envelope(Vec::new(), None)), None);
-
-    assert_eq!(stack.get(USER_COLOR_VARIABLE).cloned(), text(""));
-}
-
-#[test]
-fn the_avatar_is_whatever_the_platform_reader_found_or_empty() {
-    let event = chat_line(envelope(Vec::new(), None));
-    for (found, published) in [
-        (
-            Some("https://cdn.example/a.png"),
-            "https://cdn.example/a.png",
-        ),
-        (None, ""),
-    ] {
-        assert_eq!(
-            look_of(&event, found).get(USER_AVATAR_VARIABLE).cloned(),
-            text(published),
-            "reader returned {found:?}"
-        );
-    }
-}
-
-#[test]
-fn a_line_without_a_readable_chat_envelope_still_publishes_every_look_name_empty() {
-    for (case, event) in [
-        (
-            "no envelope",
-            Event::new(EventSource::Kick, "kick.chat.message.sent", json!({})),
-        ),
-        (
-            "malformed envelope",
-            chat_line(json!({ "badges": "not-a-list" })),
-        ),
-    ] {
-        let stack = look_of(&event, None);
-        for name in LOOK_NAMES {
-            assert_eq!(stack.get(name).cloned(), text(""), "{case}: '{name}'");
-        }
-    }
-}
-
-#[test]
-fn the_look_names_are_declared_as_text_for_the_variable_picker() {
-    let declared: Vec<(String, VariantKind)> = TriggerVariables::new()
-        .chat_author_look(|_| None)
-        .schema()
-        .variables
-        .into_iter()
-        .map(|variable| (variable.name, variable.kind))
-        .collect();
-
-    assert_eq!(
-        declared,
-        [
-            USER_BADGES_VARIABLE,
-            USER_BADGE_IMAGES_VARIABLE,
-            USER_COLOR_VARIABLE,
-            USER_AVATAR_VARIABLE,
-        ]
-        .map(|name| (name.to_owned(), VariantKind::String))
-    );
-}
-
 fn badge_image(title: &str, url: &str) -> BadgeImage {
     BadgeImage {
         title: title.to_owned(),
@@ -174,57 +65,175 @@ fn badge_image(title: &str, url: &str) -> BadgeImage {
     }
 }
 
-#[test]
-fn the_badge_pictures_travel_from_the_chat_line_to_the_overlay_reader_in_order() {
-    let pictures = vec![
-        badge_image("Broadcaster", "https://static-cdn.jtvnw.net/badges/v1/a/2"),
-        badge_image("Subscriber", "https://static-cdn.jtvnw.net/badges/v1/b/2"),
-    ];
-    let stack = look_of(
-        &chat_line(pictured(
-            vec![UserBadge::Broadcaster, UserBadge::Subscriber { months: 3 }],
-            None,
-            pictures.clone(),
-        )),
-        None,
-    );
-
-    assert_eq!(message_badge_images(&stack), pictures);
+fn no_envelope_line() -> Event {
+    Event::new(EventSource::Kick, "kick.chat.message.sent", json!({}))
 }
 
-#[test]
-fn a_line_without_badge_pictures_reads_as_an_empty_picture_list() {
-    for (case, event) in [
-        (
-            "no pictures",
-            chat_line(envelope(vec![UserBadge::Moderator], None)),
-        ),
-        (
-            "no envelope",
-            Event::new(EventSource::Kick, "kick.chat.message.sent", json!({})),
-        ),
-    ] {
-        let stack = look_of(&event, None);
+mod badges {
+    use super::*;
+
+    #[test]
+    fn read_as_labels_in_order_platform_sent_them() {
+        let badges = vec![
+            UserBadge::Broadcaster,
+            UserBadge::Moderator,
+            UserBadge::Vip,
+            UserBadge::Subscriber { months: 14 },
+            UserBadge::Member {
+                level: "gold".to_owned(),
+            },
+            UserBadge::Bot,
+            UserBadge::Partner,
+            UserBadge::Premium,
+            UserBadge::Founder,
+            UserBadge::Turbo,
+            UserBadge::HypeTrain,
+            UserBadge::Bits { amount: 1000 },
+            UserBadge::BitsLeader { rank: 1 },
+        ];
+
+        let stack = look_of(&chat_line(envelope(badges, None)), None);
+
         assert_eq!(
-            stack.get(USER_BADGE_IMAGES_VARIABLE).cloned(),
-            text("[]"),
-            "{case}"
+            stack.get(USER_BADGES_VARIABLE).cloned(),
+            text(
+                "BROADCASTER MOD VIP SUB MEMBER BOT PARTNER PRIME FOUNDER TURBO HYPE BITS BITS-LEADER"
+            )
         );
-        assert_eq!(message_badge_images(&stack), Vec::new(), "{case}");
+    }
+
+    #[test]
+    fn publish_empty_list_when_chatter_has_none() {
+        let stack = look_of(&chat_line(envelope(Vec::new(), None)), None);
+
+        assert_eq!(stack.get(USER_BADGES_VARIABLE).cloned(), text(""));
     }
 }
 
-#[test]
-fn an_unreadable_picture_list_gives_the_overlay_no_pictures() {
-    for listed in ["", "not json", "{\"title\":\"a\"}", "[{\"title\":\"a\"}]"] {
+mod name_color {
+    use super::*;
+
+    #[test]
+    fn is_chat_envelope_author_color() {
+        let stack = look_of(&chat_line(envelope(Vec::new(), Some("#1E90FF"))), None);
+
+        assert_eq!(stack.get(USER_COLOR_VARIABLE).cloned(), text("#1E90FF"));
+    }
+
+    #[test]
+    fn is_empty_when_chatter_never_picked_one() {
+        let stack = look_of(&chat_line(envelope(Vec::new(), None)), None);
+
+        assert_eq!(stack.get(USER_COLOR_VARIABLE).cloned(), text(""));
+    }
+}
+
+mod avatar {
+    use super::*;
+
+    #[rstest]
+    #[case::found(Some("https://cdn.example/a.png"), "https://cdn.example/a.png")]
+    #[case::not_found(None, "")]
+    fn publishes_what_platform_reader_found(
+        #[case] found: Option<&'static str>,
+        #[case] published: &str,
+    ) {
+        let event = chat_line(envelope(Vec::new(), None));
+
+        assert_eq!(
+            look_of(&event, found).get(USER_AVATAR_VARIABLE).cloned(),
+            text(published)
+        );
+    }
+}
+
+mod look_names {
+    use super::*;
+
+    #[rstest]
+    #[case::no_envelope(no_envelope_line())]
+    #[case::malformed_envelope(chat_line(json!({ "badges": "not-a-list" })))]
+    fn publish_empty_without_readable_chat_envelope(#[case] event: Event) {
+        let stack = look_of(&event, None);
+
+        for name in LOOK_NAMES {
+            assert_eq!(stack.get(name).cloned(), text(""), "'{name}'");
+        }
+    }
+
+    #[test]
+    fn are_declared_as_text_for_variable_picker() {
+        let declared: Vec<(String, VariantKind)> = TriggerVariables::new()
+            .chat_author_look(|_| None)
+            .schema()
+            .variables
+            .into_iter()
+            .map(|variable| (variable.name, variable.kind))
+            .collect();
+
+        assert_eq!(
+            declared,
+            [
+                USER_BADGES_VARIABLE,
+                USER_BADGE_IMAGES_VARIABLE,
+                USER_COLOR_VARIABLE,
+                USER_AVATAR_VARIABLE,
+            ]
+            .map(|name| (name.to_owned(), VariantKind::String))
+        );
+    }
+}
+
+mod badge_pictures {
+    use super::*;
+
+    #[test]
+    fn travel_from_chat_line_to_overlay_reader_in_order() {
+        let pictures = vec![
+            badge_image("Broadcaster", "https://static-cdn.jtvnw.net/badges/v1/a/2"),
+            badge_image("Subscriber", "https://static-cdn.jtvnw.net/badges/v1/b/2"),
+        ];
+        let stack = look_of(
+            &chat_line(pictured(
+                vec![UserBadge::Broadcaster, UserBadge::Subscriber { months: 3 }],
+                None,
+                pictures.clone(),
+            )),
+            None,
+        );
+
+        assert_eq!(message_badge_images(&stack), pictures);
+    }
+
+    #[rstest]
+    #[case::no_pictures(chat_line(envelope(vec![UserBadge::Moderator], None)))]
+    #[case::no_envelope(no_envelope_line())]
+    fn publish_empty_json_list_when_line_has_none(#[case] event: Event) {
+        let stack = look_of(&event, None);
+
+        assert_eq!(stack.get(USER_BADGE_IMAGES_VARIABLE).cloned(), text("[]"));
+    }
+
+    #[rstest]
+    #[case::no_pictures(chat_line(envelope(vec![UserBadge::Moderator], None)))]
+    #[case::no_envelope(no_envelope_line())]
+    fn read_back_as_empty_when_line_has_none(#[case] event: Event) {
+        let stack = look_of(&event, None);
+
+        assert_eq!(message_badge_images(&stack), Vec::new());
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::not_json("not json")]
+    #[case::object_not_list("{\"title\":\"a\"}")]
+    #[case::item_missing_url("[{\"title\":\"a\"}]")]
+    fn read_as_empty_when_list_is_unreadable(#[case] listed: &str) {
         let stack = ArgStack::new().set(
             USER_BADGE_IMAGES_VARIABLE.to_owned(),
             Variant::String(listed.to_owned()),
         );
-        assert_eq!(
-            message_badge_images(&stack),
-            Vec::new(),
-            "listed {listed:?}"
-        );
+
+        assert_eq!(message_badge_images(&stack), Vec::new());
     }
 }

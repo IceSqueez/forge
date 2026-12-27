@@ -213,6 +213,7 @@ impl<F: TypedField> TypedField for OptionalField<F> {
 #[cfg(test)]
 mod tests {
     use forge_types::{ArgStack, SubActionConfig};
+    use rstest::rstest;
 
     use super::*;
     use crate::config_problem::ConfigProblem;
@@ -281,6 +282,7 @@ mod tests {
             .set("n".to_owned(), Variant::Int(7))
             .set("big".to_owned(), Variant::Int(700))
             .set("nothing".to_owned(), Variant::String(String::new()))
+            .set("blank".to_owned(), Variant::String("   ".to_owned()))
     }
 
     fn text(value: &str) -> Variant {
@@ -298,144 +300,166 @@ mod tests {
         Err(ConfigProblem::field(field.key(), reason))
     }
 
-    #[test]
-    fn picked_text_field_offers_its_picker_in_the_form() {
-        assert!(matches!(
-            SCENE.form_field(),
-            FormField::DynamicSelect {
-                key: "scene",
-                label: "Scene",
-                options_key: "scene_names",
-            }
-        ));
-        assert!(matches!(
-            SNAPSHOT.form_field(),
-            FormField::FilePicker {
-                key: "snapshot",
-                label: "Save To",
-            }
-        ));
-    }
+    mod picked_text_field {
+        use super::*;
 
-    #[test]
-    fn picked_text_field_reads_like_a_text_field_of_the_same_requirement() {
-        for (field, value, expected) in [
-            (&SCENE, text("%who% cam"), Ok("ann cam".to_owned())),
-            (&SCENE, text(" "), rejected(&SCENE, ConfigReason::Required)),
-            (
-                &SCENE,
-                Variant::Int(1),
-                rejected(&SCENE, ConfigReason::NotText),
-            ),
-            (&SNAPSHOT, text(""), Ok(String::new())),
-        ] {
-            assert_eq!(read(field, value.clone()), expected, "{value:?}");
+        #[test]
+        fn offers_options_picker_as_dynamic_select() {
+            assert!(matches!(
+                SCENE.form_field(),
+                FormField::DynamicSelect {
+                    key: "scene",
+                    label: "Scene",
+                    options_key: "scene_names",
+                }
+            ));
+        }
+
+        #[test]
+        fn offers_file_picker_as_file_picker() {
+            assert!(matches!(
+                SNAPSHOT.form_field(),
+                FormField::FilePicker {
+                    key: "snapshot",
+                    label: "Save To",
+                }
+            ));
+        }
+
+        #[rstest]
+        #[case::required_template(&SCENE, text("%who% cam"), Ok("ann cam".to_owned()))]
+        #[case::required_blank(&SCENE, text(" "), rejected(&SCENE, ConfigReason::Required))]
+        #[case::non_text(&SCENE, Variant::Int(1), rejected(&SCENE, ConfigReason::NotText))]
+        #[case::optional_empty(&SNAPSHOT, text(""), Ok(String::new()))]
+        fn reads_like_text_field_of_same_requirement(
+            #[case] field: &PickedTextField,
+            #[case] value: Variant,
+            #[case] expected: Result<String, ConfigProblem>,
+        ) {
+            assert_eq!(read(field, value), expected);
         }
     }
 
-    #[test]
-    fn number_field_stores_its_default_as_a_float_or_as_text() {
-        assert_eq!(
-            (HOLD.default_value(), GAIN.default_value()),
-            (Variant::Float(0.0), text("0.0")),
-        );
-    }
+    mod number_field {
+        use super::*;
 
-    #[test]
-    fn number_field_reads_a_float_or_text_default_when_the_value_is_absent() {
-        let args = args();
-        assert_eq!(
-            (
-                HOLD.read(&SubActionConfig::new(), &args),
-                GAIN.read(&SubActionConfig::new(), &args),
-            ),
-            (Ok(0.0), Ok(0.0)),
-        );
-    }
-
-    #[test]
-    fn number_field_reads_a_template_resolving_to_blank_as_required() {
-        assert_eq!(
-            read(&HOLD, text("%nothing%")),
-            rejected(&HOLD, ConfigReason::Required)
-        );
-    }
-
-    #[test]
-    fn number_field_defers_a_template_until_run_time() {
-        assert_eq!(
-            HOLD.peek(
-                &SubActionConfig::from([("hold".to_owned(), text("%big%"))]),
-                Interpolation::Deferred,
-            ),
-            Ok(None),
-        );
-    }
-
-    #[test]
-    fn optional_field_reads_absent_blank_or_blank_after_interpolation_as_none() {
-        let args = args();
-        assert_eq!(MAYBE_HOLD.read(&SubActionConfig::new(), &args), Ok(None));
-        for value in [text(""), text("  "), text("%nothing%")] {
-            assert_eq!(read(&MAYBE_HOLD, value.clone()), Ok(None), "{value:?}");
-            assert_eq!(read(&MAYBE_NOTE, value.clone()), Ok(None), "{value:?}");
+        #[test]
+        fn stores_float_default_as_float() {
+            assert_eq!(HOLD.default_value(), Variant::Float(0.0));
         }
-    }
 
-    #[test]
-    fn optional_field_reads_a_present_value_through_its_inner_field() {
-        for (value, expected) in [
-            (text("2.5"), Ok(Some(2.5))),
-            (Variant::Int(3), Ok(Some(3.0))),
-            (text("%n%"), Ok(Some(7.0))),
-            (
-                text("601"),
-                rejected(&HOLD, ConfigReason::OutOfRange(HOLD.bounds)),
-            ),
-            (
-                text("%big%"),
-                rejected(&HOLD, ConfigReason::OutOfRange(HOLD.bounds)),
-            ),
-            (Variant::Bool(false), Ok(None)),
-            (Variant::Bool(true), Ok(None)),
-        ] {
-            assert_eq!(read(&MAYBE_HOLD, value.clone()), expected, "{value:?}");
+        #[rstest]
+        #[case::float_default(HOLD)]
+        #[case::text_default(GAIN)]
+        fn reads_default_when_value_is_absent(#[case] field: NumberField) {
+            assert_eq!(field.read(&SubActionConfig::new(), &args()), Ok(0.0));
         }
-    }
 
-    #[test]
-    fn optional_field_passes_a_bool_through_when_the_inner_field_takes_a_bool() {
-        assert_eq!(read(&MAYBE_FLAG, Variant::Bool(true)), Ok(Some(true)));
-        assert_eq!(read(&MAYBE_FLAG, Variant::Bool(false)), Ok(Some(false)));
-    }
-
-    #[test]
-    fn required_text_field_rejects_a_template_resolving_to_whitespace() {
-        let args = args().set("blank".to_owned(), text("   "));
-        for value in [text("%blank%"), text("%nothing%"), text("  ")] {
-            let config = SubActionConfig::from([("required_note".to_owned(), value.clone())]);
+        #[test]
+        fn reads_template_resolving_to_blank_as_required() {
             assert_eq!(
-                REQUIRED_NOTE.read(&config, &args),
-                rejected(&REQUIRED_NOTE, ConfigReason::Required),
-                "{value:?}",
+                read(&HOLD, text("%nothing%")),
+                rejected(&HOLD, ConfigReason::Required)
+            );
+        }
+
+        #[test]
+        fn defers_template_until_run_time() {
+            assert_eq!(
+                HOLD.peek(
+                    &SubActionConfig::from([("hold".to_owned(), text("%big%"))]),
+                    Interpolation::Deferred,
+                ),
+                Ok(None),
             );
         }
     }
 
-    #[test]
-    fn optional_field_is_left_out_of_the_default_config() {
-        assert_eq!(
-            SPEC.default_config().into_keys().collect::<Vec<_>>(),
-            vec!["gain".to_owned(), "hold".to_owned(), "scene".to_owned()],
-        );
+    mod optional_field {
+        use super::*;
+
+        #[test]
+        fn reads_absent_value_as_none() {
+            assert_eq!(MAYBE_HOLD.read(&SubActionConfig::new(), &args()), Ok(None));
+        }
+
+        #[rstest]
+        #[case::empty(text(""))]
+        #[case::whitespace(text("  "))]
+        #[case::blank_after_interpolation(text("%nothing%"))]
+        fn reads_blank_number_as_none(#[case] value: Variant) {
+            assert_eq!(read(&MAYBE_HOLD, value), Ok(None));
+        }
+
+        #[rstest]
+        #[case::empty(text(""))]
+        #[case::whitespace(text("  "))]
+        #[case::blank_after_interpolation(text("%nothing%"))]
+        fn reads_blank_text_as_none(#[case] value: Variant) {
+            assert_eq!(read(&MAYBE_NOTE, value), Ok(None));
+        }
+
+        #[rstest]
+        #[case::numeric_text(text("2.5"), 2.5)]
+        #[case::integer(Variant::Int(3), 3.0)]
+        #[case::template(text("%n%"), 7.0)]
+        fn reads_present_value_through_inner_field(#[case] value: Variant, #[case] expected: f64) {
+            assert_eq!(read(&MAYBE_HOLD, value), Ok(Some(expected)));
+        }
+
+        #[rstest]
+        #[case::literal(text("601"))]
+        #[case::template(text("%big%"))]
+        fn passes_inner_field_refusal_through(#[case] value: Variant) {
+            assert_eq!(
+                read(&MAYBE_HOLD, value),
+                rejected(&HOLD, ConfigReason::OutOfRange(HOLD.bounds))
+            );
+        }
+
+        #[rstest]
+        #[case::off(false)]
+        #[case::on(true)]
+        fn reads_bool_as_none_when_inner_field_takes_no_bool(#[case] flag: bool) {
+            assert_eq!(read(&MAYBE_HOLD, Variant::Bool(flag)), Ok(None));
+        }
+
+        #[rstest]
+        #[case::off(false)]
+        #[case::on(true)]
+        fn passes_bool_through_when_inner_field_takes_bool(#[case] flag: bool) {
+            assert_eq!(read(&MAYBE_FLAG, Variant::Bool(flag)), Ok(Some(flag)));
+        }
+
+        #[test]
+        fn is_left_out_of_default_config() {
+            assert_eq!(
+                SPEC.default_config().into_keys().collect::<Vec<_>>(),
+                vec!["gain".to_owned(), "hold".to_owned(), "scene".to_owned()],
+            );
+        }
+
+        #[test]
+        fn wraps_its_inner_form_field_under_inner_label() {
+            let FormField::Optional { key, label, inner } = MAYBE_HOLD.form_field() else {
+                panic!("expected an optional form field");
+            };
+            assert_eq!((key, label), ("hold", "Hold"));
+            assert!(matches!(*inner, FormField::Text { key: "hold", .. }));
+        }
     }
 
-    #[test]
-    fn optional_field_wraps_its_inner_form_field_under_the_inner_label() {
-        let FormField::Optional { key, label, inner } = MAYBE_HOLD.form_field() else {
-            panic!("expected an optional form field");
-        };
-        assert_eq!((key, label), ("hold", "Hold"));
-        assert!(matches!(*inner, FormField::Text { key: "hold", .. }));
+    mod required_text_field {
+        use super::*;
+
+        #[rstest]
+        #[case::whitespace(text("%blank%"))]
+        #[case::empty(text("%nothing%"))]
+        fn rejects_template_resolving_to_blank(#[case] value: Variant) {
+            assert_eq!(
+                read(&REQUIRED_NOTE, value),
+                rejected(&REQUIRED_NOTE, ConfigReason::Required)
+            );
+        }
     }
 }

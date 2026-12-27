@@ -10,6 +10,8 @@ use forge_types::{
     Variant, VariantKind,
 };
 
+use rstest::rstest;
+
 use crate::fakes;
 use crate::fakes::{FakeTrigger, action, encode_chain, runner, step, trigger_of};
 
@@ -227,97 +229,6 @@ fn trigger_scope(triggers: &[TriggerInstance]) -> Vec<ScopedVariable> {
     )
 }
 
-#[test]
-fn trigger_variables_keep_declaration_order_and_leave_out_legacy_aliases() {
-    let scope = trigger_scope(&[trigger_of(ORDERED_TRIGGER)]);
-
-    assert_eq!(
-        scope,
-        vec![
-            variable(
-                "zeta",
-                Some(VariantKind::String),
-                ScopeOrigin::Trigger,
-                false
-            ),
-            variable("alpha", Some(VariantKind::Int), ScopeOrigin::Trigger, false),
-        ]
-    );
-}
-
-#[test]
-fn a_name_only_some_triggers_declare_is_marked_some_triggers_only() {
-    let scope = trigger_scope(&[trigger_of(ORDERED_TRIGGER), trigger_of(NARROW_TRIGGER)]);
-
-    let marks: Vec<(&str, bool)> = scope
-        .iter()
-        .map(|variable| (variable.name.as_str(), variable.some_triggers_only))
-        .collect();
-    assert_eq!(marks, vec![("zeta", true), ("alpha", false)]);
-}
-
-#[test]
-fn a_trigger_without_declared_variables_contributes_nothing() {
-    assert_eq!(trigger_scope(&[trigger_of(BARE_TRIGGER)]), Vec::new());
-}
-
-#[test]
-fn a_step_sees_only_the_outputs_of_the_steps_before_it() {
-    let chain = || vec![text("first"), text("second"), text("third")];
-    for (step_index, expected, case) in [
-        (0, vec![], "editing the first step"),
-        (1, vec!["first"], "editing the second step"),
-        (2, vec!["first", "second"], "editing the last step"),
-        (
-            3,
-            vec!["first", "second", "third"],
-            "adding after the chain",
-        ),
-        (
-            9,
-            vec!["first", "second", "third"],
-            "an index past the chain",
-        ),
-    ] {
-        let scope = root_scope(chain(), step_index);
-        assert_eq!(names(&scope), expected, "{case}");
-    }
-}
-
-#[test]
-fn a_disabled_step_contributes_no_outputs() {
-    for (chain, case) in [
-        (
-            vec![disabled(text("off")), text("on")],
-            "a disabled producer",
-        ),
-        (
-            vec![
-                disabled(holding(BRANCH, THEN_KEY, &[text("off")])),
-                text("on"),
-            ],
-            "a producer nested in a disabled container",
-        ),
-    ] {
-        let scope = root_scope(chain, 2);
-        assert_eq!(names(&scope), vec!["on"], "{case}");
-    }
-}
-
-#[test]
-fn outputs_produced_inside_an_earlier_steps_body_are_in_scope_after_it() {
-    let scope = root_scope(vec![holding(BRANCH, THEN_KEY, &[text("inner")])], 1);
-
-    assert_eq!(scope, vec![earlier_text("inner")]);
-}
-
-#[test]
-fn a_loop_local_is_out_of_scope_after_its_loop() {
-    let scope = root_scope(vec![looping(&[text("inner")])], 1);
-
-    assert_eq!(names(&scope), vec!["inner"]);
-}
-
 fn nested_chain() -> Vec<SubActionStep> {
     vec![
         text("before"),
@@ -344,30 +255,6 @@ fn nested_scope(action: &Action) -> Vec<ScopedVariable> {
     )
 }
 
-#[test]
-fn a_nested_step_sees_outer_earlier_steps_its_loop_locals_and_earlier_siblings() {
-    let scope = nested_scope(&action("scope", nested_chain()));
-
-    assert_eq!(
-        scope,
-        vec![
-            earlier_text("before"),
-            loop_local(),
-            earlier_text("sibling")
-        ]
-    );
-}
-
-#[test]
-fn a_disabled_enclosing_loop_lends_no_locals_to_its_body() {
-    let mut chain = nested_chain();
-    chain[1].enabled = false;
-
-    let scope = nested_scope(&action("scope", chain));
-
-    assert_eq!(names(&scope), vec!["before", "sibling"]);
-}
-
 fn random_pick_action() -> Action {
     Action {
         execution_mode: ExecutionMode::RandomPick,
@@ -386,82 +273,203 @@ fn top_level_scope(action: &Action) -> Vec<ScopedVariable> {
     )
 }
 
-#[test]
-fn a_top_level_step_of_a_random_pick_action_sees_no_sibling_outputs() {
-    assert_eq!(top_level_scope(&random_pick_action()), Vec::new());
+mod trigger_variables {
+    use super::*;
+
+    #[test]
+    fn keep_declaration_order_leaving_out_legacy_aliases() {
+        let scope = trigger_scope(&[trigger_of(ORDERED_TRIGGER)]);
+
+        assert_eq!(
+            scope,
+            vec![
+                variable(
+                    "zeta",
+                    Some(VariantKind::String),
+                    ScopeOrigin::Trigger,
+                    false
+                ),
+                variable("alpha", Some(VariantKind::Int), ScopeOrigin::Trigger, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn name_only_some_triggers_declare_is_marked_some_triggers_only() {
+        let scope = trigger_scope(&[trigger_of(ORDERED_TRIGGER), trigger_of(NARROW_TRIGGER)]);
+
+        let marks: Vec<(&str, bool)> = scope
+            .iter()
+            .map(|variable| (variable.name.as_str(), variable.some_triggers_only))
+            .collect();
+        assert_eq!(marks, vec![("zeta", true), ("alpha", false)]);
+    }
+
+    #[test]
+    fn trigger_without_declared_variables_contributes_nothing() {
+        assert_eq!(trigger_scope(&[trigger_of(BARE_TRIGGER)]), Vec::new());
+    }
+
+    #[test]
+    fn later_producer_takes_over_kind_and_origin_of_trigger_name() {
+        let action = action("scope", vec![make(MAKE_DATE, "stamp")]);
+
+        let scope = scope_of(
+            &action,
+            &[ScopeLevel {
+                chain: &action.sub_actions,
+                step_index: 1,
+            }],
+            &[trigger_of(STRING_STAMP_TRIGGER), trigger_of(NARROW_TRIGGER)],
+        );
+
+        assert_eq!(
+            scope.iter().find(|variable| variable.name == "stamp"),
+            Some(&variable(
+                "stamp",
+                Some(VariantKind::Datetime),
+                ScopeOrigin::EarlierStep,
+                false
+            ))
+        );
+    }
 }
 
-#[test]
-fn nested_levels_of_a_random_pick_action_stay_sequential() {
-    assert_eq!(
-        nested_scope(&random_pick_action()),
-        vec![loop_local(), earlier_text("sibling")]
-    );
-}
+mod earlier_steps {
+    use super::*;
 
-#[test]
-fn a_top_level_step_of_a_concurrent_action_sees_earlier_sibling_outputs() {
-    let concurrent = Action {
-        concurrent: true,
-        ..action("concurrent", nested_chain())
-    };
-    let sequential = action("sequential", nested_chain());
+    #[rstest]
+    #[case::first_step(0, vec![])]
+    #[case::second_step(1, vec!["first"])]
+    #[case::last_step(2, vec!["first", "second"])]
+    #[case::after_chain(3, vec!["first", "second", "third"])]
+    #[case::index_past_chain(9, vec!["first", "second", "third"])]
+    fn step_sees_only_outputs_of_steps_before_it(
+        #[case] step_index: usize,
+        #[case] expected: Vec<&str>,
+    ) {
+        let scope = root_scope(
+            vec![text("first"), text("second"), text("third")],
+            step_index,
+        );
 
-    let scope = top_level_scope(&concurrent);
+        assert_eq!(names(&scope), expected);
+    }
 
-    assert!(
-        !scope.is_empty(),
-        "the earlier steps must lend their outputs"
-    );
-    assert_eq!(scope, top_level_scope(&sequential));
-}
+    #[rstest]
+    #[case::disabled_producer(vec![disabled(text("off")), text("on")])]
+    #[case::producer_in_disabled_container(vec![
+        disabled(holding(BRANCH, THEN_KEY, &[text("off")])),
+        text("on"),
+    ])]
+    fn disabled_step_contributes_no_outputs(#[case] chain: Vec<SubActionStep>) {
+        let scope = root_scope(chain, 2);
 
-#[test]
-fn a_later_producer_takes_over_the_kind_and_origin_of_a_trigger_name() {
-    let action = action("scope", vec![make(MAKE_DATE, "stamp")]);
+        assert_eq!(names(&scope), vec!["on"]);
+    }
 
-    let scope = scope_of(
-        &action,
-        &[ScopeLevel {
-            chain: &action.sub_actions,
-            step_index: 1,
-        }],
-        &[trigger_of(STRING_STAMP_TRIGGER), trigger_of(NARROW_TRIGGER)],
-    );
+    #[test]
+    fn outputs_produced_inside_earlier_steps_body_are_in_scope_after_it() {
+        let scope = root_scope(vec![holding(BRANCH, THEN_KEY, &[text("inner")])], 1);
 
-    assert_eq!(
-        scope.iter().find(|variable| variable.name == "stamp"),
-        Some(&variable(
-            "stamp",
-            Some(VariantKind::Datetime),
-            ScopeOrigin::EarlierStep,
-            false
-        ))
-    );
-}
+        assert_eq!(scope, vec![earlier_text("inner")]);
+    }
 
-#[test]
-fn a_fixed_output_carries_no_kind_and_keeps_a_kind_already_known() {
-    for (chain, expected, case) in [
-        (
-            vec![step(FIXED, SubActionConfig::new(), true)],
-            None,
-            "alone",
-        ),
-        (
+    #[test]
+    fn fixed_output_alone_carries_no_kind() {
+        let scope = root_scope(vec![step(FIXED, SubActionConfig::new(), true)], 2);
+
+        assert_eq!(
+            scope
+                .iter()
+                .find(|variable| variable.name == FIXED_OUT)
+                .map(|variable| variable.kind),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn fixed_output_keeps_kind_already_known_for_same_name() {
+        let scope = root_scope(
             vec![
                 make(MAKE_DATE, FIXED_OUT),
                 step(FIXED, SubActionConfig::new(), true),
             ],
-            Some(VariantKind::Datetime),
-            "after a datetime producer of the same name",
-        ),
-    ] {
-        let scope = root_scope(chain, 2);
-        let kind = scope
-            .iter()
-            .find(|variable| variable.name == FIXED_OUT)
-            .map(|variable| variable.kind);
-        assert_eq!(kind, Some(expected), "{case}");
+            2,
+        );
+
+        assert_eq!(
+            scope
+                .iter()
+                .find(|variable| variable.name == FIXED_OUT)
+                .map(|variable| variable.kind),
+            Some(Some(VariantKind::Datetime))
+        );
+    }
+}
+
+mod loop_locals {
+    use super::*;
+
+    #[test]
+    fn loop_local_is_out_of_scope_after_its_loop() {
+        let scope = root_scope(vec![looping(&[text("inner")])], 1);
+
+        assert_eq!(names(&scope), vec!["inner"]);
+    }
+
+    #[test]
+    fn nested_step_sees_outer_steps_then_loop_locals_then_siblings() {
+        let scope = nested_scope(&action("scope", nested_chain()));
+
+        assert_eq!(
+            scope,
+            vec![
+                earlier_text("before"),
+                loop_local(),
+                earlier_text("sibling")
+            ]
+        );
+    }
+
+    #[test]
+    fn disabled_enclosing_loop_lends_no_locals_to_its_body() {
+        let mut chain = nested_chain();
+        chain[1].enabled = false;
+
+        let scope = nested_scope(&action("scope", chain));
+
+        assert_eq!(names(&scope), vec!["before", "sibling"]);
+    }
+}
+
+mod execution_mode {
+    use super::*;
+
+    #[test]
+    fn top_level_step_of_random_pick_action_sees_no_sibling_outputs() {
+        assert_eq!(top_level_scope(&random_pick_action()), Vec::new());
+    }
+
+    #[test]
+    fn nested_levels_of_random_pick_action_stay_sequential() {
+        assert_eq!(
+            nested_scope(&random_pick_action()),
+            vec![loop_local(), earlier_text("sibling")]
+        );
+    }
+
+    #[test]
+    fn top_level_step_of_concurrent_action_sees_earlier_sibling_outputs() {
+        let concurrent = Action {
+            concurrent: true,
+            ..action("concurrent", nested_chain())
+        };
+        let sequential = action("sequential", nested_chain());
+
+        let scope = top_level_scope(&concurrent);
+
+        assert!(!scope.is_empty(), "earlier steps must lend their outputs");
+        assert_eq!(scope, top_level_scope(&sequential));
     }
 }

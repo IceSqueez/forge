@@ -11,6 +11,8 @@ use forge_types::{
     Action, IntegrationId, SubActionConfig, SubActionStep, TriggerInstance, Variant,
 };
 
+use rstest::rstest;
+
 use crate::fakes::{FakeRunner, FakeTrigger, action, encode_chain, runner, step, trigger_of};
 
 const TWITCH_SEND: &str = "twitch.chat.send";
@@ -136,124 +138,6 @@ fn trigger_counts(
         .collect()
 }
 
-#[test]
-fn a_step_buried_in_nested_chains_is_attributed_to_its_integration() {
-    let raid = action(
-        "Raid",
-        vec![container(
-            vec![container(vec![owned(TWITCH_SEND, true)], true)],
-            true,
-        )],
-    );
-
-    let tally = tally(std::slice::from_ref(&raid), &[]);
-
-    assert_eq!(tally[&twitch()].actions, vec![referencing(&raid)]);
-}
-
-#[test]
-fn a_disabled_step_and_anything_nested_under_it_reference_nothing() {
-    for (steps, case) in [
-        (vec![owned(TWITCH_SEND, false)], "a disabled top-level step"),
-        (
-            vec![container(vec![owned(TWITCH_SEND, true)], false)],
-            "an enabled step inside a disabled container",
-        ),
-        (
-            vec![container(vec![owned(TWITCH_SEND, false)], true)],
-            "a disabled step inside an enabled container",
-        ),
-    ] {
-        let tally = tally(&[action("Muted", steps)], &[]);
-
-        assert!(!tally.contains_key(&twitch()), "{case}");
-    }
-}
-
-#[test]
-fn an_action_using_one_integration_in_many_steps_is_listed_once() {
-    let welcome = action(
-        "Welcome",
-        vec![
-            owned(TWITCH_SEND, true),
-            owned(TWITCH_SHOUTOUT, true),
-            container(vec![owned(TWITCH_SEND, true)], true),
-        ],
-    );
-
-    let tally = tally(std::slice::from_ref(&welcome), &[]);
-
-    assert_eq!(tally[&twitch()].actions, vec![referencing(&welcome)]);
-}
-
-#[test]
-fn an_action_reaching_two_integrations_is_listed_under_each() {
-    let go_live = action(
-        "Go live",
-        vec![
-            owned(OBS_SCENE, true),
-            container(vec![owned(TWITCH_SEND, true)], true),
-        ],
-    );
-
-    let tally = tally(std::slice::from_ref(&go_live), &[]);
-
-    for id in [twitch(), obs()] {
-        assert_eq!(tally[&id].actions, vec![referencing(&go_live)], "{id}");
-    }
-}
-
-#[test]
-fn same_named_actions_on_one_integration_each_carry_their_own_id_in_order() {
-    let first = action("Shoutout", vec![owned(TWITCH_SEND, true)]);
-    let second = action("Shoutout", vec![owned(TWITCH_SHOUTOUT, true)]);
-
-    let tally = tally(&[first.clone(), second.clone()], &[]);
-
-    assert_eq!(
-        tally[&twitch()].actions,
-        vec![referencing(&first), referencing(&second)]
-    );
-}
-
-#[test]
-fn steps_no_integration_owns_reference_nothing() {
-    let housekeeping = action(
-        "Housekeeping",
-        vec![
-            owned(CORE_LOG, true),
-            container(vec![owned(CORE_LOG, true)], true),
-        ],
-    );
-
-    assert!(tally(&[housekeeping], &[]).is_empty());
-}
-
-#[test]
-fn triggers_count_toward_the_integration_owning_their_kind() {
-    let triggers = [
-        trigger_of(TWITCH_CHAT),
-        trigger_of(TWITCH_CHAT),
-        trigger_of(OBS_SCENE_CHANGED),
-        trigger_of(CORE_TIMER),
-    ];
-
-    assert_eq!(
-        trigger_counts(tally(&[], &triggers)),
-        HashMap::from([(twitch(), 2), (obs(), 1)])
-    );
-}
-
-#[test]
-fn the_reference_total_adds_actions_and_triggers() {
-    let tally = tally(
-        &[action("Clip", vec![owned(TWITCH_SEND, true)])],
-        &[trigger_of(TWITCH_CHAT)],
-    );
-
-    assert_eq!(tally[&twitch()].total(), 2);
-}
-
 fn donation_trigger(filter: Option<&str>) -> TriggerInstance {
     let mut trigger = trigger_of(DONATION_RECEIVED_KIND);
     if let Some(service) = filter {
@@ -265,36 +149,123 @@ fn donation_trigger(filter: Option<&str>) -> TriggerInstance {
     trigger
 }
 
-#[test]
-fn an_unowned_trigger_counts_toward_the_candidates_its_service_filter_admits() {
-    let both = HashMap::from([(donatello(), 1), (monobank(), 1)]);
+mod actions {
+    use super::*;
 
-    let cases = [
-        (None, both.clone(), "no filter means any candidate"),
-        (
-            Some(""),
-            both.clone(),
-            "an empty filter means any candidate",
-        ),
-        (Some("   "), both, "a blank filter means any candidate"),
-        (
-            Some("monobank"),
-            HashMap::from([(monobank(), 1)]),
-            "a filter names exactly one candidate",
-        ),
-        (
-            Some(" donatello "),
-            HashMap::from([(donatello(), 1)]),
-            "the filter is read trimmed",
-        ),
-        (
-            Some("streamlabs"),
-            HashMap::new(),
-            "a filter naming no candidate counts nowhere",
-        ),
-    ];
+    #[test]
+    fn step_buried_in_nested_chains_is_attributed_to_its_integration() {
+        let raid = action(
+            "Raid",
+            vec![container(
+                vec![container(vec![owned(TWITCH_SEND, true)], true)],
+                true,
+            )],
+        );
 
-    for (filter, expected, case) in cases {
+        let tally = tally(std::slice::from_ref(&raid), &[]);
+
+        assert_eq!(tally[&twitch()].actions, vec![referencing(&raid)]);
+    }
+
+    #[rstest]
+    #[case::disabled_top_level_step(vec![owned(TWITCH_SEND, false)])]
+    #[case::enabled_step_in_disabled_container(vec![container(vec![owned(TWITCH_SEND, true)], false)])]
+    #[case::disabled_step_in_enabled_container(vec![container(vec![owned(TWITCH_SEND, false)], true)])]
+    fn disabled_step_references_nothing(#[case] steps: Vec<SubActionStep>) {
+        let tally = tally(&[action("Muted", steps)], &[]);
+
+        assert!(!tally.contains_key(&twitch()));
+    }
+
+    #[test]
+    fn action_using_one_integration_in_many_steps_is_listed_once() {
+        let welcome = action(
+            "Welcome",
+            vec![
+                owned(TWITCH_SEND, true),
+                owned(TWITCH_SHOUTOUT, true),
+                container(vec![owned(TWITCH_SEND, true)], true),
+            ],
+        );
+
+        let tally = tally(std::slice::from_ref(&welcome), &[]);
+
+        assert_eq!(tally[&twitch()].actions, vec![referencing(&welcome)]);
+    }
+
+    #[rstest]
+    #[case::twitch(twitch())]
+    #[case::obs(obs())]
+    fn action_reaching_two_integrations_is_listed_under_each(#[case] id: IntegrationId) {
+        let go_live = action(
+            "Go live",
+            vec![
+                owned(OBS_SCENE, true),
+                container(vec![owned(TWITCH_SEND, true)], true),
+            ],
+        );
+
+        let tally = tally(std::slice::from_ref(&go_live), &[]);
+
+        assert_eq!(tally[&id].actions, vec![referencing(&go_live)]);
+    }
+
+    #[test]
+    fn same_named_actions_on_one_integration_each_carry_their_own_id_in_order() {
+        let first = action("Shoutout", vec![owned(TWITCH_SEND, true)]);
+        let second = action("Shoutout", vec![owned(TWITCH_SHOUTOUT, true)]);
+
+        let tally = tally(&[first.clone(), second.clone()], &[]);
+
+        assert_eq!(
+            tally[&twitch()].actions,
+            vec![referencing(&first), referencing(&second)]
+        );
+    }
+
+    #[test]
+    fn steps_no_integration_owns_reference_nothing() {
+        let housekeeping = action(
+            "Housekeeping",
+            vec![
+                owned(CORE_LOG, true),
+                container(vec![owned(CORE_LOG, true)], true),
+            ],
+        );
+
+        assert!(tally(&[housekeeping], &[]).is_empty());
+    }
+}
+
+mod triggers {
+    use super::*;
+
+    #[test]
+    fn count_toward_integration_owning_their_kind() {
+        let triggers = [
+            trigger_of(TWITCH_CHAT),
+            trigger_of(TWITCH_CHAT),
+            trigger_of(OBS_SCENE_CHANGED),
+            trigger_of(CORE_TIMER),
+        ];
+
+        assert_eq!(
+            trigger_counts(tally(&[], &triggers)),
+            HashMap::from([(twitch(), 2), (obs(), 1)])
+        );
+    }
+
+    #[rstest]
+    #[case::no_filter(None, &["donatello", "monobank"])]
+    #[case::empty_filter(Some(""), &["donatello", "monobank"])]
+    #[case::blank_filter(Some("   "), &["donatello", "monobank"])]
+    #[case::filter_naming_one_candidate(Some("monobank"), &["monobank"])]
+    #[case::padded_filter(Some(" donatello "), &["donatello"])]
+    #[case::filter_naming_no_candidate(Some("streamlabs"), &[])]
+    fn unowned_trigger_counts_toward_candidates_its_service_filter_admits(
+        #[case] filter: Option<&str>,
+        #[case] admitted: &[&str],
+    ) {
         let tally = tally_references(
             &[],
             &[donation_trigger(filter)],
@@ -302,19 +273,34 @@ fn an_unowned_trigger_counts_toward_the_candidates_its_service_filter_admits() {
             &trigger_kinds(),
             &donation_services,
         );
-        assert_eq!(trigger_counts(tally), expected, "{case}");
+
+        let expected: HashMap<IntegrationId, usize> = admitted
+            .iter()
+            .map(|id| (IntegrationId::new(*id), 1))
+            .collect();
+        assert_eq!(trigger_counts(tally), expected);
+    }
+
+    #[test]
+    fn owned_trigger_ignores_unowned_candidates() {
+        let tally = tally_references(
+            &[],
+            &[trigger_of(TWITCH_CHAT)],
+            &sub_actions(),
+            &trigger_kinds(),
+            &|_| vec![donatello()],
+        );
+
+        assert_eq!(trigger_counts(tally), HashMap::from([(twitch(), 1)]));
     }
 }
 
 #[test]
-fn an_owned_trigger_ignores_the_unowned_candidates() {
-    let tally = tally_references(
-        &[],
+fn reference_total_counts_actions_plus_triggers() {
+    let tally = tally(
+        &[action("Clip", vec![owned(TWITCH_SEND, true)])],
         &[trigger_of(TWITCH_CHAT)],
-        &sub_actions(),
-        &trigger_kinds(),
-        &|_| vec![donatello()],
     );
 
-    assert_eq!(trigger_counts(tally), HashMap::from([(twitch(), 1)]));
+    assert_eq!(tally[&twitch()].total(), 2);
 }

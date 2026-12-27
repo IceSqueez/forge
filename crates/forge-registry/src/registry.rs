@@ -209,6 +209,7 @@ mod tests {
     use async_trait::async_trait;
     use forge_events::Event;
     use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     struct StubDescriptor {
@@ -378,40 +379,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn trigger_registry_register_and_get() {
-        let mut reg = TriggerRegistry::new();
-        reg.register(Box::new(StubDescriptor {
-            kind_id: "core.test",
-        }))
-        .unwrap();
-        assert!(reg.get("core.test").is_some());
-        assert!(reg.get("unknown").is_none());
-    }
-
-    #[test]
-    fn trigger_registry_duplicate_id_returns_error() {
-        let mut reg = TriggerRegistry::new();
-        reg.register(Box::new(StubDescriptor {
-            kind_id: "core.test",
-        }))
-        .unwrap();
-        let result = reg.register(Box::new(StubDescriptor {
-            kind_id: "core.test",
-        }));
-        assert!(matches!(result, Err(RegistryError::DuplicateId(id)) if id == "core.test"));
-    }
-
-    #[test]
-    fn trigger_registry_all_returns_registered_descriptors() {
-        let mut reg = TriggerRegistry::new();
-        reg.register(Box::new(StubDescriptor { kind_id: "a" }))
-            .unwrap();
-        reg.register(Box::new(StubDescriptor { kind_id: "b" }))
-            .unwrap();
-        assert_eq!(reg.all().count(), 2);
-    }
-
     struct RoleStub {
         kind_id: &'static str,
         kind_prefix: &'static str,
@@ -487,47 +454,6 @@ mod tests {
         (reg, outcomes)
     }
 
-    #[test]
-    fn a_role_contradicting_one_declared_for_the_same_events_is_refused() {
-        let (reg, outcomes) = register_roles(&[
-            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
-            (
-                "a.ban",
-                "a.chat.message",
-                Some(EventRole::RestrictionChange),
-            ),
-        ]);
-
-        assert!(matches!(
-            &outcomes[1],
-            Err(RegistryError::ConflictingEventRole { kind_id, conflicting_with })
-                if kind_id == "a.ban" && conflicting_with == "a.chat"
-        ));
-        assert!(reg.get("a.ban").is_none());
-    }
-
-    #[test]
-    fn roles_agreeing_or_filtering_different_events_all_register() {
-        let (_, outcomes) = register_roles(&[
-            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
-            ("a.command", "a.chat.message", Some(EventRole::ChatMessage)),
-            ("a.ban", "a.channel.ban", Some(EventRole::RestrictionChange)),
-        ]);
-
-        assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
-    }
-
-    #[test]
-    fn an_undeclared_role_never_conflicts_with_a_declared_one() {
-        let (_, outcomes) = register_roles(&[
-            ("a.raw", "a.chat.message", None),
-            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
-            ("a.other", "a.chat.message", None),
-        ]);
-
-        assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
-    }
-
     fn registry_of(contracts: &[(&'static str, KindPlatformContract)]) -> TriggerRegistry {
         let mut reg = TriggerRegistry::new();
         for (kind_id, contract) in contracts {
@@ -564,133 +490,253 @@ mod tests {
         )
     }
 
-    #[test]
-    fn with_chat_event_marks_a_run_of_an_event_trigger_with_its_kind() {
-        let args = chat_event_registry().with_chat_event("twitch.raid", user_args());
-
-        assert_eq!(ChatEventKind::of_run(&args), Some(ChatEventKind::Raid));
+    fn trigger_registry_with(kind_ids: &[&'static str]) -> TriggerRegistry {
+        let mut reg = TriggerRegistry::new();
+        for kind_id in kind_ids {
+            reg.register(Box::new(StubDescriptor { kind_id })).unwrap();
+        }
+        reg
     }
 
-    #[test]
-    fn with_chat_event_keeps_the_trigger_arguments_it_marks() {
-        let args = chat_event_registry().with_chat_event("twitch.raid", user_args());
-
-        assert_eq!(
-            args.get("user"),
-            Some(&forge_types::Variant::String("ann".to_owned()))
-        );
+    fn sub_action_registry_with(kind_ids: &[&'static str]) -> SubActionRegistry {
+        let mut reg = SubActionRegistry::new();
+        for kind_id in kind_ids {
+            reg.register(Box::new(StubRunner { kind_id })).unwrap();
+        }
+        reg
     }
 
-    #[test]
-    fn with_chat_event_leaves_runs_of_plain_and_unknown_triggers_untouched() {
-        let reg = chat_event_registry();
-        for kind_id in ["twitch.chat", "twitch.unregistered"] {
-            let args = reg.with_chat_event(kind_id, user_args());
-            assert_eq!(args.snapshot(), user_args().snapshot(), "{kind_id}");
+    mod trigger_registry {
+        use super::*;
+
+        #[test]
+        fn get_returns_registered_descriptor() {
+            let reg = trigger_registry_with(&["core.test"]);
+
+            assert!(reg.get("core.test").is_some());
+        }
+
+        #[test]
+        fn get_returns_none_for_unknown_id() {
+            let reg = trigger_registry_with(&["core.test"]);
+
+            assert!(reg.get("unknown").is_none());
+        }
+
+        #[test]
+        fn register_rejects_duplicate_id() {
+            let mut reg = trigger_registry_with(&["core.test"]);
+
+            let result = reg.register(Box::new(StubDescriptor {
+                kind_id: "core.test",
+            }));
+
+            assert!(matches!(result, Err(RegistryError::DuplicateId(id)) if id == "core.test"));
+        }
+
+        #[test]
+        fn all_lists_every_registered_descriptor() {
+            let reg = trigger_registry_with(&["a", "b"]);
+
+            let ids: BTreeSet<&str> = reg.all().map(|descriptor| descriptor.id()).collect();
+
+            assert_eq!(ids, BTreeSet::from(["a", "b"]));
+        }
+
+        #[test]
+        fn rejected_owned_duplicate_leaves_original_ownership_untouched() {
+            let mut reg = trigger_registry_with(&["shared"]);
+
+            let duplicate = reg
+                .owned_by(forge_types::IntegrationId::from_static("twitch"))
+                .register(Box::new(StubDescriptor { kind_id: "shared" }));
+
+            assert!(duplicate.is_err());
+            assert_eq!(reg.owning_integration("shared"), None);
         }
     }
 
-    #[test]
-    fn platforms_collects_platform_specific_contracts_deduplicated_and_ordered() {
-        use PlatformId::{Kick, Twitch, YouTube};
-        let reg = registry_of(&[
-            ("kick.chat", KindPlatformContract::PlatformSpecific(Kick)),
+    mod event_role {
+        use super::*;
+
+        const CONTRADICTING: &[(&str, &str, Option<EventRole>)] = &[
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
             (
-                "twitch.chat",
-                KindPlatformContract::PlatformSpecific(Twitch),
+                "a.ban",
+                "a.chat.message",
+                Some(EventRole::RestrictionChange),
             ),
-            (
-                "twitch.raid",
-                KindPlatformContract::PlatformSpecific(Twitch),
-            ),
-            (
-                "youtube.chat",
-                KindPlatformContract::PlatformSpecific(YouTube),
-            ),
-        ]);
+        ];
 
-        let platforms: Vec<PlatformId> = reg.platforms().into_iter().collect();
+        #[test]
+        fn register_refuses_role_contradicting_one_declared_for_same_events() {
+            let (_, outcomes) = register_roles(CONTRADICTING);
 
-        assert_eq!(platforms, vec![Twitch, YouTube, Kick]);
+            assert!(matches!(
+                &outcomes[1],
+                Err(RegistryError::ConflictingEventRole { kind_id, conflicting_with })
+                    if kind_id == "a.ban" && conflicting_with == "a.chat"
+            ));
+        }
+
+        #[test]
+        fn refused_contradicting_descriptor_stays_unregistered() {
+            let (reg, _) = register_roles(CONTRADICTING);
+
+            assert!(reg.get("a.ban").is_none());
+        }
+
+        #[rstest]
+        #[case::agreeing_roles(&[
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.command", "a.chat.message", Some(EventRole::ChatMessage)),
+        ])]
+        #[case::different_events(&[
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.ban", "a.channel.ban", Some(EventRole::RestrictionChange)),
+        ])]
+        #[case::undeclared_beside_declared(&[
+            ("a.raw", "a.chat.message", None),
+            ("a.chat", "a.chat.message", Some(EventRole::ChatMessage)),
+            ("a.other", "a.chat.message", None),
+        ])]
+        fn register_accepts_roles_that_do_not_contradict(
+            #[case] declarations: &[(&'static str, &'static str, Option<EventRole>)],
+        ) {
+            let (_, outcomes) = register_roles(declarations);
+
+            assert!(outcomes.iter().all(Result::is_ok), "{outcomes:?}");
+        }
     }
 
-    #[test]
-    fn platforms_ignores_universal_contracts() {
-        let reg = registry_of(&[
-            ("core.a", KindPlatformContract::Universal),
-            (
-                "twitch.chat",
-                KindPlatformContract::PlatformSpecific(PlatformId::Twitch),
-            ),
-        ]);
+    mod with_chat_event {
+        use super::*;
 
-        assert_eq!(
-            reg.platforms().into_iter().collect::<Vec<_>>(),
-            vec![PlatformId::Twitch]
-        );
-        assert!(
-            registry_of(&[("core.a", KindPlatformContract::Universal)])
-                .platforms()
-                .is_empty()
-        );
-        assert!(TriggerRegistry::new().platforms().is_empty());
+        #[test]
+        fn marks_run_of_event_trigger_with_its_kind() {
+            let args = chat_event_registry().with_chat_event("twitch.raid", user_args());
+
+            assert_eq!(ChatEventKind::of_run(&args), Some(ChatEventKind::Raid));
+        }
+
+        #[test]
+        fn keeps_trigger_arguments_it_marks() {
+            let args = chat_event_registry().with_chat_event("twitch.raid", user_args());
+
+            assert_eq!(
+                args.get("user"),
+                Some(&forge_types::Variant::String("ann".to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::plain_trigger("twitch.chat")]
+        #[case::unknown_trigger("twitch.unregistered")]
+        fn leaves_run_untouched_without_chat_event(#[case] kind_id: &str) {
+            let args = chat_event_registry().with_chat_event(kind_id, user_args());
+
+            assert_eq!(args.snapshot(), user_args().snapshot());
+        }
     }
 
-    #[test]
-    fn sub_action_registry_register_and_get() {
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(StubRunner {
-            kind_id: "core.log.write",
-        }))
-        .unwrap();
-        assert!(reg.get("core.log.write").is_some());
-        assert!(reg.get("unknown").is_none());
+    mod platforms {
+        use super::*;
+
+        #[test]
+        fn collects_platform_specific_contracts_deduplicated_in_platform_order() {
+            use PlatformId::{Kick, Twitch, YouTube};
+            let reg = registry_of(&[
+                ("kick.chat", KindPlatformContract::PlatformSpecific(Kick)),
+                (
+                    "twitch.chat",
+                    KindPlatformContract::PlatformSpecific(Twitch),
+                ),
+                (
+                    "twitch.raid",
+                    KindPlatformContract::PlatformSpecific(Twitch),
+                ),
+                (
+                    "youtube.chat",
+                    KindPlatformContract::PlatformSpecific(YouTube),
+                ),
+            ]);
+
+            let platforms: Vec<PlatformId> = reg.platforms().into_iter().collect();
+
+            assert_eq!(platforms, vec![Twitch, YouTube, Kick]);
+        }
+
+        #[test]
+        fn skips_universal_contracts_beside_platform_specific_ones() {
+            let reg = registry_of(&[
+                ("core.a", KindPlatformContract::Universal),
+                (
+                    "twitch.chat",
+                    KindPlatformContract::PlatformSpecific(PlatformId::Twitch),
+                ),
+            ]);
+
+            assert_eq!(
+                reg.platforms().into_iter().collect::<Vec<_>>(),
+                vec![PlatformId::Twitch]
+            );
+        }
+
+        #[rstest]
+        #[case::only_universal_contracts(registry_of(&[("core.a", KindPlatformContract::Universal)]))]
+        #[case::empty_registry(TriggerRegistry::new())]
+        fn is_empty_without_platform_specific_contracts(#[case] reg: TriggerRegistry) {
+            assert!(reg.platforms().is_empty());
+        }
     }
 
-    #[test]
-    fn sub_action_registry_duplicate_id_returns_error() {
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(StubRunner {
-            kind_id: "core.delay",
-        }))
-        .unwrap();
-        let result = reg.register(Box::new(StubRunner {
-            kind_id: "core.delay",
-        }));
-        assert!(matches!(result, Err(RegistryError::DuplicateId(id)) if id == "core.delay"));
-    }
+    mod sub_action_registry {
+        use super::*;
 
-    #[test]
-    fn sub_action_registry_all_returns_registered_runners() {
-        let mut reg = SubActionRegistry::new();
-        reg.register(Box::new(StubRunner { kind_id: "a" })).unwrap();
-        reg.register(Box::new(StubRunner { kind_id: "b" })).unwrap();
-        reg.register(Box::new(StubRunner { kind_id: "c" })).unwrap();
-        assert_eq!(reg.all().count(), 3);
-    }
+        #[test]
+        fn get_returns_registered_runner() {
+            let reg = sub_action_registry_with(&["core.log.write"]);
 
-    #[test]
-    fn a_rejected_duplicate_under_an_owner_leaves_the_original_ownership_untouched() {
-        let twitch = forge_types::IntegrationId::from_static("twitch");
-        let mut triggers = TriggerRegistry::new();
-        triggers
-            .register(Box::new(StubDescriptor { kind_id: "shared" }))
-            .unwrap();
-        let mut sub_actions = SubActionRegistry::new();
-        sub_actions
-            .register(Box::new(StubRunner { kind_id: "shared" }))
-            .unwrap();
+            assert!(reg.get("core.log.write").is_some());
+        }
 
-        let trigger_dup = triggers
-            .owned_by(twitch.clone())
-            .register(Box::new(StubDescriptor { kind_id: "shared" }));
-        let runner_dup = sub_actions
-            .owned_by(twitch)
-            .register(Box::new(StubRunner { kind_id: "shared" }));
+        #[test]
+        fn get_returns_none_for_unknown_id() {
+            let reg = sub_action_registry_with(&["core.log.write"]);
 
-        assert!(trigger_dup.is_err());
-        assert!(runner_dup.is_err());
-        assert_eq!(triggers.owning_integration("shared"), None);
-        assert_eq!(sub_actions.owning_integration("shared"), None);
+            assert!(reg.get("unknown").is_none());
+        }
+
+        #[test]
+        fn register_rejects_duplicate_id() {
+            let mut reg = sub_action_registry_with(&["core.delay"]);
+
+            let result = reg.register(Box::new(StubRunner {
+                kind_id: "core.delay",
+            }));
+
+            assert!(matches!(result, Err(RegistryError::DuplicateId(id)) if id == "core.delay"));
+        }
+
+        #[test]
+        fn all_lists_every_registered_runner() {
+            let reg = sub_action_registry_with(&["a", "b", "c"]);
+
+            let ids: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
+
+            assert_eq!(ids, BTreeSet::from(["a", "b", "c"]));
+        }
+
+        #[test]
+        fn rejected_owned_duplicate_leaves_original_ownership_untouched() {
+            let mut reg = sub_action_registry_with(&["shared"]);
+
+            let duplicate = reg
+                .owned_by(forge_types::IntegrationId::from_static("twitch"))
+                .register(Box::new(StubRunner { kind_id: "shared" }));
+
+            assert!(duplicate.is_err());
+            assert_eq!(reg.owning_integration("shared"), None);
+        }
     }
 }

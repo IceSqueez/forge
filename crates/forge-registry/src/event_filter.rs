@@ -18,66 +18,57 @@ pub fn kind_matches_prefix(kind: &str, prefix: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::kind_matches_prefix;
+    mod kind_matches_prefix {
+        use rstest::rstest;
 
-    #[test]
-    fn a_prefix_matches_its_own_kind_and_every_dotted_descendant() {
-        for (kind, prefix) in [
-            ("twitch.channel.unban", "twitch.channel.unban"),
-            ("obs.scene.changed", "obs.scene"),
-            ("obs.scene.item.enable_state_changed", "obs.scene"),
-            ("obs.scene.changed", "obs.scene."),
-            ("custom.", "custom."),
-        ] {
-            assert!(
-                kind_matches_prefix(kind, prefix),
-                "{kind:?} must match {prefix:?}"
-            );
+        use super::super::kind_matches_prefix;
+
+        #[rstest]
+        #[case::own_kind("twitch.channel.unban", "twitch.channel.unban")]
+        #[case::child("obs.scene.changed", "obs.scene")]
+        #[case::grandchild("obs.scene.item.enable_state_changed", "obs.scene")]
+        #[case::prefix_with_trailing_dot("obs.scene.changed", "obs.scene.")]
+        #[case::kind_ending_in_dot("custom.", "custom.")]
+        fn matches_own_kind_or_dotted_descendant(#[case] kind: &str, #[case] prefix: &str) {
+            assert!(kind_matches_prefix(kind, prefix));
         }
-    }
 
-    #[test]
-    fn a_prefix_never_matches_a_sibling_that_merely_extends_its_last_segment() {
-        for (kind, prefix) in [
-            (
-                "twitch.channel.chat.message_delete",
-                "twitch.channel.chat.message",
-            ),
-            (
-                "twitch.channel.unban_request.create",
-                "twitch.channel.unban",
-            ),
-            ("youtube.channel.member_gift", "youtube.channel.member"),
-            ("youtube.channel.raided", "youtube.channel.raid"),
-            ("youtube.channel.member-x", "youtube.channel.member"),
-        ] {
-            assert!(
-                !kind_matches_prefix(kind, prefix),
-                "{kind:?} must not match {prefix:?}"
-            );
+        #[rstest]
+        #[case::underscore_suffix(
+            "twitch.channel.chat.message_delete",
+            "twitch.channel.chat.message"
+        )]
+        #[case::underscore_suffix_before_child(
+            "twitch.channel.unban_request.create",
+            "twitch.channel.unban"
+        )]
+        #[case::word_suffix("youtube.channel.member_gift", "youtube.channel.member")]
+        #[case::letter_suffix("youtube.channel.raided", "youtube.channel.raid")]
+        #[case::dash_suffix("youtube.channel.member-x", "youtube.channel.member")]
+        fn never_matches_sibling_extending_last_segment(#[case] kind: &str, #[case] prefix: &str) {
+            assert!(!kind_matches_prefix(kind, prefix));
         }
-    }
 
-    #[test]
-    fn a_kind_shorter_than_or_unrelated_to_the_prefix_never_matches() {
-        for (kind, prefix) in [
-            ("twitch.channel", "twitch.channel.unban"),
-            ("obs.scene", "obs.scene."),
-            ("", "obs.scene"),
-            ("twitch.chat.message", "chat.message"),
-            ("Obs.scene.changed", "obs.scene"),
-        ] {
-            assert!(
-                !kind_matches_prefix(kind, prefix),
-                "{kind:?} must not match {prefix:?}"
-            );
+        #[rstest]
+        #[case::parent_of_prefix("twitch.channel", "twitch.channel.unban")]
+        #[case::prefix_without_trailing_dot("obs.scene", "obs.scene.")]
+        #[case::empty_kind("", "obs.scene")]
+        #[case::prefix_in_middle("twitch.chat.message", "chat.message")]
+        #[case::different_case("Obs.scene.changed", "obs.scene")]
+        fn never_matches_shorter_or_unrelated_kind(#[case] kind: &str, #[case] prefix: &str) {
+            assert!(!kind_matches_prefix(kind, prefix));
         }
-    }
 
-    #[test]
-    fn an_empty_prefix_matches_only_the_empty_kind() {
-        assert!(kind_matches_prefix("", ""));
-        assert!(!kind_matches_prefix("twitch.channel.unban", ""));
-        assert!(!kind_matches_prefix(".x", ""));
+        #[test]
+        fn empty_prefix_matches_empty_kind() {
+            assert!(kind_matches_prefix("", ""));
+        }
+
+        #[rstest]
+        #[case::dotted_kind("twitch.channel.unban")]
+        #[case::leading_dot_kind(".x")]
+        fn empty_prefix_never_matches_non_empty_kind(#[case] kind: &str) {
+            assert!(!kind_matches_prefix(kind, ""));
+        }
     }
 }

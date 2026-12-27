@@ -94,6 +94,8 @@ pub fn interpolated_text(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::config_problem::ConfigProblem;
     use forge_events::test_support::NullPublisher;
@@ -105,131 +107,138 @@ mod tests {
         c
     }
 
-    #[test]
-    fn numeric_getters_do_not_cross_coerce_between_int_and_float() {
-        assert_eq!(cfg(Variant::Int(5)).int("k"), Some(5));
-        assert_eq!(cfg(Variant::Float(5.0)).int("k"), None);
-        assert_eq!(cfg(Variant::Float(2.5)).float("k"), Some(2.5));
-        assert_eq!(cfg(Variant::Int(2)).float("k"), None);
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
     }
 
-    #[test]
-    fn optional_getters_return_none_for_absent_key() {
-        let empty = SubActionConfig::new();
-        assert_eq!(empty.str("k"), None);
-        assert_eq!(empty.str_nonempty("k"), None);
-        assert_eq!(empty.int("k"), None);
-        assert_eq!(empty.float("k"), None);
-        assert_eq!(empty.bool("k"), None);
-        assert_eq!(empty.array("k"), None);
-        assert_eq!(empty.object("k"), None);
-    }
+    mod numeric_getters {
+        use super::*;
 
-    #[test]
-    fn str_nonempty_rejects_empty_string_but_keeps_whitespace_only() {
-        assert_eq!(cfg(Variant::String(String::new())).str("k"), Some(""));
-        assert_eq!(cfg(Variant::String(String::new())).str_nonempty("k"), None);
-        assert_eq!(
-            cfg(Variant::String("   ".to_owned())).str_nonempty("k"),
-            Some("   ")
-        );
-    }
+        #[test]
+        fn int_reads_int() {
+            assert_eq!(cfg(Variant::Int(5)).int("k"), Some(5));
+        }
 
-    #[test]
-    fn require_getters_name_the_missing_field_in_the_error() {
-        let empty = SubActionConfig::new();
-        let errors = [
-            empty.require_str("k").err(),
-            empty.require_int("k").err(),
-            empty.require_float("k").err(),
-            empty.require_bool("k").err(),
-            empty.require_array("k").err(),
-            empty.require_object("k").err(),
-        ];
-        for e in errors {
-            assert!(
-                matches!(
-                    e,
-                    Some(RegistryError::InvalidConfig(ConfigProblem {
-                        field: Some(ref key),
-                        reason: ConfigReason::Required,
-                    })) if key == "k"
-                ),
-                "{e:?}"
-            );
+        #[test]
+        fn int_refuses_float() {
+            assert_eq!(cfg(Variant::Float(5.0)).int("k"), None);
+        }
+
+        #[test]
+        fn float_reads_float() {
+            assert_eq!(cfg(Variant::Float(2.5)).float("k"), Some(2.5));
+        }
+
+        #[test]
+        fn float_refuses_int() {
+            assert_eq!(cfg(Variant::Int(2)).float("k"), None);
         }
     }
 
-    #[test]
-    fn require_str_treats_a_present_empty_string_as_missing() {
-        assert!(matches!(
-            cfg(Variant::String(String::new())).require_str("k"),
-            Err(RegistryError::InvalidConfig(ConfigProblem {
-                reason: ConfigReason::Required,
-                ..
-            }))
-        ));
-        assert_eq!(
-            cfg(Variant::String("  ".to_owned()))
-                .require_str("k")
-                .unwrap(),
-            "  "
-        );
+    mod optional_getters {
+        use super::*;
+
+        #[rstest]
+        #[case::str(|c: &SubActionConfig| c.str("k").is_none())]
+        #[case::str_nonempty(|c: &SubActionConfig| c.str_nonempty("k").is_none())]
+        #[case::int(|c: &SubActionConfig| c.int("k").is_none())]
+        #[case::float(|c: &SubActionConfig| c.float("k").is_none())]
+        #[case::bool(|c: &SubActionConfig| c.bool("k").is_none())]
+        #[case::array(|c: &SubActionConfig| c.array("k").is_none())]
+        #[case::object(|c: &SubActionConfig| c.object("k").is_none())]
+        fn return_none_for_absent_key(#[case] reads_none: fn(&SubActionConfig) -> bool) {
+            assert!(reads_none(&SubActionConfig::new()));
+        }
     }
 
-    #[test]
-    fn require_getters_return_the_value_when_present_and_well_typed() {
-        assert_eq!(
-            cfg(Variant::String("v".to_owned()))
-                .require_str("k")
-                .unwrap(),
-            "v"
-        );
-        assert_eq!(cfg(Variant::Int(7)).require_int("k").unwrap(), 7);
-        assert_eq!(cfg(Variant::Float(1.5)).require_float("k").unwrap(), 1.5);
-        assert!(cfg(Variant::Bool(true)).require_bool("k").unwrap());
-        assert_eq!(
-            cfg(Variant::Array(vec![Variant::Int(1)]))
-                .require_array("k")
-                .unwrap()
-                .len(),
-            1
-        );
-        assert!(
-            cfg(Variant::Object(BTreeMap::new()))
-                .require_object("k")
-                .unwrap()
-                .is_empty()
-        );
+    mod str_nonempty {
+        use super::*;
+
+        #[test]
+        fn str_keeps_empty_string() {
+            assert_eq!(cfg(text("")).str("k"), Some(""));
+        }
+
+        #[test]
+        fn rejects_empty_string() {
+            assert_eq!(cfg(text("")).str_nonempty("k"), None);
+        }
+
+        #[test]
+        fn keeps_whitespace_only() {
+            assert_eq!(cfg(text("   ")).str_nonempty("k"), Some("   "));
+        }
     }
 
-    #[test]
-    fn interpolated_text_interpolates_trims_and_drops_blank_or_non_string_values() {
-        let stack = ArgStack::new()
-            .set(
-                "user_name".to_owned(),
-                Variant::String("  Alice ".to_owned()),
-            )
-            .set("blank".to_owned(), Variant::String("   ".to_owned()));
-        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+    mod require_getters {
+        use super::*;
 
-        for (config, expected) in [
-            (
-                cfg(Variant::String("%user_name%".to_owned())),
-                Some("Alice"),
-            ),
-            (cfg(Variant::String("  Олена  ".to_owned())), Some("Олена")),
-            (cfg(Variant::String("%blank%".to_owned())), None),
-            (cfg(Variant::String("   ".to_owned())), None),
-            (cfg(Variant::String(String::new())), None),
-            (cfg(Variant::Int(7)), None),
-            (SubActionConfig::new(), None),
-        ] {
+        #[rstest]
+        #[case::str(|c: &SubActionConfig| c.require_str("k").err())]
+        #[case::int(|c: &SubActionConfig| c.require_int("k").err())]
+        #[case::float(|c: &SubActionConfig| c.require_float("k").err())]
+        #[case::bool(|c: &SubActionConfig| c.require_bool("k").err())]
+        #[case::array(|c: &SubActionConfig| c.require_array("k").err())]
+        #[case::object(|c: &SubActionConfig| c.require_object("k").err())]
+        fn name_missing_field_in_error(
+            #[case] require: fn(&SubActionConfig) -> Option<RegistryError>,
+        ) {
+            assert!(matches!(
+                require(&SubActionConfig::new()),
+                Some(RegistryError::InvalidConfig(ConfigProblem {
+                    field: Some(ref key),
+                    reason: ConfigReason::Required,
+                })) if key == "k"
+            ));
+        }
+
+        #[test]
+        fn require_str_treats_present_empty_string_as_missing() {
+            assert!(matches!(
+                cfg(text("")).require_str("k"),
+                Err(RegistryError::InvalidConfig(ConfigProblem {
+                    reason: ConfigReason::Required,
+                    ..
+                }))
+            ));
+        }
+
+        #[test]
+        fn require_str_keeps_whitespace_only() {
+            assert_eq!(cfg(text("  ")).require_str("k").ok(), Some("  "));
+        }
+    }
+
+    mod interpolated_text {
+        use super::*;
+
+        #[rstest]
+        #[case::interpolates_and_trims_reference(cfg(text("%user_name%")), "Alice")]
+        #[case::trims_literal(cfg(text("  Олена  ")), "Олена")]
+        fn reads_trimmed_interpolated_text(
+            #[case] config: SubActionConfig,
+            #[case] expected: &str,
+        ) {
+            let stack = ArgStack::new().set("user_name".to_owned(), text("  Alice "));
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
             assert_eq!(
-                interpolated_text(&config, "k", &ctx).as_deref(),
-                expected,
-                "config {config:?}"
+                super::super::interpolated_text(&config, "k", &ctx).as_deref(),
+                Some(expected)
             );
+        }
+
+        #[rstest]
+        #[case::blank_after_interpolation(cfg(text("%blank%")))]
+        #[case::whitespace(cfg(text("   ")))]
+        #[case::empty(cfg(text("")))]
+        #[case::non_string(cfg(Variant::Int(7)))]
+        #[case::absent(SubActionConfig::new())]
+        fn returns_none_for_blank_or_non_string_value(#[case] config: SubActionConfig) {
+            let stack = ArgStack::new().set("blank".to_owned(), text("   "));
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+
+            assert_eq!(super::super::interpolated_text(&config, "k", &ctx), None);
         }
     }
 }

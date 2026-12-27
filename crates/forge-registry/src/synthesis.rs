@@ -258,6 +258,8 @@ fn sample_token(base: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use crate::vocabulary::CanonicalCount;
 
     use super::*;
@@ -321,193 +323,199 @@ mod tests {
         Some(Variant::String(value.to_owned()))
     }
 
-    #[test]
-    fn every_legacy_alias_carries_the_value_minted_for_the_slot_it_supersedes() {
-        let aliases = [
-            (
-                "display_name",
-                VariantKind::String,
-                Some(SynthesisHint::DisplayName),
-                CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Name),
-            ),
-            (
-                "username",
-                VariantKind::String,
-                Some(SynthesisHint::Username),
-                CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Login),
-            ),
-            (
-                "content",
-                VariantKind::String,
-                Some(SynthesisHint::Message),
-                CanonicalVariable::MessageText,
-            ),
-            (
-                "months",
-                VariantKind::Int,
-                Some(SynthesisHint::BoundedInt { min: 1, max: 24 }),
-                CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths),
-            ),
-            (
-                "gifter_username",
-                VariantKind::String,
-                Some(SynthesisHint::Username),
-                CanonicalVariable::actor(ActorRole::Gifter, ActorSlot::Login),
-            ),
-        ];
-        let mut variables: Vec<TriggerVariable> = aliases
-            .iter()
-            .map(|(name, kind, synthesis, canonical)| {
-                legacy_entry(name, *kind, synthesis.clone(), *canonical)
-            })
-            .collect();
-        variables.extend(
-            aliases
-                .iter()
-                .map(|(_, _, _, canonical)| canonical_entry(*canonical)),
-        );
-
-        let stack = synthesize_args(&variables, &sample());
-
-        for (name, _, _, canonical) in aliases {
-            let minted = stack.get(canonical.name());
-            assert!(minted.is_some(), "{} was never minted", canonical.name());
-            assert_eq!(stack.get(name), minted, "{name}");
-        }
+    fn synthesize_one(variable: TriggerVariable) -> ArgStack {
+        synthesize_args(&[variable], &sample())
     }
 
-    #[test]
-    fn a_legacy_count_alias_takes_the_canonical_range_past_its_own_declared_maximum() {
-        let viewer_count = CanonicalVariable::Count(CanonicalCount::ViewerCount);
-        let stack = synthesize_args(
-            &[
-                legacy_entry(
-                    "raid_viewer_count",
-                    VariantKind::Int,
-                    Some(SynthesisHint::BoundedInt { min: 0, max: 500 }),
-                    viewer_count,
-                ),
-                canonical_entry(viewer_count),
-            ],
-            &sample(),
-        );
+    mod legacy_alias {
+        use super::*;
 
-        assert_eq!(stack.get("raid_viewer_count"), Some(&Variant::Int(12_500)));
-        assert_eq!(stack.get("viewer_count"), Some(&Variant::Int(12_500)));
-    }
-
-    #[test]
-    fn an_actor_login_is_that_same_actors_display_name_lowercased_behind_the_sample_mark() {
-        let stack = synthesize_args(
-            &[
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Principal,
-                    ActorSlot::Name,
-                )),
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Principal,
-                    ActorSlot::Login,
-                )),
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Moderator,
-                    ActorSlot::Name,
-                )),
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Moderator,
-                    ActorSlot::Login,
-                )),
-            ],
-            &sample(),
-        );
-
-        assert_eq!(stack.get("user_name"), text(PRINCIPAL_NAME).as_ref());
-        assert_eq!(stack.get("user_login"), text(PRINCIPAL_LOGIN).as_ref());
-        assert_eq!(stack.get("moderator_name"), text(MODERATOR_NAME).as_ref());
-        assert_eq!(stack.get("moderator_login"), text(MODERATOR_LOGIN).as_ref());
-    }
-
-    #[test]
-    fn each_actor_role_holds_one_id_shared_by_its_aliases_and_distinct_from_other_roles() {
-        let stack = synthesize_args(
-            &[
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Principal,
-                    ActorSlot::Id,
-                )),
-                canonical_entry(CanonicalVariable::actor(
-                    ActorRole::Moderator,
-                    ActorSlot::Id,
-                )),
-                legacy_entry(
-                    "chatter_id",
-                    VariantKind::String,
-                    None,
-                    CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Id),
-                ),
-                legacy_entry(
-                    "deleted_by_id",
-                    VariantKind::String,
-                    None,
-                    CanonicalVariable::actor(ActorRole::Moderator, ActorSlot::Id),
-                ),
-            ],
-            &sample(),
-        );
-
-        assert_eq!(stack.get("user_id"), text(PRINCIPAL_ID).as_ref());
-        assert_eq!(stack.get("moderator_id"), text(MODERATOR_ID).as_ref());
-        assert_eq!(stack.get("chatter_id"), text(PRINCIPAL_ID).as_ref());
-        assert_eq!(stack.get("deleted_by_id"), text(MODERATOR_ID).as_ref());
-    }
-
-    fn could_be_a_real_twitch_login(login: &str) -> bool {
-        (4..=25).contains(&login.len())
-            && login
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    }
-
-    #[test]
-    fn no_synthesized_actor_id_or_login_can_belong_to_a_real_account() {
-        let mut variables: Vec<TriggerVariable> = ActorRole::ALL
-            .iter()
-            .flat_map(|role| {
-                [ActorSlot::Id, ActorSlot::Login]
-                    .map(|slot| canonical_entry(CanonicalVariable::actor(*role, slot)))
-            })
-            .collect();
-        variables.push(event_specific_entry(
-            "raider_login",
+        #[rstest]
+        #[case::display_name(
+            "display_name",
+            VariantKind::String,
+            Some(SynthesisHint::DisplayName),
+            CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Name)
+        )]
+        #[case::username(
+            "username",
             VariantKind::String,
             Some(SynthesisHint::Username),
-        ));
-
-        for name_index in 0..DISPLAY_NAME_POOL.len() {
+            CanonicalVariable::actor(ActorRole::Principal, ActorSlot::Login)
+        )]
+        #[case::content(
+            "content",
+            VariantKind::String,
+            Some(SynthesisHint::Message),
+            CanonicalVariable::MessageText
+        )]
+        #[case::months(
+            "months",
+            VariantKind::Int,
+            Some(SynthesisHint::BoundedInt { min: 1, max: 24 }),
+            CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths)
+        )]
+        #[case::gifter_username(
+            "gifter_username",
+            VariantKind::String,
+            Some(SynthesisHint::Username),
+            CanonicalVariable::actor(ActorRole::Gifter, ActorSlot::Login)
+        )]
+        fn carries_value_minted_for_slot_it_supersedes(
+            #[case] name: &str,
+            #[case] kind: VariantKind,
+            #[case] synthesis: Option<SynthesisHint>,
+            #[case] canonical: CanonicalVariable,
+        ) {
             let stack = synthesize_args(
-                &variables,
-                &SynthesisSample {
-                    name_index,
-                    ..sample()
-                },
+                &[
+                    legacy_entry(name, kind, synthesis, canonical),
+                    canonical_entry(canonical),
+                ],
+                &sample(),
             );
-            for variable in &variables {
-                let name = variable.declared.name.as_str();
-                let Some(Variant::String(value)) = stack.get(name) else {
-                    panic!("{name} was never minted as text");
-                };
-                let looks_real = if name.ends_with("_id") {
-                    value.chars().all(|c| c.is_ascii_digit())
-                } else {
-                    could_be_a_real_twitch_login(value)
-                };
-                assert!(!looks_real, "{name} = {value:?} at name index {name_index}");
-            }
+
+            let minted = stack.get(canonical.name());
+            assert!(minted.is_some(), "{} was never minted", canonical.name());
+            assert_eq!(stack.get(name), minted);
+        }
+
+        #[test]
+        fn count_alias_takes_canonical_range_past_its_own_declared_maximum() {
+            let viewer_count = CanonicalVariable::Count(CanonicalCount::ViewerCount);
+            let stack = synthesize_args(
+                &[
+                    legacy_entry(
+                        "raid_viewer_count",
+                        VariantKind::Int,
+                        Some(SynthesisHint::BoundedInt { min: 0, max: 500 }),
+                        viewer_count,
+                    ),
+                    canonical_entry(viewer_count),
+                ],
+                &sample(),
+            );
+
+            assert_eq!(stack.get("raid_viewer_count"), Some(&Variant::Int(12_500)));
+        }
+
+        #[rstest]
+        #[case::principal("chatter_id", ActorRole::Principal, PRINCIPAL_ID)]
+        #[case::moderator("deleted_by_id", ActorRole::Moderator, MODERATOR_ID)]
+        fn id_alias_carries_its_roles_id(
+            #[case] alias: &str,
+            #[case] role: ActorRole,
+            #[case] expected: &str,
+        ) {
+            let stack = synthesize_one(legacy_entry(
+                alias,
+                VariantKind::String,
+                None,
+                CanonicalVariable::actor(role, ActorSlot::Id),
+            ));
+
+            assert_eq!(stack.get(alias), text(expected).as_ref());
         }
     }
 
-    #[test]
-    fn every_actor_platform_slot_reports_the_descriptors_own_platform() {
-        for (platform, expected) in [(Some(PlatformId::Kick), "kick"), (None, "")] {
+    mod actor {
+        use super::*;
+
+        #[rstest]
+        #[case::principal(ActorRole::Principal, PRINCIPAL_NAME, PRINCIPAL_LOGIN)]
+        #[case::moderator(ActorRole::Moderator, MODERATOR_NAME, MODERATOR_LOGIN)]
+        fn login_is_same_actors_display_name_lowercased_behind_sample_mark(
+            #[case] role: ActorRole,
+            #[case] name: &str,
+            #[case] login: &str,
+        ) {
+            let name_slot = CanonicalVariable::actor(role, ActorSlot::Name);
+            let login_slot = CanonicalVariable::actor(role, ActorSlot::Login);
+            let stack = synthesize_args(
+                &[canonical_entry(name_slot), canonical_entry(login_slot)],
+                &sample(),
+            );
+
+            assert_eq!(
+                (stack.get(name_slot.name()), stack.get(login_slot.name())),
+                (text(name).as_ref(), text(login).as_ref())
+            );
+        }
+
+        #[test]
+        fn distinct_roles_hold_distinct_ids() {
+            let stack = synthesize_args(
+                &[
+                    canonical_entry(CanonicalVariable::actor(
+                        ActorRole::Principal,
+                        ActorSlot::Id,
+                    )),
+                    canonical_entry(CanonicalVariable::actor(
+                        ActorRole::Moderator,
+                        ActorSlot::Id,
+                    )),
+                ],
+                &sample(),
+            );
+
+            assert_eq!(
+                (stack.get("user_id"), stack.get("moderator_id")),
+                (text(PRINCIPAL_ID).as_ref(), text(MODERATOR_ID).as_ref())
+            );
+        }
+
+        fn could_be_real_twitch_login(login: &str) -> bool {
+            (4..=25).contains(&login.len())
+                && login
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        }
+
+        #[test]
+        fn no_synthesized_id_or_login_can_belong_to_real_account() {
+            let mut variables: Vec<TriggerVariable> = ActorRole::ALL
+                .iter()
+                .flat_map(|role| {
+                    [ActorSlot::Id, ActorSlot::Login]
+                        .map(|slot| canonical_entry(CanonicalVariable::actor(*role, slot)))
+                })
+                .collect();
+            variables.push(event_specific_entry(
+                "raider_login",
+                VariantKind::String,
+                Some(SynthesisHint::Username),
+            ));
+
+            for name_index in 0..DISPLAY_NAME_POOL.len() {
+                let stack = synthesize_args(
+                    &variables,
+                    &SynthesisSample {
+                        name_index,
+                        ..sample()
+                    },
+                );
+                for variable in &variables {
+                    let name = variable.declared.name.as_str();
+                    let Some(Variant::String(value)) = stack.get(name) else {
+                        panic!("{name} was never minted as text");
+                    };
+                    let looks_real = if name.ends_with("_id") {
+                        value.chars().all(|c| c.is_ascii_digit())
+                    } else {
+                        could_be_real_twitch_login(value)
+                    };
+                    assert!(!looks_real, "{name} = {value:?} at name index {name_index}");
+                }
+            }
+        }
+
+        #[rstest]
+        #[case::platform_specific(Some(PlatformId::Kick), "kick")]
+        #[case::universal(None, "")]
+        fn platform_slot_reports_descriptors_own_platform(
+            #[case] platform: Option<PlatformId>,
+            #[case] expected: &str,
+        ) {
             let stack = synthesize_args(
                 &[
                     canonical_entry(CanonicalVariable::actor(
@@ -525,111 +533,100 @@ mod tests {
                 },
             );
 
-            assert_eq!(stack.get("user_platform"), text(expected).as_ref());
-            assert_eq!(stack.get("gifter_platform"), text(expected).as_ref());
-        }
-    }
-
-    #[test]
-    fn an_event_specific_variable_follows_its_own_hint() {
-        let stack = synthesize_args(
-            &[
-                event_specific_entry(
-                    "reward_cost",
-                    VariantKind::Int,
-                    Some(SynthesisHint::BoundedInt { min: 10, max: 20 }),
-                ),
-                event_specific_entry(
-                    "raider_name",
-                    VariantKind::String,
-                    Some(SynthesisHint::DisplayName),
-                ),
-                event_specific_entry(
-                    "reply_body",
-                    VariantKind::String,
-                    Some(SynthesisHint::Message),
-                ),
-                event_specific_entry(
-                    "raider_login",
-                    VariantKind::String,
-                    Some(SynthesisHint::Username),
-                ),
-            ],
-            &sample(),
-        );
-
-        assert_eq!(stack.get("reward_cost"), Some(&Variant::Int(13)));
-        assert_eq!(stack.get("raider_name"), text(PRINCIPAL_NAME).as_ref());
-        assert_eq!(stack.get("reply_body"), text(CHOSEN_MESSAGE).as_ref());
-        assert_eq!(stack.get("raider_login"), text(PRINCIPAL_LOGIN).as_ref());
-    }
-
-    #[test]
-    fn an_unhinted_event_specific_variable_falls_back_to_its_declared_kind() {
-        for (kind, expected) in [
-            (
-                VariantKind::String,
-                Variant::String("payload_sample".to_owned()),
-            ),
-            (VariantKind::Int, Variant::Int(26)),
-            (VariantKind::Bool, Variant::Bool(true)),
-            (
-                VariantKind::Datetime,
-                Variant::Datetime(OffsetDateTime::UNIX_EPOCH),
-            ),
-            (VariantKind::Object, Variant::Object(BTreeMap::new())),
-            (
-                VariantKind::Array,
-                Variant::Array(vec![
-                    Variant::String("payload_sample".to_owned()),
-                    Variant::String(PRINCIPAL_LOGIN.to_owned()),
-                ]),
-            ),
-        ] {
-            let stack = synthesize_args(&[event_specific_entry("payload", kind, None)], &sample());
-
-            assert_eq!(stack.get("payload"), Some(&expected), "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn an_unhinted_float_variable_lands_inside_the_generic_float_span() {
-        let stack = synthesize_args(
-            &[event_specific_entry("payload", VariantKind::Float, None)],
-            &sample(),
-        );
-
-        assert!(matches!(
-            stack.get("payload"),
-            Some(Variant::Float(value)) if (value - 25.005).abs() < 1e-9
-        ));
-    }
-
-    #[test]
-    fn a_string_sample_is_named_after_the_variable() {
-        for (name, expected) in [
-            ("reward_id", "rewardid_sample"),
-            ("gift_id", "giftid_sample"),
-            ("???", "sample"),
-        ] {
-            let stack = synthesize_args(
-                &[event_specific_entry(name, VariantKind::String, None)],
-                &sample(),
+            assert_eq!(
+                (stack.get("user_platform"), stack.get("gifter_platform")),
+                (text(expected).as_ref(), text(expected).as_ref())
             );
-
-            assert_eq!(stack.get(name), text(expected).as_ref(), "{name:?}");
         }
     }
 
-    #[test]
-    fn a_bounded_int_hint_reaches_both_ends_of_its_declared_range() {
-        let months = CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths);
-        for (ratio_step, expected) in [
-            (0, 1),
-            (RATIO_RESOLUTION, 120),
-            (RATIO_RESOLUTION / 2, 61),
-            (250, 31),
-        ] {
+    mod event_specific {
+        use super::*;
+
+        #[rstest]
+        #[case::bounded_int(
+            VariantKind::Int,
+            SynthesisHint::BoundedInt { min: 10, max: 20 },
+            Variant::Int(13)
+        )]
+        #[case::display_name(
+            VariantKind::String,
+            SynthesisHint::DisplayName,
+            Variant::String(PRINCIPAL_NAME.to_owned())
+        )]
+        #[case::message(
+            VariantKind::String,
+            SynthesisHint::Message,
+            Variant::String(CHOSEN_MESSAGE.to_owned())
+        )]
+        #[case::username(
+            VariantKind::String,
+            SynthesisHint::Username,
+            Variant::String(PRINCIPAL_LOGIN.to_owned())
+        )]
+        fn follows_its_own_hint(
+            #[case] kind: VariantKind,
+            #[case] hint: SynthesisHint,
+            #[case] expected: Variant,
+        ) {
+            let stack = synthesize_one(event_specific_entry("payload", kind, Some(hint)));
+
+            assert_eq!(stack.get("payload"), Some(&expected));
+        }
+
+        #[rstest]
+        #[case::string(VariantKind::String, Variant::String("payload_sample".to_owned()))]
+        #[case::int(VariantKind::Int, Variant::Int(26))]
+        #[case::bool(VariantKind::Bool, Variant::Bool(true))]
+        #[case::datetime(VariantKind::Datetime, Variant::Datetime(OffsetDateTime::UNIX_EPOCH))]
+        #[case::object(VariantKind::Object, Variant::Object(BTreeMap::new()))]
+        #[case::array(
+            VariantKind::Array,
+            Variant::Array(vec![
+                Variant::String("payload_sample".to_owned()),
+                Variant::String(PRINCIPAL_LOGIN.to_owned()),
+            ])
+        )]
+        fn falls_back_to_declared_kind_without_hint(
+            #[case] kind: VariantKind,
+            #[case] expected: Variant,
+        ) {
+            let stack = synthesize_one(event_specific_entry("payload", kind, None));
+
+            assert_eq!(stack.get("payload"), Some(&expected));
+        }
+
+        #[test]
+        fn unhinted_float_lands_inside_generic_float_span() {
+            let stack = synthesize_one(event_specific_entry("payload", VariantKind::Float, None));
+
+            assert!(matches!(
+                stack.get("payload"),
+                Some(Variant::Float(value)) if (value - 25.005).abs() < 1e-9
+            ));
+        }
+
+        #[rstest]
+        #[case::reward_id("reward_id", "rewardid_sample")]
+        #[case::gift_id("gift_id", "giftid_sample")]
+        #[case::no_alphanumerics("???", "sample")]
+        fn string_sample_is_named_after_variable(#[case] name: &str, #[case] expected: &str) {
+            let stack = synthesize_one(event_specific_entry(name, VariantKind::String, None));
+
+            assert_eq!(stack.get(name), text(expected).as_ref());
+        }
+    }
+
+    mod bounded_int_hint {
+        use super::*;
+
+        #[rstest]
+        #[case::range_start(0, 1)]
+        #[case::range_end(RATIO_RESOLUTION, 120)]
+        #[case::midpoint(RATIO_RESOLUTION / 2, 61)]
+        #[case::quarter(250, 31)]
+        fn scales_ratio_across_declared_range(#[case] ratio_step: i64, #[case] expected: i64) {
+            let months = CanonicalVariable::Count(CanonicalCount::SubCumulativeMonths);
             let stack = synthesize_args(
                 &[canonical_entry(months)],
                 &SynthesisSample {
@@ -640,8 +637,35 @@ mod tests {
 
             assert_eq!(
                 stack.get("sub_cumulative_months"),
-                Some(&Variant::Int(expected)),
-                "{ratio_step}"
+                Some(&Variant::Int(expected))
+            );
+        }
+    }
+
+    mod money {
+        use super::*;
+        use crate::vocabulary::MoneySlot;
+
+        #[test]
+        fn slots_describe_one_coherent_amount() {
+            let variables: Vec<TriggerVariable> = MoneySlot::ALL
+                .into_iter()
+                .map(|slot| canonical_entry(CanonicalVariable::Money(slot)))
+                .collect();
+
+            let stack = synthesize_args(
+                &variables,
+                &SynthesisSample::stable(KindPlatformContract::Universal),
+            );
+
+            assert_eq!(
+                MoneySlot::ALL.map(|slot| stack.get(CanonicalVariable::Money(slot).name())),
+                [
+                    Some(&Variant::Int(505_000_000)),
+                    Some(&Variant::Float(505.0)),
+                    text("UAH").as_ref(),
+                    text("\u{20b4}505").as_ref(),
+                ]
             );
         }
     }

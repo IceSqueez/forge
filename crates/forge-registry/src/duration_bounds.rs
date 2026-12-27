@@ -172,6 +172,8 @@ impl DurationBounds {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const POLL: DurationBounds = DurationBounds::in_millis(100, 30_000);
@@ -190,239 +192,265 @@ mod tests {
         bounds.fitting_units().map(|unit| unit.value).collect()
     }
 
-    #[test]
-    fn fitting_units_offer_only_units_holding_a_whole_amount_inside_the_bounds() {
-        for (bounds, expected) in [
-            (DurationBounds::in_millis(100, 59_999), vec![MS, SEC]),
-            (DurationBounds::in_millis(100, 60_000), vec![MS, SEC, MIN]),
-            (
-                DurationBounds::in_millis(100, 3_600_000),
-                vec![MS, SEC, MIN, HOUR],
-            ),
-            (
-                DurationBounds::in_millis(100, 86_399_999),
-                vec![MS, SEC, MIN, HOUR],
-            ),
-            (
-                DurationBounds::in_millis(100, 86_400_000),
-                vec![MS, SEC, MIN, HOUR, DAY],
-            ),
-        ] {
-            assert_eq!(unit_values(bounds), expected, "{bounds:?}");
+    mod fitting_units {
+        use super::*;
+
+        #[rstest]
+        #[case::below_one_minute(DurationBounds::in_millis(100, 59_999), vec![MS, SEC])]
+        #[case::one_minute(DurationBounds::in_millis(100, 60_000), vec![MS, SEC, MIN])]
+        #[case::one_hour(DurationBounds::in_millis(100, 3_600_000), vec![MS, SEC, MIN, HOUR])]
+        #[case::below_one_day_in_millis(
+            DurationBounds::in_millis(100, 86_399_999),
+            vec![MS, SEC, MIN, HOUR]
+        )]
+        #[case::one_day_in_millis(
+            DurationBounds::in_millis(100, 86_400_000),
+            vec![MS, SEC, MIN, HOUR, DAY]
+        )]
+        #[case::below_one_day_in_seconds(DurationBounds::in_seconds(0, 86_399), vec![SEC, MIN, HOUR])]
+        #[case::one_day_in_seconds(
+            DurationBounds::in_seconds(0, 86_400),
+            vec![SEC, MIN, HOUR, DAY]
+        )]
+        #[case::below_one_day_in_minutes(DurationBounds::in_minutes(1, 1_439), vec![MIN, HOUR])]
+        #[case::one_day_in_minutes(INTERVAL, vec![MIN, HOUR, DAY])]
+        #[case::zero_minimum(DurationBounds::in_millis(0, 60_000), vec![MS, SEC, MIN])]
+        #[case::rounded_up_minimum_past_maximum(DurationBounds::in_millis(1_500, 1_999), vec![MS])]
+        #[case::range_top_below_one_second(DurationBounds::in_millis(0, 999), vec![MS])]
+        #[case::range_top_exactly_one_second(DurationBounds::in_millis(0, 1_000), vec![MS, SEC])]
+        fn offer_only_units_holding_whole_amount_inside_bounds(
+            #[case] bounds: DurationBounds,
+            #[case] expected: Vec<&'static str>,
+        ) {
+            assert_eq!(unit_values(bounds), expected);
+        }
+
+        #[rstest]
+        #[case::seconds(DurationBounds::in_seconds(1, 600), vec![SEC, MIN])]
+        #[case::zero_range_in_seconds(DurationBounds::in_seconds(0, 0), vec![SEC])]
+        #[case::minutes(DurationBounds::in_minutes(1, 59), vec![MIN])]
+        #[case::zero_range_in_minutes(DurationBounds::in_minutes(0, 0), vec![MIN])]
+        #[case::zero_range_in_millis(DurationBounds::in_millis(0, 0), vec![MS])]
+        #[case::unbounded_seconds(COOLDOWN, vec![SEC, MIN, HOUR, DAY])]
+        fn never_offer_unit_smaller_than_stored_base(
+            #[case] bounds: DurationBounds,
+            #[case] expected: Vec<&'static str>,
+        ) {
+            assert_eq!(unit_values(bounds), expected);
         }
     }
 
-    #[test]
-    fn fitting_units_never_offer_a_unit_smaller_than_the_stored_base() {
-        for (bounds, expected) in [
-            (DurationBounds::in_seconds(1, 600), vec![SEC, MIN]),
-            (DurationBounds::in_seconds(0, 0), vec![SEC]),
-            (DurationBounds::in_minutes(1, 59), vec![MIN]),
-            (DurationBounds::in_minutes(0, 0), vec![MIN]),
-            (COOLDOWN, vec![SEC, MIN, HOUR, DAY]),
-        ] {
-            assert_eq!(unit_values(bounds), expected, "{bounds:?}");
+    mod range_for {
+        use super::*;
+
+        const MIXED: DurationBounds = DurationBounds::in_millis(1_500, 150_000);
+
+        #[rstest]
+        #[case::millis_base(MIXED, MS, 1_500..=150_000)]
+        #[case::minutes_base(INTERVAL, MIN, 1..=1_440)]
+        fn keeps_base_unit_range_exact(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] expected: RangeInclusive<i64>,
+        ) {
+            assert_eq!(bounds.range_for(unit), expected);
+        }
+
+        #[rstest]
+        #[case::millis_to_seconds(MIXED, SEC, 2)]
+        #[case::millis_to_minutes(MIXED, MIN, 1)]
+        #[case::minutes_to_hours(INTERVAL, HOUR, 1)]
+        #[case::seconds_to_minutes(BAN, MIN, 1)]
+        #[case::zero_minimum(COOLDOWN, DAY, 0)]
+        fn rounds_minimum_up_to_whole_units(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(*bounds.range_for(unit).start(), expected);
+        }
+
+        #[rstest]
+        #[case::millis_to_seconds(MIXED, SEC, 150)]
+        #[case::millis_to_minutes(MIXED, MIN, 2)]
+        #[case::minutes_to_hours(INTERVAL, HOUR, 24)]
+        #[case::minutes_to_days(INTERVAL, DAY, 1)]
+        #[case::seconds_to_minutes(BAN, MIN, 20_160)]
+        #[case::seconds_to_days(BAN, DAY, 14)]
+        #[case::unbounded_seconds_to_days(COOLDOWN, DAY, i64::MAX / 86_400)]
+        fn rounds_maximum_down_to_whole_units(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(*bounds.range_for(unit).end(), expected);
+        }
+
+        #[rstest]
+        #[case::minutes_past_millis_maximum(POLL, MIN, 100..=30_000)]
+        #[case::hours_past_millis_maximum(POLL, HOUR, 100..=30_000)]
+        #[case::unknown_unit(POLL, "weeks", 100..=30_000)]
+        #[case::empty_unit(POLL, "", 100..=30_000)]
+        #[case::seconds_below_minutes_base(INTERVAL, SEC, 1..=1_440)]
+        #[case::millis_below_minutes_base(INTERVAL, MS, 1..=1_440)]
+        #[case::millis_below_seconds_base(BAN, MS, 1..=1_209_600)]
+        fn uses_first_fitting_unit_when_unit_does_not_fit_or_is_unknown(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] expected: RangeInclusive<i64>,
+        ) {
+            assert_eq!(bounds.range_for(unit), expected);
         }
     }
 
-    #[test]
-    fn fitting_units_offer_days_only_once_the_maximum_reaches_one_whole_day() {
-        for (bounds, expected) in [
-            (DurationBounds::in_seconds(0, 86_399), vec![SEC, MIN, HOUR]),
-            (
-                DurationBounds::in_seconds(0, 86_400),
-                vec![SEC, MIN, HOUR, DAY],
-            ),
-            (DurationBounds::in_minutes(1, 1_439), vec![MIN, HOUR]),
-            (INTERVAL, vec![MIN, HOUR, DAY]),
-        ] {
-            assert_eq!(unit_values(bounds), expected, "{bounds:?}");
-        }
-    }
+    mod in_largest_exact_unit {
+        use super::*;
 
-    #[test]
-    fn fitting_units_keep_only_the_units_the_bounds_can_hold() {
-        for (label, bounds, expected) in [
-            (
-                "fitting_units_drop_a_unit_that_could_only_hold_zero",
-                DurationBounds::in_millis(0, 60_000),
-                vec![MS, SEC, MIN],
-            ),
-            (
-                "fitting_units_keep_the_smallest_unit_even_when_its_range_is_only_zero",
-                DurationBounds::in_millis(0, 0),
-                vec![MS],
-            ),
-            (
-                "fitting_units_drop_a_unit_whose_rounded_up_minimum_passes_the_maximum",
-                DurationBounds::in_millis(1_500, 1_999),
-                vec![MS],
-            ),
-        ] {
-            assert_eq!(unit_values(bounds), expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn fitting_units_offer_a_unit_whose_range_top_is_exactly_one() {
-        for (max_ms, expected) in [(999, vec![MS]), (1_000, vec![MS, SEC])] {
-            let bounds = DurationBounds::in_millis(0, max_ms);
-            assert_eq!(unit_values(bounds), expected, "max {max_ms} ms");
-        }
-    }
-
-    #[test]
-    fn range_for_rounds_the_minimum_up_and_the_maximum_down_to_whole_units() {
-        let mixed = DurationBounds::in_millis(1_500, 150_000);
-        for (bounds, unit, expected) in [
-            (mixed, MS, 1_500..=150_000),
-            (mixed, SEC, 2..=150),
-            (mixed, MIN, 1..=2),
-            (INTERVAL, MIN, 1..=1_440),
-            (INTERVAL, HOUR, 1..=24),
-            (INTERVAL, DAY, 1..=1),
-            (BAN, MIN, 1..=20_160),
-            (BAN, DAY, 1..=14),
-            (COOLDOWN, DAY, 0..=i64::MAX / 86_400),
-        ] {
-            assert_eq!(bounds.range_for(unit), expected, "{unit} in {bounds:?}");
-        }
-    }
-
-    #[test]
-    fn range_for_a_unit_that_does_not_fit_or_is_unknown_uses_the_first_fitting_unit() {
-        for (bounds, unit, expected) in [
-            (POLL, MIN, 100..=30_000),
-            (POLL, HOUR, 100..=30_000),
-            (POLL, "weeks", 100..=30_000),
-            (POLL, "", 100..=30_000),
-            (INTERVAL, SEC, 1..=1_440),
-            (INTERVAL, MS, 1..=1_440),
-            (BAN, MS, 1..=1_209_600),
-        ] {
-            assert_eq!(bounds.range_for(unit), expected, "{unit:?} in {bounds:?}");
-        }
-    }
-
-    #[test]
-    fn in_largest_exact_unit_shows_a_stored_amount_in_the_largest_fitting_unit_that_divides_it() {
-        for (bounds, stored, unit, amount) in [
-            (TIMEOUT, 1_000, SEC, 1),
-            (TIMEOUT, 60_000, MIN, 1),
-            (TIMEOUT, 90_000, SEC, 90),
-            (TIMEOUT, 1_500, MS, 1_500),
-            (TIMEOUT, 0, MS, 0),
-            (TIMEOUT, 3_600_000, MIN, 60),
-            (POLL, 60_000, SEC, 60),
-            (POLL, 500, MS, 500),
-            (TIMEOUT, -2_000, SEC, -2),
-            (BAN, 3_600, HOUR, 1),
-            (BAN, 90, SEC, 90),
-            (BAN, 120, MIN, 2),
-            (BAN, 172_800, DAY, 2),
-            (BAN, 0, SEC, 0),
-            (INTERVAL, 1_440, DAY, 1),
-            (INTERVAL, 120, HOUR, 2),
-            (INTERVAL, 90, MIN, 90),
-            (INTERVAL, 0, MIN, 0),
-            (COOLDOWN, i64::MAX, SEC, i64::MAX),
-        ] {
+        #[rstest]
+        #[case::whole_seconds_in_millis(TIMEOUT, 1_000, SEC, 1)]
+        #[case::whole_minute_in_millis(TIMEOUT, 60_000, MIN, 1)]
+        #[case::seconds_not_dividing_minute(TIMEOUT, 90_000, SEC, 90)]
+        #[case::millis_not_dividing_second(TIMEOUT, 1_500, MS, 1_500)]
+        #[case::zero_millis(TIMEOUT, 0, MS, 0)]
+        #[case::hour_past_hours_not_fitting(TIMEOUT, 3_600_000, MIN, 60)]
+        #[case::minute_past_poll_maximum(POLL, 60_000, SEC, 60)]
+        #[case::millis_below_one_second(POLL, 500, MS, 500)]
+        #[case::negative_seconds(TIMEOUT, -2_000, SEC, -2)]
+        #[case::whole_hour_in_seconds(BAN, 3_600, HOUR, 1)]
+        #[case::seconds_not_dividing_minute_in_seconds(BAN, 90, SEC, 90)]
+        #[case::whole_minutes_in_seconds(BAN, 120, MIN, 2)]
+        #[case::whole_days_in_seconds(BAN, 172_800, DAY, 2)]
+        #[case::zero_seconds(BAN, 0, SEC, 0)]
+        #[case::whole_day_in_minutes(INTERVAL, 1_440, DAY, 1)]
+        #[case::whole_hours_in_minutes(INTERVAL, 120, HOUR, 2)]
+        #[case::minutes_not_dividing_hour(INTERVAL, 90, MIN, 90)]
+        #[case::zero_minutes(INTERVAL, 0, MIN, 0)]
+        #[case::i64_max_seconds(COOLDOWN, i64::MAX, SEC, i64::MAX)]
+        fn shows_stored_amount_in_largest_fitting_unit_that_divides_it(
+            #[case] bounds: DurationBounds,
+            #[case] stored: i64,
+            #[case] unit: &str,
+            #[case] amount: i64,
+        ) {
             let shown = bounds
                 .in_largest_exact_unit(stored)
                 .map(|(unit, amount)| (unit.value, amount));
-            assert_eq!(shown, Some((unit, amount)), "{stored} in {bounds:?}");
+            assert_eq!(shown, Some((unit, amount)));
+        }
+
+        #[test]
+        fn finds_nothing_when_no_unit_fits_bounds() {
+            let inverted = DurationBounds::in_millis(5_000, 100);
+
+            assert!(inverted.in_largest_exact_unit(1_000).is_none());
         }
     }
 
-    #[test]
-    fn in_largest_exact_unit_finds_nothing_when_no_unit_fits_the_bounds() {
-        let inverted = DurationBounds::in_millis(5_000, 100);
+    mod stored_amount {
+        use super::*;
 
-        assert!(inverted.in_largest_exact_unit(1_000).is_none());
-    }
+        #[rstest]
+        #[case::millis(TIMEOUT, MS, 7, 7)]
+        #[case::seconds_in_millis(TIMEOUT, SEC, 2, 2_000)]
+        #[case::minutes_in_millis(TIMEOUT, MIN, 2, 120_000)]
+        #[case::minutes_in_seconds(BAN, MIN, 2, 120)]
+        #[case::hours_in_seconds(BAN, HOUR, 1, 3_600)]
+        #[case::days_in_seconds(BAN, DAY, 1, 86_400)]
+        #[case::hours_in_minutes(INTERVAL, HOUR, 24, 1_440)]
+        #[case::days_in_minutes(INTERVAL, DAY, 1, 1_440)]
+        fn scales_amount_by_its_unit_in_base_units(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] amount: i64,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.stored_amount(unit, amount), expected);
+        }
 
-    #[test]
-    fn stored_amount_scales_an_amount_by_its_unit_in_base_units() {
-        for (bounds, unit, amount, expected) in [
-            (TIMEOUT, MS, 7, 7),
-            (TIMEOUT, SEC, 2, 2_000),
-            (TIMEOUT, MIN, 2, 120_000),
-            (TIMEOUT, "weeks", 7, 7),
-            (BAN, MIN, 2, 120),
-            (BAN, HOUR, 1, 3_600),
-            (BAN, DAY, 1, 86_400),
-            (BAN, MS, 5, 5),
-            (INTERVAL, HOUR, 24, 1_440),
-            (INTERVAL, DAY, 1, 1_440),
-            (INTERVAL, SEC, 30, 30),
-        ] {
-            assert_eq!(
-                bounds.stored_amount(unit, amount),
-                expected,
-                "{amount} {unit:?} in {bounds:?}"
-            );
+        #[rstest]
+        #[case::unknown_unit(TIMEOUT, "weeks", 7, 7)]
+        #[case::millis_below_seconds_base(BAN, MS, 5, 5)]
+        #[case::seconds_below_minutes_base(INTERVAL, SEC, 30, 30)]
+        fn reads_amount_in_base_units_when_unit_does_not_fit(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] amount: i64,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.stored_amount(unit, amount), expected);
+        }
+
+        #[rstest]
+        #[case::i64_max_minutes(TIMEOUT, MIN, i64::MAX, i64::MAX)]
+        #[case::i64_min_minutes(TIMEOUT, MIN, i64::MIN, i64::MIN)]
+        #[case::i64_max_days(COOLDOWN, DAY, i64::MAX, i64::MAX)]
+        #[case::one_day_past_largest_exact(COOLDOWN, DAY, i64::MAX / 86_400 + 1, i64::MAX)]
+        #[case::largest_exact_days(COOLDOWN, DAY, i64::MAX / 86_400, i64::MAX / 86_400 * 86_400)]
+        fn saturates_instead_of_overflowing(
+            #[case] bounds: DurationBounds,
+            #[case] unit: &str,
+            #[case] amount: i64,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.stored_amount(unit, amount), expected);
         }
     }
 
-    #[test]
-    fn stored_amount_saturates_instead_of_overflowing() {
-        for (bounds, unit, amount, expected) in [
-            (TIMEOUT, MIN, i64::MAX, i64::MAX),
-            (TIMEOUT, MIN, i64::MIN, i64::MIN),
-            (COOLDOWN, DAY, i64::MAX, i64::MAX),
-            (COOLDOWN, DAY, i64::MAX / 86_400 + 1, i64::MAX),
-            (COOLDOWN, DAY, i64::MAX / 86_400, i64::MAX / 86_400 * 86_400),
-        ] {
-            assert_eq!(
-                bounds.stored_amount(unit, amount),
-                expected,
-                "{amount} {unit:?} in {bounds:?}"
-            );
-        }
-    }
+    mod nearest_amount_in {
+        use super::*;
 
-    #[test]
-    fn nearest_amount_in_converts_exactly_or_rounds_half_away_from_zero() {
-        for (bounds, amount, from, to, expected) in [
-            (TIMEOUT, 2, MIN, SEC, 120),
-            (TIMEOUT, 2, SEC, MS, 2_000),
-            (TIMEOUT, 120_000, MS, MIN, 2),
-            (TIMEOUT, 1_500, MS, SEC, 2),
-            (TIMEOUT, 1_499, MS, SEC, 1),
-            (TIMEOUT, 500, MS, SEC, 1),
-            (TIMEOUT, 400, MS, SEC, 0),
-            (TIMEOUT, 90, SEC, MIN, 2),
-            (TIMEOUT, -1_500, MS, SEC, -2),
-            (TIMEOUT, -400, MS, SEC, 0),
-            (BAN, 90, SEC, MIN, 2),
-            (BAN, 89, SEC, MIN, 1),
-            (BAN, 2, DAY, HOUR, 48),
-            (INTERVAL, 1_440, MIN, HOUR, 24),
-            (INTERVAL, 1, DAY, MIN, 1_440),
-            (INTERVAL, 36, HOUR, DAY, 2),
-            (INTERVAL, 11, HOUR, DAY, 0),
-        ] {
-            assert_eq!(
-                bounds.nearest_amount_in(amount, from, to),
-                expected,
-                "{amount} {from} -> {to} in {bounds:?}"
-            );
+        #[rstest]
+        #[case::minutes_to_seconds(TIMEOUT, 2, MIN, SEC, 120)]
+        #[case::seconds_to_millis(TIMEOUT, 2, SEC, MS, 2_000)]
+        #[case::millis_to_minutes(TIMEOUT, 120_000, MS, MIN, 2)]
+        #[case::days_to_hours(BAN, 2, DAY, HOUR, 48)]
+        #[case::minutes_to_hours(INTERVAL, 1_440, MIN, HOUR, 24)]
+        #[case::days_to_minutes(INTERVAL, 1, DAY, MIN, 1_440)]
+        fn converts_exactly_when_units_divide(
+            #[case] bounds: DurationBounds,
+            #[case] amount: i64,
+            #[case] from: &str,
+            #[case] to: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.nearest_amount_in(amount, from, to), expected);
         }
-    }
 
-    #[test]
-    fn nearest_amount_in_saturates_at_the_ends_of_i64() {
-        for (bounds, amount, from, to, expected) in [
-            (TIMEOUT, i64::MAX, MIN, SEC, i64::MAX / 1_000),
-            (TIMEOUT, i64::MAX, MS, SEC, i64::MAX / 1_000),
-            (TIMEOUT, i64::MIN, MS, SEC, i64::MIN / 1_000),
-            (COOLDOWN, i64::MAX, DAY, HOUR, i64::MAX / 3_600),
-        ] {
-            assert_eq!(
-                bounds.nearest_amount_in(amount, from, to),
-                expected,
-                "{amount} {from} -> {to} in {bounds:?}"
-            );
+        #[rstest]
+        #[case::half_up(TIMEOUT, 1_500, MS, SEC, 2)]
+        #[case::below_half(TIMEOUT, 1_499, MS, SEC, 1)]
+        #[case::half_up_from_zero(TIMEOUT, 500, MS, SEC, 1)]
+        #[case::below_half_to_zero(TIMEOUT, 400, MS, SEC, 0)]
+        #[case::half_minute_in_millis_base(TIMEOUT, 90, SEC, MIN, 2)]
+        #[case::negative_half(TIMEOUT, -1_500, MS, SEC, -2)]
+        #[case::negative_below_half(TIMEOUT, -400, MS, SEC, 0)]
+        #[case::half_minute_in_seconds_base(BAN, 90, SEC, MIN, 2)]
+        #[case::below_half_minute(BAN, 89, SEC, MIN, 1)]
+        #[case::half_day(INTERVAL, 36, HOUR, DAY, 2)]
+        #[case::below_half_day(INTERVAL, 11, HOUR, DAY, 0)]
+        fn rounds_half_away_from_zero(
+            #[case] bounds: DurationBounds,
+            #[case] amount: i64,
+            #[case] from: &str,
+            #[case] to: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.nearest_amount_in(amount, from, to), expected);
+        }
+
+        #[rstest]
+        #[case::i64_max_minutes(TIMEOUT, i64::MAX, MIN, SEC, i64::MAX / 1_000)]
+        #[case::i64_max_millis(TIMEOUT, i64::MAX, MS, SEC, i64::MAX / 1_000)]
+        #[case::i64_min_millis(TIMEOUT, i64::MIN, MS, SEC, i64::MIN / 1_000)]
+        #[case::i64_max_days(COOLDOWN, i64::MAX, DAY, HOUR, i64::MAX / 3_600)]
+        fn saturates_at_ends_of_i64(
+            #[case] bounds: DurationBounds,
+            #[case] amount: i64,
+            #[case] from: &str,
+            #[case] to: &str,
+            #[case] expected: i64,
+        ) {
+            assert_eq!(bounds.nearest_amount_in(amount, from, to), expected);
         }
     }
 }

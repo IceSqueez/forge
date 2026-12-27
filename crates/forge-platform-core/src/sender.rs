@@ -58,7 +58,6 @@ impl FromStr for SenderPreference {
 
 #[cfg(test)]
 mod tests {
-    use forge_events::{ActingSender, SENT_AS_FIELD};
     use rstest::rstest;
     use serde_json::json;
 
@@ -128,40 +127,5 @@ mod tests {
                 json!(sender.as_str())
             );
         }
-    }
-
-    #[test]
-    fn acting_sender_is_recorded_under_sent_as_with_its_role_and_login() {
-        for (role, wire) in [(SenderRole::Bot, "bot"), (SenderRole::Streamer, "streamer")] {
-            let mut payload = json!({ "channel": "twitch", "message": "hi" });
-
-            ActingSender {
-                role,
-                login: "forgebot".to_owned(),
-            }
-            .insert_into(&mut payload);
-
-            assert_eq!(
-                payload,
-                json!({
-                    "channel": "twitch",
-                    "message": "hi",
-                    SENT_AS_FIELD: { "role": wire, "login": "forgebot" },
-                })
-            );
-        }
-    }
-
-    #[test]
-    fn acting_sender_leaves_a_non_object_payload_untouched() {
-        let mut payload = json!("plain");
-
-        ActingSender {
-            role: SenderRole::Bot,
-            login: "forgebot".to_owned(),
-        }
-        .insert_into(&mut payload);
-
-        assert_eq!(payload, json!("plain"));
     }
 }

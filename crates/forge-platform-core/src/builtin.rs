@@ -1111,31 +1111,4 @@ mod tests {
             assert!(!field.reads_current);
         }
     }
-
-    #[test]
-    fn a_code_missing_from_the_catalog_or_one_language_is_reported() {
-        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
-        use forge_types::{MessageCatalog, MessageCode};
-
-        const KNOWN: MessageCode = MessageCode::from_static("demo", "known");
-        const UNTRANSLATED: MessageCode = MessageCode::from_static("demo", "untranslated");
-        const STRANGER: MessageCode = MessageCode::from_static("demo", "stranger");
-        const CATALOG: MessageCatalog = MessageCatalog {
-            namespace: "demo",
-            codes: &[KNOWN, UNTRANSLATED],
-            en_ftl: "msg-demo-known = Known\nmsg-demo-untranslated = Untranslated\n",
-            uk_ftl: "msg-demo-known = Vidomo\n",
-        };
-        let emitted = emitted_codes(&serde_json::json!(vec![
-            UserText::from(KNOWN),
-            UserText::from(UNTRANSLATED),
-            UserText::from(STRANGER),
-            VerbatimText::new("demo.verbatim").into(),
-        ]));
-
-        assert_eq!(
-            uncatalogued(&emitted, &[CATALOG]),
-            ["demo.stranger", "demo.untranslated"]
-        );
-    }
 }

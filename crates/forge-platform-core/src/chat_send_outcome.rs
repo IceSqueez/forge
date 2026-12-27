@@ -169,6 +169,29 @@ mod tests {
             let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
             assert_eq!(delivery, FailedDelivery::Unconfirmed);
         }
+
+        #[tokio::test]
+        async fn is_unconfirmed_on_transport_failure() {
+            let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/chat", closed.local_addr().unwrap());
+            drop(closed);
+            let failure = forge_net::Gateway::user_directed(true)
+                .unwrap()
+                .send(forge_net::GatewayRequest::absolute(
+                    forge_net::Method::Get,
+                    url,
+                ))
+                .await
+                .unwrap_err();
+
+            let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
+
+            assert_eq!(
+                (matches!(failure, GatewayFailure::Transport(_)), delivery),
+                (true, FailedDelivery::Unconfirmed),
+                "{failure:?}"
+            );
+        }
     }
 
     mod explicit_constructor {

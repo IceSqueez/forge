@@ -570,4 +570,62 @@ mod tests {
             )
         );
     }
+
+    mod conversion {
+        use rstest::rstest;
+
+        use super::*;
+
+        const FILE: &str = "The file could not be read or written. Details are in the log.";
+        const OPERATION: &str = "The operation failed. Details are in the log.";
+
+        fn disk() -> std::io::Error {
+            std::io::Error::other("disk gone")
+        }
+
+        fn converted(error: impl Into<RepoFailure> + fmt::Display) -> (String, RepoFailure) {
+            install_language(Language::En);
+            (error.to_string(), error.into())
+        }
+
+        #[rstest]
+        #[case::io(|| converted(disk()), FILE)]
+        #[case::awake_stopped(|| converted(forge_awake::AwakeError::Stopped), OPERATION)]
+        #[case::desktop_storage(
+            || converted(DesktopError::Storage(locked_connection())),
+            STORAGE_FAILED_EN
+        )]
+        #[case::desktop_io(|| converted(DesktopError::Io(disk())), FILE)]
+        #[case::sign_in_cancelled(
+            || converted(DesktopError::SignInCancelled),
+            "The sign-in was cancelled."
+        )]
+        fn shows_fixed_message_keeping_cause_for_log(
+            #[case] conversion: fn() -> (String, RepoFailure),
+            #[case] expected: &str,
+        ) {
+            let (cause, failure) = conversion();
+
+            assert_eq!(
+                (plain(&failure), cause.contains(&failure.to_string())),
+                (expected.to_owned(), true),
+                "{cause}"
+            );
+        }
+    }
+
+    #[test]
+    fn shown_upstream_detail_appears_beside_message() {
+        install_language(Language::En);
+        let failure = RepoFailure::shown(
+            MessageRef::new(OPERATION_FAILED).with_detail(
+                forge_types::UpstreamDetail::from_redacted("upstream said no"),
+            ),
+            "logged",
+        );
+
+        let text = failure.text();
+
+        assert!(text.contains("upstream said no"), "{text}");
+    }
 }

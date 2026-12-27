@@ -71,3 +71,18 @@ pub fn active_names_language(cx: &App) -> NamesLanguage {
         .map(|active| date_names_language(active.language))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_storage::Language;
+    use rstest::rstest;
+
+    use super::date_names_language;
+
+    #[rstest]
+    #[case::en(Language::En)]
+    #[case::uk(Language::Uk)]
+    fn date_names_language_matches_ui_language_code(#[case] lang: Language) {
+        assert_eq!(date_names_language(lang).code(), lang.to_string());
+    }
+}

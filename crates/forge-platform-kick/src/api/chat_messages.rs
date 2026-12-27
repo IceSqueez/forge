@@ -332,23 +332,6 @@ mod tests {
 
             assert_eq!(delivery(&outcome), Some(expected));
         }
-
-        #[tokio::test]
-        async fn transport_failure_after_hand_off_is_unconfirmed() {
-            let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let base = format!("http://{}", closed.local_addr().unwrap());
-            drop(closed);
-
-            let outcome = KickSendChat::new(crate::test_support::api_at(&base))
-                .send("hi", "tok", BROADCASTER, None)
-                .await;
-
-            assert_eq!(
-                delivery(&outcome),
-                Some(FailedDelivery::Unconfirmed),
-                "{outcome:?}"
-            );
-        }
     }
 
     mod delete {

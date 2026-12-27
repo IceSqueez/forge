@@ -232,11 +232,6 @@ impl EventBus {
         )
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn loss_report(&self) -> Vec<crate::ConsumerLoss> {
-        self.loss.report()
-    }
-
     pub fn watch_loss(&self) -> LossWatch {
         self.loss.watch()
     }

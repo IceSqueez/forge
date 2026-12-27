@@ -5,8 +5,6 @@ use crate::client::DiscordClient;
 use crate::vocabulary::collection_keys::WEBHOOKS_COLLECTION;
 use crate::vocabulary::{config_keys, labels, sub_action_ids};
 
-const TEST_POST_CONTENT: &str = "forge test post";
-
 fn webhook_action(
     label: MessageCode,
     icon: &str,
@@ -28,15 +26,10 @@ impl QuickActions for DiscordClient {
             .first()
             .cloned();
         let enabled = first_webhook.is_some();
-        let preset = |overrides: Vec<(&str, Variant)>| -> SubActionConfig {
-            first_webhook
-                .clone()
-                .map(|name| (config_keys::WEBHOOK_NAME, Variant::String(name)))
-                .into_iter()
-                .chain(overrides)
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect()
-        };
+        let preset: SubActionConfig = first_webhook
+            .into_iter()
+            .map(|name| (config_keys::WEBHOOK_NAME.to_owned(), Variant::String(name)))
+            .collect();
 
         vec![
             QuickAction {
@@ -54,31 +47,21 @@ impl QuickActions for DiscordClient {
                 "message",
                 enabled,
                 sub_action_ids::WEBHOOK_SEND_MESSAGE,
-                preset(Vec::new()),
+                preset.clone(),
             ),
             webhook_action(
                 labels::POST_EMBED,
                 "layout-cards",
                 enabled,
                 sub_action_ids::WEBHOOK_SEND_EMBED,
-                preset(Vec::new()),
+                preset.clone(),
             ),
             webhook_action(
                 labels::EDIT_MESSAGE,
                 "pencil",
                 enabled,
                 sub_action_ids::WEBHOOK_UPDATE_MESSAGE,
-                preset(Vec::new()),
-            ),
-            webhook_action(
-                labels::TEST_WEBHOOK,
-                "send",
-                enabled,
-                sub_action_ids::WEBHOOK_SEND_MESSAGE,
-                preset(vec![(
-                    config_keys::CONTENT,
-                    Variant::String(TEST_POST_CONTENT.to_owned()),
-                )]),
+                preset,
             ),
         ]
     }
@@ -92,7 +75,6 @@ mod tests {
 
     use super::*;
     use crate::client::DiscordClient;
-    use forge_types::UserText;
 
     #[test]
     fn send_actions_disabled_when_no_webhooks() {
@@ -142,33 +124,6 @@ mod tests {
                 action.label.code_or_text()
             );
         }
-    }
-
-    #[test]
-    fn test_webhook_template_is_a_post_ready_to_send_to_the_first_webhook() {
-        use forge_registry::SubActionRunner;
-
-        let c = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        {
-            let mut snap = c.content_state().lock().unwrap();
-            snap.registry.insert("alerts");
-        }
-        let actions = c.actions();
-        let template = &actions
-            .iter()
-            .find(|a| a.label == UserText::from(labels::TEST_WEBHOOK))
-            .unwrap()
-            .subaction_template;
-        let runner = crate::runners::PostTextRunner::new(c.clone());
-
-        assert_eq!(template.kind_id, runner.id());
-        assert_eq!(
-            template.config.get("webhook_name"),
-            Some(&Variant::String("alerts".to_owned()))
-        );
-        assert!(runner.validate_config(&template.config).is_ok());
     }
 
     #[test]

@@ -46,7 +46,6 @@ msg-discord-label_post_embed = Post Embed
 msg-discord-label_post_text = Post Text
 msg-discord-label_ready = READY
 msg-discord-label_recent_posts = Recent Posts
-msg-discord-label_test_webhook = Test Webhook
 msg-discord-label_never_sent = NOT SENT
 msg-discord-label_no_channel_bound = Add a channel binding
 msg-discord-test_posted = Test message posted

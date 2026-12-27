@@ -137,7 +137,6 @@ pub const DISCORD_MESSAGES: MessageCatalog = MessageCatalog {
         labels::POST_TEXT,
         labels::READY,
         labels::RECENT_POSTS,
-        labels::TEST_WEBHOOK,
         labels::NEVER_SENT,
         labels::NO_CHANNEL_BOUND,
         FILE_PATH_ABSOLUTE,

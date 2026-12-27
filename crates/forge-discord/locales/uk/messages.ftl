@@ -47,7 +47,6 @@ msg-discord-label_post_embed = Надіслати картку
 msg-discord-label_post_text = Надіслати текст
 msg-discord-label_ready = ГОТОВО
 msg-discord-label_recent_posts = Останні дописи
-msg-discord-label_test_webhook = Перевірити вебхук
 msg-discord-label_never_sent = НЕ НАДСИЛАЛОСЬ
 msg-discord-label_no_channel_bound = Додайте прив'язку каналу
 msg-discord-test_posted = Тестове повідомлення надіслано

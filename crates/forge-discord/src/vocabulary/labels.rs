@@ -14,8 +14,6 @@ pub(crate) const POST_TEXT: MessageCode =
 pub(crate) const READY: MessageCode = MessageCode::from_static(INTEGRATION_ID, "label_ready");
 pub(crate) const RECENT_POSTS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_recent_posts");
-pub(crate) const TEST_WEBHOOK: MessageCode =
-    MessageCode::from_static(INTEGRATION_ID, "label_test_webhook");
 pub(crate) const NEVER_SENT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_never_sent");
 pub(crate) const NO_CHANNEL_BOUND: MessageCode =

@@ -55,7 +55,7 @@ impl NotifyPort for SystemNotifyPort {
 }
 
 #[derive(Default)]
-pub(crate) struct SystemClipboardPort;
+struct SystemClipboardPort;
 
 impl ClipboardPort for SystemClipboardPort {
     fn copy(&self, text: String) -> Result<(), RegistryError> {
@@ -78,7 +78,7 @@ fn clipboard() -> Result<arboard::Clipboard, RegistryError> {
 }
 
 #[derive(Default)]
-pub(crate) struct SystemUrlOpenPort;
+struct SystemUrlOpenPort;
 
 impl UrlOpenPort for SystemUrlOpenPort {
     fn open(&self, url: String) -> Result<(), RegistryError> {

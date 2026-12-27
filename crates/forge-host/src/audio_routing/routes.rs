@@ -35,7 +35,7 @@ impl AudioDomain {
         }
     }
 
-    pub(crate) fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Self::Speech => "speech",
             Self::Clips => "clips",
@@ -118,7 +118,7 @@ pub enum AudioDestination {
 }
 
 impl AudioDestination {
-    pub(crate) fn ready(&self) -> Option<&OverlayId> {
+    fn ready(&self) -> Option<&OverlayId> {
         match self {
             Self::Ready(id) => Some(id),
             _ => None,
@@ -202,7 +202,7 @@ fn fall_back(fallback: RouteFallback) -> RoutePlan {
     }
 }
 
-pub(crate) fn compose_sink(
+fn compose_sink(
     plan: &RoutePlan,
     local: Arc<dyn AudioSink>,
     overlay: Option<Arc<dyn AudioSink>>,
@@ -216,12 +216,12 @@ pub(crate) fn compose_sink(
     }
 }
 
-pub(crate) struct RoutesInstall {
-    pub(crate) speech_sink: Arc<dyn AudioSink>,
-    pub(crate) clip_route: ClipRoute,
+pub(super) struct RoutesInstall {
+    pub(super) speech_sink: Arc<dyn AudioSink>,
+    pub(super) clip_route: ClipRoute,
 }
 
-pub(crate) fn compose_routes(
+pub(super) fn compose_routes(
     speech_plan: &RoutePlan,
     clips_plan: &RoutePlan,
     destination: &AudioDestination,
@@ -239,7 +239,7 @@ pub(crate) fn compose_routes(
     }
 }
 
-pub(crate) fn show_speech_legs(
+pub(super) fn show_speech_legs(
     speech_plan: &RoutePlan,
     remote: Arc<dyn RemoteAudioDestination>,
     local: Arc<dyn AudioSink>,
@@ -248,7 +248,7 @@ pub(crate) fn show_speech_legs(
     Arc::new(RemoteLegFactory::new(remote, local))
 }
 
-pub(crate) fn report_plan(domain: AudioDomain, plan: &RoutePlan) {
+pub(super) fn report_plan(domain: AudioDomain, plan: &RoutePlan) {
     match plan.fallback {
         Some(fallback) => tracing::warn!(
             domain = domain.as_str(),

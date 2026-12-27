@@ -41,7 +41,7 @@ use forge_hotkey::clip_bindings_of;
 
 const CONNECT_GUARD: Duration = Duration::from_secs(5);
 const KICK_POLLER_QUEUE_CAPACITY: usize = 256;
-pub(crate) const RELAY_DRAIN_BOUND: Duration = Duration::from_millis(10);
+const RELAY_DRAIN_BOUND: Duration = Duration::from_millis(10);
 
 fn idle_with_tasks(tasks: TaskGroup) -> RunningIntegration<BuiltinObject> {
     RunningIntegration::idle().with_teardown(Box::pin(async move { tasks.abort_all() }))

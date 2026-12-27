@@ -93,12 +93,12 @@ impl BuiltinObject {
         self
     }
 
-    pub(crate) fn with_follow(mut self, follow: Arc<dyn FollowLookup>) -> Self {
+    fn with_follow(mut self, follow: Arc<dyn FollowLookup>) -> Self {
         self.follow = Some(follow);
         self
     }
 
-    pub(crate) fn with_ban_list(mut self, ban_list: Arc<dyn BanListSource>) -> Self {
+    fn with_ban_list(mut self, ban_list: Arc<dyn BanListSource>) -> Self {
         self.ban_list = Some(ban_list);
         self
     }

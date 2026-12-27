@@ -43,14 +43,14 @@ impl Drop for PendingEntryGuard<'_> {
     }
 }
 
-pub(crate) struct OverlayAudioDestination {
+pub(super) struct OverlayAudioDestination {
     server: ServerHandle,
     overlays: OverlayServiceHandle,
     pending: Mutex<HashMap<String, Pending>>,
 }
 
 impl OverlayAudioDestination {
-    pub(crate) fn new(server: ServerHandle, overlays: OverlayServiceHandle) -> Self {
+    pub(super) fn new(server: ServerHandle, overlays: OverlayServiceHandle) -> Self {
         Self {
             server,
             overlays,

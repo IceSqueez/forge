@@ -216,6 +216,7 @@ fn an_integration_without_collections_keeps_only_its_step_actions() {
 }
 
 mod device_sign_in;
+mod offline_actions;
 mod shown_texts;
 
 mod quick_action_bridge {
@@ -253,6 +254,7 @@ mod quick_action_bridge {
         content_signal: CollectionRevisionSignal,
         token_expiry: Mutex<Option<std::time::SystemTime>>,
         credential: Mutex<CredentialState>,
+        connection: Mutex<ConnectionState>,
         header_actions: Mutex<Vec<HeaderAction>>,
     }
 
@@ -273,6 +275,7 @@ mod quick_action_bridge {
                 content_signal: CollectionRevisionSignal::new(),
                 token_expiry: Mutex::new(None),
                 credential: Mutex::new(CredentialState::Valid),
+                connection: Mutex::new(ConnectionState::Connected),
                 header_actions: Mutex::new(Vec::new()),
             })
         }
@@ -289,6 +292,11 @@ mod quick_action_bridge {
 
         pub(super) fn report_credential(&self, state: CredentialState) {
             *self.credential.lock_recover() = state;
+            self.status_signal.bump();
+        }
+
+        pub(super) fn report_connection(&self, state: ConnectionState) {
+            *self.connection.lock_recover() = state;
             self.status_signal.bump();
         }
 
@@ -352,7 +360,7 @@ mod quick_action_bridge {
             self.version.lock_recover().clone()
         }
         fn connection(&self) -> ConnectionState {
-            ConnectionState::Connected
+            *self.connection.lock_recover()
         }
         fn uptime(&self) -> Option<Duration> {
             None

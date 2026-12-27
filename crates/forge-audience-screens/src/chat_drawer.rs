@@ -56,21 +56,6 @@ pub(crate) struct ViewerDirectory {
 }
 
 impl ViewerDirectory {
-    #[cfg(test)]
-    pub(crate) fn new(viewers: Vec<Viewer>) -> Self {
-        let mut by_key = HashMap::with_capacity(viewers.len());
-        for (ix, viewer) in viewers.iter().enumerate() {
-            let platform = viewer.platform;
-            by_key
-                .entry(AuthorKey::by_viewer_id(platform, &viewer.viewer_id))
-                .or_insert(ix);
-            by_key
-                .entry(AuthorKey::by_name(platform, &viewer.username))
-                .or_insert(ix);
-        }
-        Self { viewers, by_key }
-    }
-
     pub(crate) fn absorb(&mut self, fresh: Vec<Viewer>) -> bool {
         let mut changed = false;
         for viewer in fresh {

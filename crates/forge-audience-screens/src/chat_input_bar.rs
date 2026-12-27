@@ -219,11 +219,6 @@ impl InputBar {
         self.field.read(cx).content().to_string()
     }
 
-    #[cfg(test)]
-    pub(crate) fn field(&self) -> Entity<TextInput> {
-        self.field.clone()
-    }
-
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| field.clear(cx));
         cx.notify();

@@ -103,18 +103,6 @@ impl BannedPanel {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn viewers_at_cursor(&self) -> Vec<String> {
-        self.cursor_rows()
-            .iter()
-            .filter(|row| self.row_keys.is_at(row))
-            .filter_map(|row| match row {
-                BanCursor::Viewer { viewer_id, .. } => Some(viewer_id.clone()),
-                BanCursor::LoadMore(_) | BanCursor::Retry(_) => None,
-            })
-            .collect()
-    }
-
     pub(super) fn point_at(&mut self, cursor: BanCursor, cx: &mut Context<Self>) {
         self.row_keys.move_to(cursor);
         cx.notify();

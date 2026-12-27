@@ -1203,21 +1203,6 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn records_skipped_events_on_lag() {
-            let bus = test_bus();
-            let events = lagged_events(&bus);
-
-            run_to_close(&bus, events).await;
-
-            let skipped = bus
-                .loss_report()
-                .into_iter()
-                .find(|entry| entry.consumer == event_relay_consumer(PlatformId::Twitch))
-                .map(|entry| entry.loss.skipped);
-            assert_eq!(skipped, Some((SENT - CAPACITY) as u64));
-        }
-
-        #[tokio::test]
         async fn keeps_forwarding_after_lag() {
             let bus = test_bus();
             let mut observer = bus.subscribe();

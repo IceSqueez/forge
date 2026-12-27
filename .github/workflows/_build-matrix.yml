@@ -123,6 +123,13 @@ jobs:
           else
             unset FORGE_RELEASE_BUILD
           fi
+          cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          workspace="$GITHUB_WORKSPACE"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cargo_home="$(cygpath -w "$cargo_home")"
+            workspace="$(cygpath -w "$workspace")"
+          fi
+          export RUSTFLAGS="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${workspace}=/forge"
           if [[ "${{ matrix.asset_name }}" == "macos-universal" ]]; then
             cargo build --release --locked --target aarch64-apple-darwin -p ${{ inputs.package_name }}
             cargo build --release --locked --target x86_64-apple-darwin -p ${{ inputs.package_name }}

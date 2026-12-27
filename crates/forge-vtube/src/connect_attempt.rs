@@ -190,12 +190,16 @@ mod tests {
         (feed, receiver, bus)
     }
 
-    async fn supervised_client() -> Arc<VTubeClient> {
-        let client = Arc::new(VTubeClient::new_for_test("ws://forge.invalid"));
-        let stop = client.supervision.stop_notifier().await;
-        let supervisor = tokio::spawn(async move { stop.notified().await });
-        client.supervision.install_task(supervisor);
-        client
+    fn supervised_client() -> Arc<VTubeClient> {
+        Arc::new(VTubeClient::connect(
+            VTubeConfig {
+                endpoint: REFUSED_ENDPOINT.to_owned(),
+                auto_reconnect: false,
+                ..VTubeConfig::default()
+            },
+            CapturingPublisher::shared(),
+            Arc::new(MemoryCredentials::default()),
+        ))
     }
 
     fn is_torn_down(client: &VTubeClient) -> bool {
@@ -385,7 +389,7 @@ mod tests {
         #[case::awaiting_approval(VTubeAttemptPhase::AwaitingApproval)]
         #[tokio::test(start_paused = true)]
         async fn keeps_unsettled_attempt_until_deadline(#[case] phase: VTubeAttemptPhase) {
-            let client = supervised_client().await;
+            let client = supervised_client();
             let (_guard, phases, _claim) = guarded(&client, phase);
 
             tokio::time::sleep(ATTEMPT_DEADLINE - POLL_STEP).await;
@@ -398,7 +402,7 @@ mod tests {
         #[case::awaiting_approval(VTubeAttemptPhase::AwaitingApproval)]
         #[tokio::test(start_paused = true)]
         async fn times_out_unsettled_attempt_at_deadline(#[case] phase: VTubeAttemptPhase) {
-            let client = supervised_client().await;
+            let client = supervised_client();
             let (guard, phases, _claim) = guarded(&client, phase);
 
             guard.await.unwrap();
@@ -411,7 +415,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn keeps_connected_attempt_past_deadline() {
-            let client = supervised_client().await;
+            let client = supervised_client();
             let (_guard, phases, _claim) = guarded(&client, VTubeAttemptPhase::Connected);
 
             tokio::time::sleep(ATTEMPT_DEADLINE + ATTEMPT_DEADLINE).await;
@@ -424,7 +428,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn keeps_client_after_claim() {
-            let client = supervised_client().await;
+            let client = supervised_client();
             let (guard, _phases, claim) = guarded(&client, VTubeAttemptPhase::Connected);
             tokio::time::sleep(ATTEMPT_DEADLINE + ATTEMPT_DEADLINE).await;
 
@@ -441,7 +445,7 @@ mod tests {
         async fn tears_down_dropped_settled_attempt_keeping_phase(
             #[case] phase: VTubeAttemptPhase,
         ) {
-            let client = supervised_client().await;
+            let client = supervised_client();
             let (guard, phases, claim) = guarded(&client, phase);
             tokio::time::sleep(ATTEMPT_DEADLINE + ATTEMPT_DEADLINE).await;
 

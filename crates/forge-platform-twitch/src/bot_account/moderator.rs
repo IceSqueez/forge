@@ -26,6 +26,7 @@ impl TwitchBotAccount {
         let Some(bot_id) = self.connected_user_id() else {
             return;
         };
+        let generation = self.streamer_generation();
         let Ok(Some(broadcaster)) = load(self.repo.as_ref()).await else {
             return;
         };
@@ -35,11 +36,12 @@ impl TwitchBotAccount {
         match transport.execute(request).await {
             Ok(body) => {
                 let listed = body["data"].as_array().is_some_and(|data| !data.is_empty());
-                self.set_moderator(if listed {
+                let moderator = if listed {
                     BotModerator::Moderator
                 } else {
                     BotModerator::NotModerator
-                });
+                };
+                self.set_moderator(moderator, generation);
             }
             Err(e) => debug!(error = %e, "bot moderator status could not be determined"),
         }
@@ -50,6 +52,7 @@ impl TwitchBotAccount {
         let bot_id = self
             .connected_user_id()
             .ok_or(TwitchError::BotNotSignedIn)?;
+        let generation = self.streamer_generation();
         let broadcaster = load(self.repo.as_ref())
             .await
             .map_err(|e| TwitchError::ModeratorUnavailable(e.to_string()))?
@@ -60,11 +63,13 @@ impl TwitchBotAccount {
             .expect_status_with_excerpt(BAD_REQUEST, ALREADY_MODERATOR_MARKER);
         match transport.execute(request).await {
             Ok(_) => {
-                self.set_moderator(BotModerator::Moderator);
+                self.set_moderator(BotModerator::Moderator, generation);
                 Ok(())
             }
             Err(TwitchError::ReauthRequired) => Err(TwitchError::BroadcasterReauthRequired),
-            Err(TwitchError::Http { status, body }) => self.classify_rejection(status, &body),
+            Err(TwitchError::Http { status, body }) => {
+                self.classify_rejection(status, &body, generation)
+            }
             Err(TwitchError::RateLimited) => Err(TwitchError::ModeratorRefused(
                 "Twitch is rate limiting moderator changes; try again shortly".to_owned(),
             )),
@@ -72,7 +77,12 @@ impl TwitchBotAccount {
         }
     }
 
-    fn classify_rejection(&self, status: u16, body: &str) -> Result<(), TwitchError> {
+    fn classify_rejection(
+        &self,
+        status: u16,
+        body: &str,
+        generation: u64,
+    ) -> Result<(), TwitchError> {
         let reason = refusal_text(body);
         let lowered = reason.to_lowercase();
         if status == forge_net::status::UNPROCESSABLE_ENTITY {
@@ -80,7 +90,7 @@ impl TwitchBotAccount {
         }
         if status == BAD_REQUEST {
             if lowered.contains(ALREADY_MODERATOR_MARKER) {
-                self.set_moderator(BotModerator::Moderator);
+                self.set_moderator(BotModerator::Moderator, generation);
                 return Ok(());
             }
             if lowered.contains(BOT_BANNED_MARKER) {

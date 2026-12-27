@@ -71,6 +71,7 @@ struct BotState {
     token_rejected: bool,
     moderator: BotModerator,
     streamer_login: Option<String>,
+    streamer_generation: u64,
 }
 
 pub struct TwitchBotAccount {
@@ -123,6 +124,7 @@ impl TwitchBotAccount {
                 token_rejected: false,
                 moderator: BotModerator::Unknown,
                 streamer_login: None,
+                streamer_generation: 0,
             }),
             broadcaster_transport,
             pending_flow: tokio::sync::Mutex::new(None),
@@ -247,9 +249,16 @@ impl TwitchBotAccount {
         }
     }
 
-    fn set_moderator(&self, moderator: BotModerator) {
+    fn streamer_generation(&self) -> u64 {
+        self.state.read_recover().streamer_generation
+    }
+
+    fn set_moderator(&self, moderator: BotModerator, checked_generation: u64) {
         let changed = {
             let mut guard = self.state.write_recover();
+            if guard.streamer_generation != checked_generation {
+                return;
+            }
             let changed = guard.moderator != moderator;
             guard.moderator = moderator;
             changed
@@ -270,17 +279,25 @@ impl TwitchBotAccount {
         self.set_streamer_login(streamer_login);
     }
 
-    fn set_streamer_login(&self, streamer_login: Option<String>) {
+    fn set_streamer_login(&self, streamer_login: Option<String>) -> bool {
         let streamer_login = streamer_login.filter(|login| !login.is_empty());
-        let changed = {
+        let moderator_forgotten = {
             let mut guard = self.state.write_recover();
-            let changed = guard.streamer_login != streamer_login;
+            if guard.streamer_login == streamer_login {
+                return false;
+            }
             guard.streamer_login = streamer_login;
-            changed
+            guard.streamer_generation += 1;
+            let forgotten = guard.moderator != BotModerator::Unknown;
+            guard.moderator = BotModerator::Unknown;
+            forgotten
         };
-        if changed {
+        if moderator_forgotten {
+            self.publish_status();
+        } else {
             self.publish_roles();
         }
+        true
     }
 
     fn publish_roles(&self) {
@@ -312,8 +329,14 @@ impl TwitchBotAccount {
 }
 
 impl StoredLoginFollower for TwitchBotAccount {
-    fn stored_login_changed(&self, login: Option<String>) {
-        self.set_streamer_login(login);
+    fn stored_login_changed(self: Arc<Self>, login: Option<String>) {
+        let recheck = self.set_streamer_login(login) && {
+            let guard = self.state.read_recover();
+            guard.streamer_login.is_some() && matches!(guard.status, BotStatus::Connected { .. })
+        };
+        if recheck {
+            tokio::spawn(async move { self.refresh_moderator_status().await });
+        }
     }
 }
 

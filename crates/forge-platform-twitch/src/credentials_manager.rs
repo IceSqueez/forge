@@ -19,7 +19,7 @@ use crate::oauth_client::TwitchOAuthClient;
 use crate::vocabulary::PLATFORM_ID;
 
 pub(crate) trait StoredLoginFollower: Send + Sync {
-    fn stored_login_changed(&self, login: Option<String>);
+    fn stored_login_changed(self: Arc<Self>, login: Option<String>);
 }
 
 pub struct TwitchCredentialsManager {

@@ -75,6 +75,10 @@ pub(crate) const SETUP_TOKEN_PAGE_LINK: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_token_page_link");
 pub(crate) const SETUP_POLL_LABEL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_poll_label");
+pub(crate) const SETUP_POLL_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_poll_hint");
+pub(crate) const SETUP_SUBTITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
 pub(crate) const SETUP_TOKEN_WORKS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_token_works");
 pub(crate) const SETUP_TOKEN_WORKS_AS: MessageCode =
@@ -161,6 +165,8 @@ pub const DONATELLO_MESSAGES: MessageCatalog = MessageCatalog {
         SETUP_TOKEN_PLACEHOLDER,
         SETUP_TOKEN_PAGE_LINK,
         SETUP_POLL_LABEL,
+        SETUP_POLL_HINT,
+        SETUP_SUBTITLE,
         SETUP_TOKEN_WORKS,
         SETUP_TOKEN_WORKS_AS,
         SETUP_TOKEN_SAVED,

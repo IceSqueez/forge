@@ -4,8 +4,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SecretReveal,
-    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupLink, SetupOutcome, SetupProgress,
-    SetupSecret, SetupStep, SetupSuccess, StoredSetup,
+    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupGlyph, SetupLink,
+    SetupLiveSetting, SetupMarker, SetupMarkerTone, SetupOutcome, SetupProgress, SetupSecret,
+    SetupStep, SetupSuccess, StoredSetup,
 };
 use forge_storage::has_credentials_for;
 use forge_types::{MessageCode, MessageRef, UserText, VerbatimText};
@@ -13,12 +14,12 @@ use forge_types::{MessageCode, MessageRef, UserText, VerbatimText};
 use crate::config::{DONATELLO_POLL_INTERVAL_SECS, MAX_POLL_INTERVAL, MIN_POLL_INTERVAL};
 use crate::error::DonatelloError;
 use crate::messages::{
-    SETUP_POLL_LABEL, SETUP_PROBLEM_COOLING_DOWN, SETUP_PROBLEM_COOLING_DOWN_SOON,
+    SETUP_POLL_HINT, SETUP_POLL_LABEL, SETUP_PROBLEM_COOLING_DOWN, SETUP_PROBLEM_COOLING_DOWN_SOON,
     SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_MALFORMED, SETUP_PROBLEM_MISSING,
     SETUP_PROBLEM_PROFILE_INCOMPLETE, SETUP_PROBLEM_REJECTED, SETUP_PROBLEM_SERVICE_ERROR,
-    SETUP_PROBLEM_STORAGE, SETUP_PROBLEM_UNREACHABLE, SETUP_PROBLEM_UNREADABLE, SETUP_TOKEN_LABEL,
-    SETUP_TOKEN_PAGE_LINK, SETUP_TOKEN_PLACEHOLDER, SETUP_TOKEN_SAVED, SETUP_TOKEN_SAVED_AS,
-    SETUP_TOKEN_WORKS, SETUP_TOKEN_WORKS_AS,
+    SETUP_PROBLEM_STORAGE, SETUP_PROBLEM_UNREACHABLE, SETUP_PROBLEM_UNREADABLE, SETUP_SUBTITLE,
+    SETUP_TOKEN_LABEL, SETUP_TOKEN_PAGE_LINK, SETUP_TOKEN_PLACEHOLDER, SETUP_TOKEN_SAVED,
+    SETUP_TOKEN_SAVED_AS, SETUP_TOKEN_WORKS, SETUP_TOKEN_WORKS_AS,
 };
 use crate::provider::DonatelloProvider;
 
@@ -101,9 +102,19 @@ fn poll_setting() -> QuickActionField {
         },
         default: None,
         placeholder: None,
-        hint: None,
+        hint: Some(SETUP_POLL_HINT.into()),
         required: false,
         reads_current: true,
+    }
+}
+
+fn poll_live_setting() -> SetupLiveSetting {
+    SetupLiveSetting {
+        field: poll_setting(),
+        marker: Some(SetupMarker {
+            glyph: SetupGlyph::Schedule,
+            tone: SetupMarkerTone::Neutral,
+        }),
     }
 }
 
@@ -143,8 +154,9 @@ impl DonatelloProvider {
 impl IntegrationSetup for DonatelloProvider {
     fn declaration(&self) -> SetupDeclaration {
         SetupDeclaration {
+            subtitle: Some(SETUP_SUBTITLE.into()),
             fields: vec![token_field()],
-            live_settings: vec![poll_setting().into()],
+            live_settings: vec![poll_live_setting()],
             target_choice: None,
             probes: true,
             forgets: true,

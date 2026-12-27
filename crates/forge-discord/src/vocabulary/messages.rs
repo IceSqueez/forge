@@ -346,6 +346,9 @@ mod tests {
 
     fn every_constructor() -> Vec<MessageRef> {
         vec![
+            test_posted(),
+            unknown_collection(),
+            unknown_toggle(),
             MessageRef::new(HEALTH_WEBHOOK_LATENCY),
             MessageRef::new(HEALTH_RATE_LIMIT),
             MessageRef::new(HEALTH_LAST_SEND),

@@ -67,11 +67,14 @@ impl<S: Clone + PartialEq, F: Copy + PartialEq> DonationPoll<S, F> {
     }
 
     pub fn set_interval(&self, interval: Duration) {
-        self.control.send_if_modified(|control| {
+        let changed = self.control.send_if_modified(|control| {
             let changed = control.interval != interval;
             control.interval = interval;
             changed
         });
+        if changed {
+            self.board.set_poll_interval(interval);
+        }
     }
 
     pub fn restart(&self) {

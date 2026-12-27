@@ -147,7 +147,6 @@ pub(super) async fn run<W: PollWorker>(
     let mut generation = None;
     loop {
         let control = *scope.control.borrow_and_update();
-        board.set_poll_interval(control.interval);
         if !control.enabled {
             board.enter(PollerPhase::Paused);
             match scope.wait(None).await {

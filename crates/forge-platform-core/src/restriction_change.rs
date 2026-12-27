@@ -49,73 +49,92 @@ impl fmt::Debug for RestrictionChange {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
 
     const VIEWER_ID: &str = "viewer-4001";
 
-    #[test]
-    fn every_term_survives_attach_and_read_alongside_the_event_fields() {
-        let ends_at = OffsetDateTime::from_unix_timestamp(1_793_298_600).unwrap();
-        for term in [
-            RestrictionTerm::Lifted,
-            RestrictionTerm::Permanent,
-            RestrictionTerm::Until { ends_at },
-            RestrictionTerm::Unknown,
-        ] {
-            let change = RestrictionChange {
-                viewer_id: VIEWER_ID.to_owned(),
-                term,
-            };
-            let mut payload = json!({"reason": "spam"});
-
-            change.attach(&mut payload);
-
-            assert_eq!(
-                (RestrictionChange::read(&payload), &payload["reason"]),
-                (Some(change), &json!("spam")),
-                "{term:?}"
-            );
+    fn change(term: RestrictionTerm) -> RestrictionChange {
+        RestrictionChange {
+            viewer_id: VIEWER_ID.to_owned(),
+            term,
         }
     }
 
-    #[test]
-    fn an_envelope_with_an_empty_viewer_id_reads_as_none() {
+    fn until() -> RestrictionTerm {
+        RestrictionTerm::Until {
+            ends_at: OffsetDateTime::from_unix_timestamp(1_793_298_600).unwrap(),
+        }
+    }
+
+    fn attached_with_empty_viewer_id() -> serde_json::Value {
         let mut payload = json!({});
         RestrictionChange {
             viewer_id: String::new(),
             term: RestrictionTerm::Permanent,
         }
         .attach(&mut payload);
-
-        assert_eq!(RestrictionChange::read(&payload), None);
+        payload
     }
 
-    #[test]
-    fn a_missing_or_malformed_envelope_reads_as_none() {
-        for payload in [
-            json!({}),
-            json!({RestrictionChange::KEY: {"viewer_id": VIEWER_ID, "term": {"state": "forever"}}}),
-            json!({RestrictionChange::KEY: "permanent"}),
-        ] {
-            assert_eq!(RestrictionChange::read(&payload), None, "{payload}");
+    mod attach {
+        use super::*;
+
+        #[rstest]
+        #[case::lifted(RestrictionTerm::Lifted)]
+        #[case::permanent(RestrictionTerm::Permanent)]
+        #[case::until(until())]
+        #[case::unknown(RestrictionTerm::Unknown)]
+        fn round_trips_term_through_read(#[case] term: RestrictionTerm) {
+            let mut payload = json!({"reason": "spam"});
+
+            change(term).attach(&mut payload);
+
+            assert_eq!(RestrictionChange::read(&payload), Some(change(term)));
+        }
+
+        #[test]
+        fn keeps_existing_event_fields() {
+            let mut payload = json!({"reason": "spam"});
+
+            change(RestrictionTerm::Permanent).attach(&mut payload);
+
+            assert_eq!(payload["reason"], json!("spam"));
         }
     }
 
-    #[test]
-    fn debug_output_hides_the_viewer_id_but_keeps_the_term() {
-        let rendered = format!(
-            "{:?}",
-            RestrictionChange {
-                viewer_id: VIEWER_ID.to_owned(),
-                term: RestrictionTerm::Permanent,
-            }
-        );
+    mod read {
+        use super::*;
 
-        assert!(
-            !rendered.contains(VIEWER_ID) && rendered.contains("Permanent"),
-            "{rendered}"
-        );
+        #[rstest]
+        #[case::missing_envelope(json!({}))]
+        #[case::unknown_term(
+            json!({RestrictionChange::KEY: {"viewer_id": VIEWER_ID, "term": {"state": "forever"}}})
+        )]
+        #[case::non_object_envelope(json!({RestrictionChange::KEY: "permanent"}))]
+        #[case::empty_viewer_id(attached_with_empty_viewer_id())]
+        fn returns_none(#[case] payload: serde_json::Value) {
+            assert_eq!(RestrictionChange::read(&payload), None);
+        }
+    }
+
+    mod debug {
+        use super::*;
+
+        #[test]
+        fn hides_viewer_id() {
+            let rendered = format!("{:?}", change(RestrictionTerm::Permanent));
+
+            assert!(!rendered.contains(VIEWER_ID), "{rendered}");
+        }
+
+        #[test]
+        fn keeps_term() {
+            let rendered = format!("{:?}", change(RestrictionTerm::Permanent));
+
+            assert!(rendered.contains("Permanent"), "{rendered}");
+        }
     }
 }

@@ -222,41 +222,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_subscriber_waits_until_the_signal_is_bumped() {
-        let signal = CollectionRevisionSignal::new();
-        let mut revisions = signal.subscribe();
-        let before = poll_once(&mut revisions);
+    mod revision_signal {
+        use super::*;
 
-        signal.bump();
+        #[test]
+        fn subscriber_waits_while_signal_is_not_bumped() {
+            let signal = CollectionRevisionSignal::new();
+            let mut revisions = signal.subscribe();
 
-        assert_eq!(
-            (before, poll_once(&mut revisions)),
-            (None, Some(RevisionWait::Changed))
-        );
-    }
+            assert_eq!(poll_once(&mut revisions), None);
+        }
 
-    #[test]
-    fn bumps_landing_between_waits_coalesce_into_one_change() {
-        let signal = CollectionRevisionSignal::new();
-        let mut revisions = signal.subscribe();
+        #[test]
+        fn subscriber_sees_change_after_bump() {
+            let signal = CollectionRevisionSignal::new();
+            let mut revisions = signal.subscribe();
 
-        signal.bump();
-        signal.bump();
+            signal.bump();
 
-        assert_eq!(
-            (poll_once(&mut revisions), poll_once(&mut revisions)),
-            (Some(RevisionWait::Changed), None)
-        );
-    }
+            assert_eq!(poll_once(&mut revisions), Some(RevisionWait::Changed));
+        }
 
-    #[test]
-    fn dropping_the_signal_ends_the_wait() {
-        let signal = CollectionRevisionSignal::new();
-        let mut revisions = signal.subscribe();
+        #[test]
+        fn bumps_landing_between_waits_coalesce_into_one_change() {
+            let signal = CollectionRevisionSignal::new();
+            let mut revisions = signal.subscribe();
 
-        drop(signal);
+            signal.bump();
+            signal.bump();
 
-        assert_eq!(poll_once(&mut revisions), Some(RevisionWait::SignalDropped));
+            assert_eq!(
+                (poll_once(&mut revisions), poll_once(&mut revisions)),
+                (Some(RevisionWait::Changed), None)
+            );
+        }
+
+        #[test]
+        fn dropping_signal_ends_wait() {
+            let signal = CollectionRevisionSignal::new();
+            let mut revisions = signal.subscribe();
+
+            drop(signal);
+
+            assert_eq!(poll_once(&mut revisions), Some(RevisionWait::SignalDropped));
+        }
     }
 }

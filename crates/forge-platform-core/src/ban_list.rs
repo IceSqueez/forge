@@ -92,15 +92,34 @@ pub trait BanListSource: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::distinct_viewer_ids;
+    mod distinct_viewer_ids {
+        use super::super::distinct_viewer_ids;
 
-    #[test]
-    fn distinct_viewer_ids_trims_drops_blanks_and_keeps_the_first_sighting_order() {
-        let asked: Vec<String> = ["b", " a ", "", "  ", "\tb\n", "a", "c", "ü"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        fn ids(raw: &[&str]) -> Vec<String> {
+            raw.iter().map(|id| (*id).to_owned()).collect()
+        }
 
-        assert_eq!(distinct_viewer_ids(&asked), ["b", "a", "c", "ü"]);
+        #[test]
+        fn trims_surrounding_whitespace() {
+            assert_eq!(distinct_viewer_ids(&ids(&[" a ", "\tb\n"])), ["a", "b"]);
+        }
+
+        #[test]
+        fn drops_blank_ids() {
+            assert_eq!(distinct_viewer_ids(&ids(&["", "  ", "c"])), ["c"]);
+        }
+
+        #[test]
+        fn keeps_first_sighting_order_when_deduplicating() {
+            assert_eq!(
+                distinct_viewer_ids(&ids(&["b", "a", " b ", "a", "c"])),
+                ["b", "a", "c"]
+            );
+        }
+
+        #[test]
+        fn keeps_non_ascii_ids() {
+            assert_eq!(distinct_viewer_ids(&ids(&["ü"])), ["ü"]);
+        }
     }
 }

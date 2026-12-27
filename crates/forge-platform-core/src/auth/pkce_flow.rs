@@ -135,71 +135,89 @@ mod tests {
             .into_owned()
     }
 
-    #[tokio::test]
-    async fn authorize_url_contains_required_pkce_params_and_no_secret() {
-        let url = authorize_url(config(), &[]).await;
-        assert!(url.starts_with(AUTHORIZE_ENDPOINT));
-        assert!(url.contains("response_type=code"));
-        assert!(url.contains("client_id=test_client"));
-        assert!(url.contains("code_challenge_method=S256"));
-        assert!(url.contains("code_challenge="));
-        assert!(url.contains("state="));
-        assert!(url.contains("scope=scope%3Aa+scope%3Ab"));
-        assert!(!url.to_lowercase().contains("client_secret"));
-    }
+    mod authorize_url {
+        use super::*;
 
-    #[tokio::test]
-    async fn authorize_url_places_pre_redirect_params_before_redirect_uri() {
-        let mut cfg = config();
-        cfg.authorize_pre_redirect_params = vec![("redirect".to_owned(), "127.0.0.1".to_owned())];
-        let url = authorize_url(cfg, &[]).await;
-        let redirect_pos = url.find("redirect=127.0.0.1").unwrap();
-        let redirect_uri_pos = url.find("redirect_uri=").unwrap();
-        assert!(redirect_pos < redirect_uri_pos);
-    }
+        #[tokio::test]
+        async fn carries_pkce_params() {
+            let url = authorize_url(config(), &[]).await;
+            assert!(url.starts_with(AUTHORIZE_ENDPOINT));
+            assert!(url.contains("response_type=code"));
+            assert!(url.contains("client_id=test_client"));
+            assert!(url.contains("code_challenge_method=S256"));
+            assert!(url.contains("code_challenge="));
+            assert!(url.contains("state="));
+            assert!(url.contains("scope=scope%3Aa+scope%3Ab"));
+        }
 
-    #[tokio::test]
-    async fn authorize_url_appends_trailing_params_from_config_and_call_site() {
-        let mut cfg = config();
-        cfg.authorize_trailing_params = vec![("access_type".to_owned(), "offline".to_owned())];
-        let url = authorize_url(cfg, &[("prompt", "consent")]).await;
-        let access_type_pos = url.find("access_type=offline").unwrap();
-        let prompt_pos = url.find("prompt=consent").unwrap();
-        assert!(access_type_pos < prompt_pos);
-    }
+        #[tokio::test]
+        async fn omits_client_secret() {
+            let url = authorize_url(config(), &[]).await;
+            assert!(!url.to_lowercase().contains("client_secret"));
+        }
 
-    #[tokio::test]
-    async fn awaiting_authorization_before_start_is_an_auth_error() {
-        let outcome = PkceLoopback::new(config())
-            .await_authorization(Duration::from_secs(1))
-            .await;
-        assert!(matches!(outcome, Err(PlatformError::Auth { .. })));
-    }
-
-    #[tokio::test]
-    async fn start_binds_the_configured_preferred_port_into_the_redirect_uri() {
-        let mut bound = None;
-        for _ in 0..FRESH_PORT_ATTEMPTS {
-            let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let port = probe.local_addr().unwrap().port();
-            drop(probe);
+        #[tokio::test]
+        async fn places_pre_redirect_params_before_redirect_uri() {
             let mut cfg = config();
-            cfg.preferred_port = Some(port);
-            match PkceLoopback::new(cfg).start(&[]).await {
-                Err(PlatformError::LoopbackPortInUse { .. }) => {}
-                outcome => {
-                    bound = Some((port, outcome.unwrap().auth_url));
-                    break;
+            cfg.authorize_pre_redirect_params =
+                vec![("redirect".to_owned(), "127.0.0.1".to_owned())];
+            let url = authorize_url(cfg, &[]).await;
+            let redirect_pos = url.find("redirect=127.0.0.1").unwrap();
+            let redirect_uri_pos = url.find("redirect_uri=").unwrap();
+            assert!(redirect_pos < redirect_uri_pos);
+        }
+
+        #[tokio::test]
+        async fn appends_call_site_params_after_configured_trailing_params() {
+            let mut cfg = config();
+            cfg.authorize_trailing_params = vec![("access_type".to_owned(), "offline".to_owned())];
+            let url = authorize_url(cfg, &[("prompt", "consent")]).await;
+            let access_type_pos = url.find("access_type=offline").unwrap();
+            let prompt_pos = url.find("prompt=consent").unwrap();
+            assert!(access_type_pos < prompt_pos);
+        }
+    }
+
+    mod await_authorization {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_auth_error_before_start() {
+            let outcome = PkceLoopback::new(config())
+                .await_authorization(Duration::from_secs(1))
+                .await;
+            assert!(matches!(outcome, Err(PlatformError::Auth { .. })));
+        }
+    }
+
+    mod start {
+        use super::*;
+
+        #[tokio::test]
+        async fn binds_configured_preferred_port_into_redirect_uri() {
+            let mut bound = None;
+            for _ in 0..FRESH_PORT_ATTEMPTS {
+                let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let port = probe.local_addr().unwrap().port();
+                drop(probe);
+                let mut cfg = config();
+                cfg.preferred_port = Some(port);
+                match PkceLoopback::new(cfg).start(&[]).await {
+                    Err(PlatformError::LoopbackPortInUse { .. }) => {}
+                    outcome => {
+                        bound = Some((port, outcome.unwrap().auth_url));
+                        break;
+                    }
                 }
             }
-        }
-        assert!(
-            bound.is_some(),
-            "no free port obtained after {FRESH_PORT_ATTEMPTS} attempts"
-        );
-        let (port, url) = bound.unwrap();
+            assert!(
+                bound.is_some(),
+                "no free port obtained after {FRESH_PORT_ATTEMPTS} attempts"
+            );
+            let (port, url) = bound.unwrap();
 
-        let redirect_uri = reqwest::Url::parse(&query_param(&url, "redirect_uri")).unwrap();
-        assert_eq!(redirect_uri.port(), Some(port));
+            let redirect_uri = reqwest::Url::parse(&query_param(&url, "redirect_uri")).unwrap();
+            assert_eq!(redirect_uri.port(), Some(port));
+        }
     }
 }

@@ -21,7 +21,7 @@ fn with_keys_sorted(value: Value) -> Value {
 }
 
 #[test]
-fn connection_changed_payload_matches_the_golden_for_each_state_and_transition() {
+fn connection_changed_payload_matches_golden() {
     let emitted: Vec<Value> = [
         (
             "twitch",

@@ -247,6 +247,8 @@ impl<S: Clone + PartialEq, F: Copy + PartialEq> Drop for RunningPoller<S, F> {
 #[cfg(test)]
 mod tests {
 
+    use rstest::rstest;
+
     use super::*;
 
     use crate::builtin::{HealthMetricId, HealthText, HealthValue};
@@ -321,121 +323,6 @@ mod tests {
         announcements(recorder).last().copied()
     }
 
-    #[test]
-    fn poll_failures_after_polling_announce_an_unexpected_loss() {
-        for (error, state) in [
-            (Failure::Network, ConnectionState::Reconnecting),
-            (Failure::Rejected, ConnectionState::Disconnected),
-            (Failure::MissingToken, ConnectionState::Disconnected),
-        ] {
-            let (board, recorder) = announcing_board();
-            board.record_poll(None);
-            board.record_failure(&error);
-            assert_eq!(last(&recorder), Some((state, false)), "{error:?}");
-        }
-    }
-
-    #[test]
-    fn failures_pick_the_phase_from_what_they_need_from_the_user() {
-        for (error, phase) in [
-            (Failure::Network, PollerPhase::Retrying),
-            (Failure::Rejected, PollerPhase::ActionRequired),
-            (Failure::MissingToken, PollerPhase::AwaitingToken),
-        ] {
-            let board = board();
-            board.record_failure(&error);
-
-            let status = board.snapshot();
-
-            assert_eq!((status.phase, status.last_error), (phase, Some(error)));
-        }
-    }
-
-    #[test]
-    fn polling_pausing_and_restarting_announce_expected_transitions() {
-        let (board, recorder) = announcing_board();
-        board.record_poll(None);
-        board.enter(PollerPhase::Paused);
-        board.enter(PollerPhase::Starting);
-        assert_eq!(
-            announcements(&recorder),
-            [
-                (ConnectionState::Connected, true),
-                (ConnectionState::Disconnected, true),
-                (ConnectionState::Connecting, true),
-            ]
-        );
-    }
-
-    #[test]
-    fn recovering_poll_after_a_failure_announces_connected() {
-        let (board, recorder) = announcing_board();
-        board.record_poll(None);
-        board.record_failure(&Failure::Network);
-        board.record_poll(None);
-        assert_eq!(last(&recorder), Some((ConnectionState::Connected, true)));
-    }
-
-    #[test]
-    fn repeated_failures_announce_the_loss_once() {
-        let (board, recorder) = announcing_board();
-        board.record_poll(None);
-        board.record_failure(&Failure::Network);
-        board.record_failure(&Failure::Network);
-        assert_eq!(
-            announcements(&recorder),
-            [
-                (ConnectionState::Connected, true),
-                (ConnectionState::Reconnecting, false),
-            ]
-        );
-    }
-
-    #[test]
-    fn rejected_donation_while_polling_announces_nothing_new() {
-        let (board, recorder) = announcing_board();
-        board.record_poll(None);
-        board.record_rejected_donation(&Failure::Network);
-        assert_eq!(
-            announcements(&recorder),
-            [(ConnectionState::Connected, true)]
-        );
-        assert_eq!(board.snapshot().phase, PollerPhase::Polling);
-    }
-
-    #[test]
-    fn last_poller_exit_announces_an_expected_disconnect() {
-        let (board, recorder) = announcing_board();
-        let running = board.poller_started();
-        board.record_failure(&Failure::Network);
-        drop(running);
-        assert_eq!(last(&recorder), Some((ConnectionState::Disconnected, true)));
-    }
-
-    #[test]
-    fn retired_poller_exiting_while_a_newer_one_runs_announces_nothing() {
-        let (board, recorder) = announcing_board();
-        let retired = board.poller_started();
-        board.record_poll(None);
-        let _current = board.poller_started();
-        drop(retired);
-        assert_eq!(
-            announcements(&recorder),
-            [(ConnectionState::Connected, true)]
-        );
-    }
-
-    #[test]
-    fn restarted_poller_does_not_announce_connected_before_it_polls() {
-        let (board, recorder) = announcing_board();
-        let first = board.poller_started();
-        board.record_poll(None);
-        drop(first);
-        let _restarted = board.poller_started();
-        board.set_poll_interval(POLL_INTERVAL);
-        assert_eq!(last(&recorder), Some((ConnectionState::Disconnected, true)));
-    }
-
     fn phase_after_last_poller_exit(reach: impl FnOnce(&Board)) -> PollerPhase {
         let (board, _recorder) = announcing_board();
         let running = board.poller_started();
@@ -444,31 +331,193 @@ mod tests {
         board.snapshot().phase
     }
 
-    #[test]
-    fn last_poller_exit_parks_an_active_phase_as_paused() {
-        let reach_starting = |board: &Board| board.enter(PollerPhase::Starting);
-        let reach_polling = |board: &Board| board.record_poll(None);
-        let reach_retrying = |board: &Board| board.record_failure(&Failure::Network);
-        assert_eq!(
-            [
-                phase_after_last_poller_exit(reach_starting),
-                phase_after_last_poller_exit(reach_polling),
-                phase_after_last_poller_exit(reach_retrying),
-            ],
-            [PollerPhase::Paused; 3]
-        );
+    mod record_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::network(Failure::Network, ConnectionState::Reconnecting)]
+        #[case::rejected(Failure::Rejected, ConnectionState::Disconnected)]
+        #[case::missing_token(Failure::MissingToken, ConnectionState::Disconnected)]
+        fn after_polling_announces_unexpected_loss(
+            #[case] error: Failure,
+            #[case] state: ConnectionState,
+        ) {
+            let (board, recorder) = announcing_board();
+            board.record_poll(None);
+
+            board.record_failure(&error);
+
+            assert_eq!(last(&recorder), Some((state, false)));
+        }
+
+        #[rstest]
+        #[case::network(Failure::Network, PollerPhase::Retrying)]
+        #[case::rejected(Failure::Rejected, PollerPhase::ActionRequired)]
+        #[case::missing_token(Failure::MissingToken, PollerPhase::AwaitingToken)]
+        fn picks_phase_from_what_it_needs_from_user(
+            #[case] error: Failure,
+            #[case] phase: PollerPhase,
+        ) {
+            let board = board();
+
+            board.record_failure(&error);
+
+            let status = board.snapshot();
+            assert_eq!((status.phase, status.last_error), (phase, Some(error)));
+        }
+
+        #[test]
+        fn repeated_failures_announce_loss_once() {
+            let (board, recorder) = announcing_board();
+            board.record_poll(None);
+
+            board.record_failure(&Failure::Network);
+            board.record_failure(&Failure::Network);
+
+            assert_eq!(
+                announcements(&recorder),
+                [
+                    (ConnectionState::Connected, true),
+                    (ConnectionState::Reconnecting, false),
+                ]
+            );
+        }
     }
 
-    #[test]
-    fn last_poller_exit_keeps_a_phase_that_waits_for_the_user() {
-        let reach_awaiting = |board: &Board| board.record_failure(&Failure::MissingToken);
-        let reach_action = |board: &Board| board.record_failure(&Failure::Rejected);
-        assert_eq!(
-            [
-                phase_after_last_poller_exit(reach_awaiting),
-                phase_after_last_poller_exit(reach_action),
-            ],
-            [PollerPhase::AwaitingToken, PollerPhase::ActionRequired]
-        );
+    mod expected_change {
+        use super::*;
+
+        #[rstest]
+        #[case::first_poll(|board: &Board| board.record_poll(None), ConnectionState::Connected)]
+        #[case::pause_after_polling(
+            |board: &Board| {
+                board.record_poll(None);
+                board.enter(PollerPhase::Paused);
+            },
+            ConnectionState::Disconnected
+        )]
+        #[case::restart_after_pause(
+            |board: &Board| {
+                board.record_poll(None);
+                board.enter(PollerPhase::Paused);
+                board.enter(PollerPhase::Starting);
+            },
+            ConnectionState::Connecting
+        )]
+        fn announces_expected_transition(
+            #[case] reach: fn(&Board),
+            #[case] state: ConnectionState,
+        ) {
+            let (board, recorder) = announcing_board();
+
+            reach(&board);
+
+            assert_eq!(last(&recorder), Some((state, true)));
+        }
+
+        #[test]
+        fn recovering_poll_after_failure_announces_connected() {
+            let (board, recorder) = announcing_board();
+            board.record_poll(None);
+            board.record_failure(&Failure::Network);
+
+            board.record_poll(None);
+
+            assert_eq!(last(&recorder), Some((ConnectionState::Connected, true)));
+        }
+    }
+
+    mod record_rejected_donation {
+        use super::*;
+
+        #[test]
+        fn while_polling_announces_nothing_new() {
+            let (board, recorder) = announcing_board();
+            board.record_poll(None);
+
+            board.record_rejected_donation(&Failure::Network);
+
+            assert_eq!(
+                announcements(&recorder),
+                [(ConnectionState::Connected, true)]
+            );
+        }
+
+        #[test]
+        fn while_polling_keeps_polling_phase() {
+            let board = board();
+            board.record_poll(None);
+
+            board.record_rejected_donation(&Failure::Network);
+
+            assert_eq!(board.snapshot().phase, PollerPhase::Polling);
+        }
+    }
+
+    mod poller_exit {
+        use super::*;
+
+        #[test]
+        fn last_exit_announces_expected_disconnect() {
+            let (board, recorder) = announcing_board();
+            let running = board.poller_started();
+            board.record_failure(&Failure::Network);
+
+            drop(running);
+
+            assert_eq!(last(&recorder), Some((ConnectionState::Disconnected, true)));
+        }
+
+        #[test]
+        fn retired_exit_while_newer_one_runs_announces_nothing() {
+            let (board, recorder) = announcing_board();
+            let retired = board.poller_started();
+            board.record_poll(None);
+            let _current = board.poller_started();
+
+            drop(retired);
+
+            assert_eq!(
+                announcements(&recorder),
+                [(ConnectionState::Connected, true)]
+            );
+        }
+
+        #[test]
+        fn restarted_poller_does_not_announce_connected_before_it_polls() {
+            let (board, recorder) = announcing_board();
+            let first = board.poller_started();
+            board.record_poll(None);
+            drop(first);
+            let _restarted = board.poller_started();
+
+            board.set_poll_interval(POLL_INTERVAL);
+
+            assert_eq!(last(&recorder), Some((ConnectionState::Disconnected, true)));
+        }
+
+        #[rstest]
+        #[case::starting(|board: &Board| board.enter(PollerPhase::Starting))]
+        #[case::polling(|board: &Board| board.record_poll(None))]
+        #[case::retrying(|board: &Board| board.record_failure(&Failure::Network))]
+        fn last_exit_parks_active_phase_as_paused(#[case] reach: fn(&Board)) {
+            assert_eq!(phase_after_last_poller_exit(reach), PollerPhase::Paused);
+        }
+
+        #[rstest]
+        #[case::awaiting_token(
+            |board: &Board| board.record_failure(&Failure::MissingToken),
+            PollerPhase::AwaitingToken
+        )]
+        #[case::action_required(
+            |board: &Board| board.record_failure(&Failure::Rejected),
+            PollerPhase::ActionRequired
+        )]
+        fn last_exit_keeps_phase_waiting_for_user(
+            #[case] reach: fn(&Board),
+            #[case] phase: PollerPhase,
+        ) {
+            assert_eq!(phase_after_last_poller_exit(reach), phase);
+        }
     }
 }

@@ -93,6 +93,8 @@ mod tests {
 
     use forge_events::{EventChannel, EventSubscription};
 
+    use rstest::rstest;
+
     use super::*;
 
     struct ScriptedPlatform {
@@ -217,49 +219,51 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn reconnect_connects_when_credentials_are_stored() {
-        let bundle = ScriptedBundle::new(ConnectionState::Disconnected);
+    mod reconnect {
+        use super::*;
 
-        assert_eq!(reconnect_credentialed(&bundle).await, Ok(()));
-        assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 1);
-    }
+        #[tokio::test]
+        async fn connects_when_credentials_are_stored() {
+            let bundle = ScriptedBundle::new(ConnectionState::Disconnected);
 
-    #[tokio::test]
-    async fn reconnect_without_credentials_is_not_connected_and_never_dials() {
-        let mut bundle = ScriptedBundle::new(ConnectionState::Disconnected);
-        bundle.stored = Ok(false);
+            assert_eq!(reconnect_credentialed(&bundle).await, Ok(()));
+            assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 1);
+        }
 
-        assert_eq!(
-            reconnect_credentialed(&bundle).await,
-            Err(ControlFailure::NotConnected)
-        );
-        assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 0);
-    }
+        #[tokio::test]
+        async fn is_not_connected_without_dialing_when_credentials_are_missing() {
+            let mut bundle = ScriptedBundle::new(ConnectionState::Disconnected);
+            bundle.stored = Ok(false);
 
-    #[tokio::test]
-    async fn reconnect_with_an_unreadable_store_is_a_transport_failure() {
-        let mut bundle = ScriptedBundle::new(ConnectionState::Disconnected);
-        bundle.stored = Err(());
+            assert_eq!(
+                reconnect_credentialed(&bundle).await,
+                Err(ControlFailure::NotConnected)
+            );
+            assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 0);
+        }
 
-        assert_eq!(
-            reconnect_credentialed(&bundle).await,
-            Err(ControlFailure::Transport)
-        );
-        assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 0);
-    }
+        #[tokio::test]
+        async fn is_transport_failure_without_dialing_when_store_is_unreadable() {
+            let mut bundle = ScriptedBundle::new(ConnectionState::Disconnected);
+            bundle.stored = Err(());
 
-    #[tokio::test]
-    async fn reconnect_maps_connect_errors_to_control_failures() {
-        for (error, failure) in [
-            (reauth(), ControlFailure::Unauthorized),
-            (auth(), ControlFailure::Unauthorized),
-            (network(), ControlFailure::Transport),
-            (
-                http(forge_net::status::UNAUTHORIZED),
-                ControlFailure::Transport,
-            ),
-        ] {
+            assert_eq!(
+                reconnect_credentialed(&bundle).await,
+                Err(ControlFailure::Transport)
+            );
+            assert_eq!(bundle.platform.connects.load(Ordering::SeqCst), 0);
+        }
+
+        #[rstest]
+        #[case::reauth_required(reauth(), ControlFailure::Unauthorized)]
+        #[case::auth(auth(), ControlFailure::Unauthorized)]
+        #[case::network(network(), ControlFailure::Transport)]
+        #[case::http_unauthorized(http(forge_net::status::UNAUTHORIZED), ControlFailure::Transport)]
+        #[tokio::test]
+        async fn maps_connect_error_to_control_failure(
+            #[case] error: PlatformError,
+            #[case] failure: ControlFailure,
+        ) {
             let bundle = ScriptedBundle::new(ConnectionState::Disconnected);
             *bundle.platform.connect_error.lock().unwrap() = Some(error);
 
@@ -267,37 +271,44 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn disconnect_of_a_disconnected_platform_is_not_connected_and_does_nothing() {
-        let bundle = ScriptedBundle::new(ConnectionState::Disconnected);
+    mod disconnect {
+        use super::*;
 
-        assert_eq!(
-            disconnect_credentialed(&bundle).await,
-            Err(ControlFailure::NotConnected)
-        );
-        assert_eq!(bundle.platform.disconnects.load(Ordering::SeqCst), 0);
-    }
+        #[tokio::test]
+        async fn is_not_connected_without_closing_when_already_disconnected() {
+            let bundle = ScriptedBundle::new(ConnectionState::Disconnected);
 
-    #[tokio::test]
-    async fn disconnect_closes_every_state_except_disconnected() {
-        for state in [
-            ConnectionState::Connecting,
-            ConnectionState::Connected,
-            ConnectionState::Reconnecting,
-        ] {
+            assert_eq!(
+                disconnect_credentialed(&bundle).await,
+                Err(ControlFailure::NotConnected)
+            );
+            assert_eq!(bundle.platform.disconnects.load(Ordering::SeqCst), 0);
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn closes_live_state(
+            #[values(
+                ConnectionState::Connecting,
+                ConnectionState::Connected,
+                ConnectionState::Reconnecting
+            )]
+            state: ConnectionState,
+        ) {
             let bundle = ScriptedBundle::new(state);
 
-            assert_eq!(disconnect_credentialed(&bundle).await, Ok(()), "{state:?}");
+            assert_eq!(disconnect_credentialed(&bundle).await, Ok(()));
             assert_eq!(bundle.platform.disconnects.load(Ordering::SeqCst), 1);
         }
-    }
 
-    #[tokio::test]
-    async fn disconnect_maps_platform_errors_to_control_failures() {
-        for (error, failure) in [
-            (reauth(), ControlFailure::Unauthorized),
-            (network(), ControlFailure::Transport),
-        ] {
+        #[rstest]
+        #[case::reauth_required(reauth(), ControlFailure::Unauthorized)]
+        #[case::network(network(), ControlFailure::Transport)]
+        #[tokio::test]
+        async fn maps_platform_error_to_control_failure(
+            #[case] error: PlatformError,
+            #[case] failure: ControlFailure,
+        ) {
             let bundle = ScriptedBundle::new(ConnectionState::Connected);
             *bundle.platform.disconnect_error.lock().unwrap() = Some(error);
 
@@ -305,28 +316,34 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn refresh_success_leaves_the_credential_state_alone() {
-        let bundle = ScriptedBundle::new(ConnectionState::Connected);
+    mod refresh {
+        use super::*;
 
-        assert_eq!(refresh_credentialed(&bundle).await, Ok(()));
-        assert_eq!(bundle.tracker.current(), CredentialState::Valid);
-    }
+        #[tokio::test]
+        async fn success_leaves_credential_state_valid() {
+            let bundle = ScriptedBundle::new(ConnectionState::Connected);
 
-    #[tokio::test]
-    async fn refresh_without_stored_credentials_is_not_connected() {
-        let bundle = ScriptedBundle::new(ConnectionState::Connected).refreshing(Ok(false));
+            assert_eq!(refresh_credentialed(&bundle).await, Ok(()));
+            assert_eq!(bundle.tracker.current(), CredentialState::Valid);
+        }
 
-        assert_eq!(
-            refresh_credentialed(&bundle).await,
-            Err(ControlFailure::NotConnected)
-        );
-        assert_eq!(bundle.tracker.current(), CredentialState::Valid);
-    }
+        #[tokio::test]
+        async fn is_not_connected_without_stored_credentials() {
+            let bundle = ScriptedBundle::new(ConnectionState::Connected).refreshing(Ok(false));
 
-    #[tokio::test]
-    async fn a_refresh_the_provider_refuses_reports_reauth_required() {
-        for error in [reauth(), auth(), http(forge_net::status::UNAUTHORIZED)] {
+            assert_eq!(
+                refresh_credentialed(&bundle).await,
+                Err(ControlFailure::NotConnected)
+            );
+            assert_eq!(bundle.tracker.current(), CredentialState::Valid);
+        }
+
+        #[rstest]
+        #[case::reauth_required(reauth())]
+        #[case::auth(auth())]
+        #[case::http_unauthorized(http(forge_net::status::UNAUTHORIZED))]
+        #[tokio::test]
+        async fn provider_refusal_reports_reauth_required(#[case] error: PlatformError) {
             let bundle = ScriptedBundle::new(ConnectionState::Connected).refreshing(Err(error));
 
             assert_eq!(
@@ -335,17 +352,17 @@ mod tests {
             );
             assert_eq!(bundle.tracker.current(), CredentialState::ReauthRequired);
         }
-    }
 
-    #[tokio::test]
-    async fn a_transient_refresh_failure_is_transport_and_keeps_the_credentials_valid() {
-        let bundle = ScriptedBundle::new(ConnectionState::Connected)
-            .refreshing(Err(http(forge_net::status::TOO_MANY_REQUESTS)));
+        #[tokio::test]
+        async fn transient_failure_is_transport_keeping_credentials_valid() {
+            let bundle = ScriptedBundle::new(ConnectionState::Connected)
+                .refreshing(Err(http(forge_net::status::TOO_MANY_REQUESTS)));
 
-        assert_eq!(
-            refresh_credentialed(&bundle).await,
-            Err(ControlFailure::Transport)
-        );
-        assert_eq!(bundle.tracker.current(), CredentialState::Valid);
+            assert_eq!(
+                refresh_credentialed(&bundle).await,
+                Err(ControlFailure::Transport)
+            );
+            assert_eq!(bundle.tracker.current(), CredentialState::Valid);
+        }
     }
 }

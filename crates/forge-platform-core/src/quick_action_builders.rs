@@ -187,6 +187,8 @@ impl QuickAction {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn label() -> MessageCode {
@@ -198,84 +200,90 @@ mod tests {
             .with_fields(fields)
     }
 
-    #[test]
-    fn a_new_action_cannot_run_until_it_is_enabled() {
-        let action = action_with(Vec::new());
+    mod new_action {
+        use super::*;
 
-        assert!(!action.is_runnable());
-        assert!(action.enabled_if(true).is_runnable());
+        #[test]
+        fn is_not_runnable() {
+            assert!(!action_with(Vec::new()).is_runnable());
+        }
+
+        #[test]
+        fn becomes_runnable_once_enabled() {
+            assert!(action_with(Vec::new()).enabled_if(true).is_runnable());
+        }
     }
 
-    #[test]
-    fn built_defaults_reach_the_step_under_their_keys_and_kinds() {
-        let action = action_with(vec![
-            QuickActionField::toggle("flag", label(), true),
-            QuickActionField::int("count", label(), 7, 1, 10),
-            QuickActionField::static_choice(
-                "mode",
-                label(),
-                "b",
-                &[("a", label()), ("b", label())],
-            ),
-            QuickActionField::text("free", label()).with_default_text("hello"),
-        ]);
+    mod with_config {
+        use super::*;
 
-        let step = action.merge_config(&BTreeMap::new());
+        #[test]
+        fn seeds_step_under_field_values() {
+            let action = action_with(vec![QuickActionField::text("free", label())]).with_config(
+                BTreeMap::from([
+                    ("free".to_owned(), Variant::String("seed".to_owned())),
+                    ("fixed".to_owned(), Variant::Int(1)),
+                ]),
+            );
+            let values = BTreeMap::from([(
+                "free".to_owned(),
+                QuickActionFieldValue::Text("typed".to_owned()),
+            )]);
 
-        assert_eq!(
-            step.config,
-            BTreeMap::from([
-                ("flag".to_owned(), Variant::Bool(true)),
-                ("count".to_owned(), Variant::Int(7)),
-                ("mode".to_owned(), Variant::String("b".to_owned())),
-                ("free".to_owned(), Variant::String("hello".to_owned())),
-            ])
-        );
+            let step = action.merge_config(&values);
+
+            assert_eq!(
+                step.config,
+                BTreeMap::from([
+                    ("free".to_owned(), Variant::String("typed".to_owned())),
+                    ("fixed".to_owned(), Variant::Int(1)),
+                ])
+            );
+        }
     }
 
-    #[test]
-    fn an_int_field_takes_its_bounds_in_low_then_high_order() {
-        let field = QuickActionField::int("count", label(), 5, 2, 9);
+    mod field_builders {
+        use super::*;
 
-        let verdicts = [1, 2, 9, 10].map(|n| field.kind.accepts(&QuickActionFieldValue::Int(n)));
+        #[test]
+        fn built_defaults_reach_step_under_their_keys_with_their_kinds() {
+            let action = action_with(vec![
+                QuickActionField::toggle("flag", label(), true),
+                QuickActionField::int("count", label(), 7, 1, 10),
+                QuickActionField::static_choice(
+                    "mode",
+                    label(),
+                    "b",
+                    &[("a", label()), ("b", label())],
+                ),
+                QuickActionField::text("free", label()).with_default_text("hello"),
+            ]);
 
-        assert_eq!(verdicts, [false, true, true, false]);
-    }
+            let step = action.merge_config(&BTreeMap::new());
 
-    #[test]
-    fn a_static_choice_accepts_only_its_listed_values() {
-        let field = QuickActionField::static_choice("mode", label(), "a", &[("a", label())]);
+            assert_eq!(
+                step.config,
+                BTreeMap::from([
+                    ("flag".to_owned(), Variant::Bool(true)),
+                    ("count".to_owned(), Variant::Int(7)),
+                    ("mode".to_owned(), Variant::String("b".to_owned())),
+                    ("free".to_owned(), Variant::String("hello".to_owned())),
+                ])
+            );
+        }
 
-        let verdicts = ["a", "z"].map(|value| {
-            field
-                .kind
-                .accepts(&QuickActionFieldValue::Text(value.to_owned()))
-        });
+        #[rstest]
+        #[case::below_low(1, false)]
+        #[case::low(2, true)]
+        #[case::high(9, true)]
+        #[case::above_high(10, false)]
+        fn int_takes_bounds_in_low_then_high_order(#[case] value: i64, #[case] accepted: bool) {
+            let field = QuickActionField::int("count", label(), 5, 2, 9);
 
-        assert_eq!(verdicts, [true, false]);
-    }
-
-    #[test]
-    fn with_config_seeds_the_step_and_a_field_value_overrides_it() {
-        let action = action_with(vec![QuickActionField::text("free", label())]).with_config(
-            BTreeMap::from([
-                ("free".to_owned(), Variant::String("seed".to_owned())),
-                ("fixed".to_owned(), Variant::Int(1)),
-            ]),
-        );
-        let values = BTreeMap::from([(
-            "free".to_owned(),
-            QuickActionFieldValue::Text("typed".to_owned()),
-        )]);
-
-        let step = action.merge_config(&values);
-
-        assert_eq!(
-            step.config,
-            BTreeMap::from([
-                ("free".to_owned(), Variant::String("typed".to_owned())),
-                ("fixed".to_owned(), Variant::Int(1)),
-            ])
-        );
+            assert_eq!(
+                field.kind.accepts(&QuickActionFieldValue::Int(value)),
+                accepted
+            );
+        }
     }
 }

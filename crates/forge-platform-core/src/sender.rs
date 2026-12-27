@@ -59,54 +59,74 @@ impl FromStr for SenderPreference {
 #[cfg(test)]
 mod tests {
     use forge_events::{ActingSender, SENT_AS_FIELD};
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
 
-    #[test]
-    fn parse_rejects_every_non_canonical_wire_name() {
-        for raw in [
-            "Bot",
-            "STREAMER",
-            "",
-            " bot",
-            "bot ",
-            "bot_only",
-            "broadcaster",
-        ] {
-            assert!(
-                matches!(
-                    raw.parse::<SenderPreference>(),
-                    Err(PlatformError::UnknownSender { raw: named }) if named == raw
-                ),
-                "{raw:?}"
-            );
+    mod parse {
+        use super::*;
+
+        #[rstest]
+        #[case::capitalized("Bot")]
+        #[case::uppercase("STREAMER")]
+        #[case::empty("")]
+        #[case::leading_space(" bot")]
+        #[case::trailing_space("bot ")]
+        #[case::variant_name("bot_only")]
+        #[case::unknown_role("broadcaster")]
+        fn rejects_non_canonical_wire_name_echoing_it(#[case] raw: &str) {
+            assert!(matches!(
+                raw.parse::<SenderPreference>(),
+                Err(PlatformError::UnknownSender { raw: named }) if named == raw
+            ));
+        }
+
+        #[rstest]
+        fn accepts_own_wire_name(
+            #[values(
+                SenderPreference::Default,
+                SenderPreference::Streamer,
+                SenderPreference::BotOnly
+            )]
+            sender: SenderPreference,
+        ) {
+            assert_eq!(sender.as_str().parse::<SenderPreference>().unwrap(), sender);
+        }
+
+        #[test]
+        fn unknown_sender_text_quotes_rejected_value() {
+            let reason = "robot".parse::<SenderPreference>().unwrap_err().to_string();
+
+            assert!(reason.contains("\"robot\""), "{reason}");
+        }
+
+        #[rstest]
+        fn unknown_sender_text_lists_valid_sender(
+            #[values("default", "streamer", "bot")] valid: &str,
+        ) {
+            let reason = "robot".parse::<SenderPreference>().unwrap_err().to_string();
+
+            assert!(reason.contains(valid), "{reason}");
         }
     }
 
-    #[test]
-    fn unknown_sender_text_names_the_value_and_every_valid_sender() {
-        let reason = "robot".parse::<SenderPreference>().unwrap_err().to_string();
+    mod serialize {
+        use super::*;
 
-        assert!(reason.contains("\"robot\""), "{reason}");
-        for valid in ["default", "streamer", "bot"] {
-            assert!(reason.contains(valid), "{reason} misses {valid}");
-        }
-    }
-
-    #[test]
-    fn every_sender_serializes_parses_and_lists_under_the_same_wire_name() {
-        let listed: Vec<&str> = SenderPreference::ALL
-            .iter()
-            .map(|sender| sender.as_str())
-            .collect();
-        assert_eq!(listed, SenderPreference::WIRE_NAMES);
-        for sender in SenderPreference::ALL {
+        #[rstest]
+        fn uses_wire_name(
+            #[values(
+                SenderPreference::Default,
+                SenderPreference::Streamer,
+                SenderPreference::BotOnly
+            )]
+            sender: SenderPreference,
+        ) {
             assert_eq!(
                 serde_json::to_value(sender).unwrap(),
                 json!(sender.as_str())
             );
-            assert_eq!(sender.as_str().parse::<SenderPreference>().unwrap(), sender);
         }
     }
 

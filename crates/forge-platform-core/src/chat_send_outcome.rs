@@ -93,6 +93,7 @@ mod tests {
     use std::time::Duration;
 
     use forge_net::{BodyExcerpt, HostRejection, InvalidRequest, ThrottleScope};
+    use rstest::rstest;
     use serde_json::json;
 
     use super::*;
@@ -133,96 +134,88 @@ mod tests {
         }
     }
 
-    #[test]
-    fn dispatch_failure_before_hand_off_or_answered_with_client_error_is_not_delivered() {
-        let failures = [
-            GatewayFailure::BudgetExhausted { retry_after: None },
-            GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial),
-            GatewayFailure::InvalidRequest(InvalidRequest::MalformedUrl),
-            GatewayFailure::Unauthorized {
-                excerpt: BodyExcerpt::default(),
-            },
-            GatewayFailure::Forbidden {
-                excerpt: BodyExcerpt::default(),
-            },
-            GatewayFailure::NotFound {
-                excerpt: BodyExcerpt::default(),
-            },
-            rate_limited(429),
-            rejected(400),
-            rejected(499),
-            unexpected(400),
-            unexpected(499),
-        ];
-        for failure in failures {
+    mod dispatch_failed {
+        use super::*;
+
+        #[rstest]
+        #[case::budget_exhausted(GatewayFailure::BudgetExhausted { retry_after: None })]
+        #[case::address_refused(GatewayFailure::AddressRefused(HostRejection::PrivateOrSpecial))]
+        #[case::invalid_request(GatewayFailure::InvalidRequest(InvalidRequest::MalformedUrl))]
+        #[case::unauthorized(GatewayFailure::Unauthorized { excerpt: BodyExcerpt::default() })]
+        #[case::forbidden(GatewayFailure::Forbidden { excerpt: BodyExcerpt::default() })]
+        #[case::not_found(GatewayFailure::NotFound { excerpt: BodyExcerpt::default() })]
+        #[case::rate_limited_429(rate_limited(429))]
+        #[case::rejected_lowest_client_status(rejected(400))]
+        #[case::rejected_highest_client_status(rejected(499))]
+        #[case::unexpected_lowest_client_status(unexpected(400))]
+        #[case::unexpected_highest_client_status(unexpected(499))]
+        fn is_not_delivered_before_hand_off_or_on_client_error(#[case] failure: GatewayFailure) {
             let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
-            assert_eq!(delivery, FailedDelivery::NotDelivered, "{failure:?}");
+            assert_eq!(delivery, FailedDelivery::NotDelivered);
         }
-    }
 
-    #[test]
-    fn dispatch_failure_after_hand_off_without_a_client_error_is_unconfirmed() {
-        let failures = [
-            server_error(500),
-            server_error(503),
-            unexpected(399),
-            unexpected(500),
-            unexpected(302),
-            rejected(500),
-            rate_limited(503),
-            GatewayFailure::ProtocolNotOffered {
-                excerpt: BodyExcerpt::default(),
-            },
-            GatewayFailure::ResponseTooLarge { cap: 1024 },
-            GatewayFailure::Cancelled,
-        ];
-        for failure in failures {
+        #[rstest]
+        #[case::server_error_500(server_error(500))]
+        #[case::server_error_503(server_error(503))]
+        #[case::unexpected_below_client_range(unexpected(399))]
+        #[case::unexpected_above_client_range(unexpected(500))]
+        #[case::unexpected_redirect(unexpected(302))]
+        #[case::rejected_with_server_status(rejected(500))]
+        #[case::rate_limited_with_server_status(rate_limited(503))]
+        #[case::protocol_not_offered(GatewayFailure::ProtocolNotOffered { excerpt: BodyExcerpt::default() })]
+        #[case::response_too_large(GatewayFailure::ResponseTooLarge { cap: 1024 })]
+        #[case::cancelled(GatewayFailure::Cancelled)]
+        fn is_unconfirmed_after_hand_off_without_client_error(#[case] failure: GatewayFailure) {
             let delivery = ChatSendFailure::dispatch_failed(&failure, cause()).delivery();
-            assert_eq!(delivery, FailedDelivery::Unconfirmed, "{failure:?}");
+            assert_eq!(delivery, FailedDelivery::Unconfirmed);
         }
     }
 
-    #[test]
-    fn each_explicit_constructor_carries_its_stated_class() {
-        let cases = [
-            (
-                ChatSendFailure::before_hand_off(cause()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                ChatSendFailure::refused(cause()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                ChatSendFailure::unconfirmed(cause()),
-                FailedDelivery::Unconfirmed,
-            ),
-        ];
-        for (failure, expected) in cases {
-            assert_eq!(failure.delivery(), expected, "{failure:?}");
+    mod explicit_constructor {
+        use super::*;
+
+        #[rstest]
+        #[case::before_hand_off(
+            ChatSendFailure::before_hand_off(cause()),
+            FailedDelivery::NotDelivered
+        )]
+        #[case::refused(ChatSendFailure::refused(cause()), FailedDelivery::NotDelivered)]
+        #[case::unconfirmed(ChatSendFailure::unconfirmed(cause()), FailedDelivery::Unconfirmed)]
+        fn carries_its_stated_class(
+            #[case] failure: ChatSendFailure,
+            #[case] expected: FailedDelivery,
+        ) {
+            assert_eq!(failure.delivery(), expected);
         }
     }
 
-    #[test]
-    fn failure_displays_exactly_the_cause_text() {
-        let failure = ChatSendFailure::unconfirmed(cause());
-        assert_eq!(failure.to_string(), cause().to_string());
+    mod display {
+        use super::*;
+
+        #[test]
+        fn shows_exactly_cause_text() {
+            let failure = ChatSendFailure::unconfirmed(cause());
+            assert_eq!(failure.to_string(), cause().to_string());
+        }
     }
 
-    #[test]
-    fn sent_flag_reads_only_an_explicit_boolean_as_decided() {
-        let cases = [
-            (Some(json!(true)), SentFlag::Sent),
-            (Some(json!(false)), SentFlag::NotSent),
-            (None, SentFlag::Unconfirmed),
-            (Some(json!(null)), SentFlag::Unconfirmed),
-            (Some(json!("true")), SentFlag::Unconfirmed),
-            (Some(json!(1)), SentFlag::Unconfirmed),
-            (Some(json!(0)), SentFlag::Unconfirmed),
-            (Some(json!({ "is_sent": true })), SentFlag::Unconfirmed),
-        ];
-        for (flag, expected) in cases {
-            assert_eq!(SentFlag::read(flag.as_ref()), expected, "{flag:?}");
+    mod sent_flag {
+        use super::*;
+
+        #[rstest]
+        #[case::explicit_true(Some(json!(true)), SentFlag::Sent)]
+        #[case::explicit_false(Some(json!(false)), SentFlag::NotSent)]
+        #[case::absent(None, SentFlag::Unconfirmed)]
+        #[case::null(Some(json!(null)), SentFlag::Unconfirmed)]
+        #[case::string_true(Some(json!("true")), SentFlag::Unconfirmed)]
+        #[case::number_one(Some(json!(1)), SentFlag::Unconfirmed)]
+        #[case::number_zero(Some(json!(0)), SentFlag::Unconfirmed)]
+        #[case::nested_object(Some(json!({ "is_sent": true })), SentFlag::Unconfirmed)]
+        fn reads_only_explicit_boolean_as_decided(
+            #[case] flag: Option<serde_json::Value>,
+            #[case] expected: SentFlag,
+        ) {
+            assert_eq!(SentFlag::read(flag.as_ref()), expected);
         }
     }
 }

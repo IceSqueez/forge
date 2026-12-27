@@ -200,6 +200,8 @@ impl IntegrationDeclaration {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const fn notice_reading(
@@ -256,45 +258,48 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn notices_on_keeps_only_the_notices_declared_for_that_surface_in_declared_order() {
-        let declaration = declaring(MIXED_SURFACE_NOTICES);
+    mod notices_on {
+        use super::*;
 
-        assert_eq!(
-            shown_on(&declaration, NoticeSurface::Detail),
-            ["detail", "both"]
-        );
-        assert_eq!(
-            shown_on(&declaration, NoticeSurface::SignIn),
-            ["both", "sign_in"]
-        );
-    }
+        #[rstest]
+        #[case::detail(NoticeSurface::Detail, &["detail", "both"])]
+        #[case::sign_in(NoticeSurface::SignIn, &["both", "sign_in"])]
+        fn keeps_surface_notices_in_declared_order(
+            #[case] surface: NoticeSurface,
+            #[case] expected: &[&str],
+        ) {
+            let declaration = declaring(MIXED_SURFACE_NOTICES);
 
-    #[test]
-    fn every_displayed_category_resolves_back_from_its_own_key() {
-        for category in IntegrationCategory::DISPLAY_ORDER {
-            assert_eq!(
-                IntegrationCategory::from_key(category.key()),
-                Some(*category),
-                "{}",
-                category.key()
-            );
+            assert_eq!(shown_on(&declaration, surface), expected);
         }
     }
 
-    #[test]
-    fn keys_outside_the_category_set_resolve_to_no_category() {
-        for key in [
-            "",
-            "Streaming",
-            " streaming",
-            "streaming ",
-            "streaming_platforms",
-            "stream_apps",
-            "devices_and_input",
-            "music",
-        ] {
-            assert_eq!(IntegrationCategory::from_key(key), None, "{key:?}");
+    mod category_from_key {
+        use super::*;
+
+        #[test]
+        fn resolves_every_displayed_category_from_its_own_key() {
+            for category in IntegrationCategory::DISPLAY_ORDER {
+                assert_eq!(
+                    IntegrationCategory::from_key(category.key()),
+                    Some(*category),
+                    "{}",
+                    category.key()
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::capitalized("Streaming")]
+        #[case::leading_space(" streaming")]
+        #[case::trailing_space("streaming ")]
+        #[case::longer_key("streaming_platforms")]
+        #[case::similar_key("stream_apps")]
+        #[case::conjoined_key("devices_and_input")]
+        #[case::unknown_key("music")]
+        fn returns_none_outside_category_set(#[case] key: &str) {
+            assert_eq!(IntegrationCategory::from_key(key), None);
         }
     }
 }

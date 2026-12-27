@@ -53,38 +53,94 @@ impl Default for CredentialStateTracker {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_reported_change_bumps_the_revision_and_a_repeat_does_not() {
-        let tracker = CredentialStateTracker::new();
-        let mut revisions = tracker.revisions();
+    mod report {
+        use super::*;
 
-        tracker.report(CredentialState::Valid);
-        assert!(!revisions.moved());
+        #[test]
+        fn same_state_as_initial_keeps_revision() {
+            let tracker = CredentialStateTracker::new();
+            let mut revisions = tracker.revisions();
 
-        for state in [
-            CredentialState::ReauthRequired,
-            CredentialState::Rejected,
-            CredentialState::Valid,
-        ] {
+            tracker.report(CredentialState::Valid);
+
+            assert!(!revisions.moved());
+        }
+
+        #[rstest]
+        fn new_state_bumps_revision(
+            #[values(CredentialState::ReauthRequired, CredentialState::Rejected)]
+            state: CredentialState,
+        ) {
+            let tracker = CredentialStateTracker::new();
+            let mut revisions = tracker.revisions();
+
             tracker.report(state);
+
+            assert!(revisions.moved());
+        }
+
+        #[rstest]
+        fn new_state_becomes_current(
+            #[values(CredentialState::ReauthRequired, CredentialState::Rejected)]
+            state: CredentialState,
+        ) {
+            let tracker = CredentialStateTracker::new();
+
+            tracker.report(state);
+
             assert_eq!(tracker.current(), state);
-            assert!(revisions.moved(), "{state:?}");
+        }
+
+        #[rstest]
+        fn repeated_state_keeps_revision(
+            #[values(CredentialState::ReauthRequired, CredentialState::Rejected)]
+            state: CredentialState,
+        ) {
+            let tracker = CredentialStateTracker::new();
+            tracker.report(state);
+            let mut revisions = tracker.revisions();
 
             tracker.report(state);
-            assert!(!revisions.moved(), "{state:?} repeated");
+
+            assert!(!revisions.moved());
+        }
+
+        #[test]
+        fn return_to_valid_bumps_revision() {
+            let tracker = CredentialStateTracker::new();
+            tracker.report(CredentialState::Rejected);
+            let mut revisions = tracker.revisions();
+
+            tracker.report(CredentialState::Valid);
+
+            assert!(revisions.moved());
         }
     }
 
-    #[test]
-    fn clones_share_one_state_and_one_signal() {
-        let tracker = CredentialStateTracker::new();
-        let mut revisions = tracker.clone().revisions();
+    mod clone {
+        use super::*;
 
-        tracker.clone().report(CredentialState::Rejected);
+        #[test]
+        fn report_through_clone_updates_shared_state() {
+            let tracker = CredentialStateTracker::new();
 
-        assert_eq!(tracker.current(), CredentialState::Rejected);
-        assert!(revisions.moved());
+            tracker.clone().report(CredentialState::Rejected);
+
+            assert_eq!(tracker.current(), CredentialState::Rejected);
+        }
+
+        #[test]
+        fn report_through_clone_bumps_shared_revisions() {
+            let tracker = CredentialStateTracker::new();
+            let mut revisions = tracker.clone().revisions();
+
+            tracker.clone().report(CredentialState::Rejected);
+
+            assert!(revisions.moved());
+        }
     }
 }

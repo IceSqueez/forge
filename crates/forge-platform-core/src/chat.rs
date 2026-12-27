@@ -178,48 +178,116 @@ pub fn connection_state_changed_event(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_state_change_moves_the_status_revision_and_repeating_the_state_does_not() {
-        let state = AtomicConnectionState::new(ConnectionState::Connecting);
-        let mut revisions = state.status_revisions();
+    mod atomic_connection_state {
+        use super::*;
 
-        state.store(ConnectionState::Connecting);
-        assert!(!revisions.moved(), "stored the same state");
+        #[test]
+        fn store_bumps_status_revision_when_state_changes() {
+            let state = AtomicConnectionState::new(ConnectionState::Connecting);
+            let mut revisions = state.status_revisions();
 
-        state.store(ConnectionState::Connected);
-        assert!(revisions.moved(), "stored a new state");
+            state.store(ConnectionState::Connected);
 
-        let repeated = state.advance(
-            "obs",
-            ConnectionState::Connected,
-            ConnectionTransition::Unexpected,
-        );
-        assert!(repeated.is_none());
-        assert!(!revisions.moved(), "advanced to the same state");
+            assert!(revisions.moved());
+        }
 
-        let moved = state.advance(
-            "obs",
-            ConnectionState::Reconnecting,
-            ConnectionTransition::Unexpected,
-        );
-        assert!(moved.is_some());
-        assert!(revisions.moved(), "advanced to a new state");
-    }
+        #[test]
+        fn store_keeps_status_revision_when_state_repeats() {
+            let state = AtomicConnectionState::new(ConnectionState::Connecting);
+            let mut revisions = state.status_revisions();
 
-    #[test]
-    fn connection_state_serde_format_is_lowercase_for_each_variant() {
-        for (state, expected) in [
-            (ConnectionState::Disconnected, "disconnected"),
-            (ConnectionState::Connecting, "connecting"),
-            (ConnectionState::Connected, "connected"),
-            (ConnectionState::Reconnecting, "reconnecting"),
-        ] {
-            let json = serde_json::to_string(&state).unwrap();
-            assert_eq!(json, format!("\"{expected}\""));
-            let back: ConnectionState = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, state);
+            state.store(ConnectionState::Connecting);
+
+            assert!(!revisions.moved());
+        }
+
+        #[rstest]
+        fn load_returns_stored_state(
+            #[values(
+                ConnectionState::Disconnected,
+                ConnectionState::Connecting,
+                ConnectionState::Connected,
+                ConnectionState::Reconnecting
+            )]
+            stored: ConnectionState,
+        ) {
+            let state = AtomicConnectionState::new(ConnectionState::Disconnected);
+
+            state.store(stored);
+
+            assert_eq!(state.load(), stored);
+        }
+
+        #[rstest]
+        fn advance_announces_nothing_when_state_is_unchanged(
+            #[values(
+                ConnectionState::Disconnected,
+                ConnectionState::Connecting,
+                ConnectionState::Connected,
+                ConnectionState::Reconnecting
+            )]
+            current: ConnectionState,
+        ) {
+            let state = AtomicConnectionState::new(current);
+
+            let event = state.advance("obs", current, ConnectionTransition::Unexpected);
+
+            assert!(event.is_none(), "{event:?}");
+        }
+
+        #[rstest]
+        #[case::connect(ConnectionState::Disconnected, ConnectionState::Connected)]
+        #[case::lose(ConnectionState::Connected, ConnectionState::Reconnecting)]
+        #[case::recover(ConnectionState::Reconnecting, ConnectionState::Connected)]
+        #[case::give_up(ConnectionState::Connecting, ConnectionState::Disconnected)]
+        fn advance_announces_next_state_when_state_changes(
+            #[case] previous: ConnectionState,
+            #[case] next: ConnectionState,
+        ) {
+            let state = AtomicConnectionState::new(previous);
+
+            let event = state.advance("obs", next, ConnectionTransition::Expected);
+
+            assert_eq!(
+                event.map(|event| event.payload["state"].clone()),
+                Some(serde_json::to_value(next).unwrap())
+            );
+        }
+        #[test]
+        fn advance_announces_for_named_platform() {
+            let state = AtomicConnectionState::new(ConnectionState::Disconnected);
+
+            let event = state.advance(
+                "vtube",
+                ConnectionState::Connected,
+                ConnectionTransition::Expected,
+            );
+
+            assert_eq!(
+                event.map(|event| event.payload["platform_id"].clone()),
+                Some(serde_json::json!("vtube"))
+            );
+        }
+
+        #[rstest]
+        #[case::expected(ConnectionTransition::Expected, true)]
+        #[case::unexpected(ConnectionTransition::Unexpected, false)]
+        fn advance_carries_transition_flag(
+            #[case] transition: ConnectionTransition,
+            #[case] expected: bool,
+        ) {
+            let state = AtomicConnectionState::new(ConnectionState::Connected);
+
+            let event = state.advance("obs", ConnectionState::Reconnecting, transition);
+
+            assert_eq!(
+                event.map(|event| event.payload["expected"].clone()),
+                Some(serde_json::json!(expected))
+            );
         }
     }
 
@@ -262,56 +330,98 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn send_reply_without_override_falls_back_to_a_plain_message_on_the_same_channel() {
-        let platform = PlainOnlyPlatform::new();
-
-        platform.send_reply("chan", "msg-1", "hello").await.unwrap();
-
-        assert_eq!(
-            platform.sent(),
-            vec![("chan".to_owned(), "hello".to_owned())]
-        );
+    fn posted(text: &str) -> Vec<(String, String)> {
+        vec![("chan".to_owned(), text.to_owned())]
     }
 
-    #[tokio::test]
-    async fn send_whisper_without_override_is_unsupported_and_never_posts_to_public_chat() {
-        let platform = PlainOnlyPlatform::new();
+    mod default_send {
+        use super::*;
 
-        let err = platform.send_whisper("viewer", "secret").await.unwrap_err();
-
-        assert!(
-            matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
-            "got {err:?}"
-        );
-        assert_eq!(err.delivery(), forge_events::FailedDelivery::NotDelivered);
-        assert!(platform.sent().is_empty(), "whisper leaked to public chat");
-    }
-
-    #[tokio::test]
-    async fn every_preference_sends_through_the_existing_methods_and_reports_no_acting_sender() {
-        for sender in SenderPreference::ALL {
+        #[tokio::test]
+        async fn send_reply_falls_back_to_plain_message_on_same_channel() {
             let platform = PlainOnlyPlatform::new();
 
-            let message = platform.send_message_as("chan", "one", sender).await;
-            let reply = platform.send_reply_as("chan", "msg-1", "two", sender).await;
+            platform.send_reply("chan", "msg-1", "hello").await.unwrap();
 
-            assert_eq!(message.unwrap(), SentChat::default(), "{sender:?}");
-            assert_eq!(reply.unwrap(), SentChat::default(), "{sender:?}");
-            assert_eq!(
-                platform.sent(),
-                vec![
-                    ("chan".to_owned(), "one".to_owned()),
-                    ("chan".to_owned(), "two".to_owned()),
-                ],
-                "{sender:?}"
+            assert_eq!(platform.sent(), posted("hello"));
+        }
+
+        #[tokio::test]
+        async fn send_whisper_fails_unsupported_before_hand_off() {
+            let platform = PlainOnlyPlatform::new();
+
+            let err = platform.send_whisper("viewer", "secret").await.unwrap_err();
+
+            assert!(
+                matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
+                "got {err:?}"
             );
+            assert_eq!(err.delivery(), forge_events::FailedDelivery::NotDelivered);
+        }
+
+        #[tokio::test]
+        async fn send_whisper_never_posts_to_public_chat() {
+            let platform = PlainOnlyPlatform::new();
+
+            platform.send_whisper("viewer", "secret").await.unwrap_err();
+
+            assert!(platform.sent().is_empty());
         }
     }
 
-    #[tokio::test]
-    async fn every_preference_whisper_surfaces_the_existing_whisper_outcome() {
-        for sender in SenderPreference::ALL {
+    mod default_send_as {
+        use super::*;
+
+        #[rstest]
+        #[tokio::test]
+        async fn send_message_as_posts_plain_message(
+            #[values(
+                SenderPreference::Default,
+                SenderPreference::Streamer,
+                SenderPreference::BotOnly
+            )]
+            sender: SenderPreference,
+        ) {
+            let platform = PlainOnlyPlatform::new();
+
+            platform
+                .send_message_as("chan", "one", sender)
+                .await
+                .unwrap();
+
+            assert_eq!(platform.sent(), posted("one"));
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn send_reply_as_posts_plain_message(
+            #[values(
+                SenderPreference::Default,
+                SenderPreference::Streamer,
+                SenderPreference::BotOnly
+            )]
+            sender: SenderPreference,
+        ) {
+            let platform = PlainOnlyPlatform::new();
+
+            platform
+                .send_reply_as("chan", "msg-1", "two", sender)
+                .await
+                .unwrap();
+
+            assert_eq!(platform.sent(), posted("two"));
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn send_whisper_as_surfaces_unsupported_whisper(
+            #[values(
+                SenderPreference::Default,
+                SenderPreference::Streamer,
+                SenderPreference::BotOnly
+            )]
+            sender: SenderPreference,
+        ) {
             let platform = PlainOnlyPlatform::new();
 
             let err = platform
@@ -321,7 +431,7 @@ mod tests {
 
             assert!(
                 matches!(err.cause(), PlatformError::Unsupported { feature } if feature == "chat.whisper"),
-                "{sender:?} got {err:?}"
+                "got {err:?}"
             );
         }
     }

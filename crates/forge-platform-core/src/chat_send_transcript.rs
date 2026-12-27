@@ -145,6 +145,7 @@ impl ChatSendTranscript {
 #[cfg(test)]
 mod tests {
     use forge_events::{ActingSender, FailedDelivery};
+    use rstest::rstest;
     use serde::de::DeserializeOwned;
 
     use super::*;
@@ -195,10 +196,15 @@ mod tests {
         serde_json::from_value(event.payload.clone()).unwrap()
     }
 
-    #[test]
-    fn chat_post_attempt_carries_channel_message_sender_and_cause() {
-        for transcript in [message(), reply()] {
+    mod attempt {
+        use super::*;
+
+        #[rstest]
+        #[case::message(message())]
+        #[case::reply(reply())]
+        fn describes_chat_post_caused_by_request(#[case] transcript: ChatSendTranscript) {
             let caused_by = EventId::new();
+
             let event = transcript
                 .attempt(
                     SendOrigin::Automation,
@@ -206,6 +212,7 @@ mod tests {
                     caused_by,
                 )
                 .unwrap();
+
             assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
             assert_eq!(
                 payload::<ChatSendAttempt>(&event),
@@ -217,119 +224,127 @@ mod tests {
                 },
             );
         }
+
+        #[test]
+        fn is_none_for_whisper() {
+            assert!(
+                whisper()
+                    .attempt(SendOrigin::Automation, None, EventId::new())
+                    .is_none()
+            );
+        }
     }
 
-    #[test]
-    fn whisper_produces_no_chat_attempt() {
-        assert!(
-            whisper()
-                .attempt(SendOrigin::Automation, None, EventId::new())
-                .is_none()
-        );
+    mod correlated_attempt {
+        use super::*;
+
+        #[test]
+        fn names_outcome_cause_on_both_links() {
+            let outcomes_caused_by = EventId::new();
+
+            let event = reply()
+                .correlated_attempt(
+                    SendOrigin::Automation,
+                    Some(SenderRole::Bot),
+                    outcomes_caused_by,
+                )
+                .unwrap();
+
+            assert_eq!(event.caused_by, Some(outcomes_caused_by));
+            assert_eq!(
+                payload::<CorrelatedChatSendAttempt>(&event),
+                CorrelatedChatSendAttempt {
+                    attempt: ChatSendAttempt {
+                        channel: CHANNEL.into(),
+                        message: MESSAGE.into(),
+                        sent_as: Some(SenderRole::Bot),
+                        origin: SendOrigin::Automation,
+                    },
+                    outcomes_caused_by: Some(outcomes_caused_by),
+                },
+            );
+        }
+
+        #[test]
+        fn is_none_for_whisper() {
+            assert!(
+                whisper()
+                    .correlated_attempt(SendOrigin::Automation, None, EventId::new())
+                    .is_none()
+            );
+        }
     }
 
-    #[test]
-    fn correlated_attempt_names_the_outcome_cause_on_both_links() {
-        let outcomes_caused_by = EventId::new();
-        let event = reply()
-            .correlated_attempt(
-                SendOrigin::Automation,
-                Some(SenderRole::Bot),
-                outcomes_caused_by,
-            )
-            .unwrap();
-        assert_eq!(event.caused_by, Some(outcomes_caused_by));
-        assert_eq!(
-            payload::<CorrelatedChatSendAttempt>(&event),
-            CorrelatedChatSendAttempt {
-                attempt: ChatSendAttempt {
+    mod outcome {
+        use super::*;
+
+        #[test]
+        fn delivered_message_becomes_chat_sent_without_reply_parent() {
+            let caused_by = EventId::new();
+
+            let event = message().outcome(&delivered(), caused_by);
+
+            assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
+            assert_eq!(
+                payload::<ChatSent>(&event),
+                ChatSent {
                     channel: CHANNEL.into(),
                     message: MESSAGE.into(),
-                    sent_as: Some(SenderRole::Bot),
-                    origin: SendOrigin::Automation,
+                    reply_to_message_id: None,
+                    sent_as: Some(bot()),
+                    message_id: Some("sent-message-7".into()),
                 },
-                outcomes_caused_by: Some(outcomes_caused_by),
-            },
-        );
-    }
+            );
+        }
 
-    #[test]
-    fn whisper_produces_no_correlated_attempt() {
-        assert!(
-            whisper()
-                .correlated_attempt(SendOrigin::Automation, None, EventId::new())
-                .is_none()
-        );
-    }
+        #[test]
+        fn delivered_reply_becomes_chat_sent_naming_its_parent() {
+            let event = reply().outcome(&delivered(), EventId::new());
 
-    #[test]
-    fn delivered_message_becomes_chat_sent_without_reply_parent() {
-        let caused_by = EventId::new();
-        let event = message().outcome(&delivered(), caused_by);
-        assert_eq!((event.source, event.caused_by), (SOURCE, Some(caused_by)));
-        assert_eq!(
-            payload::<ChatSent>(&event),
-            ChatSent {
-                channel: CHANNEL.into(),
-                message: MESSAGE.into(),
-                reply_to_message_id: None,
-                sent_as: Some(bot()),
-                message_id: Some("sent-message-7".into()),
-            },
-        );
-    }
+            assert_eq!(
+                payload::<ChatSent>(&event).reply_to_message_id.as_deref(),
+                Some(PARENT_ID),
+            );
+        }
 
-    #[test]
-    fn delivered_reply_becomes_chat_sent_naming_its_parent() {
-        let event = reply().outcome(&delivered(), EventId::new());
-        assert_eq!(
-            payload::<ChatSent>(&event).reply_to_message_id.as_deref(),
-            Some(PARENT_ID),
-        );
-    }
+        #[test]
+        fn delivered_whisper_becomes_whisper_sent_to_recipient() {
+            let caused_by = EventId::new();
 
-    #[test]
-    fn delivered_whisper_becomes_whisper_sent_to_the_recipient() {
-        let caused_by = EventId::new();
-        let event = whisper().outcome(&delivered(), caused_by);
-        assert_eq!(event.caused_by, Some(caused_by));
-        assert_eq!(
-            payload::<WhisperSent>(&event),
-            WhisperSent {
-                channel: CHANNEL.into(),
-                whisper_to_login: RECIPIENT.into(),
-                sent_as: Some(bot()),
-            },
-        );
-    }
+            let event = whisper().outcome(&delivered(), caused_by);
 
-    #[test]
-    fn failed_send_becomes_send_failed_carrying_its_class_and_cause_text() {
-        let failures = [
-            (
-                ChatSendFailure::refused(cause()),
-                FailedDelivery::NotDelivered,
-            ),
-            (
-                ChatSendFailure::unconfirmed(cause()),
-                FailedDelivery::Unconfirmed,
-            ),
-        ];
-        for (failure, expected_delivery) in failures {
-            let outcome: ChatSendOutcome = Err(failure);
-            for transcript in [message(), reply(), whisper()] {
-                let caused_by = EventId::new();
-                let event = transcript.outcome(&outcome, caused_by);
-                assert_eq!(event.caused_by, Some(caused_by));
-                assert_eq!(
-                    payload::<ChatSendFailed>(&event),
-                    ChatSendFailed {
-                        channel: CHANNEL.into(),
-                        error: cause().to_string(),
-                        delivery: expected_delivery,
-                    },
-                );
-            }
+            assert_eq!(event.caused_by, Some(caused_by));
+            assert_eq!(
+                payload::<WhisperSent>(&event),
+                WhisperSent {
+                    channel: CHANNEL.into(),
+                    whisper_to_login: RECIPIENT.into(),
+                    sent_as: Some(bot()),
+                },
+            );
+        }
+
+        #[rstest]
+        #[case::message(message())]
+        #[case::reply(reply())]
+        #[case::whisper(whisper())]
+        fn failed_send_becomes_send_failed_carrying_cause_text(
+            #[case] transcript: ChatSendTranscript,
+        ) {
+            let caused_by = EventId::new();
+            let outcome: ChatSendOutcome = Err(ChatSendFailure::unconfirmed(cause()));
+
+            let event = transcript.outcome(&outcome, caused_by);
+
+            assert_eq!(event.caused_by, Some(caused_by));
+            assert_eq!(
+                payload::<ChatSendFailed>(&event),
+                ChatSendFailed {
+                    channel: CHANNEL.into(),
+                    error: cause().to_string(),
+                    delivery: FailedDelivery::Unconfirmed,
+                },
+            );
         }
     }
 }

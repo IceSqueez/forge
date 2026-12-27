@@ -83,37 +83,39 @@ impl From<RateLimitError> for PlatformError {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn reauth_required_carries_platform_name() {
-        let e = PlatformError::ReauthRequired {
-            platform: "twitch".into(),
-        };
-        let msg = e.to_string();
-        assert!(msg.contains("twitch"), "expected platform name in: {msg}");
-    }
+    mod display {
+        use super::*;
 
-    #[test]
-    fn http_error_display_names_status_and_class_and_never_the_body() {
-        for (status, rendered) in [
-            (401, "HTTP 401 (client error)"),
-            (503, "HTTP 503 (server error)"),
-            (0, "HTTP 0 (unexpected status)"),
-        ] {
+        #[test]
+        fn reauth_required_names_platform() {
+            let e = PlatformError::ReauthRequired {
+                platform: "twitch".into(),
+            };
+            assert!(e.to_string().contains("twitch"), "{e}");
+        }
+
+        #[rstest]
+        #[case::client_error(401, "HTTP 401 (client error)")]
+        #[case::server_error(503, "HTTP 503 (server error)")]
+        #[case::unexpected_status(0, "HTTP 0 (unexpected status)")]
+        fn http_shows_status_class_never_body(#[case] status: u16, #[case] rendered: &str) {
             let e = PlatformError::Http {
                 status,
                 body: "token=abc123".into(),
             };
             assert_eq!(e.to_string(), rendered);
         }
-    }
 
-    #[test]
-    fn refused_error_display_is_its_reason_without_a_status_prefix() {
-        let e = PlatformError::Refused {
-            reason: "ids list is empty".into(),
-        };
-        assert_eq!(e.to_string(), "ids list is empty");
+        #[test]
+        fn refused_shows_reason_without_status_prefix() {
+            let e = PlatformError::Refused {
+                reason: "ids list is empty".into(),
+            };
+            assert_eq!(e.to_string(), "ids list is empty");
+        }
     }
 }

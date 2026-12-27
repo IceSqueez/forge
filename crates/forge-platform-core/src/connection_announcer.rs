@@ -75,74 +75,103 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn state_change_publishes_the_platform_state_and_transition() {
-        let (announcer, recorder) = attached();
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
-        announcer.announce(
-            ConnectionState::Reconnecting,
-            ConnectionTransition::Unexpected,
-        );
-        assert_eq!(
-            announcements(&recorder),
-            [
-                (PLATFORM.to_owned(), ConnectionState::Connected, true),
-                (PLATFORM.to_owned(), ConnectionState::Reconnecting, false),
-            ]
-        );
+    mod announce {
+        use super::*;
+
+        #[test]
+        fn state_change_publishes_platform_state_with_its_transition() {
+            let (announcer, recorder) = attached();
+
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
+            announcer.announce(
+                ConnectionState::Reconnecting,
+                ConnectionTransition::Unexpected,
+            );
+
+            assert_eq!(
+                announcements(&recorder),
+                [
+                    (PLATFORM.to_owned(), ConnectionState::Connected, true),
+                    (PLATFORM.to_owned(), ConnectionState::Reconnecting, false),
+                ]
+            );
+        }
+
+        #[test]
+        fn repeating_announced_state_publishes_nothing() {
+            let (announcer, recorder) = attached();
+
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Unexpected);
+
+            assert_eq!(announcements(&recorder).len(), 1);
+        }
+
+        #[test]
+        fn disconnected_from_initial_state_publishes_nothing() {
+            let (announcer, recorder) = attached();
+
+            announcer.announce(
+                ConnectionState::Disconnected,
+                ConnectionTransition::Unexpected,
+            );
+
+            assert!(announcements(&recorder).is_empty());
+        }
     }
 
-    #[test]
-    fn repeating_the_announced_state_publishes_nothing() {
-        let (announcer, recorder) = attached();
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Unexpected);
-        assert_eq!(announcements(&recorder).len(), 1);
-    }
+    mod attach {
+        use super::*;
 
-    #[test]
-    fn announcing_disconnected_from_the_initial_state_publishes_nothing() {
-        let (announcer, recorder) = attached();
-        announcer.announce(
-            ConnectionState::Disconnected,
-            ConnectionTransition::Unexpected,
-        );
-        assert!(announcements(&recorder).is_empty());
-    }
+        #[test]
+        fn state_announced_before_attach_is_tracked_without_publishing() {
+            let recorder = Arc::new(CapturingPublisher::default());
+            let announcer = ConnectionAnnouncer::new(PLATFORM);
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
+            announcer.attach(Arc::clone(&recorder) as Arc<dyn EventPublisher>);
 
-    #[test]
-    fn state_announced_before_attach_is_tracked_without_publishing() {
-        let recorder = Arc::new(CapturingPublisher::default());
-        let announcer = ConnectionAnnouncer::new(PLATFORM);
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
-        announcer.attach(Arc::clone(&recorder) as Arc<dyn EventPublisher>);
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
-        announcer.announce(
-            ConnectionState::Disconnected,
-            ConnectionTransition::Expected,
-        );
-        assert_eq!(
-            announcements(&recorder),
-            [(PLATFORM.to_owned(), ConnectionState::Disconnected, true)]
-        );
-    }
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
+            announcer.announce(
+                ConnectionState::Disconnected,
+                ConnectionTransition::Expected,
+            );
 
-    #[test]
-    fn a_later_attach_replaces_the_publisher_for_every_following_announcement() {
-        let (announcer, retired) = attached();
-        announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
-        let current = Arc::new(CapturingPublisher::default());
+            assert_eq!(
+                announcements(&recorder),
+                [(PLATFORM.to_owned(), ConnectionState::Disconnected, true)]
+            );
+        }
 
-        announcer.attach(Arc::clone(&current) as Arc<dyn EventPublisher>);
-        announcer.announce(
-            ConnectionState::Reconnecting,
-            ConnectionTransition::Unexpected,
-        );
+        #[test]
+        fn later_attach_stops_publishing_to_retired_publisher() {
+            let (announcer, retired) = attached();
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
 
-        assert_eq!(announcements(&retired).len(), 1);
-        assert_eq!(
-            announcements(&current),
-            [(PLATFORM.to_owned(), ConnectionState::Reconnecting, false)]
-        );
+            announcer.attach(Arc::new(CapturingPublisher::default()) as Arc<dyn EventPublisher>);
+            announcer.announce(
+                ConnectionState::Reconnecting,
+                ConnectionTransition::Unexpected,
+            );
+
+            assert_eq!(announcements(&retired).len(), 1);
+        }
+
+        #[test]
+        fn later_attach_publishes_following_announcements_to_new_publisher() {
+            let (announcer, _retired) = attached();
+            announcer.announce(ConnectionState::Connected, ConnectionTransition::Expected);
+            let current = Arc::new(CapturingPublisher::default());
+
+            announcer.attach(Arc::clone(&current) as Arc<dyn EventPublisher>);
+            announcer.announce(
+                ConnectionState::Reconnecting,
+                ConnectionTransition::Unexpected,
+            );
+
+            assert_eq!(
+                announcements(&current),
+                [(PLATFORM.to_owned(), ConnectionState::Reconnecting, false)]
+            );
+        }
     }
 }

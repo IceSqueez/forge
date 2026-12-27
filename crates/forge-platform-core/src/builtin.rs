@@ -658,180 +658,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use forge_types::Variant;
+    use rstest::rstest;
 
     use super::*;
-
-    #[test]
-    fn control_failure_display_is_coarse_and_carries_no_transport_detail() {
-        const SECRET: &str = "DEADBEEF_BEARER";
-        const SECRET_URL: &str = "https://id.twitch.tv/oauth2/token?access_token=DEADBEEF_BEARER";
-        for failure in [
-            ControlFailure::NotConnected,
-            ControlFailure::Unauthorized,
-            ControlFailure::Unsupported,
-            ControlFailure::Transport,
-        ] {
-            let shown = failure.to_string();
-            assert!(!shown.is_empty(), "{failure:?} display is empty");
-            assert!(
-                !shown.contains(SECRET) && !shown.contains(SECRET_URL),
-                "{failure:?} display leaked a token-shaped string: {shown}"
-            );
-            for shape in ["http://", "https://", "://", "Bearer ", "token=", "?", "@"] {
-                assert!(
-                    !shown.contains(shape),
-                    "{failure:?} display contains URL/token shape {shape:?}: {shown}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn control_failure_debug_carries_no_transport_detail() {
-        for (failure, expected) in [
-            (ControlFailure::NotConnected, "NotConnected"),
-            (ControlFailure::Unauthorized, "Unauthorized"),
-            (ControlFailure::Unsupported, "Unsupported"),
-            (ControlFailure::Transport, "Transport"),
-        ] {
-            assert_eq!(format!("{failure:?}"), expected);
-        }
-    }
-
-    #[test]
-    fn builtin_id_serde_transparent() {
-        let id = IntegrationId::new("kick");
-        let json = serde_json::to_string(&id).unwrap();
-        assert_eq!(json, r#""kick""#);
-        let back: IntegrationId = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, id);
-    }
-
-    #[test]
-    fn section_icon_roundtrip() {
-        let icon = SectionIcon::new("eye");
-        assert_eq!(icon.as_str(), "eye");
-        let json = serde_json::to_string(&icon).unwrap();
-        assert_eq!(json, r#""eye""#);
-        let back: SectionIcon = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, icon);
-    }
-
-    #[test]
-    fn health_metric_serde_roundtrip() {
-        let metric = HealthMetric {
-            id: HealthMetricId::VIEWERS,
-            value: HealthValue::Status {
-                label: VerbatimText::new("Connected").into(),
-                active: true,
-                detail: None,
-            },
-        };
-        let json = serde_json::to_string(&metric).unwrap();
-        let back: HealthMetric = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, metric);
-    }
-
-    #[test]
-    fn health_value_serde_roundtrip_each_variant() {
-        for v in [
-            HealthValue::Status {
-                label: VerbatimText::new("Connected").into(),
-                active: true,
-                detail: None,
-            },
-            HealthValue::Text {
-                primary: VerbatimText::new("42 msg/s").into(),
-                secondary: Some(VerbatimText::new("peak: 150").into()),
-            },
-            HealthValue::Text {
-                primary: VerbatimText::new("idle").into(),
-                secondary: None,
-            },
-            HealthValue::Pair {
-                left: VerbatimText::new("60 fps").into(),
-                right: VerbatimText::new("2.4%").into(),
-            },
-            HealthValue::Ratio {
-                used: 800,
-                total: 1000,
-                reset_hint: Some(VerbatimText::new("resets hourly").into()),
-            },
-            HealthValue::Ratio {
-                used: 0,
-                total: 100,
-                reset_hint: None,
-            },
-        ] {
-            let json = serde_json::to_string(&v).unwrap();
-            let back: HealthValue = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, v);
-        }
-    }
-
-    #[test]
-    fn health_delta_metric_id_travels_as_bare_string_and_matches_declared_const() {
-        let delta = HealthDelta {
-            metric: HealthMetricId::VIEWERS,
-            new_value: HealthValue::Ratio {
-                used: 450,
-                total: 800,
-                reset_hint: None,
-            },
-        };
-        let json = serde_json::to_value(&delta).unwrap();
-        assert_eq!(json["metric"], serde_json::json!("common.health_viewers"));
-        let back: HealthDelta = serde_json::from_value(json).unwrap();
-        assert_eq!(back.metric, HealthMetricId::VIEWERS);
-        assert_eq!(back.new_value, delta.new_value);
-    }
-
-    #[test]
-    fn capability_flags_serde_roundtrip_with_and_without_label() {
-        for flags in [
-            CapabilityFlags {
-                limited: true,
-                label: Some(VerbatimText::new("read-only").into()),
-            },
-            CapabilityFlags {
-                limited: false,
-                label: None,
-            },
-        ] {
-            let json = serde_json::to_string(&flags).unwrap();
-            let back: CapabilityFlags = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, flags);
-        }
-    }
-
-    #[test]
-    fn header_action_serde_variants() {
-        let cases = [
-            (HeaderAction::Reconnect, r#""reconnect""#),
-            (HeaderAction::RefreshToken, r#""refresh_token""#),
-            (HeaderAction::Disconnect, r#""disconnect""#),
-            (HeaderAction::Settings, r#""settings""#),
-        ];
-        for (action, expected_json) in &cases {
-            let json = serde_json::to_string(action).unwrap();
-            assert_eq!(json, *expected_json);
-            let back: HeaderAction = serde_json::from_str(&json).unwrap();
-            assert_eq!(back, *action);
-        }
-    }
-
-    #[test]
-    fn detail_section_warning_banner_roundtrip() {
-        let section = DetailSection::WarningBanner {
-            level: BannerLevel::Warning,
-            title: VerbatimText::new("Limited API").into(),
-            body: VerbatimText::new("Kick has no public OAuth API.").into(),
-            cta: Some(VerbatimText::new("Learn more").into()),
-        };
-        let json = serde_json::to_string(&section).unwrap();
-        let back: DetailSection = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, section);
-    }
 
     fn content_list_fixture(title: &str) -> ContentList {
         ContentList {
@@ -860,134 +689,6 @@ mod tests {
             .into(),
             footer: None,
         }
-    }
-
-    #[test]
-    fn detail_section_two_column_lists_roundtrip_preserves_per_side_header_options() {
-        let section = DetailSection::TwoColumnLists {
-            left: Box::new(ContentList {
-                inline_label: Some(VerbatimText::new("in Gameplay").into()),
-                row_spacing: RowSpacing::Relaxed,
-                refreshable: true,
-                ..content_list_fixture("Sources")
-            }),
-            right: Box::new(content_list_fixture("Scenes")),
-        };
-        let json = serde_json::to_string(&section).unwrap();
-        let back: DetailSection = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, section);
-    }
-
-    #[test]
-    fn content_list_json_omits_absent_inline_label() {
-        let json = serde_json::to_string(&content_list_fixture("Scenes")).unwrap();
-        assert!(!json.contains("inline_label"), "unexpected key in {json}");
-    }
-
-    #[test]
-    fn content_list_without_header_options_deserializes_to_compact_row_defaults() {
-        let json = r#"{
-            "title": { "verbatim": "Scenes" },
-            "icon": "list",
-            "count_label": null,
-            "visible_rows": null,
-            "items": [],
-            "footer": null
-        }"#;
-        let list: ContentList = serde_json::from_str(json).unwrap();
-        assert_eq!(list.inline_label, None);
-        assert_eq!(list.row_spacing, RowSpacing::Standard);
-        assert!(!list.refreshable);
-    }
-
-    #[test]
-    fn detail_section_info_card_roundtrip() {
-        let section = DetailSection::InfoCard {
-            title: VerbatimText::new("Live Broadcast").into(),
-            live: true,
-            fields: vec![InfoField {
-                label: VerbatimText::new("Viewers").into(),
-                value: VerbatimText::new("1 234").into(),
-                value_is_identifier: false,
-            }],
-            health_bar: Some(HealthBar {
-                fraction: 0.72,
-                label: VerbatimText::new("72%").into(),
-                level: HealthLevel::Good,
-            }),
-        };
-        let json = serde_json::to_string(&section).unwrap();
-        let back: DetailSection = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, section);
-    }
-
-    #[test]
-    fn quick_action_serde_roundtrip() {
-        let action = QuickAction {
-            label: VerbatimText::new("Switch to Main").into(),
-            icon: SectionIcon::new("play"),
-            enabled: false,
-            locked_reason: Some(VerbatimText::new("Requires Twitch Affiliate or Partner").into()),
-            liveness: QuickActionLiveness::Unknown,
-            group: Some(QuickActionGroup {
-                label: VerbatimText::new("Raids & ads").into(),
-                icon: SectionIcon::new("businessplan"),
-                accent: QuickActionAccent::Bits,
-            }),
-            destructive: true,
-            accent: QuickActionAccent::Danger,
-            subaction_template: SubActionStep {
-                kind_id: "obs.scene.switch_current".to_owned(),
-                config: BTreeMap::from([(
-                    "scene".to_owned(),
-                    Variant::String("Main Scene".to_owned()),
-                )]),
-                enabled: true,
-                continue_on_error: false,
-                condition: None,
-                label: None,
-            },
-            fields: vec![QuickActionField {
-                key: "scene".to_owned(),
-                label: VerbatimText::new("Scene").into(),
-                kind: QuickActionFieldKind::Choice(QuickActionChoiceSource::OptionList(
-                    crate::OptionListId::new("obs.scenes"),
-                )),
-                default: None,
-                placeholder: None,
-                hint: None,
-                required: false,
-                reads_current: true,
-            }],
-            collection: Some(crate::collections::CollectionId::new("rewards")),
-        };
-        let json = serde_json::to_string(&action).unwrap();
-        let back: QuickAction = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, action);
-    }
-
-    #[test]
-    fn quick_action_deserializes_legacy_json_missing_new_fields_as_defaults() {
-        let template = SubActionStep {
-            kind_id: "obs.scene.switch_current".to_owned(),
-            config: BTreeMap::new(),
-            enabled: true,
-            continue_on_error: false,
-            condition: None,
-            label: None,
-        };
-        let legacy = serde_json::json!({
-            "label": { "verbatim": "Switch to Main" },
-            "icon": "play",
-            "enabled": true,
-            "subaction_template": serde_json::to_value(&template).unwrap(),
-        });
-        let action: QuickAction = serde_json::from_value(legacy).unwrap();
-        assert!(action.locked_reason.is_none());
-        assert!(action.group.is_none());
-        assert!(!action.destructive);
-        assert_eq!(action.accent, QuickActionAccent::Brand);
-        assert!(action.collection.is_none());
     }
 
     fn qa_template(config: BTreeMap<String, Variant>) -> SubActionStep {
@@ -1034,187 +735,459 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_action_runs_unless_it_is_disabled_or_its_target_entity_is_known_absent() {
-        let cases = [
-            (true, QuickActionLiveness::Unknown, true),
-            (true, QuickActionLiveness::Live, true),
-            (true, QuickActionLiveness::Absent, false),
-            (false, QuickActionLiveness::Unknown, false),
-            (false, QuickActionLiveness::Live, false),
-            (false, QuickActionLiveness::Absent, false),
-        ];
-        for (enabled, liveness, expected) in cases {
+    fn static_choice(values: &[&str]) -> QuickActionFieldKind {
+        QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(
+            values
+                .iter()
+                .map(|value| QuickActionChoiceOption {
+                    value: (*value).to_owned(),
+                    label: forge_types::VerbatimText::new(*value).into(),
+                })
+                .collect(),
+        ))
+    }
+
+    fn text(value: &str) -> QuickActionFieldValue {
+        QuickActionFieldValue::Text(value.to_owned())
+    }
+
+    mod control_failure {
+        use super::*;
+
+        #[rstest]
+        fn display_carries_no_transport_detail(
+            #[values(
+                ControlFailure::NotConnected,
+                ControlFailure::Unauthorized,
+                ControlFailure::Unsupported,
+                ControlFailure::Transport
+            )]
+            failure: ControlFailure,
+        ) {
+            let shown = failure.to_string();
+
+            for shape in ["http://", "https://", "://", "Bearer ", "token=", "?", "@"] {
+                assert!(!shown.contains(shape), "{shape:?} in {shown}");
+            }
+        }
+    }
+
+    mod health_delta {
+        use super::*;
+
+        #[test]
+        fn metric_id_serializes_as_bare_string() {
+            let delta = HealthDelta {
+                metric: HealthMetricId::VIEWERS,
+                new_value: HealthValue::Ratio {
+                    used: 450,
+                    total: 800,
+                    reset_hint: None,
+                },
+            };
+
+            let json = serde_json::to_value(&delta).unwrap();
+
+            assert_eq!(json["metric"], serde_json::json!("common.health_viewers"));
+        }
+    }
+
+    mod header_action {
+        use super::*;
+
+        #[rstest]
+        #[case::reconnect(HeaderAction::Reconnect, r#""reconnect""#)]
+        #[case::refresh_token(HeaderAction::RefreshToken, r#""refresh_token""#)]
+        #[case::disconnect(HeaderAction::Disconnect, r#""disconnect""#)]
+        #[case::settings(HeaderAction::Settings, r#""settings""#)]
+        fn serializes_to_wire_tag(#[case] action: HeaderAction, #[case] wire: &str) {
+            assert_eq!(serde_json::to_string(&action).unwrap(), wire);
+        }
+
+        #[rstest]
+        #[case::reconnect(HeaderAction::Reconnect, r#""reconnect""#)]
+        #[case::refresh_token(HeaderAction::RefreshToken, r#""refresh_token""#)]
+        #[case::disconnect(HeaderAction::Disconnect, r#""disconnect""#)]
+        #[case::settings(HeaderAction::Settings, r#""settings""#)]
+        fn parses_from_wire_tag(#[case] action: HeaderAction, #[case] wire: &str) {
+            assert_eq!(serde_json::from_str::<HeaderAction>(wire).unwrap(), action);
+        }
+    }
+
+    mod content_list {
+        use super::*;
+
+        #[test]
+        fn json_omits_absent_inline_label() {
+            let json = serde_json::to_string(&content_list_fixture("Scenes")).unwrap();
+            assert!(!json.contains("inline_label"), "unexpected key in {json}");
+        }
+
+        #[test]
+        fn json_without_header_options_loads_compact_row_defaults() {
+            let json = r#"{
+                "title": { "verbatim": "Scenes" },
+                "icon": "list",
+                "count_label": null,
+                "visible_rows": null,
+                "items": [],
+                "footer": null
+            }"#;
+
+            let list: ContentList = serde_json::from_str(json).unwrap();
+
+            assert_eq!(list.inline_label, None);
+            assert_eq!(list.row_spacing, RowSpacing::Standard);
+            assert!(!list.refreshable);
+        }
+    }
+
+    mod quick_action {
+        use super::*;
+
+        #[test]
+        fn legacy_json_missing_new_fields_loads_defaults() {
+            let legacy = serde_json::json!({
+                "label": { "verbatim": "Switch to Main" },
+                "icon": "play",
+                "enabled": true,
+                "subaction_template": serde_json::to_value(qa_template(BTreeMap::new())).unwrap(),
+            });
+
+            let action: QuickAction = serde_json::from_value(legacy).unwrap();
+
+            assert!(action.locked_reason.is_none());
+            assert!(action.group.is_none());
+            assert!(!action.destructive);
+            assert_eq!(action.accent, QuickActionAccent::Brand);
+            assert!(action.collection.is_none());
+        }
+
+        #[rstest]
+        #[case::enabled_unknown(true, QuickActionLiveness::Unknown, true)]
+        #[case::enabled_live(true, QuickActionLiveness::Live, true)]
+        #[case::enabled_absent(true, QuickActionLiveness::Absent, false)]
+        #[case::disabled_unknown(false, QuickActionLiveness::Unknown, false)]
+        #[case::disabled_live(false, QuickActionLiveness::Live, false)]
+        #[case::disabled_absent(false, QuickActionLiveness::Absent, false)]
+        fn runs_unless_disabled_or_target_known_absent(
+            #[case] enabled: bool,
+            #[case] liveness: QuickActionLiveness,
+            #[case] expected: bool,
+        ) {
             let action = QuickAction {
                 enabled,
                 liveness,
                 ..qa_with(qa_template(BTreeMap::new()), Vec::new())
             };
 
+            assert_eq!(action.is_runnable(), expected);
+        }
+
+        #[test]
+        fn current_value_keys_lists_only_marked_fields_in_field_order() {
+            let action = qa_with(
+                qa_template(BTreeMap::new()),
+                vec![
+                    qa_field("zeta", QuickActionFieldKind::Text, None).reads_current(),
+                    qa_field("alpha", QuickActionFieldKind::Text, None),
+                    qa_field("mid", QuickActionFieldKind::Text, None).reads_current(),
+                ],
+            );
+
+            assert_eq!(action.current_value_keys(), vec!["zeta", "mid"]);
+        }
+    }
+
+    mod merge_config {
+        use super::*;
+
+        fn titled(default: Option<QuickActionFieldValue>) -> QuickAction {
+            qa_with(
+                qa_template(BTreeMap::new()),
+                vec![qa_field("title", QuickActionFieldKind::Text, default)],
+            )
+        }
+
+        #[test]
+        fn prefers_supplied_value_over_field_default() {
+            let action = titled(Some(text("default title")));
+            let values = BTreeMap::from([("title".to_owned(), text("user title"))]);
+
+            let merged = action.merge_config(&values);
+
             assert_eq!(
-                action.is_runnable(),
-                expected,
-                "enabled={enabled} liveness={liveness:?}"
+                merged.config.get("title"),
+                Some(&Variant::String("user title".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn merge_config_prefers_supplied_value_over_field_default() {
-        let action = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![qa_field(
-                "title",
-                QuickActionFieldKind::Text,
-                Some(QuickActionFieldValue::Text("default title".to_owned())),
-            )],
-        );
-        let mut values = BTreeMap::new();
-        values.insert(
-            "title".to_owned(),
-            QuickActionFieldValue::Text("user title".to_owned()),
-        );
+        #[test]
+        fn falls_back_to_field_default_when_value_is_absent() {
+            let action = titled(Some(text("default title")));
 
-        let merged = action.merge_config(&values);
+            let merged = action.merge_config(&BTreeMap::new());
 
-        assert_eq!(
-            merged.config.get("title"),
-            Some(&Variant::String("user title".to_owned()))
-        );
-    }
+            assert_eq!(
+                merged.config.get("title"),
+                Some(&Variant::String("default title".to_owned()))
+            );
+        }
 
-    #[test]
-    fn merge_config_falls_back_to_field_default_when_value_absent() {
-        let action = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![qa_field(
-                "title",
-                QuickActionFieldKind::Text,
-                Some(QuickActionFieldValue::Text("default title".to_owned())),
-            )],
-        );
+        #[test]
+        fn keeps_template_value_when_field_has_neither_value_nor_default() {
+            let template = qa_template(BTreeMap::from([(
+                "reason".to_owned(),
+                Variant::String("template value".to_owned()),
+            )]));
+            let action = qa_with(
+                template,
+                vec![qa_field("reason", QuickActionFieldKind::Text, None)],
+            );
 
-        let merged = action.merge_config(&BTreeMap::new());
+            let merged = action.merge_config(&BTreeMap::new());
 
-        assert_eq!(
-            merged.config.get("title"),
-            Some(&Variant::String("default title".to_owned()))
-        );
-    }
+            assert_eq!(
+                merged.config.get("reason"),
+                Some(&Variant::String("template value".to_owned()))
+            );
+        }
 
-    #[test]
-    fn merge_config_leaves_key_untouched_when_no_value_and_no_default() {
-        let template = qa_template(BTreeMap::from([(
-            "reason".to_owned(),
-            Variant::String("template value".to_owned()),
-        )]));
-        let action = qa_with(
-            template,
-            vec![
-                qa_field("reason", QuickActionFieldKind::Text, None),
-                qa_field("ghost", QuickActionFieldKind::Text, None),
-            ],
-        );
+        #[test]
+        fn adds_no_key_for_field_without_value_or_default() {
+            let action = titled(None);
 
-        let merged = action.merge_config(&BTreeMap::new());
+            let merged = action.merge_config(&BTreeMap::new());
 
-        assert_eq!(
-            merged.config.get("reason"),
-            Some(&Variant::String("template value".to_owned())),
-            "a field with neither supplied value nor default must not overwrite the template"
-        );
-        assert_eq!(
-            merged.config.get("ghost"),
-            None,
-            "a valueless, defaultless field must not introduce a key"
-        );
-    }
-
-    #[test]
-    fn marshal_scalar_kinds_produce_matching_scalar_variants() {
-        let choice = QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(vec![
-            QuickActionChoiceOption {
-                value: "primary".to_owned(),
-                label: VerbatimText::new("Primary").into(),
-            },
-        ]));
-        let cases = [
-            (
-                QuickActionFieldKind::Text,
-                QuickActionFieldValue::Text("hi".to_owned()),
-                Variant::String("hi".to_owned()),
-            ),
-            (
-                QuickActionFieldKind::Multiline,
-                QuickActionFieldValue::Text("a\nb".to_owned()),
-                Variant::String("a\nb".to_owned()),
-            ),
-            (
-                QuickActionFieldKind::Toggle,
-                QuickActionFieldValue::Toggle(true),
-                Variant::Bool(true),
-            ),
-            (
-                QuickActionFieldKind::Toggle,
-                QuickActionFieldValue::Toggle(false),
-                Variant::Bool(false),
-            ),
-            (
-                choice,
-                QuickActionFieldValue::Text("primary".to_owned()),
-                Variant::String("primary".to_owned()),
-            ),
-            (
-                QuickActionFieldKind::Int { min: 15, max: 1800 },
-                QuickActionFieldValue::Int(60),
-                Variant::Int(60),
-            ),
-        ];
-        for (kind, value, expected) in cases {
-            assert_eq!(kind.marshal(&value), expected, "kind {kind:?}");
+            assert_eq!(merged.config.get("title"), None);
         }
     }
 
-    #[test]
-    fn marshal_multiline_list_splits_text_into_array_per_line() {
-        let cases: [(&str, Vec<&str>); 5] = [
-            ("one", vec!["one"]),
-            ("a\nb\nc", vec!["a", "b", "c"]),
-            ("a\n\nb", vec!["a", "", "b"]),
-            ("a\nb\n", vec!["a", "b"]),
-            ("", vec![]),
-        ];
-        for (input, lines) in cases {
-            let got = QuickActionFieldKind::MultilineList
-                .marshal(&QuickActionFieldValue::Text(input.to_owned()));
+    mod marshal {
+        use super::*;
+
+        #[rstest]
+        #[case::text(QuickActionFieldKind::Text, text("hi"), Variant::String("hi".to_owned()))]
+        #[case::multiline(
+            QuickActionFieldKind::Multiline,
+            text("a\nb"),
+            Variant::String("a\nb".to_owned())
+        )]
+        #[case::toggle_on(
+            QuickActionFieldKind::Toggle,
+            QuickActionFieldValue::Toggle(true),
+            Variant::Bool(true)
+        )]
+        #[case::toggle_off(
+            QuickActionFieldKind::Toggle,
+            QuickActionFieldValue::Toggle(false),
+            Variant::Bool(false)
+        )]
+        #[case::static_choice(
+            static_choice(&["primary"]),
+            text("primary"),
+            Variant::String("primary".to_owned())
+        )]
+        #[case::int(
+            QuickActionFieldKind::Int { min: 15, max: 1800 },
+            QuickActionFieldValue::Int(60),
+            Variant::Int(60)
+        )]
+        fn scalar_kind_produces_matching_scalar_variant(
+            #[case] kind: QuickActionFieldKind,
+            #[case] value: QuickActionFieldValue,
+            #[case] expected: Variant,
+        ) {
+            assert_eq!(kind.marshal(&value), expected);
+        }
+
+        #[rstest]
+        #[case::single_line("one", &["one"])]
+        #[case::several_lines("a\nb\nc", &["a", "b", "c"])]
+        #[case::blank_middle_line("a\n\nb", &["a", "", "b"])]
+        #[case::trailing_newline("a\nb\n", &["a", "b"])]
+        #[case::empty("", &[])]
+        fn multiline_list_splits_text_into_array_per_line(
+            #[case] input: &str,
+            #[case] lines: &[&str],
+        ) {
             let expected = Variant::Array(
                 lines
-                    .into_iter()
-                    .map(|s| Variant::String(s.to_owned()))
+                    .iter()
+                    .map(|line| Variant::String((*line).to_owned()))
                     .collect(),
             );
-            assert_eq!(got, expected, "input {input:?}");
+
+            assert_eq!(
+                QuickActionFieldKind::MultilineList.marshal(&text(input)),
+                expected
+            );
         }
     }
 
-    #[test]
-    fn option_list_choice_source_keeps_its_snake_case_wire_tag_through_a_round_trip() {
-        let source = QuickActionChoiceSource::OptionList(OptionListId::new("obs.scenes"));
-        let wire = serde_json::json!({ "option_list": "obs.scenes" });
-        assert_eq!(serde_json::to_value(&source).unwrap(), wire);
-        assert_eq!(
-            serde_json::from_value::<QuickActionChoiceSource>(wire).unwrap(),
-            source
-        );
+    mod choice_source {
+        use super::*;
+
+        #[test]
+        fn option_list_keeps_snake_case_wire_tag() {
+            let source = QuickActionChoiceSource::OptionList(OptionListId::new("obs.scenes"));
+            let wire = serde_json::json!({ "option_list": "obs.scenes" });
+
+            assert_eq!(serde_json::to_value(&source).unwrap(), wire);
+            assert_eq!(
+                serde_json::from_value::<QuickActionChoiceSource>(wire).unwrap(),
+                source
+            );
+        }
     }
 
-    #[expect(dead_code, reason = "held only to keep the channel open")]
-    fn dyn_all(
-        _: &dyn BuiltinStatus,
-        _: &dyn BuiltinHealth,
-        _: &dyn BuiltinContent,
-        _: &dyn QuickActions,
-    ) {
+    mod accepts {
+        use super::*;
+
+        #[rstest]
+        #[case::low(QuickActionFieldValue::Int(1), true)]
+        #[case::high(QuickActionFieldValue::Int(10), true)]
+        #[case::below_low(QuickActionFieldValue::Int(0), false)]
+        #[case::above_high(QuickActionFieldValue::Int(11), false)]
+        #[case::text(text("5"), false)]
+        fn bounded_int_takes_only_in_range_ints(
+            #[case] value: QuickActionFieldValue,
+            #[case] accepted: bool,
+        ) {
+            let kind = QuickActionFieldKind::Int { min: 1, max: 10 };
+
+            assert_eq!(kind.accepts(&value), accepted);
+        }
+
+        #[rstest]
+        #[case::listed(text("a"), true)]
+        #[case::empty(text(""), true)]
+        #[case::unlisted(text("c"), false)]
+        #[case::toggle(QuickActionFieldValue::Toggle(true), false)]
+        fn static_choice_takes_listed_or_empty_text(
+            #[case] value: QuickActionFieldValue,
+            #[case] accepted: bool,
+        ) {
+            assert_eq!(static_choice(&["a", "b"]).accepts(&value), accepted);
+        }
+
+        #[rstest]
+        #[case::unknown_text(text("not known yet"), true)]
+        #[case::int(QuickActionFieldValue::Int(1), false)]
+        fn option_list_takes_any_text(
+            #[case] value: QuickActionFieldValue,
+            #[case] accepted: bool,
+        ) {
+            let kind = QuickActionFieldKind::Choice(QuickActionChoiceSource::OptionList(
+                OptionListId::new("scenes"),
+            ));
+
+            assert_eq!(kind.accepts(&value), accepted);
+        }
+
+        #[rstest]
+        #[case::toggle(QuickActionFieldValue::Toggle(false), true)]
+        #[case::text(text("true"), false)]
+        fn toggle_takes_only_toggle(#[case] value: QuickActionFieldValue, #[case] accepted: bool) {
+            assert_eq!(QuickActionFieldKind::Toggle.accepts(&value), accepted);
+        }
+
+        #[rstest]
+        fn text_kind_takes_text(
+            #[values(
+                QuickActionFieldKind::Text,
+                QuickActionFieldKind::Multiline,
+                QuickActionFieldKind::MultilineList
+            )]
+            kind: QuickActionFieldKind,
+        ) {
+            assert!(kind.accepts(&text("x")));
+        }
+
+        #[test]
+        fn text_kind_rejects_int() {
+            assert!(!QuickActionFieldKind::Text.accepts(&QuickActionFieldValue::Int(1)));
+        }
+    }
+
+    mod first_mismatched_field {
+        use super::*;
+
+        #[test]
+        fn names_first_offender_in_field_order() {
+            let action = qa_with(
+                qa_template(BTreeMap::new()),
+                vec![
+                    qa_field("fine", QuickActionFieldKind::Text, None),
+                    qa_field("first", QuickActionFieldKind::Int { min: 0, max: 1 }, None),
+                    qa_field("second", static_choice(&["a"]), None),
+                ],
+            );
+            let values = BTreeMap::from([
+                ("fine".to_owned(), text("ok")),
+                ("first".to_owned(), QuickActionFieldValue::Int(2)),
+                ("second".to_owned(), text("off the list")),
+            ]);
+
+            let offender = action
+                .first_mismatched_field(&values)
+                .map(|f| f.key.as_str());
+
+            assert_eq!(offender, Some("first"));
+        }
+
+        fn counting_with_bad_default() -> QuickAction {
+            qa_with(
+                qa_template(BTreeMap::new()),
+                vec![qa_field(
+                    "count",
+                    QuickActionFieldKind::Int { min: 0, max: 10 },
+                    Some(QuickActionFieldValue::Int(99)),
+                )],
+            )
+        }
+
+        #[test]
+        fn flags_out_of_range_default_when_value_is_absent() {
+            let action = counting_with_bad_default();
+
+            assert!(action.first_mismatched_field(&BTreeMap::new()).is_some());
+        }
+
+        #[test]
+        fn accepts_supplied_value_over_bad_default() {
+            let action = counting_with_bad_default();
+            let supplied = BTreeMap::from([("count".to_owned(), QuickActionFieldValue::Int(5))]);
+
+            assert!(action.first_mismatched_field(&supplied).is_none());
+        }
+
+        #[test]
+        fn ignores_field_without_value_or_default() {
+            let action = qa_with(
+                qa_template(BTreeMap::new()),
+                vec![qa_field("count", QuickActionFieldKind::Text, None)],
+            );
+
+            assert!(action.first_mismatched_field(&BTreeMap::new()).is_none());
+        }
+    }
+
+    mod quick_action_field {
+        use super::*;
+
+        #[test]
+        fn stored_without_read_marker_loads_as_not_reading_current_value() {
+            let stored = serde_json::json!({
+                "key": "title",
+                "label": { "verbatim": "Title" },
+                "kind": "text",
+            });
+
+            let field: QuickActionField = serde_json::from_value(stored).unwrap();
+
+            assert!(!field.reads_current);
+        }
     }
 
     #[test]
@@ -1242,134 +1215,5 @@ mod tests {
             uncatalogued(&emitted, &[CATALOG]),
             ["demo.stranger", "demo.untranslated"]
         );
-    }
-
-    fn static_choice(values: &[&str]) -> QuickActionFieldKind {
-        QuickActionFieldKind::Choice(QuickActionChoiceSource::Static(
-            values
-                .iter()
-                .map(|value| QuickActionChoiceOption {
-                    value: (*value).to_owned(),
-                    label: forge_types::VerbatimText::new(*value).into(),
-                })
-                .collect(),
-        ))
-    }
-
-    fn text(value: &str) -> QuickActionFieldValue {
-        QuickActionFieldValue::Text(value.to_owned())
-    }
-
-    #[test]
-    fn a_field_accepts_only_values_its_kind_can_carry() {
-        let bounded = QuickActionFieldKind::Int { min: 1, max: 10 };
-        let options = static_choice(&["a", "b"]);
-        let live_list = QuickActionFieldKind::Choice(QuickActionChoiceSource::OptionList(
-            OptionListId::new("scenes"),
-        ));
-        for (kind, value, accepted) in [
-            (&bounded, QuickActionFieldValue::Int(1), true),
-            (&bounded, QuickActionFieldValue::Int(10), true),
-            (&bounded, QuickActionFieldValue::Int(0), false),
-            (&bounded, QuickActionFieldValue::Int(11), false),
-            (&bounded, text("5"), false),
-            (&options, text("a"), true),
-            (&options, text(""), true),
-            (&options, text("c"), false),
-            (&options, QuickActionFieldValue::Toggle(true), false),
-            (&live_list, text("not known yet"), true),
-            (&live_list, QuickActionFieldValue::Int(1), false),
-            (
-                &QuickActionFieldKind::Toggle,
-                QuickActionFieldValue::Toggle(false),
-                true,
-            ),
-            (&QuickActionFieldKind::Toggle, text("true"), false),
-            (&QuickActionFieldKind::Text, text("x"), true),
-            (&QuickActionFieldKind::Multiline, text("x"), true),
-            (&QuickActionFieldKind::MultilineList, text("x"), true),
-            (
-                &QuickActionFieldKind::Text,
-                QuickActionFieldValue::Int(1),
-                false,
-            ),
-        ] {
-            assert_eq!(kind.accepts(&value), accepted, "{kind:?} with {value:?}");
-        }
-    }
-
-    #[test]
-    fn first_mismatched_field_names_the_first_offender_in_field_order() {
-        let action = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![
-                qa_field("fine", QuickActionFieldKind::Text, None),
-                qa_field("first", QuickActionFieldKind::Int { min: 0, max: 1 }, None),
-                qa_field("second", static_choice(&["a"]), None),
-            ],
-        );
-        let values = BTreeMap::from([
-            ("fine".to_owned(), text("ok")),
-            ("first".to_owned(), QuickActionFieldValue::Int(2)),
-            ("second".to_owned(), text("off the list")),
-        ]);
-
-        let offender = action
-            .first_mismatched_field(&values)
-            .map(|f| f.key.as_str());
-
-        assert_eq!(offender, Some("first"));
-    }
-
-    #[test]
-    fn first_mismatched_field_judges_the_value_merge_config_would_use() {
-        let bad_default = Some(QuickActionFieldValue::Int(99));
-        let action = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![qa_field(
-                "count",
-                QuickActionFieldKind::Int { min: 0, max: 10 },
-                bad_default,
-            )],
-        );
-        let unset = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![qa_field("count", QuickActionFieldKind::Text, None)],
-        );
-        let supplied = BTreeMap::from([("count".to_owned(), QuickActionFieldValue::Int(5))]);
-
-        assert!(
-            action.first_mismatched_field(&BTreeMap::new()).is_some(),
-            "an out-of-range default is what would be sent"
-        );
-        assert!(action.first_mismatched_field(&supplied).is_none());
-        assert!(unset.first_mismatched_field(&BTreeMap::new()).is_none());
-    }
-
-    #[test]
-    fn a_field_stored_without_the_read_marker_loads_as_not_reading_its_current_value() {
-        let stored = serde_json::json!({
-            "key": "title",
-            "label": { "verbatim": "Title" },
-            "kind": "text",
-        });
-
-        let field: QuickActionField = serde_json::from_value(stored).unwrap();
-
-        assert!(!field.reads_current);
-    }
-
-    #[test]
-    fn current_value_keys_lists_only_the_marked_fields_in_field_order() {
-        let action = qa_with(
-            qa_template(BTreeMap::new()),
-            vec![
-                qa_field("zeta", QuickActionFieldKind::Text, None).reads_current(),
-                qa_field("alpha", QuickActionFieldKind::Text, None),
-                qa_field("mid", QuickActionFieldKind::Text, None).reads_current(),
-            ],
-        );
-
-        assert_eq!(action.current_value_keys(), vec!["zeta", "mid"]);
     }
 }

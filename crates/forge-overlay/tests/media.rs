@@ -7,8 +7,8 @@ use forge_overlay::{
     OverlayConfig, OverlayError, ResolvedMedia, clip_reference, clip_references, emitted_icon,
     emitted_media_value, image_reference, image_references, read_icon_value, read_media_value,
 };
-use forge_registry::{CLIP_REFERENCE_PREFIX, IMAGE_REFERENCE_PREFIX};
 use forge_types::Variant;
+use rstest::rstest;
 
 const CLIP_ULID: &str = "01j9p4s2m7q8v3x5y6z7a8b9c0";
 const WAV: &str = "wav";
@@ -31,267 +31,197 @@ fn resolved_glyph() -> ResolvedMedia {
         .expect("a content id is a token")
 }
 
-#[test]
-fn a_stored_sound_reads_as_nothing_a_library_reference_or_a_legacy_filename() {
-    for (stored, expected) in [
-        ("", MediaValue::Empty),
-        (LEGACY_FILE, MediaValue::File(LEGACY_FILE)),
-        ("forge-media/x.wav", MediaValue::File("forge-media/x.wav")),
-        ("clip:", MediaValue::Clip("")),
-        (
-            "clip:01j9p4s2m7q8v3x5y6z7a8b9c0",
-            MediaValue::Clip(CLIP_ULID),
-        ),
-        (
-            "image:01j9p4s2m7q8v3x5y6z7a8b9c0",
-            MediaValue::File("image:01j9p4s2m7q8v3x5y6z7a8b9c0"),
-        ),
-    ] {
+#[rstest]
+#[case::empty("", MediaValue::Empty)]
+#[case::legacy_file(LEGACY_FILE, MediaValue::File(LEGACY_FILE))]
+#[case::nested_file("forge-media/x.wav", MediaValue::File("forge-media/x.wav"))]
+#[case::empty_clip("clip:", MediaValue::Clip(""))]
+#[case::clip("clip:01j9p4s2m7q8v3x5y6z7a8b9c0", MediaValue::Clip(CLIP_ULID))]
+#[case::image_prefix_as_file(
+    "image:01j9p4s2m7q8v3x5y6z7a8b9c0",
+    MediaValue::File("image:01j9p4s2m7q8v3x5y6z7a8b9c0")
+)]
+fn reads_stored_sound(#[case] stored: &str, #[case] expected: MediaValue<'static>) {
+    assert_eq!(read_media_value(stored), expected);
+}
+
+#[rstest]
+#[case::empty("", IconValue::Empty)]
+#[case::glyph(DEFAULT_ICON, IconValue::Glyph(DEFAULT_ICON))]
+#[case::blank_glyph(" ", IconValue::Glyph(" "))]
+#[case::empty_image("image:", IconValue::Image(""))]
+#[case::image(
+    "image:sha256-1fe5a351bf0314c8a1840b023fd1e4cab3f0f123468940c241bd7bf20e989ab8",
+    IconValue::Image(BLOB_IDENTITY)
+)]
+#[case::clip_prefix_as_glyph(
+    "clip:01j9p4s2m7q8v3x5y6z7a8b9c0",
+    IconValue::Glyph("clip:01j9p4s2m7q8v3x5y6z7a8b9c0")
+)]
+fn reads_stored_icon(#[case] stored: &str, #[case] expected: IconValue<'static>) {
+    assert_eq!(read_icon_value(stored), expected);
+}
+
+mod references {
+    use super::*;
+
+    fn wording_with_references() -> OverlayConfig {
+        let clip = clip_reference(CLIP_ULID);
+        let image = image_reference(BLOB_IDENTITY);
+        config(&[
+            (SOUND, clip.as_str()),
+            (ICON, image.as_str()),
+            (HEADLINE, clip.as_str()),
+            (SUBLINE, image.as_str()),
+        ])
+    }
+
+    #[test]
+    fn reads_clip_only_from_sound_key() {
         assert_eq!(
-            read_media_value(stored),
-            expected,
-            "{stored:?} was read as something else"
+            clip_references(&wording_with_references()),
+            vec![ClipReference {
+                key: SOUND.to_owned(),
+                clip: CLIP_ULID.to_owned(),
+            }]
         );
+    }
+
+    #[test]
+    fn reads_image_only_from_icon_key() {
+        assert_eq!(
+            image_references(&wording_with_references()),
+            vec![ImageReference {
+                key: ICON.to_owned(),
+                image: BLOB_IDENTITY.to_owned(),
+            }]
+        );
+    }
+
+    fn crossed() -> OverlayConfig {
+        config(&[
+            (SOUND, image_reference(BLOB_IDENTITY).as_str()),
+            (ICON, clip_reference(CLIP_ULID).as_str()),
+        ])
+    }
+
+    fn non_string() -> OverlayConfig {
+        [
+            (SOUND.to_owned(), Variant::Int(7)),
+            (ICON.to_owned(), Variant::Bool(true)),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    #[rstest]
+    #[case::crossed_vocabulary(crossed())]
+    #[case::non_string_value(non_string())]
+    fn finds_no_clip(#[case] stored: OverlayConfig) {
+        assert!(clip_references(&stored).is_empty());
+    }
+
+    #[rstest]
+    #[case::crossed_vocabulary(crossed())]
+    #[case::non_string_value(non_string())]
+    fn finds_no_image(#[case] stored: OverlayConfig) {
+        assert!(image_references(&stored).is_empty());
     }
 }
 
-#[test]
-fn a_stored_icon_reads_as_nothing_a_curated_glyph_or_an_imported_image() {
-    for (stored, expected) in [
-        ("", IconValue::Empty),
-        (DEFAULT_ICON, IconValue::Glyph(DEFAULT_ICON)),
-        (" ", IconValue::Glyph(" ")),
-        ("image:", IconValue::Image("")),
-        (
-            "image:sha256-1fe5a351bf0314c8a1840b023fd1e4cab3f0f123468940c241bd7bf20e989ab8",
-            IconValue::Image(BLOB_IDENTITY),
-        ),
-        (
-            "clip:01j9p4s2m7q8v3x5y6z7a8b9c0",
-            IconValue::Glyph("clip:01j9p4s2m7q8v3x5y6z7a8b9c0"),
-        ),
-    ] {
-        assert_eq!(
-            read_icon_value(stored),
-            expected,
-            "{stored:?} was read as something else"
-        );
-    }
-}
+mod resolved_media {
+    use super::*;
 
-#[test]
-fn a_reference_is_only_read_from_the_key_that_speaks_its_vocabulary() {
-    let clip = clip_reference(CLIP_ULID);
-    let image = image_reference(BLOB_IDENTITY);
-    let stored = config(&[
-        (SOUND, clip.as_str()),
-        (ICON, image.as_str()),
-        (HEADLINE, clip.as_str()),
-        (SUBLINE, image.as_str()),
-    ]);
-
-    assert_eq!(
-        clip_references(&stored),
-        vec![ClipReference {
-            key: SOUND.to_owned(),
-            clip: CLIP_ULID.to_owned(),
-        }],
-        "wording that opens with {CLIP_REFERENCE_PREFIX:?} must stay wording"
-    );
-    assert_eq!(
-        image_references(&stored),
-        vec![ImageReference {
-            key: ICON.to_owned(),
-            image: BLOB_IDENTITY.to_owned(),
-        }],
-        "wording that opens with {IMAGE_REFERENCE_PREFIX:?} must stay wording"
-    );
-}
-
-#[test]
-fn a_reference_written_in_the_other_keys_vocabulary_is_never_looked_up() {
-    let stored = config(&[
-        (SOUND, image_reference(BLOB_IDENTITY).as_str()),
-        (ICON, clip_reference(CLIP_ULID).as_str()),
-    ]);
-
-    assert!(
-        clip_references(&stored).is_empty(),
-        "an image reference under the sound key was sent to the clip library"
-    );
-    assert!(
-        image_references(&stored).is_empty(),
-        "a clip reference under the icon key was sent to the blob library"
-    );
-}
-
-#[test]
-fn a_non_string_value_under_a_media_key_is_not_a_reference() {
-    let stored: OverlayConfig = [
-        (SOUND.to_owned(), Variant::Int(7)),
-        (ICON.to_owned(), Variant::Bool(true)),
-    ]
-    .into_iter()
-    .collect();
-
-    assert!(
-        clip_references(&stored).is_empty(),
-        "a number under the sound key must not be read as a clip reference"
-    );
-    assert!(
-        image_references(&stored).is_empty(),
-        "a flag under the icon key must not be read as an image reference"
-    );
-}
-
-#[test]
-fn a_generated_file_name_is_refused_unless_both_halves_are_lowercase_ascii_tokens() {
-    for (identity, extension, label) in [
-        ("SHA256-AB", WAV, "an uppercase identity"),
-        ("sha256_ab", WAV, "an underscore"),
-        ("sha256 ab", WAV, "a space"),
-        ("sha256-ab.wav", WAV, "a dot inside the identity"),
-        ("..", WAV, "parent traversal"),
-        (".", WAV, "the current directory"),
-        ("a/b", WAV, "a unix separator"),
-        ("a\\b", WAV, "a windows separator"),
-        ("/abs", WAV, "an absolute path"),
-        ("sha256-\u{0430}b", WAV, "a non-ascii identity"),
-        ("", WAV, "an empty identity"),
-        (BLOB_IDENTITY, "WAV", "an uppercase extension"),
-        (BLOB_IDENTITY, "wa-v", "a hyphen in the extension"),
-        (BLOB_IDENTITY, "w.av", "a dot in the extension"),
-        (BLOB_IDENTITY, "../wav", "an escaping extension"),
-        (BLOB_IDENTITY, "", "an empty extension"),
-    ] {
+    #[rstest]
+    #[case::uppercase_identity("SHA256-AB", WAV)]
+    #[case::underscore("sha256_ab", WAV)]
+    #[case::space("sha256 ab", WAV)]
+    #[case::dot_in_identity("sha256-ab.wav", WAV)]
+    #[case::parent_traversal("..", WAV)]
+    #[case::current_directory(".", WAV)]
+    #[case::unix_separator("a/b", WAV)]
+    #[case::windows_separator("a\\b", WAV)]
+    #[case::absolute_path("/abs", WAV)]
+    #[case::non_ascii_identity("sha256-\u{0430}b", WAV)]
+    #[case::empty_identity("", WAV)]
+    #[case::uppercase_extension(BLOB_IDENTITY, "WAV")]
+    #[case::hyphen_in_extension(BLOB_IDENTITY, "wa-v")]
+    #[case::dot_in_extension(BLOB_IDENTITY, "w.av")]
+    #[case::escaping_extension(BLOB_IDENTITY, "../wav")]
+    #[case::empty_extension(BLOB_IDENTITY, "")]
+    fn rejects_unsafe_name(#[case] identity: &str, #[case] extension: &str) {
         let refused = ResolvedMedia::new(SOUND, identity, extension, Vec::new())
             .expect_err("a name that reaches a path must be a token");
 
         assert!(
             matches!(&refused, OverlayError::UnsafeMediaName(got) if got == &format!("{identity}.{extension}")),
-            "{label} ({identity:?}.{extension:?}) produced {refused:?}"
+            "{refused:?}"
         );
     }
-}
 
-#[test]
-fn a_resolved_file_is_named_for_its_content_and_lives_under_the_generated_namespace() {
-    let media = resolved(SOUND);
-
-    assert_eq!(media.file_name(), format!("{BLOB_IDENTITY}.{WAV}"));
-    assert_eq!(
-        media.page_path(),
-        format!("{GENERATED_MEDIA_DIRECTORY}/{BLOB_IDENTITY}.{WAV}")
-    );
-}
-
-#[test]
-fn only_a_media_key_holding_a_reference_has_its_page_value_rewritten() {
-    let media = resolved(SOUND);
-
-    for (key, stored, resolved, expected, label) in [
-        (
-            SOUND,
-            clip_reference(CLIP_ULID),
-            Some(&media),
-            Some(media.page_path()),
-            "a resolved reference becomes the generated path",
-        ),
-        (
-            SOUND,
-            clip_reference(CLIP_ULID),
-            None,
-            Some(String::new()),
-            "an unresolved reference empties the value instead of leaking clip:",
-        ),
-        (
-            SOUND,
-            LEGACY_FILE.to_owned(),
-            None,
-            None,
-            "a hand-placed filename is left alone",
-        ),
-        (
-            SOUND,
-            String::new(),
-            None,
-            None,
-            "an empty sound is left alone",
-        ),
-        (
-            HEADLINE,
-            clip_reference(CLIP_ULID),
-            Some(&media),
-            None,
-            "a non-media key is never rewritten",
-        ),
-        (
-            ICON,
-            image_reference(BLOB_IDENTITY),
-            Some(&media),
-            None,
-            "the sound emitter never speaks for a key holding another kind of media",
-        ),
-    ] {
+    #[test]
+    fn file_name_is_content_identity() {
         assert_eq!(
-            emitted_media_value(key, &stored, resolved),
-            expected,
-            "{label}"
+            resolved(SOUND).file_name(),
+            format!("{BLOB_IDENTITY}.{WAV}")
+        );
+    }
+
+    #[test]
+    fn page_path_is_under_generated_namespace() {
+        assert_eq!(
+            resolved(SOUND).page_path(),
+            format!("{GENERATED_MEDIA_DIRECTORY}/{BLOB_IDENTITY}.{WAV}")
         );
     }
 }
 
-#[test]
-fn an_icon_reaches_the_page_as_a_file_name_and_whether_the_accent_may_fill_it() {
-    let media = resolved_glyph();
+mod emitted {
+    use super::*;
 
-    for (stored, resolved, expected, label) in [
-        (
-            DEFAULT_ICON.to_owned(),
-            Some(&media),
-            EmittedIcon {
-                file: media.page_path(),
-                tintable: true,
-            },
-            "a curated glyph is filled with the overlay accent",
-        ),
-        (
-            image_reference(BLOB_IDENTITY),
-            Some(&media),
-            EmittedIcon {
-                file: media.page_path(),
-                tintable: false,
-            },
-            "an imported image is drawn as it was imported",
-        ),
-        (
-            String::new(),
-            None,
-            EmittedIcon {
-                file: String::new(),
-                tintable: false,
-            },
-            "an icon nobody chose names no file",
-        ),
-        (
-            DEFAULT_ICON.to_owned(),
-            None,
-            EmittedIcon {
-                file: String::new(),
-                tintable: true,
-            },
-            "a glyph that did not resolve empties the file instead of leaking the name",
-        ),
-        (
-            image_reference(BLOB_IDENTITY),
-            None,
-            EmittedIcon {
-                file: String::new(),
-                tintable: false,
-            },
-            "an image that did not resolve empties the file instead of leaking the blob id",
-        ),
-    ] {
-        assert_eq!(emitted_icon(&stored, resolved), expected, "{label}");
+    #[rstest]
+    #[case::resolved(SOUND, clip_reference(CLIP_ULID), true, Some(resolved(SOUND).page_path()))]
+    #[case::unresolved(SOUND, clip_reference(CLIP_ULID), false, Some(String::new()))]
+    #[case::legacy_file(SOUND, LEGACY_FILE.to_owned(), false, None)]
+    #[case::empty(SOUND, String::new(), false, None)]
+    #[case::non_media_key(HEADLINE, clip_reference(CLIP_ULID), true, None)]
+    #[case::icon_key(ICON, image_reference(BLOB_IDENTITY), true, None)]
+    fn media_value(
+        #[case] key: &str,
+        #[case] stored: String,
+        #[case] is_resolved: bool,
+        #[case] expected: Option<String>,
+    ) {
+        let media = resolved(SOUND);
+
+        assert_eq!(
+            emitted_media_value(key, &stored, is_resolved.then_some(&media)),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::curated_glyph(DEFAULT_ICON.to_owned(), true, true, true)]
+    #[case::imported_image(image_reference(BLOB_IDENTITY), true, true, false)]
+    #[case::empty(String::new(), false, false, false)]
+    #[case::unresolved_glyph(DEFAULT_ICON.to_owned(), false, false, true)]
+    #[case::unresolved_image(image_reference(BLOB_IDENTITY), false, false, false)]
+    fn icon(
+        #[case] stored: String,
+        #[case] is_resolved: bool,
+        #[case] names_file: bool,
+        #[case] tintable: bool,
+    ) {
+        let media = resolved_glyph();
+        let file = if names_file {
+            media.page_path()
+        } else {
+            String::new()
+        };
+
+        assert_eq!(
+            emitted_icon(&stored, is_resolved.then_some(&media)),
+            EmittedIcon { file, tintable }
+        );
     }
 }

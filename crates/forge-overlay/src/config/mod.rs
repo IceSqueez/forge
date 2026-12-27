@@ -38,6 +38,7 @@ mod tests {
     use crate::render::preview::{PreviewComposition, PreviewShape, compose};
     use forge_registry::{AmountUnit, DurationBounds, FormField, UnitAmountBounds};
     use forge_types::MessageCode;
+    use rstest::rstest;
 
     const PROBE_CODE: MessageCode = MessageCode::from_static("probe", "kind");
 
@@ -170,204 +171,6 @@ mod tests {
         OverlayConfig::from([(key.to_owned(), value)])
     }
 
-    #[test]
-    fn effective_config_layers_stored_over_defaults_and_keeps_unknown_keys() {
-        let descriptor = AlertOverlayKind;
-        let defaults = descriptor.default_config();
-        let stored = OverlayConfig::from([
-            (HEADLINE.to_owned(), text("Custom headline")),
-            ("vendor.future_key".to_owned(), Variant::Bool(true)),
-        ]);
-
-        let effective = effective_overlay_config(&descriptor, &stored);
-
-        assert_eq!(
-            effective.get(HEADLINE),
-            Some(&text("Custom headline")),
-            "the stored value must win over the kind default"
-        );
-        assert_eq!(
-            effective.get(TEXT_COLOR),
-            defaults.get(TEXT_COLOR),
-            "a key the stored config omits must fall back to the kind default"
-        );
-        assert_eq!(
-            effective.get("vendor.future_key"),
-            Some(&Variant::Bool(true)),
-            "a key written by a newer build must survive the merge"
-        );
-    }
-
-    #[test]
-    fn each_effective_color_prefers_its_stored_key_then_the_stored_accent_then_the_kind_default() {
-        let descriptor = AlertOverlayKind;
-        let defaults = descriptor.default_config();
-        let kind_default = defaults.get(TEXT_COLOR).cloned();
-        assert_ne!(
-            kind_default,
-            Some(text("red")),
-            "the fixture needs a distinct accent"
-        );
-
-        for (label, stored, expected_text, expected_border) in [
-            (
-                "nothing stored",
-                OverlayConfig::new(),
-                kind_default.clone(),
-                kind_default.clone(),
-            ),
-            (
-                "only a legacy accent",
-                one(ACCENT, text("red")),
-                Some(text("red")),
-                Some(text("red")),
-            ),
-            (
-                "a legacy accent and a chosen text color",
-                OverlayConfig::from([
-                    (ACCENT.to_owned(), text("red")),
-                    (TEXT_COLOR.to_owned(), text("sky")),
-                ]),
-                Some(text("sky")),
-                Some(text("red")),
-            ),
-            (
-                "a legacy accent and a chosen border color",
-                OverlayConfig::from([
-                    (ACCENT.to_owned(), text("red")),
-                    (BORDER_COLOR.to_owned(), text("#102030")),
-                ]),
-                Some(text("red")),
-                Some(text("#102030")),
-            ),
-            (
-                "only a chosen border color",
-                one(BORDER_COLOR, text("green")),
-                kind_default.clone(),
-                Some(text("green")),
-            ),
-        ] {
-            let effective = effective_overlay_config(&descriptor, &stored);
-
-            assert_eq!(
-                (
-                    effective.get(TEXT_COLOR).cloned(),
-                    effective.get(BORDER_COLOR).cloned()
-                ),
-                (expected_text, expected_border),
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn validate_accepts_a_config_that_omits_every_declared_key() {
-        validate_overlay_config(&AlertOverlayKind, &OverlayConfig::new())
-            .expect("a stored config is sparse and carries no values to reject");
-    }
-
-    #[test]
-    fn validate_ignores_keys_no_field_declares() {
-        let config = one(
-            "vendor.future_key",
-            Variant::Array(vec![Variant::Int(1), Variant::Bool(false)]),
-        );
-
-        validate_overlay_config(&AlertOverlayKind, &config)
-            .expect("an undeclared key must be left alone whatever it holds");
-    }
-
-    #[test]
-    fn validate_rejects_a_choice_outside_the_declared_options() {
-        let alert = AlertOverlayKind;
-        let chat = ChatOverlayKind;
-
-        for (descriptor, key, value) in [
-            (&alert as &dyn OverlayKindDescriptor, TEXT_COLOR, "teal"),
-            (&alert, BORDER_COLOR, "teal"),
-            (&alert, FONT, "Comic Sans"),
-            (&alert, motion::ENTRANCE, "shatter"),
-            (&alert, motion::EXIT, "typewriter"),
-            (&alert, motion::TEXT_EFFECT, "burst"),
-            (&alert, motion::INTENSITY, "extreme"),
-            (&chat, motion::ENTRANCE, "explode"),
-            (&alert, TEXT_COLOR, ""),
-            (&alert, BORDER_COLOR, ""),
-            (&chat, POSITION, "diagonal"),
-            (&chat, POSITION, "center"),
-        ] {
-            let err = validate_overlay_config(descriptor, &one(key, text(value)))
-                .expect_err("an unlisted choice must be rejected");
-
-            assert!(
-                matches!(&err, OverlayError::UnknownChoice { key: k, value: v } if k == key && v == value),
-                "{key} = {value:?} produced {err:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn validate_rejects_a_value_of_the_wrong_type() {
-        let alert = AlertOverlayKind;
-        let probe = FieldProbeKind;
-
-        for (descriptor, key, value) in [
-            (
-                &alert as &dyn OverlayKindDescriptor,
-                HEADLINE,
-                Variant::Int(1),
-            ),
-            (&alert, TEXT_COLOR, Variant::Bool(true)),
-            (&alert, BORDER_COLOR, Variant::Bool(true)),
-            (&alert, FONT, Variant::Array(Vec::new())),
-            (&alert, DURATION, text("5")),
-            (&alert, DURATION, Variant::Float(5.0)),
-            (&probe, PROBE_TOGGLE, text("yes")),
-            (&probe, PROBE_INTEGER, Variant::Bool(true)),
-            (&probe, PROBE_OPTIONAL, Variant::Int(1)),
-            (&probe, PROBE_AMOUNT, text("2")),
-            (&probe, PROBE_AMOUNT_UNIT, Variant::Int(60)),
-            (&probe, PROBE_DURATION, text("2000")),
-        ] {
-            let err = validate_overlay_config(descriptor, &one(key, value.clone()))
-                .expect_err("a value of the wrong shape must be rejected");
-
-            assert!(
-                matches!(&err, OverlayError::WrongType { key: k, .. } if k == key),
-                "{key} = {value:?} produced {err:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn validate_accepts_the_duration_bounds_and_rejects_one_step_past_each() {
-        for accepted in [
-            DURATION_MIN_SECS,
-            DURATION_MIN_SECS + 1,
-            DURATION_MAX_SECS - 1,
-            DURATION_MAX_SECS,
-        ] {
-            validate_overlay_config(&AlertOverlayKind, &one(DURATION, Variant::Int(accepted)))
-                .unwrap_or_else(|e| panic!("duration {accepted} sits in range but produced {e:?}"));
-        }
-
-        for rejected in [
-            DURATION_MIN_SECS - 1,
-            DURATION_MAX_SECS + 1,
-            i64::MIN,
-            i64::MAX,
-        ] {
-            let err =
-                validate_overlay_config(&AlertOverlayKind, &one(DURATION, Variant::Int(rejected)))
-                    .expect_err("a duration outside the slider range must be rejected");
-
-            assert!(
-                matches!(&err, OverlayError::OutOfRange { key, .. } if key == DURATION),
-                "duration {rejected} produced {err:?}"
-            );
-        }
-    }
-
     fn amount_in(amount: i64, unit: Option<&str>) -> OverlayConfig {
         let mut config = one(PROBE_AMOUNT, Variant::Int(amount));
         if let Some(unit) = unit {
@@ -376,30 +179,214 @@ mod tests {
         config
     }
 
-    #[test]
-    fn validate_accepts_a_unit_amount_up_to_the_bound_of_its_stored_unit() {
-        for (amount, unit) in [
-            (120, Some("seconds")),
-            (1, Some("seconds")),
-            (2, Some("minutes")),
-            (1, Some("minutes")),
-            (120, None),
-            (120, Some("hours")),
-        ] {
-            validate_overlay_config(&FieldProbeKind, &amount_in(amount, unit))
-                .unwrap_or_else(|e| panic!("{amount} {unit:?} sits in range but produced {e:?}"));
+    mod effective {
+        use super::*;
+
+        #[test]
+        fn stored_value_wins_over_default() {
+            let stored = one(HEADLINE, text("Custom headline"));
+
+            let effective = effective_overlay_config(&AlertOverlayKind, &stored);
+
+            assert_eq!(effective.get(HEADLINE), Some(&text("Custom headline")));
+        }
+
+        #[test]
+        fn omitted_key_falls_back_to_default() {
+            let defaults = AlertOverlayKind.default_config();
+
+            let effective = effective_overlay_config(&AlertOverlayKind, &OverlayConfig::new());
+
+            assert_eq!(effective.get(TEXT_COLOR), defaults.get(TEXT_COLOR));
+        }
+
+        #[test]
+        fn keeps_key_from_newer_build() {
+            let stored = one("vendor.future_key", Variant::Bool(true));
+
+            let effective = effective_overlay_config(&AlertOverlayKind, &stored);
+
+            assert_eq!(
+                effective.get("vendor.future_key"),
+                Some(&Variant::Bool(true))
+            );
+        }
+
+        enum Expected {
+            KindDefault,
+            Stored(&'static str),
+        }
+
+        #[rstest]
+        #[case::nothing_stored(&[], Expected::KindDefault, Expected::KindDefault)]
+        #[case::only_legacy_accent(&[(ACCENT, "red")], Expected::Stored("red"), Expected::Stored("red"))]
+        #[case::accent_with_text_color(
+            &[(ACCENT, "red"), (TEXT_COLOR, "sky")],
+            Expected::Stored("sky"),
+            Expected::Stored("red")
+        )]
+        #[case::accent_with_border_color(
+            &[(ACCENT, "red"), (BORDER_COLOR, "#102030")],
+            Expected::Stored("red"),
+            Expected::Stored("#102030")
+        )]
+        #[case::only_border_color(
+            &[(BORDER_COLOR, "green")],
+            Expected::KindDefault,
+            Expected::Stored("green")
+        )]
+        fn color_resolves_stored_key_then_accent_then_default(
+            #[case] stored: &[(&str, &str)],
+            #[case] expected_text: Expected,
+            #[case] expected_border: Expected,
+        ) {
+            let defaults = AlertOverlayKind.default_config();
+            let resolve = |expected: Expected, key: &str| match expected {
+                Expected::KindDefault => defaults.get(key).cloned(),
+                Expected::Stored(value) => Some(text(value)),
+            };
+            let stored: OverlayConfig = stored
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), text(value)))
+                .collect();
+
+            let effective = effective_overlay_config(&AlertOverlayKind, &stored);
+
+            assert_eq!(
+                (
+                    effective.get(TEXT_COLOR).cloned(),
+                    effective.get(BORDER_COLOR).cloned()
+                ),
+                (
+                    resolve(expected_text, TEXT_COLOR),
+                    resolve(expected_border, BORDER_COLOR)
+                )
+            );
         }
     }
 
-    #[test]
-    fn validate_rejects_a_unit_amount_past_the_bound_of_its_stored_unit_naming_that_bound() {
-        for (amount, unit, expected_max) in [
-            (121, Some("seconds"), 120),
-            (3, Some("minutes"), 2),
-            (0, Some("minutes"), 2),
-            (121, None, 120),
-            (121, Some("hours"), 120),
-        ] {
+    mod validate {
+        use super::*;
+
+        #[test]
+        fn accepts_empty_config() {
+            assert!(validate_overlay_config(&AlertOverlayKind, &OverlayConfig::new()).is_ok());
+        }
+
+        #[test]
+        fn ignores_undeclared_keys() {
+            let config = one(
+                "vendor.future_key",
+                Variant::Array(vec![Variant::Int(1), Variant::Bool(false)]),
+            );
+
+            assert!(validate_overlay_config(&AlertOverlayKind, &config).is_ok());
+        }
+
+        #[rstest]
+        #[case::alert_text_color(&AlertOverlayKind, TEXT_COLOR, "teal")]
+        #[case::alert_border_color(&AlertOverlayKind, BORDER_COLOR, "teal")]
+        #[case::alert_font(&AlertOverlayKind, FONT, "Comic Sans")]
+        #[case::alert_entrance(&AlertOverlayKind, motion::ENTRANCE, "shatter")]
+        #[case::alert_exit(&AlertOverlayKind, motion::EXIT, "typewriter")]
+        #[case::alert_text_effect(&AlertOverlayKind, motion::TEXT_EFFECT, "burst")]
+        #[case::alert_intensity(&AlertOverlayKind, motion::INTENSITY, "extreme")]
+        #[case::chat_entrance(&ChatOverlayKind, motion::ENTRANCE, "explode")]
+        #[case::empty_text_color(&AlertOverlayKind, TEXT_COLOR, "")]
+        #[case::empty_border_color(&AlertOverlayKind, BORDER_COLOR, "")]
+        #[case::chat_position(&ChatOverlayKind, POSITION, "diagonal")]
+        #[case::chat_retired_center_position(&ChatOverlayKind, POSITION, "center")]
+        fn rejects_unlisted_choice(
+            #[case] descriptor: &dyn OverlayKindDescriptor,
+            #[case] key: &str,
+            #[case] value: &str,
+        ) {
+            let err = validate_overlay_config(descriptor, &one(key, text(value)))
+                .expect_err("an unlisted choice must be rejected");
+
+            assert!(
+                matches!(&err, OverlayError::UnknownChoice { key: k, value: v } if k == key && v == value),
+                "{err:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::headline_int(&AlertOverlayKind, HEADLINE, Variant::Int(1))]
+        #[case::text_color_bool(&AlertOverlayKind, TEXT_COLOR, Variant::Bool(true))]
+        #[case::border_color_bool(&AlertOverlayKind, BORDER_COLOR, Variant::Bool(true))]
+        #[case::font_array(&AlertOverlayKind, FONT, Variant::Array(Vec::new()))]
+        #[case::duration_text(&AlertOverlayKind, DURATION, text("5"))]
+        #[case::duration_float(&AlertOverlayKind, DURATION, Variant::Float(5.0))]
+        #[case::toggle_text(&FieldProbeKind, PROBE_TOGGLE, text("yes"))]
+        #[case::integer_bool(&FieldProbeKind, PROBE_INTEGER, Variant::Bool(true))]
+        #[case::optional_int(&FieldProbeKind, PROBE_OPTIONAL, Variant::Int(1))]
+        #[case::amount_text(&FieldProbeKind, PROBE_AMOUNT, text("2"))]
+        #[case::amount_unit_int(&FieldProbeKind, PROBE_AMOUNT_UNIT, Variant::Int(60))]
+        #[case::millis_duration_text(&FieldProbeKind, PROBE_DURATION, text("2000"))]
+        fn rejects_wrong_value_type(
+            #[case] descriptor: &dyn OverlayKindDescriptor,
+            #[case] key: &str,
+            #[case] value: Variant,
+        ) {
+            let err = validate_overlay_config(descriptor, &one(key, value))
+                .expect_err("a value of the wrong shape must be rejected");
+
+            assert!(
+                matches!(&err, OverlayError::WrongType { key: k, .. } if k == key),
+                "{err:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::min(DURATION_MIN_SECS)]
+        #[case::min_plus_one(DURATION_MIN_SECS + 1)]
+        #[case::max_minus_one(DURATION_MAX_SECS - 1)]
+        #[case::max(DURATION_MAX_SECS)]
+        fn accepts_duration_inside_bounds(#[case] seconds: i64) {
+            assert!(
+                validate_overlay_config(&AlertOverlayKind, &one(DURATION, Variant::Int(seconds)))
+                    .is_ok()
+            );
+        }
+
+        #[rstest]
+        #[case::min_minus_one(DURATION_MIN_SECS - 1)]
+        #[case::max_plus_one(DURATION_MAX_SECS + 1)]
+        #[case::i64_min(i64::MIN)]
+        #[case::i64_max(i64::MAX)]
+        fn rejects_duration_outside_bounds(#[case] seconds: i64) {
+            let err =
+                validate_overlay_config(&AlertOverlayKind, &one(DURATION, Variant::Int(seconds)))
+                    .expect_err("a duration outside the slider range must be rejected");
+
+            assert!(
+                matches!(&err, OverlayError::OutOfRange { key, .. } if key == DURATION),
+                "{err:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::seconds_at_max(120, Some("seconds"))]
+        #[case::seconds_at_min(1, Some("seconds"))]
+        #[case::minutes_at_max(2, Some("minutes"))]
+        #[case::minutes_at_min(1, Some("minutes"))]
+        #[case::no_unit_reads_as_base(120, None)]
+        #[case::unknown_unit_reads_as_base(120, Some("hours"))]
+        fn accepts_unit_amount_within_unit_bound(#[case] amount: i64, #[case] unit: Option<&str>) {
+            assert!(validate_overlay_config(&FieldProbeKind, &amount_in(amount, unit)).is_ok());
+        }
+
+        #[rstest]
+        #[case::seconds_over_max(121, Some("seconds"), 120)]
+        #[case::minutes_over_max(3, Some("minutes"), 2)]
+        #[case::minutes_under_min(0, Some("minutes"), 2)]
+        #[case::no_unit_over_base_max(121, None, 120)]
+        #[case::unknown_unit_over_base_max(121, Some("hours"), 120)]
+        fn rejects_unit_amount_past_unit_bound(
+            #[case] amount: i64,
+            #[case] unit: Option<&str>,
+            #[case] expected_max: i64,
+        ) {
             let err = validate_overlay_config(&FieldProbeKind, &amount_in(amount, unit))
                 .expect_err("an amount outside its unit's range must be rejected");
 
@@ -408,67 +395,81 @@ mod tests {
                     &err,
                     OverlayError::OutOfRange { key, min: 1, max } if key == PROBE_AMOUNT && *max == expected_max
                 ),
-                "{amount} {unit:?} produced {err:?}"
+                "{err:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::at_min(100)]
+        #[case::at_max(600_000)]
+        fn accepts_millisecond_duration_inside_bounds(#[case] millis: i64) {
+            assert!(
+                validate_overlay_config(
+                    &FieldProbeKind,
+                    &one(PROBE_DURATION, Variant::Int(millis))
+                )
+                .is_ok()
+            );
+        }
+
+        #[rstest]
+        #[case::below_min(99)]
+        #[case::above_max(600_001)]
+        #[case::i64_min(i64::MIN)]
+        fn rejects_millisecond_duration_outside_bounds(#[case] millis: i64) {
+            let err = validate_overlay_config(
+                &FieldProbeKind,
+                &one(PROBE_DURATION, Variant::Int(millis)),
+            )
+            .expect_err("a duration outside its bounds must be rejected");
+
+            assert!(
+                matches!(
+                    &err,
+                    OverlayError::OutOfRange { key, min: 100, max: 600_000 } if key == PROBE_DURATION
+                ),
+                "{err:?}"
+            );
+        }
+
+        #[test]
+        fn rejects_invalid_value_inside_optional() {
+            let config = OverlayConfig::from([
+                (PROBE_OPTIONAL.to_owned(), Variant::Bool(true)),
+                (PROBE_INNER.to_owned(), text("sideways")),
+            ]);
+
+            let err = validate_overlay_config(&FieldProbeKind, &config)
+                .expect_err("the wrapped field keeps its own constraints");
+
+            assert!(
+                matches!(&err, OverlayError::UnknownChoice { key, .. } if key == PROBE_INNER),
+                "{err:?}"
             );
         }
     }
 
-    #[test]
-    fn validate_checks_a_duration_against_its_millisecond_bounds() {
-        for (millis, accepted) in [
-            (100, true),
-            (600_000, true),
-            (99, false),
-            (600_001, false),
-            (i64::MIN, false),
-        ] {
-            let rejection = validate_overlay_config(
-                &FieldProbeKind,
-                &one(PROBE_DURATION, Variant::Int(millis)),
-            )
-            .err()
-            .map(|err| {
-                matches!(
-                    &err,
-                    OverlayError::OutOfRange { key, min: 100, max: 600_000 } if key == PROBE_DURATION
-                )
-            });
+    mod check_field {
+        use super::*;
 
-            assert_eq!(rejection, (!accepted).then_some(true), "{millis} ms");
-        }
-    }
-
-    #[test]
-    fn validate_walks_into_the_field_an_optional_wraps() {
-        let config = OverlayConfig::from([
-            (PROBE_OPTIONAL.to_owned(), Variant::Bool(true)),
-            (PROBE_INNER.to_owned(), text("sideways")),
-        ]);
-
-        let err = validate_overlay_config(&FieldProbeKind, &config)
-            .expect_err("the wrapped field keeps its own constraints");
-
-        assert!(
-            matches!(&err, OverlayError::UnknownChoice { key, .. } if key == PROBE_INNER),
-            "the inner field was not validated: {err:?}"
-        );
-    }
-
-    #[test]
-    fn a_one_based_field_bounds_the_stored_value_from_zero_to_one_below_the_count() {
-        let field = FormField::OneBasedInteger {
-            key: PROBE_INTEGER,
-            label: "Channel",
-            count: 16,
-        };
-
-        for (stored, accepted) in [(-1, false), (0, true), (15, true), (16, false)] {
-            let config = one(PROBE_INTEGER, Variant::Int(stored));
+        #[rstest]
+        #[case::below_zero(-1, false)]
+        #[case::zero(0, true)]
+        #[case::count_minus_one(15, true)]
+        #[case::count(16, false)]
+        fn one_based_integer_accepts_zero_to_count_minus_one(
+            #[case] stored: i64,
+            #[case] accepted: bool,
+        ) {
+            let field = FormField::OneBasedInteger {
+                key: PROBE_INTEGER,
+                label: "Channel",
+                count: 16,
+            };
 
             assert_eq!(
-                check_field(&field, &config).is_ok(),
-                accepted,
-                "stored {stored}"
+                check_field(&field, &one(PROBE_INTEGER, Variant::Int(stored))).is_ok(),
+                accepted
             );
         }
     }

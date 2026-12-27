@@ -31,4 +31,5 @@ test-support = []
 
 [dev-dependencies]
 forge-overlay = { path = ".", features = ["test-support"] }
+rstest = { workspace = true }
 tempfile = { workspace = true }

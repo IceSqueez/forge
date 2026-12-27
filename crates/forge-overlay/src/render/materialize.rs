@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn a_namespace_that_cannot_be_listed_is_named_in_the_report() {
+    fn sweep_reports_unlistable_namespace() {
         let directory = TempDir::new().unwrap();
         let namespace = directory.path().join("not-a-directory");
         fs::write(&namespace, b"body").unwrap();
@@ -409,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_replace_reports_the_target_and_leaves_no_staged_file() {
+    fn failed_replace_reports_target() {
         let directory = TempDir::new().unwrap();
         fs::create_dir(directory.path().join("occupied")).unwrap();
 
@@ -419,6 +419,16 @@ mod tests {
             matches!(&result, Err(OverlayError::Io { path, .. }) if path.ends_with("occupied")),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn failed_replace_leaves_no_staged_file() {
+        let directory = TempDir::new().unwrap();
+        fs::create_dir(directory.path().join("occupied")).unwrap();
+
+        write_atomic(directory.path(), "occupied", b"body")
+            .expect_err("a directory blocks the replace");
+
         assert_eq!(entries(directory.path()), ["occupied"]);
     }
 }

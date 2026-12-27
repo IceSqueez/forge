@@ -3,7 +3,7 @@ use crate::common::registry;
 use forge_registry::FormField;
 
 #[test]
-fn placeholders_of_delivered_text_fields_read_as_examples() {
+fn delivered_text_field_placeholder_starts_with_example_prefix() {
     let mut inspected = 0;
     let mut offenders = Vec::new();
     for descriptor in registry().all() {

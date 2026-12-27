@@ -8,82 +8,13 @@ use std::collections::BTreeSet;
 use forge_overlay::PreviewAccent;
 use forge_overlay::config::{BORDER_COLOR, MAIN_TEXT_COLOR, TEXT_COLOR};
 use forge_types::Variant;
+use rstest::rstest;
 
 use forge_overlay::metrics::{
     ALERT, AlertMetrics, BORDER_COLOR_PROPERTY, CHAT, ChatMetrics, FRAME, FrameMetrics, GOAL,
     GoalMetrics, LATEST, LatestMetrics, MAIN_TEXT_COLOR_PROPERTY, TEXT_COLOR_PROPERTY,
     TEXT_SCALE_PROPERTY, TICKER, TickerMetrics,
 };
-
-const SCALED_NUMBERS: &[(&str, &[f32])] = &[
-    (ALERT_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0]),
-    (CARD_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0]),
-    (
-        CHAT_KIND,
-        &[
-            1.0, 3.0, 3.0, 4.0, 6.0, 6.0, 6.0, 6.0, 8.0, 10.0, 11.0, 11.0, 13.0, 13.0, 18.0, 18.0,
-            18.0, 18.0, 24.0,
-        ],
-    ),
-    (
-        FRAME_KIND,
-        &[-13.0, -13.0, 3.0, 8.0, 11.0, 13.0, 14.0, 16.0],
-    ),
-    (GOAL_KIND, &[4.0, 8.0, 10.0, 12.0, 12.0, 14.0, 14.0, 18.0]),
-    (
-        LATEST_KIND,
-        &[
-            4.0, 10.0, 12.0, 13.0, 14.0, 14.0, 15.0, 20.0, 20.0, 26.0, 26.0,
-        ],
-    ),
-    (
-        TICKER_KIND,
-        &[3.0, 6.0, 10.0, 12.0, 13.0, 14.0, 19.0, 22.0, 26.0],
-    ),
-];
-
-const BREAKING_TEXT: &[(&str, &[&str])] = &[
-    (ALERT_KIND, &[".body"]),
-    (CARD_KIND, &[".body"]),
-    (CHAT_KIND, &[".author", ".message"]),
-    (GOAL_KIND, &[".label", ".figure"]),
-];
-
-const ELLIPSIZING_TEXT: &[(&str, &str)] = &[(LATEST_KIND, ".value"), (TICKER_KIND, ".body")];
-
-const MAIN_INK: &[(&str, &str, &str)] = &[
-    (ALERT_KIND, ".headline", "color"),
-    (CHAT_KIND, ".message", "color"),
-    (FRAME_KIND, ".headline", "color"),
-    (GOAL_KIND, ".label", "color"),
-    (LATEST_KIND, ".headline", "color"),
-    (TICKER_KIND, ".headline", "color"),
-];
-
-const TEXT_INK: &[(&str, &str, &str)] = &[
-    (ALERT_KIND, ".subline", "color"),
-    (CHAT_KIND, ".badges", "color"),
-    (FRAME_KIND, ".subline", "color"),
-    (GOAL_KIND, ".figure", "color"),
-    (LATEST_KIND, ".label", "color"),
-    (TICKER_KIND, ".subline", "color"),
-];
-
-const BORDER_INK: &[(&str, &str, &str)] = &[
-    (ALERT_KIND, "#stage", "border"),
-    (ALERT_KIND, ".icon.tinted", "background-color"),
-    (CHAT_KIND, ".event", "background"),
-    (CHAT_KIND, ".row.event-row", "box-shadow"),
-    (FRAME_KIND, "#stage", "border"),
-    (FRAME_KIND, ".corner", "border"),
-    (GOAL_KIND, "#stage", "border"),
-    (GOAL_KIND, ".fill", "background"),
-    (LATEST_KIND, "#stage", "border"),
-    (LATEST_KIND, ".icon", "color"),
-    (TICKER_KIND, "#stage", "border-top"),
-    (TICKER_KIND, "#stage", "border-bottom"),
-    (TICKER_KIND, ".mark", "background"),
-];
 
 fn scaled_multiplicands(style: &str) -> Vec<f32> {
     let opening = "calc(";
@@ -136,109 +67,6 @@ fn stylesheet(kind_id: &str) -> &'static str {
         .style
 }
 
-#[test]
-fn every_metric_a_guard_names_is_written_verbatim_in_its_kinds_stylesheet() {
-    for guard in registry().style_guards() {
-        let style = stylesheet(&guard.kind_id);
-
-        assert!(
-            !guard.declarations.is_empty(),
-            "{} guards nothing, so its drawn preview can drift freely",
-            guard.kind_id
-        );
-        for declaration in &guard.declarations {
-            assert!(
-                style.contains(declaration.as_str()),
-                "{} draws '{declaration}' but its stylesheet never states it",
-                guard.kind_id
-            );
-        }
-    }
-}
-
-#[test]
-fn a_metric_that_drifts_from_its_stylesheet_fails_its_guard() {
-    for (kind_id, drifted) in [
-        (
-            ALERT_KIND,
-            AlertMetrics {
-                gap: ALERT.gap + 0.5,
-                ..ALERT
-            }
-            .declarations(),
-        ),
-        (
-            CHAT_KIND,
-            ChatMetrics {
-                row_radius: CHAT.row_radius + 0.5,
-                ..CHAT
-            }
-            .declarations(),
-        ),
-        (
-            FRAME_KIND,
-            FrameMetrics {
-                inset: FRAME.inset + 0.5,
-                ..FRAME
-            }
-            .declarations(),
-        ),
-        (
-            GOAL_KIND,
-            GoalMetrics {
-                track_height: GOAL.track_height + 0.5,
-                ..GOAL
-            }
-            .declarations(),
-        ),
-        (
-            LATEST_KIND,
-            LatestMetrics {
-                subline_margin: LATEST.subline_margin + 0.5,
-                ..LATEST
-            }
-            .declarations(),
-        ),
-        (
-            TICKER_KIND,
-            TickerMetrics {
-                mark_width: TICKER.mark_width + 0.5,
-                ..TICKER
-            }
-            .declarations(),
-        ),
-    ] {
-        let style = stylesheet(kind_id);
-
-        assert!(
-            drifted
-                .iter()
-                .any(|declaration| !style.contains(declaration.as_str())),
-            "{kind_id} accepts a metric its stylesheet does not state, so the guard proves nothing"
-        );
-    }
-}
-
-#[test]
-fn the_icon_box_spends_the_guarded_height_on_the_icon_itself() {
-    let style = stylesheet(ALERT_KIND);
-    let icon_height = ALERT
-        .declarations()
-        .into_iter()
-        .find(|declaration| declaration.starts_with("height:"))
-        .expect("the alert guard states the icon box height");
-
-    let box_rule = rule_block(style, ".icon");
-    assert!(
-        box_rule.contains(&icon_height),
-        "the icon box does not state '{icon_height}', so a chosen text size leaves it behind"
-    );
-    assert!(
-        box_rule.contains("aspect-ratio: 1;"),
-        "the icon box is free to stretch, so a wide glyph is drawn distorted"
-    );
-}
-
 fn declaration_value(style: &str, selector: &str, property: &str) -> String {
     let block = rule_block(style, selector);
     let opening = format!("\n  {property}: ");
@@ -253,131 +81,338 @@ fn declaration_value(style: &str, selector: &str, property: &str) -> String {
     rest[..end].to_owned()
 }
 
-fn assert_painted_with(table: &[(&str, &str, &str)], ink: &str, other: &str) {
-    for (kind_id, selector, property) in table {
-        let value = declaration_value(stylesheet(kind_id), selector, property);
-        assert!(
-            value.contains(&format!("var({ink})")) && !value.contains(&format!("var({other})")),
-            "{kind_id} {selector} {property} is '{value}', not painted with {ink}"
-        );
-    }
-}
+fn assert_painted_with(kind_id: &str, selector: &str, property: &str, ink: &str, other: &str) {
+    let value = declaration_value(stylesheet(kind_id), selector, property);
 
-#[test]
-fn each_kind_paints_its_main_text_with_the_main_text_color() {
-    assert_painted_with(MAIN_INK, MAIN_TEXT_COLOR_PROPERTY, TEXT_COLOR_PROPERTY);
-}
-
-#[test]
-fn each_kind_paints_its_text_with_the_text_color() {
-    assert_painted_with(TEXT_INK, TEXT_COLOR_PROPERTY, BORDER_COLOR_PROPERTY);
-}
-
-#[test]
-fn each_kind_paints_its_edges_and_marks_with_the_border_color() {
-    assert_painted_with(BORDER_INK, BORDER_COLOR_PROPERTY, TEXT_COLOR_PROPERTY);
-}
-
-#[test]
-fn each_kind_page_starts_every_color_at_the_kinds_default_before_its_config_arrives() {
-    let reg = registry();
-    for kind_id in [
-        ALERT_KIND,
-        CARD_KIND,
-        CHAT_KIND,
-        FRAME_KIND,
-        GOAL_KIND,
-        LATEST_KIND,
-        TICKER_KIND,
-    ] {
-        let descriptor = reg
-            .get(kind_id)
-            .unwrap_or_else(|| panic!("{kind_id} is registered"));
-        let defaults = descriptor.default_config();
-        let root = format!("\n{}", stylesheet(kind_id));
-
-        for (key, property) in [
-            (MAIN_TEXT_COLOR, MAIN_TEXT_COLOR_PROPERTY),
-            (TEXT_COLOR, TEXT_COLOR_PROPERTY),
-            (BORDER_COLOR, BORDER_COLOR_PROPERTY),
-        ] {
-            let stored = defaults
-                .get(key)
-                .and_then(Variant::as_str)
-                .unwrap_or_default();
-            let [red, green, blue] = PreviewAccent::from_stored(stored).channels();
-            assert_eq!(
-                declaration_value(&root, ":root", property),
-                format!("#{red:02x}{green:02x}{blue:02x}"),
-                "{kind_id} paints {property} before its config arrives with something other \
-                 than its default {key}"
-            );
-        }
-    }
-}
-
-#[test]
-fn every_number_a_page_scales_is_the_number_it_drew_before_a_text_size_could_be_chosen() {
-    for (kind_id, expected) in SCALED_NUMBERS {
-        assert_eq!(
-            scaled_multiplicands(stylesheet(kind_id)),
-            *expected,
-            "{kind_id} scales a number it did not draw at, so an untouched page no longer renders \
-             the way it did"
-        );
-    }
-}
-
-#[test]
-fn every_kind_whose_element_is_bound_to_the_box_width_keeps_its_text_inside_that_width() {
-    let reg = registry();
-    let widthful: BTreeSet<&str> = reg
-        .all()
-        .filter(|descriptor| {
-            descriptor
-                .sizing()
-                .is_some_and(|sizing| sizing.width.is_some())
-        })
-        .map(|descriptor| descriptor.id())
-        .collect();
-    let contained: BTreeSet<&str> = BREAKING_TEXT
-        .iter()
-        .map(|(kind_id, _)| *kind_id)
-        .chain(ELLIPSIZING_TEXT.iter().map(|(kind_id, _)| *kind_id))
-        .collect();
-
-    assert_eq!(
-        widthful, contained,
-        "a kind bound to the box width has no rule keeping a long word inside the box"
+    assert!(
+        value.contains(&format!("var({ink})")) && !value.contains(&format!("var({other})")),
+        "{value}"
     );
 }
 
-#[test]
-fn wrapping_text_lets_an_unbreakable_word_break_inside_the_box() {
-    for (kind_id, selectors) in BREAKING_TEXT {
-        let style = stylesheet(kind_id);
+mod guard {
+    use super::*;
 
-        for selector in *selectors {
-            let block = rule_block(style, selector);
+    #[test]
+    fn declares_metrics() {
+        for guard in registry().style_guards() {
+            assert!(!guard.declarations.is_empty(), "{}", guard.kind_id);
+        }
+    }
 
-            for declaration in ["min-width: 0;", "overflow-wrap: anywhere;"] {
+    #[test]
+    fn declarations_appear_in_stylesheet() {
+        for guard in registry().style_guards() {
+            let style = stylesheet(&guard.kind_id);
+
+            for declaration in &guard.declarations {
                 assert!(
-                    block.contains(declaration),
-                    "{kind_id} {selector} lacks '{declaration}', so a long word pushes the card \
-                     past the edge of the box"
+                    style.contains(declaration.as_str()),
+                    "{} {declaration}",
+                    guard.kind_id
                 );
             }
+        }
+    }
+
+    #[rstest]
+    #[case::alert(ALERT_KIND, AlertMetrics { gap: ALERT.gap + 0.5, ..ALERT }.declarations())]
+    #[case::chat(
+        CHAT_KIND,
+        ChatMetrics { row_radius: CHAT.row_radius + 0.5, ..CHAT }.declarations()
+    )]
+    #[case::frame(FRAME_KIND, FrameMetrics { inset: FRAME.inset + 0.5, ..FRAME }.declarations())]
+    #[case::goal(
+        GOAL_KIND,
+        GoalMetrics { track_height: GOAL.track_height + 0.5, ..GOAL }.declarations()
+    )]
+    #[case::latest(
+        LATEST_KIND,
+        LatestMetrics { subline_margin: LATEST.subline_margin + 0.5, ..LATEST }.declarations()
+    )]
+    #[case::ticker(
+        TICKER_KIND,
+        TickerMetrics { mark_width: TICKER.mark_width + 0.5, ..TICKER }.declarations()
+    )]
+    fn detects_drifted_metric(#[case] kind_id: &str, #[case] drifted: Vec<String>) {
+        let style = stylesheet(kind_id);
+
+        assert!(
+            drifted
+                .iter()
+                .any(|declaration| !style.contains(declaration.as_str()))
+        );
+    }
+
+    #[test]
+    fn present_iff_visual_page() {
+        let reg = registry();
+        let guards = reg.style_guards();
+        let guarded: BTreeSet<&str> = guards.iter().map(|guard| guard.kind_id.as_str()).collect();
+        let drawing: BTreeSet<&str> = reg
+            .all()
+            .filter(|descriptor| descriptor.has_visual_page())
+            .map(|descriptor| descriptor.id())
+            .collect();
+
+        assert_eq!(guarded, drawing);
+    }
+}
+
+mod icon_box {
+    use super::*;
+
+    #[test]
+    fn states_guarded_height() {
+        let icon_height = ALERT
+            .declarations()
+            .into_iter()
+            .find(|declaration| declaration.starts_with("height:"))
+            .unwrap_or_else(|| panic!("the alert guard states the icon box height"));
+
+        assert!(rule_block(stylesheet(ALERT_KIND), ".icon").contains(&icon_height));
+    }
+
+    #[test]
+    fn keeps_square_aspect() {
+        assert!(rule_block(stylesheet(ALERT_KIND), ".icon").contains("aspect-ratio: 1;"));
+    }
+}
+
+mod ink {
+    use super::*;
+
+    #[rstest]
+    #[case::alert(ALERT_KIND, ".headline")]
+    #[case::chat(CHAT_KIND, ".message")]
+    #[case::frame(FRAME_KIND, ".headline")]
+    #[case::goal(GOAL_KIND, ".label")]
+    #[case::latest(LATEST_KIND, ".headline")]
+    #[case::ticker(TICKER_KIND, ".headline")]
+    fn main_text_uses_main_text_color(#[case] kind_id: &str, #[case] selector: &str) {
+        assert_painted_with(
+            kind_id,
+            selector,
+            "color",
+            MAIN_TEXT_COLOR_PROPERTY,
+            TEXT_COLOR_PROPERTY,
+        );
+    }
+
+    #[rstest]
+    #[case::alert(ALERT_KIND, ".subline")]
+    #[case::chat(CHAT_KIND, ".badges")]
+    #[case::frame(FRAME_KIND, ".subline")]
+    #[case::goal(GOAL_KIND, ".figure")]
+    #[case::latest(LATEST_KIND, ".label")]
+    #[case::ticker(TICKER_KIND, ".subline")]
+    fn text_uses_text_color(#[case] kind_id: &str, #[case] selector: &str) {
+        assert_painted_with(
+            kind_id,
+            selector,
+            "color",
+            TEXT_COLOR_PROPERTY,
+            BORDER_COLOR_PROPERTY,
+        );
+    }
+
+    #[rstest]
+    #[case::alert_stage(ALERT_KIND, "#stage", "border")]
+    #[case::alert_tinted_icon(ALERT_KIND, ".icon.tinted", "background-color")]
+    #[case::chat_event(CHAT_KIND, ".event", "background")]
+    #[case::chat_event_row(CHAT_KIND, ".row.event-row", "box-shadow")]
+    #[case::frame_stage(FRAME_KIND, "#stage", "border")]
+    #[case::frame_corner(FRAME_KIND, ".corner", "border")]
+    #[case::goal_stage(GOAL_KIND, "#stage", "border")]
+    #[case::goal_fill(GOAL_KIND, ".fill", "background")]
+    #[case::latest_stage(LATEST_KIND, "#stage", "border")]
+    #[case::latest_icon(LATEST_KIND, ".icon", "color")]
+    #[case::ticker_top(TICKER_KIND, "#stage", "border-top")]
+    #[case::ticker_bottom(TICKER_KIND, "#stage", "border-bottom")]
+    #[case::ticker_mark(TICKER_KIND, ".mark", "background")]
+    fn edges_use_border_color(
+        #[case] kind_id: &str,
+        #[case] selector: &str,
+        #[case] property: &str,
+    ) {
+        assert_painted_with(
+            kind_id,
+            selector,
+            property,
+            BORDER_COLOR_PROPERTY,
+            TEXT_COLOR_PROPERTY,
+        );
+    }
+
+    #[rstest]
+    fn root_color_matches_default(
+        #[values(
+            ALERT_KIND,
+            CARD_KIND,
+            CHAT_KIND,
+            FRAME_KIND,
+            GOAL_KIND,
+            LATEST_KIND,
+            TICKER_KIND
+        )]
+        kind_id: &str,
+        #[values(
+            (MAIN_TEXT_COLOR, MAIN_TEXT_COLOR_PROPERTY),
+            (TEXT_COLOR, TEXT_COLOR_PROPERTY),
+            (BORDER_COLOR, BORDER_COLOR_PROPERTY)
+        )]
+        pairing: (&str, &str),
+    ) {
+        let (key, property) = pairing;
+        let reg = registry();
+        let defaults = reg
+            .get(kind_id)
+            .unwrap_or_else(|| panic!("{kind_id} is registered"))
+            .default_config();
+        let stored = defaults
+            .get(key)
+            .and_then(Variant::as_str)
+            .unwrap_or_default();
+        let [red, green, blue] = PreviewAccent::from_stored(stored).channels();
+        let root = format!("\n{}", stylesheet(kind_id));
+
+        assert_eq!(
+            declaration_value(&root, ":root", property),
+            format!("#{red:02x}{green:02x}{blue:02x}")
+        );
+    }
+
+    fn main_ink() -> String {
+        format!("color: var({MAIN_TEXT_COLOR_PROPERTY});")
+    }
+
+    fn preview_inks() -> Vec<(&'static str, &'static str, String)> {
+        vec![
+            (CHAT_KIND, ".author", "color: #fff;".to_owned()),
+            (
+                GOAL_KIND,
+                ".track",
+                "background: rgba(255, 255, 255, 0.14);".to_owned(),
+            ),
+            (
+                GOAL_KIND,
+                ".sep",
+                "color: rgba(255, 255, 255, 0.5);".to_owned(),
+            ),
+            (
+                LATEST_KIND,
+                ".subline",
+                "color: rgba(255, 255, 255, 0.7);".to_owned(),
+            ),
+            (ALERT_KIND, ".headline", main_ink()),
+            (CHAT_KIND, ".message", main_ink()),
+            (FRAME_KIND, ".headline", main_ink()),
+            (GOAL_KIND, ".label", main_ink()),
+            (LATEST_KIND, ".headline", main_ink()),
+            (TICKER_KIND, ".headline", main_ink()),
+        ]
+    }
+
+    #[test]
+    fn fixed_ink_in_rule() {
+        for (kind_id, selector, declaration) in preview_inks() {
             assert!(
-                !block.contains("white-space: nowrap;"),
-                "{kind_id} {selector} refuses to wrap, so nothing the break rules say can apply"
+                rule_block(stylesheet(kind_id), selector).contains(&declaration),
+                "{kind_id} {selector} {declaration}"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_ink_guarded() {
+        let guards = registry().style_guards();
+
+        for (kind_id, selector, declaration) in preview_inks() {
+            assert!(
+                guards
+                    .iter()
+                    .any(|guard| guard.kind_id == kind_id
+                        && guard.declarations.contains(&declaration)),
+                "{kind_id} {selector} {declaration}"
             );
         }
     }
 }
 
-#[test]
-fn single_line_text_ellipsizes_at_the_box_edge_instead_of_spilling() {
-    for (kind_id, selector) in ELLIPSIZING_TEXT {
+#[rstest]
+#[case::alert(ALERT_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0])]
+#[case::card(CARD_KIND, &[12.0, 13.0, 14.0, 16.0, 20.0, 22.0, 26.0])]
+#[case::chat(
+    CHAT_KIND,
+    &[
+        1.0, 3.0, 3.0, 4.0, 6.0, 6.0, 6.0, 6.0, 8.0, 10.0, 11.0, 11.0, 13.0, 13.0, 18.0, 18.0,
+        18.0, 18.0, 24.0,
+    ]
+)]
+#[case::frame(FRAME_KIND, &[-13.0, -13.0, 3.0, 8.0, 11.0, 13.0, 14.0, 16.0])]
+#[case::goal(GOAL_KIND, &[4.0, 8.0, 10.0, 12.0, 12.0, 14.0, 14.0, 18.0])]
+#[case::latest(
+    LATEST_KIND,
+    &[4.0, 10.0, 12.0, 13.0, 14.0, 14.0, 15.0, 20.0, 20.0, 26.0, 26.0]
+)]
+#[case::ticker(TICKER_KIND, &[3.0, 6.0, 10.0, 12.0, 13.0, 14.0, 19.0, 22.0, 26.0])]
+fn scaled_numbers_match_original(#[case] kind_id: &str, #[case] expected: &[f32]) {
+    assert_eq!(scaled_multiplicands(stylesheet(kind_id)), expected);
+}
+
+mod text_fit {
+    use super::*;
+
+    #[test]
+    fn width_bound_kinds_have_containment_rule() {
+        let reg = registry();
+        let widthful: BTreeSet<&str> = reg
+            .all()
+            .filter(|descriptor| {
+                descriptor
+                    .sizing()
+                    .is_some_and(|sizing| sizing.width.is_some())
+            })
+            .map(|descriptor| descriptor.id())
+            .collect();
+
+        assert_eq!(
+            widthful,
+            BTreeSet::from([
+                ALERT_KIND,
+                CARD_KIND,
+                CHAT_KIND,
+                GOAL_KIND,
+                LATEST_KIND,
+                TICKER_KIND
+            ])
+        );
+    }
+
+    #[rstest]
+    #[case::alert_body(ALERT_KIND, ".body")]
+    #[case::card_body(CARD_KIND, ".body")]
+    #[case::chat_author(CHAT_KIND, ".author")]
+    #[case::chat_message(CHAT_KIND, ".message")]
+    #[case::goal_label(GOAL_KIND, ".label")]
+    #[case::goal_figure(GOAL_KIND, ".figure")]
+    fn wrapping_selector_breaks_long_words(#[case] kind_id: &str, #[case] selector: &str) {
+        let block = rule_block(stylesheet(kind_id), selector);
+
+        assert_eq!(
+            (
+                block.contains("min-width: 0;"),
+                block.contains("overflow-wrap: anywhere;"),
+                block.contains("white-space: nowrap;")
+            ),
+            (true, true, false)
+        );
+    }
+
+    #[rstest]
+    #[case::latest(LATEST_KIND, ".value")]
+    #[case::ticker(TICKER_KIND, ".body")]
+    fn single_line_selector_ellipsizes(#[case] kind_id: &str, #[case] selector: &str) {
         let block = rule_block(stylesheet(kind_id), selector);
 
         for declaration in [
@@ -385,107 +420,45 @@ fn single_line_text_ellipsizes_at_the_box_edge_instead_of_spilling() {
             "overflow: hidden;",
             "text-overflow: ellipsis;",
         ] {
-            assert!(
-                block.contains(declaration),
-                "{kind_id} {selector} lacks '{declaration}', so a long line runs past the box"
-            );
+            assert!(block.contains(declaration), "{declaration}");
         }
     }
 }
 
 #[test]
-fn a_kind_is_guarded_against_style_drift_exactly_when_it_draws_a_page() {
-    let reg = registry();
-    let guards = reg.style_guards();
-    let guarded: BTreeSet<&str> = guards.iter().map(|guard| guard.kind_id.as_str()).collect();
-    let drawing: BTreeSet<&str> = reg
-        .all()
-        .filter(|descriptor| descriptor.has_visual_page())
-        .map(|descriptor| descriptor.id())
-        .collect();
-
-    assert_eq!(
-        guarded, drawing,
-        "a drawing kind with no guard drifts away from the size its preview draws, and a guard on \
-         a kind that draws nothing pins geometry no page has"
-    );
-}
-
-#[test]
-fn every_stock_look_clips_at_the_box_and_keeps_its_margins_inside_it() {
+fn root_clips_at_box() {
     for descriptor in registry().all() {
-        let kind_id = descriptor.id();
-        let style = stylesheet(kind_id);
-        let root = standalone_rule(style, "html,\nbody");
+        let root = standalone_rule(stylesheet(descriptor.id()), "html,\nbody");
 
         for declaration in ["width: 100%;", "height: 100%;", "overflow: hidden;"] {
             assert!(
                 root.contains(declaration),
-                "{kind_id} root lacks '{declaration}', so a look can paint past the source box"
+                "{} {declaration}",
+                descriptor.id()
             );
         }
-        assert!(
-            standalone_rule(style, "body").contains("box-sizing: border-box;"),
-            "{kind_id} adds its margins on top of the box instead of inside it"
-        );
     }
 }
 
 #[test]
-fn only_the_looks_that_keep_position_read_it_from_the_page() {
-    for (kind_id, reads_position) in [
-        (ALERT_KIND, false),
-        (GOAL_KIND, false),
-        (LATEST_KIND, false),
-        (TICKER_KIND, false),
-        (CHAT_KIND, true),
-        (FRAME_KIND, true),
-    ] {
-        assert_eq!(
-            stylesheet(kind_id).contains("data-position"),
-            reads_position,
-            "{kind_id} disagrees with the box contract about placing itself by position"
+fn body_uses_border_box() {
+    for descriptor in registry().all() {
+        assert!(
+            standalone_rule(stylesheet(descriptor.id()), "body")
+                .contains("box-sizing: border-box;"),
+            "{}",
+            descriptor.id()
         );
     }
 }
 
-#[test]
-fn every_ink_the_preview_paints_is_the_ink_its_page_rule_states() {
-    let bright = "color: #fff;".to_owned();
-    let main = format!("color: var({MAIN_TEXT_COLOR_PROPERTY});");
-    let fixed_inks = [
-        (CHAT_KIND, ".author", bright),
-        (
-            GOAL_KIND,
-            ".track",
-            "background: rgba(255, 255, 255, 0.14);".to_owned(),
-        ),
-        (
-            GOAL_KIND,
-            ".sep",
-            "color: rgba(255, 255, 255, 0.5);".to_owned(),
-        ),
-        (
-            LATEST_KIND,
-            ".subline",
-            "color: rgba(255, 255, 255, 0.7);".to_owned(),
-        ),
-    ];
-    let main_inks = MAIN_INK
-        .iter()
-        .map(|(kind_id, selector, _)| (*kind_id, *selector, main.clone()));
-
-    for (kind_id, selector, declaration) in fixed_inks.into_iter().chain(main_inks) {
-        assert!(
-            rule_block(stylesheet(kind_id), selector).contains(&declaration),
-            "{kind_id} {selector} no longer states '{declaration}'"
-        );
-        let guards = registry().style_guards();
-        assert!(
-            guards
-                .iter()
-                .any(|guard| guard.kind_id == kind_id && guard.declarations.contains(&declaration)),
-            "{kind_id} does not guard '{declaration}', so its preview ink can drift"
-        );
-    }
+#[rstest]
+#[case::alert(ALERT_KIND, false)]
+#[case::goal(GOAL_KIND, false)]
+#[case::latest(LATEST_KIND, false)]
+#[case::ticker(TICKER_KIND, false)]
+#[case::chat(CHAT_KIND, true)]
+#[case::frame(FRAME_KIND, true)]
+fn reads_position(#[case] kind_id: &str, #[case] reads: bool) {
+    assert_eq!(stylesheet(kind_id).contains("data-position"), reads);
 }

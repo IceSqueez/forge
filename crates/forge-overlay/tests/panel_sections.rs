@@ -40,7 +40,7 @@ fn agreed_section(key: &str) -> Option<ConfigSection> {
 }
 
 #[test]
-fn every_field_of_every_look_sits_in_the_section_the_panel_layout_assigns_it() {
+fn field_sits_in_agreed_section() {
     for descriptor in registry().all() {
         for sectioned in descriptor.config_fields() {
             let key = sectioned.field.key();
@@ -56,7 +56,7 @@ fn every_field_of_every_look_sits_in_the_section_the_panel_layout_assigns_it() {
 }
 
 #[test]
-fn fields_shared_by_two_looks_keep_the_same_relative_order_inside_their_section() {
+fn shared_fields_keep_relative_order() {
     let mut orders: Vec<(String, BTreeMap<String, Vec<&'static str>>)> = Vec::new();
     for descriptor in registry().all() {
         let mut by_section: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();

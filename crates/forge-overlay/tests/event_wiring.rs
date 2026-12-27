@@ -19,6 +19,7 @@ use forge_overlay::{
 };
 use forge_registry::{ActorRole, ActorSlot, CanonicalVariable, TriggerVariable, VariableStanding};
 use forge_types::{DeclaredVariable, SynthesisHint, Variant, VariantKind};
+use rstest::rstest;
 
 const CURATED_IN_PICKER_ORDER: &[&str] = &[
     "twitch.support.subscriber",
@@ -153,144 +154,6 @@ fn text_at(content: &OverlayConfig, key: &str) -> String {
         .to_owned()
 }
 
-#[test]
-fn a_kind_is_wireable_only_when_it_takes_content_from_actions_and_draws_a_page() {
-    let accepted: Vec<(ContentFeed, bool)> = [ContentFeed::Deliveries, ContentFeed::LatestSlot]
-        .into_iter()
-        .flat_map(|feed| [false, true].map(move |draws| (feed, draws)))
-        .filter(|(feed, draws)| {
-            accepts_event_wiring(&Retuned {
-                feed: *feed,
-                draws: *draws,
-            })
-        })
-        .collect();
-
-    assert_eq!(accepted, vec![(ContentFeed::Deliveries, true)]);
-}
-
-#[test]
-fn of_the_shipped_kinds_only_the_blank_and_the_latest_refuse_event_wiring() {
-    let kinds = builtin_kinds();
-    let refused: BTreeSet<&str> = kinds
-        .all()
-        .filter(|kind| !accepts_event_wiring(*kind))
-        .map(OverlayKindDescriptor::id)
-        .collect();
-
-    assert_eq!(refused, BTreeSet::from([BLANK_KIND, LATEST_KIND]));
-}
-
-#[test]
-fn derived_wording_pairs_the_principal_name_with_the_first_detail_it_finds() {
-    let user_name = canonical(CanonicalVariable::actor(
-        ActorRole::Principal,
-        ActorSlot::Name,
-    ));
-    let message = canonical(CanonicalVariable::MessageText);
-    let tier = canonical(CanonicalVariable::SubTier);
-    let user_id = canonical(CanonicalVariable::actor(
-        ActorRole::Principal,
-        ActorSlot::Id,
-    ));
-
-    for (variables, expected, shape) in [
-        (
-            vec![user_name.clone(), message.clone()],
-            (
-                "%user_name%".to_owned(),
-                format!("{STUB_LABEL}: %message_text%"),
-            ),
-            "an actor and a detail",
-        ),
-        (
-            vec![user_name.clone(), tier],
-            ("%user_name%".to_owned(), STUB_LABEL.to_owned()),
-            "an actor with nothing detailed beside it",
-        ),
-        (
-            vec![message],
-            (STUB_LABEL.to_owned(), "%message_text%".to_owned()),
-            "a detail with no actor",
-        ),
-        (
-            vec![user_id],
-            (STUB_LABEL.to_owned(), STUB_LABEL.to_owned()),
-            "neither an actor name nor a detail",
-        ),
-    ] {
-        assert_eq!(
-            lines(UNCURATED, STUB_LABEL, &variables),
-            expected,
-            "{shape} produced the wrong derived wording",
-        );
-    }
-}
-
-#[test]
-fn a_declaration_without_a_synthesis_hint_an_actor_slot_and_a_legacy_name_are_all_passed_over() {
-    let detail = event_specific(
-        "reward_title",
-        VariantKind::String,
-        Some(SynthesisHint::Message),
-    );
-
-    for (skipped, what) in [
-        (
-            event_specific("redeemed_at", VariantKind::Datetime, None),
-            "a declaration carrying no synthesis hint",
-        ),
-        (
-            canonical(CanonicalVariable::actor(
-                ActorRole::Principal,
-                ActorSlot::Login,
-            )),
-            "an actor slot that carries a hint",
-        ),
-        (
-            legacy("cheer_message", CanonicalVariable::MessageText),
-            "a legacy twin that carries a hint",
-        ),
-    ] {
-        let variables = vec![
-            canonical(CanonicalVariable::actor(
-                ActorRole::Principal,
-                ActorSlot::Name,
-            )),
-            skipped,
-            detail.clone(),
-        ];
-
-        assert_eq!(
-            lines(UNCURATED, STUB_LABEL, &variables).1,
-            format!("{STUB_LABEL}: %reward_title%"),
-            "{what} was taken as the detail",
-        );
-    }
-}
-
-#[test]
-fn ordering_lifts_the_curated_rows_into_table_order_and_leaves_the_rest_as_offered() {
-    let tail = ["zzz.last", "aaa.first", "mmm.middle"];
-    let expected: Vec<String> = CURATED_IN_PICKER_ORDER
-        .iter()
-        .chain(tail.iter())
-        .map(|id| (*id).to_owned())
-        .collect();
-
-    for shuffle in [[7, 0, 6, 1, 5, 2, 4, 3], [3, 2, 4, 1, 5, 0, 6, 7]] {
-        let mut offered: Vec<String> = shuffle
-            .iter()
-            .map(|index| CURATED_IN_PICKER_ORDER[*index].to_owned())
-            .chain(tail.iter().map(|id| (*id).to_owned()))
-            .collect();
-
-        order_curated_first(&mut offered, |id| id.as_str());
-
-        assert_eq!(offered, expected, "{shuffle:?}");
-    }
-}
-
 fn chat_suggestion(variables: &[TriggerVariable]) -> OverlayConfig {
     let kinds = builtin_kinds();
     let chat = kinds.get(CHAT_KIND).expect("the chat kind ships");
@@ -304,71 +167,186 @@ fn chat_suggestion(variables: &[TriggerVariable]) -> OverlayConfig {
     )
 }
 
-fn actor(slot: ActorSlot) -> TriggerVariable {
-    canonical(CanonicalVariable::actor(ActorRole::Principal, slot))
-}
-
 fn name_of(variable: &TriggerVariable) -> &str {
     variable.declared.name.as_str()
 }
 
-#[test]
-fn a_goal_takes_its_own_non_empty_defaults_for_content_the_event_cannot_supply() {
-    let kinds = builtin_kinds();
-    let goal = kinds.get(GOAL_KIND).expect("the goal kind ships");
-    let defaults = goal.look_defaults();
-
-    let content = suggested_content(
-        goal,
-        &EventWiringTrigger {
-            kind_id: UNCURATED,
-            label: STUB_LABEL,
-            variables: &[canonical(CanonicalVariable::MessageText)],
-        },
-    );
-
-    assert_eq!(
-        [VALUE, TARGET].map(|key| content.get(key)),
-        [VALUE, TARGET].map(|key| defaults.get(key)),
-    );
-    assert!(
-        !content.contains_key(LABEL),
-        "an empty default label is left unset"
-    );
-    assert!(!content.contains_key(HEADLINE) && !content.contains_key(SUBLINE));
+fn principal(slot: ActorSlot) -> TriggerVariable {
+    canonical(CanonicalVariable::actor(ActorRole::Principal, slot))
 }
 
-#[test]
-fn chat_author_prefers_the_display_name_token_then_the_login_token_then_stays_empty() {
-    let name = actor(ActorSlot::Name);
-    let login = actor(ActorSlot::Login);
+mod accepts {
+    use super::*;
 
-    assert_eq!(
-        text_at(&chat_suggestion(&[login.clone(), name.clone()]), AUTHOR),
-        format!("%{}%", name_of(&name)),
-    );
-    assert_eq!(
-        text_at(&chat_suggestion(std::slice::from_ref(&login)), AUTHOR),
-        format!("%{}%", name_of(&login)),
-    );
-    assert!(
-        !chat_suggestion(&[canonical(CanonicalVariable::MessageText)]).contains_key(AUTHOR),
-        "an author token the event lacks was invented",
-    );
+    #[test]
+    fn requires_delivery_feed_and_visual_page() {
+        let accepted: Vec<(ContentFeed, bool)> = [ContentFeed::Deliveries, ContentFeed::LatestSlot]
+            .into_iter()
+            .flat_map(|feed| [false, true].map(move |draws| (feed, draws)))
+            .filter(|(feed, draws)| {
+                accepts_event_wiring(&Retuned {
+                    feed: *feed,
+                    draws: *draws,
+                })
+            })
+            .collect();
+
+        assert_eq!(accepted, vec![(ContentFeed::Deliveries, true)]);
+    }
+
+    #[test]
+    fn refuses_only_blank_and_latest() {
+        let kinds = builtin_kinds();
+        let refused: BTreeSet<&str> = kinds
+            .all()
+            .filter(|kind| !accepts_event_wiring(*kind))
+            .map(OverlayKindDescriptor::id)
+            .collect();
+
+        assert_eq!(refused, BTreeSet::from([BLANK_KIND, LATEST_KIND]));
+    }
 }
 
-#[test]
-fn chat_message_is_the_message_token_when_the_event_has_one_else_the_subline_wording() {
-    let message = canonical(CanonicalVariable::MessageText);
-    let name = actor(ActorSlot::Name);
+mod suggestion {
+    use super::*;
 
-    assert_eq!(
-        text_at(&chat_suggestion(std::slice::from_ref(&message)), MESSAGE),
-        format!("%{}%", name_of(&message)),
-    );
-    assert_eq!(
-        text_at(&chat_suggestion(std::slice::from_ref(&name)), MESSAGE),
-        STUB_LABEL,
-    );
-    assert_eq!(text_at(&chat_suggestion(&[]), MESSAGE), STUB_LABEL);
+    fn tokens(names: &[&str]) -> Vec<TriggerVariable> {
+        names
+            .iter()
+            .map(|name| match *name {
+                "user_name" => principal(ActorSlot::Name),
+                "user_id" => principal(ActorSlot::Id),
+                "message" => canonical(CanonicalVariable::MessageText),
+                "tier" => canonical(CanonicalVariable::SubTier),
+                other => panic!("no fixture for {other}"),
+            })
+            .collect()
+    }
+
+    #[rstest]
+    #[case::actor_and_detail(&["user_name", "message"], "%user_name%", "Something happened: %message_text%")]
+    #[case::actor_only(&["user_name", "tier"], "%user_name%", STUB_LABEL)]
+    #[case::detail_only(&["message"], STUB_LABEL, "%message_text%")]
+    #[case::neither(&["user_id"], STUB_LABEL, STUB_LABEL)]
+    fn derives_wording(#[case] variables: &[&str], #[case] headline: &str, #[case] subline: &str) {
+        assert_eq!(
+            lines(UNCURATED, STUB_LABEL, &tokens(variables)),
+            (headline.to_owned(), subline.to_owned())
+        );
+    }
+
+    #[rstest]
+    #[case::no_synthesis_hint(event_specific("redeemed_at", VariantKind::Datetime, None))]
+    #[case::actor_slot(principal(ActorSlot::Login))]
+    #[case::legacy_twin(legacy("cheer_message", CanonicalVariable::MessageText))]
+    fn skips_as_detail(#[case] skipped: TriggerVariable) {
+        let detail = event_specific(
+            "reward_title",
+            VariantKind::String,
+            Some(SynthesisHint::Message),
+        );
+        let variables = vec![principal(ActorSlot::Name), skipped, detail];
+
+        assert_eq!(
+            lines(UNCURATED, STUB_LABEL, &variables).1,
+            format!("{STUB_LABEL}: %reward_title%")
+        );
+    }
+
+    fn goal_suggestion() -> (OverlayConfig, OverlayConfig) {
+        let kinds = builtin_kinds();
+        let goal = kinds.get(GOAL_KIND).expect("the goal kind ships");
+        let content = suggested_content(
+            goal,
+            &EventWiringTrigger {
+                kind_id: UNCURATED,
+                label: STUB_LABEL,
+                variables: &[canonical(CanonicalVariable::MessageText)],
+            },
+        );
+        (content, goal.look_defaults())
+    }
+
+    #[test]
+    fn goal_uses_look_defaults_for_value_and_target() {
+        let (content, defaults) = goal_suggestion();
+
+        assert_eq!(
+            [VALUE, TARGET].map(|key| content.get(key)),
+            [VALUE, TARGET].map(|key| defaults.get(key)),
+        );
+    }
+
+    #[test]
+    fn goal_leaves_empty_label_unset() {
+        assert!(!goal_suggestion().0.contains_key(LABEL));
+    }
+
+    #[rstest]
+    #[case::headline(HEADLINE)]
+    #[case::subline(SUBLINE)]
+    fn goal_sets_no_line(#[case] key: &str) {
+        assert!(!goal_suggestion().0.contains_key(key));
+    }
+
+    #[rstest]
+    #[case::prefers_display_name(&[ActorSlot::Login, ActorSlot::Name], ActorSlot::Name)]
+    #[case::falls_back_to_login(&[ActorSlot::Login], ActorSlot::Login)]
+    fn chat_author_token(#[case] offered: &[ActorSlot], #[case] expected: ActorSlot) {
+        let variables: Vec<TriggerVariable> = offered.iter().map(|slot| principal(*slot)).collect();
+
+        assert_eq!(
+            text_at(&chat_suggestion(&variables), AUTHOR),
+            format!("%{}%", name_of(&principal(expected)))
+        );
+    }
+
+    #[test]
+    fn chat_author_absent_without_actor() {
+        assert!(
+            !chat_suggestion(&[canonical(CanonicalVariable::MessageText)]).contains_key(AUTHOR)
+        );
+    }
+
+    #[test]
+    fn chat_message_uses_message_token() {
+        let message = canonical(CanonicalVariable::MessageText);
+
+        assert_eq!(
+            text_at(&chat_suggestion(std::slice::from_ref(&message)), MESSAGE),
+            format!("%{}%", name_of(&message))
+        );
+    }
+
+    #[rstest]
+    #[case::without_message(vec![principal(ActorSlot::Name)])]
+    #[case::without_variables(Vec::new())]
+    fn chat_message_falls_back_to_label(#[case] variables: Vec<TriggerVariable>) {
+        assert_eq!(text_at(&chat_suggestion(&variables), MESSAGE), STUB_LABEL);
+    }
+}
+
+mod ordering {
+    use super::*;
+
+    #[rstest]
+    #[case::shuffle_a([7, 0, 6, 1, 5, 2, 4, 3])]
+    #[case::shuffle_b([3, 2, 4, 1, 5, 0, 6, 7])]
+    fn lifts_curated_rows_first(#[case] shuffle: [usize; 8]) {
+        let tail = ["zzz.last", "aaa.first", "mmm.middle"];
+        let expected: Vec<String> = CURATED_IN_PICKER_ORDER
+            .iter()
+            .chain(tail.iter())
+            .map(|id| (*id).to_owned())
+            .collect();
+        let mut offered: Vec<String> = shuffle
+            .iter()
+            .map(|index| CURATED_IN_PICKER_ORDER[*index].to_owned())
+            .chain(tail.iter().map(|id| (*id).to_owned()))
+            .collect();
+
+        order_curated_first(&mut offered, |id| id.as_str());
+
+        assert_eq!(offered, expected);
+    }
 }

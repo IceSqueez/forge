@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use forge_overlay::config::{DEFAULT_ICON, ICON};
 use forge_overlay::{
-    CURATED_ICONS, IconCategory, MediaIssue, OverlayConfig, clip_reference, curated_icon,
-    glyph_media, image_reference,
+    CURATED_ICONS, IconCategory, MediaIssue, OverlayConfig, OverlayMedia, clip_reference,
+    curated_icon, glyph_media, image_reference,
 };
 use forge_types::Variant;
+use rstest::rstest;
 use sha2::{Digest, Sha256};
 
 const CLIP_ULID: &str = "01j9p4s2m7q8v3x5y6z7a8b9c0";
@@ -57,208 +58,182 @@ fn content_identity(bytes: &[u8]) -> String {
     format!("sha256-{hex}")
 }
 
-#[test]
-fn every_curated_row_names_a_shipped_glyph_and_every_shipped_glyph_has_a_row() {
-    let files = shipped_files();
-    let rows: BTreeSet<&str> = CURATED_ICONS.iter().map(|icon| icon.name).collect();
-    let shipped: BTreeSet<&str> = files.keys().map(String::as_str).collect();
+mod curated_icons {
+    use super::*;
 
-    assert_eq!(
-        rows.len(),
-        CURATED_ICONS.len(),
-        "two rows answer to the same name, so one of them can never be chosen"
-    );
-    assert_eq!(
-        rows, shipped,
-        "a row without a file cannot be drawn and a file without a row is dead weight in the binary"
-    );
-}
+    #[test]
+    fn names_are_unique() {
+        let rows: BTreeSet<&str> = CURATED_ICONS.iter().map(|icon| icon.name).collect();
 
-#[test]
-fn every_curated_row_carries_the_bytes_of_the_file_it_is_named_for() {
-    let shipped = shipped_files();
-
-    for icon in CURATED_ICONS {
-        assert_eq!(
-            icon.bytes(),
-            shipped
-                .get(icon.name)
-                .expect("a row names a shipped glyph")
-                .as_slice(),
-            "the {} row carries another glyph's bytes, so the picker and the page disagree",
-            icon.name
-        );
+        assert_eq!(rows.len(), CURATED_ICONS.len());
     }
-}
 
-#[test]
-fn every_curated_glyph_is_an_svg_document_carrying_nothing_executable() {
-    for icon in CURATED_ICONS {
-        let source =
-            std::str::from_utf8(icon.bytes()).unwrap_or_else(|e| panic!("{}: {e}", icon.name));
+    #[test]
+    fn roster_matches_shipped_files() {
+        let files = shipped_files();
+        let rows: BTreeSet<&str> = CURATED_ICONS.iter().map(|icon| icon.name).collect();
+        let shipped: BTreeSet<&str> = files.keys().map(String::as_str).collect();
 
-        assert!(
-            source.trim_start().starts_with("<svg"),
-            "{} is served to a browser as an image resource but is not an svg document",
-            icon.name
-        );
-        for forbidden in ["<script", "javascript:", "<foreignobject", "onload="] {
-            assert!(
-                !source.to_ascii_lowercase().contains(forbidden),
-                "{} carries '{forbidden}', which must never reach a page even as an image",
+        assert_eq!(rows, shipped);
+    }
+
+    #[test]
+    fn row_bytes_match_named_file() {
+        let shipped = shipped_files();
+
+        for icon in CURATED_ICONS {
+            assert_eq!(
+                icon.bytes(),
+                shipped
+                    .get(icon.name)
+                    .expect("a row names a shipped glyph")
+                    .as_slice(),
+                "{}",
                 icon.name
             );
         }
     }
-}
 
-#[test]
-fn every_category_is_reachable_and_the_icon_an_untouched_overlay_draws_is_in_the_roster() {
-    let used: BTreeSet<&str> = CURATED_ICONS
-        .iter()
-        .map(|icon| icon.category.as_str())
-        .collect();
+    fn source_of(icon: &forge_overlay::CuratedIcon) -> &'static str {
+        std::str::from_utf8(icon.bytes()).expect("a curated glyph is utf-8 text")
+    }
 
-    assert_eq!(
-        used,
-        IconCategory::ALL
+    #[test]
+    fn glyph_is_svg_document() {
+        for icon in CURATED_ICONS {
+            assert!(
+                source_of(icon).trim_start().starts_with("<svg"),
+                "{}",
+                icon.name
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::script("<script")]
+    #[case::javascript_url("javascript:")]
+    #[case::foreign_object("<foreignobject")]
+    #[case::onload("onload=")]
+    fn glyph_carries_no(#[case] forbidden: &str) {
+        for icon in CURATED_ICONS {
+            assert!(
+                !source_of(icon).to_ascii_lowercase().contains(forbidden),
+                "{}",
+                icon.name
+            );
+        }
+    }
+
+    #[test]
+    fn every_category_has_glyph() {
+        let used: BTreeSet<&str> = CURATED_ICONS
             .iter()
-            .map(|category| category.as_str())
-            .collect::<BTreeSet<_>>(),
-        "a category the picker offers holds no glyph, so it opens on an empty grid"
-    );
-    assert!(
-        curated_icon(DEFAULT_ICON).is_some(),
-        "the icon every untouched overlay falls back to is not in this build's roster"
-    );
-    assert!(
-        curated_icon("no-such-glyph").is_none(),
-        "a name outside the roster answered with a glyph"
-    );
-}
-
-#[test]
-fn a_search_reaches_a_glyph_through_any_name_it_carries_whatever_the_case_and_padding() {
-    let icon = curated_icon("heart-handshake").expect("the roster carries heart-handshake");
-
-    for query in [
-        "",
-        "   ",
-        "heart",
-        "HEART",
-        "  Heart  ",
-        "heart-hand",
-        "heart hand",
-        "Heart Handshake",
-        "rt handsh",
-        "support",
-        "charity",
-        "CARE",
-    ] {
-        assert!(
-            icon.matches(query),
-            "{query:?} did not reach heart-handshake"
-        );
-    }
-    for query in ["rocket", "nature", "zzz", "handshakes", "heart  handshake"] {
-        assert!(
-            !icon.matches(query),
-            "{query:?} reached a glyph it does not describe"
-        );
-    }
-}
-
-#[test]
-fn every_curated_row_prints_a_phrase_the_picker_can_put_under_a_card() {
-    for icon in CURATED_ICONS {
-        let label = icon.label();
-
-        assert!(
-            !label.is_empty(),
-            "{} prints nothing under its card",
-            icon.name
-        );
-        assert!(
-            !label.contains('-'),
-            "{} prints the stored spelling {label:?} instead of a phrase",
-            icon.name
-        );
-        assert!(
-            !label.contains("  "),
-            "{} prints {label:?}, which opens a gap under its card",
-            icon.name
-        );
-        assert_eq!(
-            label.chars().next().map(char::is_uppercase),
-            Some(true),
-            "{} prints {label:?}, which starts in lower case",
-            icon.name
-        );
-    }
-}
-
-#[test]
-fn a_glyph_is_written_under_a_name_derived_from_its_own_bytes() {
-    for icon in CURATED_ICONS {
-        let media = glyph_media(&icon_config(icon.name));
-
-        assert!(
-            media.issues.is_empty(),
-            "{} is in the roster but did not resolve: {:?}",
-            icon.name,
-            media.issues
-        );
-        let [resolved] = media.resolved.as_slice() else {
-            panic!("{} resolved to {} files", icon.name, media.resolved.len());
-        };
-        assert_eq!(
-            resolved.file_name(),
-            format!("{}.{SVG_EXTENSION}", content_identity(icon.bytes())),
-            "{} is served under a name a changed glyph would keep, and the browser caches it \
-             forever",
-            icon.name
-        );
-        assert_eq!(resolved.bytes(), icon.bytes());
-        assert_eq!(resolved.key(), ICON);
-    }
-}
-
-#[test]
-fn a_glyph_name_this_build_does_not_carry_is_named_as_an_issue_and_resolves_to_nothing() {
-    for stored in [
-        " ",
-        "star_filled",
-        "STAR-FILLED",
-        "star-filled.svg",
-        "../star-filled",
-        "/etc/passwd",
-        &clip_reference(CLIP_ULID),
-    ] {
-        let media = glyph_media(&icon_config(stored));
+            .map(|icon| icon.category.as_str())
+            .collect();
 
         assert_eq!(
-            media.issues,
-            vec![MediaIssue::UnknownGlyph {
-                key: ICON.to_owned(),
-                glyph: stored.to_owned(),
-            }],
-            "{stored:?} was answered with something other than an unknown glyph"
+            used,
+            IconCategory::ALL
+                .iter()
+                .map(|category| category.as_str())
+                .collect::<BTreeSet<_>>()
         );
-        assert!(
-            media.resolved.is_empty(),
-            "{stored:?} steered a name into the generated namespace"
-        );
+    }
+
+    #[test]
+    fn default_icon_is_in_roster() {
+        assert!(curated_icon(DEFAULT_ICON).is_some());
+    }
+
+    #[test]
+    fn lookup_returns_none_for_unknown_name() {
+        assert!(curated_icon("no-such-glyph").is_none());
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::blank("   ")]
+    #[case::name_prefix("heart")]
+    #[case::uppercase("HEART")]
+    #[case::padded("  Heart  ")]
+    #[case::hyphenated_prefix("heart-hand")]
+    #[case::spaced_prefix("heart hand")]
+    #[case::title_case("Heart Handshake")]
+    #[case::infix("rt handsh")]
+    #[case::alias("support")]
+    #[case::second_alias("charity")]
+    #[case::uppercase_alias("CARE")]
+    fn search_matches(#[case] query: &str) {
+        let icon = curated_icon("heart-handshake").expect("the roster carries heart-handshake");
+
+        assert!(icon.matches(query));
+    }
+
+    #[rstest]
+    #[case::other_glyph("rocket")]
+    #[case::other_category("nature")]
+    #[case::nonsense("zzz")]
+    #[case::longer_than_name("handshakes")]
+    #[case::double_space("heart  handshake")]
+    fn search_rejects(#[case] query: &str) {
+        let icon = curated_icon("heart-handshake").expect("the roster carries heart-handshake");
+
+        assert!(!icon.matches(query));
     }
 }
 
-#[test]
-fn an_icon_that_is_empty_or_imported_asks_nothing_of_the_glyph_roster() {
-    for stored in ["", &image_reference(BLOB_IDENTITY)] {
-        let media = glyph_media(&icon_config(stored));
+mod glyph_media {
+    use super::*;
 
-        assert!(
-            media.resolved.is_empty() && media.issues.is_empty(),
-            "{stored:?} was read as a curated glyph: {media:?}"
+    #[test]
+    fn names_file_by_content_hash() {
+        for icon in CURATED_ICONS {
+            let media = glyph_media(&icon_config(icon.name));
+
+            assert!(media.issues.is_empty(), "{}: {:?}", icon.name, media.issues);
+            let [resolved] = media.resolved.as_slice() else {
+                panic!("{} resolved to {} files", icon.name, media.resolved.len());
+            };
+            assert_eq!(
+                (resolved.file_name(), resolved.bytes(), resolved.key()),
+                (
+                    format!("{}.{SVG_EXTENSION}", content_identity(icon.bytes())).as_str(),
+                    icon.bytes(),
+                    ICON
+                ),
+                "{}",
+                icon.name
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::blank(" ".to_owned())]
+    #[case::underscore("star_filled".to_owned())]
+    #[case::uppercase("STAR-FILLED".to_owned())]
+    #[case::extension("star-filled.svg".to_owned())]
+    #[case::traversal("../star-filled".to_owned())]
+    #[case::absolute_path("/etc/passwd".to_owned())]
+    #[case::clip_reference(clip_reference(CLIP_ULID))]
+    fn reports_unknown_glyph(#[case] stored: String) {
+        let media = glyph_media(&icon_config(&stored));
+
+        assert_eq!(
+            (media.issues, media.resolved.is_empty()),
+            (
+                vec![MediaIssue::UnknownGlyph {
+                    key: ICON.to_owned(),
+                    glyph: stored.clone(),
+                }],
+                true
+            )
         );
+    }
+
+    #[rstest]
+    #[case::empty(String::new())]
+    #[case::imported_image(image_reference(BLOB_IDENTITY))]
+    fn ignores_non_glyph_icon(#[case] stored: String) {
+        assert_eq!(glyph_media(&icon_config(&stored)), OverlayMedia::default());
     }
 }

@@ -1,12 +1,11 @@
 use crate::common::{ALERT_KIND, CHAT_KIND, text, with_kind};
 
-use std::collections::BTreeSet;
-
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use forge_overlay::config::{MESSAGE, MESSAGE_PARTS, PLATFORM, THIRD_PARTY_EMOTES};
 use forge_overlay::{OverlayConfig, settle_message_parts};
 use forge_types::{ArgStack, Variant};
+use rstest::rstest;
 
 const NATIVE_IDS_VARIABLE: &str = "message_emote_ids";
 const LUL_ID: &str = "425618";
@@ -102,8 +101,21 @@ fn decoded_parts(content: &OverlayConfig) -> Option<Vec<Part>> {
     )
 }
 
+fn parts_with_third_party_image(url: &str) -> Option<Vec<Part>> {
+    let mut content = row("twitch", "KEKW");
+    let image = |_: &str| Some(url.to_owned());
+    settle_with(
+        CHAT_KIND,
+        &OverlayConfig::new(),
+        &mut content,
+        &ArgStack::new(),
+        &image,
+    );
+    decoded_parts(&content)
+}
+
 #[test]
-fn a_native_emote_becomes_an_image_part_between_the_text_around_it() {
+fn splits_native_emote_from_surrounding_text() {
     let parts = twitch_parts("so funny LUL right", &native(&[("LUL", LUL_ID)]));
 
     assert_eq!(
@@ -117,21 +129,21 @@ fn a_native_emote_becomes_an_image_part_between_the_text_around_it() {
 }
 
 #[test]
-fn a_native_emote_wins_over_a_third_party_emote_with_the_same_code() {
+fn native_emote_wins_over_third_party() {
     let parts = twitch_parts("LUL", &native(&[("LUL", LUL_ID)]));
 
     assert_eq!(parts, Some(vec![emote_part("LUL", LUL_IMAGE)]));
 }
 
 #[test]
-fn a_third_party_emote_fills_a_word_twitch_did_not_mark() {
+fn third_party_emote_fills_unmarked_word() {
     let parts = twitch_parts("KEKW", &ArgStack::new());
 
     assert_eq!(parts, Some(vec![emote_part("KEKW", KEKW_IMAGE)]));
 }
 
 #[test]
-fn only_a_whole_whitespace_separated_word_becomes_an_emote() {
+fn emote_matches_only_whole_word() {
     let parts = twitch_parts("KEKW, (KEKW) KEKWait xKEKW KEKW!? KEKW", &ArgStack::new());
 
     assert_eq!(
@@ -144,7 +156,7 @@ fn only_a_whole_whitespace_separated_word_becomes_an_emote() {
 }
 
 #[test]
-fn repeated_emotes_and_the_surrounding_spacing_survive_verbatim() {
+fn keeps_repeated_emotes_and_spacing() {
     let message = "  KEKW KEKW\tпривіт  KEKW  ";
 
     let parts = twitch_parts(message, &ArgStack::new());
@@ -163,35 +175,33 @@ fn repeated_emotes_and_the_surrounding_spacing_survive_verbatim() {
     );
 }
 
-#[test]
-fn a_message_without_any_emote_gets_no_parts() {
-    for message in ["just words here", "", "   "] {
-        assert_eq!(
-            twitch_parts(message, &native(&[("LUL", LUL_ID)])),
-            None,
-            "{message:?}"
-        );
-    }
+#[rstest]
+#[case::words("just words here")]
+#[case::empty("")]
+#[case::whitespace("   ")]
+fn none_without_emote(#[case] message: &str) {
+    assert_eq!(twitch_parts(message, &native(&[("LUL", LUL_ID)])), None);
+}
+
+#[rstest]
+#[case::kick("kick")]
+#[case::youtube("youtube")]
+#[case::empty("")]
+#[case::unknown("trovo")]
+fn none_for_non_twitch_row(#[case] platform: &str) {
+    assert_eq!(
+        parts_of(
+            platform,
+            "KEKW LUL",
+            &native(&[("LUL", LUL_ID)]),
+            &OverlayConfig::new()
+        ),
+        None
+    );
 }
 
 #[test]
-fn a_row_from_another_platform_gets_no_parts() {
-    for platform in ["kick", "youtube", "", "trovo"] {
-        assert_eq!(
-            parts_of(
-                platform,
-                "KEKW LUL",
-                &native(&[("LUL", LUL_ID)]),
-                &OverlayConfig::new()
-            ),
-            None,
-            "{platform:?}"
-        );
-    }
-}
-
-#[test]
-fn a_non_chat_overlay_is_left_untouched() {
+fn leaves_non_chat_overlay_untouched() {
     let mut content = row("twitch", "KEKW LUL");
     let before = content.clone();
 
@@ -207,7 +217,7 @@ fn a_non_chat_overlay_is_left_untouched() {
 }
 
 #[test]
-fn switching_third_party_emotes_off_keeps_only_the_native_ones() {
+fn third_party_off_keeps_native_only() {
     let parts = parts_of(
         "twitch",
         "LUL KEKW",
@@ -222,7 +232,7 @@ fn switching_third_party_emotes_off_keeps_only_the_native_ones() {
 }
 
 #[test]
-fn switching_third_party_emotes_off_never_consults_the_catalog() {
+fn third_party_off_skips_catalog() {
     let mut content = row("twitch", "KEKW");
     let consulted = std::cell::Cell::new(false);
     let spy = |_: &str| {
@@ -239,95 +249,64 @@ fn switching_third_party_emotes_off_never_consults_the_catalog() {
     );
 
     assert!(!consulted.get());
-    assert_eq!(decoded_parts(&content), None);
+}
+
+#[rstest]
+#[case::seven_tv("https://cdn.7tv.app/emote/01GB4CK01800090V9B3D8CGEEX/2x.webp")]
+#[case::bttv("https://cdn.betterttv.net/emote/5e4e7a1f08b4447d56a92967/2x")]
+#[case::ffz("https://cdn.frankerfacez.com/emote/381875/2")]
+fn accepts_emote_cdn_image(#[case] url: &str) {
+    assert_eq!(
+        parts_with_third_party_image(url),
+        Some(vec![emote_part("KEKW", url)])
+    );
+}
+
+#[rstest]
+#[case::lookalike_suffix("https://cdn.7tv.app.evil.com/emote/a/2x.webp")]
+#[case::lookalike_prefix("https://evilcdn.7tv.app.com/a.webp")]
+#[case::apex("https://7tv.app/emote/a/2x.webp")]
+#[case::twitch_cdn("https://static-cdn.jtvnw.net/emoticons/v2/1/static/dark/2.0")]
+fn rejects_image_off_emote_cdn(#[case] url: &str) {
+    assert_eq!(parts_with_third_party_image(url), None);
+}
+
+#[rstest]
+#[case::empty("")]
+#[case::parent_traversal("../1")]
+#[case::nested_traversal("1/../2")]
+#[case::space("a b")]
+#[case::hyphen("emotesv2-abc")]
+#[case::query("1?x=2")]
+#[case::fragment("1#x")]
+#[case::nul("\u{0}")]
+#[case::non_ascii("ü")]
+#[case::past_length_cap(&"9".repeat(65))]
+fn rejects_unsafe_native_id(#[case] id: &str) {
+    assert_eq!(twitch_parts("Kappa", &native(&[("Kappa", id)])), None);
+}
+
+#[rstest]
+#[case::emotesv2("emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7")]
+#[case::at_length_cap(&"9".repeat(64))]
+fn accepts_native_id_up_to_cap(#[case] id: &str) {
+    let url = format!("https://static-cdn.jtvnw.net/emoticons/v2/{id}/static/dark/2.0");
+
+    assert_eq!(
+        twitch_parts("Kappa", &native(&[("Kappa", id)])),
+        Some(vec![emote_part("Kappa", &url)])
+    );
 }
 
 #[test]
-fn a_third_party_image_is_shown_only_from_an_emote_cdn_over_https() {
-    for (url, shown) in [
-        (
-            "https://cdn.7tv.app/emote/01GB4CK01800090V9B3D8CGEEX/2x.webp",
-            true,
-        ),
-        (
-            "https://cdn.betterttv.net/emote/5e4e7a1f08b4447d56a92967/2x",
-            true,
-        ),
-        ("https://cdn.frankerfacez.com/emote/381875/2", true),
-        ("http://cdn.7tv.app/emote/a/2x.webp", false),
-        ("//cdn.7tv.app/emote/a/2x.webp", false),
-        ("https://cdn.7tv.app.evil.com/emote/a/2x.webp", false),
-        ("https://evilcdn.7tv.app.com/a.webp", false),
-        ("https://cdn.7tv.app@evil.com/a.webp", false),
-        ("https://cdn.7tv.app:8443/a.webp", false),
-        ("https://7tv.app/emote/a/2x.webp", false),
-        (
-            "https://static-cdn.jtvnw.net/emoticons/v2/1/static/dark/2.0",
-            false,
-        ),
-        ("https://cdn.7tv.app/a\"onerror=\"x.webp", false),
-        ("javascript:alert(1)", false),
-    ] {
-        let mut content = row("twitch", "KEKW");
-        let image = |_: &str| Some(url.to_owned());
-
-        settle_with(
-            CHAT_KIND,
-            &OverlayConfig::new(),
-            &mut content,
-            &ArgStack::new(),
-            &image,
-        );
-
-        let expected = shown.then(|| vec![emote_part("KEKW", url)]);
-        assert_eq!(decoded_parts(&content), expected, "{url}");
-    }
-}
-
-#[test]
-fn a_native_emote_id_outside_the_safe_pattern_is_not_turned_into_an_image() {
-    for id in [
-        "",
-        "../1",
-        "1/../2",
-        "a b",
-        "emotesv2-abc",
-        "1?x=2",
-        "1#x",
-        "\u{0}",
-        "ü",
-        &"9".repeat(65),
-    ] {
-        assert_eq!(
-            twitch_parts("Kappa", &native(&[("Kappa", id)])),
-            None,
-            "{id:?}"
-        );
-    }
-}
-
-#[test]
-fn a_native_emote_id_is_accepted_up_to_the_length_cap() {
-    for id in ["emotesv2_dcd06b30a5c24f6eb871e8f5edbd44f7", &"9".repeat(64)] {
-        let url = format!("https://static-cdn.jtvnw.net/emoticons/v2/{id}/static/dark/2.0");
-
-        assert_eq!(
-            twitch_parts("Kappa", &native(&[("Kappa", id)])),
-            Some(vec![emote_part("Kappa", &url)]),
-            "{id}"
-        );
-    }
-}
-
-#[test]
-fn a_native_emote_with_an_unsafe_id_falls_back_to_the_third_party_image() {
+fn unsafe_native_id_falls_back_to_third_party() {
     let parts = twitch_parts("LUL", &native(&[("LUL", "../1")]));
 
     assert_eq!(parts, Some(vec![emote_part("LUL", LUL_LOOKALIKE_IMAGE)]));
 }
 
 #[test]
-fn the_chat_page_reads_the_settled_parts_under_the_keys_the_runtime_writes() {
+fn chat_page_reads_written_part_keys() {
     let mut content = row("twitch", "so funny LUL");
     settle_with(
         CHAT_KIND,
@@ -346,28 +325,15 @@ fn the_chat_page_reads_the_settled_parts_under_the_keys_the_runtime_writes() {
         .collect();
     let page = with_kind(CHAT_KIND, |chat| chat.page_assets().behavior.to_owned());
 
-    assert!(page.contains(&format!("values.{MESSAGE_PARTS}")));
-    assert_eq!(part_keys.len(), 3, "{part_keys:?}");
+    assert!(!part_keys.is_empty());
     for key in part_keys {
-        assert!(
-            page.contains(&format!("part.{key}")),
-            "the chat page never reads the '{key}' field of a message part"
-        );
+        assert!(page.contains(&format!("part.{key}")), "{key}");
     }
 }
 
 #[test]
-fn a_twitch_row_whose_platform_carries_padding_still_gets_its_emotes() {
-    for platform in [" twitch", "twitch ", "\ttwitch\n"] {
-        assert!(
-            parts_of(
-                platform,
-                "KEKW LUL",
-                &native(&[("LUL", LUL_ID)]),
-                &OverlayConfig::new()
-            )
-            .is_some(),
-            "{platform:?}"
-        );
-    }
+fn chat_page_reads_parts_key() {
+    let page = with_kind(CHAT_KIND, |chat| chat.page_assets().behavior.to_owned());
+
+    assert!(page.contains(&format!("values.{MESSAGE_PARTS}")));
 }

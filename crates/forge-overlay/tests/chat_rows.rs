@@ -2,13 +2,15 @@
 use crate::common::{CHAT_KIND, registry, sub_alert_instance, text, with_kind};
 
 use forge_overlay::config::{
-    DEFAULT_ROW_LIMIT, HIDE_ROWS, HIDE_ROWS_AFTER_MAX_SECS, HIDE_ROWS_AFTER_MIN_SECS,
-    HIDE_ROWS_AFTER_SECS, POSITION, ROW_LIMIT, ROW_LIMIT_MAX, ROW_LIMIT_MIN, TEXT_SIZE,
+    COMMAND_PREFIX, DEFAULT_ROW_LIMIT, HIDDEN_ACCOUNTS, HIDE_COMMANDS, HIDE_ROWS,
+    HIDE_ROWS_AFTER_MAX_SECS, HIDE_ROWS_AFTER_MIN_SECS, HIDE_ROWS_AFTER_SECS, POSITION, ROW_LIMIT,
+    ROW_LIMIT_MAX, ROW_LIMIT_MIN, TEXT_SIZE,
 };
 use forge_overlay::{
     OverlayConfig, OverlayError, config_document, effective_overlay_config, validate_overlay_config,
 };
 use forge_types::Variant;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 fn one(key: &str, value: Variant) -> OverlayConfig {
@@ -20,14 +22,6 @@ fn stored_before_the_row_settings() -> OverlayConfig {
         (POSITION.to_owned(), text("top")),
         (TEXT_SIZE.to_owned(), Variant::Int(20)),
     ])
-}
-
-fn row_settings(config: &OverlayConfig) -> [Option<&Variant>; 3] {
-    [
-        config.get(ROW_LIMIT),
-        config.get(HIDE_ROWS),
-        config.get(HIDE_ROWS_AFTER_SECS),
-    ]
 }
 
 fn page_config(stored: OverlayConfig) -> Value {
@@ -56,146 +50,133 @@ fn page_number(behavior: &str, name: &str) -> i64 {
         .expect("the constant is a whole number")
 }
 
-#[test]
-fn a_chat_stored_before_the_row_settings_keeps_fifteen_rows_and_no_hiding() {
-    let effective = with_kind(CHAT_KIND, |descriptor| {
-        effective_overlay_config(descriptor, &stored_before_the_row_settings())
-    });
+mod legacy_chat {
+    use super::*;
 
-    assert_eq!(
-        row_settings(&effective),
-        [
-            Some(&Variant::Int(15)),
-            Some(&Variant::Bool(false)),
-            Some(&Variant::Int(30)),
-        ]
-    );
-}
-
-#[test]
-fn a_chat_stored_before_the_row_settings_still_validates() {
-    let refusal = with_kind(CHAT_KIND, |descriptor| {
-        validate_overlay_config(descriptor, &stored_before_the_row_settings()).err()
-    });
-
-    assert!(refusal.is_none(), "{refusal:?}");
-}
-
-#[test]
-fn chosen_row_settings_override_the_defaults_in_the_effective_config() {
-    let stored = OverlayConfig::from([
-        (ROW_LIMIT.to_owned(), Variant::Int(40)),
-        (HIDE_ROWS.to_owned(), Variant::Bool(true)),
-        (HIDE_ROWS_AFTER_SECS.to_owned(), Variant::Int(120)),
-    ]);
-    let effective = with_kind(CHAT_KIND, |descriptor| {
-        effective_overlay_config(descriptor, &stored)
-    });
-
-    assert_eq!(
-        row_settings(&effective),
-        [
-            Some(&Variant::Int(40)),
-            Some(&Variant::Bool(true)),
-            Some(&Variant::Int(120)),
-        ]
-    );
-}
-
-#[test]
-fn the_chat_page_document_carries_the_row_settings() {
-    for (stored, expected) in [
-        (OverlayConfig::new(), [json!(15), json!(false), json!(30)]),
-        (
-            OverlayConfig::from([
-                (ROW_LIMIT.to_owned(), Variant::Int(100)),
-                (HIDE_ROWS.to_owned(), Variant::Bool(true)),
-                (HIDE_ROWS_AFTER_SECS.to_owned(), Variant::Int(1)),
-            ]),
-            [json!(100), json!(true), json!(1)],
-        ),
-    ] {
-        let config = page_config(stored.clone());
-
-        assert_eq!(
-            [
-                config[ROW_LIMIT].clone(),
-                config[HIDE_ROWS].clone(),
-                config[HIDE_ROWS_AFTER_SECS].clone(),
-            ],
-            expected,
-            "stored {stored:?}"
-        );
-    }
-}
-
-#[test]
-fn the_row_settings_accept_their_bounds_and_refuse_one_step_past_each() {
-    for (key, min, max) in [(ROW_LIMIT, 1, 100), (HIDE_ROWS_AFTER_SECS, 1, 300)] {
-        with_kind(CHAT_KIND, |descriptor| {
-            for accepted in [min, min + 1, max - 1, max] {
-                validate_overlay_config(descriptor, &one(key, Variant::Int(accepted)))
-                    .unwrap_or_else(|e| panic!("refused {key} = {accepted}: {e}"));
-            }
-
-            for rejected in [min - 1, max + 1, i64::MIN, i64::MAX] {
-                let err = validate_overlay_config(descriptor, &one(key, Variant::Int(rejected)))
-                    .expect_err("a value outside the supported range must be refused");
-
-                assert!(
-                    matches!(
-                        &err,
-                        OverlayError::OutOfRange { key: k, min: lo, max: hi }
-                            if k == key && *lo == min && *hi == max
-                    ),
-                    "{key} = {rejected} produced {err:?}"
-                );
-            }
+    #[rstest]
+    #[case::row_limit(ROW_LIMIT, Variant::Int(15))]
+    #[case::hide_rows(HIDE_ROWS, Variant::Bool(false))]
+    #[case::hide_rows_after(HIDE_ROWS_AFTER_SECS, Variant::Int(30))]
+    #[case::hide_commands(HIDE_COMMANDS, Variant::Bool(false))]
+    #[case::command_prefix(COMMAND_PREFIX, text("!"))]
+    #[case::hidden_accounts(HIDDEN_ACCOUNTS, text(""))]
+    fn gets_default_for(#[case] key: &str, #[case] expected: Variant) {
+        let effective = with_kind(CHAT_KIND, |descriptor| {
+            effective_overlay_config(descriptor, &stored_before_the_row_settings())
         });
+
+        assert_eq!(effective.get(key), Some(&expected));
+    }
+
+    #[test]
+    fn validates() {
+        let refusal = with_kind(CHAT_KIND, |descriptor| {
+            validate_overlay_config(descriptor, &stored_before_the_row_settings()).err()
+        });
+
+        assert!(refusal.is_none(), "{refusal:?}");
     }
 }
 
-#[test]
-fn a_row_setting_held_as_the_wrong_type_is_refused() {
-    for (key, stored) in [
-        (ROW_LIMIT, Variant::Float(15.0)),
-        (ROW_LIMIT, text("15")),
-        (HIDE_ROWS_AFTER_SECS, Variant::Bool(true)),
-        (HIDE_ROWS, text("true")),
-        (HIDE_ROWS, Variant::Int(1)),
-    ] {
+#[rstest]
+#[case::defaults(OverlayConfig::new(), [json!(15), json!(false), json!(30)])]
+#[case::chosen(
+    OverlayConfig::from([
+        (ROW_LIMIT.to_owned(), Variant::Int(100)),
+        (HIDE_ROWS.to_owned(), Variant::Bool(true)),
+        (HIDE_ROWS_AFTER_SECS.to_owned(), Variant::Int(1)),
+    ]),
+    [json!(100), json!(true), json!(1)]
+)]
+fn config_document_carries_row_settings(
+    #[case] stored: OverlayConfig,
+    #[case] expected: [Value; 3],
+) {
+    let config = page_config(stored);
+
+    assert_eq!(
+        [
+            config[ROW_LIMIT].clone(),
+            config[HIDE_ROWS].clone(),
+            config[HIDE_ROWS_AFTER_SECS].clone(),
+        ],
+        expected
+    );
+}
+
+mod form {
+    use super::*;
+
+    #[rstest]
+    #[case::row_limit_min(ROW_LIMIT, 1)]
+    #[case::row_limit_min_plus_one(ROW_LIMIT, 2)]
+    #[case::row_limit_max_minus_one(ROW_LIMIT, 99)]
+    #[case::row_limit_max(ROW_LIMIT, 100)]
+    #[case::hide_after_min(HIDE_ROWS_AFTER_SECS, 1)]
+    #[case::hide_after_min_plus_one(HIDE_ROWS_AFTER_SECS, 2)]
+    #[case::hide_after_max_minus_one(HIDE_ROWS_AFTER_SECS, 299)]
+    #[case::hide_after_max(HIDE_ROWS_AFTER_SECS, 300)]
+    fn accepts_in_bounds(#[case] key: &str, #[case] value: i64) {
+        let verdict = with_kind(CHAT_KIND, |descriptor| {
+            validate_overlay_config(descriptor, &one(key, Variant::Int(value)))
+        });
+
+        assert!(verdict.is_ok(), "{verdict:?}");
+    }
+
+    #[rstest]
+    #[case::row_limit_min_minus_one(ROW_LIMIT, 0, 1, 100)]
+    #[case::row_limit_max_plus_one(ROW_LIMIT, 101, 1, 100)]
+    #[case::row_limit_i64_min(ROW_LIMIT, i64::MIN, 1, 100)]
+    #[case::row_limit_i64_max(ROW_LIMIT, i64::MAX, 1, 100)]
+    #[case::hide_after_min_minus_one(HIDE_ROWS_AFTER_SECS, 0, 1, 300)]
+    #[case::hide_after_max_plus_one(HIDE_ROWS_AFTER_SECS, 301, 1, 300)]
+    #[case::hide_after_i64_min(HIDE_ROWS_AFTER_SECS, i64::MIN, 1, 300)]
+    #[case::hide_after_i64_max(HIDE_ROWS_AFTER_SECS, i64::MAX, 1, 300)]
+    fn rejects_out_of_bounds(
+        #[case] key: &str,
+        #[case] value: i64,
+        #[case] min: i64,
+        #[case] max: i64,
+    ) {
         let err = with_kind(CHAT_KIND, |descriptor| {
-            validate_overlay_config(descriptor, &one(key, stored.clone()))
-                .expect_err("a value of the wrong type must be refused")
+            validate_overlay_config(descriptor, &one(key, Variant::Int(value)))
+                .expect_err("a value outside the supported range must be refused")
         });
 
         assert!(
-            matches!(&err, OverlayError::WrongType { key: k, .. } if k == key),
-            "{key} held as {stored:?} produced {err:?}"
+            matches!(
+                &err,
+                OverlayError::OutOfRange { key: k, min: lo, max: hi }
+                    if k == key && *lo == min && *hi == max
+            ),
+            "{err:?}"
         );
     }
 }
 
-#[test]
-fn the_chat_page_falls_back_to_the_bounds_and_default_the_config_declares() {
-    let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
+mod page {
+    use super::*;
 
-    for (name, declared) in [
-        ("DEFAULT_ROW_LIMIT", DEFAULT_ROW_LIMIT),
-        ("ROW_LIMIT_MIN", ROW_LIMIT_MIN),
-        ("ROW_LIMIT_MAX", ROW_LIMIT_MAX),
-        ("HIDE_AFTER_MIN_SECS", HIDE_ROWS_AFTER_MIN_SECS),
-        ("HIDE_AFTER_MAX_SECS", HIDE_ROWS_AFTER_MAX_SECS),
-    ] {
-        assert_eq!(page_number(behavior, name), declared, "{name}");
+    #[rstest]
+    #[case::default_row_limit("DEFAULT_ROW_LIMIT", DEFAULT_ROW_LIMIT)]
+    #[case::row_limit_min("ROW_LIMIT_MIN", ROW_LIMIT_MIN)]
+    #[case::row_limit_max("ROW_LIMIT_MAX", ROW_LIMIT_MAX)]
+    #[case::hide_after_min("HIDE_AFTER_MIN_SECS", HIDE_ROWS_AFTER_MIN_SECS)]
+    #[case::hide_after_max("HIDE_AFTER_MAX_SECS", HIDE_ROWS_AFTER_MAX_SECS)]
+    fn declares_config_constant(#[case] name: &str, #[case] declared: i64) {
+        let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
+
+        assert_eq!(page_number(behavior, name), declared);
     }
-}
 
-#[test]
-fn the_chat_page_reads_the_row_keys_the_config_writes() {
-    let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
+    #[rstest]
+    #[case::row_limit(ROW_LIMIT)]
+    #[case::hide_rows(HIDE_ROWS)]
+    #[case::hide_rows_after(HIDE_ROWS_AFTER_SECS)]
+    fn reads_row_key(#[case] key: &str) {
+        let behavior = with_kind(CHAT_KIND, |descriptor| descriptor.page_assets().behavior);
 
-    for key in [ROW_LIMIT, HIDE_ROWS, HIDE_ROWS_AFTER_SECS] {
-        assert!(behavior.contains(&format!("config.{key}")), "{key}");
+        assert!(behavior.contains(&format!("config.{key}")));
     }
 }

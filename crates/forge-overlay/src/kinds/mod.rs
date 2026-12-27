@@ -27,7 +27,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::catalog::descriptor::OverlayConfig;
+    use crate::catalog::descriptor::{OverlayConfig, OverlayKindDescriptor};
     use crate::config::{effective_overlay_config, validate_overlay_config};
 
     const BUILTIN_IDS: &[&str] = &[
@@ -47,71 +47,88 @@ mod tests {
         reg
     }
 
-    #[test]
-    fn builtin_kinds_register_under_the_ids_stored_configs_reference() {
-        let reg = registry();
+    mod builtin {
+        use super::*;
 
-        for id in BUILTIN_IDS {
-            assert!(reg.get(id).is_some(), "no overlay kind registered as {id}");
+        #[test]
+        fn registers_exactly_stored_kind_ids() {
+            let registered: BTreeSet<String> =
+                registry().all().map(|d| d.id().to_owned()).collect();
+            let expected: BTreeSet<String> =
+                BUILTIN_IDS.iter().map(|id| (*id).to_owned()).collect();
+
+            assert_eq!(registered, expected);
         }
-    }
 
-    #[test]
-    fn every_builtin_default_config_satisfies_its_own_field_constraints() {
-        for descriptor in registry().all() {
-            validate_overlay_config(descriptor, &descriptor.default_config()).unwrap_or_else(|e| {
-                panic!("the {} default config is invalid: {e}", descriptor.id())
-            });
+        #[test]
+        fn default_config_passes_validation() {
+            for descriptor in registry().all() {
+                validate_overlay_config(descriptor, &descriptor.default_config()).unwrap_or_else(
+                    |e| panic!("the {} default config is invalid: {e}", descriptor.id()),
+                );
+            }
         }
-    }
 
-    #[test]
-    fn every_builtin_defaults_the_keys_its_form_declares() {
-        for descriptor in registry().all() {
-            let declared: BTreeSet<&str> = descriptor
+        fn declared_and_defaulted(
+            descriptor: &dyn OverlayKindDescriptor,
+        ) -> (BTreeSet<String>, BTreeSet<String>) {
+            let declared = descriptor
                 .config_fields()
                 .iter()
-                .map(|f| f.field.key())
+                .map(|f| f.field.key().to_owned())
                 .collect();
-            let defaults = descriptor.default_config();
-            let defaulted: BTreeSet<&str> = defaults.keys().map(String::as_str).collect();
-
-            let undeclared: Vec<&&str> = defaulted.difference(&declared).collect();
-            assert!(
-                undeclared.is_empty(),
-                "{} defaults {undeclared:?}, which no form field offers",
-                descriptor.id()
-            );
-
-            let undefaulted: Vec<&&str> = declared.difference(&defaulted).collect();
-            assert!(
-                undefaulted.is_empty(),
-                "{} leaves {undefaulted:?} without a default",
-                descriptor.id()
-            );
+            let defaulted = descriptor.default_config().into_keys().collect();
+            (declared, defaulted)
         }
-    }
 
-    #[test]
-    fn every_look_that_draws_a_page_previews_in_a_shape_no_other_look_draws() {
-        let reg = registry();
-        let mut shapes = Vec::new();
+        #[test]
+        fn defaults_no_undeclared_key() {
+            for descriptor in registry().all() {
+                let (declared, defaulted) = declared_and_defaulted(descriptor);
+                let undeclared: Vec<&String> = defaulted.difference(&declared).collect();
 
-        for descriptor in reg.all().filter(|descriptor| descriptor.has_visual_page()) {
-            let shape = descriptor
-                .preview(
-                    &effective_overlay_config(descriptor, &OverlayConfig::new()),
-                    forge_types::NamesLanguage::En,
-                )
-                .shape;
-            if let Some((other, _)) = shapes.iter().find(|(_, drawn)| *drawn == shape) {
-                panic!(
-                    "{} previews as the same {shape:?} as {other}, so the editor draws it with the \
-                     other look's geometry instead of its own page",
+                assert!(
+                    undeclared.is_empty(),
+                    "{} defaults {undeclared:?}, which no form field offers",
                     descriptor.id()
                 );
             }
-            shapes.push((descriptor.id().to_owned(), shape));
+        }
+
+        #[test]
+        fn defaults_every_declared_key() {
+            for descriptor in registry().all() {
+                let (declared, defaulted) = declared_and_defaulted(descriptor);
+                let undefaulted: Vec<&String> = declared.difference(&defaulted).collect();
+
+                assert!(
+                    undefaulted.is_empty(),
+                    "{} leaves {undefaulted:?} without a default",
+                    descriptor.id()
+                );
+            }
+        }
+
+        #[test]
+        fn visual_looks_preview_in_unique_shapes() {
+            let reg = registry();
+            let mut shapes = Vec::new();
+
+            for descriptor in reg.all().filter(|descriptor| descriptor.has_visual_page()) {
+                let shape = descriptor
+                    .preview(
+                        &effective_overlay_config(descriptor, &OverlayConfig::new()),
+                        forge_types::NamesLanguage::En,
+                    )
+                    .shape;
+                if let Some((other, _)) = shapes.iter().find(|(_, drawn)| *drawn == shape) {
+                    panic!(
+                        "{} previews as the same {shape:?} as {other}",
+                        descriptor.id()
+                    );
+                }
+                shapes.push((descriptor.id().to_owned(), shape));
+            }
         }
     }
 }

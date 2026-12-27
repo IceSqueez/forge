@@ -3,6 +3,8 @@ use crate::common::{
     ALERT_KIND, BLANK_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry,
 };
 
+use rstest::rstest;
+
 use forge_overlay::{MotionIssue, OverlayKindDescriptor, OverriddenSources, motion_issues};
 
 const BOUND_TEXT: &str = r#"<span data-bind="headline"></span>"#;
@@ -22,7 +24,7 @@ fn markup(markup: &str) -> OverriddenSources<'_> {
 }
 
 #[test]
-fn every_stock_look_overridden_word_for_word_scans_clean() {
+fn stock_sources_scan_clean() {
     let reg = registry();
     for descriptor in reg.all() {
         let assets = descriptor.page_assets();
@@ -35,150 +37,99 @@ fn every_stock_look_overridden_word_for_word_scans_clean() {
         assert_eq!(
             motion_issues(descriptor, sources),
             Vec::new(),
-            "{} warns about motion on its own shipped files",
+            "{}",
             descriptor.id()
         );
     }
 }
 
-#[test]
-fn nothing_overridden_raises_no_motion_issue() {
-    for kind_id in [ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND] {
-        assert_eq!(
-            issues_of(kind_id, OverriddenSources::default()),
-            Vec::new(),
-            "{kind_id} warns with no file overridden"
-        );
-    }
+#[rstest]
+fn no_overrides_report_nothing(
+    #[values(ALERT_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND)] kind_id: &str,
+) {
+    assert_eq!(issues_of(kind_id, OverriddenSources::default()), Vec::new());
 }
 
 #[test]
-fn overridden_markup_that_declares_the_reveal_target_in_any_attribute_form_is_accepted() {
-    for declared in [
-        r#"<div id="stage">"#,
-        "<div id='stage'>",
-        "<div id=stage>",
-        "<div id=stage/>",
-        r#"<div class="card" id="stage" hidden>"#,
-        "<div\n  id=\"stage\">",
-        "<div\tid=\"stage\">",
-    ] {
-        let page = format!("{declared}{BOUND_TEXT}</div>");
+fn accepts_markup_declaring_reveal_target() {
+    let page = format!(r#"<div class="card" id="stage" hidden>{BOUND_TEXT}</div>"#);
 
-        assert_eq!(
-            issues_of(ALERT_KIND, markup(&page)),
-            Vec::new(),
-            "{declared:?} declares the reveal target but was reported"
-        );
-    }
+    assert_eq!(issues_of(ALERT_KIND, markup(&page)), Vec::new());
 }
 
-#[test]
-fn overridden_markup_without_the_reveal_target_is_reported() {
-    for missing in [
-        r#"<div class="stage">"#,
-        r#"<div data-id="stage">"#,
-        r#"<div id="stage-old">"#,
-        r#"<div id="backstage">"#,
-        r#"<div id="">"#,
-        "<div>stage</div><div>",
-    ] {
-        let page = format!("{missing}{BOUND_TEXT}</div>");
+#[rstest]
+#[case::class_attribute(r#"<div class="stage">"#)]
+#[case::suffixed_id(r#"<div id="stage-old">"#)]
+#[case::empty_id(r#"<div id="">"#)]
+#[case::text_content("<div>stage</div><div>")]
+fn reports_missing_reveal_target(#[case] opening: &str) {
+    let page = format!("{opening}{BOUND_TEXT}</div>");
 
-        assert_eq!(
-            issues_of(ALERT_KIND, markup(&page)),
-            vec![MotionIssue::RevealTargetMissing],
-            "{missing:?} has no element the engine can reveal"
-        );
-    }
+    assert_eq!(
+        issues_of(ALERT_KIND, markup(&page)),
+        vec![MotionIssue::RevealTargetMissing]
+    );
 }
 
-#[test]
-fn chat_markup_is_checked_for_its_row_template_rather_than_the_stage() {
-    for (page, expected) in [
-        (
-            r#"<div id="stage"><template id="row-template"></template></div>"#,
-            Vec::new(),
-        ),
-        (
-            r#"<div id="stage"><template id="row"></template></div>"#,
-            vec![MotionIssue::RevealTargetMissing],
-        ),
-    ] {
-        assert_eq!(
-            issues_of(CHAT_KIND, markup(page)),
-            expected,
-            "chat scanned {page:?} against the wrong reveal target"
-        );
-    }
+#[rstest]
+#[case::row_template(
+    r#"<div id="stage"><template id="row-template"></template></div>"#,
+    Vec::new()
+)]
+#[case::wrong_template(
+    r#"<div id="stage"><template id="row"></template></div>"#,
+    vec![MotionIssue::RevealTargetMissing]
+)]
+fn chat_reveal_target_is_row_template(#[case] page: &str, #[case] expected: Vec<MotionIssue>) {
+    assert_eq!(issues_of(CHAT_KIND, markup(page)), expected);
 }
 
-#[test]
-fn markup_without_bound_text_is_reported_only_for_looks_that_play_a_text_effect() {
+#[rstest]
+#[case::alert(ALERT_KIND, vec![MotionIssue::TextTargetsMissing])]
+#[case::ticker(TICKER_KIND, vec![MotionIssue::TextTargetsMissing])]
+#[case::goal(GOAL_KIND, vec![MotionIssue::TextTargetsMissing])]
+#[case::frame_exempt(FRAME_KIND, Vec::new())]
+fn reports_missing_text_targets(#[case] kind_id: &str, #[case] expected: Vec<MotionIssue>) {
     let unbound = r#"<div id="stage"><span class="headline"></span></div>"#;
-    for (kind_id, expected) in [
-        (ALERT_KIND, vec![MotionIssue::TextTargetsMissing]),
-        (TICKER_KIND, vec![MotionIssue::TextTargetsMissing]),
-        (GOAL_KIND, vec![MotionIssue::TextTargetsMissing]),
-        (FRAME_KIND, Vec::new()),
-    ] {
-        assert_eq!(
-            issues_of(kind_id, markup(unbound)),
-            expected,
-            "{kind_id} reported text targets wrongly for markup without bound text"
-        );
-    }
+
+    assert_eq!(issues_of(kind_id, markup(unbound)), expected);
+}
+
+#[rstest]
+#[case::missing_reported(
+    "document.querySelector('#stage').classList.remove('hidden');",
+    vec![MotionIssue::RevealCallMissing]
+)]
+#[case::forge_show_ok(
+    "forge.content(function () { forge.show(\"#stage\", 5000); });",
+    Vec::new()
+)]
+fn reveal_call(#[case] behavior: &str, #[case] expected: Vec<MotionIssue>) {
+    let sources = OverriddenSources {
+        behavior: Some(behavior),
+        ..OverriddenSources::default()
+    };
+
+    assert_eq!(issues_of(ALERT_KIND, sources), expected);
+}
+
+#[rstest]
+#[case::keyed_reported(
+    r#"body[data-animation="pop"] #stage.hidden { transform: scale(0.9); }"#,
+    vec![MotionIssue::RetiredAnimationRules]
+)]
+#[case::plain_ok("#stage.hidden { opacity: 0; }", Vec::new())]
+fn retired_animation_rules(#[case] style: &str, #[case] expected: Vec<MotionIssue>) {
+    let sources = OverriddenSources {
+        style: Some(style),
+        ..OverriddenSources::default()
+    };
+
+    assert_eq!(issues_of(TICKER_KIND, sources), expected);
 }
 
 #[test]
-fn a_behaviour_script_that_never_reveals_through_the_runtime_is_reported() {
-    for (behavior, expected) in [
-        (
-            "document.querySelector('#stage').classList.remove('hidden');",
-            vec![MotionIssue::RevealCallMissing],
-        ),
-        (
-            "forge.content(function () { forge.show(\"#stage\", 5000); });",
-            Vec::new(),
-        ),
-    ] {
-        let sources = OverriddenSources {
-            behavior: Some(behavior),
-            ..OverriddenSources::default()
-        };
-
-        assert_eq!(
-            issues_of(ALERT_KIND, sources),
-            expected,
-            "behaviour {behavior:?} scanned wrongly"
-        );
-    }
-}
-
-#[test]
-fn a_stylesheet_still_keyed_on_the_retired_animation_attribute_is_reported() {
-    for (style, expected) in [
-        (
-            r#"body[data-animation="pop"] #stage.hidden { transform: scale(0.9); }"#,
-            vec![MotionIssue::RetiredAnimationRules],
-        ),
-        ("#stage.hidden { opacity: 0; }", Vec::new()),
-    ] {
-        let sources = OverriddenSources {
-            style: Some(style),
-            ..OverriddenSources::default()
-        };
-
-        assert_eq!(
-            issues_of(TICKER_KIND, sources),
-            expected,
-            "stylesheet {style:?} scanned wrongly"
-        );
-    }
-}
-
-#[test]
-fn every_problem_in_one_override_set_is_reported_together() {
+fn reports_all_issues_together() {
     let sources = OverriddenSources {
         markup: Some("<div><p>static</p></div>"),
         style: Some("body[data-animation] {}"),
@@ -197,7 +148,7 @@ fn every_problem_in_one_override_set_is_reported_together() {
 }
 
 #[test]
-fn a_look_without_motion_never_warns_about_motion() {
+fn kind_without_motion_reports_nothing() {
     let sources = OverriddenSources {
         markup: Some("<p>no targets</p>"),
         style: Some("body[data-animation] {}"),

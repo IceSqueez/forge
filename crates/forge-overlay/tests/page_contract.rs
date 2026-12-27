@@ -8,6 +8,8 @@ use crate::common::{CHAT_KIND, registry};
 
 use std::collections::BTreeSet;
 
+use rstest::rstest;
+
 use forge_overlay::config::{
     ACCENT, BORDER_COLOR, DESIGN_WIDTH, FONT, HEADLINE, MAIN_TEXT_COLOR, MARGIN_LEFT, MARGIN_TOP,
     PLATFORM, POSITION, TEXT_COLOR, TEXT_SIZE,
@@ -122,7 +124,7 @@ fn keys_a_page_can_receive(kind_id: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn the_runtime_publishes_exactly_the_functions_the_contract_declares() {
+fn runtime_publishes_declared_functions() {
     let declared: BTreeSet<String> = PAGE_CONTRACT
         .functions
         .iter()
@@ -133,7 +135,7 @@ fn the_runtime_publishes_exactly_the_functions_the_contract_declares() {
 }
 
 #[test]
-fn the_runtime_header_documents_exactly_the_call_shapes_and_callbacks_the_contract_declares() {
+fn header_documents_declared_call_shapes() {
     let declared: BTreeSet<(String, Option<String>)> = PAGE_CONTRACT
         .functions
         .iter()
@@ -149,7 +151,7 @@ fn the_runtime_header_documents_exactly_the_call_shapes_and_callbacks_the_contra
 }
 
 #[test]
-fn the_declared_bind_writer_fills_the_nodes_carrying_the_declared_attribute() {
+fn bind_writer_selects_declared_attribute() {
     let bind = PAGE_CONTRACT.bind;
     let writer = function_body(bind.writer);
 
@@ -166,7 +168,7 @@ fn the_declared_bind_writer_fills_the_nodes_carrying_the_declared_attribute() {
 }
 
 #[test]
-fn the_runtime_writes_exactly_the_custom_properties_the_contract_declares() {
+fn runtime_writes_declared_custom_properties() {
     let declared: BTreeSet<String> = PAGE_CONTRACT
         .custom_properties
         .iter()
@@ -177,7 +179,7 @@ fn the_runtime_writes_exactly_the_custom_properties_the_contract_declares() {
 }
 
 #[test]
-fn every_custom_property_is_fed_from_the_config_key_the_contract_pairs_it_with() {
+fn custom_property_fed_from_paired_key() {
     let appearance = function_body("applyAppearance");
 
     for property in PAGE_CONTRACT.custom_properties {
@@ -196,7 +198,7 @@ fn every_custom_property_is_fed_from_the_config_key_the_contract_pairs_it_with()
 }
 
 #[test]
-fn the_runtime_mirrors_the_declared_config_key_onto_the_declared_body_attribute() {
+fn mirrors_config_key_onto_body_attribute() {
     let body = PAGE_CONTRACT.body_attribute;
     let assignment = format!(
         "document_.{}.dataset.{} = values.{}",
@@ -212,38 +214,31 @@ fn the_runtime_mirrors_the_declared_config_key_onto_the_declared_body_attribute(
 }
 
 #[test]
-fn the_runtime_toggles_visibility_with_the_declared_hidden_class() {
+fn declares_hidden_class() {
     let declaration = format!("var HIDDEN_CLASS = \"{}\";", PAGE_CONTRACT.hidden_class);
 
     assert!(RUNTIME_SOURCE.contains(&declaration));
 }
 
-#[test]
-fn applies_config_key_covers_the_body_attribute_and_every_custom_property_and_nothing_else() {
-    for (key, applied) in [
-        (POSITION, true),
-        (TEXT_COLOR, true),
-        (BORDER_COLOR, true),
-        (ACCENT, false),
-        (MARGIN_TOP, true),
-        (MARGIN_LEFT, true),
-        (DESIGN_WIDTH, false),
-        (HEADLINE, false),
-        ("", false),
-        ("Accent", false),
-        ("--text-color", false),
-        ("data-position", false),
-    ] {
-        assert_eq!(
-            PAGE_CONTRACT.applies_config_key(key),
-            applied,
-            "applies_config_key({key:?})"
-        );
-    }
+#[rstest]
+#[case::position(POSITION, true)]
+#[case::text_color(TEXT_COLOR, true)]
+#[case::border_color(BORDER_COLOR, true)]
+#[case::accent(ACCENT, false)]
+#[case::margin_top(MARGIN_TOP, true)]
+#[case::margin_left(MARGIN_LEFT, true)]
+#[case::design_width(DESIGN_WIDTH, false)]
+#[case::headline(HEADLINE, false)]
+#[case::empty("", false)]
+#[case::titlecase_accent("Accent", false)]
+#[case::property_name("--text-color", false)]
+#[case::attribute_name("data-position", false)]
+fn applies_config_key(#[case] key: &str, #[case] applied: bool) {
+    assert_eq!(PAGE_CONTRACT.applies_config_key(key), applied);
 }
 
 #[test]
-fn every_look_declares_exactly_the_content_keys_its_page_can_receive() {
+fn look_content_keys_match_receivable_keys() {
     for descriptor in registry().all() {
         let declared: BTreeSet<String> = look_contract(descriptor)
             .content_keys
@@ -261,7 +256,7 @@ fn every_look_declares_exactly_the_content_keys_its_page_can_receive() {
 }
 
 #[test]
-fn a_look_lists_its_own_config_keys_in_descriptor_order_without_the_ones_the_runtime_applies() {
+fn look_config_keys_exclude_runtime_applied() {
     let mut runtime_applied_seen = 0;
     for descriptor in registry().all() {
         let mut expected = Vec::new();
@@ -294,7 +289,7 @@ fn a_look_lists_its_own_config_keys_in_descriptor_order_without_the_ones_the_run
 }
 
 #[test]
-fn the_chat_look_declares_the_platform_content_key() {
+fn chat_content_keys_include_platform() {
     let reg = registry();
     let chat = reg.get(CHAT_KIND).expect("the chat kind is registered");
 
@@ -302,7 +297,7 @@ fn the_chat_look_declares_the_platform_content_key() {
 }
 
 #[test]
-fn the_chat_look_listens_for_avatar_frames_through_the_declared_avatar_function() {
+fn chat_calls_avatar_function() {
     let reg = registry();
     let chat = reg.get(CHAT_KIND).expect("the chat kind is registered");
     let declared = PAGE_CONTRACT

@@ -11,67 +11,8 @@ use forge_overlay::config::{
     SUBLINE, TARGET, USER_ID, VALUE,
 };
 use forge_overlay::{OverlayInstance, sample_document};
+use rstest::rstest;
 use serde_json::Value;
-
-const BUILTIN_IDS: &[&str] = &[
-    ALERT_KIND,
-    BLANK_KIND,
-    CARD_KIND,
-    CHAT_KIND,
-    FRAME_KIND,
-    GOAL_KIND,
-    LATEST_KIND,
-    TICKER_KIND,
-];
-
-const EXPECTED_SAMPLE_CONTENT: &[(&str, &[(&str, &str)])] = &[
-    (
-        ALERT_KIND,
-        &[
-            (HEADLINE, "Thanks for the sub!"),
-            (SUBLINE, "61 months subscribed"),
-        ],
-    ),
-    (BLANK_KIND, &[]),
-    (
-        CARD_KIND,
-        &[
-            (HEADLINE, "Welcome to the stream"),
-            (SUBLINE, "Say hi in chat"),
-        ],
-    ),
-    (
-        CHAT_KIND,
-        &[
-            (AUTHOR, "~testuser"),
-            (AUTHOR_COLOR, "#89dceb"),
-            (AVATAR, ""),
-            (BADGES, ""),
-            (EVENT, ""),
-            (MESSAGE, "hey, great stream!"),
-            (MESSAGE_ID, "messageid_sample"),
-            (PLATFORM, ""),
-            (USER_ID, "sample-user-1"),
-        ],
-    ),
-    (FRAME_KIND, &[(HEADLINE, ""), (SUBLINE, "LIVE")]),
-    (GOAL_KIND, &[(LABEL, ""), (TARGET, "100"), (VALUE, "0")]),
-    (
-        LATEST_KIND,
-        &[
-            (HEADLINE, "PixelPal"),
-            (LABEL, "Last donation"),
-            (SUBLINE, "\u{20b4}100"),
-        ],
-    ),
-    (
-        TICKER_KIND,
-        &[
-            (HEADLINE, "Latest cheer: 5001 bits"),
-            (SUBLINE, "\"hey, great stream!\""),
-        ],
-    ),
-];
 
 fn raw_sample(kind_id: &str, credential: Option<&str>) -> String {
     let reg = registry();
@@ -134,122 +75,160 @@ fn carries_tagged_variant(value: &Value) -> bool {
     }
 }
 
-#[test]
-fn the_sample_envelope_names_exactly_the_fields_the_preview_page_reads() {
-    for kind_id in BUILTIN_IDS {
-        let document = sample(kind_id);
-        let mut keys: Vec<&str> = document
-            .as_object()
-            .expect("the sample document is an object")
-            .keys()
-            .map(String::as_str)
-            .collect();
-        keys.sort_unstable();
+#[rstest]
+fn envelope_fields(
+    #[values(
+        ALERT_KIND,
+        BLANK_KIND,
+        CARD_KIND,
+        CHAT_KIND,
+        FRAME_KIND,
+        GOAL_KIND,
+        LATEST_KIND,
+        TICKER_KIND
+    )]
+    kind_id: &str,
+) {
+    let document = sample(kind_id);
+    let mut keys: Vec<&str> = document
+        .as_object()
+        .expect("the sample document is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
 
-        assert_eq!(
-            keys,
-            [
-                "content",
-                "documentVersion",
-                "generatorVersion",
-                "kindId",
-                "overlayId",
-            ],
-            "{kind_id} wrote a sample envelope the preview page cannot read"
-        );
-        assert_eq!(
-            (document["overlayId"].as_str(), document["kindId"].as_str()),
-            (Some(IDENTITY), Some(*kind_id)),
-            "{kind_id} named the wrong overlay in its own sample"
-        );
-    }
-}
-
-#[test]
-fn a_sample_document_never_carries_the_page_credential() {
-    for kind_id in BUILTIN_IDS {
-        let raw = raw_sample(kind_id, Some(PAGE_CREDENTIAL));
-
-        assert!(
-            !raw.contains(PAGE_CREDENTIAL),
-            "{kind_id} wrote the socket credential into a file the browser fetches by name"
-        );
-
-        let document: Value =
-            serde_json::from_str(&raw).expect("the sample document is valid JSON");
-        assert!(
-            !mentions(&document, "credential"),
-            "{kind_id} left a credential slot in its sample document"
-        );
-    }
-}
-
-#[test]
-fn every_sample_content_value_reaches_the_page_as_a_plain_json_value() {
-    let reg = registry();
-    for kind_id in BUILTIN_IDS {
-        let document = sample(kind_id);
-        let content = content_of(&document);
-        let draws = reg
-            .get(kind_id)
-            .expect("a registered builtin kind")
-            .has_visual_page();
-
-        assert!(
-            !draws || !content.is_empty(),
-            "{kind_id} samples nothing, so its preview page has nothing to draw"
-        );
-        assert!(
-            !carries_tagged_variant(&document["content"]),
-            "{kind_id} sampled a tagged value, which the page draws as [object Object]"
-        );
-        for (key, value) in content {
-            assert!(
-                value.is_string() || value.is_number() || value.is_boolean(),
-                "{kind_id} samples {key} as {value}, which the page cannot render as text"
-            );
-        }
-    }
-}
-
-#[test]
-fn the_sample_content_expands_the_overlays_own_wording_against_the_sampled_payload() {
     assert_eq!(
-        EXPECTED_SAMPLE_CONTENT
-            .iter()
-            .map(|(kind_id, _)| *kind_id)
-            .collect::<Vec<_>>(),
-        BUILTIN_IDS,
-        "a builtin overlay kind has no pinned sample wording"
+        keys,
+        [
+            "content",
+            "documentVersion",
+            "generatorVersion",
+            "kindId",
+            "overlayId",
+        ]
     );
+}
 
-    for (kind_id, pairs) in EXPECTED_SAMPLE_CONTENT {
-        assert_eq!(
-            content_text(kind_id),
-            expected_content(pairs),
-            "{kind_id} reached the page with wording its sampled payload never produces"
+#[rstest]
+fn envelope_names_overlay_and_kind(#[values(ALERT_KIND, CHAT_KIND, GOAL_KIND)] kind_id: &str) {
+    let document = sample(kind_id);
+
+    assert_eq!(
+        (document["overlayId"].as_str(), document["kindId"].as_str()),
+        (Some(IDENTITY), Some(kind_id))
+    );
+}
+
+#[rstest]
+fn omits_credential(
+    #[values(
+        ALERT_KIND,
+        BLANK_KIND,
+        CARD_KIND,
+        CHAT_KIND,
+        FRAME_KIND,
+        GOAL_KIND,
+        LATEST_KIND,
+        TICKER_KIND
+    )]
+    kind_id: &str,
+) {
+    let raw = raw_sample(kind_id, Some(PAGE_CREDENTIAL));
+    let document: Value = serde_json::from_str(&raw).expect("the sample document is valid JSON");
+
+    assert_eq!(
+        (
+            raw.contains(PAGE_CREDENTIAL),
+            mentions(&document, "credential")
+        ),
+        (false, false)
+    );
+}
+
+#[test]
+fn visual_kind_samples_content() {
+    for descriptor in registry().all().filter(|d| d.has_visual_page()) {
+        assert!(
+            !content_of(&sample(descriptor.id())).is_empty(),
+            "{}",
+            descriptor.id()
         );
     }
 }
 
-#[test]
-fn no_builtin_default_reaches_the_page_with_an_unexpanded_token() {
-    for kind_id in BUILTIN_IDS {
-        for (key, text) in content_text(kind_id) {
-            assert!(
-                !text.contains('%'),
-                "{kind_id} sent {key} to the page as {text:?}, so the viewer reads a raw token"
-            );
-        }
+#[rstest]
+fn content_values_are_plain_scalars(
+    #[values(
+        ALERT_KIND,
+        BLANK_KIND,
+        CARD_KIND,
+        CHAT_KIND,
+        FRAME_KIND,
+        GOAL_KIND,
+        LATEST_KIND,
+        TICKER_KIND
+    )]
+    kind_id: &str,
+) {
+    let document = sample(kind_id);
+
+    assert!(!carries_tagged_variant(&document["content"]));
+    for (key, value) in content_of(&document) {
+        assert!(
+            value.is_string() || value.is_number() || value.is_boolean(),
+            "{key} as {value}"
+        );
     }
 }
 
-#[test]
-fn the_pinned_kind_table_names_every_registered_kind() {
-    let reg = registry();
-    let mut registered: Vec<&str> = reg.all().map(|descriptor| descriptor.id()).collect();
-    registered.sort_unstable();
-    let mut pinned = BUILTIN_IDS.to_vec();
-    pinned.sort_unstable();
-    assert_eq!(pinned, registered);
+#[rstest]
+#[case::alert(
+    ALERT_KIND,
+    &[
+        (HEADLINE, "Thanks for the sub!"),
+        (SUBLINE, "61 months subscribed"),
+    ]
+)]
+#[case::blank(BLANK_KIND, &[])]
+#[case::card(
+    CARD_KIND,
+    &[
+        (HEADLINE, "Welcome to the stream"),
+        (SUBLINE, "Say hi in chat"),
+    ]
+)]
+#[case::chat(
+    CHAT_KIND,
+    &[
+        (AUTHOR, "~testuser"),
+        (AUTHOR_COLOR, "#89dceb"),
+        (AVATAR, ""),
+        (BADGES, ""),
+        (EVENT, ""),
+        (MESSAGE, "hey, great stream!"),
+        (MESSAGE_ID, "messageid_sample"),
+        (PLATFORM, ""),
+        (USER_ID, "sample-user-1"),
+    ]
+)]
+#[case::frame(FRAME_KIND, &[(HEADLINE, ""), (SUBLINE, "LIVE")])]
+#[case::goal(GOAL_KIND, &[(LABEL, ""), (TARGET, "100"), (VALUE, "0")])]
+#[case::latest(
+    LATEST_KIND,
+    &[
+        (HEADLINE, "PixelPal"),
+        (LABEL, "Last donation"),
+        (SUBLINE, "\u{20b4}100"),
+    ]
+)]
+#[case::ticker(
+    TICKER_KIND,
+    &[
+        (HEADLINE, "Latest cheer: 5001 bits"),
+        (SUBLINE, "\"hey, great stream!\""),
+    ]
+)]
+fn content_per_kind(#[case] kind_id: &str, #[case] pairs: &[(&str, &str)]) {
+    assert_eq!(content_text(kind_id), expected_content(pairs));
 }

@@ -528,6 +528,7 @@ fn fill_of(shape: PreviewShape, config: &OverlayConfig) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use forge_types::Variant;
+    use rstest::rstest;
 
     use super::*;
     use crate::catalog::descriptor::OverlayKindDescriptor;
@@ -537,169 +538,7 @@ mod tests {
         OverlayConfig::from([(key.to_owned(), config::text(value))])
     }
 
-    fn appearance(key: &str, value: &str) -> PreviewComposition {
-        compose(
-            PreviewShape::Strip,
-            None,
-            &OverlayConfig::from([(key.to_owned(), config::text(value))]),
-        )
-    }
-
-    #[test]
-    fn every_offered_accent_maps_to_its_own_swatch() {
-        let accents: Vec<PreviewAccent> = config::ACCENT_OPTIONS
-            .iter()
-            .map(|name| appearance(config::TEXT_COLOR, name).text_color)
-            .collect();
-
-        for (index, accent) in accents.iter().enumerate() {
-            for (other_index, other) in accents.iter().enumerate().skip(index + 1) {
-                assert_ne!(
-                    accent,
-                    other,
-                    "accents {:?} and {:?} both render the same swatch",
-                    config::ACCENT_OPTIONS[index],
-                    config::ACCENT_OPTIONS[other_index]
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn text_and_border_colors_are_read_from_their_own_keys() {
-        let composition = compose(
-            PreviewShape::Strip,
-            None,
-            &OverlayConfig::from([
-                (config::TEXT_COLOR.to_owned(), config::text("red")),
-                (config::BORDER_COLOR.to_owned(), config::text("sky")),
-            ]),
-        );
-
-        assert_eq!(
-            (composition.text_color, composition.border_color),
-            (PreviewAccent::Red, PreviewAccent::Sky)
-        );
-    }
-
-    #[test]
-    fn a_look_that_keeps_position_places_each_offered_edge_on_its_own_side() {
-        for shape in [PreviewShape::MessageFeed, PreviewShape::BorderedFrame] {
-            for (stored, expected) in [
-                (config::POSITION_TOP, PreviewPosition::Top),
-                (config::POSITION_BOTTOM, PreviewPosition::Bottom),
-            ] {
-                let config =
-                    OverlayConfig::from([(config::POSITION.to_owned(), config::text(stored))]);
-
-                assert_eq!(
-                    compose(shape, None, &config).position,
-                    expected,
-                    "{shape:?} placed {stored:?} on the wrong edge"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_look_that_keeps_position_falls_back_to_the_bottom_edge_for_anything_else() {
-        for shape in [PreviewShape::MessageFeed, PreviewShape::BorderedFrame] {
-            for (label, config) in [
-                ("absent", OverlayConfig::new()),
-                ("the retired center", one_text(config::POSITION, "center")),
-                (
-                    "written by a newer build",
-                    one_text(config::POSITION, "diagonal"),
-                ),
-                (
-                    "stored with the wrong type",
-                    OverlayConfig::from([(config::POSITION.to_owned(), Variant::Int(0))]),
-                ),
-            ] {
-                assert_eq!(
-                    compose(shape, None, &config).position,
-                    PreviewPosition::Bottom,
-                    "{shape:?} with a position {label}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_look_without_position_centers_whatever_position_an_older_record_still_holds() {
-        for shape in [
-            PreviewShape::BadgeBanner,
-            PreviewShape::Strip,
-            PreviewShape::ProgressBar,
-        ] {
-            for stored in [config::POSITION_TOP, config::POSITION_BOTTOM, "center"] {
-                assert_eq!(
-                    compose(shape, None, &one_text(config::POSITION, stored)).position,
-                    PreviewPosition::Center,
-                    "{shape:?} still placed itself by a stored {stored:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn appearance_values_this_build_does_not_know_fall_back_to_the_neutral_look() {
-        for (label, config) in [
-            ("absent", OverlayConfig::new()),
-            (
-                "written by a newer build",
-                OverlayConfig::from([
-                    (config::TEXT_COLOR.to_owned(), config::text("teal")),
-                    (config::BORDER_COLOR.to_owned(), config::text("teal")),
-                    (config::FONT.to_owned(), config::text("Comic Sans")),
-                ]),
-            ),
-            (
-                "stored with the wrong type",
-                OverlayConfig::from([
-                    (config::TEXT_COLOR.to_owned(), Variant::Int(3)),
-                    (config::BORDER_COLOR.to_owned(), Variant::Int(3)),
-                    (config::FONT.to_owned(), Variant::Bool(true)),
-                ]),
-            ),
-        ] {
-            let composition = compose(PreviewShape::Strip, None, &config);
-
-            assert_eq!(
-                (composition.text_color, composition.border_color),
-                (PreviewAccent::Mauve, PreviewAccent::Mauve),
-                "colors {label}"
-            );
-            assert_eq!(composition.font, PreviewFont::Sans, "font {label}");
-        }
-    }
-
-    #[test]
-    fn only_non_empty_lines_are_composed_and_the_headline_leads() {
-        for (label, config, expected) in [
-            (
-                "both lines set",
-                AlertOverlayKind.default_config(),
-                vec![PreviewLineRole::Headline, PreviewLineRole::Subline],
-            ),
-            (
-                "empty headline",
-                FrameOverlayKind.default_config(),
-                vec![PreviewLineRole::Subline],
-            ),
-            ("nothing set", OverlayConfig::new(), Vec::new()),
-        ] {
-            let roles: Vec<PreviewLineRole> = compose(PreviewShape::Strip, None, &config)
-                .lines
-                .iter()
-                .map(|line| line.role)
-                .collect();
-
-            assert_eq!(roles, expected, "{label}");
-        }
-    }
-
-    fn every_vocabulary(pairs: &[(&str, &str)]) -> OverlayConfig {
+    fn texts(pairs: &[(&str, &str)]) -> OverlayConfig {
         pairs
             .iter()
             .map(|(key, value)| ((*key).to_owned(), config::text(value)))
@@ -714,161 +553,323 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn each_shape_reads_the_content_keys_its_own_kind_declares() {
-        let config = every_vocabulary(&[
-            (config::HEADLINE, "Thanks for the sub!"),
-            (config::SUBLINE, "Three months subscribed"),
-            (config::AUTHOR, "PixelPal"),
-            (config::MESSAGE, "hey chat!"),
-            (config::LABEL, "Sub goal"),
-            (config::VALUE, "42"),
-            (config::TARGET, "100"),
-        ]);
+    mod colors {
+        use super::*;
 
-        for (shape, expected) in [
-            (PreviewShape::MessageFeed, vec!["PixelPal", "hey chat!"]),
-            (PreviewShape::ProgressBar, vec!["Sub goal", "42 / 100"]),
-            (
-                PreviewShape::BadgeBanner,
-                vec!["Thanks for the sub!", "Three months subscribed"],
-            ),
-        ] {
+        #[test]
+        fn each_offered_accent_maps_to_distinct_swatch() {
+            let accents: Vec<PreviewAccent> = config::ACCENT_OPTIONS
+                .iter()
+                .map(|name| {
+                    compose(
+                        PreviewShape::Strip,
+                        None,
+                        &one_text(config::TEXT_COLOR, name),
+                    )
+                    .text_color
+                })
+                .collect();
+
+            for (index, accent) in accents.iter().enumerate() {
+                for other in accents.iter().skip(index + 1) {
+                    assert_ne!(accent, other, "{:?}", config::ACCENT_OPTIONS[index]);
+                }
+            }
+        }
+
+        #[test]
+        fn read_from_their_own_keys() {
+            let config = texts(&[(config::TEXT_COLOR, "red"), (config::BORDER_COLOR, "sky")]);
+
+            let composition = compose(PreviewShape::Strip, None, &config);
+
             assert_eq!(
-                line_texts(shape, &config),
-                expected,
-                "{shape:?} composed its lines from keys its kind never declares"
+                (composition.text_color, composition.border_color),
+                (PreviewAccent::Red, PreviewAccent::Sky)
             );
         }
     }
 
-    #[test]
-    fn a_progress_tally_is_dropped_unless_both_of_its_numbers_are_set() {
-        for (value, target, expected) in [
-            ("42", "100", vec!["Sub goal", "42 / 100"]),
-            ("", "100", vec!["Sub goal"]),
-            ("42", "", vec!["Sub goal"]),
-            ("", "", vec!["Sub goal"]),
-        ] {
-            let config = every_vocabulary(&[
+    mod position {
+        use super::*;
+
+        #[rstest]
+        #[case::feed_top(PreviewShape::MessageFeed, config::POSITION_TOP, PreviewPosition::Top)]
+        #[case::feed_bottom(
+            PreviewShape::MessageFeed,
+            config::POSITION_BOTTOM,
+            PreviewPosition::Bottom
+        )]
+        #[case::frame_top(
+            PreviewShape::BorderedFrame,
+            config::POSITION_TOP,
+            PreviewPosition::Top
+        )]
+        #[case::frame_bottom(
+            PreviewShape::BorderedFrame,
+            config::POSITION_BOTTOM,
+            PreviewPosition::Bottom
+        )]
+        fn positioned_shape_places_stored_edge(
+            #[case] shape: PreviewShape,
+            #[case] stored: &str,
+            #[case] expected: PreviewPosition,
+        ) {
+            assert_eq!(
+                compose(shape, None, &one_text(config::POSITION, stored)).position,
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::absent(OverlayConfig::new())]
+        #[case::retired_center(one_text(config::POSITION, "center"))]
+        #[case::unknown_value(one_text(config::POSITION, "diagonal"))]
+        #[case::wrong_type(OverlayConfig::from([(config::POSITION.to_owned(), Variant::Int(0))]))]
+        fn positioned_shape_falls_back_to_bottom(
+            #[case] config: OverlayConfig,
+            #[values(PreviewShape::MessageFeed, PreviewShape::BorderedFrame)] shape: PreviewShape,
+        ) {
+            assert_eq!(
+                compose(shape, None, &config).position,
+                PreviewPosition::Bottom
+            );
+        }
+
+        #[rstest]
+        fn unpositioned_shape_centers_stored_position(
+            #[values(
+                PreviewShape::BadgeBanner,
+                PreviewShape::Strip,
+                PreviewShape::ProgressBar
+            )]
+            shape: PreviewShape,
+            #[values(config::POSITION_TOP, config::POSITION_BOTTOM, "center")] stored: &str,
+        ) {
+            assert_eq!(
+                compose(shape, None, &one_text(config::POSITION, stored)).position,
+                PreviewPosition::Center
+            );
+        }
+    }
+
+    mod appearance {
+        use super::*;
+
+        fn unknown_values() -> OverlayConfig {
+            texts(&[
+                (config::TEXT_COLOR, "teal"),
+                (config::BORDER_COLOR, "teal"),
+                (config::FONT, "Comic Sans"),
+            ])
+        }
+
+        fn wrong_types() -> OverlayConfig {
+            OverlayConfig::from([
+                (config::TEXT_COLOR.to_owned(), Variant::Int(3)),
+                (config::BORDER_COLOR.to_owned(), Variant::Int(3)),
+                (config::FONT.to_owned(), Variant::Bool(true)),
+            ])
+        }
+
+        #[rstest]
+        #[case::absent(OverlayConfig::new())]
+        #[case::unknown_value(unknown_values())]
+        #[case::wrong_type(wrong_types())]
+        fn colors_fall_back_to_neutral_accent(#[case] config: OverlayConfig) {
+            let composition = compose(PreviewShape::Strip, None, &config);
+
+            assert_eq!(
+                (composition.text_color, composition.border_color),
+                (PreviewAccent::Mauve, PreviewAccent::Mauve)
+            );
+        }
+
+        #[rstest]
+        #[case::absent(OverlayConfig::new())]
+        #[case::unknown_value(unknown_values())]
+        #[case::wrong_type(wrong_types())]
+        fn font_falls_back_to_sans(#[case] config: OverlayConfig) {
+            assert_eq!(
+                compose(PreviewShape::Strip, None, &config).font,
+                PreviewFont::Sans
+            );
+        }
+    }
+
+    mod lines {
+        use super::*;
+
+        #[rstest]
+        #[case::both_set(
+            AlertOverlayKind.default_config(),
+            vec![PreviewLineRole::Headline, PreviewLineRole::Subline]
+        )]
+        #[case::empty_headline(FrameOverlayKind.default_config(), vec![PreviewLineRole::Subline])]
+        #[case::nothing_set(OverlayConfig::new(), Vec::new())]
+        fn composes_only_non_empty_lines_headline_first(
+            #[case] config: OverlayConfig,
+            #[case] expected: Vec<PreviewLineRole>,
+        ) {
+            let roles: Vec<PreviewLineRole> = compose(PreviewShape::Strip, None, &config)
+                .lines
+                .iter()
+                .map(|line| line.role)
+                .collect();
+
+            assert_eq!(roles, expected);
+        }
+
+        #[rstest]
+        #[case::message_feed(PreviewShape::MessageFeed, &["PixelPal", "hey chat!"])]
+        #[case::progress_bar(PreviewShape::ProgressBar, &["Sub goal", "42 / 100"])]
+        #[case::badge_banner(
+            PreviewShape::BadgeBanner,
+            &["Thanks for the sub!", "Three months subscribed"]
+        )]
+        fn shape_reads_its_kind_keys(#[case] shape: PreviewShape, #[case] expected: &[&str]) {
+            let config = texts(&[
+                (config::HEADLINE, "Thanks for the sub!"),
+                (config::SUBLINE, "Three months subscribed"),
+                (config::AUTHOR, "PixelPal"),
+                (config::MESSAGE, "hey chat!"),
+                (config::LABEL, "Sub goal"),
+                (config::VALUE, "42"),
+                (config::TARGET, "100"),
+            ]);
+
+            assert_eq!(line_texts(shape, &config), expected);
+        }
+
+        #[test]
+        fn keeps_tokens_unexpanded() {
+            let config = one_text(config::HEADLINE, "%user% just subscribed!");
+
+            let composition = compose(PreviewShape::Strip, None, &config);
+
+            assert_eq!(
+                composition.lines.first().map(|line| line.text.as_str()),
+                Some("%user% just subscribed!")
+            );
+        }
+    }
+
+    mod progress {
+        use super::*;
+
+        #[rstest]
+        #[case::both("42", "100", &["Sub goal", "42 / 100"])]
+        #[case::no_value("", "100", &["Sub goal"])]
+        #[case::no_target("42", "", &["Sub goal"])]
+        #[case::neither("", "", &["Sub goal"])]
+        fn drops_tally_unless_both_numbers_set(
+            #[case] value: &str,
+            #[case] target: &str,
+            #[case] expected: &[&str],
+        ) {
+            let config = texts(&[
                 (config::LABEL, "Sub goal"),
                 (config::VALUE, value),
                 (config::TARGET, target),
             ]);
 
-            assert_eq!(
-                line_texts(PreviewShape::ProgressBar, &config),
-                expected,
-                "value {value:?} and target {target:?} composed a half-written tally"
-            );
+            assert_eq!(line_texts(PreviewShape::ProgressBar, &config), expected);
         }
-    }
 
-    #[test]
-    fn a_progress_fill_is_a_clamped_share_and_stays_unset_when_it_cannot_be_read() {
-        for (value, target, expected, label) in [
-            ("25", "100", Some(0.25), "a share of the way there"),
-            (
-                "100",
-                "100",
-                Some(1.0),
-                "a value sitting exactly on the target",
-            ),
-            ("250", "100", Some(1.0), "a value past the target"),
-            ("-5", "100", Some(0.0), "a value below zero"),
-            (" 42 ", "100", Some(0.42), "numbers padded with spaces"),
-            ("42", "0", None, "a target of zero"),
-            ("42", "-100", None, "a target below zero"),
-            ("many", "100", None, "a value that is not a number"),
-            ("42", "lots", None, "a target that is not a number"),
-            ("", "100", None, "an unset value"),
-            ("42", "", None, "an unset target"),
-        ] {
-            let config = every_vocabulary(&[(config::VALUE, value), (config::TARGET, target)]);
+        #[rstest]
+        #[case::quarter("25", "100", 0.25)]
+        #[case::at_target("100", "100", 1.0)]
+        #[case::past_target("250", "100", 1.0)]
+        #[case::below_zero("-5", "100", 0.0)]
+        #[case::padded(" 42 ", "100", 0.42)]
+        fn fill_is_clamped_share(#[case] value: &str, #[case] target: &str, #[case] expected: f32) {
+            let config = texts(&[(config::VALUE, value), (config::TARGET, target)]);
 
             assert_eq!(
                 compose(PreviewShape::ProgressBar, None, &config).fill,
-                expected,
-                "{label} produced the wrong fill"
+                Some(expected)
             );
+        }
+
+        #[rstest]
+        #[case::zero_target("42", "0")]
+        #[case::negative_target("42", "-100")]
+        #[case::non_numeric_value("many", "100")]
+        #[case::non_numeric_target("42", "lots")]
+        #[case::unset_value("", "100")]
+        #[case::unset_target("42", "")]
+        fn fill_unset_when_unreadable(#[case] value: &str, #[case] target: &str) {
+            let config = texts(&[(config::VALUE, value), (config::TARGET, target)]);
+
+            assert_eq!(compose(PreviewShape::ProgressBar, None, &config).fill, None);
+        }
+
+        #[rstest]
+        fn fill_absent_for_shape_without_track(
+            #[values(
+                PreviewShape::BadgeBanner,
+                PreviewShape::BorderedFrame,
+                PreviewShape::MessageFeed,
+                PreviewShape::Strip
+            )]
+            shape: PreviewShape,
+        ) {
+            let config = texts(&[(config::VALUE, "42"), (config::TARGET, "100")]);
+
+            assert_eq!(compose(shape, None, &config).fill, None);
         }
     }
 
-    #[test]
-    fn a_shape_without_a_progress_track_reports_no_fill_even_when_the_numbers_are_there() {
-        let config = every_vocabulary(&[(config::VALUE, "42"), (config::TARGET, "100")]);
+    mod message_feed {
+        use super::*;
 
-        for shape in [
-            PreviewShape::BadgeBanner,
-            PreviewShape::BorderedFrame,
-            PreviewShape::MessageFeed,
-            PreviewShape::Strip,
-        ] {
-            assert_eq!(
-                compose(shape, None, &config).fill,
-                None,
-                "{shape:?} draws no track, so a fill would be rendered nowhere"
-            );
-        }
-    }
-
-    #[test]
-    fn line_text_keeps_its_variable_tokens_unexpanded() {
-        let config = OverlayConfig::from([(
-            config::HEADLINE.to_owned(),
-            config::text("%user% just subscribed!"),
-        )]);
-
-        let composition = compose(PreviewShape::Strip, None, &config);
-
-        assert_eq!(
-            composition.lines.first().map(|line| line.text.as_str()),
-            Some("%user% just subscribed!"),
-            "expanding tokens is the caller's job, not the preview's"
-        );
-    }
-
-    #[test]
-    fn a_message_feed_carries_the_name_color_the_page_would_set_on_the_author() {
-        for (stored, expected) in [
-            ("#102030", Some([0x10, 0x20, 0x30])),
-            (" #102030 ", Some([0x10, 0x20, 0x30])),
-            ("", None),
-            ("%user_color%", None),
-        ] {
+        #[rstest]
+        #[case::hex("#102030", Some([0x10, 0x20, 0x30]))]
+        #[case::padded_hex(" #102030 ", Some([0x10, 0x20, 0x30]))]
+        #[case::empty("", None)]
+        #[case::unexpanded_token("%user_color%", None)]
+        fn author_ink_follows_stored_color(
+            #[case] stored: &str,
+            #[case] expected: Option<[u8; 3]>,
+        ) {
             let config = one_text(config::AUTHOR_COLOR, stored);
 
             assert_eq!(
                 compose(PreviewShape::MessageFeed, None, &config).author_ink,
-                expected,
-                "{stored:?}"
+                expected
             );
+        }
+
+        #[test]
+        fn author_ink_absent_for_non_feed_shape() {
+            let config = one_text(config::AUTHOR_COLOR, "#102030");
+
             assert_eq!(compose(PreviewShape::Strip, None, &config).author_ink, None);
         }
-    }
 
-    #[test]
-    fn a_message_feed_composes_its_badges_as_the_label_line() {
-        let config = OverlayConfig::from([
-            (config::BADGES.to_owned(), config::text("mod")),
-            (config::AUTHOR.to_owned(), config::text("PixelPal")),
-            (config::MESSAGE.to_owned(), config::text("hey")),
-        ]);
+        #[test]
+        fn composes_badges_as_label_line() {
+            let config = texts(&[
+                (config::BADGES, "mod"),
+                (config::AUTHOR, "PixelPal"),
+                (config::MESSAGE, "hey"),
+            ]);
 
-        let lines: Vec<(PreviewLineRole, String)> =
-            compose(PreviewShape::MessageFeed, None, &config)
-                .lines
-                .into_iter()
-                .map(|line| (line.role, line.text))
-                .collect();
+            let lines: Vec<(PreviewLineRole, String)> =
+                compose(PreviewShape::MessageFeed, None, &config)
+                    .lines
+                    .into_iter()
+                    .map(|line| (line.role, line.text))
+                    .collect();
 
-        assert_eq!(
-            lines,
-            vec![
-                (PreviewLineRole::Label, "mod".to_owned()),
-                (PreviewLineRole::Headline, "PixelPal".to_owned()),
-                (PreviewLineRole::Subline, "hey".to_owned()),
-            ]
-        );
+            assert_eq!(
+                lines,
+                vec![
+                    (PreviewLineRole::Label, "mod".to_owned()),
+                    (PreviewLineRole::Headline, "PixelPal".to_owned()),
+                    (PreviewLineRole::Subline, "hey".to_owned()),
+                ]
+            );
+        }
     }
 }

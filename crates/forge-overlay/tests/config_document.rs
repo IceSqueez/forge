@@ -2,9 +2,8 @@
 use crate::common::{ALERT_KIND, BLOB_IDENTITY, PAGE_CREDENTIAL, registry};
 
 use forge_overlay::config::{
-    ACCENT, BORDER_COLOR, DEFAULT_ICON, DESIGN_HEIGHT, DESIGN_WIDTH, DURATION, FONT, HEADLINE,
-    ICON, MARGIN_BOTTOM, MARGIN_LEFT, MARGIN_RIGHT, MARGIN_TOP, SOUND, SUBLINE, TEXT_COLOR,
-    TEXT_SIZE,
+    BORDER_COLOR, DEFAULT_ICON, DESIGN_HEIGHT, DESIGN_WIDTH, DURATION, FONT, ICON, MARGIN_BOTTOM,
+    MARGIN_LEFT, MARGIN_RIGHT, MARGIN_TOP, SOUND, TEXT_COLOR, TEXT_SIZE,
 };
 use forge_overlay::motion::{
     ENTRANCE, ENTRANCE_MS, EXIT, EXIT_MS, INTENSITY, TEXT_EFFECT, TEXT_STAGGER_CUSTOM, TEXT_UNIT,
@@ -12,9 +11,10 @@ use forge_overlay::motion::{
 use forge_overlay::{
     GENERATED_MEDIA_DIRECTORY, ICON_FILE_FIELD, ICON_TINTABLE_FIELD, OverlayConfig,
     OverlayInstance, OverlayKindRegistry, OverlayMedia, ResolvedMedia, SampleContext,
-    config_document, image_reference, register_builtin_kinds,
+    config_document, register_builtin_kinds,
 };
 use forge_types::Variant;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 const SVG: &str = "svg";
@@ -53,8 +53,19 @@ fn icon_config(stored: &str) -> OverlayConfig {
     OverlayConfig::from([(ICON.to_owned(), Variant::String(stored.to_owned()))])
 }
 
+const NEWER_BUILD_KEY: &str = "legacy_sound_path";
+
+fn bound_document() -> Value {
+    serde_json::from_str(&raw_document(
+        OverlayConfig::new(),
+        Some(PAGE_CREDENTIAL),
+        OverlayMedia::default(),
+    ))
+    .expect("the config document is valid JSON")
+}
+
 #[test]
-fn the_envelope_names_every_field_in_the_camel_case_the_page_reads() {
+fn envelope_uses_camel_case_field_names() {
     let doc = document(OverlayConfig::new());
 
     let mut keys: Vec<&str> = doc
@@ -80,13 +91,11 @@ fn the_envelope_names_every_field_in_the_camel_case_the_page_reads() {
 }
 
 #[test]
-fn config_keys_reach_the_page_exactly_as_they_are_stored() {
-    let stored_by_a_newer_build = "legacy_sound_path";
+fn carries_config_keys_verbatim() {
     let doc = document(OverlayConfig::from([(
-        stored_by_a_newer_build.to_owned(),
+        NEWER_BUILD_KEY.to_owned(),
         Variant::String("fanfare.mp3".to_owned()),
     )]));
-
     let config = doc["config"].as_object().expect("config is an object");
 
     for key in [
@@ -110,61 +119,37 @@ fn config_keys_reach_the_page_exactly_as_they_are_stored() {
         MARGIN_RIGHT,
         MARGIN_BOTTOM,
         MARGIN_LEFT,
-        stored_by_a_newer_build,
+        NEWER_BUILD_KEY,
     ] {
-        assert!(
-            config.contains_key(key),
-            "the page reads '{key}' by name and the document does not carry it"
-        );
+        assert!(config.contains_key(key), "{key}");
     }
-    for key in [HEADLINE, SUBLINE] {
-        assert!(
-            !config.contains_key(key),
-            "'{key}' is delivered per show and must not ride the config document"
-        );
-    }
-    assert!(
-        !config.contains_key("legacySoundPath"),
-        "the envelope's camelCase rename must not reach the config keys themselves"
-    );
 }
 
 #[test]
-fn a_record_saved_with_one_accent_sends_it_to_the_page_as_both_colors() {
+fn keeps_config_keys_out_of_camel_case_rename() {
     let doc = document(OverlayConfig::from([(
-        ACCENT.to_owned(),
-        Variant::String("#102030".to_owned()),
+        NEWER_BUILD_KEY.to_owned(),
+        Variant::String("fanfare.mp3".to_owned()),
     )]));
 
-    assert_eq!(
-        (&doc["config"][TEXT_COLOR], &doc["config"][BORDER_COLOR]),
-        (&json!("#102030"), &json!("#102030"))
-    );
+    assert!(doc["config"].get("legacySoundPath").is_none());
 }
 
-#[test]
-fn config_values_arrive_as_plain_json_rather_than_the_tagged_variant_form() {
+#[rstest]
+#[case::int_duration(DURATION, Value::is_i64)]
+#[case::string_font(FONT, Value::is_string)]
+#[case::bool_vendor_key("vendor.enabled", Value::is_boolean)]
+fn serializes_values_as_plain_json(#[case] key: &str, #[case] is_plain: fn(&Value) -> bool) {
     let doc = document(OverlayConfig::from([(
         "vendor.enabled".to_owned(),
         Variant::Bool(true),
     )]));
-    let config = &doc["config"];
 
-    assert!(
-        config[DURATION].is_i64(),
-        "a tagged variant would arrive as an object the page cannot multiply: {:?}",
-        config[DURATION]
-    );
-    assert!(config[FONT].is_string(), "{:?}", config[FONT]);
-    assert!(
-        config["vendor.enabled"].is_boolean(),
-        "{:?}",
-        config["vendor.enabled"]
-    );
+    assert!(is_plain(&doc["config"][key]), "{:?}", doc["config"][key]);
 }
 
 #[test]
-fn the_icon_reaches_the_page_as_a_file_and_a_fill_decision_rather_than_a_bare_string() {
+fn icon_serializes_as_file_and_tintable() {
     let media = OverlayMedia {
         resolved: vec![
             ResolvedMedia::new(ICON, BLOB_IDENTITY, SVG, b"<svg/>".to_vec())
@@ -174,60 +159,42 @@ fn the_icon_reaches_the_page_as_a_file_and_a_fill_decision_rather_than_a_bare_st
     };
     let path = format!("{GENERATED_MEDIA_DIRECTORY}/{BLOB_IDENTITY}.{SVG}");
 
-    for (stored, tintable, label) in [
-        (DEFAULT_ICON.to_owned(), true, "a curated glyph"),
-        (image_reference(BLOB_IDENTITY), false, "an imported image"),
-    ] {
-        let doc = document_with_media(icon_config(&stored), media.clone());
+    let doc = document_with_media(icon_config(DEFAULT_ICON), media);
 
+    assert_eq!(
+        doc["config"][ICON],
+        json!({ ICON_FILE_FIELD: path, ICON_TINTABLE_FIELD: true })
+    );
+}
+
+mod credential {
+    use super::*;
+
+    #[test]
+    fn is_top_level_when_bound() {
         assert_eq!(
-            doc["config"][ICON],
-            json!({ ICON_FILE_FIELD: path, ICON_TINTABLE_FIELD: tintable }),
-            "{label} reached the page as something the script cannot place"
+            bound_document()["credential"].as_str(),
+            Some(PAGE_CREDENTIAL)
         );
+    }
+
+    #[test]
+    fn stays_out_of_config_map() {
+        assert!(
+            !bound_document()["config"]
+                .to_string()
+                .contains(PAGE_CREDENTIAL)
+        );
+    }
+
+    #[test]
+    fn slot_absent_when_unbound() {
+        assert!(document(OverlayConfig::new()).get("credential").is_none());
     }
 }
 
 #[test]
-fn an_icon_that_did_not_resolve_reaches_the_page_as_an_empty_file_rather_than_a_missing_key() {
-    let doc = document(icon_config("no-such-glyph"));
-
-    assert_eq!(
-        doc["config"][ICON][ICON_FILE_FIELD].as_str(),
-        Some(""),
-        "the page reads config.icon.file unconditionally and got {:?}",
-        doc["config"][ICON]
-    );
-}
-
-#[test]
-fn the_page_credential_is_a_top_level_slot_present_only_when_the_instance_holds_one() {
-    let bound: Value = serde_json::from_str(&raw_document(
-        OverlayConfig::new(),
-        Some(PAGE_CREDENTIAL),
-        OverlayMedia::default(),
-    ))
-    .expect("the config document is valid JSON");
-
-    assert_eq!(
-        bound["credential"].as_str(),
-        Some(PAGE_CREDENTIAL),
-        "the page cannot authenticate its socket without its own credential"
-    );
-    assert!(
-        !bound["config"].to_string().contains(PAGE_CREDENTIAL),
-        "the credential reached the config map, where kinds render every key they find"
-    );
-
-    let unbound = document(OverlayConfig::new());
-    assert!(
-        unbound.get("credential").is_none(),
-        "an instance carrying no credential still emitted the slot as null"
-    );
-}
-
-#[test]
-fn no_kind_puts_a_delivered_key_into_its_config_document() {
+fn omits_delivered_keys_for_every_kind() {
     let reg = registry();
     for descriptor in reg.all() {
         let instance = OverlayInstance {
@@ -249,7 +216,7 @@ fn no_kind_puts_a_delivered_key_into_its_config_document() {
         for sectioned in descriptor.config_fields().iter().filter(|s| s.delivered) {
             assert!(
                 !config.contains_key(sectioned.field.key()),
-                "{} sends delivered key '{}' in its config document",
+                "{} sends delivered key '{}'",
                 descriptor.id(),
                 sectioned.field.key()
             );

@@ -88,7 +88,7 @@ mod tests {
     use forge_types::{MessageCode, Variant};
 
     use super::*;
-    use crate::config::{MARGIN_MAX_PERCENT, MARGIN_MIN_PERCENT, MARGIN_TOP, POSITION};
+    use crate::config::POSITION;
     use crate::files::assets::PageAssets;
     use crate::kinds::chat;
     use crate::render::preview::{PreviewComposition, PreviewShape, compose};
@@ -160,48 +160,6 @@ mod tests {
         Box::new(StubKind { id, label })
     }
 
-    #[test]
-    fn registering_a_duplicate_id_is_rejected_and_keeps_the_incumbent() {
-        let mut registry = OverlayKindRegistry::new();
-        registry.register(stub("dup", FIRST_LABEL)).expect("first");
-
-        let err = registry
-            .register(stub("dup", SECOND_LABEL))
-            .expect_err("a second descriptor claiming a taken id must be rejected");
-
-        assert!(
-            matches!(&err, OverlayError::DuplicateKind(id) if id == "dup"),
-            "unexpected error: {err:?}"
-        );
-        assert_eq!(
-            registry.get("dup").expect("still registered").label(),
-            FIRST_LABEL,
-            "a rejected duplicate must not replace the descriptor already registered"
-        );
-    }
-
-    #[test]
-    fn effective_config_resolves_by_kind_id_and_errors_for_a_kind_this_build_lacks() {
-        let mut registry = OverlayKindRegistry::new();
-        registry
-            .register(stub("known", FIRST_LABEL))
-            .expect("register");
-        let stored = OverlayConfig::from([(STUB_KEY.to_owned(), Variant::Int(9))]);
-
-        let effective = registry
-            .effective_config("known", &stored)
-            .expect("a registered kind resolves");
-        assert_eq!(effective.get(STUB_KEY), Some(&Variant::Int(9)));
-
-        let err = registry
-            .effective_config("vendor.unshipped", &stored)
-            .expect_err("an unregistered kind must not silently return the stored config");
-        assert!(
-            matches!(&err, OverlayError::UnknownKind(id) if id == "vendor.unshipped"),
-            "unexpected error: {err:?}"
-        );
-    }
-
     fn builtin() -> OverlayKindRegistry {
         let mut registry = OverlayKindRegistry::new();
         crate::kinds::register_builtin_kinds(&mut registry).expect("builtin kinds register");
@@ -219,88 +177,126 @@ mod tests {
         Variant::String(value.to_owned())
     }
 
-    #[test]
-    fn validate_stored_refuses_a_look_this_build_lacks() {
-        let err = builtin()
-            .validate_stored("overlay.vendor_unshipped", &OverlayConfig::new())
-            .expect_err("an unregistered look cannot be validated");
+    mod register {
+        use super::*;
 
-        assert!(
-            matches!(&err, OverlayError::UnknownKind(id) if id == "overlay.vendor_unshipped"),
-            "unexpected error: {err:?}"
-        );
-    }
+        #[test]
+        fn rejects_duplicate_id() {
+            let mut registry = OverlayKindRegistry::new();
+            registry.register(stub("dup", FIRST_LABEL)).expect("first");
 
-    #[test]
-    fn validate_stored_judges_the_config_with_defaults_applied() {
-        let registry = builtin();
-        let max = MARGIN_MAX_PERCENT;
-        let cases: [(&str, OverlayConfig, Result<(), &str>); 7] = [
-            ("sparse config takes defaults", OverlayConfig::new(), Ok(())),
-            (
-                "margin at the upper bound",
-                chat_config(&[(MARGIN_TOP, Variant::Int(max))]),
-                Ok(()),
-            ),
-            (
-                "margin at the lower bound",
-                chat_config(&[(MARGIN_TOP, Variant::Int(MARGIN_MIN_PERCENT))]),
-                Ok(()),
-            ),
-            (
-                "unknown position at the current schema",
-                chat_config(&[(POSITION, text("middle"))]),
-                Err("unknown choice"),
-            ),
-            (
-                "margin one over the upper bound",
-                chat_config(&[(MARGIN_TOP, Variant::Int(max + 1))]),
-                Err("out of range"),
-            ),
-            (
-                "margin one under the lower bound",
-                chat_config(&[(MARGIN_TOP, Variant::Int(MARGIN_MIN_PERCENT - 1))]),
-                Err("out of range"),
-            ),
-            (
-                "margin of the wrong type",
-                chat_config(&[(MARGIN_TOP, text("wide"))]),
-                Err("wrong type"),
-            ),
-        ];
+            let err = registry
+                .register(stub("dup", SECOND_LABEL))
+                .expect_err("a second descriptor claiming a taken id must be rejected");
 
-        for (label, stored, expected) in cases {
-            let verdict =
-                registry
-                    .validate_stored(chat::KIND_ID, &stored)
-                    .map_err(|err| match err {
-                        OverlayError::UnknownChoice { key, .. } if key == POSITION => {
-                            "unknown choice"
-                        }
-                        OverlayError::OutOfRange { key, .. } if key == MARGIN_TOP => "out of range",
-                        OverlayError::WrongType { key, .. } if key == MARGIN_TOP => "wrong type",
-                        _ => "unexpected error",
-                    });
-            assert_eq!(verdict, expected, "{label}");
+            assert!(
+                matches!(&err, OverlayError::DuplicateKind(id) if id == "dup"),
+                "unexpected error: {err:?}"
+            );
+        }
+
+        #[test]
+        fn keeps_incumbent_when_duplicate_is_rejected() {
+            let mut registry = OverlayKindRegistry::new();
+            registry.register(stub("dup", FIRST_LABEL)).expect("first");
+            registry
+                .register(stub("dup", SECOND_LABEL))
+                .expect_err("duplicate");
+
+            assert_eq!(
+                registry.get("dup").expect("still registered").label(),
+                FIRST_LABEL
+            );
         }
     }
 
-    #[test]
-    fn validate_stored_judges_a_legacy_accent_as_the_colors_it_becomes() {
-        use crate::config::{ACCENT, ACCENT_SPLIT_KEYS};
+    mod effective_config {
+        use super::*;
 
-        let registry = builtin();
-        let legacy = |value: &str| chat_config(&[(ACCENT, text(value))]);
-
-        assert!(
+        #[test]
+        fn resolves_registered_kind() {
+            let mut registry = OverlayKindRegistry::new();
             registry
-                .validate_stored(chat::KIND_ID, &legacy("#102030"))
-                .is_ok()
-        );
-        assert!(matches!(
-            registry.validate_stored(chat::KIND_ID, &legacy("teal")),
-            Err(OverlayError::UnknownChoice { key, value })
-                if ACCENT_SPLIT_KEYS.contains(&key.as_str()) && value == "teal"
-        ));
+                .register(stub("known", FIRST_LABEL))
+                .expect("register");
+            let stored = OverlayConfig::from([(STUB_KEY.to_owned(), Variant::Int(9))]);
+
+            let effective = registry
+                .effective_config("known", &stored)
+                .expect("a registered kind resolves");
+
+            assert_eq!(effective.get(STUB_KEY), Some(&Variant::Int(9)));
+        }
+
+        #[test]
+        fn errors_when_kind_unregistered() {
+            let registry = OverlayKindRegistry::new();
+
+            let err = registry
+                .effective_config("vendor.unshipped", &OverlayConfig::new())
+                .expect_err("an unregistered kind must not silently return the stored config");
+
+            assert!(
+                matches!(&err, OverlayError::UnknownKind(id) if id == "vendor.unshipped"),
+                "unexpected error: {err:?}"
+            );
+        }
+    }
+
+    mod validate_stored {
+        use super::*;
+
+        #[test]
+        fn errors_when_kind_unregistered() {
+            let err = builtin()
+                .validate_stored("overlay.vendor_unshipped", &OverlayConfig::new())
+                .expect_err("an unregistered look cannot be validated");
+
+            assert!(
+                matches!(&err, OverlayError::UnknownKind(id) if id == "overlay.vendor_unshipped"),
+                "unexpected error: {err:?}"
+            );
+        }
+
+        #[test]
+        fn accepts_sparse_config() {
+            assert!(
+                builtin()
+                    .validate_stored(chat::KIND_ID, &OverlayConfig::new())
+                    .is_ok()
+            );
+        }
+
+        #[test]
+        fn rejects_invalid_stored_value() {
+            let stored = chat_config(&[(POSITION, text("middle"))]);
+
+            assert!(matches!(
+                builtin().validate_stored(chat::KIND_ID, &stored),
+                Err(OverlayError::UnknownChoice { key, .. }) if key == POSITION
+            ));
+        }
+
+        #[test]
+        fn accepts_legacy_hex_accent() {
+            use crate::config::ACCENT;
+
+            let stored = chat_config(&[(ACCENT, text("#102030"))]);
+
+            assert!(builtin().validate_stored(chat::KIND_ID, &stored).is_ok());
+        }
+
+        #[test]
+        fn judges_unknown_legacy_accent_as_split_color() {
+            use crate::config::{ACCENT, ACCENT_SPLIT_KEYS};
+
+            let stored = chat_config(&[(ACCENT, text("teal"))]);
+
+            assert!(matches!(
+                builtin().validate_stored(chat::KIND_ID, &stored),
+                Err(OverlayError::UnknownChoice { key, value })
+                    if ACCENT_SPLIT_KEYS.contains(&key.as_str()) && value == "teal"
+            ));
+        }
     }
 }

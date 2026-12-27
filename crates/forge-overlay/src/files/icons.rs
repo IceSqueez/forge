@@ -1263,18 +1263,19 @@ pub const CURATED_ICONS: &[CuratedIcon] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::humanize;
+    mod humanize {
+        use rstest::rstest;
 
-    #[test]
-    fn a_glyph_name_reads_as_a_phrase_with_its_hyphens_spent_as_spaces() {
-        for (name, expected) in [
-            ("heart", "Heart"),
-            ("star-filled", "Star filled"),
-            ("device-gamepad-2", "Device gamepad 2"),
-            ("Compass", "Compass"),
-            ("", ""),
-        ] {
-            assert_eq!(humanize(name), expected, "name {name:?}");
+        use super::super::humanize;
+
+        #[rstest]
+        #[case::single_word("heart", "Heart")]
+        #[case::hyphenated("star-filled", "Star filled")]
+        #[case::trailing_number("device-gamepad-2", "Device gamepad 2")]
+        #[case::already_capitalized("Compass", "Compass")]
+        #[case::empty("", "")]
+        fn spends_hyphens_as_spaces_and_capitalizes(#[case] name: &str, #[case] expected: &str) {
+            assert_eq!(humanize(name), expected);
         }
     }
 }

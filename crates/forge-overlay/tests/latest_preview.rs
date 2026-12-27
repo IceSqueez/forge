@@ -4,6 +4,7 @@ use crate::common::{LATEST_KIND, registry};
 use forge_overlay::config::{HEADLINE, SLOT};
 use forge_overlay::{OverlayConfig, PreviewLineRole, PreviewMark, PreviewShape};
 use forge_types::{LATEST_DONATION_SLOT, NOW_PLAYING_SLOT, Variant};
+use rstest::rstest;
 
 fn latest_config(overrides: &[(&str, &str)]) -> OverlayConfig {
     let reg = registry();
@@ -22,15 +23,19 @@ fn preview(overrides: &[(&str, &str)]) -> forge_overlay::PreviewComposition {
 }
 
 #[test]
-fn the_latest_preview_draws_a_card_with_label_headline_and_subline_expanded_from_the_sample() {
-    let composition = preview(&[]);
+fn draws_latest_card_shape() {
+    assert_eq!(preview(&[]).shape, PreviewShape::LatestCard);
+}
 
-    assert_eq!(composition.shape, PreviewShape::LatestCard);
+#[test]
+fn expands_lines_from_sample() {
+    let composition = preview(&[]);
     let lines: Vec<(PreviewLineRole, &str)> = composition
         .lines
         .iter()
         .map(|line| (line.role, line.text.as_str()))
         .collect();
+
     assert_eq!(
         lines,
         vec![
@@ -42,28 +47,22 @@ fn the_latest_preview_draws_a_card_with_label_headline_and_subline_expanded_from
 }
 
 #[test]
-fn a_different_headline_template_changes_the_previewed_headline() {
+fn headline_follows_template() {
     let composition = preview(&[(HEADLINE, "%user_name% donated")]);
 
     let headline = composition
         .lines
         .iter()
         .find(|line| line.role == PreviewLineRole::Headline)
-        .expect("a headline line");
-    assert_eq!(headline.text, "PixelPal donated");
+        .map(|line| line.text.as_str());
+
+    assert_eq!(headline, Some("PixelPal donated"));
 }
 
-#[test]
-fn the_preview_mark_follows_the_slot_and_is_absent_for_a_slot_without_one() {
-    for (slot, expected) in [
-        (LATEST_DONATION_SLOT, Some(PreviewMark::Donation)),
-        (NOW_PLAYING_SLOT, Some(PreviewMark::NowPlaying)),
-        ("unknown_slot", None),
-    ] {
-        assert_eq!(
-            preview(&[(SLOT, slot)]).mark,
-            expected,
-            "mark for slot {slot:?}"
-        );
-    }
+#[rstest]
+#[case::donation(LATEST_DONATION_SLOT, Some(PreviewMark::Donation))]
+#[case::now_playing(NOW_PLAYING_SLOT, Some(PreviewMark::NowPlaying))]
+#[case::unknown("unknown_slot", None)]
+fn mark_for_slot(#[case] slot: &str, #[case] expected: Option<PreviewMark>) {
+    assert_eq!(preview(&[(SLOT, slot)]).mark, expected);
 }

@@ -69,6 +69,7 @@ impl RowRemoval {
 mod tests {
     use super::*;
     use forge_types::UserRemoval;
+    use rstest::rstest;
     use serde_json::json;
 
     fn remove_user(user_id: Option<&str>, removal: UserRemoval) -> ChatModerationAction {
@@ -79,25 +80,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_deleted_message_becomes_a_message_frame_for_its_platform() {
-        let removal = RowRemoval::from_moderation(
-            PlatformId::Kick,
-            &ChatModerationAction::DeleteMessage {
-                message_id: "m-1".to_owned(),
-            },
-        )
-        .expect("a delete names its message");
+    mod frame {
+        use super::*;
 
-        assert_eq!(
-            removal.frame(),
-            json!({"frame": "remove", "platform": "kick", "scope": "message", "messageId": "m-1"})
-        );
-    }
+        #[test]
+        fn delete_message_targets_message() {
+            let removal = RowRemoval::from_moderation(
+                PlatformId::Kick,
+                &ChatModerationAction::DeleteMessage {
+                    message_id: "m-1".to_owned(),
+                },
+            )
+            .expect("a delete names its message");
 
-    #[test]
-    fn a_timeout_and_a_ban_both_remove_the_viewer_by_id() {
-        for kind in [UserRemoval::Timeout, UserRemoval::Ban] {
+            assert_eq!(
+                removal.frame(),
+                json!({"frame": "remove", "platform": "kick", "scope": "message", "messageId": "m-1"})
+            );
+        }
+
+        #[rstest]
+        #[case::timeout(UserRemoval::Timeout)]
+        #[case::ban(UserRemoval::Ban)]
+        fn user_removal_targets_user(#[case] kind: UserRemoval) {
             let removal =
                 RowRemoval::from_moderation(PlatformId::YouTube, &remove_user(Some("UC1"), kind))
                     .expect("a removal with an id is mappable");
@@ -107,29 +112,28 @@ mod tests {
                 json!({"frame": "remove", "platform": "youtube", "scope": "user", "userId": "UC1"})
             );
         }
+
+        #[test]
+        fn clear_chat_targets_platform() {
+            let removal =
+                RowRemoval::from_moderation(PlatformId::Twitch, &ChatModerationAction::ClearChat)
+                    .expect("a clear needs no id");
+
+            assert_eq!(
+                removal.frame(),
+                json!({"frame": "remove", "platform": "twitch", "scope": "platform"})
+            );
+        }
     }
 
-    #[test]
-    fn a_cleared_chat_removes_the_whole_platform() {
-        let removal =
-            RowRemoval::from_moderation(PlatformId::Twitch, &ChatModerationAction::ClearChat)
-                .expect("a clear needs no id");
+    mod from_moderation {
+        use super::*;
 
-        assert_eq!(
-            removal.frame(),
-            json!({"frame": "remove", "platform": "twitch", "scope": "platform"})
-        );
-    }
-
-    #[test]
-    fn an_action_naming_nothing_removable_maps_to_no_frame() {
-        for action in [
-            ChatModerationAction::DeleteMessage {
-                message_id: String::new(),
-            },
-            remove_user(None, UserRemoval::Ban),
-            remove_user(Some(""), UserRemoval::Timeout),
-        ] {
+        #[rstest]
+        #[case::empty_message_id(ChatModerationAction::DeleteMessage { message_id: String::new() })]
+        #[case::missing_user_id(remove_user(None, UserRemoval::Ban))]
+        #[case::empty_user_id(remove_user(Some(""), UserRemoval::Timeout))]
+        fn returns_none_without_target(#[case] action: ChatModerationAction) {
             assert_eq!(
                 RowRemoval::from_moderation(PlatformId::Twitch, &action),
                 None

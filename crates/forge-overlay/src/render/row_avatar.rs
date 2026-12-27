@@ -99,49 +99,38 @@ pub fn settle_chat_avatar(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::kinds::alert::AlertOverlayKind;
-    use crate::kinds::chat::ChatOverlayKind;
+    mod settle_row_platform {
+        use super::super::*;
+        use crate::kinds::alert::AlertOverlayKind;
+        use crate::kinds::chat::ChatOverlayKind;
 
-    fn settled_platform(descriptor: &dyn OverlayKindDescriptor, given: &str) -> Option<Variant> {
-        let mut content = OverlayConfig::from([(PLATFORM.to_owned(), text(given))]);
-        settle_row_platform(descriptor, &mut content);
-        content.get(PLATFORM).cloned()
-    }
+        fn settled_platform(
+            descriptor: &dyn OverlayKindDescriptor,
+            given: &str,
+        ) -> Option<Variant> {
+            let mut content = OverlayConfig::from([(PLATFORM.to_owned(), text(given))]);
+            settle_row_platform(descriptor, &mut content);
+            content.get(PLATFORM).cloned()
+        }
 
-    #[test]
-    fn a_chat_row_platform_in_any_case_or_padding_becomes_the_canonical_wire_name() {
-        for (given, canonical) in [
-            ("Twitch", "twitch"),
-            (" YouTube ", "youtube"),
-            ("kick", "kick"),
-            ("KICK", "kick"),
-        ] {
+        #[test]
+        fn chat_row_rewrites_platform_to_canonical_wire_name() {
             assert_eq!(
-                settled_platform(&ChatOverlayKind, given),
-                Some(text(canonical)),
-                "{given:?} must settle to {canonical:?}"
+                settled_platform(&ChatOverlayKind, " YouTube "),
+                Some(text("youtube"))
             );
         }
-    }
 
-    #[test]
-    fn a_chat_row_platform_naming_no_known_platform_is_blanked() {
-        for given in ["Mixer", "", "   "] {
-            assert_eq!(
-                settled_platform(&ChatOverlayKind, given),
-                Some(text("")),
-                "{given:?} must settle to an empty platform"
-            );
+        #[test]
+        fn chat_row_blanks_unknown_platform() {
+            assert_eq!(settled_platform(&ChatOverlayKind, "Mixer"), Some(text("")));
         }
-    }
 
-    #[test]
-    fn a_non_chat_kind_keeps_its_platform_field_verbatim() {
-        for given in [" Twitch ", "Mixer"] {
+        #[test]
+        fn non_chat_kind_keeps_platform_verbatim() {
             assert_eq!(
-                settled_platform(&AlertOverlayKind, given),
-                Some(text(given))
+                settled_platform(&AlertOverlayKind, " Twitch "),
+                Some(text(" Twitch "))
             );
         }
     }

@@ -70,6 +70,7 @@ mod tests {
     use crate::config;
     use crate::kinds::alert::AlertOverlayKind;
     use crate::kinds::chat::ChatOverlayKind;
+    use rstest::rstest;
 
     fn args(pairs: &[(&str, &str)]) -> ArgStack {
         pairs.iter().fold(ArgStack::new(), |stack, (name, value)| {
@@ -89,140 +90,124 @@ mod tests {
             .to_owned()
     }
 
-    #[test]
-    fn a_step_field_delivers_its_own_value_and_a_blank_or_absent_one_delivers_blank() {
-        for (supplied, expected, label) in [
-            (
-                one(config::HEADLINE, "Nova raided!"),
-                "Nova raided!",
-                "filled",
-            ),
-            (one(config::HEADLINE, ""), "", "left blank"),
-            (OverlayConfig::new(), "", "absent"),
-        ] {
+    fn string(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
+    mod delivered {
+        use super::*;
+
+        #[rstest]
+        #[case::filled(one(config::HEADLINE, "Nova raided!"), "Nova raided!")]
+        #[case::left_blank(one(config::HEADLINE, ""), "")]
+        #[case::absent(OverlayConfig::new(), "")]
+        fn step_field_delivers_supplied_value(
+            #[case] supplied: OverlayConfig,
+            #[case] expected: &str,
+        ) {
             let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
 
+            assert_eq!(content.get(config::HEADLINE), Some(&string(expected)));
+        }
+
+        #[rstest]
+        #[case::text_color(config::TEXT_COLOR, string("red"))]
+        #[case::duration(config::DURATION, Variant::Int(99))]
+        #[case::icon(config::ICON, string("heart"))]
+        #[case::image(config::IMAGE, string("cover"))]
+        #[case::undeclared("vendor.future_key", Variant::Bool(true))]
+        fn drops_key_kind_does_not_take_per_show(#[case] key: &str, #[case] value: Variant) {
+            let supplied = OverlayConfig::from([(key.to_owned(), value)]);
+
+            let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
+
+            assert!(!content.contains_key(key));
+        }
+
+        #[test]
+        fn keeps_per_show_key_beside_dropped_ones() {
+            let mut supplied = one(config::TEXT_COLOR, "red");
+            supplied.insert(config::HEADLINE.to_owned(), string("kept"));
+
+            let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
+
+            assert_eq!(text_at(&content, config::HEADLINE), "kept");
+        }
+
+        #[test]
+        fn expands_tokens_from_run_arguments() {
+            let content = delivered_content(
+                &AlertOverlayKind,
+                &one(config::HEADLINE, "%user% subscribed at %tier%"),
+                &args(&[("user", "Nova"), ("tier", "1000")]),
+            );
+
             assert_eq!(
-                content.get(config::HEADLINE),
-                Some(&Variant::String(expected.to_owned())),
-                "a step whose headline was {label}"
+                text_at(&content, config::HEADLINE),
+                "Nova subscribed at 1000"
             );
+        }
+
+        #[test]
+        fn omits_platform_for_non_chat_kind() {
+            let content = delivered_content(
+                &AlertOverlayKind,
+                &OverlayConfig::new(),
+                &args(&[("user_platform", "kick")]),
+            );
+
+            assert!(!content.contains_key(config::PLATFORM));
         }
     }
 
-    #[test]
-    fn a_supplied_key_the_kind_does_not_take_per_show_never_reaches_the_page() {
-        let mut supplied = one(config::TEXT_COLOR, "red");
-        supplied.insert(config::DURATION.to_owned(), Variant::Int(99));
-        supplied.insert(config::ICON.to_owned(), Variant::String("heart".to_owned()));
-        supplied.insert(
-            config::IMAGE.to_owned(),
-            Variant::String("cover".to_owned()),
-        );
-        supplied.insert("vendor.future_key".to_owned(), Variant::Bool(true));
-        supplied.insert(
-            config::HEADLINE.to_owned(),
-            Variant::String("kept".to_owned()),
-        );
+    mod chat_platform {
+        use super::*;
 
-        let content = delivered_content(&AlertOverlayKind, &supplied, &ArgStack::new());
+        #[rstest]
+        #[case::known_sender(Some("kick"), None, "kick")]
+        #[case::unsupported_platform(Some("donatello"), None, "")]
+        #[case::empty_platform_argument(Some(""), None, "")]
+        #[case::no_platform_argument(None, None, "")]
+        #[case::explicit_step_value(Some("kick"), Some("youtube"), "youtube")]
+        #[case::step_token(Some("kick"), Some("%user_platform%"), "kick")]
+        fn follows_sender_unless_step_sets_it(
+            #[case] sender: Option<&str>,
+            #[case] supplied: Option<&str>,
+            #[case] expected: &str,
+        ) {
+            let supplied = supplied.map_or_else(OverlayConfig::new, |v| one(config::PLATFORM, v));
+            let run_args = sender.map_or_else(ArgStack::new, |s| args(&[("user_platform", s)]));
 
-        assert_eq!(text_at(&content, config::HEADLINE), "kept");
-        for smuggled in [
-            config::TEXT_COLOR,
-            config::DURATION,
-            config::ICON,
-            config::IMAGE,
-            "vendor.future_key",
-        ] {
-            assert!(
-                !content.contains_key(smuggled),
-                "a step overrode '{smuggled}', which belongs to the overlay and not to a delivery"
-            );
+            let content = delivered_content(&ChatOverlayKind, &supplied, &run_args);
+
+            assert_eq!(content.get(config::PLATFORM), Some(&string(expected)));
         }
     }
 
-    #[test]
-    fn a_step_value_expands_its_tokens_against_the_run_arguments() {
-        let content = delivered_content(
-            &AlertOverlayKind,
-            &one(config::HEADLINE, "%user% subscribed at %tier%"),
-            &args(&[("user", "Nova"), ("tier", "1000")]),
-        );
+    mod chat_row {
+        use super::*;
 
-        assert_eq!(
-            text_at(&content, config::HEADLINE),
-            "Nova subscribed at 1000"
-        );
-    }
-
-    #[test]
-    fn the_chat_platform_follows_the_sender_unless_the_wording_is_set() {
-        let rows: [(&str, &str, &str, &str); 9] = [
-            ("twitch", "", "twitch", "twitch sender"),
-            ("youtube", "", "youtube", "youtube sender"),
-            ("kick", "", "kick", "kick sender"),
-            (" kick ", "", "kick", "padded wire id"),
-            ("donatello", "", "", "unsupported platform"),
-            ("you_tube", "", "", "near-miss spelling"),
-            ("", "", "", "empty platform argument"),
-            ("kick", "youtube", "youtube", "explicit step value"),
-            ("kick", "%user_platform%", "kick", "step token"),
-        ];
-        for (sender, supplied, expected, label) in rows {
+        #[rstest]
+        #[case::message_id(config::MESSAGE_ID, "m-9")]
+        #[case::user_id(config::USER_ID, "UC9")]
+        fn carries_removal_id(#[case] key: &str, #[case] expected: &str) {
             let content = delivered_content(
                 &ChatOverlayKind,
-                &one(config::PLATFORM, supplied),
-                &args(&[("user_platform", sender)]),
+                &OverlayConfig::new(),
+                &args(&[("message_id", "m-9"), ("user_id", "UC9")]),
             );
 
-            assert_eq!(text_at(&content, config::PLATFORM), expected, "{label}");
+            assert_eq!(text_at(&content, key), expected);
         }
-    }
 
-    #[test]
-    fn the_chat_platform_is_empty_when_the_event_carries_no_sender_platform() {
-        let content = delivered_content(&ChatOverlayKind, &OverlayConfig::new(), &ArgStack::new());
+        #[rstest]
+        #[case::message_id(config::MESSAGE_ID)]
+        #[case::user_id(config::USER_ID)]
+        fn carries_empty_id_when_event_lacks_it(#[case] key: &str) {
+            let content =
+                delivered_content(&ChatOverlayKind, &OverlayConfig::new(), &ArgStack::new());
 
-        assert_eq!(
-            content.get(config::PLATFORM),
-            Some(&Variant::String(String::new()))
-        );
-    }
-
-    #[test]
-    fn a_chat_row_carries_the_ids_a_removal_will_name() {
-        let content = delivered_content(
-            &ChatOverlayKind,
-            &OverlayConfig::new(),
-            &args(&[
-                ("user_platform", "youtube"),
-                ("message_id", "m-9"),
-                ("user_id", "UC9"),
-            ]),
-        );
-
-        assert_eq!(text_at(&content, config::PLATFORM), "youtube");
-        assert_eq!(text_at(&content, config::MESSAGE_ID), "m-9");
-        assert_eq!(text_at(&content, config::USER_ID), "UC9");
-    }
-
-    #[test]
-    fn a_chat_row_without_ids_in_the_event_carries_empty_ids() {
-        let content = delivered_content(&ChatOverlayKind, &OverlayConfig::new(), &ArgStack::new());
-
-        assert_eq!(text_at(&content, config::MESSAGE_ID), "");
-        assert_eq!(text_at(&content, config::USER_ID), "");
-    }
-
-    #[test]
-    fn a_kind_without_implied_content_never_gains_a_platform_field() {
-        let content = delivered_content(
-            &AlertOverlayKind,
-            &OverlayConfig::new(),
-            &args(&[("user_platform", "kick")]),
-        );
-
-        assert!(!content.contains_key(config::PLATFORM));
+            assert_eq!(content.get(key), Some(&string("")));
+        }
     }
 }

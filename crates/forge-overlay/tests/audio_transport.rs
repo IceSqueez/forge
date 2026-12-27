@@ -1,14 +1,14 @@
 #![expect(clippy::panic, reason = "test fixtures assert directly")]
 use crate::common;
-use crate::common::BLANK_KIND;
 
 use std::collections::BTreeSet;
 
 use forge_overlay::{
-    AudioAnnouncement, AudioCommand, OverlayConfig, OverlayKindRegistry, RUNTIME_SOURCE,
-    announcement_content, command_content, register_builtin_kinds,
+    AudioAnnouncement, AudioCommand, OverlayConfig, RUNTIME_SOURCE, announcement_content,
+    command_content,
 };
 use forge_types::Variant;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 const DURATION_KEY: &str = "clip_duration_ms";
@@ -100,221 +100,176 @@ fn between(source: &str, opening: &str, closing: &str) -> String {
     rest[..end].to_owned()
 }
 
-#[test]
-fn an_announcement_carries_its_addresses_and_never_a_transport_command() {
-    assert_eq!(
-        plain(&announced(DURATION_MS)),
-        json!({
-            "clip_id": "5f2a",
-            "clip_path": "/audio/v1/clip/n3Zq",
-            "report_path": "/audio/v1/report/n3Zq",
-            "clip_media_type": "audio/wav",
-            "clip_duration_ms": 2_500,
-        }),
-        "an announcement carrying a command would be read as a control by the runtime's own branch"
-    );
-}
+mod announcement {
+    use super::*;
 
-#[test]
-fn an_announced_length_outside_the_bound_is_clamped_rather_than_refused() {
-    for (duration_ms, expected) in [
-        (0_u64, 0_i64),
-        (1, 1),
-        (3_599_999, 3_599_999),
-        (3_600_000, 3_600_000),
-        (3_600_001, 3_600_000),
-        (u64::MAX, 3_600_000),
-    ] {
+    #[test]
+    fn carries_clip_addresses_without_command() {
+        assert_eq!(
+            plain(&announced(DURATION_MS)),
+            json!({
+                "clip_id": "5f2a",
+                "clip_path": "/audio/v1/clip/n3Zq",
+                "report_path": "/audio/v1/report/n3Zq",
+                "clip_media_type": "audio/wav",
+                "clip_duration_ms": 2_500,
+            })
+        );
+    }
+
+    #[rstest]
+    #[case::zero(0, 0)]
+    #[case::one(1, 1)]
+    #[case::just_under_hour(3_599_999, 3_599_999)]
+    #[case::hour(3_600_000, 3_600_000)]
+    #[case::just_over_hour(3_600_001, 3_600_000)]
+    #[case::u64_max(u64::MAX, 3_600_000)]
+    fn clamps_duration_to_one_hour(#[case] duration_ms: u64, #[case] expected: i64) {
         assert_eq!(
             announced(duration_ms).get(DURATION_KEY),
-            Some(&Variant::Int(expected)),
-            "a clip announced as {duration_ms}ms reached the page outside the one-hour bound"
+            Some(&Variant::Int(expected))
         );
     }
 }
 
-#[test]
-fn a_transport_command_names_one_clip_or_reaches_every_clip_with_an_empty_id() {
-    for (command, clip_id, expected) in [
-        (
-            AudioCommand::Stop,
-            Some(CLIP),
-            json!({ "command": "stop", "clip_id": "5f2a" }),
-        ),
-        (
-            AudioCommand::Stop,
-            None,
-            json!({ "command": "stop", "clip_id": "" }),
-        ),
-        (
-            AudioCommand::Pause,
-            Some(CLIP),
-            json!({ "command": "pause", "clip_id": "5f2a" }),
-        ),
-        (
-            AudioCommand::Resume,
-            None,
-            json!({ "command": "resume", "clip_id": "" }),
-        ),
-    ] {
-        assert_eq!(
-            plain(&command_content(command, clip_id)),
-            expected,
-            "{command:?} addressed at {clip_id:?} reached the page in the wrong shape"
-        );
+mod command {
+    use super::*;
+
+    #[rstest]
+    #[case::stop_one(AudioCommand::Stop, Some(CLIP), json!({ "command": "stop", "clip_id": "5f2a" }))]
+    #[case::stop_all(AudioCommand::Stop, None, json!({ "command": "stop", "clip_id": "" }))]
+    #[case::pause_one(AudioCommand::Pause, Some(CLIP), json!({ "command": "pause", "clip_id": "5f2a" }))]
+    #[case::resume_all(AudioCommand::Resume, None, json!({ "command": "resume", "clip_id": "" }))]
+    fn addresses_clip_or_all(
+        #[case] command: AudioCommand,
+        #[case] clip_id: Option<&str>,
+        #[case] expected: Value,
+    ) {
+        assert_eq!(plain(&command_content(command, clip_id)), expected);
     }
 }
 
-#[test]
-fn every_transport_command_rust_sends_is_a_word_the_runtime_branches_on() {
-    for (command, constant) in [
-        (AudioCommand::Stop, "COMMAND_STOP"),
-        (AudioCommand::Pause, "COMMAND_PAUSE"),
-        (AudioCommand::Resume, "COMMAND_RESUME"),
-    ] {
+mod runtime {
+    use super::*;
+
+    #[rstest]
+    #[case::stop(AudioCommand::Stop, "COMMAND_STOP")]
+    #[case::pause(AudioCommand::Pause, "COMMAND_PAUSE")]
+    #[case::resume(AudioCommand::Resume, "COMMAND_RESUME")]
+    fn declares_command_word(#[case] command: AudioCommand, #[case] constant: &str) {
         let declaration = format!("var {constant} = \"{}\";", command.as_str());
 
+        assert!(RUNTIME_SOURCE.contains(&declaration), "{declaration}");
+    }
+
+    #[rstest]
+    #[case::stop("COMMAND_STOP")]
+    #[case::pause("COMMAND_PAUSE")]
+    #[case::resume("COMMAND_RESUME")]
+    fn branches_on_command(#[case] constant: &str) {
+        assert!(audio_section().contains(&format!("command === {constant}")));
+    }
+
+    #[test]
+    fn returns_before_deliver() {
+        let body = receive_body();
+        let gate = at(body, "if (isAudioTransport(values))");
+        let returned = gate + at(&body[gate..], "return;");
+
         assert!(
-            RUNTIME_SOURCE.contains(&declaration),
-            "the runtime does not state {declaration}, so {command:?} arrives as an unknown word"
+            returned < at(body, "deliver(values"),
+            "an announcement falls through to deliver(), so the look shows or clears on a sound"
         );
+    }
+
+    #[rstest]
+    #[case::clip_path("values.clip_path")]
+    #[case::command("values.command")]
+    fn detects_audio_frame_by(#[case] key: &str) {
+        let check = between(audio_section(), "function isAudioTransport(values) {", "}");
+
+        assert!(check.contains(key));
+    }
+
+    #[test]
+    fn preview_tab_skips_playback() {
+        let body = receive_body();
+        let gate = at(body, "if (isAudioTransport(values))");
+        let branch = &body[gate..gate + at(&body[gate..], "return;")];
+
         assert!(
-            audio_section().contains(&format!("command === {constant}")),
-            "the runtime declares {constant} but never acts on it"
+            at(branch, "if (!previewing)") < at(branch, "audioTransport(values)"),
+            "a preview tab fetches and plays the clip, spending the capability and doubling the sound"
         );
+    }
+
+    #[test]
+    fn arms_no_timer() {
+        for timer in TIMERS {
+            assert!(!audio_section().contains(timer), "{timer}");
+        }
+    }
+
+    #[test]
+    fn reads_only_announced_keys() {
+        assert_eq!(
+            members_after(audio_section(), "values."),
+            [
+                "clip_id",
+                "clip_media_type",
+                "clip_path",
+                "command",
+                "report_path"
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<String>>()
+        );
+    }
+
+    #[test]
+    fn writes_nothing_to_dom_or_console() {
+        for sink in DOM_SINKS {
+            assert!(!audio_section().contains(sink), "{sink}");
+        }
     }
 }
 
-#[test]
-fn an_audio_frame_returns_before_it_reaches_the_looks_content_callbacks() {
-    let body = receive_body();
-    let gate = at(body, "if (isAudioTransport(values))");
-    let returned = gate + at(&body[gate..], "return;");
+mod report {
+    use super::*;
 
-    assert!(
-        returned < at(body, "deliver(values"),
-        "an announcement falls through to deliver(), so the look shows or clears on a sound"
-    );
-}
-
-#[test]
-fn a_frame_is_audio_when_either_the_clip_address_or_a_command_is_present() {
-    let check = between(audio_section(), "function isAudioTransport(values) {", "}");
-
-    for key in ["values.clip_path", "values.command"] {
-        assert!(
-            check.contains(key),
-            "{key} no longer marks a frame as audio, so it would reach the look"
-        );
+    #[rstest]
+    #[case::verdict("verdict")]
+    #[case::reason("reason")]
+    fn body_carries(#[case] expected: &str) {
+        assert!(between(audio_section(), "var body =", ";").contains(expected));
     }
-}
 
-#[test]
-fn a_preview_tab_swallows_audio_frames_without_playing_them() {
-    let body = receive_body();
-    let gate = at(body, "if (isAudioTransport(values))");
-    let branch = &body[gate..gate + at(&body[gate..], "return;")];
+    #[test]
+    fn body_omits_capability() {
+        let built = between(audio_section(), "var body =", ";");
 
-    assert!(
-        at(branch, "if (!previewing)") < at(branch, "audioTransport(values)"),
-        "a preview tab fetches and plays the clip, spending the capability and doubling the sound"
-    );
-}
-
-#[test]
-fn the_audio_transport_arms_no_timer_of_its_own() {
-    for timer in TIMERS {
-        assert!(
-            !audio_section().contains(timer),
-            "the audio transport arms {timer}, so a clip that plays past its hint is refused"
-        );
+        for capability in ["clip", "path", "Path", "src", "objectUrl"] {
+            assert!(!built.contains(capability), "{capability}");
+        }
     }
-}
 
-#[test]
-fn the_audio_transport_reads_exactly_the_keys_an_announcement_or_command_carries() {
-    assert_eq!(
-        members_after(audio_section(), "values."),
-        [
-            "clip_id",
-            "clip_media_type",
-            "clip_path",
-            "command",
-            "report_path"
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<String>>(),
-        "the runtime reads a key Rust never sends, or stopped reading one it branches on"
-    );
-}
+    #[test]
+    fn serializes_only_verdict_body() {
+        let section = audio_section();
 
-#[test]
-fn the_audio_transport_posts_a_body_built_from_nothing_but_the_verdict() {
-    let section = audio_section();
-    let built = between(section, "var body =", ";");
+        let serialized: Vec<&str> = section
+            .match_indices("JSON.stringify(")
+            .filter_map(|(start, _)| section[start..].split(')').next())
+            .collect();
 
-    for expected in ["verdict", "reason"] {
-        assert!(
-            built.contains(expected),
-            "the reported body no longer carries '{expected}'"
-        );
+        assert_eq!(serialized, ["JSON.stringify(body"]);
     }
-    for capability in ["clip", "path", "Path", "src", "objectUrl"] {
-        assert!(
-            !built.contains(capability),
-            "the reported body mentions '{capability}', which hands a capability back over HTTP"
-        );
+
+    #[rstest]
+    #[case::played("var VERDICT_PLAYED = \"played\";")]
+    #[case::refused("var VERDICT_REFUSED = \"refused\";")]
+    fn declares_verdict(#[case] declaration: &str) {
+        assert!(RUNTIME_SOURCE.contains(declaration));
     }
-    assert_eq!(
-        section.matches("JSON.stringify(").count(),
-        1,
-        "the audio transport serializes something besides the one verdict body"
-    );
-    assert!(
-        section.contains("JSON.stringify(body)"),
-        "the one thing the audio transport serializes is not the verdict body"
-    );
-}
-
-#[test]
-fn the_runtime_names_the_two_verdicts_the_report_route_accepts() {
-    for declaration in [
-        "var VERDICT_PLAYED = \"played\";",
-        "var VERDICT_REFUSED = \"refused\";",
-    ] {
-        assert!(
-            RUNTIME_SOURCE.contains(declaration),
-            "the runtime does not state {declaration}, so its report is a word the server drops"
-        );
-    }
-}
-
-#[test]
-fn the_audio_transport_never_writes_a_capability_into_the_document_or_the_console() {
-    for sink in DOM_SINKS {
-        assert!(
-            !audio_section().contains(sink),
-            "the audio transport reaches {sink}, where an address or a clip id becomes readable"
-        );
-    }
-}
-
-#[test]
-fn the_blank_look_registers_no_content_handler_of_its_own() {
-    let mut reg = OverlayKindRegistry::new();
-    register_builtin_kinds(&mut reg).expect("the builtin overlay kinds register");
-    let assets = reg
-        .get(BLANK_KIND)
-        .expect("the blank look ships in this build")
-        .page_assets();
-
-    assert!(
-        !assets.behavior.contains("forge.content("),
-        "the blank look handles content, so a sent overlay step draws on a page meant to be empty"
-    );
-    assert!(
-        !assets.markup.contains("<script>"),
-        "the blank look carries inline script, which this audit cannot read"
-    );
 }

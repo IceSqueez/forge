@@ -1,9 +1,13 @@
-use crate::common::{ALERT_KIND, registry};
+#![expect(clippy::expect_used, reason = "test fixtures assert directly")]
+use crate::common::{ALERT_KIND, BLANK_KIND, registry};
 
 use std::collections::BTreeSet;
 
 use forge_overlay::config::POSITION_OPTIONS;
-use forge_overlay::{BEHAVIOR_FILE, RESERVED_DIRECTORY, RUNTIME_ASSET, STYLE_FILE};
+use forge_overlay::{
+    BEHAVIOR_FILE, OverlayKindDescriptor, RESERVED_DIRECTORY, RUNTIME_ASSET, STYLE_FILE,
+};
+use rstest::rstest;
 
 const ICON_BOX_MARKER: &str = "class=\"icon\"";
 
@@ -25,6 +29,25 @@ fn without_line_comments(source: &str) -> String {
         .join("\n")
 }
 
+fn declared_keys(
+    descriptor: &dyn OverlayKindDescriptor,
+    delivered: Option<bool>,
+) -> BTreeSet<&'static str> {
+    descriptor
+        .config_fields()
+        .iter()
+        .filter(|field| delivered.is_none_or(|wanted| field.delivered == wanted))
+        .map(|field| field.field.key())
+        .collect()
+}
+
+fn config_members(descriptor: &dyn OverlayKindDescriptor) -> Vec<String> {
+    members_after(
+        &without_line_comments(descriptor.page_assets().behavior),
+        "config.",
+    )
+}
+
 fn members_after(source: &str, marker: &str) -> Vec<String> {
     source
         .match_indices(marker)
@@ -38,45 +61,43 @@ fn members_after(source: &str, marker: &str) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn every_kind_markup_loads_the_shared_runtime_and_its_own_sibling_files() {
-    let shared_runtime = format!("../{RESERVED_DIRECTORY}/{RUNTIME_ASSET}");
-
+#[rstest]
+#[case::shared_runtime(format!("../{RESERVED_DIRECTORY}/{RUNTIME_ASSET}"))]
+#[case::style_file(STYLE_FILE.to_owned())]
+#[case::behavior_file(BEHAVIOR_FILE.to_owned())]
+fn markup_references(#[case] needle: String) {
     for descriptor in registry().all() {
-        let markup = descriptor.page_assets().markup;
-
-        for needle in [shared_runtime.as_str(), STYLE_FILE, BEHAVIOR_FILE] {
-            assert!(
-                markup.contains(needle),
-                "{} markup never references '{needle}', so the materialized page cannot load it",
-                descriptor.id()
-            );
-        }
+        assert!(
+            descriptor.page_assets().markup.contains(&needle),
+            "{}",
+            descriptor.id()
+        );
     }
 }
 
 #[test]
-fn a_page_binds_config_keys_its_own_form_declares_and_binds_none_when_it_draws_nothing() {
+fn markup_binds_iff_visual_page() {
     for descriptor in registry().all() {
-        let declared: BTreeSet<&str> = descriptor
-            .config_fields()
-            .iter()
-            .map(|field| field.field.key())
-            .collect();
         let bindings = quoted_after(descriptor.page_assets().markup, "data-bind=\"");
 
         assert_eq!(
             !bindings.is_empty(),
             descriptor.has_visual_page(),
-            "{} declares has_visual_page()={} but binds {} config keys into its markup",
-            descriptor.id(),
-            descriptor.has_visual_page(),
-            bindings.len()
+            "{}",
+            descriptor.id()
         );
-        for bound in &bindings {
+    }
+}
+
+#[test]
+fn markup_binds_only_declared_keys() {
+    for descriptor in registry().all() {
+        let declared = declared_keys(descriptor, None);
+
+        for bound in quoted_after(descriptor.page_assets().markup, "data-bind=\"") {
             assert!(
                 declared.contains(bound.as_str()),
-                "{} markup binds '{bound}', which its form never declares",
+                "{} binds {bound}",
                 descriptor.id()
             );
         }
@@ -84,66 +105,68 @@ fn a_page_binds_config_keys_its_own_form_declares_and_binds_none_when_it_draws_n
 }
 
 #[test]
-fn a_page_reads_only_declared_config_members_that_are_not_delivered_and_none_when_it_draws_nothing()
-{
-    for descriptor in registry().all() {
-        let fields = descriptor.config_fields();
-        let declared: BTreeSet<&str> = fields
-            .iter()
-            .filter(|field| !field.delivered)
-            .map(|field| field.field.key())
-            .collect();
-        let delivered: BTreeSet<&str> = fields
-            .iter()
-            .filter(|field| field.delivered)
-            .map(|field| field.field.key())
-            .collect();
-        let behavior = without_line_comments(descriptor.page_assets().behavior);
-        let members = members_after(&behavior, "config.");
-
-        assert!(
-            descriptor.has_visual_page() || members.is_empty(),
-            "{} draws no page but reads {} members off its config document",
-            descriptor.id(),
-            members.len()
+fn behavior_reads_no_config_without_visual_page() {
+    for descriptor in registry().all().filter(|d| !d.has_visual_page()) {
+        assert_eq!(
+            config_members(descriptor),
+            Vec::<String>::new(),
+            "{}",
+            descriptor.id()
         );
-        for member in &members {
+    }
+}
+
+#[test]
+fn behavior_reads_no_delivered_key() {
+    for descriptor in registry().all() {
+        let delivered = declared_keys(descriptor, Some(true));
+
+        for member in config_members(descriptor) {
             assert!(
                 !delivered.contains(member.as_str()),
-                "{} behavior reads config.{member}, which arrives only through content frames",
+                "{} reads config.{member}",
                 descriptor.id()
             );
+        }
+    }
+}
+
+#[test]
+fn behavior_reads_only_declared_keys() {
+    for descriptor in registry().all() {
+        let declared = declared_keys(descriptor, Some(false));
+
+        for member in config_members(descriptor) {
             assert!(
                 declared.contains(member.as_str()),
-                "{} behavior reads config.{member}, which its form never declares",
+                "{} reads config.{member}",
                 descriptor.id()
             );
         }
     }
 }
 
-#[test]
-fn every_kind_that_draws_a_page_takes_its_colors_and_font_from_runtime_custom_properties() {
+#[rstest]
+#[case::text_color("var(--text-color)")]
+#[case::border_color("var(--border-color)")]
+#[case::font("var(--font)")]
+fn style_reads_custom_property(#[case] property: &str) {
     for descriptor in registry().all().filter(|d| d.has_visual_page()) {
-        let style = descriptor.page_assets().style;
-
-        for property in ["var(--text-color)", "var(--border-color)", "var(--font)"] {
-            assert!(
-                style.contains(property),
-                "{} hardcodes what {property} should supply at runtime",
-                descriptor.id()
-            );
-        }
+        assert!(
+            descriptor.page_assets().style.contains(property),
+            "{}",
+            descriptor.id()
+        );
     }
 }
 
 #[test]
-fn a_look_that_draws_no_page_adds_no_style_or_behavior_field_of_its_own() {
+fn silent_look_declares_only_delivered_fields() {
     for descriptor in registry().all().filter(|d| !d.has_visual_page()) {
         for sectioned in descriptor.look_fields() {
             assert!(
                 sectioned.delivered,
-                "{} declares {} that is not delivered per show, which nothing on a silent page reads",
+                "{} declares {}",
                 descriptor.id(),
                 sectioned.field.key()
             );
@@ -151,8 +174,29 @@ fn a_look_that_draws_no_page_adds_no_style_or_behavior_field_of_its_own() {
     }
 }
 
+mod blank_look {
+    use super::*;
+
+    fn blank_assets() -> forge_overlay::PageAssets {
+        registry()
+            .get(BLANK_KIND)
+            .expect("the blank look ships in this build")
+            .page_assets()
+    }
+
+    #[test]
+    fn registers_no_content_handler() {
+        assert!(!blank_assets().behavior.contains("forge.content("));
+    }
+
+    #[test]
+    fn markup_carries_no_inline_script() {
+        assert!(!blank_assets().markup.contains("<script>"));
+    }
+}
+
 #[test]
-fn the_icon_box_carries_no_glyph_of_its_own() {
+fn alert_icon_box_is_empty() {
     let markup = registry()
         .get(ALERT_KIND)
         .expect("the alert kind ships in this build")
@@ -166,68 +210,65 @@ fn the_icon_box_carries_no_glyph_of_its_own() {
     let opened = rest.find('>').expect("the icon box tag is closed") + 1;
     let closed = rest.find("</div>").expect("the icon box element is closed");
 
-    assert_eq!(
-        rest[opened..closed].trim(),
-        "",
-        "the icon box ships a glyph of its own, so the recorded choice is not what a viewer sees"
-    );
+    assert_eq!(rest[opened..closed].trim(), "");
 }
 
-#[test]
-fn no_page_behavior_parses_a_media_file_into_the_document() {
+#[rstest]
+#[case::inner_html("innerHTML")]
+#[case::outer_html("outerHTML")]
+#[case::insert_adjacent_html("insertAdjacentHTML")]
+#[case::document_write("document.write")]
+#[case::eval("eval(")]
+#[case::new_function("new Function")]
+#[case::contextual_fragment("createContextualFragment")]
+fn behavior_avoids_sink(#[case] sink: &str) {
     for descriptor in registry().all() {
-        let behavior = without_line_comments(descriptor.page_assets().behavior);
+        assert!(
+            !without_line_comments(descriptor.page_assets().behavior).contains(sink),
+            "{}",
+            descriptor.id()
+        );
+    }
+}
 
-        for sink in [
-            "innerHTML",
-            "outerHTML",
-            "insertAdjacentHTML",
-            "document.write",
-            "eval(",
-            "new Function",
-            "createContextualFragment",
-        ] {
-            assert!(
-                !behavior.contains(sink),
-                "{} reaches for {sink}, which can run whatever a fetched file carries",
-                descriptor.id()
-            );
-        }
+mod icon_tint {
+    use super::*;
+
+    fn alert_assets() -> forge_overlay::PageAssets {
+        registry()
+            .get(ALERT_KIND)
+            .expect("the alert kind ships in this build")
+            .page_assets()
+    }
+
+    fn behavior_constant(marker: &str) -> String {
+        quoted_after(&without_line_comments(alert_assets().behavior), marker)
+            .pop()
+            .expect("the behavior names the constant")
+    }
+
+    #[test]
+    fn style_reads_icon_source_property() {
+        let property = behavior_constant("ICON_SOURCE_PROPERTY = \"");
+
+        assert!(alert_assets().style.contains(&format!("var({property})")));
+    }
+
+    #[test]
+    fn style_has_tinted_class_rule() {
+        let class = behavior_constant("TINTED_CLASS = \"");
+
+        assert!(alert_assets().style.contains(&format!(".icon.{class} {{")));
     }
 }
 
 #[test]
-fn the_page_tints_an_icon_through_the_very_property_and_class_its_script_sets() {
-    let assets = registry()
-        .get(ALERT_KIND)
-        .expect("the alert kind ships in this build")
-        .page_assets();
-    let behavior = without_line_comments(assets.behavior);
-
-    let property = quoted_after(&behavior, "ICON_SOURCE_PROPERTY = \"")
-        .pop()
-        .expect("the behavior names the custom property it sets the icon source on");
-    let class = quoted_after(&behavior, "TINTED_CLASS = \"")
-        .pop()
-        .expect("the behavior names the class it marks a tintable icon with");
-
-    assert!(
-        assets.style.contains(&format!("var({property})")),
-        "the script sets {property} and the stylesheet never reads it, so a glyph stays invisible"
-    );
-    assert!(
-        assets.style.contains(&format!(".icon.{class} {{")),
-        "the script marks a tintable icon '{class}' and the stylesheet has no rule for it"
-    );
-}
-
-#[test]
-fn every_kind_stylesheet_keys_its_appearance_rules_off_values_the_form_offers() {
+fn style_positions_only_offered_values() {
     for descriptor in registry().all() {
         for value in quoted_after(descriptor.page_assets().style, "body[data-position=\"") {
             assert!(
                 POSITION_OPTIONS.contains(&value.as_str()),
-                "{} styles data-position='{value}', which the form never offers, so the rule can never match",
+                "{} styles {value}",
                 descriptor.id()
             );
         }
@@ -235,11 +276,11 @@ fn every_kind_stylesheet_keys_its_appearance_rules_off_values_the_form_offers() 
 }
 
 #[test]
-fn no_stock_stylesheet_keys_a_rule_off_the_retired_animation_attribute() {
+fn style_has_no_retired_animation_rule() {
     for descriptor in registry().all() {
         assert!(
             !descriptor.page_assets().style.contains("data-animation"),
-            "{} still styles data-animation, which no form sets any more",
+            "{}",
             descriptor.id()
         );
     }

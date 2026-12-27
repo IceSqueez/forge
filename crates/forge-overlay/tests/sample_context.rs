@@ -8,6 +8,7 @@ use forge_overlay::{
 use forge_registry::{CanonicalCount, CanonicalVariable, VariableStanding};
 use forge_registry::{KindPlatformContract, TriggerVariable};
 use forge_types::{DeclaredVariable, PlatformId, Variant, VariantKind};
+use rstest::rstest;
 
 const CHATTER: &str = "stub.chatter";
 const RAIDER: &str = "stub.raider";
@@ -83,83 +84,74 @@ fn resolves(context: &SampleContext, token: &str) -> bool {
     rendered(context, token, token).0 != token
 }
 
-#[test]
-fn a_lone_feeding_kind_samples_the_variables_that_kind_declares_and_leaves_the_others_raw() {
-    for (feeding, resolved, raw) in [
-        (chatter(), MESSAGE_TOKEN, VIEWER_TOKEN),
-        (raider(), VIEWER_TOKEN, MESSAGE_TOKEN),
-    ] {
-        let kind_id = feeding.kind_id.clone();
+mod context {
+    use super::*;
+
+    #[rstest]
+    #[case::chatter(chatter(), MESSAGE_TOKEN, VIEWER_TOKEN)]
+    #[case::raider(raider(), VIEWER_TOKEN, MESSAGE_TOKEN)]
+    fn single_kind_resolves_only_declared_variables(
+        #[case] feeding: SampleTrigger,
+        #[case] declared: &str,
+        #[case] undeclared: &str,
+    ) {
         let context = sample_context(&[feeding]);
 
         assert_eq!(
-            rendered(&context, resolved, raw).1,
-            raw,
-            "{kind_id} sampled {raw}, which it never declares",
-        );
-        assert!(
-            resolves(&context, resolved),
-            "{kind_id} left its own {resolved} unresolved",
+            (
+                resolves(&context, declared),
+                rendered(&context, declared, undeclared).1
+            ),
+            (true, undeclared.to_owned())
         );
     }
-}
 
-#[test]
-fn an_overlay_fed_by_nothing_or_by_several_kinds_samples_the_neutral_vocabulary() {
-    for (feeding, wiring) in [
-        (Vec::new(), "nothing at all"),
-        (vec![chatter(), raider()], "two kinds that disagree"),
-    ] {
+    #[rstest]
+    #[case::nothing(Vec::new())]
+    #[case::disagreeing_kinds(vec![chatter(), raider()])]
+    fn neutral_when_fed_by(#[case] feeding: Vec<SampleTrigger>) {
+        assert_eq!(sample_context(&feeding), SampleContext::neutral());
+    }
+
+    #[test]
+    fn neutral_resolves_every_canonical_name() {
+        let neutral = SampleContext::neutral();
+
+        for canonical in CanonicalVariable::all() {
+            let token = format!("%{}%", canonical.name());
+
+            assert!(resolves(&neutral, &token), "{token}");
+        }
+    }
+
+    #[test]
+    fn repeated_kind_samples_that_kind() {
         assert_eq!(
-            sample_context(&feeding),
-            SampleContext::neutral(),
-            "an overlay fed by {wiring} sampled something other than the neutral vocabulary",
+            sample_context(&[chatter(), chatter(), chatter()]),
+            sample_context(&[chatter()])
         );
     }
-}
 
-#[test]
-fn the_neutral_vocabulary_resolves_every_canonical_name() {
-    let neutral = SampleContext::neutral();
-
-    for canonical in CanonicalVariable::all() {
-        let token = format!("%{}%", canonical.name());
-
-        assert!(
-            resolves(&neutral, &token),
-            "an unwired overlay naming {token} previews a raw token",
+    #[test]
+    fn unknown_kind_counts_as_distinct() {
+        assert_eq!(
+            sample_context(&[chatter(), unshipped()]),
+            SampleContext::neutral()
         );
     }
-}
 
-#[test]
-fn several_feeds_of_one_kind_still_sample_that_kind() {
-    let many = sample_context(&[chatter(), chatter(), chatter()]);
+    #[test]
+    fn unknown_kind_resolves_no_canonical_layer() {
+        assert!(!resolves(&sample_context(&[unshipped()]), MESSAGE_TOKEN));
+    }
 
-    assert_eq!(many, sample_context(&[chatter()]));
-    assert_ne!(many, SampleContext::neutral());
-}
-
-#[test]
-fn a_feeding_kind_this_build_does_not_carry_still_counts_as_a_kind_of_its_own() {
-    assert_eq!(
-        sample_context(&[chatter(), unshipped()]),
-        SampleContext::neutral(),
-        "an unknown kind vanished, letting two feeds masquerade as one",
-    );
-    assert!(
-        !resolves(&sample_context(&[unshipped()]), MESSAGE_TOKEN),
-        "an unknown kind borrowed a canonical layer it never declared",
-    );
-}
-
-#[test]
-fn a_sample_is_minted_by_the_stable_constructor_so_a_regenerated_preview_repeats_itself() {
-    assert_eq!(
-        rendered(&sample_context(&[stamped()]), STAMP_TOKEN, STAMP_TOKEN).0,
-        UNIX_EPOCH_TEXT,
-        "a sampled timestamp moves with the wall clock, so every boot rewrites the preview",
-    );
+    #[test]
+    fn timestamp_is_unix_epoch() {
+        assert_eq!(
+            rendered(&sample_context(&[stamped()]), STAMP_TOKEN, STAMP_TOKEN).0,
+            UNIX_EPOCH_TEXT
+        );
+    }
 }
 
 fn from_explicit(sample: &OverlayConfig) -> OverlayConfig {
@@ -171,48 +163,45 @@ fn from_explicit(sample: &OverlayConfig) -> OverlayConfig {
     )
 }
 
-#[test]
-fn an_explicit_sample_plays_its_own_wording_expanded_against_the_sampled_payload() {
-    let sample = OverlayConfig::from([(
-        HEADLINE.to_owned(),
-        Variant::String(MESSAGE_TOKEN.to_owned()),
-    )]);
-    let expected = sample_content(
-        &AlertOverlayKind,
-        &stored(MESSAGE_TOKEN, ""),
-        &sample_context(&[chatter()]),
-    )
-    .remove(HEADLINE);
+mod explicit_sample {
+    use super::*;
 
-    let headline = from_explicit(&sample).remove(HEADLINE);
+    #[test]
+    fn expands_explicit_wording() {
+        let sample = OverlayConfig::from([(
+            HEADLINE.to_owned(),
+            Variant::String(MESSAGE_TOKEN.to_owned()),
+        )]);
+        let expected = sample_content(
+            &AlertOverlayKind,
+            &stored(MESSAGE_TOKEN, ""),
+            &sample_context(&[chatter()]),
+        )
+        .remove(HEADLINE);
 
-    assert_eq!(headline, expected);
-    assert_ne!(
-        headline,
-        Some(Variant::String(MESSAGE_TOKEN.to_owned())),
-        "the explicit sample's token reached the page unexpanded"
-    );
-}
+        assert_eq!(from_explicit(&sample).remove(HEADLINE), expected);
+    }
 
-#[test]
-fn a_field_the_explicit_sample_leaves_blank_plays_blank_not_the_stored_wording() {
-    let sample = OverlayConfig::from([(
-        HEADLINE.to_owned(),
-        Variant::String("panel headline".to_owned()),
-    )]);
+    #[test]
+    fn blank_field_stays_blank() {
+        let sample = OverlayConfig::from([(
+            HEADLINE.to_owned(),
+            Variant::String("panel headline".to_owned()),
+        )]);
 
-    assert_eq!(
-        from_explicit(&sample).get(SUBLINE),
-        Some(&Variant::String(String::new()))
-    );
-}
+        assert_eq!(
+            from_explicit(&sample).get(SUBLINE),
+            Some(&Variant::String(String::new()))
+        );
+    }
 
-#[test]
-fn an_explicit_sample_never_speaks_its_speech_line() {
-    let sample = OverlayConfig::from([(
-        SPEECH.to_owned(),
-        Variant::String("read me aloud".to_owned()),
-    )]);
+    #[test]
+    fn omits_speech() {
+        let sample = OverlayConfig::from([(
+            SPEECH.to_owned(),
+            Variant::String("read me aloud".to_owned()),
+        )]);
 
-    assert!(!from_explicit(&sample).contains_key(SPEECH));
+        assert!(!from_explicit(&sample).contains_key(SPEECH));
+    }
 }

@@ -1,3 +1,4 @@
+#![expect(clippy::expect_used, reason = "test fixtures assert directly")]
 use crate::common::{
     ALERT_KIND, BLANK_KIND, CHAT_KIND, FRAME_KIND, GOAL_KIND, TICKER_KIND, registry,
 };
@@ -9,197 +10,155 @@ use forge_overlay::{
     DeliveryDisposition, OverlayConfig, SpeechProgram, display_window, take_speech,
 };
 use forge_types::Variant;
+use rstest::rstest;
 
 fn stored_duration(value: Variant) -> OverlayConfig {
     OverlayConfig::from([(DURATION.to_owned(), value)])
 }
 
-#[test]
-fn every_look_offers_one_sound_and_only_a_transient_look_offers_a_duration() {
-    for descriptor in registry().all() {
-        let transient = descriptor.delivery_disposition() == DeliveryDisposition::Transient;
-        let offered: Vec<&str> = descriptor
+fn text(value: &str) -> Variant {
+    Variant::String(value.to_owned())
+}
+
+mod fields {
+    use super::*;
+
+    fn offered_count(descriptor: &dyn forge_overlay::OverlayKindDescriptor, key: &str) -> usize {
+        descriptor
             .config_fields()
             .iter()
-            .map(|sectioned| sectioned.field.key())
-            .collect();
-        let defaults = descriptor.default_config();
+            .filter(|sectioned| sectioned.field.key() == key)
+            .count()
+    }
 
-        assert_eq!(
-            (
-                offered.iter().filter(|key| **key == SOUND).count(),
-                offered.iter().filter(|key| **key == DURATION).count(),
-                defaults.get(SOUND),
-                defaults.contains_key(DURATION),
-            ),
-            (
-                1,
+    #[test]
+    fn every_look_offers_one_sound_field() {
+        for descriptor in registry().all() {
+            assert_eq!(offered_count(descriptor, SOUND), 1, "{}", descriptor.id());
+        }
+    }
+
+    #[test]
+    fn every_look_defaults_sound_to_silence() {
+        for descriptor in registry().all() {
+            assert_eq!(
+                descriptor.default_config().get(SOUND),
+                Some(&text("")),
+                "{}",
+                descriptor.id()
+            );
+        }
+    }
+
+    #[test]
+    fn only_transient_look_offers_duration() {
+        for descriptor in registry().all() {
+            let transient = descriptor.delivery_disposition() == DeliveryDisposition::Transient;
+
+            assert_eq!(
+                offered_count(descriptor, DURATION),
                 usize::from(transient),
-                Some(&Variant::String(String::new())),
-                transient,
-            ),
-            "{} does not carry the base's sound and duration exactly as its disposition implies",
-            descriptor.id()
-        );
+                "{}",
+                descriptor.id()
+            );
+        }
     }
 }
 
-#[test]
-fn a_display_window_prefers_a_positive_step_override_then_the_stored_duration_then_the_looks_default()
- {
-    let secs = Duration::from_secs;
-    let registry = registry();
-    for (kind, stored, override_ms, expected, label) in [
-        (
-            ALERT_KIND,
-            OverlayConfig::new(),
-            None,
-            Some(secs(5)),
-            "an alert nobody tuned",
-        ),
-        (
-            TICKER_KIND,
-            OverlayConfig::new(),
-            None,
-            Some(secs(8)),
-            "a ticker nobody tuned",
-        ),
-        (
-            BLANK_KIND,
-            OverlayConfig::new(),
-            None,
-            Some(secs(5)),
-            "a blank look nobody tuned",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::Int(3)),
-            None,
-            Some(secs(3)),
-            "a stored duration",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::Int(3)),
-            Some(1_500),
-            Some(Duration::from_millis(1_500)),
-            "a step override over a stored duration",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::Int(3)),
-            Some(0),
-            Some(secs(3)),
-            "a zero override, which is no override",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::Int(0)),
-            None,
-            Some(secs(5)),
-            "a stored zero",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::Int(-4)),
-            None,
-            Some(secs(5)),
-            "a stored negative",
-        ),
-        (
-            ALERT_KIND,
-            stored_duration(Variant::String("7".to_owned())),
-            None,
-            Some(secs(5)),
-            "a stored duration written as text",
-        ),
-        (
-            TICKER_KIND,
-            stored_duration(Variant::Int(0)),
-            None,
-            Some(secs(8)),
-            "a stored zero on a look with its own default",
-        ),
-        (
-            GOAL_KIND,
-            OverlayConfig::new(),
-            Some(2_000),
-            None,
-            "a replacing goal",
-        ),
-        (
-            FRAME_KIND,
-            OverlayConfig::new(),
-            Some(2_000),
-            None,
-            "a replacing frame",
-        ),
-        (
-            CHAT_KIND,
-            OverlayConfig::new(),
-            Some(2_000),
-            None,
-            "an appending chat",
-        ),
-    ] {
+mod display_window {
+    use super::*;
+
+    fn secs(value: u64) -> Duration {
+        Duration::from_secs(value)
+    }
+
+    #[rstest]
+    #[case::alert_default(ALERT_KIND, OverlayConfig::new(), None, secs(5))]
+    #[case::ticker_default(TICKER_KIND, OverlayConfig::new(), None, secs(8))]
+    #[case::blank_default(BLANK_KIND, OverlayConfig::new(), None, secs(5))]
+    #[case::stored(ALERT_KIND, stored_duration(Variant::Int(3)), None, secs(3))]
+    #[case::override_over_stored(
+        ALERT_KIND,
+        stored_duration(Variant::Int(3)),
+        Some(1_500),
+        Duration::from_millis(1_500)
+    )]
+    #[case::zero_override_ignored(ALERT_KIND, stored_duration(Variant::Int(3)), Some(0), secs(3))]
+    #[case::stored_zero(ALERT_KIND, stored_duration(Variant::Int(0)), None, secs(5))]
+    #[case::stored_negative(ALERT_KIND, stored_duration(Variant::Int(-4)), None, secs(5))]
+    #[case::stored_text(ALERT_KIND, stored_duration(text("7")), None, secs(5))]
+    #[case::ticker_stored_zero(TICKER_KIND, stored_duration(Variant::Int(0)), None, secs(8))]
+    fn resolves_override_then_stored_then_default(
+        #[case] kind: &str,
+        #[case] stored: OverlayConfig,
+        #[case] override_ms: Option<u64>,
+        #[case] expected: Duration,
+    ) {
+        let registry = registry();
         let descriptor = registry.get(kind).expect("the look ships in this build");
 
         assert_eq!(
             display_window(descriptor, &stored, override_ms),
-            expected,
-            "{label}"
+            Some(expected)
+        );
+    }
+
+    #[rstest]
+    #[case::goal(GOAL_KIND)]
+    #[case::frame(FRAME_KIND)]
+    #[case::chat(CHAT_KIND)]
+    fn is_none_for_non_transient_look(#[case] kind: &str) {
+        let registry = registry();
+        let descriptor = registry.get(kind).expect("the look ships in this build");
+
+        assert_eq!(
+            display_window(descriptor, &OverlayConfig::new(), Some(2_000)),
+            None
         );
     }
 }
 
-#[test]
-fn speech_is_always_stripped_from_the_content_and_spoken_only_when_it_has_words() {
-    let registry = registry();
-    let descriptor = registry
-        .get(ALERT_KIND)
-        .expect("the look ships in this build");
-    let text = |value: &str| Variant::String(value.to_owned());
-    let program = |voice: Option<&str>| {
+mod take_speech {
+    use super::*;
+
+    fn take(speech: Variant, voice: Variant, content: &mut OverlayConfig) -> Option<SpeechProgram> {
+        let registry = registry();
+        let descriptor = registry
+            .get(ALERT_KIND)
+            .expect("the look ships in this build");
+        let stored = OverlayConfig::from([(SPEECH_VOICE.to_owned(), voice)]);
+        content.insert(SPEECH.to_owned(), speech);
+        take_speech(descriptor, &stored, content)
+    }
+
+    fn program(voice: Option<&str>) -> Option<SpeechProgram> {
         Some(SpeechProgram {
             text: "thanks Mira".to_owned(),
             voice: voice.map(str::to_owned),
         })
-    };
-    for (speech, voice, expected, label) in [
-        (
-            text("  thanks Mira \n"),
-            text(" amy "),
-            program(Some("amy")),
-            "a voiced speech",
-        ),
-        (
-            text("thanks Mira"),
-            text("   "),
-            program(None),
-            "a blank voice",
-        ),
-        (
-            text(" \t "),
-            text("amy"),
-            None,
-            "a speech of only whitespace",
-        ),
-        (
-            Variant::Int(7),
-            text("amy"),
-            None,
-            "a speech that is not text",
-        ),
-    ] {
-        let stored = OverlayConfig::from([(SPEECH_VOICE.to_owned(), voice)]);
-        let mut content = OverlayConfig::from([(SPEECH.to_owned(), speech)]);
+    }
 
-        let taken = take_speech(descriptor, &stored, &mut content);
+    #[rstest]
+    #[case::worded(text("thanks Mira"))]
+    #[case::not_text(Variant::Int(7))]
+    fn strips_speech_from_content(#[case] speech: Variant) {
+        let mut content = OverlayConfig::new();
 
-        assert_eq!(
-            (taken, content.contains_key(SPEECH)),
-            (expected, false),
-            "{label}: the wrong speech was taken, or its text stayed in the page content"
-        );
+        take(speech, text("amy"), &mut content);
+
+        assert!(!content.contains_key(SPEECH));
+    }
+
+    #[rstest]
+    #[case::voiced(text("  thanks Mira \n"), text(" amy "), program(Some("amy")))]
+    #[case::blank_voice(text("thanks Mira"), text("   "), program(None))]
+    #[case::whitespace_only(text(" \t "), text("amy"), None)]
+    #[case::non_text(Variant::Int(7), text("amy"), None)]
+    fn returns_program_only_for_worded_speech(
+        #[case] speech: Variant,
+        #[case] voice: Variant,
+        #[case] expected: Option<SpeechProgram>,
+    ) {
+        assert_eq!(take(speech, voice, &mut OverlayConfig::new()), expected);
     }
 }

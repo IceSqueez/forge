@@ -24,7 +24,7 @@ pub struct MonobankProvider {
     config: MonobankConfig,
     api: Arc<MonobankApi>,
     jars: Arc<JarDirectory>,
-    creds: Arc<dyn CredentialsRepo>,
+    pub(crate) creds: Arc<dyn CredentialsRepo>,
     timing: MonobankTiming,
     progress_publisher: Arc<dyn EventPublisher>,
 }

@@ -21,7 +21,7 @@ pub struct DonatelloProvider {
     pub(crate) poll: DonationPoll<DonatelloAccount, PollFailure>,
     config: DonatelloConfig,
     api: Arc<DonatelloApi>,
-    creds: Arc<dyn CredentialsRepo>,
+    pub(crate) creds: Arc<dyn CredentialsRepo>,
     timing: DonatelloTiming,
 }
 

@@ -26,6 +26,7 @@ mod os_adapters;
 mod overlay_boot;
 mod parked_revokers;
 mod pending_revocation;
+mod persisted_setup;
 mod platform_credentials;
 mod platform_identities;
 mod pre_connection;

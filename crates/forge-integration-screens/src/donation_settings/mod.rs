@@ -2,20 +2,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use forge_components::{InputEvent, TextInput, tr};
-use forge_platform_core::{AccountTarget, SavedAccount, TokenCheck};
-use forge_storage::{CredentialsRepo, SettingsRepo, has_credentials_for};
+use forge_host::declaration_of;
+use forge_platform_core::{
+    IntegrationSetup, QuickActionFieldKind, QuickActionFieldValue, SetupDeclaration, SetupDraft,
+    SetupFailure, SetupField, SetupProgress, SetupStep, SetupSuccess, SetupTarget,
+};
+use forge_types::{IntegrationId, UserText};
+use forge_ui_base::{ErrorSink, user_text_string};
+use futures_util::StreamExt as _;
 use gpui::{AppContext as _, Context, Entity, Subscription, Window};
 
-use forge_host::DonationService;
-use forge_ui_base::{ErrorSink, SnapshotWriter, WriteOutcome};
-
-mod problem;
 mod render;
 
-use problem::{TokenProblem, problem_message};
 pub(crate) use render::remove_confirm;
 
 const TOKEN_FONT_SIZE: gpui::Rems = forge_components::FONT_XS;
+const LINE_JOINER: &str = " ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Busy {
@@ -38,33 +40,43 @@ enum JarSource {
 }
 
 pub(crate) struct DonationSettingsLaunch {
-    pub(crate) service: DonationService,
-    pub(crate) credentials: Arc<dyn CredentialsRepo>,
-    pub(crate) settings: Arc<dyn SettingsRepo>,
+    pub(crate) integration: IntegrationId,
+    pub(crate) setup: Arc<dyn IntegrationSetup>,
     pub(crate) rt_handle: tokio::runtime::Handle,
 }
 
 pub(crate) struct DonationSettingsView {
     launch: DonationSettingsLaunch,
+    declaration: SetupDeclaration,
+    service_name: String,
     token: Entity<TextInput>,
     token_revealed: bool,
     has_token: Option<bool>,
     busy: Option<Busy>,
     outcome: Option<Outcome>,
-    jars: Vec<AccountTarget>,
+    jars: Vec<SetupTarget>,
     jar_source: Option<JarSource>,
     picked_jar: Option<String>,
     saved_jar: Option<String>,
     poll_interval: Option<Duration>,
-    poll_writer: SnapshotWriter,
     remove_pending: bool,
     _token_sub: Subscription,
 }
 
 impl DonationSettingsView {
     pub(crate) fn new(launch: DonationSettingsLaunch, cx: &mut Context<Self>) -> Self {
+        let declaration = launch.setup.declaration();
+        let service_name = declaration_of(&launch.integration).map_or_else(
+            || launch.integration.as_str().to_owned(),
+            |declaration| declaration.brand_name.to_owned(),
+        );
+        let placeholder = declaration
+            .secret_field()
+            .and_then(|field| field.field.placeholder.as_ref())
+            .map(user_text_string)
+            .unwrap_or_default();
         let token = cx.new(|cx| {
-            TextInput::new(tr!("donation_token_placeholder"), cx)
+            TextInput::new(placeholder, cx)
                 .plain()
                 .mono()
                 .with_font_size(TOKEN_FONT_SIZE)
@@ -75,9 +87,10 @@ impl DonationSettingsView {
                 this.on_token_edited(cx);
             }
         });
-        let poll_writer = SnapshotWriter::new(&launch.rt_handle);
         let mut view = Self {
             launch,
+            declaration,
+            service_name,
             token,
             token_revealed: false,
             has_token: None,
@@ -88,7 +101,6 @@ impl DonationSettingsView {
             picked_jar: None,
             saved_jar: None,
             poll_interval: None,
-            poll_writer,
             remove_pending: false,
             _token_sub: token_sub,
         };
@@ -96,12 +108,35 @@ impl DonationSettingsView {
         view
     }
 
-    fn service_name(&self) -> &'static str {
-        self.launch.service.setup().brand_name()
+    fn service_name(&self) -> &str {
+        &self.service_name
     }
 
     fn picks_a_target(&self) -> bool {
-        self.launch.service.setup().picks_a_target()
+        self.declaration.target_choice.is_some()
+    }
+
+    fn token_setup_field(&self) -> Option<&SetupField> {
+        self.declaration.secret_field()
+    }
+
+    fn token_key(&self) -> Option<String> {
+        self.token_setup_field()
+            .map(|field| field.field.key.clone())
+    }
+
+    fn stored_token_reusable(&self) -> bool {
+        self.token_setup_field()
+            .and_then(|field| field.secret)
+            .is_some_and(|secret| secret.blank_keeps_stored)
+    }
+
+    fn poll_key(&self) -> Option<&str> {
+        self.declaration
+            .live_settings
+            .iter()
+            .find(|setting| matches!(setting.kind, QuickActionFieldKind::Int { .. }))
+            .map(|setting| setting.key.as_str())
     }
 
     pub(crate) fn focus_token(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -109,26 +144,25 @@ impl DonationSettingsView {
     }
 
     fn load_stored(&mut self, cx: &mut Context<Self>) {
-        let credentials = Arc::clone(&self.launch.credentials);
-        let service = self.launch.service.clone();
-        let settings = Arc::clone(&self.launch.settings);
+        let setup = Arc::clone(&self.launch.setup);
+        let token_key = self.token_key();
+        let poll_key = self.poll_key().map(str::to_owned);
         forge_ui_base::run_async(
             &self.launch.rt_handle,
-            async move {
-                let present = has_credentials_for(credentials.as_ref(), service.id()).await;
-                let jar = service.setup().stored_target().await;
-                let interval = service.shown_poll_interval(settings.as_ref()).await;
-                (present, jar, interval)
-            },
-            |this, (present, jar, interval), cx| {
-                match present {
-                    Ok(present) => this.has_token = Some(present),
-                    Err(error) => {
-                        tracing::warn!(error = %error, "could not tell whether a donation token is stored");
+            async move { setup.stored().await },
+            move |this, stored, cx| {
+                match stored {
+                    Ok(stored) => {
+                        this.has_token =
+                            Some(token_key.is_some_and(|key| stored.stored_secrets.contains(&key)));
+                        this.saved_jar = stored.target;
+                        this.poll_interval = poll_key
+                            .and_then(|key| stored.live_values.get(&key).and_then(interval_of));
+                    }
+                    Err(failure) => {
+                        tracing::warn!(%failure, "could not read the stored donation setup");
                     }
                 }
-                this.saved_jar = jar;
-                this.poll_interval = interval;
                 cx.notify();
             },
             cx,
@@ -139,12 +173,23 @@ impl DonationSettingsView {
         self.token.read(cx).content().trim().to_owned()
     }
 
+    fn draft(&self, token: String, target: Option<String>) -> SetupDraft {
+        SetupDraft {
+            values: self
+                .token_key()
+                .map(|key| (key, QuickActionFieldValue::Text(token)))
+                .into_iter()
+                .collect(),
+            target,
+        }
+    }
+
     fn can_check(&self, cx: &gpui::App) -> bool {
         if self.busy.is_some() {
             return false;
         }
         let pasted = !self.draft_token(cx).is_empty();
-        if self.picks_a_target() {
+        if self.stored_token_reusable() {
             pasted || self.has_token == Some(true)
         } else {
             pasted
@@ -194,7 +239,13 @@ impl DonationSettingsView {
     }
 
     fn open_token_page(&mut self, cx: &mut Context<Self>) {
-        let page = self.launch.service.setup().token_page();
+        let Some(page) = self
+            .token_setup_field()
+            .and_then(|field| field.link.as_ref())
+            .map(|link| link.url)
+        else {
+            return;
+        };
         forge_ui_base::open_external(
             &self.launch.rt_handle,
             page,
@@ -210,12 +261,14 @@ impl DonationSettingsView {
         cx.notify();
     }
 
-    fn fail(&mut self, problem: &TokenProblem, cx: &mut Context<Self>) {
+    fn fail(&mut self, failure: &SetupFailure, cx: &mut Context<Self>) {
         self.busy = None;
-        self.outcome = Some(Outcome::Problem(problem_message(
-            problem,
-            self.service_name(),
-        )));
+        self.outcome = Some(Outcome::Problem(user_text_string(&failure.message)));
+        cx.notify();
+    }
+
+    fn settle_without_outcome(&mut self, cx: &mut Context<Self>) {
+        self.busy = None;
         cx.notify();
     }
 
@@ -223,45 +276,45 @@ impl DonationSettingsView {
         if !self.can_check(cx) {
             return;
         }
-        let setup = self.launch.service.setup();
         let raw = self.draft_token(cx);
         let source = if raw.is_empty() {
             JarSource::Stored
         } else {
             JarSource::Pasted
         };
-        let busy = if setup.picks_a_target() {
+        let busy = if self.picks_a_target() {
             Busy::LoadingJars
         } else {
             Busy::Checking
         };
+        let progress = Arc::clone(&self.launch.setup).probe(self.draft(raw, None));
         self.begin(busy, cx);
         forge_ui_base::run_async(
             &self.launch.rt_handle,
-            async move {
-                match source {
-                    JarSource::Pasted => setup.check_token(&raw).await,
-                    JarSource::Stored => setup.stored_targets().await.map(TokenCheck::Targets),
-                }
-            },
-            move |this, result, cx| match result {
-                Ok(TokenCheck::Account { nickname }) => {
+            settled_step(progress),
+            move |this, step, cx| match step {
+                Some(SetupStep::ChooseTarget { targets }) => this.apply_jars(source, targets, cx),
+                Some(SetupStep::Succeeded(success)) => {
                     this.busy = None;
-                    this.outcome = Some(Outcome::Success(token_works_line(nickname)));
+                    this.outcome = Some(Outcome::Success(success_line(&success)));
                     cx.notify();
                 }
-                Ok(TokenCheck::Targets(targets)) => this.apply_jars(source, targets, cx),
-                Err(problem) => this.fail(&problem, cx),
+                Some(SetupStep::Failed(failure)) => this.fail(&failure, cx),
+                Some(SetupStep::Busy | SetupStep::AwaitingOutside { .. }) | None => {
+                    this.settle_without_outcome(cx);
+                }
             },
             cx,
         );
     }
 
-    fn apply_jars(&mut self, source: JarSource, jars: Vec<AccountTarget>, cx: &mut Context<Self>) {
+    fn apply_jars(&mut self, source: JarSource, jars: Vec<SetupTarget>, cx: &mut Context<Self>) {
         self.busy = None;
         self.outcome = jars
             .is_empty()
-            .then(|| Outcome::Problem(tr!("donation_jar_none")));
+            .then_some(self.declaration.target_choice.as_ref())
+            .flatten()
+            .map(|choice| Outcome::Problem(user_text_string(&choice.none_available)));
         let keep = self
             .saved_jar
             .clone()
@@ -289,33 +342,33 @@ impl DonationSettingsView {
         if !self.can_save(cx) {
             return;
         }
-        let setup = self.launch.service.setup();
-        let raw = self.draft_token(cx);
         let target = self.picked_jar.clone();
-        let source = self.jar_source;
-        if setup.picks_a_target() && target.is_none() {
+        if self.picks_a_target() && target.is_none() {
             return;
         }
+        let reuses_stored = self.picks_a_target() && self.jar_source != Some(JarSource::Pasted);
+        let raw = if reuses_stored {
+            String::new()
+        } else {
+            self.draft_token(cx)
+        };
+        let progress = Arc::clone(&self.launch.setup).commit(self.draft(raw, target));
         self.begin(Busy::Saving, cx);
         forge_ui_base::run_async(
             &self.launch.rt_handle,
-            async move {
-                match (source, target) {
-                    (Some(JarSource::Stored) | None, Some(target)) => {
-                        setup.select_target(&target).await
-                    }
-                    (_, target) => setup.save_token(&raw, target.as_deref()).await,
+            settled_step(progress),
+            |this, step, cx| match step {
+                Some(SetupStep::Succeeded(success)) => {
+                    let line = success_line(&success);
+                    this.token_saved(line, success.saved_target, cx);
                 }
-            },
-            |this, result, cx| match result {
-                Ok(SavedAccount::Account { nickname }) => {
-                    this.token_saved(token_saved_line(nickname), None, cx);
-                }
-                Ok(SavedAccount::Target(target)) => {
-                    let line = tr!("donation_jar_saved", jar = jar_title(&target));
-                    this.token_saved(line, Some(target.id), cx);
-                }
-                Err(problem) => this.fail(&problem, cx),
+                Some(SetupStep::Failed(failure)) => this.fail(&failure, cx),
+                Some(
+                    SetupStep::Busy
+                    | SetupStep::AwaitingOutside { .. }
+                    | SetupStep::ChooseTarget { .. },
+                )
+                | None => this.settle_without_outcome(cx),
             },
             cx,
         );
@@ -355,10 +408,10 @@ impl DonationSettingsView {
         }
         self.remove_pending = false;
         self.begin(Busy::Removing, cx);
-        let setup = self.launch.service.setup();
+        let setup = Arc::clone(&self.launch.setup);
         forge_ui_base::run_async(
             &self.launch.rt_handle,
-            async move { setup.remove_token().await },
+            async move { setup.forget().await },
             |this, result, cx| match result {
                 Ok(()) => {
                     this.busy = None;
@@ -370,24 +423,37 @@ impl DonationSettingsView {
                     this.outcome = Some(Outcome::Success(tr!("donation_token_removed")));
                     cx.notify();
                 }
-                Err(problem) => this.fail(&problem, cx),
+                Err(failure) => this.fail(&failure, cx),
             },
             cx,
         );
     }
 
     fn set_poll_interval(&mut self, requested: Duration, cx: &mut Context<Self>) {
-        let Some(applied) = self.launch.service.apply_poll_interval(requested) else {
+        let Some(key) = self.poll_key().map(str::to_owned) else {
             return;
         };
-        self.poll_interval = Some(applied);
-        let settings = Arc::clone(&self.launch.settings);
-        let service = self.launch.service.clone();
-        self.poll_writer.write(
-            async move { service.keep_poll_interval(settings.as_ref(), applied).await },
-            |_, outcome, _| {
-                if let WriteOutcome::Failed(error) = outcome {
-                    tracing::warn!(%error, "could not keep the donation poll interval");
+        let Ok(requested_secs) = i64::try_from(requested.as_secs()) else {
+            return;
+        };
+        self.poll_interval = Some(requested);
+        let setup = Arc::clone(&self.launch.setup);
+        forge_ui_base::run_async(
+            &self.launch.rt_handle,
+            async move {
+                setup
+                    .adjust(&key, QuickActionFieldValue::Int(requested_secs))
+                    .await
+            },
+            |this, applied, cx| match applied {
+                Ok(applied) => {
+                    if let Some(applied) = interval_of(&applied) {
+                        this.poll_interval = Some(applied);
+                        cx.notify();
+                    }
+                }
+                Err(failure) => {
+                    tracing::warn!(%failure, "could not change the donation poll interval");
                 }
             },
             cx,
@@ -400,24 +466,40 @@ impl DonationSettingsView {
     }
 }
 
-fn jar_title(jar: &AccountTarget) -> String {
-    jar.title
-        .clone()
-        .unwrap_or_else(|| tr!("donation_jar_untitled"))
+async fn settled_step(mut progress: SetupProgress) -> Option<SetupStep> {
+    let mut last = None;
+    while let Some(step) = progress.next().await {
+        let settled = step.is_settled();
+        last = Some(step);
+        if settled {
+            break;
+        }
+    }
+    last
 }
 
-fn token_works_line(nickname: Option<String>) -> String {
-    match nickname {
-        Some(name) => tr!("donation_token_works_as", name = name),
-        None => tr!("donation_token_works"),
+fn interval_of(value: &QuickActionFieldValue) -> Option<Duration> {
+    match value {
+        QuickActionFieldValue::Int(secs) => u64::try_from(*secs).ok().map(Duration::from_secs),
+        _ => None,
     }
 }
 
-fn token_saved_line(nickname: Option<String>) -> String {
-    match nickname {
-        Some(name) => tr!("donation_token_saved_as", name = name),
-        None => tr!("donation_token_saved"),
-    }
+fn success_line(success: &SetupSuccess) -> String {
+    success
+        .lines
+        .iter()
+        .map(user_text_string)
+        .collect::<Vec<_>>()
+        .join(LINE_JOINER)
+}
+
+fn jar_title(jar: &SetupTarget) -> String {
+    user_text_string(&jar.title)
+}
+
+fn user_texts(texts: &[UserText]) -> Vec<String> {
+    texts.iter().map(user_text_string).collect()
 }
 
 #[cfg(test)]

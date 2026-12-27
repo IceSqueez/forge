@@ -1,0 +1,213 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use async_trait::async_trait;
+use forge_types::UserText;
+use futures_core::Stream;
+
+use crate::builtin::{QuickActionField, QuickActionFieldValue};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretReveal {
+    StoredValue,
+    PresenceOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetupSecret {
+    pub reveal: SecretReveal,
+    pub blank_keeps_stored: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupLink {
+    pub label: UserText,
+    pub url: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetupField {
+    pub field: QuickActionField,
+    pub secret: Option<SetupSecret>,
+    pub link: Option<SetupLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupTargetChoice {
+    pub none_available: UserText,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetupDeclaration {
+    pub fields: Vec<SetupField>,
+    pub live_settings: Vec<QuickActionField>,
+    pub target_choice: Option<SetupTargetChoice>,
+    pub probes: bool,
+    pub forgets: bool,
+}
+
+impl SetupDeclaration {
+    pub fn secret_field(&self) -> Option<&SetupField> {
+        self.fields.iter().find(|field| field.secret.is_some())
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StoredSetup {
+    pub values: BTreeMap<String, QuickActionFieldValue>,
+    pub stored_secrets: BTreeSet<String>,
+    pub target: Option<String>,
+    pub live_values: BTreeMap<String, QuickActionFieldValue>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SetupDraft {
+    pub values: BTreeMap<String, QuickActionFieldValue>,
+    pub target: Option<String>,
+}
+
+impl SetupDraft {
+    pub fn text(&self, key: &str) -> &str {
+        match self.values.get(key) {
+            Some(QuickActionFieldValue::Text(text)) => text.trim(),
+            _ => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupTarget {
+    pub id: String,
+    pub title: UserText,
+    pub details: Vec<UserText>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SetupSuccess {
+    pub lines: Vec<UserText>,
+    pub saved_target: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupFailure {
+    pub message: UserText,
+    pub field: Option<String>,
+}
+
+impl SetupFailure {
+    pub fn new(message: impl Into<UserText>) -> Self {
+        Self {
+            message: message.into(),
+            field: None,
+        }
+    }
+}
+
+impl fmt::Display for SetupFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message.code_or_text())
+    }
+}
+
+impl std::error::Error for SetupFailure {}
+
+pub type SetupOutcome<T> = Result<T, SetupFailure>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupStep {
+    Busy,
+    AwaitingOutside { prompt: UserText },
+    ChooseTarget { targets: Vec<SetupTarget> },
+    Succeeded(SetupSuccess),
+    Failed(SetupFailure),
+}
+
+impl SetupStep {
+    pub fn is_settled(&self) -> bool {
+        !matches!(self, Self::Busy | Self::AwaitingOutside { .. })
+    }
+}
+
+impl From<SetupOutcome<SetupSuccess>> for SetupStep {
+    fn from(outcome: SetupOutcome<SetupSuccess>) -> Self {
+        match outcome {
+            Ok(success) => Self::Succeeded(success),
+            Err(failure) => Self::Failed(failure),
+        }
+    }
+}
+
+type BoxedSteps = Pin<Box<dyn Stream<Item = SetupStep> + Send>>;
+type BoxedSettle = Pin<Box<dyn Future<Output = SetupStep> + Send>>;
+
+pub struct SetupProgress(BoxedSteps);
+
+impl SetupProgress {
+    pub fn new(steps: impl Stream<Item = SetupStep> + Send + 'static) -> Self {
+        Self(Box::pin(steps))
+    }
+
+    pub fn settling(outcome: impl Future<Output = SetupStep> + Send + 'static) -> Self {
+        Self::new(Settling {
+            announced: false,
+            outcome: Some(Box::pin(outcome)),
+        })
+    }
+}
+
+impl Stream for SetupProgress {
+    type Item = SetupStep;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SetupStep>> {
+        self.0.as_mut().poll_next(cx)
+    }
+}
+
+struct Settling {
+    announced: bool,
+    outcome: Option<BoxedSettle>,
+}
+
+impl Stream for Settling {
+    type Item = SetupStep;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SetupStep>> {
+        if !self.announced {
+            self.announced = true;
+            return Poll::Ready(Some(SetupStep::Busy));
+        }
+        let Some(outcome) = self.outcome.as_mut() else {
+            return Poll::Ready(None);
+        };
+        match outcome.as_mut().poll(cx) {
+            Poll::Ready(step) => {
+                self.outcome = None;
+                Poll::Ready(Some(step))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+#[async_trait]
+pub trait IntegrationSetup: Send + Sync {
+    fn declaration(&self) -> SetupDeclaration;
+
+    async fn stored(&self) -> SetupOutcome<StoredSetup>;
+
+    fn probe(self: Arc<Self>, draft: SetupDraft) -> SetupProgress;
+
+    fn commit(self: Arc<Self>, draft: SetupDraft) -> SetupProgress;
+
+    async fn forget(&self) -> SetupOutcome<()>;
+
+    async fn adjust(
+        &self,
+        key: &str,
+        value: QuickActionFieldValue,
+    ) -> SetupOutcome<QuickActionFieldValue>;
+}

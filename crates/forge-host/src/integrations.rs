@@ -9,7 +9,7 @@ use forge_overlay_delivery::{ChatAvatars, ChatEmotes};
 use forge_platform_core::{
     BanListSource, BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinCurrentValues,
     BuiltinHealth, BuiltinOptionSource, BuiltinStatus, ChatPlatform, ConnectFailureSource,
-    ControlOutcome, FollowLookup, PlatformEndpoints, QuickActions,
+    ControlOutcome, FollowLookup, IntegrationSetup, PlatformEndpoints, QuickActions,
 };
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::DonationIngest;
@@ -19,7 +19,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::donation_factories::{wire_donatello, wire_monobank};
-use crate::donation_services::{DonationService, DonationServices, donatello_service};
+use crate::donation_services::{DonationService, DonationServices};
 use crate::integration_catalog::declarations;
 use crate::integration_factories::{
     ChatImageBooks, wire_discord, wire_hotkey, wire_kick, wire_midi, wire_obs, wire_twitch,
@@ -27,6 +27,7 @@ use crate::integration_factories::{
 };
 use crate::integration_sign_out::{SignOutRoute, SignOutRoutes};
 use crate::pending_revocation::PendingRevocations;
+use crate::persisted_setup::PersistedSetup;
 use crate::platform_credentials::PlatformCredentialManagers;
 use crate::platform_identities::PlatformIdentities;
 use crate::pre_connection::PreConnectionPorts;
@@ -521,15 +522,24 @@ pub(crate) async fn build_integrations(
     }
     let mut donation_services = DonationServices::default();
     if let Some(donatello) = wire_donatello(backend, endpoints, donations, bus) {
-        let service = donatello_service(donatello.provider());
-        service
-            .restore_poll_interval(backend.settings_repo().as_ref())
-            .await;
-        donation_services.register(service);
+        let provider = donatello.provider();
+        let setup = PersistedSetup::new(
+            Arc::clone(&provider) as Arc<dyn IntegrationSetup>,
+            vec![&forge_donatello::DONATELLO_POLL_INTERVAL_SECS],
+            backend.settings_repo(),
+        );
+        setup.restore().await;
+        pre_connection.register_setup(forge_donatello::DONATELLO_INTEGRATION.id, Arc::new(setup));
+        donation_services.register(DonationService::of(provider));
         factories.push(Arc::new(donatello));
     }
     if let Some(monobank) = wire_monobank(backend, endpoints, donations, bus) {
-        donation_services.register(DonationService::of(monobank.provider()));
+        let provider = monobank.provider();
+        pre_connection.register_setup(
+            forge_monobank::MONOBANK_INTEGRATION.id,
+            Arc::clone(&provider) as Arc<dyn IntegrationSetup>,
+        );
+        donation_services.register(DonationService::of(provider));
         factories.push(Arc::new(monobank));
     }
 

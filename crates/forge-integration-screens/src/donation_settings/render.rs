@@ -8,13 +8,14 @@ use forge_components::{
     overlay, primary_button, radio_row, radius, secondary_button, segment, segmented, spacing,
     status_dot, tr,
 };
-use forge_platform_core::AccountTarget;
+use forge_platform_core::SetupTarget;
+use forge_ui_base::user_text_string;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, Rgba,
     SharedString, Window, div, prelude::*, px,
 };
 
-use super::{Busy, DonationSettingsView, JarSource, Outcome, jar_title};
+use super::{Busy, DonationSettingsView, JarSource, Outcome, jar_title, user_texts};
 use forge_components::{card_shell, divider};
 
 const STATUS_DOT: Rems = design_rems(6.0);
@@ -24,6 +25,31 @@ const POLL_PRESETS_SECS: [u64; 6] = [10, 15, 30, 60, 120, 300];
 const SECONDS_PER_MINUTE: u64 = 60;
 
 impl DonationSettingsView {
+    fn token_label(&self) -> String {
+        self.token_setup_field()
+            .map(|field| user_text_string(&field.field.label))
+            .unwrap_or_default()
+    }
+
+    fn token_link_label(&self) -> String {
+        self.token_setup_field()
+            .and_then(|field| field.link.as_ref())
+            .map(|link| user_text_string(&link.label))
+            .unwrap_or_default()
+    }
+
+    fn poll_label(&self) -> String {
+        self.poll_key()
+            .and_then(|key| {
+                self.declaration
+                    .live_settings
+                    .iter()
+                    .find(|setting| setting.key == key)
+            })
+            .map(|setting| user_text_string(&setting.label))
+            .unwrap_or_default()
+    }
+
     fn header(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
         let (dot, label) = match self.has_token {
             Some(true) => (palette.success, tr!("donation_token_status_saved")),
@@ -106,19 +132,14 @@ impl DonationSettingsView {
             .text_color(palette.brand)
             .key_activated(palette.text_primary)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_token_page(cx)))
-            .child(text(
-                tr!("donation_token_page_link"),
-                FONT_XS,
-                palette.brand,
-                cx,
-            ))
+            .child(text(self.token_link_label(), FONT_XS, palette.brand, cx))
             .child(icon(Icon::ExternalLink, LINK_GLYPH, palette.brand));
         div()
             .w_full()
             .flex()
             .flex_col()
             .gap(spacing(Spacing::Xs, density))
-            .child(mono_label(tr!("donation_token_label"), palette, cx))
+            .child(mono_label(self.token_label(), palette, cx))
             .child(value_box)
             .child(
                 div()
@@ -297,7 +318,7 @@ impl DonationSettingsView {
                 .flex()
                 .flex_col()
                 .gap(spacing(Spacing::Xs, density))
-                .child(mono_label(tr!("donation_poll_label"), palette, cx))
+                .child(mono_label(self.poll_label(), palette, cx))
                 .child(div().flex().child(segmented(segments, palette)))
                 .child(text(
                     tr!(
@@ -398,7 +419,7 @@ pub(crate) fn remove_confirm(
     )
 }
 
-fn jar_content(jar: &AccountTarget, density: Density, palette: &ForgePalette, cx: &App) -> Div {
+fn jar_content(jar: &SetupTarget, density: Density, palette: &ForgePalette, cx: &App) -> Div {
     div()
         .flex_1()
         .min_w(px(0.0))
@@ -417,12 +438,8 @@ fn mono_text(content: SharedString, color: Rgba, cx: &App) -> Div {
         .child(content)
 }
 
-fn jar_meta(jar: &AccountTarget) -> Option<SharedString> {
-    let goal = jar
-        .goal
-        .as_ref()
-        .map(|goal| tr!("donation_jar_goal", goal = goal.as_str()));
-    let parts: Vec<String> = jar.currency.clone().into_iter().chain(goal).collect();
+fn jar_meta(jar: &SetupTarget) -> Option<SharedString> {
+    let parts = user_texts(&jar.details);
     (!parts.is_empty()).then(|| parts.join(" \u{00b7} ").into())
 }
 

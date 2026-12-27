@@ -15,7 +15,6 @@ mod credentialed_control;
 mod current_values;
 mod donation;
 mod donation_poll;
-mod donation_setup;
 mod endpoints;
 mod error;
 mod follow_lookup;
@@ -28,6 +27,7 @@ mod reconnect;
 mod restriction_change;
 mod sample_donation;
 mod sender;
+mod setup;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod timestamp;
@@ -74,9 +74,6 @@ pub use donation_poll::{
     PollPhaseCodes, PollScope, PollStatus, PollStatusBoard, PollVocabulary, PollWorker,
     PolledDonationProvider, PollerPhase, parse_header_token, poll_metrics,
 };
-pub use donation_setup::{
-    AccountTarget, AdjustablePoll, DonationAccountSetup, SavedAccount, TokenCheck, TokenProblem,
-};
 pub use endpoints::{EndpointRefusal, EndpointSurface, PlatformEndpoints};
 pub use error::{DeviceAuthEnd, PlatformError};
 pub use follow_lookup::{FollowLookup, FollowStatus};
@@ -103,6 +100,11 @@ pub use sample_donation::{
     test_donation_step,
 };
 pub use sender::{SENDER_FIELD, SenderPreference};
+pub use setup::{
+    IntegrationSetup, SecretReveal, SetupDeclaration, SetupDraft, SetupFailure, SetupField,
+    SetupLink, SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess, SetupTarget,
+    SetupTargetChoice, StoredSetup,
+};
 pub use timestamp::{parse_timestamp, parse_timestamp_logged, timestamp_variant};
 pub use viewer_avatars::{AvatarLookup, ViewerAvatarSource};
 pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};

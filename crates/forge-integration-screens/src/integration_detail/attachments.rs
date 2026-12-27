@@ -3,17 +3,20 @@ use crate::donation_settings::{DonationSettingsLaunch, DonationSettingsView};
 use crate::integration_extensions::{DetailExtension, has_extension};
 use crate::twitch_bot_presence::TwitchBotPresence;
 use crate::twitch_bot_section::{StreamerSignInRequested, TwitchBotSection};
-use forge_host::DonationService;
+use forge_platform_core::IntegrationSetup;
 use forge_platform_twitch::TwitchBotAccount;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
 impl IntegrationDetail {
-    pub fn attach_donation_settings(&mut self, service: DonationService, cx: &mut Context<Self>) {
+    pub fn attach_donation_settings(
+        &mut self,
+        setup: Arc<dyn IntegrationSetup>,
+        cx: &mut Context<Self>,
+    ) {
         let launch = DonationSettingsLaunch {
-            service,
-            credentials: Arc::clone(&self.services.credentials),
-            settings: Arc::clone(&self.services.settings),
+            integration: self.ports.status.id().clone(),
+            setup,
             rt_handle: self.services.rt_handle.clone(),
         };
         let view = cx.new(|cx| DonationSettingsView::new(launch, cx));

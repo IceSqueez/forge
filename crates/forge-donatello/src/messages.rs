@@ -67,6 +67,45 @@ pub(crate) const LABEL_BANNER_TOKEN_UNREADABLE: MessageCode =
 pub(crate) const LABEL_BANNER_TOKEN_MISSING: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_banner_token_missing");
 
+pub(crate) const SETUP_TOKEN_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_label");
+pub(crate) const SETUP_TOKEN_PLACEHOLDER: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_placeholder");
+pub(crate) const SETUP_TOKEN_PAGE_LINK: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_page_link");
+pub(crate) const SETUP_POLL_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_poll_label");
+pub(crate) const SETUP_TOKEN_WORKS: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_works");
+pub(crate) const SETUP_TOKEN_WORKS_AS: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_works_as");
+pub(crate) const SETUP_TOKEN_SAVED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_saved");
+pub(crate) const SETUP_TOKEN_SAVED_AS: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_token_saved_as");
+pub(crate) const SETUP_PROBLEM_MISSING: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_missing");
+pub(crate) const SETUP_PROBLEM_MALFORMED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_malformed");
+pub(crate) const SETUP_PROBLEM_REJECTED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_rejected");
+pub(crate) const SETUP_PROBLEM_PROFILE_INCOMPLETE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_profile_incomplete");
+pub(crate) const SETUP_PROBLEM_COOLING_DOWN: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_cooling_down");
+pub(crate) const SETUP_PROBLEM_COOLING_DOWN_SOON: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_cooling_down_soon");
+pub(crate) const SETUP_PROBLEM_UNREACHABLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_unreachable");
+pub(crate) const SETUP_PROBLEM_SERVICE_ERROR: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_service_error");
+pub(crate) const SETUP_PROBLEM_UNREADABLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_unreadable");
+pub(crate) const SETUP_PROBLEM_STORAGE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_storage");
+pub(crate) const SETUP_PROBLEM_LOCAL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_local");
+
 pub(crate) const POLL_VOCABULARY: PollVocabulary = PollVocabulary {
     health_last_poll: HEALTH_LAST_POLL,
     health_last_error: HEALTH_LAST_ERROR,
@@ -118,6 +157,25 @@ pub const DONATELLO_MESSAGES: MessageCatalog = MessageCatalog {
         LABEL_BANNER_TOKEN_REJECTED,
         LABEL_BANNER_TOKEN_UNREADABLE,
         LABEL_BANNER_TOKEN_MISSING,
+        SETUP_TOKEN_LABEL,
+        SETUP_TOKEN_PLACEHOLDER,
+        SETUP_TOKEN_PAGE_LINK,
+        SETUP_POLL_LABEL,
+        SETUP_TOKEN_WORKS,
+        SETUP_TOKEN_WORKS_AS,
+        SETUP_TOKEN_SAVED,
+        SETUP_TOKEN_SAVED_AS,
+        SETUP_PROBLEM_MISSING,
+        SETUP_PROBLEM_MALFORMED,
+        SETUP_PROBLEM_REJECTED,
+        SETUP_PROBLEM_PROFILE_INCOMPLETE,
+        SETUP_PROBLEM_COOLING_DOWN,
+        SETUP_PROBLEM_COOLING_DOWN_SOON,
+        SETUP_PROBLEM_UNREACHABLE,
+        SETUP_PROBLEM_SERVICE_ERROR,
+        SETUP_PROBLEM_UNREADABLE,
+        SETUP_PROBLEM_STORAGE,
+        SETUP_PROBLEM_LOCAL,
     ],
     en_ftl: include_str!("../locales/en/messages.ftl"),
     uk_ftl: include_str!("../locales/uk/messages.ftl"),

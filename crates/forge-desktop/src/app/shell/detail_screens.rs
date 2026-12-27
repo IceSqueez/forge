@@ -87,10 +87,8 @@ impl AppShell {
         handles: &Arc<RuntimeHandles>,
         cx: &mut Context<Self>,
     ) {
-        if let Some(service) = handles.integrations.donation_services.service(id) {
-            detail.update(cx, |detail, cx| {
-                detail.attach_donation_settings(service, cx)
-            });
+        if let Some(setup) = handles.integrations.pre_connection.setup(id) {
+            detail.update(cx, |detail, cx| detail.attach_donation_settings(setup, cx));
         }
         if let Some(bot) = handles.integrations.twitch_bot.clone() {
             let presence = topics.twitch_bot.clone();

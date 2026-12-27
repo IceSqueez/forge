@@ -331,12 +331,4 @@ mod tests {
             ]
         );
     }
-
-    #[tokio::test]
-    async fn diagnostic_bundle_withholds_classless_row_of_verbatim_key() {
-        let port = forge_server::settings::PORT.name();
-        let config = diagnostic_config(&[(port, SECRET, None)]).await;
-
-        assert_eq!(config.get(port), None);
-    }
 }

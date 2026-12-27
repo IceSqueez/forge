@@ -85,9 +85,7 @@ unic-langid = { workspace = true }
 serde_json = { workspace = true }
 rstest = { workspace = true }
 forge-speech-types = { path = "../forge-speech-types" }
-ulid = { workspace = true }
 forge-types = { path = "../forge-types", features = ["test-support"] }
-forge-awake = { path = "../forge-awake", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-diagnostics = { path = "../forge-diagnostics", features = ["test-support"] }
@@ -100,10 +98,7 @@ forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }
 forge-run-kit = { path = "../forge-run-kit", features = ["test-support"] }
 forge-automation-data = { path = "../forge-automation-data", features = ["test-support"] }
 forge-maintenance = { path = "../forge-maintenance", features = ["test-support"] }
-forge-audio-screens = { path = "../forge-audio-screens", features = ["test-support"] }
-forge-triggers = { path = "../forge-triggers", features = ["test-support"] }
 forge-audience-screens = { path = "../forge-audience-screens", features = ["test-support"] }
-forge-overlay-designer = { path = "../forge-overlay-designer", features = ["test-support"] }
 forge-integration-screens = { path = "../forge-integration-screens", features = ["test-support"] }
 flate2 = { workspace = true }
 fluent = { workspace = true }
@@ -113,7 +108,6 @@ forge-storage-sqlite = { path = "../forge-storage-sqlite", features = ["test-sup
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 gpui = { workspace = true, features = ["test-support"] }
-tar = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }

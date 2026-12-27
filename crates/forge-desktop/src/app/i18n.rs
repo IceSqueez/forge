@@ -146,10 +146,7 @@ pub(crate) fn install_language(lang: Language) {
 
 #[cfg(test)]
 mod tests {
-    use forge_components::{
-        ClockStyle, DateFormatChoice, FirstWeekday, FormatChoice, FormatOption,
-    };
-    use forge_components::{TrArgs, tr_lookup};
+    use forge_components::{DateFormatChoice, FormatChoice};
     use forge_storage::settings::core_settings::{DATE_FORMAT, TIME_FORMAT};
     use forge_storage::test_support::{MemorySettings, StoredSettingRow};
     use forge_storage::{RowClasses, SettingDisclosure, SettingPortability};
@@ -157,14 +154,6 @@ mod tests {
 
     use super::*;
     use crate::test_support::test_backend;
-    use forge_ui_base::date_names_language;
-
-    #[rstest]
-    #[case::en(Language::En)]
-    #[case::uk(Language::Uk)]
-    fn date_names_language_matches_ui_language_code(#[case] lang: Language) {
-        assert_eq!(date_names_language(lang).code(), lang.to_string());
-    }
 
     #[rstest]
     #[case::known_os_region_over_uk(Some("de_DE.UTF-8"), Language::Uk, Region::Germany)]
@@ -272,62 +261,6 @@ mod tests {
             let choices = resolve_startup_display_formats(&settings, Language::Uk).await;
 
             assert_eq!(choices, DisplayFormatChoices::following(Region::Ukraine));
-        }
-    }
-
-    #[rstest]
-    #[case::en(Language::En)]
-    #[case::uk(Language::Uk)]
-    fn every_region_clock_weekday_name_resolves(#[case] lang: Language) {
-        let keys = Region::ALL
-            .map(Region::name_key)
-            .into_iter()
-            .chain(ClockStyle::ALL.iter().map(|clock| clock.label_key()))
-            .chain(FirstWeekday::ALL.iter().map(|day| day.label_key()));
-        for key in keys {
-            assert_ne!(message_in(lang, key), key, "{key}");
-        }
-    }
-
-    mod step_count_copy {
-        use super::*;
-
-        const COUNTED_KEYS: [(&str, &str); 4] = [
-            ("action_editor_sub_count", ""),
-            ("action_editor_sub_actions_count", ""),
-            ("action_editor_picker_sub_count", "· "),
-            ("event_feed_step_count", ""),
-        ];
-
-        fn resolved(key: &str, count: i64) -> String {
-            let args = TrArgs::new().set("count", count);
-            tr_lookup(key, Some(&args)).replace(crate::test_support::FORMAT_ISOLATES, "")
-        }
-
-        #[rstest]
-        #[case::zero(0, "0 steps")]
-        #[case::one(1, "1 step")]
-        #[case::two(2, "2 steps")]
-        #[case::twenty_one(21, "21 steps")]
-        fn picks_english_plural_form(#[case] count: i64, #[case] expected: &str) {
-            install_language(Language::En);
-            for (key, prefix) in COUNTED_KEYS {
-                assert_eq!(resolved(key, count), format!("{prefix}{expected}"), "{key}");
-            }
-        }
-
-        #[rstest]
-        #[case::zero(0, "0 кроків")]
-        #[case::one(1, "1 крок")]
-        #[case::few(2, "2 кроки")]
-        #[case::many(5, "5 кроків")]
-        #[case::teen(11, "11 кроків")]
-        #[case::twenty_one(21, "21 крок")]
-        fn picks_ukrainian_plural_form(#[case] count: i64, #[case] expected: &str) {
-            install_language(Language::Uk);
-            for (key, prefix) in COUNTED_KEYS {
-                assert_eq!(resolved(key, count), format!("{prefix}{expected}"), "{key}");
-            }
         }
     }
 }

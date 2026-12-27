@@ -2842,7 +2842,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sys-locale",
- "tar",
  "tempfile",
  "thiserror 2.0.21",
  "time",
@@ -2851,7 +2850,6 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "ulid",
  "unic-langid",
 ]
 

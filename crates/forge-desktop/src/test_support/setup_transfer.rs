@@ -23,7 +23,6 @@ use forge_types::{
     UnifiedChatRow, Variant,
 };
 use time::OffsetDateTime;
-use ulid::Ulid;
 
 use crate::app::settings_catalog::registered_settings_catalog;
 
@@ -543,9 +542,7 @@ async fn export_setup(store: &Store) -> PathBuf {
     write_setup(SetupExportRequest {
         provider: Arc::clone(&store.provider),
         overlay_root: store.overlay_root(),
-        destination: store
-            .data_dir()
-            .join(format!("{}.forgebundle", Ulid::generate())),
+        destination: store.data_dir().join("exported.forgebundle"),
     })
     .await
     .unwrap()

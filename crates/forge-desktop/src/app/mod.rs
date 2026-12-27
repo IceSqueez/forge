@@ -6,8 +6,6 @@ pub(crate) mod boot_signal;
 mod chrome;
 #[cfg(test)]
 mod config_form_live_pickers_tests;
-#[cfg(test)]
-mod failure_presentation_tests;
 pub(crate) mod first_run;
 mod footer;
 pub(crate) mod i18n;

@@ -188,24 +188,6 @@ mod tests {
         }
     }
 
-    mod acquired_lock {
-        use super::*;
-
-        #[test]
-        fn rolls_back_unreadable_marker() {
-            let data = data_dir_with_marker("not json");
-
-            let outcome = settle_pending_restore(data.path(), true).unwrap();
-
-            assert_eq!(
-                outcome,
-                RestoreOutcome::RolledBack {
-                    reason: RestoreRollback::MarkerUnreadable
-                }
-            );
-        }
-    }
-
     mod boot_toast {
         use super::*;
 

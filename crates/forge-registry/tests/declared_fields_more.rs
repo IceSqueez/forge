@@ -91,6 +91,7 @@ mod bounded_text {
     #[rstest]
     #[case::one_below_minimum("a")]
     #[case::one_above_maximum("abcdef")]
+    #[case::multibyte_one_above_maximum("їїїїїї")]
     fn refuses_literal_one_outside_length_bounds(#[case] literal: &str) {
         assert_eq!(
             reason(read_literal(&NICK, text(literal)), "nick"),

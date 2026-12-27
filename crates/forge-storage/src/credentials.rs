@@ -51,17 +51,3 @@ pub trait CredentialsRepo: Send + Sync {
 
     async fn mark_refreshed(&self, id: &CredentialId) -> Result<(), StorageError>;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn credential_id_serde_is_transparent_string() {
-        let id = CredentialId::new("azure:tts");
-        let json = serde_json::to_string(&id).unwrap();
-        assert_eq!(json, r#""azure:tts""#);
-        let back: CredentialId = serde_json::from_str(&json).unwrap();
-        assert_eq!(back, id);
-    }
-}

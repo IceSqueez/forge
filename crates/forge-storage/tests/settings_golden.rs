@@ -109,7 +109,7 @@ fn seeded_from_golden() -> MemorySettings {
 }
 
 #[tokio::test]
-async fn typed_writers_store_the_golden_string_encoding() {
+async fn writers_store_fixture_encoding() {
     let repo = written_by_every_typed_writer().await;
 
     let stored: BTreeMap<String, String> = repo
@@ -123,7 +123,7 @@ async fn typed_writers_store_the_golden_string_encoding() {
 }
 
 #[tokio::test]
-async fn typed_readers_decode_the_golden_encoding_into_the_written_values() {
+async fn readers_decode_fixture_into_written_values() {
     let repo = seeded_from_golden();
 
     assert_eq!(read_setting(&repo, &LANGUAGE).await.unwrap(), "uk");

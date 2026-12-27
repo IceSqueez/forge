@@ -72,20 +72,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn key_debug_hides_the_viewer_id() {
-        assert!(!format!("{:?}", key()).contains(VIEWER_ID));
-    }
+    mod debug {
+        use super::*;
 
-    #[test]
-    fn entry_debug_hides_the_viewer_id() {
-        let entry = FollowKnowledgeEntry {
-            key: key(),
-            follow: KnownFollow::NotFollowing,
-            observed_at: OffsetDateTime::UNIX_EPOCH,
-            fresh_until: OffsetDateTime::UNIX_EPOCH,
-        };
+        #[test]
+        fn key_omits_viewer_id() {
+            assert!(!format!("{:?}", key()).contains(VIEWER_ID));
+        }
 
-        assert!(!format!("{entry:?}").contains(VIEWER_ID));
+        #[test]
+        fn entry_omits_viewer_id() {
+            let entry = FollowKnowledgeEntry {
+                key: key(),
+                follow: KnownFollow::NotFollowing,
+                observed_at: OffsetDateTime::UNIX_EPOCH,
+                fresh_until: OffsetDateTime::UNIX_EPOCH,
+            };
+
+            assert!(!format!("{entry:?}").contains(VIEWER_ID));
+        }
     }
 }

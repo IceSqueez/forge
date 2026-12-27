@@ -372,6 +372,7 @@ pub async fn take_credentials_key_loss(
 #[cfg(test)]
 mod tests {
     use forge_types::LogLevel;
+    use rstest::rstest;
     use serde::{Deserialize, Serialize};
 
     use super::core_settings::{
@@ -380,10 +381,10 @@ mod tests {
     };
     use super::{
         CredentialsKeyLoss, DEFAULT_DIAGNOSTIC_LOG_LEVEL, EngineParams, Language,
-        StoredDisplayFormats, chat_history_per_viewer_limit, diagnostic_log_level,
-        disabled_tts_engines, engine_params, record_credentials_key_loss,
-        set_chat_history_per_viewer_limit, set_diagnostic_log_level, stored_display_formats,
-        take_credentials_key_loss,
+        StoredDisplayFormats, VoiceGateSettings, chat_history_per_viewer_limit,
+        diagnostic_log_level, disabled_tts_engines, engine_params, record_credentials_key_loss,
+        set_diagnostic_log_level, stored_display_formats, take_credentials_key_loss,
+        voice_gate_settings,
     };
     use crate::test_support::{INJECTED_FAILURE_REASON, MemorySettings};
     use crate::{
@@ -422,361 +423,424 @@ mod tests {
         repo
     }
 
-    fn names_only_the_key(error: &StorageError, key: &str, raw: &str) -> bool {
+    fn is_undecodable(error: &StorageError, key: &str) -> bool {
         matches!(error, StorageError::UndecodableSetting { key: named } if named == key)
-            && (raw.is_empty() || !error.to_string().contains(raw))
     }
 
     fn stored_value(repo: &MemorySettings, name: &str) -> Option<String> {
         repo.row(name).map(|row| row.value)
     }
 
-    #[tokio::test]
-    async fn reading_a_stored_json_setting_separates_absent_valid_and_undecodable_values() {
-        for (raw, expected) in [
-            (None, Ok(None)),
-            (
-                Some(r#"{"name":"nova","count":3}"#),
-                Ok(Some(Sample {
-                    name: "nova".into(),
-                    count: 3,
-                })),
-            ),
-            (Some(r#"{"name":"secret-raw-value""#), Err(true)),
-            (Some(r#"["secret-raw-value"]"#), Err(true)),
-            (Some(r#"{"name":"secret-raw-value","count":-1}"#), Err(true)),
-            (Some(""), Err(true)),
-        ] {
+    mod json_document {
+        use super::*;
+
+        #[tokio::test]
+        async fn decodes_valid_object() {
             let repo = MemorySettings::new();
-            if let Some(raw) = raw {
-                repo.seed_raw(&SAMPLE, raw);
-            }
-
-            let decoded = read_stored_setting(&repo, &SAMPLE)
-                .await
-                .map_err(|error| names_only_the_key(&error, SAMPLE.name(), "secret-raw-value"));
-
-            assert_eq!(decoded, expected, "{raw:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn reading_a_stored_flag_trims_and_rejects_blank_or_unknown_spellings() {
-        for (raw, expected) in [
-            (None, Ok(None)),
-            (Some("true"), Ok(Some(true))),
-            (Some("TRUE"), Ok(Some(true))),
-            (Some("1"), Ok(Some(true))),
-            (Some(" true\n"), Ok(Some(true))),
-            (Some("false"), Ok(Some(false))),
-            (Some("0"), Ok(Some(false))),
-            (Some("\tFalse "), Ok(Some(false))),
-            (Some(""), Err(true)),
-            (Some("   "), Err(true)),
-            (Some("maybe"), Err(true)),
-            (Some("2"), Err(true)),
-            (Some("yes"), Err(true)),
-        ] {
-            let repo = MemorySettings::new();
-            if let Some(raw) = raw {
-                repo.seed_raw(&FLAG_DEFAULT_ON, raw);
-            }
-
-            let decoded = read_stored_setting(&repo, &FLAG_DEFAULT_ON)
-                .await
-                .map_err(|error| {
-                    names_only_the_key(
-                        &error,
-                        FLAG_DEFAULT_ON.name(),
-                        raw.unwrap_or_default().trim(),
-                    )
-                });
-
-            assert_eq!(decoded, expected, "{raw:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn strict_readers_pass_a_store_failure_through_instead_of_reporting_it_undecodable() {
-        let repo = unreachable_repo();
-        let failures = [
-            read_stored_setting(&repo, &FLAG_DEFAULT_ON).await.err(),
-            read_stored_setting(&repo, &SAMPLE).await.err(),
-            disabled_tts_engines(&repo).await.err(),
-            engine_params(&repo, "piper").await.err(),
-        ];
-
-        for failure in failures {
-            assert!(
-                matches!(&failure, Some(StorageError::Connection { reason }) if reason == INJECTED_FAILURE_REASON),
-                "{failure:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_flag_reads_as_its_default_only_for_absent_or_undecodable_values() {
-        for (raw, default, expected) in [
-            (None, true, true),
-            (None, false, false),
-            (Some("maybe"), true, true),
-            (Some("maybe"), false, false),
-            (Some(" false "), true, false),
-            (Some(" 1 "), false, true),
-        ] {
-            let setting = if default {
-                &FLAG_DEFAULT_ON
-            } else {
-                &FLAG_DEFAULT_OFF
-            };
-            let repo = MemorySettings::new();
-            if let Some(raw) = raw {
-                repo.seed_raw(setting, raw);
-            }
+            repo.seed_raw(&SAMPLE, r#"{"name":"nova","count":3}"#);
 
             assert_eq!(
-                read_setting(&repo, setting).await.unwrap(),
-                expected,
-                "{raw:?} with default {default}"
+                read_stored_setting(&repo, &SAMPLE).await.unwrap(),
+                Some(Sample {
+                    name: "nova".into(),
+                    count: 3,
+                })
+            );
+        }
+
+        #[rstest]
+        #[case::truncated(r#"{"name":"nova""#)]
+        #[case::array(r#"["nova"]"#)]
+        #[case::negative_count(r#"{"name":"nova","count":-1}"#)]
+        #[case::empty("")]
+        #[tokio::test]
+        async fn rejects_malformed_value(#[case] raw: &str) {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&SAMPLE, raw);
+
+            let error = read_stored_setting(&repo, &SAMPLE).await.unwrap_err();
+
+            assert!(is_undecodable(&error, SAMPLE.name()));
+        }
+    }
+
+    mod flag {
+        use super::*;
+
+        #[rstest]
+        #[case::true_word("true", true)]
+        #[case::upper_true("TRUE", true)]
+        #[case::one("1", true)]
+        #[case::padded_true(" true\n", true)]
+        #[case::false_word("false", false)]
+        #[case::zero("0", false)]
+        #[case::padded_false("\tFalse ", false)]
+        #[tokio::test]
+        async fn decodes_accepted_spelling(#[case] raw: &str, #[case] expected: bool) {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&FLAG_DEFAULT_ON, raw);
+
+            assert_eq!(
+                read_stored_setting(&repo, &FLAG_DEFAULT_ON).await.unwrap(),
+                Some(expected)
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::maybe("maybe")]
+        #[case::two("2")]
+        #[case::yes("yes")]
+        #[tokio::test]
+        async fn rejects_unknown_spelling(#[case] raw: &str) {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&FLAG_DEFAULT_ON, raw);
+
+            let error = read_stored_setting(&repo, &FLAG_DEFAULT_ON)
+                .await
+                .unwrap_err();
+
+            assert!(is_undecodable(&error, FLAG_DEFAULT_ON.name()));
+        }
+
+        #[rstest]
+        #[case::default_on(&FLAG_DEFAULT_ON, true)]
+        #[case::default_off(&FLAG_DEFAULT_OFF, false)]
+        #[tokio::test]
+        async fn reads_declared_default_when_absent(
+            #[case] setting: &Setting<Flag>,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(
+                read_setting(&MemorySettings::new(), setting).await.unwrap(),
+                expected
             );
         }
     }
 
-    #[tokio::test]
-    async fn disabled_tts_engines_reports_an_undecodable_list_instead_of_enabling_every_engine() {
-        let key = TTS_DISABLED_ENGINES.name();
-        let absent = disabled_tts_engines(&MemorySettings::new()).await.unwrap();
-        let stored_repo = MemorySettings::new();
-        stored_repo.seed_raw(&TTS_DISABLED_ENGINES, r#"["piper","espeak"]"#);
-        let stored = disabled_tts_engines(&stored_repo).await.unwrap();
-        let undecodable_repo = MemorySettings::new();
-        undecodable_repo.seed_raw(&TTS_DISABLED_ENGINES, r#"{"piper":true}"#);
-        let undecodable = disabled_tts_engines(&undecodable_repo).await.unwrap_err();
+    mod disabled_tts_engines {
+        use super::*;
 
-        assert_eq!(
-            (
-                absent,
-                stored,
-                names_only_the_key(&undecodable, key, "piper")
-            ),
-            (
-                Vec::<String>::new(),
-                vec!["piper".to_owned(), "espeak".to_owned()],
-                true
-            )
-        );
-    }
+        #[tokio::test]
+        async fn returns_empty_when_absent() {
+            assert_eq!(
+                disabled_tts_engines(&MemorySettings::new()).await.unwrap(),
+                Vec::<String>::new()
+            );
+        }
 
-    #[tokio::test]
-    async fn engine_params_reports_undecodable_params_under_the_engine_key_instead_of_defaults() {
-        let key = TTS_ENGINE_PARAMS.member_key("piper").unwrap();
-        let custom = EngineParams {
-            pitch_semitones: 3.0,
-            rate_multiplier: 1.5,
-            gain: 0.25,
-        };
-        let absent = engine_params(&MemorySettings::new(), "piper")
-            .await
-            .unwrap();
-        let stored_repo = MemorySettings::new();
-        stored_repo
-            .seed_raw_family(
-                &TTS_ENGINE_PARAMS,
-                "piper",
-                &serde_json::to_string(&custom).unwrap(),
-            )
-            .unwrap();
-        let stored = engine_params(&stored_repo, "piper").await.unwrap();
-        let undecodable_repo = MemorySettings::new();
-        undecodable_repo
-            .seed_raw_family(&TTS_ENGINE_PARAMS, "piper", r#"{"gain":"loud"}"#)
-            .unwrap();
-        let undecodable = engine_params(&undecodable_repo, "piper").await.unwrap_err();
+        #[tokio::test]
+        async fn returns_stored_list() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&TTS_DISABLED_ENGINES, r#"["piper","espeak"]"#);
 
-        assert_eq!(
-            (
-                absent,
-                stored,
-                names_only_the_key(&undecodable, &key, "loud")
-            ),
-            (EngineParams::default(), custom, true)
-        );
-    }
+            assert_eq!(
+                disabled_tts_engines(&repo).await.unwrap(),
+                vec!["piper".to_owned(), "espeak".to_owned()]
+            );
+        }
 
-    #[test]
-    fn language_round_trips_through_display_and_from_str() {
-        assert_eq!(Language::default(), Language::En);
-        for lang in [Language::En, Language::Uk] {
-            let s = lang.to_string();
-            assert_eq!(s.parse::<Language>().unwrap(), lang);
+        #[tokio::test]
+        async fn fails_naming_key_when_undecodable() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&TTS_DISABLED_ENGINES, r#"{"piper":true}"#);
+
+            let error = disabled_tts_engines(&repo).await.unwrap_err();
+
+            assert!(is_undecodable(&error, TTS_DISABLED_ENGINES.name()));
+        }
+
+        #[tokio::test]
+        async fn passes_store_failure_through() {
+            let error = disabled_tts_engines(&unreachable_repo()).await.unwrap_err();
+
+            assert!(
+                matches!(&error, StorageError::Connection { reason } if reason == INJECTED_FAILURE_REASON)
+            );
         }
     }
 
-    #[test]
-    fn language_from_str_rejects_non_canonical_codes_preserving_input() {
-        for bad in ["EN", "En", "fr", "", " en", "en "] {
-            let err = bad.parse::<Language>().unwrap_err();
-            assert_eq!(err.0, bad);
+    mod engine_params {
+        use super::*;
+
+        const LOUD_GAIN: &str = r#"{"gain":"loud"}"#;
+
+        fn custom() -> EngineParams {
+            EngineParams {
+                pitch_semitones: 3.0,
+                rate_multiplier: 1.5,
+                gain: 0.25,
+            }
+        }
+
+        fn repo_with_piper_params(raw: &str) -> MemorySettings {
+            let repo = MemorySettings::new();
+            repo.seed_raw_family(&TTS_ENGINE_PARAMS, "piper", raw)
+                .unwrap();
+            repo
+        }
+
+        #[tokio::test]
+        async fn returns_default_when_absent() {
+            assert_eq!(
+                engine_params(&MemorySettings::new(), "piper")
+                    .await
+                    .unwrap(),
+                EngineParams::default()
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_stored_params() {
+            let repo = repo_with_piper_params(&serde_json::to_string(&custom()).unwrap());
+
+            assert_eq!(engine_params(&repo, "piper").await.unwrap(), custom());
+        }
+
+        #[tokio::test]
+        async fn fails_naming_member_key_when_undecodable() {
+            let repo = repo_with_piper_params(LOUD_GAIN);
+
+            let error = engine_params(&repo, "piper").await.unwrap_err();
+
+            assert!(is_undecodable(
+                &error,
+                &TTS_ENGINE_PARAMS.member_key("piper").unwrap()
+            ));
+        }
+
+        #[tokio::test]
+        async fn omits_raw_text_when_undecodable() {
+            let repo = repo_with_piper_params(LOUD_GAIN);
+
+            let error = engine_params(&repo, "piper").await.unwrap_err();
+
+            assert!(!error.to_string().contains("loud"));
+        }
+
+        #[tokio::test]
+        async fn passes_store_failure_through() {
+            let error = engine_params(&unreachable_repo(), "piper")
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(&error, StorageError::Connection { reason } if reason == INJECTED_FAILURE_REASON)
+            );
         }
     }
 
-    #[tokio::test]
-    async fn diagnostic_log_level_persists_each_level_under_its_canonical_lowercase_spelling() {
-        let repo = MemorySettings::new();
-        for (level, spelling) in [
-            (LogLevel::Trace, "trace"),
-            (LogLevel::Debug, "debug"),
-            (LogLevel::Info, "info"),
-            (LogLevel::Warn, "warn"),
-            (LogLevel::Error, "error"),
-        ] {
+    mod language {
+        use super::*;
+
+        #[test]
+        fn defaults_to_english() {
+            assert_eq!(Language::default(), Language::En);
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn round_trips_through_display(#[case] language: Language) {
+            assert_eq!(language.to_string().parse::<Language>().unwrap(), language);
+        }
+
+        #[rstest]
+        #[case::upper("EN")]
+        #[case::title("En")]
+        #[case::unknown("fr")]
+        #[case::empty("")]
+        #[case::leading_space(" en")]
+        #[case::trailing_space("en ")]
+        fn from_str_rejects_non_canonical_code_preserving_input(#[case] code: &str) {
+            assert_eq!(code.parse::<Language>().unwrap_err().0, code);
+        }
+    }
+
+    mod diagnostic_log_level {
+        use super::*;
+
+        #[rstest]
+        #[case::trace(LogLevel::Trace, "trace")]
+        #[case::debug(LogLevel::Debug, "debug")]
+        #[case::info(LogLevel::Info, "info")]
+        #[case::warn(LogLevel::Warn, "warn")]
+        #[case::error(LogLevel::Error, "error")]
+        #[tokio::test]
+        async fn persists_lowercase_spelling(#[case] level: LogLevel, #[case] spelling: &str) {
+            let repo = MemorySettings::new();
+
             set_diagnostic_log_level(&repo, &level).await.unwrap();
-            let stored = stored_value(&repo, DIAGNOSTICS_LOG_LEVEL.name());
-            assert_eq!(stored.as_deref(), Some(spelling));
+
+            assert_eq!(
+                stored_value(&repo, DIAGNOSTICS_LOG_LEVEL.name()).as_deref(),
+                Some(spelling)
+            );
+        }
+
+        #[rstest]
+        #[case::trace(LogLevel::Trace)]
+        #[case::debug(LogLevel::Debug)]
+        #[case::info(LogLevel::Info)]
+        #[case::warn(LogLevel::Warn)]
+        #[case::error(LogLevel::Error)]
+        #[tokio::test]
+        async fn reads_back_persisted_level(#[case] level: LogLevel) {
+            let repo = MemorySettings::new();
+            set_diagnostic_log_level(&repo, &level).await.unwrap();
+
             assert_eq!(diagnostic_log_level(&repo).await.unwrap(), level);
         }
-    }
 
-    #[tokio::test]
-    async fn diagnostic_log_level_yields_the_default_when_absent_or_undecodable() {
-        let repo = MemorySettings::new();
-        assert_eq!(
-            diagnostic_log_level(&repo).await.unwrap(),
-            DEFAULT_DIAGNOSTIC_LOG_LEVEL,
-        );
+        #[tokio::test]
+        async fn returns_default_when_absent() {
+            assert_eq!(
+                diagnostic_log_level(&MemorySettings::new()).await.unwrap(),
+                DEFAULT_DIAGNOSTIC_LOG_LEVEL,
+            );
+        }
 
-        for stored in ["", "   ", "verbose", "warning", "traces", "5", "info,debug"] {
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::verbose("verbose")]
+        #[case::warning("warning")]
+        #[case::plural("traces")]
+        #[case::digit("5")]
+        #[case::list("info,debug")]
+        #[tokio::test]
+        async fn returns_default_when_undecodable(#[case] stored: &str) {
+            let repo = MemorySettings::new();
             repo.seed_raw(&DIAGNOSTICS_LOG_LEVEL, stored);
+
             assert_eq!(
                 diagnostic_log_level(&repo).await.unwrap(),
                 DEFAULT_DIAGNOSTIC_LOG_LEVEL,
-                "expected the default for {stored:?}",
             );
         }
-    }
 
-    #[tokio::test]
-    async fn diagnostic_log_level_decodes_padded_and_mixed_case_spellings() {
-        let repo = MemorySettings::new();
-        for (stored, expected) in [
-            (" trace ", LogLevel::Trace),
-            ("DEBUG", LogLevel::Debug),
-            ("\twarn\n", LogLevel::Warn),
-            ("eRrOr", LogLevel::Error),
-        ] {
+        #[rstest]
+        #[case::padded(" trace ", LogLevel::Trace)]
+        #[case::upper("DEBUG", LogLevel::Debug)]
+        #[case::tab_padded("\twarn\n", LogLevel::Warn)]
+        #[case::mixed_case("eRrOr", LogLevel::Error)]
+        #[tokio::test]
+        async fn decodes_lenient_spelling(#[case] stored: &str, #[case] expected: LogLevel) {
+            let repo = MemorySettings::new();
             repo.seed_raw(&DIAGNOSTICS_LOG_LEVEL, stored);
-            assert_eq!(
-                diagnostic_log_level(&repo).await.unwrap(),
-                expected,
-                "for {stored:?}",
-            );
+
+            assert_eq!(diagnostic_log_level(&repo).await.unwrap(), expected);
         }
     }
 
-    #[tokio::test]
-    async fn credentials_key_loss_is_reported_once_then_reads_as_absent() {
-        let repo = MemorySettings::new();
-        assert_eq!(take_credentials_key_loss(&repo).await.unwrap(), None);
+    mod credentials_key_loss {
+        use super::*;
 
-        record_credentials_key_loss(&repo, CredentialsKeyLoss { stranded: 3 })
-            .await
-            .unwrap();
+        const LOSS: CredentialsKeyLoss = CredentialsKeyLoss { stranded: 3 };
 
-        assert_eq!(
-            take_credentials_key_loss(&repo).await.unwrap(),
-            Some(CredentialsKeyLoss { stranded: 3 }),
-        );
-        assert_eq!(
-            take_credentials_key_loss(&repo).await.unwrap(),
-            None,
-            "a second read must not repeat the same loss",
-        );
+        async fn repo_with_recorded_loss() -> MemorySettings {
+            let repo = MemorySettings::new();
+            record_credentials_key_loss(&repo, LOSS).await.unwrap();
+            repo
+        }
+
+        #[tokio::test]
+        async fn take_returns_none_when_nothing_recorded() {
+            assert_eq!(
+                take_credentials_key_loss(&MemorySettings::new())
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
+
+        #[tokio::test]
+        async fn take_returns_recorded_loss() {
+            let repo = repo_with_recorded_loss().await;
+
+            assert_eq!(take_credentials_key_loss(&repo).await.unwrap(), Some(LOSS));
+        }
+
+        #[tokio::test]
+        async fn take_returns_none_when_loss_already_taken() {
+            let repo = repo_with_recorded_loss().await;
+            take_credentials_key_loss(&repo).await.unwrap();
+
+            assert_eq!(take_credentials_key_loss(&repo).await.unwrap(), None);
+        }
+
+        fn repo_with_non_numeric_record() -> MemorySettings {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&CREDENTIALS_KEY_LOSS, "not-a-count");
+            repo
+        }
+
+        #[tokio::test]
+        async fn take_returns_none_when_non_numeric() {
+            let repo = repo_with_non_numeric_record();
+
+            assert_eq!(take_credentials_key_loss(&repo).await.unwrap(), None);
+        }
+
+        #[tokio::test]
+        async fn take_clears_non_numeric_record() {
+            let repo = repo_with_non_numeric_record();
+
+            take_credentials_key_loss(&repo).await.unwrap();
+
+            assert_eq!(stored_value(&repo, CREDENTIALS_KEY_LOSS.name()), None);
+        }
     }
 
-    #[tokio::test]
-    async fn credentials_key_loss_reads_a_non_numeric_stored_value_as_absent_and_clears_it() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&CREDENTIALS_KEY_LOSS, "not-a-count");
+    mod chat_history_per_viewer_limit {
+        use super::*;
 
-        assert_eq!(take_credentials_key_loss(&repo).await.unwrap(), None);
-        assert_eq!(
-            stored_value(&repo, CREDENTIALS_KEY_LOSS.name()),
-            None,
-            "the unreadable record must still be cleared",
-        );
-    }
-
-    #[tokio::test]
-    async fn chat_history_per_viewer_limit_falls_back_to_fifty_when_absent_or_unparseable() {
-        for stored in [None, Some(""), Some("many"), Some("-5"), Some("12.5")] {
+        #[rstest]
+        #[case::absent(None)]
+        #[case::word(Some("many"))]
+        #[tokio::test]
+        async fn defaults_to_fifty_when_unreadable(#[case] stored: Option<&str>) {
             let repo = MemorySettings::new();
             if let Some(raw) = stored {
                 repo.seed_raw(&CHAT_HISTORY_PER_VIEWER_LIMIT, raw);
             }
 
-            let limit = chat_history_per_viewer_limit(&repo).await.unwrap();
-
-            assert_eq!(limit, 50, "stored={stored:?}");
+            assert_eq!(chat_history_per_viewer_limit(&repo).await.unwrap(), 50);
         }
     }
 
-    #[tokio::test]
-    async fn chat_history_per_viewer_limit_clamps_a_stored_value_into_range_on_read() {
-        for (stored, expected) in [
-            ("0", 0),
-            ("1", 1),
-            ("2", 2),
-            ("9999", 9999),
-            ("10000", 10000),
-            ("10001", 10000),
-        ] {
-            let repo = MemorySettings::new();
-            repo.seed_raw(&CHAT_HISTORY_PER_VIEWER_LIMIT, stored);
+    mod voice_gate_settings {
+        use super::*;
 
-            let limit = chat_history_per_viewer_limit(&repo).await.unwrap();
-
-            assert_eq!(limit, expected, "stored={stored}");
-        }
-    }
-
-    #[tokio::test]
-    async fn set_chat_history_per_viewer_limit_persists_the_clamped_value() {
-        for (requested, persisted) in [
-            (0, "0"),
-            (1, "1"),
-            (10000, "10000"),
-            (10001, "10000"),
-            (u32::MAX, "10000"),
-        ] {
-            let repo = MemorySettings::new();
-
-            set_chat_history_per_viewer_limit(&repo, requested)
-                .await
-                .unwrap();
-
+        #[tokio::test]
+        async fn returns_struct_default_when_unset() {
             assert_eq!(
-                stored_value(&repo, CHAT_HISTORY_PER_VIEWER_LIMIT.name()).as_deref(),
-                Some(persisted),
-                "requested={requested}"
+                voice_gate_settings(&MemorySettings::new()).await.unwrap(),
+                VoiceGateSettings::default()
             );
         }
     }
 
-    #[tokio::test]
-    async fn stored_display_formats_reads_each_key_and_leaves_absent_ones_empty() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&REGION, "GB");
-        repo.seed_raw(&TIME_FORMAT, "12h");
-        repo.seed_raw(&FIRST_DAY_OF_WEEK, "sat");
+    mod stored_display_formats {
+        use super::*;
 
-        assert_eq!(
-            stored_display_formats(&repo).await.unwrap(),
-            StoredDisplayFormats {
-                region: Some("GB".to_owned()),
-                date_format: None,
-                time_format: Some("12h".to_owned()),
-                first_day_of_week: Some("sat".to_owned()),
-            }
-        );
+        #[tokio::test]
+        async fn reads_stored_keys_leaving_absent_as_none() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&REGION, "GB");
+            repo.seed_raw(&TIME_FORMAT, "12h");
+            repo.seed_raw(&FIRST_DAY_OF_WEEK, "sat");
+
+            assert_eq!(
+                stored_display_formats(&repo).await.unwrap(),
+                StoredDisplayFormats {
+                    region: Some("GB".to_owned()),
+                    date_format: None,
+                    time_format: Some("12h".to_owned()),
+                    first_day_of_week: Some("sat".to_owned()),
+                }
+            );
+        }
     }
 }

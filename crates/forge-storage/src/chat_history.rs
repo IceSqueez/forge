@@ -104,16 +104,27 @@ mod tests {
 
     use super::ChatAuthorKey;
 
-    #[test]
-    fn chat_author_key_debug_hides_the_author_id_but_keeps_the_source() {
-        let key = ChatAuthorKey {
-            source: PlatformId::Kick,
-            author_id: "SENTINEL_VIEWER_ID".to_owned(),
-        };
+    mod chat_author_key_debug {
+        use super::*;
 
-        let rendered = format!("{key:?}");
+        fn rendered() -> String {
+            format!(
+                "{:?}",
+                ChatAuthorKey {
+                    source: PlatformId::Kick,
+                    author_id: "SENTINEL_VIEWER_ID".to_owned(),
+                }
+            )
+        }
 
-        assert!(!rendered.contains("SENTINEL"), "{rendered}");
-        assert!(rendered.contains("Kick"), "{rendered}");
+        #[test]
+        fn omits_author_id() {
+            assert!(!rendered().contains("SENTINEL"));
+        }
+
+        #[test]
+        fn shows_source() {
+            assert!(rendered().contains("Kick"));
+        }
     }
 }

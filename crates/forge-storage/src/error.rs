@@ -95,105 +95,102 @@ mod tests {
     use super::*;
     use crate::media::{MediaFormat, MediaKind};
 
-    #[test]
-    fn schema_mismatch_display_carries_both_fields() {
-        let err = StorageError::SchemaMismatch {
-            expected: 5,
-            found: 2,
-        };
-        let msg = err.to_string();
-        assert!(msg.contains("5"), "expected not in message: {msg}");
-        assert!(msg.contains("2"), "found not in message: {msg}");
+    mod schema_mismatch_display {
+        use super::*;
+
+        fn rendered() -> String {
+            StorageError::SchemaMismatch {
+                expected: 41,
+                found: 17,
+            }
+            .to_string()
+        }
+
+        #[test]
+        fn names_expected_version() {
+            assert!(rendered().contains("41"));
+        }
+
+        #[test]
+        fn names_found_version() {
+            assert!(rendered().contains("17"));
+        }
     }
 
-    #[test]
-    fn only_a_decryption_failure_marks_the_stored_secret_unrecoverable() {
-        let text = || "x".to_owned();
-        let cases = [
-            (StorageError::Decryption, true),
-            (StorageError::Connection { reason: text() }, false),
-            (StorageError::ConstraintViolated { reason: text() }, false),
-            (
-                StorageError::Migration {
-                    migration: text(),
-                    reason: text(),
-                },
-                false,
-            ),
-            (StorageError::Encryption, false),
-            (StorageError::CredentialsKeyFile { reason: text() }, false),
-            (
-                StorageError::SchemaMismatch {
-                    expected: 2,
-                    found: 1,
-                },
-                false,
-            ),
-            (StorageError::PreBaselineSchema { found: 1 }, false),
-            (StorageError::NotFound { key: text() }, false),
-            (StorageError::NameCollision { name: text() }, false),
-            (StorageError::AliasViewerTaken, false),
-            (
-                StorageError::TypeMismatch {
-                    name: text(),
-                    actual: text(),
-                },
-                false,
-            ),
-            (
-                StorageError::Serialization(
-                    serde_json::from_str::<serde_json::Value>("{").unwrap_err(),
-                ),
-                false,
-            ),
-            (
-                StorageError::ValidationFailed {
-                    field: text(),
-                    reason: text(),
-                },
-                false,
-            ),
-            (
-                StorageError::ReferenceBlock {
-                    used_in_count: 1,
-                    sample_action_names: vec![text()],
-                },
-                false,
-            ),
-            (StorageError::DefaultQueueUndeletable, false),
-            (
-                StorageError::MediaRefused(MediaRefusal::Unsupported { label: text() }),
-                false,
-            ),
-            (
-                StorageError::MediaRefused(MediaRefusal::TypeMismatch {
-                    label: text(),
-                    claimed: MediaFormat::Png,
-                    detected: MediaFormat::Wav,
-                }),
-                false,
-            ),
-            (
-                StorageError::MediaRefused(MediaRefusal::TooLarge {
-                    label: text(),
-                    size: 2,
-                    limit: 1,
-                    kind: MediaKind::Image,
-                }),
-                false,
-            ),
-            (StorageError::MediaReferenced { referrer_count: 1 }, false),
-            (StorageError::MalformedMediaBlobId { raw: text() }, false),
-            (StorageError::Parse(text()), false),
-            (StorageError::UndecodableSetting { key: text() }, false),
-            (StorageError::Io(std::io::Error::other("disk")), false),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(
-                error.stored_secret_unrecoverable(),
-                expected,
-                "for {error:?}"
-            );
+    mod pre_baseline_schema_display {
+        use super::*;
+
+        fn rendered() -> String {
+            StorageError::PreBaselineSchema { found: 41 }.to_string()
+        }
+
+        #[test]
+        fn names_found_version() {
+            assert!(rendered().contains("41"));
+        }
+
+        #[test]
+        fn names_release_to_open_with() {
+            assert!(rendered().contains(crate::LAST_PRE_BASELINE_RELEASE));
+        }
+    }
+
+    mod stored_secret_unrecoverable {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn text() -> String {
+            "x".to_owned()
+        }
+
+        #[test]
+        fn is_true_for_decryption_failure() {
+            assert!(StorageError::Decryption.stored_secret_unrecoverable());
+        }
+
+        #[rstest]
+        #[case::connection(StorageError::Connection { reason: text() })]
+        #[case::constraint_violated(StorageError::ConstraintViolated { reason: text() })]
+        #[case::migration(StorageError::Migration { migration: text(), reason: text() })]
+        #[case::encryption(StorageError::Encryption)]
+        #[case::credentials_key_file(StorageError::CredentialsKeyFile { reason: text() })]
+        #[case::schema_mismatch(StorageError::SchemaMismatch { expected: 2, found: 1 })]
+        #[case::pre_baseline_schema(StorageError::PreBaselineSchema { found: 1 })]
+        #[case::not_found(StorageError::NotFound { key: text() })]
+        #[case::name_collision(StorageError::NameCollision { name: text() })]
+        #[case::alias_viewer_taken(StorageError::AliasViewerTaken)]
+        #[case::type_mismatch(StorageError::TypeMismatch { name: text(), actual: text() })]
+        #[case::serialization(StorageError::Serialization(
+            serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+        ))]
+        #[case::validation_failed(StorageError::ValidationFailed { field: text(), reason: text() })]
+        #[case::reference_block(StorageError::ReferenceBlock {
+            used_in_count: 1,
+            sample_action_names: vec![text()],
+        })]
+        #[case::default_queue_undeletable(StorageError::DefaultQueueUndeletable)]
+        #[case::media_unsupported(StorageError::MediaRefused(MediaRefusal::Unsupported {
+            label: text(),
+        }))]
+        #[case::media_type_mismatch(StorageError::MediaRefused(MediaRefusal::TypeMismatch {
+            label: text(),
+            claimed: MediaFormat::Png,
+            detected: MediaFormat::Wav,
+        }))]
+        #[case::media_too_large(StorageError::MediaRefused(MediaRefusal::TooLarge {
+            label: text(),
+            size: 2,
+            limit: 1,
+            kind: MediaKind::Image,
+        }))]
+        #[case::media_referenced(StorageError::MediaReferenced { referrer_count: 1 })]
+        #[case::malformed_media_blob_id(StorageError::MalformedMediaBlobId { raw: text() })]
+        #[case::parse(StorageError::Parse(text()))]
+        #[case::undecodable_setting(StorageError::UndecodableSetting { key: text() })]
+        #[case::io(StorageError::Io(std::io::Error::other("disk")))]
+        fn is_false_for_other_failure(#[case] error: StorageError) {
+            assert!(!error.stored_secret_unrecoverable());
         }
     }
 }

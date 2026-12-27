@@ -598,56 +598,62 @@ mod tests {
         std::future::poll_fn(|cx| Poll::Ready(fut.as_mut().poll(cx))).await
     }
 
-    #[tokio::test]
-    async fn revision_advances_only_once_the_write_returns() {
-        let (repo, permits, revision) = gated();
-        let queue = queue();
-        let mut save = pin!(repo.save(&queue));
+    const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
 
-        assert!(poll_once(save.as_mut()).await.is_pending());
-        let while_in_flight = revision.current();
-        permits.add_permits(1);
-        save.await.unwrap();
+    mod revising_queue_repo {
+        use super::*;
 
-        assert_eq!(
-            (while_in_flight, revision.current()),
-            (0, 1),
-            "an in-flight write must not be visible as a new revision until it returns",
-        );
-    }
+        #[tokio::test]
+        async fn keeps_revision_while_write_is_in_flight() {
+            let (repo, _permits, revision) = gated();
+            let queue = queue();
+            let mut save = pin!(repo.save(&queue));
 
-    async fn settle_detached_write(revision: &CatalogRevision, from: u64) -> u64 {
-        for _ in 0..SETTLE_YIELDS {
-            if revision.current() != from {
-                break;
-            }
-            tokio::task::yield_now().await;
+            assert!(poll_once(save.as_mut()).await.is_pending());
+
+            assert_eq!(revision.current(), 0);
         }
-        revision.current()
-    }
 
-    const SETTLE_YIELDS: usize = 64;
+        #[tokio::test]
+        async fn advances_revision_after_write_returns() {
+            let (repo, permits, revision) = gated();
+            let queue = queue();
+            let mut save = pin!(repo.save(&queue));
+            assert!(poll_once(save.as_mut()).await.is_pending());
 
-    #[tokio::test]
-    async fn a_cancelled_caller_moves_the_revision_only_once_its_write_commits() {
-        let (repo, permits, revision) = gated();
-        let queue = queue();
-        {
+            permits.add_permits(1);
+            save.await.unwrap();
+
+            assert_eq!(revision.current(), 1);
+        }
+
+        async fn cancel_in_flight_save(repo: &Arc<dyn QueueRepo>) {
+            let queue = queue();
             let mut save = pin!(repo.save(&queue));
             assert!(poll_once(save.as_mut()).await.is_pending());
         }
-        for _ in 0..SETTLE_YIELDS {
-            tokio::task::yield_now().await;
+
+        #[tokio::test]
+        async fn keeps_revision_while_cancelled_callers_write_is_pending() {
+            let (repo, _permits, revision) = gated();
+
+            cancel_in_flight_save(&repo).await;
+
+            assert_eq!(revision.current(), 0);
         }
-        let before_commit = revision.current();
 
-        permits.add_permits(1);
-        let after_commit = settle_detached_write(&revision, before_commit).await;
+        #[tokio::test]
+        async fn advances_revision_when_cancelled_callers_write_commits() {
+            let (repo, permits, revision) = gated();
+            let mut changes = revision.subscribe();
+            cancel_in_flight_save(&repo).await;
 
-        assert_eq!(
-            (before_commit, after_commit),
-            (0, 1),
-            "a reader rebuilding before the commit lands would cache the old catalog under the new revision",
-        );
+            permits.add_permits(1);
+            let advanced = tokio::time::timeout(HANG_GUARD, changes.changed())
+                .await
+                .unwrap();
+
+            assert_eq!(advanced, Some(1));
+        }
     }
 }

@@ -674,124 +674,157 @@ mod tests {
         captured.0.lock().unwrap().clone()
     }
 
-    #[test]
-    fn count_decode_clamps_into_range_at_and_around_each_bound() {
-        for (raw, expected) in [
-            ("0", 1),
-            ("1", 1),
-            ("2", 2),
-            ("99", 99),
-            ("100", 100),
-            ("101", 100),
-            ("4294967295", 100),
-            (" 7 ", 7),
-        ] {
-            assert_eq!(BOUNDED.decode(raw), Some(expected), "raw {raw:?}");
+    mod count {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::below_min("0", 1)]
+        #[case::at_min("1", 1)]
+        #[case::above_min("2", 2)]
+        #[case::below_max("99", 99)]
+        #[case::at_max("100", 100)]
+        #[case::above_max("101", 100)]
+        #[case::u32_max("4294967295", 100)]
+        #[case::padded(" 7 ", 7)]
+        fn decode_clamps_into_range(#[case] raw: &str, #[case] expected: u32) {
+            assert_eq!(BOUNDED.decode(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::word("many")]
+        #[case::negative("-1")]
+        #[case::fraction("1.5")]
+        #[case::overflow("4294967296")]
+        #[case::exponent("1e3")]
+        fn decode_rejects_non_unsigned_text(#[case] raw: &str) {
+            assert_eq!(BOUNDED.decode(raw), None);
+        }
+
+        #[test]
+        fn encode_keeps_unclamped_sentinel() {
+            assert_eq!(WITH_UNLIMITED.encode(&0).as_deref(), Some("0"));
+        }
+
+        #[test]
+        fn decode_keeps_unclamped_sentinel() {
+            assert_eq!(WITH_UNLIMITED.decode("0"), Some(0));
+        }
+
+        #[rstest]
+        #[case::at_min(1, "1")]
+        #[case::above_max(101, "100")]
+        fn encode_clamps_values_beside_sentinel(#[case] value: u32, #[case] stored: &str) {
+            assert_eq!(WITH_UNLIMITED.encode(&value).as_deref(), Some(stored));
         }
     }
 
-    #[test]
-    fn count_decode_rejects_text_that_is_not_an_unsigned_integer() {
-        for raw in ["", "   ", "many", "-1", "1.5", "4294967296", "1e3"] {
-            assert_eq!(BOUNDED.decode(raw), None, "raw {raw:?}");
+    mod level {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::word("loud")]
+        #[case::nan("NaN")]
+        #[case::lowercase_nan("nan")]
+        #[case::inf("inf")]
+        #[case::neg_inf("-inf")]
+        #[case::infinity("infinity")]
+        #[case::overflow("1e39")]
+        fn decode_rejects_non_finite_text(#[case] raw: &str) {
+            assert_eq!(UNIT.decode(raw), None);
+        }
+
+        #[rstest]
+        #[case::below_min("-0.5", 0.0)]
+        #[case::at_min("0", 0.0)]
+        #[case::in_range("0.25", 0.25)]
+        #[case::at_max("1", 1.0)]
+        #[case::above_max("1.5", 1.0)]
+        fn decode_clamps_into_range(#[case] raw: &str, #[case] expected: f32) {
+            assert_eq!(UNIT.decode(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::nan(f32::NAN)]
+        #[case::inf(f32::INFINITY)]
+        #[case::neg_inf(f32::NEG_INFINITY)]
+        fn encode_rejects_non_finite(#[case] value: f32) {
+            assert_eq!(UNIT.encode(&value), None);
+        }
+
+        #[rstest]
+        #[case::below_min(-0.5, "0")]
+        #[case::in_range(0.25, "0.25")]
+        #[case::at_max(1.0, "1")]
+        #[case::above_max(1.5, "1")]
+        fn encode_clamps_into_range(#[case] value: f32, #[case] stored: &str) {
+            assert_eq!(UNIT.encode(&value).as_deref(), Some(stored));
         }
     }
 
-    #[test]
-    fn count_unclamped_sentinel_is_kept_while_its_neighbours_clamp() {
-        for (value, stored) in [(0, "0"), (1, "1"), (101, "100")] {
-            assert_eq!(
-                WITH_UNLIMITED.encode(&value).as_deref(),
-                Some(stored),
-                "value {value}",
+    mod decode_or_default {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::absent(None)]
+        #[case::word(Some("loud"))]
+        #[case::nan(Some("NaN"))]
+        fn returns_default_when_unreadable(#[case] raw: Option<&str>) {
+            assert_eq!(VOLUME.decode_or_default(raw), UNIT.default);
+        }
+
+        #[test]
+        fn returns_decoded_value() {
+            assert_eq!(VOLUME.decode_or_default(Some("0.25")), 0.25);
+        }
+
+        fn warnings_for_undecodable() -> Vec<String> {
+            events_while(|| {
+                VOLUME.decode_or_default(Some(SECRET_RAW));
+            })
+        }
+
+        #[test]
+        fn warns_once_when_undecodable() {
+            assert_eq!(warnings_for_undecodable().len(), 1);
+        }
+
+        #[test]
+        fn names_key_in_warning() {
+            assert!(
+                warnings_for_undecodable()
+                    .iter()
+                    .any(|event| event.contains(VOLUME.name()))
             );
         }
-        assert_eq!(WITH_UNLIMITED.decode("0"), Some(0));
-    }
 
-    #[test]
-    fn level_decode_refuses_text_that_is_not_a_finite_number() {
-        for raw in ["", "loud", "NaN", "nan", "inf", "-inf", "infinity", "1e39"] {
-            assert_eq!(UNIT.decode(raw), None, "raw {raw:?}");
-        }
-    }
-
-    #[test]
-    fn level_decode_clamps_finite_values_at_and_beyond_each_bound() {
-        for (raw, expected) in [
-            ("-0.5", 0.0),
-            ("0", 0.0),
-            ("0.25", 0.25),
-            ("1", 1.0),
-            ("1.5", 1.0),
-        ] {
-            assert_eq!(UNIT.decode(raw), Some(expected), "raw {raw:?}");
-        }
-    }
-
-    #[test]
-    fn level_encode_refuses_non_finite_values() {
-        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert_eq!(UNIT.encode(&value), None, "value {value}");
-        }
-    }
-
-    #[test]
-    fn level_encode_clamps_finite_values_into_range() {
-        for (value, stored) in [(-0.5, "0"), (0.25, "0.25"), (1.0, "1"), (1.5, "1")] {
-            assert_eq!(
-                UNIT.encode(&value).as_deref(),
-                Some(stored),
-                "value {value}"
+        #[test]
+        fn omits_raw_text_from_warning() {
+            assert!(
+                !warnings_for_undecodable()
+                    .iter()
+                    .any(|event| event.contains(SECRET_RAW))
             );
         }
-    }
 
-    #[test]
-    fn decode_or_default_falls_back_only_for_absent_or_undecodable_text() {
-        for (raw, expected) in [
-            (None, 0.5),
-            (Some("loud"), 0.5),
-            (Some("NaN"), 0.5),
-            (Some("0.25"), 0.25),
-        ] {
-            assert_eq!(VOLUME.decode_or_default(raw), expected, "raw {raw:?}");
+        #[rstest]
+        #[case::absent(None)]
+        #[case::decodable(Some("0.25"))]
+        fn emits_no_warning(#[case] raw: Option<&str>) {
+            let events = events_while(|| {
+                VOLUME.decode_or_default(raw);
+            });
+
+            assert_eq!(events, Vec::<String>::new());
         }
-    }
-
-    #[test]
-    fn an_undecodable_stored_value_is_warned_by_key_without_its_text() {
-        let events = events_while(|| {
-            VOLUME.decode_or_default(Some(SECRET_RAW));
-        });
-
-        assert_eq!(
-            (
-                events.len(),
-                events.iter().any(|e| e.contains(VOLUME.name())),
-                events.iter().any(|e| e.contains(SECRET_RAW)),
-            ),
-            (1, true, false),
-            "{events:?}",
-        );
-    }
-
-    #[test]
-    fn an_absent_or_decodable_value_reads_without_a_warning() {
-        let events = events_while(|| {
-            VOLUME.decode_or_default(None);
-            VOLUME.decode_or_default(Some("0.25"));
-        });
-
-        assert_eq!(events, Vec::<String>::new());
-    }
-
-    #[tokio::test]
-    async fn read_setting_decodes_the_stored_text_through_the_codec() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&LIMIT, "250");
-
-        assert_eq!(read_setting(&repo, &LIMIT).await.unwrap(), 100);
     }
 
     fn unreachable_repo() -> MemorySettings {
@@ -800,68 +833,110 @@ mod tests {
         repo
     }
 
-    #[tokio::test]
-    async fn read_setting_or_default_serves_the_default_when_the_store_cannot_be_read() {
-        assert_eq!(
-            read_setting_or_default(&unreachable_repo(), &LIMIT).await,
-            BOUNDED.default
-        );
+    mod read_setting {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_codec_decoded_value() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&LIMIT, "250");
+
+            assert_eq!(read_setting(&repo, &LIMIT).await.unwrap(), BOUNDED.max);
+        }
     }
 
-    #[tokio::test]
-    async fn read_stored_setting_reports_an_absent_row_as_none_not_the_default() {
-        let repo = MemorySettings::new();
+    mod read_setting_or_default {
+        use super::*;
 
-        assert_eq!(read_stored_setting(&repo, &LIMIT).await.unwrap(), None);
+        #[tokio::test]
+        async fn returns_default_when_store_fails() {
+            assert_eq!(
+                read_setting_or_default(&unreachable_repo(), &LIMIT).await,
+                BOUNDED.default
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn read_stored_setting_decodes_a_present_row_through_the_codec() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&LIMIT, "250");
+    mod read_stored_setting {
+        use super::*;
 
-        assert_eq!(
-            read_stored_setting(&repo, &LIMIT).await.unwrap(),
-            Some(BOUNDED.max)
-        );
+        #[tokio::test]
+        async fn returns_none_when_row_is_absent() {
+            let repo = MemorySettings::new();
+
+            assert_eq!(read_stored_setting(&repo, &LIMIT).await.unwrap(), None);
+        }
+
+        #[tokio::test]
+        async fn returns_decoded_value_when_row_is_present() {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&LIMIT, "250");
+
+            assert_eq!(
+                read_stored_setting(&repo, &LIMIT).await.unwrap(),
+                Some(BOUNDED.max)
+            );
+        }
+
+        async fn undecodable_read() -> Result<Option<u32>, StorageError> {
+            let repo = MemorySettings::new();
+            repo.seed_raw(&LIMIT, SECRET_RAW);
+            read_stored_setting(&repo, &LIMIT).await
+        }
+
+        #[tokio::test]
+        async fn fails_naming_key_when_row_is_undecodable() {
+            let result = undecodable_read().await;
+
+            assert!(
+                matches!(&result, Err(StorageError::UndecodableSetting { key }) if key == LIMIT.name())
+            );
+        }
+
+        #[tokio::test]
+        async fn omits_raw_text_when_row_is_undecodable() {
+            let error = undecodable_read().await.unwrap_err();
+
+            assert!(!error.to_string().contains(SECRET_RAW));
+        }
+
+        #[tokio::test]
+        async fn passes_connection_error_through() {
+            let result = read_stored_setting(&unreachable_repo(), &LIMIT).await;
+
+            assert!(
+                matches!(&result, Err(StorageError::Connection { reason }) if reason == crate::test_support::INJECTED_FAILURE_REASON)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn read_stored_setting_fails_on_an_undecodable_row_naming_the_key_not_its_text() {
-        let repo = MemorySettings::new();
-        repo.seed_raw(&LIMIT, SECRET_RAW);
+    mod write_setting {
+        use rstest::rstest;
 
-        let result = read_stored_setting(&repo, &LIMIT).await;
+        use super::*;
 
-        assert!(
-            matches!(&result, Err(StorageError::UndecodableSetting { key }) if key == LIMIT.name()),
-            "{result:?}"
-        );
-        assert!(!result.unwrap_err().to_string().contains(SECRET_RAW));
-    }
-
-    #[tokio::test]
-    async fn read_stored_setting_passes_a_connection_error_through_unchanged() {
-        let result = read_stored_setting(&unreachable_repo(), &LIMIT).await;
-
-        assert!(
-            matches!(&result, Err(StorageError::Connection { reason }) if reason == crate::test_support::INJECTED_FAILURE_REASON),
-            "{result:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn write_setting_refuses_a_non_finite_level_naming_the_key_and_stores_nothing() {
-        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        #[rstest]
+        #[case::nan(f32::NAN)]
+        #[case::inf(f32::INFINITY)]
+        #[case::neg_inf(f32::NEG_INFINITY)]
+        #[tokio::test]
+        async fn refuses_non_finite_level_naming_key(#[case] value: f32) {
             let repo = MemorySettings::new();
 
             let result = write_setting(&repo, &VOLUME, &value).await;
 
             assert!(
-                matches!(&result, Err(StorageError::UnstorableSetting { key }) if key == VOLUME.name()),
-                "value {value}: {result:?}",
+                matches!(&result, Err(StorageError::UnstorableSetting { key }) if key == VOLUME.name())
             );
-            assert_eq!(repo.rows().len(), 0, "value {value}");
+        }
+
+        #[tokio::test]
+        async fn stores_nothing_when_level_is_non_finite() {
+            let repo = MemorySettings::new();
+
+            write_setting(&repo, &VOLUME, &f32::NAN).await.unwrap_err();
+
+            assert_eq!(repo.rows(), Vec::new());
         }
     }
 }

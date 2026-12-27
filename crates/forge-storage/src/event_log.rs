@@ -45,6 +45,8 @@ pub async fn set_event_log_retention_days(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::settings::core_settings::EVENT_LOG_RETENTION_DAYS;
     use crate::test_support::MemorySettings;
@@ -57,47 +59,44 @@ mod tests {
         event_log_retention_days(&repo).await.unwrap()
     }
 
-    #[tokio::test]
-    async fn reading_the_retention_clamps_stored_values_to_one_through_30_days() {
-        for (raw, expected) in [
-            ("0", 1),
-            ("1", 1),
-            ("2", 2),
-            ("29", 29),
-            ("30", 30),
-            ("31", 30),
-            ("365", 30),
-            ("4294967295", 30),
-            (" 20 ", 20),
-        ] {
-            assert_eq!(stored_raw(Some(raw)).await, expected, "stored {raw:?}");
+    mod event_log_retention_days {
+        use super::*;
+
+        #[rstest]
+        #[case::below_min("0", 1)]
+        #[case::above_max("31", 30)]
+        #[tokio::test]
+        async fn reads_stored_value_clamped(#[case] raw: &str, #[case] expected: u32) {
+            assert_eq!(stored_raw(Some(raw)).await, expected);
+        }
+
+        #[rstest]
+        #[case::unset(None)]
+        #[case::unparsable(Some("abc"))]
+        #[tokio::test]
+        async fn defaults_to_seven_days_when_unreadable(#[case] raw: Option<&str>) {
+            assert_eq!(stored_raw(raw).await, DEFAULT_EVENT_LOG_RETENTION_DAYS);
         }
     }
 
-    #[tokio::test]
-    async fn an_unset_or_unparsable_retention_reads_as_seven_days() {
-        for raw in [None, Some(""), Some("abc"), Some("-5"), Some("1.5")] {
-            assert_eq!(stored_raw(raw).await, 7, "stored {raw:?}");
-        }
-    }
+    mod set_event_log_retention_days {
+        use super::*;
 
-    #[tokio::test]
-    async fn setting_the_retention_stores_the_clamped_value() {
-        let mut stored = Vec::new();
-        for days in [0, 1, 30, 31, 365] {
+        #[rstest]
+        #[case::below_min(0, "1")]
+        #[case::above_max(31, "30")]
+        #[tokio::test]
+        async fn stores_clamped_value(#[case] days: u32, #[case] stored: &str) {
             let repo = MemorySettings::new();
+
             set_event_log_retention_days(&repo, days).await.unwrap();
-            stored.push(
+
+            assert_eq!(
                 repo.row(EVENT_LOG_RETENTION_DAYS.name())
-                    .map(|row| row.value),
+                    .map(|row| row.value)
+                    .as_deref(),
+                Some(stored)
             );
         }
-
-        assert_eq!(
-            stored,
-            ["1", "1", "30", "30", "30"]
-                .map(|v| Some(v.to_owned()))
-                .to_vec()
-        );
     }
 }

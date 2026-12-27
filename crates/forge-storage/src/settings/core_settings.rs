@@ -454,3 +454,24 @@ pub(crate) const CORE_SETTINGS: &[SettingSpec] = &[
     SAFETY_COPIES_KEEP_NEWEST.spec(),
     SAFETY_COPIES_DELETE_AFTER_DAYS.spec(),
 ];
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    mod machine_local_settings {
+        use super::*;
+
+        #[rstest]
+        #[case::backup_schedule_key(BACKUP_SCHEDULE_KEY.spec())]
+        #[case::backup_schedule_destination(BACKUP_SCHEDULE_DESTINATION.spec())]
+        #[case::server_overlay_root(SERVER_OVERLAY_ROOT.spec())]
+        #[case::audio_output_device_id(AUDIO_OUTPUT_DEVICE_ID.spec())]
+        #[case::voice_gate_input_device_id(AUDIO_VOICE_GATE_INPUT_DEVICE_ID.spec())]
+        fn declare_machine_local_portability(#[case] spec: SettingSpec) {
+            assert_eq!(spec.portability, MachineLocal);
+        }
+    }
+}

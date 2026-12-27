@@ -59,48 +59,72 @@ fn shape_of(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::SettingDisclosure;
 
     const SECRET: &str = "nova_the_broadcaster";
 
-    #[test]
-    fn a_kind_class_discloses_only_the_container_shape() {
-        for (value, expected) in [
-            (r#"["a.com","b.com"]"#, "list(2)"),
-            ("[]", "list(0)"),
-            (r#"{"a":1,"b":2}"#, "map(2)"),
-            ("{}", "map(0)"),
-            (SECRET, "<redacted len=20>"),
-            ("Привіт", "<redacted len=6>"),
-            ("", "<redacted len=0>"),
-        ] {
+    mod kind {
+        use super::*;
+
+        #[rstest]
+        #[case::list(r#"["a.com","b.com"]"#, "list(2)")]
+        #[case::empty_list("[]", "list(0)")]
+        #[case::map(r#"{"a":1,"b":2}"#, "map(2)")]
+        #[case::empty_map("{}", "map(0)")]
+        fn renders_container_shape(#[case] value: &str, #[case] expected: &str) {
             assert_eq!(
                 SettingDisclosure::Kind.render(value).as_deref(),
-                Some(expected),
-                "value {value:?}",
+                Some(expected)
+            );
+        }
+
+        #[rstest]
+        #[case::ascii(SECRET, "<redacted len=20>")]
+        #[case::cyrillic("Привіт", "<redacted len=6>")]
+        #[case::empty("", "<redacted len=0>")]
+        fn redacts_scalar_with_length(#[case] value: &str, #[case] expected: &str) {
+            assert_eq!(
+                SettingDisclosure::Kind.render(value).as_deref(),
+                Some(expected)
             );
         }
     }
 
-    #[test]
-    fn a_presence_class_discloses_only_whether_a_value_exists() {
-        for (value, expected) in [("", "unset"), (" ", "set"), (SECRET, "set")] {
+    mod presence {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("", "unset")]
+        #[case::whitespace(" ", "set")]
+        #[case::value(SECRET, "set")]
+        fn renders_set_or_unset(#[case] value: &str, #[case] expected: &str) {
             assert_eq!(
                 SettingDisclosure::Presence.render(value).as_deref(),
-                Some(expected),
-                "value {value:?}",
+                Some(expected)
             );
         }
     }
 
-    #[test]
-    fn verbatim_shows_the_value_and_withheld_shows_nothing() {
-        assert_eq!(
-            (
-                SettingDisclosure::Verbatim.render(SECRET),
-                SettingDisclosure::Withheld.render(SECRET),
-            ),
-            (Some(SECRET.to_owned()), None)
-        );
+    mod verbatim {
+        use super::*;
+
+        #[test]
+        fn renders_value() {
+            assert_eq!(
+                SettingDisclosure::Verbatim.render(SECRET).as_deref(),
+                Some(SECRET)
+            );
+        }
+    }
+
+    mod withheld {
+        use super::*;
+
+        #[test]
+        fn renders_nothing() {
+            assert_eq!(SettingDisclosure::Withheld.render(SECRET), None);
+        }
     }
 }

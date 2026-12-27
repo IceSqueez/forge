@@ -166,6 +166,8 @@ pub trait OverlayRepo: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const TOKEN: &str = "b8f1c07a4e2d9a6b5c4d3e2f1a0b9c8d";
@@ -187,49 +189,86 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_name_opening_with_the_token_prefix_in_any_case_or_padding_is_token_shaped() {
-        for shaped in [
-            "fgo_",
-            "fgo_b8f1c07a4e2d9a6b",
-            "FGO_B8F1C07A",
-            "Fgo_mixed",
-            "  fgo_padded  ",
-            "\tfgo_tabbed\n",
-        ] {
-            assert!(is_token_shaped(shaped), "{shaped:?} was not refused");
+    mod is_token_shaped {
+        use super::*;
+
+        #[rstest]
+        #[case::bare_prefix("fgo_")]
+        #[case::lower("fgo_b8f1c07a4e2d9a6b")]
+        #[case::upper("FGO_B8F1C07A")]
+        #[case::mixed("Fgo_mixed")]
+        #[case::padded("  fgo_padded  ")]
+        #[case::tabbed("\tfgo_tabbed\n")]
+        fn accepts_prefixed_name(#[case] name: &str) {
+            assert!(is_token_shaped(name));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::no_separator("fgo")]
+        #[case::hyphen_separator("fgo-alert")]
+        #[case::space_separator("fgo alert")]
+        #[case::shorter_prefix("fg_bearer")]
+        #[case::leading_letter("xfgo_alert")]
+        #[case::prefix_mid_name("alert fgo_box")]
+        #[case::cyrillic_after_prefix("fgo\u{0416}")]
+        #[case::cyrillic_before_prefix("\u{0416}fgo_")]
+        fn rejects_lookalike_name(#[case] name: &str) {
+            assert!(!is_token_shaped(name));
         }
     }
 
-    #[test]
-    fn a_name_that_only_resembles_the_token_prefix_is_not_token_shaped() {
-        for plain in [
-            "",
-            "   ",
-            "fgo",
-            "fgo-alert",
-            "fgo alert",
-            "fg_bearer",
-            "xfgo_alert",
-            "alert fgo_box",
-            "fgo\u{0416}",
-            "\u{0416}fgo_",
-        ] {
-            assert!(!is_token_shaped(plain), "{plain:?} was refused");
+    mod overlay_slug {
+        use super::*;
+
+        #[rstest]
+        #[case::spaced("Alert Box", "alert-box")]
+        #[case::upper_case("UPPER Case", "upper-case")]
+        #[case::padded_punctuation("  Chat   Overlay!!  ", "chat-overlay")]
+        #[case::hyphenated("a-b", "a-b")]
+        #[case::mixed_script("Hello Мир", "hello")]
+        fn derives_slug_from_display_name(#[case] name: &str, #[case] slug: &str) {
+            assert_eq!(super::super::overlay_slug(name), slug);
+        }
+
+        #[rstest]
+        #[case::cyrillic("Привіт Світ")]
+        #[case::punctuation("!!!")]
+        #[case::empty("")]
+        fn falls_back_to_overlay_without_ascii_alphanumerics(#[case] name: &str) {
+            assert_eq!(super::super::overlay_slug(name), "overlay");
         }
     }
 
-    #[test]
-    fn debug_output_never_carries_the_overlay_credential() {
-        let credential = OverlayCredential::new(TOKEN);
+    mod unique_overlay_id {
+        use super::*;
 
-        assert!(
-            !format!("{credential:?}").contains(TOKEN),
-            "credential leaked from its own Debug"
-        );
-        assert!(
-            !format!("{:?}", definition()).contains(TOKEN),
-            "credential leaked through the definition Debug"
-        );
+        #[rstest]
+        #[case::free(&[], "alert-box")]
+        #[case::base_taken(&["alert-box"], "alert-box-2")]
+        #[case::second_taken(&["alert-box", "alert-box-2"], "alert-box-3")]
+        #[case::freed_suffix(&["alert-box", "alert-box-3"], "alert-box-2")]
+        fn takes_first_free_numeric_suffix(#[case] taken: &[&str], #[case] expected: &str) {
+            let id = super::super::unique_overlay_id("Alert Box", |candidate| {
+                taken.contains(&candidate.as_str())
+            });
+
+            assert_eq!(id.as_str(), expected);
+        }
+    }
+
+    mod debug {
+        use super::*;
+
+        #[test]
+        fn credential_omits_token() {
+            assert!(!format!("{:?}", OverlayCredential::new(TOKEN)).contains(TOKEN));
+        }
+
+        #[test]
+        fn definition_omits_token() {
+            assert!(!format!("{:?}", definition()).contains(TOKEN));
+        }
     }
 }

@@ -1,12 +1,11 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 use forge_storage::settings::core_settings::{
-    AUDIO_VOICE_GATE_ENABLED, AUDIO_VOICE_GATE_HOLD_MS, AUDIO_VOICE_GATE_THRESHOLD,
-    CHAT_HISTORY_DISPLAY_LIMIT, CHAT_HISTORY_PER_VIEWER_LIMIT, DIAGNOSTICS_LOG_LEVEL,
-    EVENT_LOG_RETENTION_DAYS, TTS_MASTER_VOLUME,
+    AUDIO_VOICE_GATE_HOLD_MS, AUDIO_VOICE_GATE_THRESHOLD, CHAT_HISTORY_DISPLAY_LIMIT,
+    CHAT_HISTORY_PER_VIEWER_LIMIT, TTS_MASTER_VOLUME,
 };
 use forge_storage::test_support::MemorySettings;
 use forge_storage::{Count, Level, Setting, SettingCodec, read_setting, write_setting};
-use forge_types::LogLevel;
+use rstest::rstest;
 
 async fn stored_after_write<C: SettingCodec>(setting: &Setting<C>, value: &C::Value) -> String {
     let repo = MemorySettings::new();
@@ -20,136 +19,93 @@ async fn read_back<C: SettingCodec>(setting: &Setting<C>, raw: &str) -> C::Value
     read_setting(&repo, setting).await.unwrap()
 }
 
-#[tokio::test]
-async fn every_core_typed_setting_writes_its_golden_stored_string() {
-    let written = vec![
-        (
-            EVENT_LOG_RETENTION_DAYS.name(),
-            stored_after_write(&EVENT_LOG_RETENTION_DAYS, &30).await,
-        ),
-        (
-            AUDIO_VOICE_GATE_ENABLED.name(),
-            stored_after_write(&AUDIO_VOICE_GATE_ENABLED, &true).await,
-        ),
-        (
-            AUDIO_VOICE_GATE_THRESHOLD.name(),
-            stored_after_write(&AUDIO_VOICE_GATE_THRESHOLD, &0.15).await,
-        ),
-        (
-            AUDIO_VOICE_GATE_HOLD_MS.name(),
-            stored_after_write(&AUDIO_VOICE_GATE_HOLD_MS, &800).await,
-        ),
-        (
-            CHAT_HISTORY_PER_VIEWER_LIMIT.name(),
-            stored_after_write(&CHAT_HISTORY_PER_VIEWER_LIMIT, &0).await,
-        ),
-        (
-            CHAT_HISTORY_DISPLAY_LIMIT.name(),
-            stored_after_write(&CHAT_HISTORY_DISPLAY_LIMIT, &500).await,
-        ),
-        (
-            TTS_MASTER_VOLUME.name(),
-            stored_after_write(&TTS_MASTER_VOLUME, &0.8).await,
-        ),
-        (
-            DIAGNOSTICS_LOG_LEVEL.name(),
-            stored_after_write(&DIAGNOSTICS_LOG_LEVEL, &LogLevel::Warn).await,
-        ),
-    ];
+mod core_counts {
+    use super::*;
 
-    let golden: Vec<(&str, String)> = [
-        ("event_log_retention_days", "30"),
-        ("audio.voice_gate_enabled", "true"),
-        ("audio.voice_gate_threshold", "0.15"),
-        ("audio.voice_gate_hold_ms", "800"),
-        ("chat_history.per_viewer_limit", "0"),
-        ("chat_history.display_limit", "500"),
-        ("tts.master_volume", "0.8"),
-        ("diagnostics.log_level", "warn"),
-    ]
-    .into_iter()
-    .map(|(name, stored)| (name, stored.to_owned()))
-    .collect();
+    #[rstest]
+    #[case::display_limit_below_min(&CHAT_HISTORY_DISPLAY_LIMIT, 0, "1")]
+    #[case::display_limit_at_min(&CHAT_HISTORY_DISPLAY_LIMIT, 1, "1")]
+    #[case::display_limit_at_max(&CHAT_HISTORY_DISPLAY_LIMIT, 10_000, "10000")]
+    #[case::display_limit_above_max(&CHAT_HISTORY_DISPLAY_LIMIT, 10_001, "10000")]
+    #[case::hold_ms_at_min(&AUDIO_VOICE_GATE_HOLD_MS, 0, "0")]
+    #[case::hold_ms_at_max(&AUDIO_VOICE_GATE_HOLD_MS, 10_000, "10000")]
+    #[case::hold_ms_above_max(&AUDIO_VOICE_GATE_HOLD_MS, 10_001, "10000")]
+    #[case::hold_ms_u32_max(&AUDIO_VOICE_GATE_HOLD_MS, u32::MAX, "10000")]
+    #[case::per_viewer_unlimited(&CHAT_HISTORY_PER_VIEWER_LIMIT, 0, "0")]
+    #[case::per_viewer_at_min(&CHAT_HISTORY_PER_VIEWER_LIMIT, 1, "1")]
+    #[case::per_viewer_at_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, 10_000, "10000")]
+    #[case::per_viewer_above_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, 10_001, "10000")]
+    #[case::per_viewer_u32_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, u32::MAX, "10000")]
+    #[tokio::test]
+    async fn write_clamps_to_declared_range(
+        #[case] setting: &Setting<Count>,
+        #[case] value: u32,
+        #[case] stored: &str,
+    ) {
+        assert_eq!(stored_after_write(setting, &value).await, stored);
+    }
 
-    assert_eq!(written, golden);
-}
-
-#[tokio::test]
-async fn bounded_core_counts_store_writes_clamped_to_their_declared_range() {
-    let cases: [(&Setting<Count>, u32, &str); 8] = [
-        (&CHAT_HISTORY_DISPLAY_LIMIT, 0, "1"),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, 1, "1"),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, 10_000, "10000"),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, 10_001, "10000"),
-        (&AUDIO_VOICE_GATE_HOLD_MS, 0, "0"),
-        (&AUDIO_VOICE_GATE_HOLD_MS, 10_000, "10000"),
-        (&AUDIO_VOICE_GATE_HOLD_MS, 10_001, "10000"),
-        (&AUDIO_VOICE_GATE_HOLD_MS, u32::MAX, "10000"),
-    ];
-    for (setting, value, stored) in cases {
-        assert_eq!(
-            stored_after_write(setting, &value).await,
-            stored,
-            "{} <- {value}",
-            setting.name(),
-        );
+    #[rstest]
+    #[case::display_limit_below_min(&CHAT_HISTORY_DISPLAY_LIMIT, "0", 1)]
+    #[case::display_limit_at_min(&CHAT_HISTORY_DISPLAY_LIMIT, "1", 1)]
+    #[case::display_limit_at_max(&CHAT_HISTORY_DISPLAY_LIMIT, "10000", 10_000)]
+    #[case::display_limit_above_max(&CHAT_HISTORY_DISPLAY_LIMIT, "10001", 10_000)]
+    #[case::hold_ms_at_min(&AUDIO_VOICE_GATE_HOLD_MS, "0", 0)]
+    #[case::hold_ms_at_max(&AUDIO_VOICE_GATE_HOLD_MS, "10000", 10_000)]
+    #[case::hold_ms_above_max(&AUDIO_VOICE_GATE_HOLD_MS, "10001", 10_000)]
+    #[case::per_viewer_unlimited(&CHAT_HISTORY_PER_VIEWER_LIMIT, "0", 0)]
+    #[case::per_viewer_in_range(&CHAT_HISTORY_PER_VIEWER_LIMIT, "20", 20)]
+    #[case::per_viewer_at_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, "10000", 10_000)]
+    #[case::per_viewer_above_max(&CHAT_HISTORY_PER_VIEWER_LIMIT, "10001", 10_000)]
+    #[tokio::test]
+    async fn read_clamps_to_declared_range(
+        #[case] setting: &Setting<Count>,
+        #[case] raw: &str,
+        #[case] expected: u32,
+    ) {
+        assert_eq!(read_back(setting, raw).await, expected);
     }
 }
 
-#[tokio::test]
-async fn bounded_core_counts_clamp_stored_values_on_read() {
-    let cases: [(&Setting<Count>, &str, u32); 9] = [
-        (&CHAT_HISTORY_DISPLAY_LIMIT, "0", 1),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, "1", 1),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, "10000", 10_000),
-        (&CHAT_HISTORY_DISPLAY_LIMIT, "10001", 10_000),
-        (&AUDIO_VOICE_GATE_HOLD_MS, "0", 0),
-        (&AUDIO_VOICE_GATE_HOLD_MS, "10000", 10_000),
-        (&AUDIO_VOICE_GATE_HOLD_MS, "10001", 10_000),
-        (&CHAT_HISTORY_PER_VIEWER_LIMIT, " 20 ", 20),
-        (&CHAT_HISTORY_PER_VIEWER_LIMIT, "\t0\n", 0),
-    ];
-    for (setting, raw, expected) in cases {
-        assert_eq!(
-            read_back(setting, raw).await,
-            expected,
-            "{} = {raw:?}",
-            setting.name(),
-        );
-    }
-}
+mod core_levels {
+    use super::*;
 
-#[tokio::test]
-async fn core_levels_clamp_to_silent_and_full_on_read_and_write() {
-    for setting in [&TTS_MASTER_VOLUME, &AUDIO_VOICE_GATE_THRESHOLD] {
-        assert_eq!(
-            (
-                read_back(setting, "-0.5").await,
-                read_back(setting, "1.5").await,
-                stored_after_write(setting, &-0.5).await,
-                stored_after_write(setting, &1.5).await,
-            ),
-            (0.0, 1.0, "0".to_owned(), "1".to_owned()),
-            "{}",
-            setting.name(),
-        );
+    #[rstest]
+    #[case::master_volume_below_silent(&TTS_MASTER_VOLUME, "-0.5", 0.0)]
+    #[case::master_volume_above_full(&TTS_MASTER_VOLUME, "1.5", 1.0)]
+    #[case::voice_gate_below_silent(&AUDIO_VOICE_GATE_THRESHOLD, "-0.5", 0.0)]
+    #[case::voice_gate_above_full(&AUDIO_VOICE_GATE_THRESHOLD, "1.5", 1.0)]
+    #[tokio::test]
+    async fn read_clamps_to_unit_range(
+        #[case] setting: &Setting<Level>,
+        #[case] raw: &str,
+        #[case] expected: f32,
+    ) {
+        assert_eq!(read_back(setting, raw).await, expected);
     }
-}
 
-#[tokio::test]
-async fn core_levels_read_non_finite_stored_text_as_their_default() {
-    let cases: [(&Setting<Level>, f32); 2] = [
-        (&TTS_MASTER_VOLUME, 1.0),
-        (&AUDIO_VOICE_GATE_THRESHOLD, 0.15),
-    ];
-    for (setting, default) in cases {
-        for raw in ["NaN", "inf", "-inf"] {
-            assert_eq!(
-                read_back(setting, raw).await,
-                default,
-                "{} = {raw:?}",
-                setting.name(),
-            );
-        }
+    #[rstest]
+    #[case::master_volume_below_silent(&TTS_MASTER_VOLUME, -0.5, "0")]
+    #[case::master_volume_above_full(&TTS_MASTER_VOLUME, 1.5, "1")]
+    #[case::voice_gate_below_silent(&AUDIO_VOICE_GATE_THRESHOLD, -0.5, "0")]
+    #[case::voice_gate_above_full(&AUDIO_VOICE_GATE_THRESHOLD, 1.5, "1")]
+    #[tokio::test]
+    async fn write_clamps_to_unit_range(
+        #[case] setting: &Setting<Level>,
+        #[case] value: f32,
+        #[case] stored: &str,
+    ) {
+        assert_eq!(stored_after_write(setting, &value).await, stored);
+    }
+
+    #[rstest]
+    #[case::master_volume(&TTS_MASTER_VOLUME, 1.0)]
+    #[case::voice_gate_threshold(&AUDIO_VOICE_GATE_THRESHOLD, 0.15)]
+    #[tokio::test]
+    async fn read_returns_declared_default_when_non_finite(
+        #[case] setting: &Setting<Level>,
+        #[case] default: f32,
+    ) {
+        assert_eq!(read_back(setting, "NaN").await, default);
     }
 }

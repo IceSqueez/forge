@@ -66,31 +66,40 @@ pub trait SoundboardClipsRepo: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[cfg(unix)]
-    #[test]
-    fn every_unix_path_is_local() {
-        for path in ["/home/streamer/sounds/horn.wav", "sounds/horn.wav"] {
-            assert!(is_local_clip_path(Path::new(path)), "{path}");
-        }
-    }
+    mod is_local_clip_path {
+        use super::*;
 
-    #[cfg(windows)]
-    #[test]
-    fn only_drive_letter_paths_are_local_on_windows() {
-        for (path, local) in [
-            (r"C:\sounds\horn.wav", true),
-            (r"\\?\C:\sounds\horn.wav", true),
-            (r"\\server\share\horn.wav", false),
-            (r"\\?\UNC\server\share\horn.wav", false),
-            (r"\\.\C:\sounds\horn.wav", false),
-            (r"\\?\Volume{0}\horn.wav", false),
-            (r"\??\C:\sounds\horn.wav", false),
-            (r"\sounds\horn.wav", false),
-            (r"sounds\horn.wav", false),
-        ] {
-            assert_eq!(is_local_clip_path(Path::new(path)), local, "{path}");
+        #[cfg(unix)]
+        #[rstest]
+        #[case::absolute("/home/streamer/sounds/horn.wav")]
+        #[case::relative("sounds/horn.wav")]
+        fn accepts_unix_path(#[case] path: &str) {
+            assert!(is_local_clip_path(Path::new(path)));
+        }
+
+        #[cfg(windows)]
+        #[rstest]
+        #[case::drive(r"C:\sounds\horn.wav")]
+        #[case::verbatim_drive(r"\\?\C:\sounds\horn.wav")]
+        fn accepts_windows_drive_path(#[case] path: &str) {
+            assert!(is_local_clip_path(Path::new(path)));
+        }
+
+        #[cfg(windows)]
+        #[rstest]
+        #[case::unc(r"\\server\share\horn.wav")]
+        #[case::verbatim_unc(r"\\?\UNC\server\share\horn.wav")]
+        #[case::device(r"\\.\C:\sounds\horn.wav")]
+        #[case::volume_guid(r"\\?\Volume{0}\horn.wav")]
+        #[case::nt_object(r"\??\C:\sounds\horn.wav")]
+        #[case::rooted(r"\sounds\horn.wav")]
+        #[case::relative(r"sounds\horn.wav")]
+        fn rejects_windows_non_drive_path(#[case] path: &str) {
+            assert!(!is_local_clip_path(Path::new(path)));
         }
     }
 }

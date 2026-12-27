@@ -340,11 +340,19 @@ impl ScheduledRunRepo for RevisingScheduledRunRepo {
 mod reason_tests {
     use super::RunRefusal;
 
-    #[test]
-    fn every_reason_reads_back_from_its_stored_token() {
-        for reason in RunRefusal::ALL {
-            assert_eq!(RunRefusal::from_code(reason.code()), Some(reason));
+    mod from_code {
+        use super::*;
+
+        #[test]
+        fn round_trips_every_reason() {
+            for reason in RunRefusal::ALL {
+                assert_eq!(RunRefusal::from_code(reason.code()), Some(reason));
+            }
         }
-        assert_eq!(RunRefusal::from_code("vendor_glitch"), None);
+
+        #[test]
+        fn returns_none_for_unknown_code() {
+            assert_eq!(RunRefusal::from_code("vendor_glitch"), None);
+        }
     }
 }

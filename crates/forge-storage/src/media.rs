@@ -506,6 +506,8 @@ pub trait MediaRepo: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const WAV: &[u8] = b"RIFF\x04\x00\x00\x00WAVE";
@@ -541,331 +543,259 @@ mod tests {
         bytes
     }
 
-    #[test]
-    fn sniff_maps_every_accepted_header_to_its_format() {
-        for (bytes, expected) in [
-            (WAV, MediaFormat::Wav),
-            (WEBP, MediaFormat::Webp),
-            (OGG, MediaFormat::Ogg),
-            (FLAC, MediaFormat::Flac),
-            (MP3_ID3, MediaFormat::Mp3),
-            (MP3_FRAME_SYNC, MediaFormat::Mp3),
-            (PNG, MediaFormat::Png),
-            (GIF87A, MediaFormat::Gif),
-            (GIF89A, MediaFormat::Gif),
-            (M4A, MediaFormat::M4a),
-            (M4B, MediaFormat::M4a),
-            (SVG_PLAIN, MediaFormat::Svg),
-            (SVG_PROLOG, MediaFormat::Svg),
-            (SVG_LEADING_WHITESPACE, MediaFormat::Svg),
-            (SVG_WITH_BOM, MediaFormat::Svg),
-        ] {
-            assert_eq!(sniff(bytes), Some(expected), "header {bytes:?}");
+    fn hex() -> String {
+        "0123456789abcdef".repeat(4)
+    }
+
+    mod sniff {
+        use super::*;
+
+        #[rstest]
+        #[case::wav(WAV, MediaFormat::Wav)]
+        #[case::webp(WEBP, MediaFormat::Webp)]
+        #[case::ogg(OGG, MediaFormat::Ogg)]
+        #[case::flac(FLAC, MediaFormat::Flac)]
+        #[case::mp3_id3(MP3_ID3, MediaFormat::Mp3)]
+        #[case::mp3_frame_sync(MP3_FRAME_SYNC, MediaFormat::Mp3)]
+        #[case::png(PNG, MediaFormat::Png)]
+        #[case::gif87a(GIF87A, MediaFormat::Gif)]
+        #[case::gif89a(GIF89A, MediaFormat::Gif)]
+        #[case::m4a(M4A, MediaFormat::M4a)]
+        #[case::m4b(M4B, MediaFormat::M4a)]
+        #[case::svg_plain(SVG_PLAIN, MediaFormat::Svg)]
+        #[case::svg_prolog(SVG_PROLOG, MediaFormat::Svg)]
+        #[case::svg_leading_whitespace(SVG_LEADING_WHITESPACE, MediaFormat::Svg)]
+        #[case::svg_bom(SVG_WITH_BOM, MediaFormat::Svg)]
+        fn detects_format(#[case] bytes: &[u8], #[case] expected: MediaFormat) {
+            assert_eq!(sniff(bytes), Some(expected));
+        }
+
+        #[rstest]
+        #[case::mp4_isom(MP4_ISOM)]
+        #[case::mp4_mp42(MP4_MP42)]
+        #[case::avi(AVI)]
+        #[case::html_mentioning_svg(HTML_MENTIONING_SVG)]
+        #[case::xml_without_svg(XML_WITHOUT_SVG)]
+        #[case::random(RANDOM)]
+        #[case::empty(b"")]
+        fn returns_none_for_unsupported_content(#[case] bytes: &[u8]) {
+            assert_eq!(sniff(bytes), None);
+        }
+
+        #[test]
+        fn returns_none_when_svg_starts_after_window() {
+            let mut deep = vec![b' '; 4096];
+            deep.extend_from_slice(SVG_PLAIN);
+
+            assert_eq!(sniff(&deep), None);
         }
     }
 
-    #[test]
-    fn sniff_returns_nothing_for_content_outside_the_accepted_list() {
-        for bytes in [
-            MP4_ISOM,
-            MP4_MP42,
-            AVI,
-            HTML_MENTIONING_SVG,
-            XML_WITHOUT_SVG,
-            RANDOM,
-            b"",
-        ] {
-            assert_eq!(sniff(bytes), None, "content {bytes:?}");
+    mod accept_media {
+        use super::*;
+
+        fn type_mismatch(label: &str, bytes: &[u8]) -> (String, MediaFormat, MediaFormat) {
+            match accept_media(label, bytes) {
+                Err(StorageError::MediaRefused(MediaRefusal::TypeMismatch {
+                    label,
+                    claimed,
+                    detected,
+                })) => (label, claimed, detected),
+                other => panic!("{label:?} was not refused as a type mismatch: {other:?}"),
+            }
+        }
+
+        #[rstest]
+        #[case::mp3_holding_png("logo.mp3", PNG, MediaFormat::Mp3, MediaFormat::Png)]
+        #[case::png_holding_gif("pic.png", GIF89A, MediaFormat::Png, MediaFormat::Gif)]
+        #[case::ogg_holding_wav("chime.ogg", WAV, MediaFormat::Ogg, MediaFormat::Wav)]
+        #[case::svg_holding_webp("drawing.svg", WEBP, MediaFormat::Svg, MediaFormat::Webp)]
+        fn refuses_contradicting_extension(
+            #[case] label: &str,
+            #[case] bytes: &[u8],
+            #[case] claimed: MediaFormat,
+            #[case] detected: MediaFormat,
+        ) {
+            let (_, got_claimed, got_detected) = type_mismatch(label, bytes);
+
+            assert_eq!((got_claimed, got_detected), (claimed, detected));
+        }
+
+        #[rstest]
+        #[case::trailing_space("logo.mp3 ")]
+        #[case::trailing_slash("logo.mp3/")]
+        #[case::control_char("logo.mp\u{7}3")]
+        #[case::padded("\tlogo.mp3\n")]
+        fn reports_sanitized_label_in_type_mismatch(#[case] label: &str) {
+            let (reported, _, _) = type_mismatch(label, PNG);
+
+            assert_eq!(reported, "logo.mp3");
+        }
+
+        #[test]
+        fn refuses_unsupported_content() {
+            let error = accept_media("notes.txt", RANDOM).unwrap_err();
+
+            assert!(matches!(
+                error,
+                StorageError::MediaRefused(MediaRefusal::Unsupported { label }) if label == "notes.txt"
+            ));
+        }
+
+        #[rstest]
+        #[case::m4b_label("voice.m4b", M4B, MediaFormat::M4a)]
+        #[case::mp4_label("voice.mp4", M4A, MediaFormat::M4a)]
+        #[case::upper_extension("voice.M4A", M4A, MediaFormat::M4a)]
+        #[case::no_extension("fanfare", WAV, MediaFormat::Wav)]
+        #[case::unknown_extension("archive.xyz", WAV, MediaFormat::Wav)]
+        #[case::dotted_name("no.extension.here.flac", FLAC, MediaFormat::Flac)]
+        fn detects_format_from_content_over_extension(
+            #[case] label: &str,
+            #[case] bytes: &[u8],
+            #[case] expected: MediaFormat,
+        ) {
+            assert_eq!(accept_media(label, bytes).unwrap().format, expected);
+        }
+
+        #[rstest]
+        #[case::image(GIF89A, IMAGE_CAP_BYTES)]
+        #[case::audio(WAV, AUDIO_CAP_BYTES)]
+        fn accepts_file_at_kind_cap(#[case] magic: &[u8], #[case] cap: usize) {
+            assert!(accept_media("at-cap", &padded(magic, cap)).is_ok());
+        }
+
+        #[rstest]
+        #[case::image(GIF89A, IMAGE_CAP_BYTES, MediaKind::Image)]
+        #[case::audio(WAV, AUDIO_CAP_BYTES, MediaKind::Audio)]
+        fn refuses_file_one_byte_over_kind_cap(
+            #[case] magic: &[u8],
+            #[case] cap: usize,
+            #[case] kind: MediaKind,
+        ) {
+            let error = accept_media("over-cap", &padded(magic, cap + 1)).unwrap_err();
+
+            assert!(matches!(
+                error,
+                StorageError::MediaRefused(MediaRefusal::TooLarge { size, limit, kind: reported, .. })
+                    if (size, limit, reported) == ((cap + 1) as u64, cap as u64, kind)
+            ));
         }
     }
 
-    #[test]
-    fn sniff_reads_only_the_opening_window_for_markup() {
-        let mut deep = vec![b' '; 4096];
-        deep.extend_from_slice(SVG_PLAIN);
-        assert_eq!(sniff(&deep), None);
-    }
+    mod sanitize_label {
+        use super::*;
 
-    #[test]
-    fn accept_media_rejects_an_extension_that_contradicts_the_content() {
-        for (label, reported_as, bytes, claimed, detected) in [
-            (
-                "logo.mp3",
-                "logo.mp3",
-                PNG,
-                MediaFormat::Mp3,
-                MediaFormat::Png,
-            ),
-            (
-                "pic.png",
-                "pic.png",
-                GIF89A,
-                MediaFormat::Png,
-                MediaFormat::Gif,
-            ),
-            (
-                "chime.ogg",
-                "chime.ogg",
-                WAV,
-                MediaFormat::Ogg,
-                MediaFormat::Wav,
-            ),
-            (
-                "drawing.svg",
-                "drawing.svg",
-                WEBP,
-                MediaFormat::Svg,
-                MediaFormat::Webp,
-            ),
-            (
-                "logo.mp3 ",
-                "logo.mp3",
-                PNG,
-                MediaFormat::Mp3,
-                MediaFormat::Png,
-            ),
-            (
-                "logo.mp3/",
-                "logo.mp3",
-                PNG,
-                MediaFormat::Mp3,
-                MediaFormat::Png,
-            ),
-            (
-                "logo.mp\u{7}3",
-                "logo.mp3",
-                PNG,
-                MediaFormat::Mp3,
-                MediaFormat::Png,
-            ),
-            (
-                "\tlogo.mp3\n",
-                "logo.mp3",
-                PNG,
-                MediaFormat::Mp3,
-                MediaFormat::Png,
-            ),
-        ] {
-            let error = accept_media(label, bytes).unwrap_err();
-            let StorageError::MediaRefused(MediaRefusal::TypeMismatch {
-                label: reported,
-                claimed: got_claimed,
-                detected: got_detected,
-            }) = error
-            else {
-                panic!("{label:?} was not refused as a type mismatch: {error:?}");
-            };
+        #[rstest]
+        #[case::traversal("../../../etc/passwd", "etcpasswd")]
+        #[case::dot_dot("..", "untitled")]
+        #[case::absolute("/absolute/fanfare.wav", "absolutefanfare.wav")]
+        #[case::hidden(".hidden.wav", "hidden.wav")]
+        #[case::control_chars("bell\u{7}\u{1b}.wav", "bell.wav")]
+        #[case::runs_of_spaces("  spaced   out  .wav ", "spaced out .wav")]
+        #[case::empty("", "untitled")]
+        #[case::only_slashes("///", "untitled")]
+        #[case::blank("   ", "untitled")]
+        #[case::cyrillic("Мелодія.wav", "Мелодія.wav")]
+        fn sanitizes_label(#[case] raw: &str, #[case] expected: &str) {
+            assert_eq!(sanitize_label(raw), expected);
+        }
+
+        #[test]
+        fn clips_overlong_name_to_max_chars() {
             assert_eq!(
-                (reported.as_str(), got_claimed, got_detected),
-                (reported_as, claimed, detected)
+                sanitize_label(&"x".repeat(LABEL_MAX_CHARS + 40)),
+                "x".repeat(LABEL_MAX_CHARS)
             );
         }
     }
 
-    #[test]
-    fn accept_media_rejects_content_outside_the_accepted_list() {
-        for (label, expected_label) in [
-            ("notes.txt", "notes.txt"),
-            ("../../../etc/passwd", "etcpasswd"),
-            ("", "untitled"),
-        ] {
-            let error = accept_media(label, RANDOM).unwrap_err();
-            let StorageError::MediaRefused(MediaRefusal::Unsupported { label: reported }) = error
-            else {
-                panic!("{label} was not refused as unsupported: {error:?}");
-            };
-            assert_eq!(reported, expected_label);
-        }
-    }
+    mod blob_id {
+        use super::*;
 
-    #[test]
-    fn accept_media_treats_the_extension_as_a_hint_the_content_may_override() {
-        for (label, bytes, expected) in [
-            ("voice.m4b", M4B, MediaFormat::M4a),
-            ("voice.mp4", M4A, MediaFormat::M4a),
-            ("voice.M4A", M4A, MediaFormat::M4a),
-            ("fanfare", WAV, MediaFormat::Wav),
-            ("archive.xyz", WAV, MediaFormat::Wav),
-            ("no.extension.here.flac", FLAC, MediaFormat::Flac),
-        ] {
-            let accepted = accept_media(label, bytes).unwrap();
-            assert_eq!(accepted.format, expected, "label {label}");
-        }
-    }
-
-    #[test]
-    fn accept_media_admits_a_file_sitting_exactly_on_its_kind_cap() {
-        for (magic, cap) in [(GIF89A, IMAGE_CAP_BYTES), (WAV, AUDIO_CAP_BYTES)] {
-            let bytes = padded(magic, cap);
-            assert!(
-                accept_media("at-cap", &bytes).is_ok(),
-                "a file of exactly {cap} bytes was refused"
-            );
-        }
-    }
-
-    #[test]
-    fn accept_media_refuses_a_file_one_byte_over_its_kind_cap() {
-        for (magic, cap, kind) in [
-            (GIF89A, IMAGE_CAP_BYTES, MediaKind::Image),
-            (WAV, AUDIO_CAP_BYTES, MediaKind::Audio),
-        ] {
-            let bytes = padded(magic, cap + 1);
-            let error = accept_media("over-cap", &bytes).unwrap_err();
-            let StorageError::MediaRefused(MediaRefusal::TooLarge {
-                size,
-                limit,
-                kind: reported,
-                ..
-            }) = error
-            else {
-                panic!("a file of {} bytes was not refused: {error:?}", cap + 1);
-            };
+        #[rstest]
+        #[case::zeros(0x00, "00")]
+        #[case::ones(0xff, "ff")]
+        #[case::low_nibble(0x0a, "0a")]
+        fn from_digest_renders_lowercase_padded_hex(#[case] byte: u8, #[case] pair: &str) {
             assert_eq!(
-                (size, limit, reported),
-                ((cap + 1) as u64, cap as u64, kind)
+                MediaBlobId::from_digest(&[byte; MEDIA_CONTENT_DIGEST_BYTES]).as_str(),
+                format!("sha256-{}", pair.repeat(32))
             );
         }
-    }
 
-    #[test]
-    fn sanitize_label_strips_everything_that_could_steer_a_path() {
-        for (raw, expected) in [
-            ("../../../etc/passwd", "etcpasswd"),
-            ("..", "untitled"),
-            ("/absolute/fanfare.wav", "absolutefanfare.wav"),
-            (".hidden.wav", "hidden.wav"),
-            ("bell\u{7}\u{1b}.wav", "bell.wav"),
-            ("  spaced   out  .wav ", "spaced out .wav"),
-            ("", "untitled"),
-            ("///", "untitled"),
-            ("   ", "untitled"),
-            ("Мелодія.wav", "Мелодія.wav"),
-        ] {
-            assert_eq!(sanitize_label(raw), expected, "raw {raw:?}");
-        }
-    }
-
-    #[test]
-    fn sanitize_label_clips_an_overlong_name_to_the_display_ceiling() {
-        let clipped = sanitize_label(&"x".repeat(LABEL_MAX_CHARS + 40));
-        assert_eq!(clipped, "x".repeat(LABEL_MAX_CHARS));
-    }
-
-    #[test]
-    fn blob_id_renders_the_digest_as_lowercase_zero_padded_hex() {
-        for (digest, expected) in [
-            (
-                [0x00u8; MEDIA_CONTENT_DIGEST_BYTES],
-                format!("sha256-{}", "00".repeat(32)),
-            ),
-            (
-                [0xffu8; MEDIA_CONTENT_DIGEST_BYTES],
-                format!("sha256-{}", "ff".repeat(32)),
-            ),
-            (
-                [0x0au8; MEDIA_CONTENT_DIGEST_BYTES],
-                format!("sha256-{}", "0a".repeat(32)),
-            ),
-        ] {
-            assert_eq!(MediaBlobId::from_digest(&digest).as_str(), expected);
-        }
-    }
-
-    #[test]
-    fn from_stored_accepts_the_shape_from_digest_produces() {
-        for digest in [
-            [0x00u8; MEDIA_CONTENT_DIGEST_BYTES],
-            [0xffu8; MEDIA_CONTENT_DIGEST_BYTES],
-            core::array::from_fn(|i| i as u8),
-        ] {
+        #[rstest]
+        #[case::zeros([0x00u8; MEDIA_CONTENT_DIGEST_BYTES])]
+        #[case::ones([0xffu8; MEDIA_CONTENT_DIGEST_BYTES])]
+        #[case::ascending(core::array::from_fn(|i| i as u8))]
+        fn from_stored_accepts_minted_id(#[case] digest: [u8; MEDIA_CONTENT_DIGEST_BYTES]) {
             let minted = MediaBlobId::from_digest(&digest);
-            assert_eq!(
-                MediaBlobId::from_stored(minted.as_str()).unwrap(),
-                minted,
-                "{minted} was refused"
-            );
-        }
-    }
 
-    #[test]
-    fn from_stored_refuses_anything_but_the_prefix_and_sixty_four_lowercase_hex() {
-        let hex = "0123456789abcdef".repeat(4);
-        let one_short = &hex[1..];
-        for raw in [
-            format!("sha256-{}", hex.to_uppercase()),
-            format!("sha256-{}A", &hex[1..]),
-            format!("sha256-{one_short}"),
-            format!("sha256-{hex}0"),
-            format!("sha256-{}g", &hex[1..]),
-            hex.clone(),
-            format!("sha256{hex}"),
-            format!("sha256_{hex}"),
-            format!("SHA256-{hex}"),
-            format!("sha512-{hex}"),
-            format!(" sha256-{hex}"),
-            format!("sha256-{}\n", &hex[1..]),
-            format!("sha256-{}\u{e9}", &hex[2..]),
-            format!("sha256-{}", &hex[..62]) + "/x",
-            format!("../sha256-{hex}"),
-            "../../etc/passwd".to_owned(),
-            "sha256-".to_owned(),
-            String::new(),
-        ] {
+            assert_eq!(MediaBlobId::from_stored(minted.as_str()).unwrap(), minted);
+        }
+
+        #[rstest]
+        #[case::uppercase_hex(format!("sha256-{}", hex().to_uppercase()))]
+        #[case::one_uppercase_digit(format!("sha256-{}A", &hex()[1..]))]
+        #[case::one_digit_short(format!("sha256-{}", &hex()[1..]))]
+        #[case::one_digit_long(format!("sha256-{}0", hex()))]
+        #[case::non_hex_digit(format!("sha256-{}g", &hex()[1..]))]
+        #[case::missing_prefix(hex())]
+        #[case::missing_separator(format!("sha256{}", hex()))]
+        #[case::underscore_separator(format!("sha256_{}", hex()))]
+        #[case::uppercase_prefix(format!("SHA256-{}", hex()))]
+        #[case::other_algorithm(format!("sha512-{}", hex()))]
+        #[case::leading_space(format!(" sha256-{}", hex()))]
+        #[case::trailing_newline(format!("sha256-{}\n", &hex()[1..]))]
+        #[case::non_ascii(format!("sha256-{}\u{e9}", &hex()[2..]))]
+        #[case::embedded_slash(format!("sha256-{}/x", &hex()[..62]))]
+        #[case::traversal_prefix(format!("../sha256-{}", hex()))]
+        #[case::traversal("../../etc/passwd".to_owned())]
+        #[case::prefix_only("sha256-".to_owned())]
+        #[case::empty(String::new())]
+        fn from_stored_rejects_malformed_id_echoing_it(#[case] raw: String) {
             let error = MediaBlobId::from_stored(raw.clone()).unwrap_err();
+
             assert!(
-                matches!(&error, StorageError::MalformedMediaBlobId { raw: echoed } if *echoed == raw),
-                "{raw:?} was answered with {error:?}"
+                matches!(&error, StorageError::MalformedMediaBlobId { raw: echoed } if *echoed == raw)
             );
         }
-    }
 
-    #[test]
-    fn blob_id_json_round_trips_as_the_bare_id_string() {
-        let id = MediaBlobId::from_digest(&core::array::from_fn(|i| i as u8));
-
-        let json = serde_json::to_string(&id).unwrap();
-
-        assert_eq!(json, format!("\"{id}\""));
-        assert_eq!(serde_json::from_str::<MediaBlobId>(&json).unwrap(), id);
-    }
-
-    #[test]
-    fn blob_id_deserialization_refuses_a_malformed_id_naming_it() {
-        let hex = "0123456789abcdef".repeat(4);
-        for raw in [
-            format!("../sha256-{hex}"),
-            format!("sha256-{}", hex.to_uppercase()),
-            String::new(),
-        ] {
+        #[test]
+        fn deserialize_rejects_malformed_id_naming_it() {
+            let raw = format!("../sha256-{}", hex());
             let json = serde_json::to_string(&raw).unwrap();
 
             let error = serde_json::from_str::<MediaBlobId>(&json).unwrap_err();
 
-            let refusal = StorageError::MalformedMediaBlobId { raw: raw.clone() }.to_string();
-            assert!(error.to_string().contains(&refusal), "{raw:?}: {error}");
+            assert!(
+                error
+                    .to_string()
+                    .contains(&StorageError::MalformedMediaBlobId { raw }.to_string())
+            );
         }
     }
 
-    #[test]
-    fn from_extension_resolves_the_container_aliases_and_refuses_the_rest() {
-        for (extension, expected) in [
-            ("mp3", Some(MediaFormat::Mp3)),
-            ("MP3", Some(MediaFormat::Mp3)),
-            ("mp4", Some(MediaFormat::M4a)),
-            ("m4b", Some(MediaFormat::M4a)),
-            ("M4B", Some(MediaFormat::M4a)),
-            ("svg", Some(MediaFormat::Svg)),
-            ("aac", None),
-            ("jpg", None),
-            ("", None),
-            ("audio/mpeg", None),
-        ] {
-            assert_eq!(
-                MediaFormat::from_extension(extension),
-                expected,
-                "extension {extension:?}"
-            );
+    mod media_format {
+        use super::*;
+
+        #[rstest]
+        #[case::mp3("mp3", MediaFormat::Mp3)]
+        #[case::upper_mp3("MP3", MediaFormat::Mp3)]
+        #[case::mp4("mp4", MediaFormat::M4a)]
+        #[case::m4b("m4b", MediaFormat::M4a)]
+        #[case::upper_m4b("M4B", MediaFormat::M4a)]
+        #[case::svg("svg", MediaFormat::Svg)]
+        fn from_extension_resolves_alias(#[case] extension: &str, #[case] expected: MediaFormat) {
+            assert_eq!(MediaFormat::from_extension(extension), Some(expected));
+        }
+
+        #[rstest]
+        #[case::aac("aac")]
+        #[case::jpg("jpg")]
+        #[case::empty("")]
+        #[case::mime_type("audio/mpeg")]
+        fn from_extension_rejects_unknown(#[case] extension: &str) {
+            assert_eq!(MediaFormat::from_extension(extension), None);
         }
     }
 }

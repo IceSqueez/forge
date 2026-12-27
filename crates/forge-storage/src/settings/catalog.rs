@@ -115,122 +115,123 @@ mod tests {
         }
     }
 
-    #[test]
-    fn register_rejects_a_name_the_core_catalog_already_declares() {
-        for spec in [
-            SettingSpec::exact(
-                THEME.name(),
-                Text,
-                SettingPortability::MachineLocal,
-                SettingDisclosure::Withheld,
-            ),
-            SettingSpec::prefix(
-                THEME.name(),
-                Text,
-                SettingPortability::Portable,
-                SettingDisclosure::Verbatim,
-            ),
-            SettingSpec::exact(
-                TTS_ENGINE_PARAMS.prefix(),
-                Json,
-                SettingPortability::Portable,
-                SettingDisclosure::Verbatim,
-            ),
-        ] {
+    mod register {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::exact_over_exact(SettingSpec::exact(
+            THEME.name(),
+            Text,
+            SettingPortability::MachineLocal,
+            SettingDisclosure::Withheld,
+        ))]
+        #[case::prefix_over_exact(SettingSpec::prefix(
+            THEME.name(),
+            Text,
+            SettingPortability::Portable,
+            SettingDisclosure::Verbatim,
+        ))]
+        #[case::exact_over_prefix(SettingSpec::exact(
+            TTS_ENGINE_PARAMS.prefix(),
+            Json,
+            SettingPortability::Portable,
+            SettingDisclosure::Verbatim,
+        ))]
+        fn rejects_name_declared_by_core(#[case] spec: SettingSpec) {
             let mut catalog = SettingsCatalog::core();
 
             let rejected = duplicate_key(catalog.register(&[spec]));
 
-            assert_eq!(rejected.as_deref(), Some(spec.key.name()), "{spec:?}");
+            assert_eq!(rejected.as_deref(), Some(spec.key.name()));
+        }
+
+        #[test]
+        fn rejects_name_declared_by_earlier_registration() {
+            let mut catalog = SettingsCatalog::core();
+            catalog.register(&[EXTENSION_FLAG]).unwrap();
+
+            let rejected = duplicate_key(catalog.register(&[EXTENSION_FLAG]));
+
+            assert_eq!(rejected.as_deref(), Some("extension.flag"));
+        }
+
+        #[test]
+        fn rejects_name_repeated_within_slice() {
+            let mut catalog = SettingsCatalog::core();
+
+            let rejected =
+                duplicate_key(catalog.register(&[EXTENSION_TEXT, EXTENSION_FLAG, EXTENSION_FLAG]));
+
+            assert_eq!(rejected.as_deref(), Some("extension.flag"));
+        }
+
+        #[test]
+        fn declares_nothing_when_slice_is_rejected() {
+            let mut catalog = SettingsCatalog::core();
+
+            catalog
+                .register(&[EXTENSION_TEXT, EXTENSION_FLAG, EXTENSION_FLAG])
+                .unwrap_err();
+
+            assert_eq!(catalog, SettingsCatalog::core());
         }
     }
 
-    #[test]
-    fn register_rejects_a_name_declared_by_an_earlier_registration() {
-        let mut catalog = SettingsCatalog::core();
-        catalog.register(&[EXTENSION_FLAG]).unwrap();
+    mod spec_of {
+        use rstest::rstest;
 
-        let rejected = duplicate_key(catalog.register(&[EXTENSION_FLAG]));
+        use super::*;
 
-        assert_eq!(rejected.as_deref(), Some("extension.flag"));
-    }
+        fn layered_catalog() -> SettingsCatalog {
+            let mut catalog = SettingsCatalog::core();
+            catalog
+                .register(&[
+                    SettingSpec::prefix(
+                        "ext.deep.",
+                        Json,
+                        SettingPortability::MachineLocal,
+                        SettingDisclosure::Kind,
+                    ),
+                    SettingSpec::prefix(
+                        "ext.",
+                        Text,
+                        SettingPortability::Portable,
+                        SettingDisclosure::Verbatim,
+                    ),
+                    SettingSpec::exact(
+                        "ext.deep.pinned",
+                        Flag,
+                        SettingPortability::Portable,
+                        SettingDisclosure::Withheld,
+                    ),
+                ])
+                .unwrap();
+            catalog
+        }
 
-    #[test]
-    fn register_rejects_a_name_repeated_within_one_slice_and_declares_nothing_from_it() {
-        let mut catalog = SettingsCatalog::core();
-
-        let rejected =
-            duplicate_key(catalog.register(&[EXTENSION_TEXT, EXTENSION_FLAG, EXTENSION_FLAG]));
-
-        assert_eq!(
-            (rejected.as_deref(), catalog),
-            (Some("extension.flag"), SettingsCatalog::core())
-        );
-    }
-
-    #[test]
-    fn an_unknown_key_is_undeclared_until_its_spec_is_registered() {
-        let mut catalog = SettingsCatalog::core();
-        let before = catalog.admit(EXTENSION_TEXT.key.name(), "nova");
-
-        catalog.register(&[EXTENSION_TEXT]).unwrap();
-        let after = catalog.admit(EXTENSION_TEXT.key.name(), "nova");
-
-        assert_eq!(
-            (before, after.map(|row| row.classes())),
-            (
-                Err(SettingSkip::Undeclared),
-                Ok(RowClasses {
-                    portability: SettingPortability::Portable,
-                    disclosure: SettingDisclosure::Presence,
-                }),
-            )
-        );
-    }
-
-    #[test]
-    fn spec_of_prefers_an_exact_name_then_the_longest_matching_prefix() {
-        let mut catalog = SettingsCatalog::core();
-        catalog
-            .register(&[
-                SettingSpec::prefix(
-                    "ext.deep.",
-                    Json,
-                    SettingPortability::MachineLocal,
-                    SettingDisclosure::Kind,
-                ),
-                SettingSpec::prefix(
-                    "ext.",
-                    Text,
-                    SettingPortability::Portable,
-                    SettingDisclosure::Verbatim,
-                ),
-                SettingSpec::exact(
-                    "ext.deep.pinned",
-                    Flag,
-                    SettingPortability::Portable,
-                    SettingDisclosure::Withheld,
-                ),
-            ])
-            .unwrap();
-
-        for (stored_key, resolved) in [
-            (
-                "ext.deep.pinned",
-                Some(SettingKey::Exact("ext.deep.pinned")),
-            ),
-            ("ext.deep.other", Some(SettingKey::Prefix("ext.deep."))),
-            ("ext.deep.", Some(SettingKey::Prefix("ext.deep."))),
-            ("ext.deep", Some(SettingKey::Prefix("ext."))),
-            ("ext.other", Some(SettingKey::Prefix("ext."))),
-            ("ext", None),
-            ("EXT.other", None),
-        ] {
+        #[rstest]
+        #[case::exact("ext.deep.pinned", SettingKey::Exact("ext.deep.pinned"))]
+        #[case::deep_prefix("ext.deep.other", SettingKey::Prefix("ext.deep."))]
+        #[case::deep_prefix_itself("ext.deep.", SettingKey::Prefix("ext.deep."))]
+        #[case::shallow_prefix("ext.deep", SettingKey::Prefix("ext."))]
+        #[case::other_member("ext.other", SettingKey::Prefix("ext."))]
+        fn resolves_most_specific_declaration(
+            #[case] stored_key: &str,
+            #[case] resolved: SettingKey,
+        ) {
             assert_eq!(
-                catalog.spec_of(stored_key).map(|spec| spec.key),
-                resolved,
-                "key {stored_key:?}",
+                layered_catalog().spec_of(stored_key).map(|spec| spec.key),
+                Some(resolved)
             );
+        }
+
+        #[rstest]
+        #[case::prefix_without_separator("ext")]
+        #[case::uppercase("EXT.other")]
+        fn returns_none_for_undeclared_key(#[case] stored_key: &str) {
+            assert_eq!(layered_catalog().spec_of(stored_key), None);
         }
     }
 
@@ -259,6 +260,22 @@ mod tests {
             catalog.register(&[EXTENSION_FLAG]).unwrap();
 
             assert_eq!(catalog.admit(key, value).map(|_| ()), Err(reason));
+        }
+
+        #[test]
+        fn classifies_key_after_registration() {
+            let mut catalog = SettingsCatalog::core();
+            catalog.register(&[EXTENSION_TEXT]).unwrap();
+
+            assert_eq!(
+                catalog
+                    .admit(EXTENSION_TEXT.key.name(), "nova")
+                    .map(|row| row.classes()),
+                Ok(RowClasses {
+                    portability: SettingPortability::Portable,
+                    disclosure: SettingDisclosure::Presence,
+                })
+            );
         }
     }
 }

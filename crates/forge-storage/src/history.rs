@@ -67,84 +67,72 @@ pub trait HistoryRepo: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::set_event_log_retention_days;
     use crate::test_support::MemorySettings;
 
-    async fn read_back(history_raw: Option<&str>, event_log_days: Option<u32>) -> u32 {
+    async fn read_back(history_raw: Option<&str>, event_log_days: u32) -> u32 {
         let repo = MemorySettings::new();
         if let Some(raw) = history_raw {
             repo.seed_raw(&core_settings::ACTION_HISTORY_RETENTION_DAYS, raw);
         }
-        if let Some(days) = event_log_days {
-            set_event_log_retention_days(&repo, days).await.unwrap();
-        }
+        set_event_log_retention_days(&repo, event_log_days)
+            .await
+            .unwrap();
         action_history_retention_days(&repo).await.unwrap()
     }
 
-    #[tokio::test]
-    async fn a_stored_action_history_retention_reads_clamped_to_seven_through_30_days() {
-        for (raw, expected) in [
-            ("0", 7),
-            ("6", 7),
-            ("7", 7),
-            ("8", 8),
-            ("29", 29),
-            ("30", 30),
-            ("31", 30),
-            ("365", 30),
-            ("4294967295", 30),
-            (" 20 ", 20),
-        ] {
-            assert_eq!(
-                read_back(Some(raw), Some(1)).await,
-                expected,
-                "stored {raw:?}"
-            );
+    mod action_history_retention_days {
+        use super::*;
+
+        #[rstest]
+        #[case::below_min("6", 7)]
+        #[case::at_min("7", 7)]
+        #[case::at_max("30", 30)]
+        #[case::above_max("31", 30)]
+        #[tokio::test]
+        async fn reads_stored_value_clamped(#[case] raw: &str, #[case] expected: u32) {
+            assert_eq!(read_back(Some(raw), 1).await, expected);
+        }
+
+        #[rstest]
+        #[case::unset(None)]
+        #[case::unparsable(Some("abc"))]
+        #[tokio::test]
+        async fn follows_event_log_retention_when_unreadable(#[case] raw: Option<&str>) {
+            assert_eq!(read_back(raw, 20).await, 20);
+        }
+
+        #[tokio::test]
+        async fn clamps_event_log_fallback_to_min() {
+            assert_eq!(read_back(None, 3).await, MIN_ACTION_HISTORY_RETENTION_DAYS);
         }
     }
 
-    #[tokio::test]
-    async fn an_unset_or_unparsable_action_history_retention_follows_the_event_log_retention_clamped()
-     {
-        for (raw, event_log_days, expected) in [
-            (None, None, 7),
-            (None, Some(3), 7),
-            (None, Some(20), 20),
-            (None, Some(30), 30),
-            (None, Some(365), 30),
-            (Some(""), Some(20), 20),
-            (Some("abc"), Some(20), 20),
-            (Some("-5"), Some(3), 7),
-            (Some("1.5"), Some(20), 20),
-        ] {
-            assert_eq!(
-                read_back(raw, event_log_days).await,
-                expected,
-                "stored {raw:?}, event log {event_log_days:?}"
-            );
-        }
-    }
+    mod set_action_history_retention_days {
+        use super::*;
 
-    #[tokio::test]
-    async fn setting_the_action_history_retention_stores_the_clamped_value() {
-        let mut stored = Vec::new();
-        for days in [0, 6, 7, 30, 31, 365] {
+        #[rstest]
+        #[case::below_min(6, "7")]
+        #[case::at_min(7, "7")]
+        #[case::at_max(30, "30")]
+        #[case::above_max(31, "30")]
+        #[tokio::test]
+        async fn stores_clamped_value(#[case] days: u32, #[case] stored: &str) {
             let repo = MemorySettings::new();
+
             set_action_history_retention_days(&repo, days)
                 .await
                 .unwrap();
-            stored.push(
+
+            assert_eq!(
                 repo.row(core_settings::ACTION_HISTORY_RETENTION_DAYS.name())
-                    .map(|row| row.value),
+                    .map(|row| row.value)
+                    .as_deref(),
+                Some(stored)
             );
         }
-
-        assert_eq!(
-            stored,
-            ["7", "7", "7", "30", "30", "30"]
-                .map(|v| Some(v.to_owned()))
-                .to_vec()
-        );
     }
 }

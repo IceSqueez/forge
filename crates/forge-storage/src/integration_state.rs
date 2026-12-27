@@ -85,6 +85,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use async_trait::async_trait;
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::*;
@@ -141,9 +142,14 @@ mod tests {
         Ok(answer)
     }
 
-    #[tokio::test]
-    async fn an_unresolved_integration_seeds_from_the_probe_and_persists_the_answer() {
-        for configured in [true, false] {
+    mod resolve_integration_enabled {
+        use super::*;
+
+        #[rstest]
+        #[case::configured(true)]
+        #[case::unconfigured(false)]
+        #[tokio::test]
+        async fn returns_probe_answer_when_unset(#[case] configured: bool) {
             let settings = MemorySettings::new();
             let calls = AtomicUsize::new(0);
 
@@ -153,16 +159,28 @@ mod tests {
                     .unwrap();
 
             assert_eq!(enabled, configured);
-            assert_eq!(
-                value_of(&settings, NEW_TWITCH).as_deref(),
-                Some(if configured { "true" } else { "false" })
-            );
         }
-    }
 
-    #[tokio::test]
-    async fn an_explicit_stored_choice_wins_over_the_probe() {
-        for (stored, probed) in [("false", true), ("true", false)] {
+        #[rstest]
+        #[case::configured(true, "true")]
+        #[case::unconfigured(false, "false")]
+        #[tokio::test]
+        async fn persists_probe_answer_when_unset(#[case] configured: bool, #[case] stored: &str) {
+            let settings = MemorySettings::new();
+            let calls = AtomicUsize::new(0);
+
+            resolve_integration_enabled(&settings, &id("twitch"), probe(configured, &calls))
+                .await
+                .unwrap();
+
+            assert_eq!(value_of(&settings, NEW_TWITCH).as_deref(), Some(stored));
+        }
+
+        #[rstest]
+        #[case::stored_false("false", true)]
+        #[case::stored_true("true", false)]
+        #[tokio::test]
+        async fn returns_stored_choice_over_probe(#[case] stored: &str, #[case] probed: bool) {
             let settings = settings_with(&[(NEW_TWITCH, stored)]);
             let calls = AtomicUsize::new(0);
 
@@ -171,70 +189,126 @@ mod tests {
                     .await
                     .unwrap();
 
-            assert_eq!(enabled, !probed, "stored {stored} must win");
-            assert_eq!(calls.load(Ordering::SeqCst), 0, "the probe must not run");
+            assert_eq!(enabled, !probed);
+        }
+
+        #[tokio::test]
+        async fn skips_probe_when_choice_is_stored() {
+            let settings = settings_with(&[(NEW_TWITCH, "false")]);
+            let calls = AtomicUsize::new(0);
+
+            resolve_integration_enabled(&settings, &id("twitch"), probe(true, &calls))
+                .await
+                .unwrap();
+
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+
+        async fn resolve_twice(
+            settings: &MemorySettings,
+            calls: &AtomicUsize,
+        ) -> (bool, Vec<crate::test_support::StoredSettingRow>) {
+            resolve_integration_enabled(settings, &id("hotkey"), probe(false, calls))
+                .await
+                .unwrap();
+            let snapshot = settings.rows();
+            let second = resolve_integration_enabled(settings, &id("hotkey"), probe(true, calls))
+                .await
+                .unwrap();
+            (second, snapshot)
+        }
+
+        #[tokio::test]
+        async fn reuses_seeded_answer_when_resolved_again() {
+            let settings = MemorySettings::new();
+            let calls = AtomicUsize::new(0);
+
+            let (second, _) = resolve_twice(&settings, &calls).await;
+
+            assert!(!second);
+        }
+
+        #[tokio::test]
+        async fn probes_once_when_resolved_twice() {
+            let settings = MemorySettings::new();
+            let calls = AtomicUsize::new(0);
+
+            resolve_twice(&settings, &calls).await;
+
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        }
+
+        #[tokio::test]
+        async fn leaves_store_unchanged_when_resolved_again() {
+            let settings = MemorySettings::new();
+            let calls = AtomicUsize::new(0);
+
+            let (_, snapshot) = resolve_twice(&settings, &calls).await;
+
+            assert_eq!(settings.rows(), snapshot);
+        }
+
+        #[tokio::test]
+        async fn reseeds_from_probe_when_stored_value_is_unreadable() {
+            let settings = settings_with(&[(NEW_TWITCH, "maybe")]);
+            let calls = AtomicUsize::new(0);
+
+            resolve_integration_enabled(&settings, &id("twitch"), probe(true, &calls))
+                .await
+                .unwrap();
+
+            assert_eq!(value_of(&settings, NEW_TWITCH).as_deref(), Some("true"));
+        }
+
+        async fn resolve_with_failing_probe(
+            settings: &MemorySettings,
+        ) -> Result<bool, StorageError> {
+            resolve_integration_enabled(settings, &id("twitch"), async {
+                Err(StorageError::Connection {
+                    reason: "unavailable".to_owned(),
+                })
+            })
+            .await
+        }
+
+        #[tokio::test]
+        async fn propagates_probe_failure() {
+            let settings = MemorySettings::new();
+
+            let result = resolve_with_failing_probe(&settings).await;
+
+            assert!(matches!(result, Err(StorageError::Connection { .. })));
+        }
+
+        #[tokio::test]
+        async fn persists_nothing_when_probe_fails() {
+            let settings = MemorySettings::new();
+
+            resolve_with_failing_probe(&settings).await.unwrap_err();
+
+            assert_eq!(value_of(&settings, NEW_TWITCH), None);
         }
     }
 
-    #[tokio::test]
-    async fn resolving_again_reuses_the_seeded_answer_without_probing() {
-        let settings = MemorySettings::new();
-        let calls = AtomicUsize::new(0);
+    mod has_credentials_for {
+        use super::*;
 
-        let first = resolve_integration_enabled(&settings, &id("hotkey"), probe(false, &calls))
-            .await
-            .unwrap();
-        let snapshot = settings.rows();
-        let second = resolve_integration_enabled(&settings, &id("hotkey"), probe(true, &calls))
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn finds_credential_in_own_namespace() {
+            let repo = StoredIds(vec!["twitch:broadcaster"]);
 
-        assert_eq!((first, second), (false, false));
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert_eq!(settings.rows(), snapshot);
-    }
+            assert!(has_credentials_for(&repo, &id("twitch")).await.unwrap());
+        }
 
-    #[tokio::test]
-    async fn an_unreadable_stored_value_is_reseeded_from_the_probe() {
-        let settings = settings_with(&[(NEW_TWITCH, "maybe")]);
-        let calls = AtomicUsize::new(0);
+        #[rstest]
+        #[case::lookalike_prefix(vec!["twitchy:broadcaster", "kick:broadcaster"])]
+        #[case::bare_id(vec!["server:bearer", "twitch"])]
+        #[case::empty(vec![])]
+        #[tokio::test]
+        async fn ignores_credentials_outside_own_namespace(#[case] stored: Vec<&'static str>) {
+            let repo = StoredIds(stored);
 
-        let enabled = resolve_integration_enabled(&settings, &id("twitch"), probe(true, &calls))
-            .await
-            .unwrap();
-
-        assert!(enabled);
-        assert_eq!(value_of(&settings, NEW_TWITCH).as_deref(), Some("true"));
-    }
-
-    #[tokio::test]
-    async fn a_failing_probe_persists_nothing_so_the_next_boot_retries() {
-        let settings = MemorySettings::new();
-
-        let result = resolve_integration_enabled(&settings, &id("twitch"), async {
-            Err(StorageError::Connection {
-                reason: "unavailable".to_owned(),
-            })
-        })
-        .await;
-
-        assert!(result.is_err());
-        assert_eq!(value_of(&settings, NEW_TWITCH), None);
-    }
-
-    #[tokio::test]
-    async fn credentials_count_only_inside_the_integrations_own_namespace() {
-        for (stored, expected) in [
-            (vec!["twitch:broadcaster"], true),
-            (vec!["twitchy:broadcaster", "kick:broadcaster"], false),
-            (vec!["server:bearer", "twitch"], false),
-            (vec![], false),
-        ] {
-            let repo = StoredIds(stored.clone());
-
-            let found = has_credentials_for(&repo, &id("twitch")).await.unwrap();
-
-            assert_eq!(found, expected, "{stored:?}");
+            assert!(!has_credentials_for(&repo, &id("twitch")).await.unwrap());
         }
     }
 }

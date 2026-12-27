@@ -5,8 +5,9 @@ use forge_components::{PushToast, ToastKind, tr};
 use forge_events::ConnectionState;
 use forge_host::BuiltinObject;
 use forge_host::SignOutOutcome;
+use forge_host::declaration_of;
 use forge_integration_presence::chat_platform_of;
-use forge_platform_core::LoopbackSignIn;
+use forge_platform_core::{SignInGrant, SignInRoute};
 use forge_types::PlatformId;
 use forge_ui_base::Screen;
 use gpui::{Context, Entity, prelude::*};
@@ -23,29 +24,8 @@ impl IntegrationDetail {
             platform,
             display_name: self.shown.display_name.clone(),
             rt_handle: self.services.rt_handle.clone(),
-            credentials: Arc::clone(&self.services.credentials),
-            slot: match platform {
-                PlatformId::Twitch => self.services.twitch_slot.clone(),
-                PlatformId::YouTube => self.services.youtube_slot.clone(),
-                PlatformId::Kick => self.services.kick_slot.clone(),
-            },
-            sign_in: match platform {
-                PlatformId::Twitch => {
-                    ConnectSignIn::DeviceCode(self.services.twitch_sign_in.clone())
-                }
-                PlatformId::YouTube => ConnectSignIn::LocalCallback(
-                    self.services
-                        .youtube_sign_in
-                        .clone()
-                        .map(|sign_in| Arc::new(sign_in) as Arc<dyn LoopbackSignIn>),
-                ),
-                PlatformId::Kick => ConnectSignIn::LocalCallback(
-                    self.services
-                        .kick_sign_in
-                        .clone()
-                        .map(|sign_in| Arc::new(sign_in) as Arc<dyn LoopbackSignIn>),
-                ),
-            },
+            slot: self.services.slot.clone(),
+            sign_in: self.sign_in_port(platform),
         };
         let view = cx.new(|cx| ConnectFlow::new(launch, cx));
         let subs = vec![
@@ -54,6 +34,17 @@ impl IntegrationDetail {
         ];
         self.sign_in.connect = Some(ActiveConnect { view, _subs: subs });
         cx.notify();
+    }
+
+    fn sign_in_port(&self, platform: PlatformId) -> ConnectSignIn {
+        let id = platform.integration_id();
+        let ports = &self.services.pre_connection;
+        match declaration_of(&id).map(|declaration| declaration.sign_in) {
+            Some(SignInRoute::ChatPlatform(_, SignInGrant::DeviceCode)) => {
+                ConnectSignIn::DeviceCode(ports.device_code_sign_in(&id))
+            }
+            _ => ConnectSignIn::LocalCallback(ports.loopback_sign_in(&id)),
+        }
     }
 
     fn on_connect_flow_event(

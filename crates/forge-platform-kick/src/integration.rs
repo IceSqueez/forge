@@ -4,7 +4,7 @@ use forge_platform_core::{
     BanListScope, BotSendEcho, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
     IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeKind, NoticeSegment,
-    NoticeSurface, SignInRoute, SignInTexts, TileMark,
+    NoticeSurface, SignInGrant, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -19,7 +19,7 @@ pub const KICK_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     category: IntegrationCategory::STREAMING,
     description_key: "integration_kick_description",
     connection: ConnectionAffordance::Connectable,
-    sign_in: SignInRoute::ChatPlatform(PlatformId::Kick),
+    sign_in: SignInRoute::ChatPlatform(PlatformId::Kick, SignInGrant::Loopback),
     identity: IntegrationIdentity {
         icon: "broadcast",
         monogram: "K",

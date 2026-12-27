@@ -10,12 +10,12 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     Radius, Spacing, icon, pulse_dot, radius, scaled, spacing, spinner, tr, with_alpha,
 };
-use forge_platform_core::{DeviceAuthEnd, PlatformError, PollCadence};
-use forge_platform_twitch::{
-    DeviceCodeInfo, TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn, UserInfo,
+use forge_platform_core::{
+    DeviceAuthEnd, DeviceCodeAttempt, DeviceCodeEndTexts, DeviceCodePrompt, DeviceCodeSignIn,
+    PlatformError, PollCadence,
 };
-use forge_storage::CredentialsRepo;
-use forge_types::PlatformId;
+use forge_types::MessageRef;
+use forge_ui_base::resolve_message;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, FontWeight, HighlightStyle, Hsla, Rgba, SharedString,
     StyledText, div, prelude::*, px,
@@ -30,17 +30,13 @@ use forge_ui_base::start_failure_text;
 
 mod view;
 
-type TwitchFlowHandle = Arc<tokio::sync::Mutex<Option<TwitchAuthFlow>>>;
+type AttemptHandle = Arc<tokio::sync::Mutex<Option<Box<dyn DeviceCodeAttempt>>>>;
 
-const CLIENT_ID_LOG_PREFIX_CHARS: usize = 6;
 const COPY_FLIP: Duration = Duration::from_millis(1400);
-
-struct TwitchAuthOutcome {
-    user_info: UserInfo,
-}
+const SHOWN_SCOPES: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TwitchDevicePhase {
+enum DevicePhase {
     Starting,
     Waiting,
     Expired,
@@ -54,6 +50,7 @@ struct DeviceCodeData {
     verification_uri: String,
     expires_at: SystemTime,
     poll_interval: Duration,
+    requested_scopes: &'static [&'static str],
 }
 
 const SECURE_WEB_PREFIX: &str = "https://";
@@ -70,20 +67,29 @@ impl DeviceCodeData {
             .duration_since(SystemTime::now())
             .unwrap_or(Duration::ZERO)
     }
+
+    fn scopes_preview(&self) -> String {
+        self.requested_scopes
+            .iter()
+            .take(SHOWN_SCOPES)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
-struct TwitchDeviceState {
-    phase: TwitchDevicePhase,
+struct DeviceAttemptState {
+    phase: DevicePhase,
     code: Option<DeviceCodeData>,
     copied: bool,
     cancel: CancellationToken,
     error: Option<String>,
 }
 
-impl TwitchDeviceState {
+impl DeviceAttemptState {
     fn starting() -> Self {
         Self {
-            phase: TwitchDevicePhase::Starting,
+            phase: DevicePhase::Starting,
             code: None,
             copied: false,
             cancel: CancellationToken::new(),
@@ -91,7 +97,7 @@ impl TwitchDeviceState {
         }
     }
 
-    fn failed(phase: TwitchDevicePhase, error: String) -> Self {
+    fn failed(phase: DevicePhase, error: String) -> Self {
         Self {
             phase,
             code: None,
@@ -103,16 +109,14 @@ impl TwitchDeviceState {
 }
 
 pub(super) struct DeviceCodeState {
-    sign_in: Option<TwitchSignIn>,
-    flow: Option<TwitchFlowHandle>,
-    attempt: Option<TwitchDeviceState>,
+    sign_in: Option<Arc<dyn DeviceCodeSignIn>>,
+    attempt: Option<DeviceAttemptState>,
 }
 
 impl DeviceCodeState {
-    pub(super) fn new(sign_in: Option<TwitchSignIn>) -> Self {
+    pub(super) fn new(sign_in: Option<Arc<dyn DeviceCodeSignIn>>) -> Self {
         Self {
             sign_in,
-            flow: None,
             attempt: None,
         }
     }
@@ -124,58 +128,42 @@ impl DeviceCodeState {
     }
 }
 
-enum TwitchWaitError {
+enum DeviceWaitError {
     Cancelled,
     Denied,
     Expired,
     Other(DesktopError),
 }
 
-async fn request_code(flow: TwitchFlowHandle) -> Result<DeviceCodeInfo, DesktopError> {
-    let mut guard = flow.lock().await;
-    let inner = guard.as_mut().ok_or(DesktopError::SignInFlowConsumed)?;
-    inner.start().await.map_err(DesktopError::from)
+async fn request_code(handle: AttemptHandle) -> Result<DeviceCodePrompt, DesktopError> {
+    let mut guard = handle.lock().await;
+    let attempt = guard.as_mut().ok_or(DesktopError::SignInFlowConsumed)?;
+    attempt.start().await.map_err(DesktopError::from)
 }
 
-fn wait_failure(error: PlatformError) -> TwitchWaitError {
+fn wait_failure(error: PlatformError) -> DeviceWaitError {
     match error {
-        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled) => TwitchWaitError::Cancelled,
-        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied) => TwitchWaitError::Denied,
-        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired) => TwitchWaitError::Expired,
-        other => TwitchWaitError::Other(other.into()),
+        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled) => DeviceWaitError::Cancelled,
+        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied) => DeviceWaitError::Denied,
+        PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired) => DeviceWaitError::Expired,
+        other => DeviceWaitError::Other(other.into()),
     }
 }
 
-async fn wait_for_auth(
-    flow: TwitchFlowHandle,
+async fn wait_for_grant(
+    handle: AttemptHandle,
     cancel: CancellationToken,
-    credentials: Arc<dyn CredentialsRepo>,
-) -> Result<TwitchAuthOutcome, TwitchWaitError> {
-    let mut inner = {
-        let mut guard = flow.lock().await;
+) -> Result<(), DeviceWaitError> {
+    let attempt = {
+        let mut guard = handle.lock().await;
         guard
             .take()
-            .ok_or(TwitchWaitError::Other(DesktopError::SignInFlowConsumed))?
+            .ok_or(DeviceWaitError::Other(DesktopError::SignInFlowConsumed))?
     };
-    let bundle = inner
-        .wait_for_authorization(cancel)
+    attempt
+        .complete(Box::pin(cancel.cancelled_owned()))
         .await
-        .map_err(wait_failure)?;
-    forge_platform_twitch::credentials::store(&*credentials, &bundle)
-        .await
-        .map_err(|e| TwitchWaitError::Other(e.into()))?;
-    Ok(TwitchAuthOutcome {
-        user_info: bundle.user_info,
-    })
-}
-
-fn scopes_preview() -> String {
-    TWITCH_BROADCASTER_SCOPES
-        .iter()
-        .take(4)
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" ")
+        .map_err(wait_failure)
 }
 
 impl ConnectFlow {
@@ -193,121 +181,116 @@ impl ConnectFlow {
         }
     }
 
-    fn device(&self) -> Option<&TwitchDeviceState> {
+    fn device(&self) -> Option<&DeviceAttemptState> {
         self.device_flow()?.attempt.as_ref()
     }
 
-    fn device_mut(&mut self) -> Option<&mut TwitchDeviceState> {
+    fn device_mut(&mut self) -> Option<&mut DeviceAttemptState> {
         self.device_flow_mut()?.attempt.as_mut()
     }
 
-    fn set_device(&mut self, attempt: Option<TwitchDeviceState>) {
+    fn set_device(&mut self, attempt: Option<DeviceAttemptState>) {
         if let Some(flow) = self.device_flow_mut() {
             flow.attempt = attempt;
         }
     }
 
-    pub(super) fn begin_twitch_device(&mut self, cx: &mut Context<Self>) {
+    fn end_text(&self, pick: fn(DeviceCodeEndTexts) -> MessageRef) -> String {
+        self.device_flow()
+            .and_then(|flow| flow.sign_in.as_ref())
+            .map_or_else(String::new, |sign_in| {
+                resolve_message(&pick(sign_in.end_texts())).primary
+            })
+    }
+
+    pub(super) fn begin_device_sign_in(&mut self, cx: &mut Context<Self>) {
         if let Some(dev) = self.device() {
             dev.cancel.cancel();
         }
-        let id_source = if std::env::var("FORGE_TWITCH_CLIENT_ID").is_ok() {
-            "runtime env"
-        } else {
-            "compiled default"
-        };
-        let sign_in = self.device_flow().and_then(|flow| flow.sign_in.clone());
-        let (Some(cid), Some(sign_in)) = (forge_platform_twitch::client_id(), sign_in) else {
-            self.set_device(Some(TwitchDeviceState::failed(
-                TwitchDevicePhase::Failed,
-                credentials_missing(PlatformId::Twitch),
+        let Some(sign_in) = self.device_flow().and_then(|flow| flow.sign_in.clone()) else {
+            self.set_device(Some(DeviceAttemptState::failed(
+                DevicePhase::Failed,
+                credentials_missing(self.platform),
             )));
             cx.notify();
             return;
         };
-        tracing::info!(
-            source = id_source,
-            id_prefix = %cid.chars().take(CLIENT_ID_LOG_PREFIX_CHARS).collect::<String>(),
-            "starting twitch device flow"
-        );
-        let handle: TwitchFlowHandle =
-            Arc::new(tokio::sync::Mutex::new(Some(sign_in.broadcaster_flow())));
-        if let Some(flow) = self.device_flow_mut() {
-            flow.flow = Some(Arc::clone(&handle));
-        }
-        let attempt = TwitchDeviceState::starting();
+        let handle: AttemptHandle = Arc::new(tokio::sync::Mutex::new(Some(sign_in.attempt())));
+        let attempt = DeviceAttemptState::starting();
         let cancel = attempt.cancel.clone();
         self.set_device(Some(attempt));
         forge_ui_base::run_async(
             &self.rt_handle,
             request_code(Arc::clone(&handle)),
-            move |this, result, cx| this.on_twitch_device_start(handle, cancel, result, cx),
+            move |this, result, cx| this.on_device_start(handle, cancel, result, cx),
             cx,
         );
         cx.notify();
     }
 
-    fn on_twitch_device_start(
+    fn on_device_start(
         &mut self,
-        handle: TwitchFlowHandle,
+        handle: AttemptHandle,
         cancel: CancellationToken,
-        result: Result<DeviceCodeInfo, DesktopError>,
+        result: Result<DeviceCodePrompt, DesktopError>,
         cx: &mut Context<Self>,
     ) {
         if !cancel.is_cancelled() {
-            self.apply_twitch_device_start(handle, cancel, result, cx);
+            self.apply_device_start(handle, cancel, result, cx);
         }
     }
 
-    fn apply_twitch_device_start(
+    fn apply_device_start(
         &mut self,
-        handle: TwitchFlowHandle,
+        handle: AttemptHandle,
         cancel: CancellationToken,
-        result: Result<DeviceCodeInfo, DesktopError>,
+        result: Result<DeviceCodePrompt, DesktopError>,
         cx: &mut Context<Self>,
     ) {
-        let info = match result {
-            Ok(info) => info,
+        let prompt = match result {
+            Ok(prompt) => prompt,
             Err(e) => {
-                tracing::warn!(error = %e, "twitch device code request failed");
-                self.set_device(Some(TwitchDeviceState::failed(
-                    TwitchDevicePhase::Failed,
+                tracing::warn!(error = %e, integration = %self.platform.integration_id(), "device code request failed");
+                self.set_device(Some(DeviceAttemptState::failed(
+                    DevicePhase::Failed,
                     e.user_message(),
                 )));
                 cx.notify();
                 return;
             }
         };
-        if !is_secure_web_link(&info.verification_uri) {
-            tracing::warn!("twitch device authorization returned a non-https verification link");
-            self.set_device(Some(TwitchDeviceState::failed(
-                TwitchDevicePhase::Failed,
-                tr!("twitch_device_unsafe_link"),
+        if !is_secure_web_link(&prompt.verification_uri) {
+            tracing::warn!(
+                integration = %self.platform.integration_id(),
+                "device authorization returned a non-https verification link"
+            );
+            self.set_device(Some(DeviceAttemptState::failed(
+                DevicePhase::Failed,
+                self.end_text(|texts| texts.unsafe_link),
             )));
             cx.notify();
             return;
         }
         if let Some(dev) = self.device_mut() {
-            dev.phase = TwitchDevicePhase::Waiting;
+            dev.phase = DevicePhase::Waiting;
             dev.error = None;
             dev.code = Some(DeviceCodeData {
-                user_code: info.user_code,
-                verification_uri: info.verification_uri,
-                expires_at: info.expires_at,
-                poll_interval: info.poll_cadence.current(),
+                user_code: prompt.user_code,
+                verification_uri: prompt.verification_uri,
+                expires_at: prompt.expires_at,
+                poll_interval: prompt.poll_cadence.current(),
+                requested_scopes: prompt.requested_scopes,
             });
         }
-        self.follow_poll_cadence(info.poll_cadence, cancel.clone(), cx);
-        let credentials = Arc::clone(&self.credentials);
+        self.follow_poll_cadence(prompt.poll_cadence, cancel.clone(), cx);
         forge_ui_base::run_async(
             &self.rt_handle,
-            wait_for_auth(handle, cancel.clone(), credentials),
-            move |this, result, cx| this.on_twitch_wait(&cancel, result, cx),
+            wait_for_grant(handle, cancel.clone()),
+            move |this, result, cx| this.on_device_wait(&cancel, result, cx),
             cx,
         );
         cx.notify();
     }
-
     fn follow_poll_cadence(
         &self,
         mut cadence: PollCadence,
@@ -342,49 +325,46 @@ impl ConnectFlow {
         }
     }
 
-    fn on_twitch_wait(
+    fn on_device_wait(
         &mut self,
         cancel: &CancellationToken,
-        result: Result<TwitchAuthOutcome, TwitchWaitError>,
+        result: Result<(), DeviceWaitError>,
         cx: &mut Context<Self>,
     ) {
         if !cancel.is_cancelled() {
-            self.apply_twitch_wait(result, cx);
+            self.apply_device_wait(result, cx);
         }
     }
 
-    fn apply_twitch_wait(
-        &mut self,
-        result: Result<TwitchAuthOutcome, TwitchWaitError>,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_device_wait(&mut self, result: Result<(), DeviceWaitError>, cx: &mut Context<Self>) {
         match result {
-            Ok(outcome) => {
+            Ok(()) => {
                 if let Some(dev) = self.device_mut() {
-                    dev.phase = TwitchDevicePhase::Authorized;
+                    dev.phase = DevicePhase::Authorized;
                 }
-                self.install_twitch_outcome(outcome, cx);
+                self.activate_signed_in(cx);
                 cx.notify();
             }
-            Err(TwitchWaitError::Cancelled) => {}
-            Err(TwitchWaitError::Denied) => {
+            Err(DeviceWaitError::Cancelled) => {}
+            Err(DeviceWaitError::Denied) => {
+                let detail = self.end_text(|texts| texts.denied);
                 if let Some(dev) = self.device_mut() {
-                    dev.phase = TwitchDevicePhase::Denied;
-                    dev.error = Some(tr!("twitch_device_denied_detail"));
+                    dev.phase = DevicePhase::Denied;
+                    dev.error = Some(detail);
                 }
                 cx.notify();
             }
-            Err(TwitchWaitError::Expired) => {
+            Err(DeviceWaitError::Expired) => {
                 if let Some(dev) = self.device_mut() {
-                    dev.phase = TwitchDevicePhase::Expired;
+                    dev.phase = DevicePhase::Expired;
                     dev.error = None;
                 }
                 cx.notify();
             }
-            Err(TwitchWaitError::Other(msg)) => {
-                tracing::warn!(error = %msg, "twitch authorization failed");
+            Err(DeviceWaitError::Other(msg)) => {
+                tracing::warn!(error = %msg, integration = %self.platform.integration_id(), "device authorization failed");
                 if let Some(dev) = self.device_mut() {
-                    dev.phase = TwitchDevicePhase::Failed;
+                    dev.phase = DevicePhase::Failed;
                     dev.error = Some(msg.user_message());
                 }
                 cx.notify();
@@ -392,17 +372,16 @@ impl ConnectFlow {
         }
     }
 
-    fn install_twitch_outcome(&mut self, outcome: TwitchAuthOutcome, cx: &mut Context<Self>) {
-        tracing::info!(
-            login = %outcome.user_info.login,
-            id = %outcome.user_info.id,
-            "twitch authorization complete",
-        );
+    fn activate_signed_in(&mut self, cx: &mut Context<Self>) {
         let Some(slot) = self.slot.clone() else {
-            tracing::error!("twitch integration absent at sign-in; client id was missing at boot");
+            tracing::error!(
+                integration = %self.platform.integration_id(),
+                "integration absent at sign-in; its client configuration was missing at boot"
+            );
+            let missing = credentials_missing(self.platform);
             if let Some(dev) = self.device_mut() {
-                dev.phase = TwitchDevicePhase::Failed;
-                dev.error = Some(credentials_missing(PlatformId::Twitch));
+                dev.phase = DevicePhase::Failed;
+                dev.error = Some(missing);
             }
             cx.notify();
             return;
@@ -410,12 +389,12 @@ impl ConnectFlow {
         forge_ui_base::run_async(
             &self.rt_handle,
             async move { slot.activate().await },
-            |this, result, cx| this.apply_twitch_activation(result, cx),
+            |this, result, cx| this.apply_device_activation(result, cx),
             cx,
         );
     }
 
-    fn apply_twitch_activation(
+    fn apply_device_activation(
         &mut self,
         result: Result<BuiltinObject, IntegrationStartError>,
         cx: &mut Context<Self>,
@@ -423,9 +402,9 @@ impl ConnectFlow {
         match result {
             Ok(object) => self.finish(object, cx),
             Err(error) => {
-                tracing::warn!(error = %error, "twitch in-session connect failed");
+                tracing::warn!(error = %error, integration = %self.platform.integration_id(), "in-session connect failed");
                 if let Some(dev) = self.device_mut() {
-                    dev.phase = TwitchDevicePhase::Failed;
+                    dev.phase = DevicePhase::Failed;
                     dev.error = Some(start_failure_text(&error).primary);
                 }
                 cx.notify();
@@ -433,7 +412,7 @@ impl ConnectFlow {
         }
     }
 
-    fn on_twitch_copy(&mut self, cx: &mut Context<Self>) {
+    fn on_copy_code(&mut self, cx: &mut Context<Self>) {
         let Some(code) = self
             .device()
             .and_then(|d| d.code.as_ref())
@@ -462,7 +441,7 @@ impl ConnectFlow {
         .detach();
     }
 
-    fn twitch_open_url(&self, cx: &mut Context<Self>) {
+    fn open_verification_url(&self, cx: &mut Context<Self>) {
         let Some(url) = self
             .device()
             .and_then(|d| d.code.as_ref())
@@ -474,17 +453,15 @@ impl ConnectFlow {
         self.open_url(url, cx);
     }
 
-    fn cancel_twitch_and_leave(&mut self, cx: &mut Context<Self>) {
+    fn cancel_device_and_leave(&mut self, cx: &mut Context<Self>) {
         if let Some(dev) = self.device() {
             dev.cancel.cancel();
         }
         self.set_device(None);
-        if let Some(flow) = self.device_flow_mut() {
-            flow.flow = None;
-        }
         self.leave(cx);
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

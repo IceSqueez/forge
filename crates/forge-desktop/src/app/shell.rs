@@ -384,8 +384,7 @@ impl AppShell {
             sub_actions: Arc::clone(&handles.automation.sub_action_registry),
             triggers: Arc::clone(&handles.automation.trigger_registry),
             rt_handle: handles.rt_handle.clone(),
-            obs_install_seed: handles.integrations.obs_install_seed.clone(),
-            vtube_install_seed: handles.integrations.vtube_install_seed.clone(),
+            pre_connection: handles.integrations.pre_connection.clone(),
         }
     }
 

@@ -63,9 +63,6 @@ pub struct IntegrationHandles {
     pub hotkey_reconciler: Arc<forge_hotkey::HotkeyReconciler>,
     pub donation_services: DonationServices,
     pub twitch_bot: Option<Arc<forge_platform_twitch::TwitchBotAccount>>,
-    pub twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
-    pub youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
-    pub kick_sign_in: Option<forge_platform_kick::KickSignIn>,
     pub pre_connection: PreConnectionPorts,
     pub sign_out: IntegrationSignOut,
 }

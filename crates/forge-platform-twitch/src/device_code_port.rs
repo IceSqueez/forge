@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use forge_platform_core::{
-    DeviceAuthEnd, DeviceCodeAttempt, DeviceCodePrompt, DeviceCodeSignIn, PlatformError,
-    SignInCancelled, credential_storage_error,
+    DeviceAuthEnd, DeviceCodeAttempt, DeviceCodeEndTexts, DeviceCodePrompt, DeviceCodeSignIn,
+    PlatformError, SignInCancelled, credential_storage_error,
 };
 use forge_storage::CredentialsRepo;
 use tokio_util::sync::CancellationToken;
@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::auth::{TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn};
 use crate::credentials;
 use crate::vocabulary::PLATFORM_ID;
+use crate::vocabulary::messages;
 
 pub(crate) struct BroadcasterDeviceCodeSignIn {
     sign_in: TwitchSignIn,
@@ -29,6 +30,13 @@ impl DeviceCodeSignIn for BroadcasterDeviceCodeSignIn {
             flow: self.sign_in.broadcaster_flow(),
             creds: Arc::clone(&self.creds),
         })
+    }
+
+    fn end_texts(&self) -> DeviceCodeEndTexts {
+        DeviceCodeEndTexts {
+            denied: messages::sign_in_denied(),
+            unsafe_link: messages::sign_in_link_unsafe(),
+        }
     }
 }
 

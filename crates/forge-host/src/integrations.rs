@@ -183,9 +183,6 @@ pub(crate) struct Integrations {
     pub(crate) hotkey_reconciler: Arc<HotkeyReconciler>,
     pub(crate) donation_services: DonationServices,
     pub(crate) twitch_bot: Option<Arc<forge_platform_twitch::TwitchBotAccount>>,
-    pub(crate) twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
-    pub(crate) youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
-    pub(crate) kick_sign_in: Option<forge_platform_kick::KickSignIn>,
     pub(crate) pre_connection: PreConnectionPorts,
     pub(crate) sign_out_routes: SignOutRoutes,
     pub(crate) pending_revocations: PendingRevocations,
@@ -413,7 +410,6 @@ pub(crate) async fn build_integrations(
 
     let mut factories: Vec<Arc<dyn IntegrationFactory<BuiltinObject>>> = Vec::new();
     let mut twitch_bot = None;
-    let mut twitch_sign_in = None;
     let mut pre_connection = PreConnectionPorts::default();
     let mut platform_credentials = PlatformCredentialManagers::default();
     let mut parked_revokers = HashMap::new();
@@ -431,7 +427,6 @@ pub(crate) async fn build_integrations(
         )
     }) {
         twitch_bot = Some(twitch.bot());
-        twitch_sign_in = Some(twitch.sign_in());
         pre_connection.register_device_code_sign_in(
             forge_platform_twitch::TWITCH_INTEGRATION.id,
             twitch.device_code_sign_in(),
@@ -473,7 +468,6 @@ pub(crate) async fn build_integrations(
     let (hotkey, hotkey_reconciler) = wire_hotkey(backend, bus, hotkey_main_thread).await;
     let hotkey_client = hotkey.client();
     factories.push(Arc::new(hotkey));
-    let mut youtube_sign_in = None;
     if let Some(youtube) = platform_identities.youtube.and_then(|identity| {
         wire_youtube(
             sub_actions,
@@ -484,7 +478,6 @@ pub(crate) async fn build_integrations(
             &chat_avatars,
         )
     }) {
-        youtube_sign_in = Some(youtube.sign_in());
         pre_connection.register_loopback_sign_in(
             forge_platform_youtube::YOUTUBE_INTEGRATION.id,
             Arc::new(youtube.sign_in()),
@@ -497,7 +490,6 @@ pub(crate) async fn build_integrations(
         );
         factories.push(Arc::new(youtube));
     }
-    let mut kick_sign_in = None;
     if let Some(kick) = platform_identities.kick.and_then(|identity| {
         wire_kick(
             sub_actions,
@@ -508,7 +500,6 @@ pub(crate) async fn build_integrations(
             &chat_avatars,
         )
     }) {
-        kick_sign_in = Some(kick.sign_in());
         pre_connection.register_loopback_sign_in(
             forge_platform_kick::KICK_INTEGRATION.id,
             Arc::new(kick.sign_in()),
@@ -553,9 +544,6 @@ pub(crate) async fn build_integrations(
         hotkey_reconciler,
         donation_services,
         twitch_bot,
-        twitch_sign_in,
-        youtube_sign_in,
-        kick_sign_in,
         pre_connection,
         sign_out_routes,
         pending_revocations: PendingRevocations::new(creds_of(backend), parked_revokers),

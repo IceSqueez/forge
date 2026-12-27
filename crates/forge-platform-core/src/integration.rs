@@ -86,8 +86,14 @@ pub enum ConnectionAffordance {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInGrant {
+    DeviceCode,
+    Loopback,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignInRoute {
-    ChatPlatform(PlatformId),
+    ChatPlatform(PlatformId, SignInGrant),
     CredentialForm,
     NotNeeded,
 }
@@ -180,7 +186,7 @@ pub struct IntegrationDeclaration {
 impl IntegrationDeclaration {
     pub const fn chat_platform(&self) -> Option<PlatformId> {
         match self.sign_in {
-            SignInRoute::ChatPlatform(platform) => Some(platform),
+            SignInRoute::ChatPlatform(platform, _) => Some(platform),
             SignInRoute::CredentialForm | SignInRoute::NotNeeded => None,
         }
     }

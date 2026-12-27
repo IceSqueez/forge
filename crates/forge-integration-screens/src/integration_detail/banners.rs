@@ -25,7 +25,7 @@ fn credential_recovery(route: SignInRoute, state: CredentialState) -> Option<Cre
         return None;
     }
     match route {
-        SignInRoute::ChatPlatform(_) => Some(CredentialRecovery::SignInAgain),
+        SignInRoute::ChatPlatform(..) => Some(CredentialRecovery::SignInAgain),
         SignInRoute::CredentialForm => Some(CredentialRecovery::ReplaceCredentials),
         SignInRoute::NotNeeded => None,
     }

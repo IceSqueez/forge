@@ -38,7 +38,7 @@ impl AppShell {
         };
         let object = builtin.unwrap_or_else(|| unavailable_builtin(id));
 
-        let services = Self::detail_services(handles);
+        let services = Self::detail_services(id, handles);
         let detail = cx.new(|cx| IntegrationDetail::new(object, services, cx));
         Self::attach_detail_extras(&detail, id, topics, handles, cx);
         Self::follow_nav(&detail, cx);
@@ -54,7 +54,7 @@ impl AppShell {
         detail.into()
     }
 
-    fn detail_services(handles: &Arc<RuntimeHandles>) -> DetailServices {
+    fn detail_services(id: &IntegrationId, handles: &Arc<RuntimeHandles>) -> DetailServices {
         let credentials = handles.backend.credentials_repo();
         let settings = handles.backend.settings_repo();
         let history = handles.backend.history_repo();
@@ -62,18 +62,7 @@ impl AppShell {
         let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;
         let rt_handle = handles.rt_handle.clone();
         let action_engine = handles.automation.action_engine.clone();
-        let twitch_slot = handles
-            .integrations
-            .supervisor
-            .slot(&forge_platform_twitch::TWITCH_INTEGRATION.id);
-        let kick_slot = handles
-            .integrations
-            .supervisor
-            .slot(&forge_platform_kick::KICK_INTEGRATION.id);
-        let youtube_slot = handles
-            .integrations
-            .supervisor
-            .slot(&forge_platform_youtube::YOUTUBE_INTEGRATION.id);
+        let slot = handles.integrations.supervisor.slot(id);
         let obs_install_seed = handles.integrations.obs_install_seed.clone();
         let sign_out = handles.integrations.sign_out.clone();
         DetailServices {
@@ -84,12 +73,8 @@ impl AppShell {
             history,
             trigger_registry,
             bus,
-            twitch_slot,
-            kick_slot,
-            youtube_slot,
-            twitch_sign_in: handles.integrations.twitch_sign_in.clone(),
-            youtube_sign_in: handles.integrations.youtube_sign_in.clone(),
-            kick_sign_in: handles.integrations.kick_sign_in.clone(),
+            slot,
+            pre_connection: handles.integrations.pre_connection.clone(),
             obs_install_seed,
             sign_out,
         }

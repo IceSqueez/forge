@@ -3168,7 +3168,6 @@ dependencies = [
  "forge-platform-core",
  "forge-platform-kick",
  "forge-platform-twitch",
- "forge-platform-youtube",
  "forge-registry",
  "forge-run-kit",
  "forge-storage",

@@ -593,11 +593,11 @@ pub(crate) fn bot_not_moderator() -> MessageRef {
     MessageRef::new(BOT_NOT_MODERATOR)
 }
 
-pub fn sign_in_denied() -> MessageRef {
+pub(crate) fn sign_in_denied() -> MessageRef {
     MessageRef::new(SIGN_IN_DENIED)
 }
 
-pub fn sign_in_link_unsafe() -> MessageRef {
+pub(crate) fn sign_in_link_unsafe() -> MessageRef {
     MessageRef::new(SIGN_IN_LINK_UNSAFE)
 }
 

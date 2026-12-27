@@ -116,10 +116,6 @@ impl TwitchAssembly {
         Arc::clone(&self.bot)
     }
 
-    pub fn sign_in(&self) -> TwitchSignIn {
-        self.sign_in.clone()
-    }
-
     pub fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {
         Arc::new(BroadcasterDeviceCodeSignIn::new(
             self.sign_in.clone(),

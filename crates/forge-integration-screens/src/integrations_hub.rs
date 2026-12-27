@@ -35,7 +35,7 @@ use gpui::{
 use crate::integration_disable_modal::{DisablePrompt, render_disable_modal};
 use crate::platforms::PlatformConnectivity;
 use forge_components::PushToast;
-use forge_host::{BuiltinObject, BuiltinRegistry, ObsInstallSeed, VTubeInstallSeed};
+use forge_host::{BuiltinObject, BuiltinRegistry, PreConnectionPorts};
 use forge_host::{declaration_of, declarations};
 use forge_integration_lifecycle::{IntegrationSupervisor, LifecycleState};
 use forge_integration_presence::LiveDetailRequested;
@@ -91,8 +91,7 @@ pub struct HubLaunch {
     pub sub_actions: Arc<SubActionRegistry>,
     pub triggers: Arc<TriggerRegistry>,
     pub rt_handle: tokio::runtime::Handle,
-    pub obs_install_seed: ObsInstallSeed,
-    pub vtube_install_seed: VTubeInstallSeed,
+    pub pre_connection: PreConnectionPorts,
 }
 
 pub struct IntegrationsHubView {
@@ -361,13 +360,7 @@ impl IntegrationsHubView {
     }
 
     fn connect_failure_of(&self, id: &IntegrationId) -> Option<MessageRef> {
-        if *id == forge_obs::OBS_INTEGRATION.id {
-            self.launch.obs_install_seed.connect_failure()
-        } else if *id == forge_vtube::VTUBE_INTEGRATION.id {
-            self.launch.vtube_install_seed.connect_failure()
-        } else {
-            None
-        }
+        self.launch.pre_connection.connect_failure(id)
     }
 
     fn reference_chip(

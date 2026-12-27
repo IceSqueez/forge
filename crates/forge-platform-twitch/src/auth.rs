@@ -106,17 +106,17 @@ struct HelixUser {
 }
 
 #[derive(Clone)]
-pub struct TwitchSignIn {
+pub(crate) struct TwitchSignIn {
     oauth: TwitchOAuthClient,
     helix: Gateway,
 }
 
 impl TwitchSignIn {
-    pub fn new(oauth: TwitchOAuthClient, helix: Gateway) -> Self {
+    pub(crate) fn new(oauth: TwitchOAuthClient, helix: Gateway) -> Self {
         Self { oauth, helix }
     }
 
-    pub fn broadcaster_flow(&self) -> TwitchAuthFlow {
+    pub(crate) fn broadcaster_flow(&self) -> TwitchAuthFlow {
         TwitchAuthFlow::new(
             self.oauth.clone(),
             self.helix.clone(),

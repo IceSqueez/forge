@@ -45,8 +45,8 @@ pub use account::broadcaster::{BroadcasterIdentity, BroadcasterSlot};
 pub use account::identity::BroadcasterTier;
 pub use assembly::TwitchAssembly;
 pub use auth::{
-    DeviceCodeInfo, TWITCH_BROADCASTER_SCOPES, TWITCH_CLIENT_ID_ENV, TwitchAuthFlow, TwitchSignIn,
-    UserInfo, client_id,
+    DeviceCodeInfo, TWITCH_BROADCASTER_SCOPES, TWITCH_CLIENT_ID_ENV, TwitchAuthFlow, UserInfo,
+    client_id,
 };
 pub use bot_account::{BotModerator, BotStatus, BotUnavailable, TwitchBotAccount};
 pub use builtin::TwitchIntegrationBundle;

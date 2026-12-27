@@ -4,7 +4,7 @@ use std::time::Duration;
 use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
-    IntegrationIdentity, IntegrationTint, SignInRoute, SignInTexts, TileMark,
+    IntegrationIdentity, IntegrationTint, SignInGrant, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -16,7 +16,7 @@ pub const TWITCH_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     category: IntegrationCategory::STREAMING,
     description_key: "integration_twitch_description",
     connection: ConnectionAffordance::Connectable,
-    sign_in: SignInRoute::ChatPlatform(PlatformId::Twitch),
+    sign_in: SignInRoute::ChatPlatform(PlatformId::Twitch, SignInGrant::DeviceCode),
     identity: IntegrationIdentity {
         icon: "broadcast",
         monogram: "T",

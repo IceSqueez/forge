@@ -83,7 +83,7 @@ pub use follow_lookup::{FollowLookup, FollowStatus};
 pub use integration::{
     BanListScope, CatalogLabel, ChatLimits, ConnectionAffordance, ConnectionStripMark,
     IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration, IntegrationIdentity,
-    IntegrationTint, SignInRoute, SignInTexts, TileMark,
+    IntegrationTint, SignInGrant, SignInRoute, SignInTexts, TileMark,
 };
 pub use integration_notice::{IntegrationNotice, NoticeKind, NoticeSegment, NoticeSurface};
 pub use live_viewers::{LiveViewerSource, StreamOutputSignal, ViewerReport, ViewerReportStream};
@@ -109,8 +109,8 @@ pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 
 pub use auth::pkce_flow::PkceAuthorizeUrl;
 pub use auth::{
-    DeviceCodeAttempt, DeviceCodePrompt, DeviceCodeSignIn, LoopbackAttempt, LoopbackSignIn,
-    PkceAuthorization, PkceAuthorizeConfig, PkceLoopback, PlatformFuture, PollCadence,
-    PollCadenceSource, REFRESH_BUFFER, SignInCancelled, SingleFlightRefresh, TokenRotation,
-    TokenSource, expires_within_refresh_buffer,
+    DeviceCodeAttempt, DeviceCodeEndTexts, DeviceCodePrompt, DeviceCodeSignIn, LoopbackAttempt,
+    LoopbackSignIn, PkceAuthorization, PkceAuthorizeConfig, PkceLoopback, PlatformFuture,
+    PollCadence, PollCadenceSource, REFRESH_BUFFER, SignInCancelled, SingleFlightRefresh,
+    TokenRotation, TokenSource, expires_within_refresh_buffer,
 };

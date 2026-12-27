@@ -3,6 +3,7 @@ use std::pin::Pin;
 use std::time::SystemTime;
 
 use async_trait::async_trait;
+use forge_types::MessageRef;
 
 use super::poll_cadence::PollCadence;
 use crate::error::PlatformError;
@@ -26,6 +27,14 @@ pub trait DeviceCodeAttempt: Send {
     async fn complete(self: Box<Self>, cancelled: SignInCancelled) -> Result<(), PlatformError>;
 }
 
+#[derive(Debug, Clone)]
+pub struct DeviceCodeEndTexts {
+    pub denied: MessageRef,
+    pub unsafe_link: MessageRef,
+}
+
 pub trait DeviceCodeSignIn: Send + Sync {
     fn attempt(&self) -> Box<dyn DeviceCodeAttempt>;
+
+    fn end_texts(&self) -> DeviceCodeEndTexts;
 }

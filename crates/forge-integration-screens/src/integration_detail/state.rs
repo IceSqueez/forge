@@ -8,6 +8,7 @@ use forge_events::{ConnectionState, EventPublisher};
 use forge_host::BuiltinObject;
 use forge_host::IntegrationSignOut;
 use forge_host::ObsInstallSeed;
+use forge_host::PreConnectionPorts;
 use forge_integration_lifecycle::IntegrationSlot;
 use forge_platform_core::{
     BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinCurrentValues, BuiltinHealth,
@@ -30,12 +31,8 @@ pub struct DetailServices {
     pub history: Arc<dyn HistoryRepo>,
     pub trigger_registry: Arc<TriggerRegistry>,
     pub bus: Arc<dyn EventPublisher>,
-    pub twitch_slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub kick_slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub youtube_slot: Option<IntegrationSlot<BuiltinObject>>,
-    pub twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
-    pub youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
-    pub kick_sign_in: Option<forge_platform_kick::KickSignIn>,
+    pub slot: Option<IntegrationSlot<BuiltinObject>>,
+    pub pre_connection: PreConnectionPorts,
     pub obs_install_seed: ObsInstallSeed,
     pub sign_out: IntegrationSignOut,
 }

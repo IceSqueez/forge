@@ -797,7 +797,7 @@ fn copy_row(
                 .child(SharedString::from(value)),
         )
         .child(
-            ghost_button_with_icon(Icon::Copy, tr!("twitch_device_copy"), palette)
+            ghost_button_with_icon(Icon::Copy, tr!("device_code_copy"), palette)
                 .density(density)
                 .on_click(
                     id,

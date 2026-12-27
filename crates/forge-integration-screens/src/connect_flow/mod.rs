@@ -11,7 +11,6 @@ use std::sync::Arc;
 use forge_components::{
     ActivePresentation, Density, ForgePalette, Spacing, platform_hero, spacing, tr,
 };
-use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;
 use gpui::{AnyElement, App, Context, EventEmitter, Rgba, Window, div, prelude::*};
 
@@ -20,7 +19,7 @@ use forge_integration_lifecycle::IntegrationSlot;
 use forge_ui_base::ErrorSink;
 
 use device_code::DeviceCodeState;
-use forge_platform_core::LoopbackSignIn;
+use forge_platform_core::{DeviceCodeSignIn, LoopbackSignIn};
 use local_callback::LocalCallbackState;
 
 const DOT_RADIUS: Rems = design_rems(4.0);
@@ -32,7 +31,7 @@ pub(crate) enum ConnectFlowEvent {
 }
 
 pub(crate) enum ConnectSignIn {
-    DeviceCode(Option<forge_platform_twitch::TwitchSignIn>),
+    DeviceCode(Option<Arc<dyn DeviceCodeSignIn>>),
     LocalCallback(Option<Arc<dyn LoopbackSignIn>>),
 }
 
@@ -40,7 +39,6 @@ pub(crate) struct ConnectFlowLaunch {
     pub(crate) platform: PlatformId,
     pub(crate) display_name: String,
     pub(crate) rt_handle: tokio::runtime::Handle,
-    pub(crate) credentials: Arc<dyn CredentialsRepo>,
     pub(crate) slot: Option<IntegrationSlot<BuiltinObject>>,
     pub(crate) sign_in: ConnectSignIn,
 }
@@ -54,7 +52,6 @@ pub(crate) struct ConnectFlow {
     platform: PlatformId,
     display_name: String,
     rt_handle: tokio::runtime::Handle,
-    credentials: Arc<dyn CredentialsRepo>,
     slot: Option<IntegrationSlot<BuiltinObject>>,
     state: FlowState,
 }
@@ -78,7 +75,7 @@ impl ConnectFlow {
                     clippy::let_underscore_must_use,
                     reason = "the view may close before the result arrives"
                 )]
-                let _ = this.update(cx, |this, cx| this.begin_twitch_device(cx));
+                let _ = this.update(cx, |this, cx| this.begin_device_sign_in(cx));
             })
             .detach();
         }
@@ -90,7 +87,6 @@ impl ConnectFlow {
             platform,
             display_name,
             rt_handle,
-            credentials,
             slot,
             sign_in,
         } = launch;
@@ -98,7 +94,6 @@ impl ConnectFlow {
             platform,
             display_name,
             rt_handle,
-            credentials,
             slot,
             state: match sign_in {
                 ConnectSignIn::DeviceCode(sign_in) => {
@@ -118,7 +113,7 @@ impl ConnectFlow {
         cx: &App,
     ) -> AnyElement {
         match &self.state {
-            FlowState::DeviceCode(_) => self.twitch_device_status(palette, density, cx),
+            FlowState::DeviceCode(_) => self.device_code_status(palette, density, cx),
             FlowState::LocalCallback(_) => self.connect_status(palette, density, cx),
         }
     }
@@ -154,7 +149,7 @@ impl Render for ConnectFlow {
         let hero = platform_hero(letter, accent, self.display_name.clone(), desc, &palette)
             .density(density);
         let column = match &self.state {
-            FlowState::DeviceCode(_) => self.twitch_device_column(accent, &palette, density, cx),
+            FlowState::DeviceCode(_) => self.device_code_column(accent, &palette, density, cx),
             FlowState::LocalCallback(_) => {
                 self.local_callback_column(accent, &palette, density, cx)
             }

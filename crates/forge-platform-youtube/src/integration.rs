@@ -4,7 +4,7 @@ use forge_platform_core::{
     BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
     IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeKind, NoticeSegment,
-    NoticeSurface, SignInRoute, SignInTexts, TileMark,
+    NoticeSurface, SignInGrant, SignInRoute, SignInTexts, TileMark,
 };
 use forge_types::{IntegrationId, PlatformId};
 
@@ -20,7 +20,7 @@ pub const YOUTUBE_INTEGRATION: IntegrationDeclaration = IntegrationDeclaration {
     category: IntegrationCategory::STREAMING,
     description_key: "integration_youtube_description",
     connection: ConnectionAffordance::Connectable,
-    sign_in: SignInRoute::ChatPlatform(PlatformId::YouTube),
+    sign_in: SignInRoute::ChatPlatform(PlatformId::YouTube, SignInGrant::Loopback),
     identity: IntegrationIdentity {
         icon: "broadcast",
         monogram: "Y",

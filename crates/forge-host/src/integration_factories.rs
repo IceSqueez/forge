@@ -109,10 +109,6 @@ impl TwitchFactory {
         self.assembly.bot()
     }
 
-    pub(crate) fn sign_in(&self) -> forge_platform_twitch::TwitchSignIn {
-        self.assembly.sign_in()
-    }
-
     pub(crate) fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {
         self.assembly.device_code_sign_in()
     }

@@ -34,33 +34,31 @@ const COPY_BUTTON_PAD: Pixels = px(14.0);
 const USER_CODE_FONT: Rems = design_rems(28.0);
 
 impl ConnectFlow {
-    pub(in super::super) fn twitch_device_status(
+    pub(in super::super) fn device_code_status(
         &self,
         palette: &ForgePalette,
         density: Density,
         cx: &App,
     ) -> AnyElement {
         let accent = super::super::sign_in_accent(self.platform, palette);
-        let phase = self
-            .device()
-            .map_or(TwitchDevicePhase::Starting, |d| d.phase);
+        let phase = self.device().map_or(DevicePhase::Starting, |d| d.phase);
         let (indicator, label, color): (AnyElement, String, Rgba) = match phase {
-            TwitchDevicePhase::Starting | TwitchDevicePhase::Waiting => (
+            DevicePhase::Starting | DevicePhase::Waiting => (
                 spinner(Icon::Loader2, SPINNER_SIZE, accent).into_any_element(),
                 tr!("oauth_status_authorizing"),
                 accent,
             ),
-            TwitchDevicePhase::Authorized => (
+            DevicePhase::Authorized => (
                 status_dot(palette.success).into_any_element(),
                 tr!("oauth_status_authorized"),
                 palette.success,
             ),
-            TwitchDevicePhase::Denied | TwitchDevicePhase::Failed => (
+            DevicePhase::Denied | DevicePhase::Failed => (
                 status_dot(palette.danger).into_any_element(),
                 tr!("common_status_not_connected"),
                 palette.danger,
             ),
-            TwitchDevicePhase::Expired => (
+            DevicePhase::Expired => (
                 status_dot(palette.text_faint).into_any_element(),
                 tr!("common_status_not_connected"),
                 palette.text_faint,
@@ -81,34 +79,28 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    pub(in super::super) fn twitch_device_column(
+    pub(in super::super) fn device_code_column(
         &self,
         accent: Rgba,
         palette: &ForgePalette,
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let phase = self
-            .device()
-            .map_or(TwitchDevicePhase::Starting, |d| d.phase);
+        let phase = self.device().map_or(DevicePhase::Starting, |d| d.phase);
         let status_card = match phase {
-            TwitchDevicePhase::Starting => {
-                self.twitch_progress_card(true, accent, palette, density, cx)
-            }
-            TwitchDevicePhase::Waiting => {
-                self.twitch_progress_card(false, accent, palette, density, cx)
-            }
-            TwitchDevicePhase::Authorized => self.twitch_done_card(palette, density, cx),
-            TwitchDevicePhase::Expired => self.twitch_expired_card(palette, density, cx),
-            TwitchDevicePhase::Denied => self.twitch_error_card(
-                tr!("twitch_device_denied_title"),
+            DevicePhase::Starting => self.progress_card(true, accent, palette, density, cx),
+            DevicePhase::Waiting => self.progress_card(false, accent, palette, density, cx),
+            DevicePhase::Authorized => self.done_card(palette, density, cx),
+            DevicePhase::Expired => self.expired_card(palette, density, cx),
+            DevicePhase::Denied => self.error_card(
+                tr!("device_code_denied_title"),
                 accent,
                 palette,
                 density,
                 cx,
             ),
-            TwitchDevicePhase::Failed => self.twitch_error_card(
-                tr!("twitch_device_failed_title"),
+            DevicePhase::Failed => self.error_card(
+                tr!("device_code_failed_title"),
                 accent,
                 palette,
                 density,
@@ -122,22 +114,30 @@ impl ConnectFlow {
             .max_w(PAGE_MAX_W)
             .flex()
             .flex_col()
-            .child(self.twitch_explainer(palette, density, cx));
+            .child(self.device_code_explainer(palette, density, cx));
         if has_code {
             column = column
-                .child(self.twitch_url_card(accent, palette, cx))
-                .child(self.twitch_code_card(accent, palette, cx));
+                .child(self.verification_url_card(accent, palette, cx))
+                .child(self.user_code_card(accent, palette, cx));
         }
         column
             .child(status_card)
-            .child(self.twitch_device_footer(palette, density, cx))
+            .child(self.device_code_footer(palette, density, cx))
             .into_any_element()
     }
 
-    fn twitch_explainer(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
-        let prefix = tr!("twitch_device_explainer_prefix");
-        let emphasis = tr!("twitch_device_explainer_emphasis");
-        let suffix = tr!("twitch_device_explainer_suffix");
+    fn device_code_explainer(
+        &self,
+        palette: &ForgePalette,
+        density: Density,
+        cx: &App,
+    ) -> AnyElement {
+        let prefix = tr!(
+            "device_code_explainer_prefix",
+            name = self.display_name.as_str()
+        );
+        let emphasis = tr!("device_code_explainer_emphasis");
+        let suffix = tr!("device_code_explainer_suffix");
         let start = prefix.len();
         let end = start + emphasis.len();
         let full = format!("{prefix}{emphasis}{suffix}");
@@ -156,7 +156,7 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn twitch_url_card(
+    fn verification_url_card(
         &self,
         accent: Rgba,
         palette: &ForgePalette,
@@ -181,7 +181,7 @@ impl ConnectFlow {
             .text_color(palette.info)
             .child(url);
         let open_btn = div()
-            .id("twitch-device-open")
+            .id("device-code-open")
             .flex_none()
             .flex()
             .items_center()
@@ -194,14 +194,14 @@ impl ConnectFlow {
             .cursor_pointer()
             .hover(|s| s.border_color(palette.border_active))
             .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.twitch_open_url(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.open_verification_url(cx)))
             .child(icon(Icon::ExternalLink, ICON_INLINE, accent))
             .child(
                 div()
                     .font_family(cx.body_family())
                     .text_size(FONT_XS)
                     .text_color(accent)
-                    .child(tr!("twitch_device_open_btn")),
+                    .child(tr!("device_code_open_btn")),
             );
         step_card(
             1,
@@ -226,7 +226,7 @@ impl ConnectFlow {
                         .text_size(FONT_XS)
                         .text_color(palette.text_primary)
                         .mb(scaled(OPEN_TITLE_MB, density))
-                        .child(tr!("twitch_device_open_title")),
+                        .child(tr!("device_code_open_title")),
                 )
                 .child(
                     div()
@@ -240,7 +240,7 @@ impl ConnectFlow {
         .into_any_element()
     }
 
-    fn twitch_code_card(
+    fn user_code_card(
         &self,
         accent: Rgba,
         palette: &ForgePalette,
@@ -270,7 +270,7 @@ impl ConnectFlow {
                             .text_size(FONT_XS)
                             .text_color(palette.text_primary)
                             .mb(spacing(Spacing::Sm, density))
-                            .child(tr!("twitch_device_enter_title")),
+                            .child(tr!("device_code_enter_title")),
                     )
                     .child(
                         div()
@@ -336,7 +336,7 @@ impl ConnectFlow {
             palette.text_secondary
         };
         div()
-            .id("twitch-device-copy")
+            .id("device-code-copy")
             .flex_none()
             .flex()
             .flex_col()
@@ -349,7 +349,7 @@ impl ConnectFlow {
             .cursor_pointer()
             .hover(|s| s.border_color(palette.border_active))
             .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.on_twitch_copy(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.on_copy_code(cx)))
             .child(icon(
                 if copied { Icon::Check } else { Icon::Copy },
                 COPY_GLYPH,
@@ -361,9 +361,9 @@ impl ConnectFlow {
                     .text_size(FONT_MICRO)
                     .text_color(copy_color)
                     .child(if copied {
-                        tr!("twitch_device_copied")
+                        tr!("device_code_copied")
                     } else {
-                        tr!("twitch_device_copy")
+                        tr!("device_code_copy")
                     }),
             )
     }
@@ -395,7 +395,7 @@ impl ConnectFlow {
                             .font_family(cx.body_family())
                             .text_size(FONT_LABEL)
                             .text_color(palette.text_muted)
-                            .child(tr!("twitch_device_expires_in")),
+                            .child(tr!("device_code_expires_in")),
                     )
                     .child(
                         div()
@@ -413,25 +413,25 @@ impl ConnectFlow {
             )
             .child(
                 div()
-                    .id("twitch-device-new-code")
+                    .id("device-code-new-code")
                     .flex()
                     .items_center()
                     .gap(spacing(Spacing::Xxs, density))
                     .cursor_pointer()
                     .key_activated(palette.text_primary)
-                    .on_click(cx.listener(|this, _, _, cx| this.begin_twitch_device(cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.begin_device_sign_in(cx)))
                     .child(icon(Icon::Refresh, ICON_SMALL, accent))
                     .child(
                         div()
                             .font_family(cx.body_family())
                             .text_size(FONT_LABEL)
                             .text_color(accent)
-                            .child(tr!("twitch_device_get_new_code")),
+                            .child(tr!("device_code_get_new_code")),
                     ),
             )
     }
 
-    fn twitch_progress_card(
+    fn progress_card(
         &self,
         requesting: bool,
         accent: Rgba,
@@ -440,25 +440,25 @@ impl ConnectFlow {
         cx: &App,
     ) -> AnyElement {
         let name = self.display_name.clone();
-        let scopes = scopes_preview();
         let headline = if requesting {
-            tr!("twitch_device_requesting", name = name.as_str())
+            tr!("device_code_requesting", name = name.as_str())
         } else {
-            tr!("twitch_device_waiting", name = name.as_str())
+            tr!("device_code_waiting", name = name.as_str())
         };
-        let poll_interval = self
+        let subline = self
             .device()
             .and_then(|device| device.code.as_ref())
-            .map(|code| code.poll_interval.as_secs().to_string());
-        let subline = match poll_interval {
-            Some(interval) => tr!(
-                "twitch_device_polling_subline",
-                interval = interval.as_str(),
-                scopes = scopes.as_str()
-            ),
-            None => tr!("twitch_device_requesting_subline", scopes = scopes.as_str()),
-        };
-        let pulse = pulse_dot("twitch-device-pulse", accent, PULSE_DOT);
+            .filter(|_| !requesting)
+            .map(|code| {
+                let interval = code.poll_interval.as_secs().to_string();
+                let scopes = code.scopes_preview();
+                tr!(
+                    "device_code_polling_subline",
+                    interval = interval.as_str(),
+                    scopes = scopes.as_str()
+                )
+            });
+        let pulse = pulse_dot("device-code-pulse", accent, PULSE_DOT);
         div()
             .w_full()
             .flex()
@@ -487,7 +487,7 @@ impl ConnectFlow {
                             .text_color(palette.text_primary)
                             .child(headline),
                     )
-                    .children((!requesting).then(|| {
+                    .children(subline.map(|subline| {
                         div()
                             .font_family(cx.mono_family())
                             .text_size(FONT_XXS)
@@ -498,7 +498,7 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn twitch_done_card(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
+    fn done_card(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
         div()
             .w_full()
             .flex()
@@ -523,12 +523,7 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn twitch_expired_card(
-        &self,
-        palette: &ForgePalette,
-        density: Density,
-        cx: &App,
-    ) -> AnyElement {
+    fn expired_card(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
         div()
             .w_full()
             .flex()
@@ -550,12 +545,12 @@ impl ConnectFlow {
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(FONT_XS)
                     .text_color(palette.text_primary)
-                    .child(tr!("twitch_device_expired_title")),
+                    .child(tr!("device_code_expired_title")),
             )
             .into_any_element()
     }
 
-    fn twitch_error_card(
+    fn error_card(
         &self,
         title: String,
         accent: Rgba,
@@ -566,9 +561,9 @@ impl ConnectFlow {
         let detail = self
             .device()
             .and_then(|d| d.error.clone())
-            .unwrap_or_else(|| tr!("twitch_device_denied_detail"));
+            .unwrap_or_default();
         let retry = div()
-            .id("twitch-denied-retry")
+            .id("device-code-retry")
             .flex_none()
             .flex()
             .items_center()
@@ -580,7 +575,7 @@ impl ConnectFlow {
             .cursor_pointer()
             .hover(|s| s.bg(with_alpha(accent, CTA_HOVER_ALPHA)))
             .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.begin_twitch_device(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.begin_device_sign_in(cx)))
             .child(icon(Icon::Refresh, ICON_SMALL, palette.shell))
             .child(
                 div()
@@ -629,20 +624,20 @@ impl ConnectFlow {
             .into_any_element()
     }
 
-    fn twitch_device_footer(
+    fn device_code_footer(
         &self,
         palette: &ForgePalette,
         density: Density,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let back = div()
-            .id("twitch-device-choose-different")
+            .id("device-code-choose-different")
             .flex()
             .items_center()
             .gap(spacing(Spacing::Xxs, density))
             .cursor_pointer()
             .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.cancel_twitch_and_leave(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.cancel_device_and_leave(cx)))
             .child(icon(Icon::ChevronLeft, ICON_INLINE, palette.text_muted))
             .child(
                 div()
@@ -652,7 +647,7 @@ impl ConnectFlow {
                     .child(tr!("oauth_footer_choose_different")),
             );
         let later = div()
-            .id("twitch-device-later")
+            .id("device-code-later")
             .flex_none()
             .py(spacing(Spacing::Xxs, density))
             .px(spacing(Spacing::Xs, density))
@@ -662,13 +657,13 @@ impl ConnectFlow {
             .cursor_pointer()
             .hover(|s| s.bg(with_alpha(palette.border_regular, ROW_HOVER_WASH_ALPHA)))
             .key_activated(palette.text_primary)
-            .on_click(cx.listener(|this, _, _, cx| this.cancel_twitch_and_leave(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.cancel_device_and_leave(cx)))
             .child(
                 div()
                     .font_family(cx.body_family())
                     .text_size(FONT_XS)
                     .text_color(palette.text_secondary)
-                    .child(tr!("twitch_device_do_later")),
+                    .child(tr!("device_code_do_later")),
             );
         div()
             .w_full()

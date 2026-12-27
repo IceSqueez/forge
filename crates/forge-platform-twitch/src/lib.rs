@@ -17,6 +17,7 @@ pub mod credentials;
 mod credentials_manager;
 mod current_values;
 mod custom_rewards;
+mod device_code_port;
 pub mod endpoint_surfaces;
 mod error;
 mod follow_lookup;

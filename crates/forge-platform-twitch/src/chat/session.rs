@@ -21,8 +21,8 @@ use forge_platform_core::{
     RevisionWait, connection_state_changed_event,
 };
 use forge_types::{
-    AUTHOR_IS_CONNECTED_BOT_FIELD, AuthorAccount, ChatModerationAction, ChatModerationPayload,
-    ChatPayload, ChatReply, ChatViewer, OAuthToken, RecoverMutex, UserRemoval,
+    AuthorAccount, ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply, ChatViewer,
+    OAuthToken, RecoverMutex, UserRemoval,
 };
 use futures_util::{FutureExt, StreamExt};
 use serde::Deserialize;

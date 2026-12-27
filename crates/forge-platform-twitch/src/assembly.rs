@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use forge_events::EventPublisher;
 use forge_net::{Gateway, RateLimiter, TokenBucketRateLimiter};
-use forge_platform_core::{ChatPlatform, PlatformEndpoints, ViewerAvatarSource};
+use forge_platform_core::{ChatPlatform, DeviceCodeSignIn, PlatformEndpoints, ViewerAvatarSource};
 use forge_registry::SubActionRegistry;
 use forge_storage::{CredentialsRepo, StorageError, has_credentials_for};
 use forge_types::IntegrationId;
@@ -16,6 +16,7 @@ use crate::chat_platform::TwitchPlatform;
 use crate::config::{ClientSettings, HELIX_BUDGET_CAPACITY, HELIX_BUDGET_WINDOW};
 use crate::credentials;
 use crate::credentials_manager::TwitchCredentialsManager;
+use crate::device_code_port::BroadcasterDeviceCodeSignIn;
 use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
 use crate::helix_gateway::helix_gateway;
 use crate::integration::TWITCH_INTEGRATION;
@@ -117,6 +118,13 @@ impl TwitchAssembly {
 
     pub fn sign_in(&self) -> TwitchSignIn {
         self.sign_in.clone()
+    }
+
+    pub fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {
+        Arc::new(BroadcasterDeviceCodeSignIn::new(
+            self.sign_in.clone(),
+            Arc::clone(&self.creds),
+        ))
     }
 
     pub fn credentials_manager(&self) -> Arc<TwitchCredentialsManager> {

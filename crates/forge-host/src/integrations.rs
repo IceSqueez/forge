@@ -30,7 +30,6 @@ use crate::pending_revocation::PendingRevocations;
 use crate::platform_credentials::PlatformCredentialManagers;
 use crate::platform_identities::PlatformIdentities;
 use crate::pre_connection::PreConnectionPorts;
-use crate::twitch_device_code_sign_in::TwitchDeviceCodeSignIn;
 use forge_hotkey::HotkeyReconciler;
 use forge_integration_lifecycle::{IntegrationFactory, IntegrationObjects};
 
@@ -435,10 +434,7 @@ pub(crate) async fn build_integrations(
         twitch_sign_in = Some(twitch.sign_in());
         pre_connection.register_device_code_sign_in(
             forge_platform_twitch::TWITCH_INTEGRATION.id,
-            Arc::new(TwitchDeviceCodeSignIn::new(
-                twitch.sign_in(),
-                creds_of(backend),
-            )),
+            twitch.device_code_sign_in(),
         );
         platform_credentials.twitch = Some(twitch.credentials_manager());
         parked_revokers.extend(

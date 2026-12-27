@@ -5,41 +5,40 @@ use forge_platform_core::{
     DeviceAuthEnd, DeviceCodeAttempt, DeviceCodePrompt, DeviceCodeSignIn, PlatformError,
     SignInCancelled, credential_storage_error,
 };
-use forge_platform_twitch::{TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn};
 use forge_storage::CredentialsRepo;
-use forge_types::PlatformId;
 use tokio_util::sync::CancellationToken;
 
-pub(crate) struct TwitchDeviceCodeSignIn {
+use crate::auth::{TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn};
+use crate::credentials;
+use crate::vocabulary::PLATFORM_ID;
+
+pub(crate) struct BroadcasterDeviceCodeSignIn {
     sign_in: TwitchSignIn,
-    credentials: Arc<dyn CredentialsRepo>,
+    creds: Arc<dyn CredentialsRepo>,
 }
 
-impl TwitchDeviceCodeSignIn {
-    pub(crate) fn new(sign_in: TwitchSignIn, credentials: Arc<dyn CredentialsRepo>) -> Self {
-        Self {
-            sign_in,
-            credentials,
-        }
+impl BroadcasterDeviceCodeSignIn {
+    pub(crate) fn new(sign_in: TwitchSignIn, creds: Arc<dyn CredentialsRepo>) -> Self {
+        Self { sign_in, creds }
     }
 }
 
-impl DeviceCodeSignIn for TwitchDeviceCodeSignIn {
+impl DeviceCodeSignIn for BroadcasterDeviceCodeSignIn {
     fn attempt(&self) -> Box<dyn DeviceCodeAttempt> {
-        Box::new(TwitchDeviceCodeAttempt {
+        Box::new(BroadcasterDeviceCodeAttempt {
             flow: self.sign_in.broadcaster_flow(),
-            credentials: Arc::clone(&self.credentials),
+            creds: Arc::clone(&self.creds),
         })
     }
 }
 
-struct TwitchDeviceCodeAttempt {
+struct BroadcasterDeviceCodeAttempt {
     flow: TwitchAuthFlow,
-    credentials: Arc<dyn CredentialsRepo>,
+    creds: Arc<dyn CredentialsRepo>,
 }
 
 #[async_trait]
-impl DeviceCodeAttempt for TwitchDeviceCodeAttempt {
+impl DeviceCodeAttempt for BroadcasterDeviceCodeAttempt {
     async fn start(&mut self) -> Result<DeviceCodePrompt, PlatformError> {
         let info = self.flow.start().await?;
         Ok(DeviceCodePrompt {
@@ -52,10 +51,7 @@ impl DeviceCodeAttempt for TwitchDeviceCodeAttempt {
     }
 
     async fn complete(self: Box<Self>, cancelled: SignInCancelled) -> Result<(), PlatformError> {
-        let Self {
-            mut flow,
-            credentials,
-        } = *self;
+        let Self { mut flow, creds } = *self;
         let polling = CancellationToken::new();
         let _stop_polling = polling.clone().drop_guard();
         let bundle = tokio::select! {
@@ -65,14 +61,10 @@ impl DeviceCodeAttempt for TwitchDeviceCodeAttempt {
             }
             granted = flow.wait_for_authorization(polling.clone()) => granted?,
         };
-        forge_platform_twitch::credentials::store(&*credentials, &bundle)
+        credentials::store(creds.as_ref(), &bundle)
             .await
-            .map_err(|error| {
-                credential_storage_error(
-                    PlatformId::Twitch.as_str(),
-                    error.stored_secret_unrecoverable(),
-                    error,
-                )
+            .map_err(|e| {
+                credential_storage_error(PLATFORM_ID, e.stored_secret_unrecoverable(), e)
             })?;
         tracing::info!(
             login = %bundle.user_info.login,

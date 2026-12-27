@@ -9,7 +9,7 @@ use forge_integration_lifecycle::{IntegrationFactory, IntegrationStartError, Run
 use forge_net::{Gateway, RateLimiter, TokenBucketRateLimiter};
 use forge_obs::{OBS_AUTO_RECONNECT, OBS_CONNECT_ON_LAUNCH};
 use forge_overlay_delivery::{ChatAvatars, ChatEmotes};
-use forge_platform_core::{ChatPlatform, PlatformEndpoints};
+use forge_platform_core::{ChatPlatform, DeviceCodeSignIn, PlatformEndpoints};
 use forge_registry::SubActionRegistry;
 use forge_storage::{
     CredentialsRepo, DataProvider, Flag, Setting, SettingsRepo, SoundboardClipsRepo, StorageError,
@@ -111,6 +111,10 @@ impl TwitchFactory {
 
     pub(crate) fn sign_in(&self) -> forge_platform_twitch::TwitchSignIn {
         self.assembly.sign_in()
+    }
+
+    pub(crate) fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {
+        self.assembly.device_code_sign_in()
     }
 
     pub(crate) fn credentials_manager(

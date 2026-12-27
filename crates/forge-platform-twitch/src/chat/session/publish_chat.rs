@@ -43,9 +43,7 @@ impl ChatSession {
         } else {
             None
         };
-        let author_account = self.author_account_of(&user_id);
-        let is_connected_bot = author_account == AuthorAccount::ConnectedBot;
-        chat_payload.author_account = author_account;
+        chat_payload.author_account = self.author_account_of(&user_id);
         chat_payload.mirrored = mirrored;
         let viewer = ChatViewer::new(user_id.clone(), user_login.clone());
         let reply = event_data
@@ -75,12 +73,6 @@ impl ChatSession {
             from_channel,
         };
         let mut event = twitch_event(message);
-        if is_connected_bot && let Some(fields) = event.payload.as_object_mut() {
-            fields.insert(
-                AUTHOR_IS_CONNECTED_BOT_FIELD.to_owned(),
-                serde_json::Value::Bool(true),
-            );
-        }
         viewer.attach(&mut event.payload);
         attach_chat_payload(&mut event.payload, chat_payload);
         if let Some(reply) = reply {

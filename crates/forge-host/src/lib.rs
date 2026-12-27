@@ -39,7 +39,6 @@ mod speak_bridge;
 mod stop;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-mod twitch_device_code_sign_in;
 
 pub use audio_routing::{
     AppliedRoutes, AudioDestination, AudioDomain, AudioRouter, AudioRoutes, CLIPS_ROUTE,

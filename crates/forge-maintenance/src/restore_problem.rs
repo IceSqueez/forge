@@ -182,244 +182,191 @@ fn kind_name(kind: BundleKind) -> String {
 mod tests {
     use forge_storage::Language;
     use forge_transfer::{BundleKind, TransferError};
+    use rstest::rstest;
 
     use super::RestoreProblem;
     use crate::test_support::install_language;
 
-    #[test]
-    fn every_integrity_failure_is_reported_as_a_damaged_backup() {
-        for error in [
-            TransferError::Damaged {
-                reason: "truncated".to_owned(),
-            },
-            TransferError::UnsafeEntry {
-                path: "../escape".to_owned(),
-                reason: "parent component",
-            },
-            TransferError::EntryTooLarge {
-                path: "forge/forge.db".to_owned(),
-                size: 2,
-                limit: 1,
-            },
-            TransferError::ArchiveTooLarge { limit: 1 },
-            TransferError::TooManyEntries { limit: 1 },
-            TransferError::DigestMismatch {
-                path: "forge/forge.db".to_owned(),
-            },
-            TransferError::ContentsMismatch {
-                path: "forge/media".to_owned(),
-            },
-            TransferError::MissingDatabase,
-            TransferError::ExcessiveWorkFactor {
-                required: 30,
-                cap: 20,
-            },
-        ] {
+    mod of {
+        use super::*;
+
+        #[rstest]
+        #[case::damaged(TransferError::Damaged { reason: "truncated".to_owned() })]
+        #[case::unsafe_entry(TransferError::UnsafeEntry {
+            path: "../escape".to_owned(),
+            reason: "parent component",
+        })]
+        #[case::entry_too_large(TransferError::EntryTooLarge {
+            path: "forge/forge.db".to_owned(),
+            size: 2,
+            limit: 1,
+        })]
+        #[case::archive_too_large(TransferError::ArchiveTooLarge { limit: 1 })]
+        #[case::too_many_entries(TransferError::TooManyEntries { limit: 1 })]
+        #[case::digest_mismatch(TransferError::DigestMismatch { path: "forge/forge.db".to_owned() })]
+        #[case::contents_mismatch(TransferError::ContentsMismatch { path: "forge/media".to_owned() })]
+        #[case::missing_database(TransferError::MissingDatabase)]
+        #[case::excessive_work_factor(TransferError::ExcessiveWorkFactor { required: 30, cap: 20 })]
+        fn reports_integrity_failure_as_damaged(#[case] error: TransferError) {
+            assert_eq!(RestoreProblem::of(&error), RestoreProblem::Damaged);
+        }
+
+        #[rstest]
+        #[case::wrong_passphrase(TransferError::WrongPassphrase, RestoreProblem::WrongPassphrase)]
+        #[case::not_a_bundle(TransferError::NotABundle, RestoreProblem::NotABundle)]
+        #[case::unknown_kind(
+            TransferError::UnknownKind { kind: "theme".to_owned() },
+            RestoreProblem::UnknownKind
+        )]
+        #[case::unrecognized_database(
+            TransferError::UnrecognizedDatabase,
+            RestoreProblem::UnrecognizedDatabase
+        )]
+        #[case::unknown_encryption(
+            TransferError::UnknownEncryption { scheme: "rot13".to_owned(), version: 9 },
+            RestoreProblem::UnknownEncryption
+        )]
+        #[case::passphrase_required(
+            TransferError::PassphraseRequired,
+            RestoreProblem::PassphraseRequired
+        )]
+        #[case::passphrase_too_short(
+            TransferError::PassphraseTooShort { minimum: 12 },
+            RestoreProblem::PassphraseTooShort { minimum: 12 }
+        )]
+        #[case::missing_credentials_key(
+            TransferError::MissingCredentialsKey,
+            RestoreProblem::MissingCredentialsKey
+        )]
+        #[case::update_in_progress(
+            TransferError::UpdateInProgress,
+            RestoreProblem::UpdateInProgress
+        )]
+        #[case::restore_already_pending(
+            TransferError::RestoreAlreadyPending,
+            RestoreProblem::RestoreAlreadyPending
+        )]
+        #[case::kind_mismatch(
+            TransferError::KindMismatch { expected: BundleKind::Pack, found: BundleKind::Full },
+            RestoreProblem::KindMismatch { expected: BundleKind::Pack, found: BundleKind::Full }
+        )]
+        #[case::newer_pack_documents(
+            TransferError::NewerPackDocuments { found: 4, supported: 2 },
+            RestoreProblem::NewerDocuments { found: 4, supported: 2 }
+        )]
+        #[case::newer_setup_documents(
+            TransferError::NewerSetupDocuments { found: 6, supported: 5 },
+            RestoreProblem::NewerDocuments { found: 6, supported: 5 }
+        )]
+        #[case::retired_documents(
+            TransferError::RetiredDocuments { found: 1, supported: 2 },
+            RestoreProblem::RetiredDocuments { found: 1, supported: 2 }
+        )]
+        fn keeps_actionable_class(#[case] error: TransferError, #[case] expected: RestoreProblem) {
+            assert_eq!(RestoreProblem::of(&error), expected);
+        }
+
+        #[test]
+        fn keeps_unclassified_error_text_with_offending_path() {
+            install_language(Language::En);
+            let error = TransferError::RestoreBlocked {
+                path: "media-in-the-way".to_owned(),
+            };
+
+            let problem = RestoreProblem::of(&error);
+
+            let RestoreProblem::Failed(text) = &problem else {
+                panic!("expected Failed, got {problem:?}");
+            };
             assert_eq!(
-                RestoreProblem::of(&error),
-                RestoreProblem::Damaged,
-                "{error:?}"
+                text.replace(crate::test_support::FORMAT_ISOLATES, ""),
+                "\"media-in-the-way\" is in the way of the restore"
             );
         }
     }
 
-    #[test]
-    fn a_wrong_passphrase_is_never_reported_as_damage() {
-        install_language(Language::En);
+    mod message {
+        use super::*;
 
-        let problem = RestoreProblem::of(&TransferError::WrongPassphrase);
+        #[test]
+        fn wrong_passphrase_differs_from_damaged() {
+            install_language(Language::En);
 
-        assert_eq!(
-            (
-                problem.clone(),
-                problem.message() == RestoreProblem::Damaged.message()
-            ),
-            (RestoreProblem::WrongPassphrase, false)
-        );
-    }
-
-    #[test]
-    fn refusals_the_user_can_act_on_keep_their_own_class() {
-        for (error, expected) in [
-            (TransferError::NotABundle, RestoreProblem::NotABundle),
-            (
-                TransferError::UnknownKind {
-                    kind: "theme".to_owned(),
-                },
-                RestoreProblem::UnknownKind,
-            ),
-            (
-                TransferError::UnrecognizedDatabase,
-                RestoreProblem::UnrecognizedDatabase,
-            ),
-            (
-                TransferError::UnknownEncryption {
-                    scheme: "rot13".to_owned(),
-                    version: 9,
-                },
-                RestoreProblem::UnknownEncryption,
-            ),
-            (
-                TransferError::PassphraseRequired,
-                RestoreProblem::PassphraseRequired,
-            ),
-            (
-                TransferError::PassphraseTooShort { minimum: 12 },
-                RestoreProblem::PassphraseTooShort { minimum: 12 },
-            ),
-            (
-                TransferError::MissingCredentialsKey,
-                RestoreProblem::MissingCredentialsKey,
-            ),
-            (
-                TransferError::UpdateInProgress,
-                RestoreProblem::UpdateInProgress,
-            ),
-            (
-                TransferError::RestoreAlreadyPending,
-                RestoreProblem::RestoreAlreadyPending,
-            ),
-            (
-                TransferError::KindMismatch {
-                    expected: BundleKind::Pack,
-                    found: BundleKind::Full,
-                },
-                RestoreProblem::KindMismatch {
-                    expected: BundleKind::Pack,
-                    found: BundleKind::Full,
-                },
-            ),
-            (
-                TransferError::NewerPackDocuments {
-                    found: 4,
-                    supported: 2,
-                },
-                RestoreProblem::NewerDocuments {
-                    found: 4,
-                    supported: 2,
-                },
-            ),
-            (
-                TransferError::NewerSetupDocuments {
-                    found: 6,
-                    supported: 5,
-                },
-                RestoreProblem::NewerDocuments {
-                    found: 6,
-                    supported: 5,
-                },
-            ),
-            (
-                TransferError::RetiredDocuments {
-                    found: 1,
-                    supported: 2,
-                },
-                RestoreProblem::RetiredDocuments {
-                    found: 1,
-                    supported: 2,
-                },
-            ),
-        ] {
-            assert_eq!(RestoreProblem::of(&error), expected, "{error:?}");
+            assert_ne!(
+                RestoreProblem::WrongPassphrase.message(),
+                RestoreProblem::Damaged.message()
+            );
         }
-    }
 
-    #[test]
-    fn version_refusals_name_the_found_and_supported_versions() {
-        install_language(Language::En);
-        for (error, wanted) in [
-            (
-                TransferError::NewerFormat {
-                    found: 7,
-                    supported: 3,
-                },
-                ["7", "3"],
-            ),
-            (
-                TransferError::NewerSchema {
-                    found: 91,
-                    supported: 58,
-                },
-                ["91", "58"],
-            ),
-            (
-                TransferError::NewerPackDocuments {
-                    found: 4,
-                    supported: 2,
-                },
-                ["4", "2"],
-            ),
-            (
-                TransferError::SchemaNotAdoptable {
-                    found: 12,
-                    release: "0.4.2",
-                },
-                ["12", "0.4.2"],
-            ),
-        ] {
+        #[rstest]
+        #[case::newer_format(TransferError::NewerFormat { found: 7, supported: 3 }, ["7", "3"])]
+        #[case::newer_schema(TransferError::NewerSchema { found: 91, supported: 58 }, ["91", "58"])]
+        #[case::newer_pack_documents(
+            TransferError::NewerPackDocuments { found: 4, supported: 2 },
+            ["4", "2"]
+        )]
+        #[case::schema_not_adoptable(
+            TransferError::SchemaNotAdoptable { found: 12, release: "0.4.2" },
+            ["12", "0.4.2"]
+        )]
+        fn names_both_versions(#[case] error: TransferError, #[case] wanted: [&str; 2]) {
+            install_language(Language::En);
+
             let message = RestoreProblem::of(&error).message();
+
             assert!(
                 wanted.iter().all(|part| message.contains(part)),
-                "{error:?} gave {message:?}"
+                "{message:?}"
             );
         }
-    }
 
-    #[test]
-    fn a_too_short_passphrase_names_the_minimum_length_in_every_language() {
-        for language in [Language::En, Language::Uk] {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn names_minimum_passphrase_length(#[case] language: Language) {
             install_language(language);
 
             let message =
                 RestoreProblem::of(&TransferError::PassphraseTooShort { minimum: 12 }).message();
 
-            assert!(message.contains("12"), "{language:?}: {message:?}");
+            assert!(message.contains("12"), "{message:?}");
+        }
+
+        #[test]
+        fn kind_mismatch_names_found_before_expected() {
+            install_language(Language::En);
+            let error = TransferError::KindMismatch {
+                expected: BundleKind::Full,
+                found: BundleKind::Setup,
+            };
+
+            let message = RestoreProblem::of(&error)
+                .message()
+                .replace(crate::test_support::FORMAT_ISOLATES, "");
+
+            assert!(
+                message.contains("a forge setup, not a full backup"),
+                "{message:?}"
+            );
         }
     }
 
-    #[test]
-    fn unclassified_errors_surface_their_localized_description_with_the_offending_path() {
-        install_language(Language::En);
-        let error = TransferError::RestoreBlocked {
-            path: "media-in-the-way".to_owned(),
-        };
+    mod plain_text {
+        use super::*;
 
-        let problem = RestoreProblem::of(&error);
+        #[test]
+        fn stored_text_for_failure() {
+            let failed = RestoreProblem::Failed("disk on fire".to_owned());
 
-        let RestoreProblem::Failed(text) = &problem else {
-            panic!("expected Failed, got {problem:?}");
-        };
-        assert_eq!(
-            text.replace(crate::test_support::FORMAT_ISOLATES, ""),
-            "\"media-in-the-way\" is in the way of the restore"
-        );
-    }
+            assert_eq!(failed.plain_text(), "disk on fire");
+        }
 
-    #[test]
-    fn plain_text_is_the_stored_text_for_failures_and_the_message_for_classified_problems() {
-        install_language(Language::En);
-        let failed = RestoreProblem::Failed("disk on fire".to_owned());
-        let classified = RestoreProblem::NotABundle;
+        #[test]
+        fn message_for_classified_problem() {
+            install_language(Language::En);
+            let classified = RestoreProblem::NotABundle;
 
-        assert_eq!(failed.plain_text(), "disk on fire");
-        assert_eq!(classified.plain_text(), classified.message());
-    }
-
-    #[test]
-    fn a_kind_mismatch_names_the_kind_found_before_the_kind_expected() {
-        install_language(Language::En);
-        let error = TransferError::KindMismatch {
-            expected: BundleKind::Full,
-            found: BundleKind::Setup,
-        };
-
-        let message = RestoreProblem::of(&error)
-            .message()
-            .replace(crate::test_support::FORMAT_ISOLATES, "");
-
-        assert!(
-            message.contains("a forge setup, not a full backup"),
-            "{message:?}"
-        );
+            assert_eq!(classified.plain_text(), classified.message());
+        }
     }
 }

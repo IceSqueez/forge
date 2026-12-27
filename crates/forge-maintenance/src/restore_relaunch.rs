@@ -121,6 +121,7 @@ fn is_running(pid: Pid) -> bool {
 mod tests {
     use std::cell::Cell;
 
+    use rstest::rstest;
     use sysinfo::Pid;
 
     use super::{PREVIOUS_INSTANCE_FLAG, exits_within, is_running, previous_instance};
@@ -129,51 +130,36 @@ mod tests {
         previous_instance(args.iter().map(|arg| (*arg).to_owned()))
     }
 
-    #[test]
-    fn the_previous_instance_is_read_from_the_value_after_the_flag() {
-        for (args, expected) in [
-            (vec![PREVIOUS_INSTANCE_FLAG, "4242"], Some(4242)),
-            (
-                vec!["--screen", "home", PREVIOUS_INSTANCE_FLAG, "17"],
-                Some(17),
-            ),
-            (
-                vec![PREVIOUS_INSTANCE_FLAG, "17", "--screen", "home"],
-                Some(17),
-            ),
-            (vec![PREVIOUS_INSTANCE_FLAG, "4294967295"], Some(u32::MAX)),
-        ] {
-            assert_eq!(previous(&args), expected, "{args:?}");
+    mod previous_instance {
+        use super::*;
+
+        #[rstest]
+        #[case::alone(&[PREVIOUS_INSTANCE_FLAG, "4242"], 4242)]
+        #[case::after_other_args(&["--screen", "home", PREVIOUS_INSTANCE_FLAG, "17"], 17)]
+        #[case::before_other_args(&[PREVIOUS_INSTANCE_FLAG, "17", "--screen", "home"], 17)]
+        #[case::max_pid(&[PREVIOUS_INSTANCE_FLAG, "4294967295"], u32::MAX)]
+        fn reads_value_after_flag(#[case] args: &[&str], #[case] expected: u32) {
+            assert_eq!(previous(args), Some(expected));
+        }
+
+        #[rstest]
+        #[case::no_args(&[])]
+        #[case::no_flag(&["--screen", "home"])]
+        #[case::flag_without_value(&[PREVIOUS_INSTANCE_FLAG])]
+        #[case::non_numeric(&[PREVIOUS_INSTANCE_FLAG, "forge"])]
+        #[case::empty_value(&[PREVIOUS_INSTANCE_FLAG, ""])]
+        #[case::negative(&[PREVIOUS_INSTANCE_FLAG, "-1"])]
+        #[case::over_max_pid(&[PREVIOUS_INSTANCE_FLAG, "4294967296"])]
+        #[case::bare_pid(&["4242"])]
+        fn none_for_unusable_pid(#[case] args: &[&str]) {
+            assert_eq!(previous(args), None);
         }
     }
 
-    #[test]
-    fn a_missing_or_unusable_pid_yields_no_previous_instance() {
-        for args in [
-            vec![],
-            vec!["--screen", "home"],
-            vec![PREVIOUS_INSTANCE_FLAG],
-            vec![PREVIOUS_INSTANCE_FLAG, "forge"],
-            vec![PREVIOUS_INSTANCE_FLAG, ""],
-            vec![PREVIOUS_INSTANCE_FLAG, "-1"],
-            vec![PREVIOUS_INSTANCE_FLAG, "4294967296"],
-            vec!["4242"],
-        ] {
-            assert_eq!(previous(&args), None, "{args:?}");
-        }
-    }
+    mod exits_within {
+        use super::*;
 
-    #[test]
-    fn the_wait_ends_as_soon_as_the_probe_reports_the_exit_and_stops_at_the_budget() {
-        for (running_checks, waits, exited, waited) in [
-            (0, 3, true, 0),
-            (1, 3, true, 1),
-            (3, 3, true, 3),
-            (4, 3, false, 3),
-            (u32::MAX, 3, false, 3),
-            (u32::MAX, 0, false, 0),
-            (0, 0, true, 0),
-        ] {
+        fn wait(running_checks: u32, waits: u32) -> (bool, u32) {
             let checks = Cell::new(0);
             let waited_for = Cell::new(0);
 
@@ -185,17 +171,40 @@ mod tests {
                 },
                 || waited_for.set(waited_for.get() + 1),
             );
+            (outcome, waited_for.get())
+        }
 
-            assert_eq!(
-                (outcome, waited_for.get()),
-                (exited, waited),
-                "running for {running_checks} checks with {waits} waits"
-            );
+        #[rstest]
+        #[case::already_gone(0, 3, 0)]
+        #[case::gone_after_one_wait(1, 3, 1)]
+        #[case::gone_at_last_wait(3, 3, 3)]
+        #[case::zero_budget_already_gone(0, 0, 0)]
+        fn reports_exit_as_soon_as_probe_sees_it(
+            #[case] running_checks: u32,
+            #[case] waits: u32,
+            #[case] waited: u32,
+        ) {
+            assert_eq!(wait(running_checks, waits), (true, waited));
+        }
+
+        #[rstest]
+        #[case::one_check_past_budget(4, 3)]
+        #[case::never_exits(u32::MAX, 3)]
+        #[case::zero_budget_never_exits(u32::MAX, 0)]
+        fn gives_up_at_budget_when_process_keeps_running(
+            #[case] running_checks: u32,
+            #[case] waits: u32,
+        ) {
+            assert_eq!(wait(running_checks, waits), (false, waits));
         }
     }
 
-    #[test]
-    fn this_process_counts_as_running() {
-        assert!(is_running(Pid::from_u32(std::process::id())));
+    mod is_running {
+        use super::*;
+
+        #[test]
+        fn true_for_own_process() {
+            assert!(is_running(Pid::from_u32(std::process::id())));
+        }
     }
 }

@@ -284,78 +284,140 @@ mod tests {
     use forge_components::tr;
     use forge_storage::Language;
     use forge_transfer::{BackupCategory, BundleSummary};
+    use rstest::rstest;
 
     use super::{ConfirmFacts, RestoreScope, joined_labels};
     use crate::backup_schedule::category_label;
     use crate::test_support::install_language;
 
-    #[test]
-    fn a_bundle_holding_every_part_needs_no_replaced_and_kept_split() {
-        assert_eq!(RestoreScope::of(&BackupCategory::ALL), None);
+    mod restore_scope {
+        use super::*;
+
+        #[test]
+        fn none_for_full_bundle() {
+            assert_eq!(RestoreScope::of(&BackupCategory::ALL), None);
+        }
+
+        #[test]
+        fn splits_partial_bundle_in_canonical_order() {
+            let scope = RestoreScope::of(&[BackupCategory::Overlays, BackupCategory::Database]);
+
+            assert_eq!(
+                scope,
+                Some(RestoreScope {
+                    replaced: vec![BackupCategory::Database, BackupCategory::Overlays],
+                    kept: vec![
+                        BackupCategory::Media,
+                        BackupCategory::Voices,
+                        BackupCategory::Assets,
+                    ],
+                })
+            );
+        }
     }
 
-    #[test]
-    fn a_partial_bundle_splits_every_part_into_replaced_or_kept_in_canonical_order() {
-        let scope = RestoreScope::of(&[BackupCategory::Overlays, BackupCategory::Database]);
+    mod confirm_facts {
+        use super::*;
 
-        assert_eq!(
-            scope,
-            Some(RestoreScope {
-                replaced: vec![BackupCategory::Database, BackupCategory::Overlays],
-                kept: vec![
-                    BackupCategory::Media,
-                    BackupCategory::Voices,
-                    BackupCategory::Assets,
-                ],
-            })
-        );
+        #[test]
+        fn no_scope_for_legacy_bundle() {
+            assert_eq!(
+                ConfirmFacts::of(&BundleSummary::LegacyUnencrypted).scope,
+                None
+            );
+        }
     }
 
-    #[test]
-    fn a_legacy_bundle_shows_no_scope() {
-        assert_eq!(
-            ConfirmFacts::of(&BundleSummary::LegacyUnencrypted).scope,
-            None
-        );
-    }
+    mod scope_lines {
+        use super::*;
 
-    #[test]
-    fn scope_lines_name_exactly_their_own_parts_in_each_locale() {
-        let replaced = [BackupCategory::Database, BackupCategory::Media];
-        let kept = [
+        const REPLACED: [BackupCategory; 2] = [BackupCategory::Database, BackupCategory::Media];
+        const KEPT: [BackupCategory; 3] = [
             BackupCategory::Voices,
             BackupCategory::Overlays,
             BackupCategory::Assets,
         ];
-        for lang in [Language::En, Language::Uk] {
-            install_language(lang);
-            let names = |line: &str, parts: &[BackupCategory]| {
-                parts
-                    .iter()
-                    .all(|part| line.contains(&category_label(*part)))
-            };
-            let unmarked = |text: String| text.replace(crate::test_support::FORMAT_ISOLATES, "");
-            let replaced_line = unmarked(tr!(
-                "restore_confirm_scope_replaced",
-                parts = joined_labels(&replaced)
-            ));
-            let kept_line = unmarked(tr!(
-                "restore_confirm_scope_kept",
-                parts = joined_labels(&kept)
-            ));
 
-            assert!(
-                names(&replaced_line, &replaced)
-                    && !kept
-                        .iter()
-                        .any(|part| replaced_line.contains(&category_label(*part)))
-                    && names(&kept_line, &kept)
-                    && !replaced
-                        .iter()
-                        .any(|part| kept_line.contains(&category_label(*part)))
-                    && !tr!("restore_confirm_subtitle_scoped").starts_with("restore_confirm_"),
-                "{lang:?}: {replaced_line} / {kept_line}"
+        fn unmarked(text: String) -> String {
+            text.replace(crate::test_support::FORMAT_ISOLATES, "")
+        }
+
+        fn replaced_line() -> String {
+            unmarked(tr!(
+                "restore_confirm_scope_replaced",
+                parts = joined_labels(&REPLACED)
+            ))
+        }
+
+        fn kept_line() -> String {
+            unmarked(tr!(
+                "restore_confirm_scope_kept",
+                parts = joined_labels(&KEPT)
+            ))
+        }
+
+        fn names_any(line: &str, parts: &[BackupCategory]) -> Vec<String> {
+            parts
+                .iter()
+                .map(|part| category_label(*part))
+                .filter(|label| line.contains(label.as_str()))
+                .collect()
+        }
+
+        fn misses_any(line: &str, parts: &[BackupCategory]) -> Vec<String> {
+            parts
+                .iter()
+                .map(|part| category_label(*part))
+                .filter(|label| !line.contains(label.as_str()))
+                .collect()
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn replaced_line_names_every_replaced_part(#[case] language: Language) {
+            install_language(language);
+
+            assert_eq!(
+                misses_any(&replaced_line(), &REPLACED),
+                Vec::<String>::new()
             );
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn replaced_line_names_no_kept_part(#[case] language: Language) {
+            install_language(language);
+
+            assert_eq!(names_any(&replaced_line(), &KEPT), Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn kept_line_names_every_kept_part(#[case] language: Language) {
+            install_language(language);
+
+            assert_eq!(misses_any(&kept_line(), &KEPT), Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn kept_line_names_no_replaced_part(#[case] language: Language) {
+            install_language(language);
+
+            assert_eq!(names_any(&kept_line(), &REPLACED), Vec::<String>::new());
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn scoped_subtitle_is_translated(#[case] language: Language) {
+            install_language(language);
+
+            assert!(!tr!("restore_confirm_subtitle_scoped").starts_with("restore_confirm_"));
         }
     }
 }

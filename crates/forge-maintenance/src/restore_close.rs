@@ -274,10 +274,7 @@ mod tests {
         toast_kinds(cx)
     }
 
-    #[gpui::test]
-    fn requesting_a_restore_arms_the_relaunch_and_asks_to_close(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staged = recorded_restore(&h);
+    fn count_close_requests(cx: &mut TestAppContext, h: &Harness) -> Rc<Cell<u32>> {
         let asked = Rc::new(Cell::new(0));
         let sink = Rc::clone(&asked);
         cx.update(|cx| {
@@ -289,213 +286,260 @@ mod tests {
             )
             .detach();
         });
-
-        h.close.update(cx, |close, cx| close.request(staged, cx));
-        cx.run_until_parked();
-
-        assert_eq!((h.exit.restore_is_armed(), asked.get()), (true, 1));
+        asked
     }
 
-    #[gpui::test]
-    fn aborting_the_close_withdraws_the_marker_and_the_staging(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staged = recorded_restore(&h);
+    fn marker_exists(h: &Harness) -> bool {
+        h.data.path().join(RESTORE_MARKER_FILE).exists()
+    }
+
+    fn requested(cx: &mut TestAppContext, h: &Harness) -> std::path::PathBuf {
+        let staged = recorded_restore(h);
         let staging = staged.staging_dir().to_path_buf();
         h.close.update(cx, |close, cx| close.request(staged, cx));
+        staging
+    }
 
-        h.close.update(cx, |close, cx| close.abort(cx));
-        let toasts = settle_withdrawal(cx, &h);
+    mod request {
+        use super::*;
 
-        assert_eq!(
-            (
+        #[gpui::test]
+        fn arms_relaunch(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staged = recorded_restore(&h);
+
+            h.close.update(cx, |close, cx| close.request(staged, cx));
+            cx.run_until_parked();
+
+            assert!(h.exit.restore_is_armed());
+        }
+
+        #[gpui::test]
+        fn emits_close_requested(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staged = recorded_restore(&h);
+            let asked = count_close_requests(cx, &h);
+
+            h.close.update(cx, |close, cx| close.request(staged, cx));
+            cx.run_until_parked();
+
+            assert_eq!(asked.get(), 1);
+        }
+    }
+
+    mod restart {
+        use super::*;
+
+        #[gpui::test]
+        fn arms_relaunch(cx: &mut TestAppContext) {
+            let h = harness(cx);
+
+            h.close.update(cx, |close, cx| close.restart(cx));
+            cx.run_until_parked();
+
+            assert!(h.exit.restore_is_armed());
+        }
+
+        #[gpui::test]
+        fn emits_close_requested(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let asked = count_close_requests(cx, &h);
+
+            h.close.update(cx, |close, cx| close.restart(cx));
+            cx.run_until_parked();
+
+            assert_eq!(asked.get(), 1);
+        }
+
+        #[gpui::test]
+        fn keeps_pending_restore_to_withdraw(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = requested(cx, &h);
+            h.close.update(cx, |close, cx| close.restart(cx));
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            let toasts = settle_withdrawal(cx, &h);
+
+            assert_eq!((toasts, staging.exists()), (vec![ToastKind::Info], false));
+        }
+    }
+
+    mod abort {
+        use super::*;
+
+        #[gpui::test]
+        fn removes_marker(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            settle_withdrawal(cx, &h);
+
+            assert!(!marker_exists(&h));
+        }
+
+        #[gpui::test]
+        fn removes_staging(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            settle_withdrawal(cx, &h);
+
+            assert!(!staging.exists());
+        }
+
+        #[gpui::test]
+        fn shows_info_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+
+            assert_eq!(settle_withdrawal(cx, &h), vec![ToastKind::Info]);
+        }
+
+        #[gpui::test]
+        fn disarms_relaunch(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            settle_withdrawal(cx, &h);
+
+            assert!(h.exit.is_disarmed());
+        }
+
+        #[gpui::test]
+        fn keeps_unrequested_restore(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            recorded_restore(&h);
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            pump(&h.rt);
+            cx.run_until_parked();
+
+            assert_eq!((marker_exists(&h), toast_kinds(cx)), (true, vec![]));
+        }
+
+        #[gpui::test]
+        fn restart_disarms_relaunch(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            recorded_restore(&h);
+            h.close.update(cx, |close, cx| close.restart(cx));
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            pump(&h.rt);
+            cx.run_until_parked();
+
+            assert!(h.exit.is_disarmed());
+        }
+
+        #[gpui::test]
+        fn restart_withdraws_nothing(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            recorded_restore(&h);
+            h.close.update(cx, |close, cx| close.restart(cx));
+
+            h.close.update(cx, |close, cx| close.abort(cx));
+            pump(&h.rt);
+            cx.run_until_parked();
+
+            assert_eq!((marker_exists(&h), toast_kinds(cx)), (true, vec![]));
+        }
+    }
+
+    mod yield_to_update {
+        use super::*;
+
+        #[gpui::test]
+        fn withdraws_pending_restore(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.yield_to_update(cx));
+            settle_withdrawal(cx, &h);
+
+            assert_eq!((marker_exists(&h), staging.exists()), (false, false));
+        }
+
+        #[gpui::test]
+        fn shows_warning(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.yield_to_update(cx));
+            settle_withdrawal(cx, &h);
+            let toasts: Vec<(ToastKind, String)> = cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .map(|toast| (toast.kind, toast.message.to_string()))
+                    .collect()
+            });
+
+            assert_eq!(
                 toasts,
-                h.data.path().join(RESTORE_MARKER_FILE).exists(),
-                staging.exists(),
-            ),
-            (vec![ToastKind::Info], false, false)
-        );
+                vec![(ToastKind::Warn, tr!("restore_close_yielded_to_update"))]
+            );
+        }
+
+        #[gpui::test]
+        fn disarms_pending_restore_relaunch(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            requested(cx, &h);
+
+            h.close.update(cx, |close, cx| close.yield_to_update(cx));
+            settle_withdrawal(cx, &h);
+
+            assert!(h.exit.is_disarmed());
+        }
+
+        #[gpui::test]
+        fn keeps_restart_armed(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            recorded_restore(&h);
+            h.close.update(cx, |close, cx| close.restart(cx));
+
+            h.close.update(cx, |close, cx| close.yield_to_update(cx));
+            pump(&h.rt);
+            cx.run_until_parked();
+
+            assert_eq!(
+                (
+                    h.exit.restore_is_armed(),
+                    marker_exists(&h),
+                    toast_kinds(cx)
+                ),
+                (true, true, vec![])
+            );
+        }
     }
 
-    #[gpui::test]
-    fn aborting_the_close_disarms_the_restore_relaunch(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staged = recorded_restore(&h);
-        h.close.update(cx, |close, cx| close.request(staged, cx));
+    mod scheduled_backups {
+        use super::*;
 
-        h.close.update(cx, |close, cx| close.abort(cx));
-        settle_withdrawal(cx, &h);
-
-        assert!(h.exit.is_disarmed());
-    }
-
-    #[gpui::test]
-    fn aborting_with_nothing_requested_leaves_a_recorded_restore_alone(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        recorded_restore(&h);
-
-        h.close.update(cx, |close, cx| close.abort(cx));
-        pump(&h.rt);
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                h.data.path().join(RESTORE_MARKER_FILE).exists(),
-                toast_kinds(cx)
-            ),
-            (true, vec![])
-        );
-    }
-
-    #[gpui::test]
-    fn restarting_arms_the_relaunch_and_asks_to_close(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let asked = Rc::new(Cell::new(0));
-        let sink = Rc::clone(&asked);
-        cx.update(|cx| {
-            cx.subscribe(
-                &h.close,
-                move |_, event: &RestoreCloseEvent, _| match event {
-                    RestoreCloseEvent::CloseRequested => sink.set(sink.get() + 1),
-                },
-            )
-            .detach();
-        });
-
-        h.close.update(cx, |close, cx| close.restart(cx));
-        cx.run_until_parked();
-
-        assert_eq!((h.exit.restore_is_armed(), asked.get()), (true, 1));
-    }
-
-    #[gpui::test]
-    fn a_restart_requested_over_a_pending_restore_keeps_the_restore_to_withdraw(
-        cx: &mut TestAppContext,
-    ) {
-        let h = harness(cx);
-        let staged = recorded_restore(&h);
-        let staging = staged.staging_dir().to_path_buf();
-        h.close.update(cx, |close, cx| close.request(staged, cx));
-        h.close.update(cx, |close, cx| close.restart(cx));
-
-        h.close.update(cx, |close, cx| close.abort(cx));
-        let toasts = settle_withdrawal(cx, &h);
-
-        assert_eq!((toasts, staging.exists()), (vec![ToastKind::Info], false));
-    }
-
-    #[gpui::test]
-    fn aborting_a_restart_disarms_the_relaunch_and_withdraws_nothing(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        recorded_restore(&h);
-        h.close.update(cx, |close, cx| close.restart(cx));
-
-        h.close.update(cx, |close, cx| close.abort(cx));
-        pump(&h.rt);
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                h.exit.is_disarmed(),
-                h.data.path().join(RESTORE_MARKER_FILE).exists(),
-                toast_kinds(cx)
-            ),
-            (true, true, vec![])
-        );
-    }
-
-    #[gpui::test]
-    fn yielding_to_an_update_withdraws_a_pending_restore_with_a_warning(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staged = recorded_restore(&h);
-        let staging = staged.staging_dir().to_path_buf();
-        h.close.update(cx, |close, cx| close.request(staged, cx));
-
-        h.close.update(cx, |close, cx| close.yield_to_update(cx));
-        settle_withdrawal(cx, &h);
-        let toasts: Vec<(ToastKind, String)> = cx.update(|cx| {
-            cx.global::<Toasts>()
-                .items()
-                .iter()
-                .map(|toast| (toast.kind, toast.message.to_string()))
-                .collect()
-        });
-
-        assert_eq!(
-            (
-                toasts,
-                h.exit.is_disarmed(),
-                h.data.path().join(RESTORE_MARKER_FILE).exists(),
-                staging.exists(),
-            ),
-            (
-                vec![(ToastKind::Warn, tr!("restore_close_yielded_to_update"))],
-                true,
-                false,
-                false
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn yielding_to_an_update_leaves_a_pending_restart_armed(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        recorded_restore(&h);
-        h.close.update(cx, |close, cx| close.restart(cx));
-
-        h.close.update(cx, |close, cx| close.yield_to_update(cx));
-        pump(&h.rt);
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                h.exit.restore_is_armed(),
-                h.data.path().join(RESTORE_MARKER_FILE).exists(),
-                toast_kinds(cx)
-            ),
-            (true, true, vec![])
-        );
-    }
-
-    fn settled_state(
-        h: &Harness,
-        schedule: &GatedSchedule,
-        reached: impl Fn(&ScheduledBackupStatus) -> bool,
-    ) -> ScheduleState {
-        let mut status = schedule.handle.status();
-        h.rt.block_on(async {
-            within_hang_guard(status.wait_for(|status| reached(status)))
-                .await
-                .unwrap()
-                .state
-        })
-    }
-
-    fn idle(status: &ScheduledBackupStatus) -> bool {
-        status.state == ScheduleState::Idle
-    }
-
-    #[gpui::test]
-    fn arming_a_restore_suspends_scheduled_backups(cx: &mut TestAppContext) {
-        let (h, schedule) = scheduled_harness(cx);
-        settled_state(&h, &schedule, idle);
-        let staged = recorded_restore(&h);
-
-        h.close.update(cx, |close, cx| close.request(staged, cx));
-
-        assert_eq!(
-            settled_state(&h, &schedule, |status| status.state != ScheduleState::Idle),
-            ScheduleState::Suspended
-        );
-    }
-
-    #[gpui::test]
-    fn withdrawing_an_armed_restore_resumes_scheduled_backups(cx: &mut TestAppContext) {
         type Withdraw = fn(&mut RestoreClose, &mut gpui::Context<RestoreClose>);
-        let routes: [(&str, Withdraw); 2] = [
-            ("abort", |close, cx| close.abort(cx)),
-            ("yield to update", |close, cx| close.yield_to_update(cx)),
-        ];
-        for (label, withdraw) in routes {
+
+        fn settled_state(
+            h: &Harness,
+            schedule: &GatedSchedule,
+            reached: impl Fn(&ScheduledBackupStatus) -> bool,
+        ) -> ScheduleState {
+            let mut status = schedule.handle.status();
+            h.rt.block_on(async {
+                within_hang_guard(status.wait_for(|status| reached(status)))
+                    .await
+                    .unwrap()
+                    .state
+            })
+        }
+
+        fn idle(status: &ScheduledBackupStatus) -> bool {
+            status.state == ScheduleState::Idle
+        }
+
+        fn state_after_withdraw(cx: &mut TestAppContext, withdraw: Withdraw) -> ScheduleState {
             let (h, schedule) = scheduled_harness(cx);
             settled_state(&h, &schedule, idle);
             let staged = recorded_restore(&h);
@@ -506,12 +550,38 @@ mod tests {
 
             h.close.update(cx, withdraw);
 
+            settled_state(&h, &schedule, |status| {
+                status.state != ScheduleState::Suspended
+            })
+        }
+
+        #[gpui::test]
+        fn suspended_by_request(cx: &mut TestAppContext) {
+            let (h, schedule) = scheduled_harness(cx);
+            settled_state(&h, &schedule, idle);
+            let staged = recorded_restore(&h);
+
+            h.close.update(cx, |close, cx| close.request(staged, cx));
+
             assert_eq!(
-                settled_state(&h, &schedule, |status| {
-                    status.state != ScheduleState::Suspended
-                }),
-                ScheduleState::Idle,
-                "{label}"
+                settled_state(&h, &schedule, |status| status.state != ScheduleState::Idle),
+                ScheduleState::Suspended
+            );
+        }
+
+        #[gpui::test]
+        fn resumed_by_abort(cx: &mut TestAppContext) {
+            assert_eq!(
+                state_after_withdraw(cx, |close, cx| close.abort(cx)),
+                ScheduleState::Idle
+            );
+        }
+
+        #[gpui::test]
+        fn resumed_by_yield_to_update(cx: &mut TestAppContext) {
+            assert_eq!(
+                state_after_withdraw(cx, |close, cx| close.yield_to_update(cx)),
+                ScheduleState::Idle
             );
         }
     }

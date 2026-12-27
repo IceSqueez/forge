@@ -746,6 +746,7 @@ impl Render for PackExportModal {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
     use std::collections::BTreeSet;
 
     use forge_storage::{Language, StorageError};
@@ -753,7 +754,7 @@ mod tests {
     use forge_types::ActionId;
     use gpui::{AppContext, Entity, TestAppContext};
 
-    use super::{Loadable, PackExportModal, action_choices, ordered_roots};
+    use super::{Loadable, PackDraft, PackExportModal, action_choices, ordered_roots};
     use crate::test_support::install_language;
     use crate::test_support::pack_flow::{PackWorld, pack_world, queue_named, seed_queued_action};
     use crate::test_support::{install_presentation, runtime};
@@ -836,38 +837,6 @@ mod tests {
         rig.modal.update(cx, |modal, cx| modal.can_export(cx))
     }
 
-    #[test]
-    fn action_choices_are_listed_alphabetically_ignoring_case() {
-        let rt = runtime();
-        let world = pack_world(&rt);
-        let queue = queue_named("Alerts");
-        for name in ["beta", "Alpha", "gamma", "Delta"] {
-            seed_queued_action(&rt, &world, name, &queue);
-        }
-        let inventory = rt
-            .block_on(load_pack_inventory(world.provider().as_ref()))
-            .unwrap();
-
-        let names: Vec<String> = action_choices(&inventory)
-            .into_iter()
-            .map(|choice| choice.name)
-            .collect();
-
-        assert_eq!(names, ["Alpha", "beta", "Delta", "gamma"]);
-    }
-
-    #[gpui::test]
-    fn the_action_editor_entry_opens_with_its_action_selected_and_resolved(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-
-        assert_eq!(
-            closure_actions(cx, &rig),
-            Some(BTreeSet::from([rig.greeter]))
-        );
-    }
-
     fn failed_source(cx: &mut TestAppContext, rig: &Rig) {
         let failure = forge_ui_base::RepoFailure::from(StorageError::Connection {
             reason: "disk gone".to_owned(),
@@ -876,163 +845,255 @@ mod tests {
             .update(cx, |modal, cx| modal.source_loaded(Err(failure), cx));
     }
 
-    #[gpui::test]
-    fn an_inventory_that_fails_to_load_cannot_be_exported(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-        name_pack(cx, &rig, "Pack");
-        assert!(can_export(cx, &rig));
+    mod action_choices {
+        use super::*;
 
-        failed_source(cx, &rig);
+        #[test]
+        fn sorted_case_insensitively() {
+            let rt = runtime();
+            let world = pack_world(&rt);
+            let queue = queue_named("Alerts");
+            for name in ["beta", "Alpha", "gamma", "Delta"] {
+                seed_queued_action(&rt, &world, name, &queue);
+            }
+            let inventory = rt
+                .block_on(load_pack_inventory(world.provider().as_ref()))
+                .unwrap();
 
-        assert_eq!(closure_actions(cx, &rig), None);
-        assert!(!can_export(cx, &rig));
+            let names: Vec<String> = action_choices(&inventory)
+                .into_iter()
+                .map(|choice| choice.name)
+                .collect();
+
+            assert_eq!(names, ["Alpha", "beta", "Delta", "gamma"]);
+        }
     }
 
-    #[gpui::test]
-    fn a_failed_inventory_keeps_the_text_shown_to_the_user(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
+    mod preselect {
+        use super::*;
 
-        failed_source(cx, &rig);
+        #[gpui::test]
+        fn resolves_closure_of_preselected_action(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
 
-        let shown = crate::test_support::shown_in_english(StorageError::Connection {
-            reason: "disk gone".to_owned(),
-        });
-        assert_eq!(
-            rig.modal.read_with(cx, |modal, _| modal.source.failure()),
-            Some(shown)
-        );
+            assert_eq!(
+                closure_actions(cx, &rig),
+                Some(BTreeSet::from([rig.greeter]))
+            );
+        }
+
+        #[gpui::test]
+        fn drops_missing_action(cx: &mut TestAppContext) {
+            let rig = rig(cx, |_| vec![ActionId::new()]);
+
+            let state = rig.modal.read_with(cx, |modal, _| {
+                (
+                    modal.selected.is_empty(),
+                    modal.closure.is_none(),
+                    modal.resolving.is_some(),
+                )
+            });
+            assert_eq!(state, (true, true, false));
+        }
     }
 
-    #[gpui::test]
-    fn a_preselected_action_that_no_longer_exists_is_dropped(cx: &mut TestAppContext) {
-        let rig = rig(cx, |_| vec![ActionId::new()]);
+    mod failed_inventory {
+        use super::*;
 
-        let state = rig.modal.read_with(cx, |modal, _| {
-            (
-                modal.selected.is_empty(),
-                modal.closure.is_none(),
-                modal.resolving.is_some(),
-            )
-        });
-        assert_eq!(state, (true, true, false));
+        #[gpui::test]
+        fn blocks_export(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+            name_pack(cx, &rig, "Pack");
+            assert!(can_export(cx, &rig));
+
+            failed_source(cx, &rig);
+
+            assert!(!can_export(cx, &rig));
+        }
+
+        #[gpui::test]
+        fn clears_closure(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            failed_source(cx, &rig);
+
+            assert_eq!(closure_actions(cx, &rig), None);
+        }
+
+        #[gpui::test]
+        fn keeps_shown_text(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            failed_source(cx, &rig);
+
+            let shown = crate::test_support::shown_in_english(StorageError::Connection {
+                reason: "disk gone".to_owned(),
+            });
+            assert_eq!(
+                rig.modal.read_with(cx, |modal, _| modal.source.failure()),
+                Some(shown)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn changing_the_selection_holds_export_until_the_new_closure_arrives(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-        name_pack(cx, &rig, "Alerts pack");
+    mod selection {
+        use super::*;
 
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
+        #[gpui::test]
+        fn holds_export_until_closure_arrives(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+            name_pack(cx, &rig, "Alerts pack");
 
-        assert!(!can_export(cx, &rig));
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
+
+            assert!(!can_export(cx, &rig));
+        }
+
+        #[gpui::test]
+        fn grows_closure_on_select(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
+            deliver_closure(cx, &rig);
+
+            assert_eq!(
+                closure_actions(cx, &rig),
+                Some(BTreeSet::from([rig.greeter, rig.farewell]))
+            );
+        }
+
+        #[gpui::test]
+        fn clears_closure_when_last_deselected(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
+
+            let state = rig.modal.read_with(cx, |modal, _| {
+                (modal.closure.is_none(), modal.resolving.is_some())
+            });
+            assert_eq!(state, (true, false));
+        }
     }
 
-    #[gpui::test]
-    fn selecting_another_action_grows_the_closure_summary(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
+    mod closure {
+        use super::*;
 
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
-        deliver_closure(cx, &rig);
+        #[gpui::test]
+        fn discards_result_of_earlier_selection(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
+            let earlier = in_flight_ticket(cx, &rig);
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
+            let stale = PackSelection {
+                actions: BTreeSet::from([rig.greeter]),
+                ..PackSelection::default()
+            };
 
-        assert_eq!(
-            closure_actions(cx, &rig),
-            Some(BTreeSet::from([rig.greeter, rig.farewell]))
-        );
+            rig.modal
+                .update(cx, |modal, cx| modal.resolved(earlier, Ok(stale), cx));
+            let still_resolving = rig
+                .modal
+                .read_with(cx, |modal, _| modal.resolving.is_some());
+            deliver_closure(cx, &rig);
+
+            assert_eq!(
+                (still_resolving, closure_actions(cx, &rig)),
+                (true, Some(BTreeSet::from([rig.greeter, rig.farewell])))
+            );
+        }
+
+        fn fail_closure(cx: &mut TestAppContext, rig: &Rig) -> forge_ui_base::RepoFailure {
+            name_pack(cx, rig, "Alerts pack");
+            rig.modal
+                .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
+            let ticket = in_flight_ticket(cx, rig);
+            let failure = forge_ui_base::RepoFailure::operation("unreadable action");
+            rig.modal.update(cx, |modal, cx| {
+                modal.resolved(ticket, Err(failure.clone()), cx)
+            });
+            failure
+        }
+
+        #[gpui::test]
+        fn failure_blocks_export(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            fail_closure(cx, &rig);
+
+            assert!(!can_export(cx, &rig));
+        }
+
+        #[gpui::test]
+        fn failure_keeps_reason(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
+
+            let failure = fail_closure(cx, &rig);
+
+            let kept = rig
+                .modal
+                .read_with(cx, |modal, _| modal.closure_failure.clone());
+            assert_eq!(kept, Some(crate::test_support::shown_in_english(failure)));
+        }
     }
 
-    #[gpui::test]
-    fn deselecting_the_last_action_clears_the_closure_summary(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
+    mod can_export {
+        use rstest::rstest;
 
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
+        use super::*;
 
-        let state = rig.modal.read_with(cx, |modal, _| {
-            (modal.closure.is_none(), modal.resolving.is_some())
-        });
-        assert_eq!(state, (true, false));
+        #[rstest]
+        #[case::blank_name(true, "   ")]
+        #[case::no_action_selected(false, "Alerts pack")]
+        fn refused(#[case] preselect_greeter: bool, #[case] name: &'static str) {
+            in_test_app(move |cx| {
+                let rig = rig(cx, |greeter| {
+                    if preselect_greeter {
+                        vec![greeter]
+                    } else {
+                        Vec::new()
+                    }
+                });
+
+                name_pack(cx, &rig, name);
+
+                assert!(!can_export(cx, &rig));
+            });
+        }
     }
 
-    #[gpui::test]
-    fn a_closure_result_for_an_earlier_selection_is_discarded(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
-        let earlier = in_flight_ticket(cx, &rig);
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.greeter, cx));
-        let stale = PackSelection {
-            actions: BTreeSet::from([rig.greeter]),
-            ..PackSelection::default()
-        };
+    mod take_draft {
+        use super::*;
 
-        rig.modal
-            .update(cx, |modal, cx| modal.resolved(earlier, Ok(stale), cx));
-        let still_resolving = rig
-            .modal
-            .read_with(cx, |modal, _| modal.resolving.is_some());
-        deliver_closure(cx, &rig);
+        fn take_named_draft(cx: &mut TestAppContext, rig: &Rig) -> PackDraft {
+            name_pack(cx, rig, "  Alerts pack  ");
+            rig.modal
+                .update(cx, |modal, cx| modal.take_draft(cx))
+                .expect("a named pack with a selected action exports")
+        }
 
-        assert_eq!(
-            (still_resolving, closure_actions(cx, &rig)),
-            (true, Some(BTreeSet::from([rig.greeter, rig.farewell])))
-        );
-    }
+        #[gpui::test]
+        fn trims_name(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
 
-    #[gpui::test]
-    fn a_failed_closure_blocks_export_and_keeps_the_reason(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-        name_pack(cx, &rig, "Alerts pack");
-        rig.modal
-            .update(cx, |modal, cx| modal.toggle(rig.farewell, cx));
-        let ticket = in_flight_ticket(cx, &rig);
-        let failure = forge_ui_base::RepoFailure::operation("unreadable action");
-        let shown = crate::test_support::shown_in_english(failure.clone());
+            let draft = take_named_draft(cx, &rig);
 
-        rig.modal
-            .update(cx, |modal, cx| modal.resolved(ticket, Err(failure), cx));
+            assert_eq!(draft.metadata.name, "Alerts pack");
+        }
 
-        let failure = rig
-            .modal
-            .read_with(cx, |modal, _| modal.closure_failure.clone());
-        assert_eq!((can_export(cx, &rig), failure), (false, Some(shown)));
-    }
+        #[gpui::test]
+        fn carries_closure(cx: &mut TestAppContext) {
+            let rig = rig(cx, |greeter| vec![greeter]);
 
-    #[gpui::test]
-    fn export_is_refused_while_the_pack_name_is_blank(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
+            let draft = take_named_draft(cx, &rig);
 
-        name_pack(cx, &rig, "   ");
-
-        assert!(!can_export(cx, &rig));
-    }
-
-    #[gpui::test]
-    fn export_is_refused_with_no_action_selected(cx: &mut TestAppContext) {
-        let rig = rig(cx, |_| Vec::new());
-
-        name_pack(cx, &rig, "Alerts pack");
-
-        assert!(!can_export(cx, &rig));
-    }
-
-    #[gpui::test]
-    fn the_draft_carries_the_trimmed_name_and_the_resolved_closure(cx: &mut TestAppContext) {
-        let rig = rig(cx, |greeter| vec![greeter]);
-        name_pack(cx, &rig, "  Alerts pack  ");
-
-        let draft = rig
-            .modal
-            .update(cx, |modal, cx| modal.take_draft(cx))
-            .expect("a named pack with a selected action exports");
-
-        assert_eq!(
-            (draft.metadata.name.as_str(), draft.selection.actions),
-            ("Alerts pack", BTreeSet::from([rig.greeter]))
-        );
+            assert_eq!(draft.selection.actions, BTreeSet::from([rig.greeter]));
+        }
     }
 }

@@ -839,6 +839,7 @@ impl Render for PackImportModal {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
@@ -935,191 +936,276 @@ mod tests {
         log
     }
 
-    #[test]
-    fn carried_choices_land_on_matching_keys_and_untouched_items_keep_their_defaults() {
-        let previous_source = reimported_into_its_source();
-        let mut previous = previous_source.plan.clone();
-        previous
-            .set_resolution(&previous_source.action, PackResolution::Replace)
-            .unwrap();
-        let mut fresh = previous_source.plan.clone();
+    mod carry_choices {
+        use super::*;
 
-        carry_choices(&previous, &mut fresh);
+        fn carry_replaced_action() -> (Planned, PackImportPlan) {
+            let planned = reimported_into_its_source();
+            let mut previous = planned.plan.clone();
+            previous
+                .set_resolution(&planned.action, PackResolution::Replace)
+                .unwrap();
+            let mut fresh = planned.plan.clone();
+            carry_choices(&previous, &mut fresh);
+            (planned, fresh)
+        }
 
-        assert_eq!(
-            (
-                resolution_of(&fresh, &previous_source.action),
-                resolution_of(&fresh, &previous_source.queue),
-            ),
-            (Some(PackResolution::Replace), Some(PackResolution::Skip))
-        );
+        #[test]
+        fn applies_matching_keys() {
+            let (planned, fresh) = carry_replaced_action();
+
+            assert_eq!(
+                resolution_of(&fresh, &planned.action),
+                Some(PackResolution::Replace)
+            );
+        }
+
+        #[test]
+        fn keeps_defaults_for_untouched() {
+            let (planned, fresh) = carry_replaced_action();
+
+            assert_eq!(
+                resolution_of(&fresh, &planned.queue),
+                Some(PackResolution::Skip)
+            );
+        }
+
+        #[test]
+        fn drops_choice_without_conflict() {
+            let planned = reimported_into_its_source();
+            let mut previous = planned.plan.clone();
+            previous
+                .set_resolution(&planned.action, PackResolution::Replace)
+                .unwrap();
+            let empty_target = pack_world(&planned.rt);
+            let (_staged, mut fresh) = stage_into(&planned.rt, &empty_target, &planned.bundle);
+            let untouched = fresh.clone();
+
+            carry_choices(&previous, &mut fresh);
+
+            assert_eq!(fresh, untouched);
+        }
     }
 
-    #[test]
-    fn a_carried_choice_for_an_item_that_no_longer_conflicts_is_dropped() {
-        let planned = reimported_into_its_source();
-        let mut previous = planned.plan.clone();
-        previous
-            .set_resolution(&planned.action, PackResolution::Replace)
-            .unwrap();
-        let empty_target = pack_world(&planned.rt);
-        let (_staged, mut fresh) = stage_into(&planned.rt, &empty_target, &planned.bundle);
-        let untouched = fresh.clone();
+    mod grouped_items {
+        use super::*;
 
-        carry_choices(&previous, &mut fresh);
+        #[test]
+        fn uses_display_order() {
+            let planned = reimported_into_its_source();
 
-        assert_eq!(fresh, untouched);
+            let kinds: Vec<PackItemKind> = grouped_items(&planned.plan)
+                .iter()
+                .map(|group| group.kind)
+                .collect();
+
+            assert_eq!(kinds, vec![PackItemKind::Action, PackItemKind::Queue]);
+        }
     }
 
-    #[test]
-    fn the_preview_groups_items_in_display_order_regardless_of_plan_order() {
-        let planned = reimported_into_its_source();
+    mod choose_for_all {
+        use super::*;
 
-        let kinds: Vec<PackItemKind> = grouped_items(&planned.plan)
-            .iter()
-            .map(|group| group.kind)
-            .collect();
+        fn choose_replace_for_all(
+            cx: &mut TestAppContext,
+            planned: &Planned,
+        ) -> Entity<PackImportModal> {
+            let modal = mount(cx, planned.plan.clone());
+            modal.update(cx, |modal, cx| {
+                modal.choose_for_all(PackResolution::Replace, cx)
+            });
+            modal
+        }
 
-        assert_eq!(kinds, vec![PackItemKind::Action, PackItemKind::Queue]);
+        #[gpui::test]
+        fn covers_every_conflict(cx: &mut TestAppContext) {
+            let planned = reimported_into_its_source();
+
+            let modal = choose_replace_for_all(cx, &planned);
+
+            let (action, queue, shared) = modal.read_with(cx, |modal, _| {
+                (
+                    resolution_of(modal.plan(), &planned.action),
+                    resolution_of(modal.plan(), &planned.queue),
+                    modal.shared_resolution(),
+                )
+            });
+            let replace = Some(PackResolution::Replace);
+            assert_eq!((action, queue, shared), (replace, replace, replace));
+        }
+
+        #[gpui::test]
+        fn shared_resolution_cleared_by_single_choice(cx: &mut TestAppContext) {
+            let planned = reimported_into_its_source();
+            let modal = choose_replace_for_all(cx, &planned);
+
+            modal.update(cx, |modal, cx| {
+                modal.choose(&planned.queue, PackResolution::Skip, cx)
+            });
+
+            let shared = modal.read_with(cx, |modal, _| modal.shared_resolution());
+            assert_eq!(shared, None);
+        }
     }
 
-    #[gpui::test]
-    fn choosing_for_all_covers_every_conflict_and_reports_one_shared_choice(
-        cx: &mut TestAppContext,
-    ) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
+    mod executable_lines {
+        use super::*;
 
-        modal.update(cx, |modal, cx| {
-            modal.choose_for_all(PackResolution::Replace, cx)
-        });
+        #[test]
+        fn groups_overlay_files_per_overlay_after_other_content() {
+            install_language(Language::En);
+            let source = |overlay: &str, file: &str| ExecutableContent::OverlaySource {
+                overlay: overlay.to_owned(),
+                file: file.to_owned(),
+            };
 
-        let (action, queue, shared) = modal.read_with(cx, |modal, _| {
-            (
-                resolution_of(modal.plan(), &planned.action),
-                resolution_of(modal.plan(), &planned.queue),
-                modal.shared_resolution(),
-            )
-        });
-        let replace = Some(PackResolution::Replace);
-        assert_eq!((action, queue, shared), (replace, replace, replace));
+            let lines = executable_lines(&[
+                source("Follow", "index.html"),
+                source("Raid", "index.html"),
+                source("Follow", "overlay.js"),
+                ExecutableContent::Script {
+                    name: "greet".to_owned(),
+                },
+            ]);
 
-        modal.update(cx, |modal, cx| {
-            modal.choose(&planned.queue, PackResolution::Skip, cx)
-        });
-        let shared = modal.read_with(cx, |modal, _| modal.shared_resolution());
-        assert_eq!(shared, None);
+            assert_eq!(lines.len(), 3, "{lines:?}");
+            assert!(lines[0].contains("greet"), "{lines:?}");
+            assert!(
+                lines[1].contains("Follow") && lines[1].contains("index.html, overlay.js"),
+                "{lines:?}"
+            );
+            assert!(
+                lines[2].contains("Raid") && !lines[2].contains("overlay.js"),
+                "{lines:?}"
+            );
+        }
     }
 
-    #[test]
-    fn overlay_files_share_one_line_per_overlay_after_the_other_runnable_content() {
-        install_language(Language::En);
-        let source = |overlay: &str, file: &str| ExecutableContent::OverlaySource {
-            overlay: overlay.to_owned(),
-            file: file.to_owned(),
-        };
+    mod choose {
+        use super::*;
 
-        let lines = executable_lines(&[
-            source("Follow", "index.html"),
-            source("Raid", "index.html"),
-            source("Follow", "overlay.js"),
-            ExecutableContent::Script {
-                name: "greet".to_owned(),
-            },
-        ]);
+        #[gpui::test]
+        fn ignored_while_applying(cx: &mut TestAppContext) {
+            let planned = reimported_into_its_source();
+            let modal = mount(cx, planned.plan.clone());
 
-        assert_eq!(lines.len(), 3, "{lines:?}");
-        assert!(lines[0].contains("greet"), "{lines:?}");
-        assert!(
-            lines[1].contains("Follow") && lines[1].contains("index.html, overlay.js"),
-            "{lines:?}"
-        );
-        assert!(
-            lines[2].contains("Raid") && !lines[2].contains("overlay.js"),
-            "{lines:?}"
-        );
+            modal.update(cx, |modal, cx| {
+                modal.begin_apply(cx);
+                modal.choose(&planned.action, PackResolution::Replace, cx);
+            });
+
+            let chosen =
+                modal.read_with(cx, |modal, _| resolution_of(modal.plan(), &planned.action));
+            assert_eq!(chosen, Some(PackResolution::Skip));
+        }
+
+        #[gpui::test]
+        fn clears_error_after_failure(cx: &mut TestAppContext) {
+            let planned = reimported_into_its_source();
+            let modal = mount(cx, planned.plan.clone());
+            modal.update(cx, |modal, cx| modal.fail("disk full".to_owned(), cx));
+
+            modal.update(cx, |modal, cx| {
+                modal.choose(&planned.action, PackResolution::Replace, cx)
+            });
+
+            let state = modal.read_with(cx, |modal, _| {
+                (
+                    modal.failure.clone(),
+                    resolution_of(modal.plan(), &planned.action),
+                )
+            });
+            assert_eq!(state, (None, Some(PackResolution::Replace)));
+        }
     }
 
-    #[gpui::test]
-    fn a_choice_made_while_applying_is_ignored(cx: &mut TestAppContext) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
+    mod fail {
+        use super::*;
 
-        modal.update(cx, |modal, cx| {
-            modal.begin_apply(cx);
-            modal.choose(&planned.action, PackResolution::Replace, cx);
-        });
+        fn fail_while_applying(cx: &mut TestAppContext) -> Entity<PackImportModal> {
+            let planned = reimported_into_its_source();
+            let modal = mount(cx, planned.plan.clone());
+            modal.update(cx, |modal, cx| {
+                modal.begin_apply(cx);
+                modal.fail("disk full".to_owned(), cx);
+            });
+            modal
+        }
 
-        let chosen = modal.read_with(cx, |modal, _| resolution_of(modal.plan(), &planned.action));
-        assert_eq!(chosen, Some(PackResolution::Skip));
+        #[gpui::test]
+        fn shows_error(cx: &mut TestAppContext) {
+            let modal = fail_while_applying(cx);
+
+            let failure = modal.read_with(cx, |modal, _| modal.failure.clone());
+            assert_eq!(failure, Some("disk full".to_owned()));
+        }
+
+        #[gpui::test]
+        fn unlocks_choices(cx: &mut TestAppContext) {
+            let modal = fail_while_applying(cx);
+
+            assert!(!modal.read_with(cx, |modal, _| modal.is_applying()));
+        }
     }
 
-    #[gpui::test]
-    fn a_failed_apply_shows_the_error_and_unlocks_the_choices(cx: &mut TestAppContext) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
+    mod applying {
+        use rstest::rstest;
 
-        modal.update(cx, |modal, cx| {
-            modal.begin_apply(cx);
-            modal.fail("disk full".to_owned(), cx);
-        });
+        use super::*;
 
-        let state = modal.read_with(cx, |modal, _| (modal.is_applying(), modal.failure.clone()));
-        assert_eq!(state, (false, Some("disk full".to_owned())));
+        type Request = fn(&mut PackImportModal, &mut gpui::Context<PackImportModal>);
+
+        #[rstest]
+        #[case::confirm(PackImportModal::confirm)]
+        #[case::cancel(PackImportModal::cancel)]
+        fn swallows_request(#[case] request: Request) {
+            in_test_app(move |cx| {
+                let planned = reimported_into_its_source();
+                let modal = mount(cx, planned.plan.clone());
+                let log = event_log(cx, &modal);
+
+                modal.update(cx, |modal, cx| {
+                    modal.begin_apply(cx);
+                    request(modal, cx);
+                });
+                cx.run_until_parked();
+
+                assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+            });
+        }
     }
 
-    #[gpui::test]
-    fn changing_a_choice_after_a_failure_clears_the_error(cx: &mut TestAppContext) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
-        modal.update(cx, |modal, cx| modal.fail("disk full".to_owned(), cx));
+    mod replan {
+        use super::*;
 
-        modal.update(cx, |modal, cx| {
-            modal.choose(&planned.action, PackResolution::Replace, cx)
-        });
+        fn replan_while_applying(
+            cx: &mut TestAppContext,
+        ) -> (Entity<PackImportModal>, PackImportPlan) {
+            let planned = reimported_into_its_source();
+            let modal = mount(cx, planned.plan.clone());
+            let mut replanned = planned.plan.clone();
+            replanned
+                .set_resolution(&planned.queue, PackResolution::Replace)
+                .unwrap();
+            modal.update(cx, |modal, cx| {
+                modal.begin_apply(cx);
+                modal.replan(replanned.clone(), cx);
+            });
+            (modal, replanned)
+        }
 
-        let state = modal.read_with(cx, |modal, _| {
-            (
-                modal.failure.clone(),
-                resolution_of(modal.plan(), &planned.action),
-            )
-        });
-        assert_eq!(state, (None, Some(PackResolution::Replace)));
-    }
+        #[gpui::test]
+        fn replaces_plan(cx: &mut TestAppContext) {
+            let (modal, replanned) = replan_while_applying(cx);
 
-    #[gpui::test]
-    fn confirm_and_cancel_are_swallowed_while_applying(cx: &mut TestAppContext) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
-        let log = event_log(cx, &modal);
+            assert!(modal.read_with(cx, |modal, _| modal.plan() == &replanned));
+        }
 
-        modal.update(cx, |modal, cx| {
-            modal.begin_apply(cx);
-            modal.confirm(cx);
-            modal.cancel(cx);
-        });
-        cx.run_until_parked();
+        #[gpui::test]
+        fn unlocks_choices(cx: &mut TestAppContext) {
+            let (modal, _) = replan_while_applying(cx);
 
-        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
-    }
-
-    #[gpui::test]
-    fn a_replan_replaces_the_plan_and_unlocks_the_choices(cx: &mut TestAppContext) {
-        let planned = reimported_into_its_source();
-        let modal = mount(cx, planned.plan.clone());
-        let mut replanned = planned.plan.clone();
-        replanned
-            .set_resolution(&planned.queue, PackResolution::Replace)
-            .unwrap();
-
-        modal.update(cx, |modal, cx| {
-            modal.begin_apply(cx);
-            modal.replan(replanned.clone(), cx);
-        });
-
-        let state = modal.read_with(cx, |modal, _| {
-            (modal.is_applying(), modal.plan() == &replanned)
-        });
-        assert_eq!(state, (false, true));
+            assert!(!modal.read_with(cx, |modal, _| modal.is_applying()));
+        }
     }
 }

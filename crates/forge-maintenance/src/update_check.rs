@@ -295,134 +295,82 @@ mod tests {
         plan_update, update_candidate,
     };
 
-    #[test]
-    fn the_manifest_version_and_repository_both_feed_the_check() {
-        assert!(
-            parse_version(CURRENT_VERSION).is_some(),
-            "unparseable {CURRENT_VERSION:?}",
-        );
-        assert!(
-            GithubRepo::parse(REPO_URL)
-                .and_then(|repo| repo.release_page_url(CURRENT_VERSION))
-                .is_some(),
-            "no release page url from {REPO_URL:?}",
-        );
-    }
+    mod manifest {
+        use super::*;
 
-    #[test]
-    fn plan_update_stays_silent_for_a_release_that_is_not_newer_or_was_already_reported() {
-        for (label, current, latest, installable, rolled_back, reported) in [
-            ("same version", "0.5.4", "0.5.4", true, None, None),
-            ("older release", "0.5.4", "0.5.2", true, None, None),
-            ("unparseable current", "nightly", "0.5.4", true, None, None),
-            ("unparseable latest", "0.5.2", "latest", true, None, None),
-            (
-                "reported the latest",
-                "0.5.2",
-                "v0.5.4",
-                true,
-                None,
-                Some("0.5.4"),
-            ),
-            (
-                "reported a newer one",
-                "0.5.2",
-                "0.5.4",
-                true,
-                None,
-                Some("v0.6.0"),
-            ),
-            (
-                "reported the latest while not installable",
-                "0.5.2",
-                "0.5.4",
-                false,
-                None,
-                Some("0.5.4"),
-            ),
-            (
-                "reported the latest that also rolled back",
-                "0.5.2",
-                "0.5.4",
-                true,
-                Some("0.5.4"),
-                Some("0.5.4"),
-            ),
-        ] {
-            assert_eq!(
-                plan_update(current, latest, installable, rolled_back, reported),
-                None,
-                "{label}",
+        #[test]
+        fn current_version_parses() {
+            assert!(parse_version(CURRENT_VERSION).is_some());
+        }
+
+        #[test]
+        fn repo_url_yields_release_page() {
+            assert!(
+                GithubRepo::parse(REPO_URL)
+                    .and_then(|repo| repo.release_page_url(CURRENT_VERSION))
+                    .is_some()
             );
         }
     }
 
-    #[test]
-    fn plan_update_downloads_only_an_installable_release_that_has_not_rolled_back() {
-        for (label, installable, rolled_back, reported, expected) in [
-            ("installable", true, None, None, UpdatePlan::Download),
-            ("not installable", false, None, None, UpdatePlan::Offer),
-            (
-                "rolled back the latest",
-                true,
-                Some("0.5.4"),
-                None,
-                UpdatePlan::Offer,
-            ),
-            (
-                "rolled back the latest under a v tag",
-                true,
-                Some("v0.5.4"),
-                None,
-                UpdatePlan::Offer,
-            ),
-            (
-                "rolled back a newer one",
-                true,
-                Some("0.6.0"),
-                None,
-                UpdatePlan::Offer,
-            ),
-            (
-                "rolled back an older one",
-                true,
-                Some("0.5.3"),
-                None,
-                UpdatePlan::Download,
-            ),
-            (
-                "unparseable rolled back version",
-                true,
-                Some("broken"),
-                None,
-                UpdatePlan::Download,
-            ),
-            (
-                "rolled back an older one while not installable",
-                false,
-                Some("0.5.3"),
-                None,
-                UpdatePlan::Offer,
-            ),
-            (
-                "reported an older one",
-                true,
-                None,
-                Some("0.5.3"),
-                UpdatePlan::Download,
-            ),
-            (
-                "reported an older one while not installable",
-                false,
-                None,
-                Some("0.5.3"),
-                UpdatePlan::Offer,
-            ),
-        ] {
+    mod plan_update {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::same_version("0.5.4", "0.5.4", true, None, None)]
+        #[case::older_release("0.5.4", "0.5.2", true, None, None)]
+        #[case::unparseable_current("nightly", "0.5.4", true, None, None)]
+        #[case::unparseable_latest("0.5.2", "latest", true, None, None)]
+        #[case::reported_latest("0.5.2", "v0.5.4", true, None, Some("0.5.4"))]
+        #[case::reported_newer("0.5.2", "0.5.4", true, None, Some("v0.6.0"))]
+        #[case::reported_latest_not_installable("0.5.2", "0.5.4", false, None, Some("0.5.4"))]
+        #[case::reported_latest_rolled_back("0.5.2", "0.5.4", true, Some("0.5.4"), Some("0.5.4"))]
+        fn silent_when_release_not_newer_or_already_reported(
+            #[case] current: &str,
+            #[case] latest: &str,
+            #[case] installable: bool,
+            #[case] rolled_back: Option<&str>,
+            #[case] reported: Option<&str>,
+        ) {
+            assert_eq!(
+                plan_update(current, latest, installable, rolled_back, reported),
+                None
+            );
+        }
+
+        #[rstest]
+        #[case::installable(true, None, None)]
+        #[case::rolled_back_older(true, Some("0.5.3"), None)]
+        #[case::unparseable_rolled_back(true, Some("broken"), None)]
+        #[case::reported_older(true, None, Some("0.5.3"))]
+        fn downloads_installable_release_not_rolled_back(
+            #[case] installable: bool,
+            #[case] rolled_back: Option<&str>,
+            #[case] reported: Option<&str>,
+        ) {
             assert_eq!(
                 plan_update("0.5.2", "0.5.4", installable, rolled_back, reported),
-                Some(expected),
-                "{label}",
+                Some(UpdatePlan::Download)
+            );
+        }
+
+        #[rstest]
+        #[case::not_installable(false, None, None)]
+        #[case::rolled_back_latest(true, Some("0.5.4"), None)]
+        #[case::rolled_back_latest_v_tag(true, Some("v0.5.4"), None)]
+        #[case::rolled_back_newer(true, Some("0.6.0"), None)]
+        #[case::rolled_back_older_not_installable(false, Some("0.5.3"), None)]
+        #[case::reported_older_not_installable(false, None, Some("0.5.3"))]
+        fn offers_release_not_installable_or_rolled_back(
+            #[case] installable: bool,
+            #[case] rolled_back: Option<&str>,
+            #[case] reported: Option<&str>,
+        ) {
+            assert_eq!(
+                plan_update("0.5.2", "0.5.4", installable, rolled_back, reported),
+                Some(UpdatePlan::Offer)
             );
         }
     }
@@ -465,91 +413,97 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn a_signed_offer_for_an_updatable_install_targets_the_matching_artifact() {
-        let candidate = update_candidate(
+    fn unsigned() -> FoundUpdate {
+        FoundUpdate::Unsigned(PublishedRelease {
+            tag: "v0.9.0".to_owned(),
+            page_url: OFFER_PAGE.to_owned(),
+        })
+    }
+
+    mod update_candidate {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn targets_matching_artifact_for_signed_offer_to_updatable_install() {
+            let candidate = update_candidate(
+                signed(linux_offer()),
+                &appimage_install(),
+                Some(Platform::LinuxX64),
+            );
+
+            let target = candidate.install.map(|target| target.artifact);
+            assert_eq!(
+                target,
+                Some(artifact(Platform::LinuxX64, ArtifactKind::AppImage))
+            );
+        }
+
+        #[rstest]
+        #[case::unsigned_release(unsigned(), appimage_install(), Some(Platform::LinuxX64))]
+        #[case::manual_only_install(
             signed(linux_offer()),
-            &appimage_install(),
-            Some(Platform::LinuxX64),
-        );
-
-        let target = candidate.install.map(|target| target.artifact);
-        assert_eq!(
-            target,
-            Some(artifact(Platform::LinuxX64, ArtifactKind::AppImage))
-        );
-    }
-
-    #[test]
-    fn every_other_combination_falls_back_to_a_download_link() {
-        let unsigned = FoundUpdate::Unsigned(PublishedRelease {
-            tag: "v0.9.0".to_owned(),
-            page_url: OFFER_PAGE.to_owned(),
-        });
-        for (label, found, install, platform) in [
-            (
-                "unsigned release",
-                unsigned,
-                appimage_install(),
-                Some(Platform::LinuxX64),
-            ),
-            (
-                "manual-only install",
-                signed(linux_offer()),
-                InstallKind::ManualOnly(ManualReason::LinuxPackageManaged),
-                Some(Platform::LinuxX64),
-            ),
-            (
-                "unknown platform",
-                signed(linux_offer()),
-                appimage_install(),
-                None,
-            ),
-            (
-                "no artifact for this platform",
-                signed(vec![artifact(Platform::WindowsX64, ArtifactKind::AppImage)]),
-                appimage_install(),
-                Some(Platform::LinuxX64),
-            ),
-            (
-                "no artifact of this install kind",
-                signed(vec![artifact(Platform::LinuxX64, ArtifactKind::Msi)]),
-                appimage_install(),
-                Some(Platform::LinuxX64),
-            ),
-            (
-                "empty manifest",
-                signed(Vec::new()),
-                appimage_install(),
-                Some(Platform::LinuxX64),
-            ),
-        ] {
+            InstallKind::ManualOnly(ManualReason::LinuxPackageManaged),
+            Some(Platform::LinuxX64)
+        )]
+        #[case::unknown_platform(signed(linux_offer()), appimage_install(), None)]
+        #[case::no_artifact_for_platform(
+            signed(vec![artifact(Platform::WindowsX64, ArtifactKind::AppImage)]),
+            appimage_install(),
+            Some(Platform::LinuxX64)
+        )]
+        #[case::no_artifact_of_install_kind(
+            signed(vec![artifact(Platform::LinuxX64, ArtifactKind::Msi)]),
+            appimage_install(),
+            Some(Platform::LinuxX64)
+        )]
+        #[case::empty_manifest(signed(Vec::new()), appimage_install(), Some(Platform::LinuxX64))]
+        fn falls_back_to_release_page_without_install_target(
+            #[case] found: FoundUpdate,
+            #[case] install: InstallKind,
+            #[case] platform: Option<Platform>,
+        ) {
             let candidate = update_candidate(found, &install, platform);
-            assert_eq!(candidate.install, None, "{label}");
-            assert_eq!(candidate.release_page, OFFER_PAGE, "{label}");
+
+            assert_eq!(
+                (candidate.install, candidate.release_page.as_str()),
+                (None, OFFER_PAGE)
+            );
+        }
+
+        #[test]
+        fn shows_same_version_for_signed_and_unsigned_offer() {
+            let install = appimage_install();
+
+            assert_eq!(
+                update_candidate(unsigned(), &install, None).version,
+                update_candidate(signed(linux_offer()), &install, None).version,
+            );
         }
     }
 
-    #[test]
-    fn display_version_drops_the_tag_prefix_and_surrounding_space() {
-        for raw in ["v0.9.0", " 0.9.0 ", "0.9.0", " v0.9.0\n"] {
-            assert_eq!(display_version(raw), "0.9.0", "{raw:?}");
+    mod found_update_version {
+        use super::*;
+
+        #[test]
+        fn same_for_signed_and_unsigned_offer() {
+            assert_eq!(unsigned().version(), signed(linux_offer()).version());
         }
     }
 
-    #[test]
-    fn signed_and_unsigned_offers_of_one_release_show_the_same_version() {
-        let unsigned = FoundUpdate::Unsigned(PublishedRelease {
-            tag: "v0.9.0".to_owned(),
-            page_url: OFFER_PAGE.to_owned(),
-        });
-        let signed = signed(linux_offer());
+    mod display_version {
+        use rstest::rstest;
 
-        assert_eq!(unsigned.version(), signed.version());
-        let install = appimage_install();
-        assert_eq!(
-            update_candidate(unsigned, &install, None).version,
-            update_candidate(signed, &install, None).version,
-        );
+        use super::*;
+
+        #[rstest]
+        #[case::v_prefix("v0.9.0")]
+        #[case::padded(" 0.9.0 ")]
+        #[case::plain("0.9.0")]
+        #[case::padded_v_prefix_newline(" v0.9.0\n")]
+        fn drops_tag_prefix_and_padding(#[case] raw: &str) {
+            assert_eq!(display_version(raw), "0.9.0");
+        }
     }
 }

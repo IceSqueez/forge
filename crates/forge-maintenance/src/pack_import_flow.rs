@@ -442,6 +442,7 @@ impl Render for PackImportFlow {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
     use std::path::PathBuf;
     use std::time::Duration;
 
@@ -573,66 +574,12 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_planning_failure_returns_to_idle_with_an_error_toast(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        rig.flow.update(cx, |flow, cx| {
-            flow.step = PackImportStep::Planning;
-            flow.planned(Err(forge_ui_base::RepoFailure::operation("not a pack")), cx);
-        });
-
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!((step(cx, &rig), kinds), ("idle", vec![ToastKind::Error]));
+    fn kinds(cx: &mut TestAppContext) -> Vec<ToastKind> {
+        toasts(cx).into_iter().map(|toast| toast.0).collect()
     }
 
-    #[gpui::test]
-    fn cancelling_the_preview_discards_the_staged_pack(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
-
-        rig.flow.update(cx, |flow, cx| flow.cancel(cx));
-        settle_until(cx, &rig.rt, |_| !staging.exists());
-
-        assert_eq!(step(cx, &rig), "idle");
-    }
-
-    #[gpui::test]
-    fn dropping_the_flow_mid_preview_discards_the_staged_pack(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
-        let Rig { rt, world, flow } = rig;
-
-        cx.update(move |_| drop(flow));
-        pump_until(&rt, || !staging.exists());
-        drop(world);
-    }
-
-    #[gpui::test]
-    fn confirming_the_preview_applies_the_pack_and_discards_staging(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
-        let imported = std::rc::Rc::new(std::cell::Cell::new(false));
-        let seen = std::rc::Rc::clone(&imported);
-        cx.update(|cx| {
-            cx.subscribe(&rig.flow, move |_, _: &PackImported, _| seen.set(true))
-                .detach();
-        });
-
-        rig.flow.update(cx, |flow, cx| flow.apply(cx));
-        settle_until(cx, &rig.rt, |cx| {
-            step(cx, &rig) == "idle" && !staging.exists()
-        });
-
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!((kinds, imported.get()), (vec![ToastKind::Success], true));
-    }
-
-    #[gpui::test]
-    fn a_failed_apply_shows_the_error_in_the_modal_and_keeps_staging(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
-        let staged = take_staged_as_apply_does(cx, &rig);
-
+    fn fail_apply(cx: &mut TestAppContext, rig: &Rig) {
+        let staged = take_staged_as_apply_does(cx, rig);
         rig.flow.update(cx, |flow, cx| {
             flow.applied(
                 Applied::Failed {
@@ -642,268 +589,431 @@ mod tests {
                 cx,
             )
         });
-
-        let (applying, failure, _) = modal_state(cx, &rig);
-        assert_eq!(
-            (
-                step(cx, &rig),
-                applying,
-                failure.is_some_and(|shown| shown.contains("disk full")),
-                staging.exists()
-            ),
-            ("previewing", false, true, true)
-        );
     }
 
-    #[gpui::test]
-    fn after_a_failed_apply_confirming_again_starts_a_fresh_apply(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        previewing(cx, &rig);
-        let staged = take_staged_as_apply_does(cx, &rig);
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                Applied::Failed {
-                    staged,
-                    message: forge_ui_base::RepoFailure::localized("disk full"),
-                },
-                cx,
-            )
-        });
+    mod planning_failure {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| flow.apply(cx));
-
-        let (applying, _, _) = modal_state(cx, &rig);
-        assert_eq!(
-            (step(cx, &rig), applying),
-            ("previewing-without-staging", true)
-        );
-    }
-
-    #[gpui::test]
-    fn a_stale_plan_is_swapped_into_the_modal_with_a_warning_and_staging_kept(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
-        let staged = take_staged_as_apply_does(cx, &rig);
-        let (_, _, mut replanned) = modal_state(cx, &rig);
-        let first = replanned.items()[0].key.clone();
-        replanned
-            .set_resolution(&first, PackResolution::Replace)
-            .unwrap();
-
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                Applied::Stale {
-                    staged,
-                    plan: replanned.clone(),
-                },
-                cx,
-            )
-        });
-
-        let (applying, _, shown) = modal_state(cx, &rig);
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!(
-            (
-                step(cx, &rig),
-                applying,
-                shown == replanned,
-                kinds,
-                staging.exists()
-            ),
-            ("previewing", false, true, vec![ToastKind::Warn], true)
-        );
-    }
-
-    #[test]
-    fn a_stale_apply_replans_and_keeps_the_choices_whose_items_still_conflict() {
-        let rt = runtime();
-        let source = pack_world(&rt);
-        let queue = queue_named("Alerts");
-        let action = seed_queued_action(&rt, &source, "Greeter", &queue);
-        let bundle = export_pack(&rt, &source, &[action]);
-        let target = pack_world(&rt);
-        rt.block_on(target.provider().queue_repo().save(&queue_named("Alerts")))
-            .unwrap();
-        let (staged, mut plan) = stage_into(&rt, &target, &bundle);
-        let queue_key = PackItemKey {
-            kind: PackItemKind::Queue,
-            id: queue.id.to_string(),
-        };
-        plan.set_resolution(&queue_key, PackResolution::Replace)
-            .unwrap();
-        seed_queued_action(&rt, &target, "Greeter", &queue_named("Elsewhere"));
-
-        let applied = rt.block_on(apply_staged(
-            target.services.clone(),
-            target.data_dir(),
-            staged,
-            plan,
-        ));
-
-        let Applied::Stale { plan, .. } = applied else {
-            panic!("the changed store did not make the plan stale");
-        };
-        let carried = plan
-            .items()
-            .iter()
-            .find(|item| item.key == queue_key)
-            .and_then(|item| item.resolution);
-        assert_eq!(carried, Some(PackResolution::Replace));
-    }
-
-    #[gpui::test]
-    fn a_success_toast_stays_until_dismissed_only_when_a_restart_is_needed(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let mut survived = Vec::new();
-
-        for live in [LiveRefresh::Applied, LiveRefresh::NeedsRestart] {
-            cx.update(|cx| cx.set_global(Toasts::new()));
+        #[gpui::test]
+        fn returns_to_idle_with_error_toast(cx: &mut TestAppContext) {
+            let rig = rig(cx);
             rig.flow.update(cx, |flow, cx| {
-                flow.applied(
-                    Applied::Done {
-                        outcome: outcome(),
-                        live,
-                    },
-                    cx,
-                )
+                flow.step = PackImportStep::Planning;
+                flow.planned(Err(forge_ui_base::RepoFailure::operation("not a pack")), cx);
             });
-            cx.executor()
-                .advance_clock(PACK_TOAST_DURATION + PAST_ANY_TOAST_TIMER);
-            cx.run_until_parked();
-            survived.push((live, toasts(cx).len()));
+
+            assert_eq!(
+                (step(cx, &rig), kinds(cx)),
+                ("idle", vec![ToastKind::Error])
+            );
+        }
+    }
+
+    mod cancel {
+        use super::*;
+
+        #[gpui::test]
+        fn discards_staged_pack(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let staging = previewing(cx, &rig);
+
+            rig.flow.update(cx, |flow, cx| flow.cancel(cx));
+            settle_until(cx, &rig.rt, |_| !staging.exists());
+
+            assert_eq!(step(cx, &rig), "idle");
+        }
+    }
+
+    mod drop {
+        use super::*;
+
+        #[gpui::test]
+        fn discards_staged_pack_mid_preview(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let staging = previewing(cx, &rig);
+            let Rig { rt, world, flow } = rig;
+
+            cx.update(move |_| std::mem::drop(flow));
+            pump_until(&rt, || !staging.exists());
+            std::mem::drop(world);
+
+            assert!(!staging.exists());
+        }
+    }
+
+    mod confirm {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use super::*;
+
+        struct Confirmed {
+            staging: PathBuf,
+            imported: Rc<Cell<bool>>,
         }
 
-        assert_eq!(
-            survived,
-            vec![(LiveRefresh::Applied, 0), (LiveRefresh::NeedsRestart, 1)]
-        );
+        fn confirm_preview(cx: &mut TestAppContext, rig: &Rig) -> Confirmed {
+            let staging = previewing(cx, rig);
+            let imported = Rc::new(Cell::new(false));
+            let seen = Rc::clone(&imported);
+            cx.update(|cx| {
+                cx.subscribe(&rig.flow, move |_, _: &PackImported, _| seen.set(true))
+                    .detach();
+            });
+            rig.flow.update(cx, |flow, cx| flow.apply(cx));
+            settle_until(cx, &rig.rt, |cx| {
+                step(cx, rig) == "idle" && !staging.exists()
+            });
+            Confirmed { staging, imported }
+        }
+
+        #[gpui::test]
+        fn emits_pack_imported(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let confirmed = confirm_preview(cx, &rig);
+
+            assert!(confirmed.imported.get());
+        }
+
+        #[gpui::test]
+        fn shows_success_toast(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            confirm_preview(cx, &rig);
+
+            assert_eq!(kinds(cx), vec![ToastKind::Success]);
+        }
+
+        #[gpui::test]
+        fn discards_staging(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let confirmed = confirm_preview(cx, &rig);
+
+            assert!(!confirmed.staging.exists());
+        }
     }
 
-    #[gpui::test]
-    fn an_incomplete_rollback_leaves_a_sticky_error_offering_the_snapshot_only_if_taken(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let mut shown = Vec::new();
+    mod failed_apply {
+        use super::*;
 
-        for snapshot_taken in [true, false] {
-            cx.update(|cx| cx.set_global(Toasts::new()));
+        #[gpui::test]
+        fn shows_error_in_modal(cx: &mut TestAppContext) {
+            let rig = rig(cx);
             previewing(cx, &rig);
-            let staged = take_staged_as_apply_does(cx, &rig);
-            rig.rt.block_on(discard_staged_pack(staged)).unwrap();
+
+            fail_apply(cx, &rig);
+
+            let (_, failure, _) = modal_state(cx, &rig);
+            assert!(failure.is_some_and(|shown| shown.contains("disk full")));
+        }
+
+        #[gpui::test]
+        fn unlocks_preview(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            previewing(cx, &rig);
+
+            fail_apply(cx, &rig);
+
+            let (applying, _, _) = modal_state(cx, &rig);
+            assert_eq!((step(cx, &rig), applying), ("previewing", false));
+        }
+
+        #[gpui::test]
+        fn keeps_staging(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let staging = previewing(cx, &rig);
+
+            fail_apply(cx, &rig);
+
+            assert!(staging.exists());
+        }
+
+        #[gpui::test]
+        fn confirming_again_starts_fresh_apply(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            previewing(cx, &rig);
+            fail_apply(cx, &rig);
+
+            rig.flow.update(cx, |flow, cx| flow.apply(cx));
+
+            let (applying, _, _) = modal_state(cx, &rig);
+            assert_eq!(
+                (step(cx, &rig), applying),
+                ("previewing-without-staging", true)
+            );
+        }
+    }
+
+    mod stale_plan {
+        use super::*;
+
+        fn apply_stale(cx: &mut TestAppContext, rig: &Rig) -> (PathBuf, PackImportPlan) {
+            let staging = previewing(cx, rig);
+            let staged = take_staged_as_apply_does(cx, rig);
+            let (_, _, mut replanned) = modal_state(cx, rig);
+            let first = replanned.items()[0].key.clone();
+            replanned
+                .set_resolution(&first, PackResolution::Replace)
+                .unwrap();
             rig.flow.update(cx, |flow, cx| {
                 flow.applied(
-                    Applied::RollbackIncomplete {
-                        message: "rollback failed".to_owned(),
-                        snapshot_taken,
+                    Applied::Stale {
+                        staged,
+                        plan: replanned.clone(),
                     },
                     cx,
                 )
             });
-            cx.executor().advance_clock(PAST_ANY_TOAST_TIMER);
-            cx.run_until_parked();
-            let summary: Vec<(ToastKind, bool)> = toasts(cx)
-                .into_iter()
-                .map(|(kind, _, action)| (kind, action))
-                .collect();
-            shown.push((step(cx, &rig), summary));
+            (staging, replanned)
         }
 
-        assert_eq!(
-            shown,
-            vec![
-                ("idle", vec![(ToastKind::Error, true)]),
-                ("idle", vec![(ToastKind::Error, false)]),
-            ]
-        );
+        #[gpui::test]
+        fn swapped_into_modal(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let (_, replanned) = apply_stale(cx, &rig);
+
+            let (applying, _, shown) = modal_state(cx, &rig);
+            assert_eq!(
+                (step(cx, &rig), applying, shown == replanned),
+                ("previewing", false, true)
+            );
+        }
+
+        #[gpui::test]
+        fn warns(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            apply_stale(cx, &rig);
+
+            assert_eq!(kinds(cx), vec![ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn keeps_staging(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let (staging, _) = apply_stale(cx, &rig);
+
+            assert!(staging.exists());
+        }
     }
 
-    #[gpui::test]
-    fn opening_another_pack_while_previewing_warns_and_keeps_the_preview(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = previewing(cx, &rig);
+    mod stale_apply {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.open(PathBuf::from("second.forgebundle"), cx)
-        });
+        #[test]
+        fn replans_with_carried_choices() {
+            let rt = runtime();
+            let source = pack_world(&rt);
+            let queue = queue_named("Alerts");
+            let action = seed_queued_action(&rt, &source, "Greeter", &queue);
+            let bundle = export_pack(&rt, &source, &[action]);
+            let target = pack_world(&rt);
+            rt.block_on(target.provider().queue_repo().save(&queue_named("Alerts")))
+                .unwrap();
+            let (staged, mut plan) = stage_into(&rt, &target, &bundle);
+            let queue_key = PackItemKey {
+                kind: PackItemKind::Queue,
+                id: queue.id.to_string(),
+            };
+            plan.set_resolution(&queue_key, PackResolution::Replace)
+                .unwrap();
+            seed_queued_action(&rt, &target, "Greeter", &queue_named("Elsewhere"));
 
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!(
-            (kinds, step(cx, &rig), staging.exists()),
-            (vec![ToastKind::Warn], "previewing", true)
-        );
+            let applied = rt.block_on(apply_staged(
+                target.services.clone(),
+                target.data_dir(),
+                staged,
+                plan,
+            ));
+
+            let Applied::Stale { plan, .. } = applied else {
+                panic!("the changed store did not make the plan stale");
+            };
+            let carried = plan
+                .items()
+                .iter()
+                .find(|item| item.key == queue_key)
+                .and_then(|item| item.resolution);
+            assert_eq!(carried, Some(PackResolution::Replace));
+        }
     }
 
-    #[gpui::test]
-    fn an_unreadable_pack_staged_on_a_worker_thread_toasts_the_refusal_in_the_ui_language(
-        cx: &mut TestAppContext,
-    ) {
-        let worker = worker_runtime();
-        let rig = rig_with_jobs_on(cx, Some(&worker));
-        install_language(Language::Uk);
-        let junk = rig.world.data_dir().join("junk.forgebundle");
-        std::fs::write(&junk, b"not a bundle").unwrap();
-        let background_tasks = alive_tasks(&worker);
+    mod success_toast {
+        use rstest::rstest;
 
-        rig.flow.update(cx, |flow, cx| flow.open(junk, cx));
-        wait_until_worker_drains_to(&worker, background_tasks);
-        cx.run_until_parked();
+        use super::*;
 
-        let messages: Vec<String> = toasts(cx).into_iter().map(|toast| toast.1).collect();
-        assert_eq!(
-            (step(cx, &rig), messages),
-            (
-                "idle",
-                vec![tr!(
-                    "common_import_failed",
-                    error = RestoreProblem::NotABundle.message()
-                )]
-            )
-        );
+        #[rstest]
+        #[case::applied_expires(LiveRefresh::Applied, 0)]
+        #[case::needs_restart_sticks(LiveRefresh::NeedsRestart, 1)]
+        fn sticky_only_when_restart_needed(#[case] live: LiveRefresh, #[case] survivors: usize) {
+            in_test_app(move |cx| {
+                let rig = rig(cx);
+
+                rig.flow.update(cx, |flow, cx| {
+                    flow.applied(
+                        Applied::Done {
+                            outcome: outcome(),
+                            live,
+                        },
+                        cx,
+                    )
+                });
+                cx.executor()
+                    .advance_clock(PACK_TOAST_DURATION + PAST_ANY_TOAST_TIMER);
+                cx.run_until_parked();
+
+                assert_eq!(toasts(cx).len(), survivors);
+            });
+        }
     }
 
-    #[gpui::test]
-    fn a_pack_carrying_overlay_settings_its_look_rejects_is_refused_at_the_plan_step(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let queue = queue_named("Alerts");
-        let action = seed_queued_action(&rig.rt, &rig.world, "Greeter", &queue);
-        let overlay = seed_overlay(
-            &rig.rt,
-            &rig.world,
-            "overlay.chat",
-            OverlayConfig::from([("position".to_owned(), Variant::String("middle".to_owned()))]),
-        );
-        let bundle = export_pack_carrying(&rig.rt, &rig.world, &[action], &[overlay.id]);
+    mod incomplete_rollback {
+        use rstest::rstest;
 
-        rig.flow.update(cx, |flow, cx| flow.open(bundle, cx));
-        settle_until(cx, &rig.rt, |cx| step(cx, &rig) == "idle");
+        use super::*;
 
-        let refusal = TransferError::InvalidOverlayConfig {
-            overlay: PACKED_OVERLAY_NAME.to_owned(),
-            source: OverlayError::UnknownChoice {
-                key: "position".to_owned(),
-                value: "middle".to_owned(),
-            },
-        };
-        let messages: Vec<String> = toasts(cx).into_iter().map(|toast| toast.1).collect();
-        let staged_left = std::fs::read_dir(pack_staging_root(&rig.world.data_dir()))
-            .map(|entries| entries.count())
-            .unwrap_or(0);
-        assert_eq!(
-            (messages, staged_left),
-            (
-                vec![tr!(
-                    "common_import_failed",
-                    error = RestoreProblem::of(&refusal).message()
-                )],
-                0
-            )
-        );
+        #[rstest]
+        #[case::taken(true)]
+        #[case::not_taken(false)]
+        fn offers_snapshot_only_if_taken(#[case] snapshot_taken: bool) {
+            in_test_app(move |cx| {
+                let rig = rig(cx);
+                previewing(cx, &rig);
+                let staged = take_staged_as_apply_does(cx, &rig);
+                rig.rt.block_on(discard_staged_pack(staged)).unwrap();
+
+                rig.flow.update(cx, |flow, cx| {
+                    flow.applied(
+                        Applied::RollbackIncomplete {
+                            message: "rollback failed".to_owned(),
+                            snapshot_taken,
+                        },
+                        cx,
+                    )
+                });
+                cx.executor().advance_clock(PAST_ANY_TOAST_TIMER);
+                cx.run_until_parked();
+
+                let summary: Vec<(ToastKind, bool)> = toasts(cx)
+                    .into_iter()
+                    .map(|(kind, _, action)| (kind, action))
+                    .collect();
+                assert_eq!(
+                    (step(cx, &rig), summary),
+                    ("idle", vec![(ToastKind::Error, snapshot_taken)])
+                );
+            });
+        }
+    }
+
+    mod open_while_previewing {
+        use super::*;
+
+        fn open_second(cx: &mut TestAppContext, rig: &Rig) -> PathBuf {
+            let staging = previewing(cx, rig);
+            rig.flow.update(cx, |flow, cx| {
+                flow.open(PathBuf::from("second.forgebundle"), cx)
+            });
+            staging
+        }
+
+        #[gpui::test]
+        fn warns(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            open_second(cx, &rig);
+
+            assert_eq!(kinds(cx), vec![ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn keeps_preview(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let staging = open_second(cx, &rig);
+
+            assert_eq!((step(cx, &rig), staging.exists()), ("previewing", true));
+        }
+    }
+
+    mod unreadable_pack {
+        use super::*;
+
+        #[gpui::test]
+        fn toasts_refusal_in_ui_language(cx: &mut TestAppContext) {
+            let worker = worker_runtime();
+            let rig = rig_with_jobs_on(cx, Some(&worker));
+            install_language(Language::Uk);
+            let junk = rig.world.data_dir().join("junk.forgebundle");
+            std::fs::write(&junk, b"not a bundle").unwrap();
+            let background_tasks = alive_tasks(&worker);
+
+            rig.flow.update(cx, |flow, cx| flow.open(junk, cx));
+            wait_until_worker_drains_to(&worker, background_tasks);
+            cx.run_until_parked();
+
+            let messages: Vec<String> = toasts(cx).into_iter().map(|toast| toast.1).collect();
+            assert_eq!(
+                (step(cx, &rig), messages),
+                (
+                    "idle",
+                    vec![tr!(
+                        "common_import_failed",
+                        error = RestoreProblem::NotABundle.message()
+                    )]
+                )
+            );
+        }
+    }
+
+    mod invalid_overlay_settings {
+        use super::*;
+
+        #[gpui::test]
+        fn refused_at_plan_step(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let queue = queue_named("Alerts");
+            let action = seed_queued_action(&rig.rt, &rig.world, "Greeter", &queue);
+            let overlay = seed_overlay(
+                &rig.rt,
+                &rig.world,
+                "overlay.chat",
+                OverlayConfig::from([(
+                    "position".to_owned(),
+                    Variant::String("middle".to_owned()),
+                )]),
+            );
+            let bundle = export_pack_carrying(&rig.rt, &rig.world, &[action], &[overlay.id]);
+
+            rig.flow.update(cx, |flow, cx| flow.open(bundle, cx));
+            settle_until(cx, &rig.rt, |cx| step(cx, &rig) == "idle");
+
+            let refusal = TransferError::InvalidOverlayConfig {
+                overlay: PACKED_OVERLAY_NAME.to_owned(),
+                source: OverlayError::UnknownChoice {
+                    key: "position".to_owned(),
+                    value: "middle".to_owned(),
+                },
+            };
+            let messages: Vec<String> = toasts(cx).into_iter().map(|toast| toast.1).collect();
+            let staged_left = std::fs::read_dir(pack_staging_root(&rig.world.data_dir()))
+                .map(|entries| entries.count())
+                .unwrap_or(0);
+            assert_eq!(
+                (messages, staged_left),
+                (
+                    vec![tr!(
+                        "common_import_failed",
+                        error = RestoreProblem::of(&refusal).message()
+                    )],
+                    0
+                )
+            );
+        }
     }
 }

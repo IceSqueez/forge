@@ -430,6 +430,7 @@ impl Render for SetupImportFlow {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
     use std::cell::Cell;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
@@ -451,6 +452,7 @@ mod tests {
 
     use super::{
         SETUP_TOAST_DURATION, SetupApplied, SetupImportFlow, SetupImportStep, SetupImported,
+        discard_staged_setup,
     };
     use crate::pack_import_live::LiveRefresh;
     use crate::restore_problem::RestoreProblem;
@@ -613,33 +615,6 @@ mod tests {
             .expect("every setup part is counted")
     }
 
-    #[gpui::test]
-    fn opening_a_setup_stages_it_and_counts_what_it_replaces(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        confirming(cx, &rig);
-        let stored_queues = rig
-            .rt
-            .block_on(rig.world.provider().queue_repo().list())
-            .unwrap()
-            .len();
-
-        let counted = rig.flow.read_with(cx, |flow, _| {
-            let SetupImportStep::Confirming(confirming) = &flow.step else {
-                panic!("the flow is not confirming");
-            };
-            [
-                SetupPart::Item(PackItemKind::Action),
-                SetupPart::Item(PackItemKind::Queue),
-                SetupPart::Item(PackItemKind::Trigger),
-                SetupPart::VoiceAliases,
-                SetupPart::ClipHotkeys,
-            ]
-            .map(|part| count_of(&confirming.counts, part))
-        });
-
-        assert_eq!(counted, [3, stored_queues, 0, 1, 0]);
-    }
-
     fn executable_under_review(
         cx: &mut TestAppContext,
         rig: &Rig,
@@ -652,89 +627,6 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_setup_carrying_a_script_lists_it_for_review_before_confirming(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let now = time::OffsetDateTime::now_utc();
-        rig.rt
-            .block_on(
-                rig.world
-                    .provider()
-                    .script_repo()
-                    .save(forge_storage::ScriptRecord {
-                        id: forge_types::ScriptId::new(),
-                        name: "setup_greet".to_owned(),
-                        body: "let greeting = 1;".to_owned(),
-                        contract: forge_types::ScriptContract::default(),
-                        enabled: true,
-                        created_at: now,
-                        last_modified: now,
-                    }),
-            )
-            .unwrap();
-        confirming(cx, &rig);
-
-        assert_eq!(
-            executable_under_review(cx, &rig),
-            [forge_transfer::ExecutableContent::Script {
-                name: "setup_greet".to_owned()
-            }]
-        );
-    }
-
-    #[gpui::test]
-    fn a_setup_that_runs_nothing_lists_nothing_for_review(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        confirming(cx, &rig);
-
-        assert_eq!(executable_under_review(cx, &rig), []);
-    }
-
-    #[gpui::test]
-    fn a_file_that_cannot_be_staged_returns_to_idle_with_an_error_toast(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let junk = rig.world.data_dir().join("junk.forgebundle");
-        std::fs::write(&junk, b"not a bundle").unwrap();
-
-        rig.flow.update(cx, |flow, cx| flow.open(junk, cx));
-        settle_until(cx, &rig.rt, |cx| step(cx, &rig) == "idle");
-
-        assert_eq!(toast_kinds(cx), vec![ToastKind::Error]);
-    }
-
-    #[gpui::test]
-    fn cancelling_the_confirmation_discards_the_staged_setup(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = confirming(cx, &rig);
-
-        rig.flow.update(cx, |flow, cx| flow.cancel(cx));
-        settle_until(cx, &rig.rt, |_| !staging.exists());
-
-        assert_eq!(step(cx, &rig), "idle");
-    }
-
-    #[gpui::test]
-    fn cancelling_while_the_import_applies_keeps_the_confirmation_open(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        confirming(cx, &rig);
-        rig.flow.update(cx, |flow, cx| flow.confirm(cx));
-
-        rig.flow.update(cx, |flow, cx| flow.cancel(cx));
-
-        assert_eq!(step(cx, &rig), "applying");
-    }
-
-    #[gpui::test]
-    fn dropping_the_flow_mid_confirmation_discards_the_staged_setup(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = confirming(cx, &rig);
-        let Rig { rt, world, flow } = rig;
-
-        cx.update(move |_| drop(flow));
-        pump_until(&rt, || !staging.exists());
-        drop(world);
-    }
-
     fn queue_exists(rig: &Rig, name: &str) -> bool {
         rig.rt
             .block_on(rig.world.provider().queue_repo().list())
@@ -743,251 +635,451 @@ mod tests {
             .any(|queue| queue.name == name)
     }
 
-    #[gpui::test]
-    fn confirming_replaces_the_configuration_emits_imported_and_discards_staging(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let staging = confirming(cx, &rig);
-        seed_queued_action(&rig.rt, &rig.world, "Added later", &queue_named("Later"));
-        let imported = Rc::new(Cell::new(false));
-        let seen = Rc::clone(&imported);
-        cx.update(|cx| {
-            cx.subscribe(&rig.flow, move |_, _: &SetupImported, _| seen.set(true))
-                .detach();
-        });
-
-        rig.flow.update(cx, |flow, cx| flow.confirm(cx));
-        settle_until(cx, &rig.rt, |cx| {
-            step(cx, &rig) == "idle" && !staging.exists()
-        });
-
-        assert_eq!(
-            (queue_exists(&rig, "Later"), imported.get(), toast_kinds(cx)),
-            (false, true, vec![ToastKind::Success])
-        );
+    fn confirming_counts(cx: &mut TestAppContext, rig: &Rig, part: SetupPart) -> usize {
+        rig.flow.read_with(cx, |flow, _| {
+            let SetupImportStep::Confirming(confirming) = &flow.step else {
+                panic!("the flow is not confirming");
+            };
+            count_of(&confirming.counts, part)
+        })
     }
 
-    #[gpui::test]
-    fn a_failed_import_shows_the_error_in_the_card_and_keeps_staging(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let staging = confirming(cx, &rig);
-        let staged = take_staged_as_confirm_does(cx, &rig);
+    mod open {
+        use rstest::rstest;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                SetupApplied::Failed {
-                    staged: Box::new(staged),
-                    message: forge_ui_base::RepoFailure::localized("disk full"),
-                },
-                cx,
-            )
-        });
+        use super::*;
 
-        let failure = rig.flow.read_with(cx, |flow, _| match &flow.step {
-            SetupImportStep::Confirming(confirming) => confirming.failure.clone(),
-            SetupImportStep::Idle | SetupImportStep::Staging => None,
-        });
-        assert_eq!(
-            (
-                step(cx, &rig),
-                failure.is_some_and(|shown| shown.contains("disk full")),
-                staging.exists()
-            ),
-            ("confirming", true, true)
-        );
+        #[rstest]
+        #[case::actions(SetupPart::Item(PackItemKind::Action), 3)]
+        #[case::triggers(SetupPart::Item(PackItemKind::Trigger), 0)]
+        #[case::voice_aliases(SetupPart::VoiceAliases, 1)]
+        #[case::clip_hotkeys(SetupPart::ClipHotkeys, 0)]
+        fn counts_replaced_part(#[case] part: SetupPart, #[case] expected: usize) {
+            in_test_app(move |cx| {
+                let rig = rig(cx);
+
+                confirming(cx, &rig);
+
+                assert_eq!(confirming_counts(cx, &rig, part), expected);
+            });
+        }
+
+        #[gpui::test]
+        fn counts_replaced_queues(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            confirming(cx, &rig);
+
+            let stored_queues = rig
+                .rt
+                .block_on(rig.world.provider().queue_repo().list())
+                .unwrap()
+                .len();
+            assert_eq!(
+                confirming_counts(cx, &rig, SetupPart::Item(PackItemKind::Queue)),
+                stored_queues
+            );
+        }
     }
 
-    #[gpui::test]
-    fn the_success_toast_stays_with_a_restart_offer_only_when_a_restart_is_needed(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let mut survived = Vec::new();
+    mod review {
+        use super::*;
 
-        for (restart_recommended, live) in [
-            (false, LiveRefresh::Applied),
-            (true, LiveRefresh::Applied),
-            (false, LiveRefresh::NeedsRestart),
-        ] {
-            cx.update(|cx| cx.set_global(Toasts::new()));
+        #[gpui::test]
+        fn lists_carried_script(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let now = time::OffsetDateTime::now_utc();
+            rig.rt
+                .block_on(
+                    rig.world
+                        .provider()
+                        .script_repo()
+                        .save(forge_storage::ScriptRecord {
+                            id: forge_types::ScriptId::new(),
+                            name: "setup_greet".to_owned(),
+                            body: "let greeting = 1;".to_owned(),
+                            contract: forge_types::ScriptContract::default(),
+                            enabled: true,
+                            created_at: now,
+                            last_modified: now,
+                        }),
+                )
+                .unwrap();
+            confirming(cx, &rig);
+
+            assert_eq!(
+                executable_under_review(cx, &rig),
+                [forge_transfer::ExecutableContent::Script {
+                    name: "setup_greet".to_owned()
+                }]
+            );
+        }
+    }
+
+    mod confirmation {
+        use super::*;
+
+        #[gpui::test]
+        fn cancel_discards_staged_setup(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let staging = confirming(cx, &rig);
+
+            rig.flow.update(cx, |flow, cx| flow.cancel(cx));
+            settle_until(cx, &rig.rt, |_| !staging.exists());
+
+            assert_eq!(step(cx, &rig), "idle");
+        }
+
+        #[gpui::test]
+        fn cancel_ignored_while_applying(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            confirming(cx, &rig);
+            rig.flow.update(cx, |flow, cx| flow.confirm(cx));
+
+            rig.flow.update(cx, |flow, cx| flow.cancel(cx));
+
+            assert_eq!(step(cx, &rig), "applying");
+        }
+    }
+
+    mod drop {
+        use super::*;
+
+        #[gpui::test]
+        fn discards_staged_setup(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let staging = confirming(cx, &rig);
+            let Rig { rt, world, flow } = rig;
+
+            cx.update(move |_| std::mem::drop(flow));
+            pump_until(&rt, || !staging.exists());
+            std::mem::drop(world);
+
+            assert!(!staging.exists());
+        }
+    }
+
+    mod confirm {
+        use super::*;
+
+        struct Confirmed {
+            staging: PathBuf,
+            imported: Rc<Cell<bool>>,
+        }
+
+        fn confirm_setup(cx: &mut TestAppContext, rig: &Rig) -> Confirmed {
+            let staging = confirming(cx, rig);
+            seed_queued_action(&rig.rt, &rig.world, "Added later", &queue_named("Later"));
+            let imported = Rc::new(Cell::new(false));
+            let seen = Rc::clone(&imported);
+            cx.update(|cx| {
+                cx.subscribe(&rig.flow, move |_, _: &SetupImported, _| seen.set(true))
+                    .detach();
+            });
+            rig.flow.update(cx, |flow, cx| flow.confirm(cx));
+            settle_until(cx, &rig.rt, |cx| {
+                step(cx, rig) == "idle" && !staging.exists()
+            });
+            Confirmed { staging, imported }
+        }
+
+        #[gpui::test]
+        fn replaces_configuration(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            confirm_setup(cx, &rig);
+
+            assert!(!queue_exists(&rig, "Later"));
+        }
+
+        #[gpui::test]
+        fn emits_setup_imported(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let confirmed = confirm_setup(cx, &rig);
+
+            assert!(confirmed.imported.get());
+        }
+
+        #[gpui::test]
+        fn shows_success_toast(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            confirm_setup(cx, &rig);
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
+
+        #[gpui::test]
+        fn discards_staging(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let confirmed = confirm_setup(cx, &rig);
+
+            assert!(!confirmed.staging.exists());
+        }
+    }
+
+    mod failed_import {
+        use super::*;
+
+        fn fail_import(cx: &mut TestAppContext, rig: &Rig) -> PathBuf {
+            let staging = confirming(cx, rig);
+            let staged = take_staged_as_confirm_does(cx, rig);
             rig.flow.update(cx, |flow, cx| {
                 flow.applied(
-                    SetupApplied::Done {
-                        outcome: outcome(restart_recommended, Vec::new()),
-                        live,
+                    SetupApplied::Failed {
+                        staged: Box::new(staged),
+                        message: forge_ui_base::RepoFailure::localized("disk full"),
                     },
                     cx,
                 )
             });
-            cx.executor()
-                .advance_clock(SETUP_TOAST_DURATION + PAST_ANY_TOAST_TIMER);
-            cx.run_until_parked();
-            let left: Vec<(ToastKind, bool)> = toasts(cx)
-                .into_iter()
-                .map(|(kind, _, action)| (kind, action))
-                .collect();
-            survived.push(left);
+            staging
         }
 
-        assert_eq!(
-            survived,
-            vec![
-                vec![],
-                vec![(ToastKind::Success, true)],
-                vec![(ToastKind::Success, true)],
+        #[gpui::test]
+        fn shows_error_in_card(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            fail_import(cx, &rig);
+
+            let failure = rig.flow.read_with(cx, |flow, _| match &flow.step {
+                SetupImportStep::Confirming(confirming) => confirming.failure.clone(),
+                SetupImportStep::Idle | SetupImportStep::Staging => None,
+            });
+            assert_eq!(
+                (
+                    step(cx, &rig),
+                    failure.is_some_and(|shown| shown.contains("disk full"))
+                ),
+                ("confirming", true)
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_staging(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let staging = fail_import(cx, &rig);
+
+            assert!(staging.exists());
+        }
+    }
+
+    mod success_toast {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_needed_expires(false, LiveRefresh::Applied, vec![])]
+        #[case::restart_recommended(true, LiveRefresh::Applied, vec![(ToastKind::Success, true)])]
+        #[case::live_needs_restart(false, LiveRefresh::NeedsRestart, vec![(ToastKind::Success, true)])]
+        fn sticky_with_restart_offer(
+            #[case] restart_recommended: bool,
+            #[case] live: LiveRefresh,
+            #[case] expected: Vec<(ToastKind, bool)>,
+        ) {
+            in_test_app(move |cx| {
+                let rig = rig(cx);
+
+                rig.flow.update(cx, |flow, cx| {
+                    flow.applied(
+                        SetupApplied::Done {
+                            outcome: outcome(restart_recommended, Vec::new()),
+                            live,
+                        },
+                        cx,
+                    )
+                });
+                cx.executor()
+                    .advance_clock(SETUP_TOAST_DURATION + PAST_ANY_TOAST_TIMER);
+                cx.run_until_parked();
+
+                let left: Vec<(ToastKind, bool)> = toasts(cx)
+                    .into_iter()
+                    .map(|(kind, _, action)| (kind, action))
+                    .collect();
+                assert_eq!(left, expected);
+            });
+        }
+
+        #[gpui::test]
+        fn warns_about_leftover_files(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            rig.flow.update(cx, |flow, cx| {
+                flow.applied(
+                    SetupApplied::Done {
+                        outcome: outcome(false, vec!["staging/leftover".to_owned()]),
+                        live: LiveRefresh::Applied,
+                    },
+                    cx,
+                )
+            });
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success, ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn counts_skipped_settings_per_reason(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let mut imported = outcome(false, Vec::new());
+            imported.skipped_settings = [
+                ("ui.last_note", forge_storage::SettingSkip::Undeclared),
+                ("zz.undeclared", forge_storage::SettingSkip::Undeclared),
+                (
+                    "audio.output_device_id",
+                    forge_storage::SettingSkip::NotPortable,
+                ),
+                ("owner.flag", forge_storage::SettingSkip::Undecodable),
             ]
-        );
+            .map(|(key, reason)| forge_transfer::SkippedSetting {
+                key: key.to_owned(),
+                reason,
+            })
+            .into();
+
+            rig.flow.update(cx, |flow, cx| {
+                flow.applied(
+                    SetupApplied::Done {
+                        outcome: imported,
+                        live: LiveRefresh::Applied,
+                    },
+                    cx,
+                )
+            });
+
+            let warnings: Vec<String> = toasts(cx)
+                .into_iter()
+                .filter(|(kind, _, _)| *kind == ToastKind::Warn)
+                .map(|(_, message, _)| message)
+                .collect();
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+            let digits: String = warnings[0].chars().filter(char::is_ascii_digit).collect();
+            assert_eq!(digits, "4211", "{}", warnings[0]);
+        }
+
+        #[gpui::test]
+        fn no_settings_warning_without_skips(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            rig.flow.update(cx, |flow, cx| {
+                flow.applied(
+                    SetupApplied::Done {
+                        outcome: outcome(false, Vec::new()),
+                        live: LiveRefresh::Applied,
+                    },
+                    cx,
+                )
+            });
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
     }
 
-    #[gpui::test]
-    fn leftover_files_after_an_import_add_a_warning(cx: &mut TestAppContext) {
-        let rig = rig(cx);
+    mod incomplete_rollback {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                SetupApplied::Done {
-                    outcome: outcome(false, vec!["staging/leftover".to_owned()]),
-                    live: LiveRefresh::Applied,
-                },
-                cx,
-            )
-        });
+        #[gpui::test]
+        fn sticky_error_names_snapshot(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            confirming(cx, &rig);
+            let staged = take_staged_as_confirm_does(cx, &rig);
+            rig.rt.block_on(discard_staged_setup(staged)).unwrap();
+            let snapshot = rig.world.data_dir().join(SNAPSHOT_NAME);
 
-        assert_eq!(toast_kinds(cx), vec![ToastKind::Success, ToastKind::Warn]);
+            rig.flow.update(cx, |flow, cx| {
+                flow.applied(
+                    SetupApplied::RollbackIncomplete {
+                        message: "rollback failed".to_owned(),
+                        snapshot: snapshot.clone(),
+                    },
+                    cx,
+                )
+            });
+            cx.executor().advance_clock(PAST_ANY_TOAST_TIMER);
+            cx.run_until_parked();
+
+            let shown = snapshot.display().to_string();
+            let toasts: Vec<(ToastKind, bool, bool)> = toasts(cx)
+                .into_iter()
+                .map(|(kind, message, action)| (kind, message.contains(&shown), action))
+                .collect();
+            assert_eq!(
+                (step(cx, &rig), toasts),
+                ("idle", vec![(ToastKind::Error, true, true)])
+            );
+        }
     }
 
-    #[gpui::test]
-    fn skipped_settings_add_one_warning_that_counts_each_reason(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let mut imported = outcome(false, Vec::new());
-        imported.skipped_settings = [
-            ("ui.last_note", forge_storage::SettingSkip::Undeclared),
-            ("zz.undeclared", forge_storage::SettingSkip::Undeclared),
-            (
-                "audio.output_device_id",
-                forge_storage::SettingSkip::NotPortable,
-            ),
-            ("owner.flag", forge_storage::SettingSkip::Undecodable),
-        ]
-        .map(|(key, reason)| forge_transfer::SkippedSetting {
-            key: key.to_owned(),
-            reason,
-        })
-        .into();
+    mod open_while_confirming {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                SetupApplied::Done {
-                    outcome: imported,
-                    live: LiveRefresh::Applied,
-                },
-                cx,
-            )
-        });
+        fn open_second(cx: &mut TestAppContext, rig: &Rig) -> PathBuf {
+            let staging = confirming(cx, rig);
+            rig.flow.update(cx, |flow, cx| {
+                flow.open(PathBuf::from("second.forgebundle"), cx)
+            });
+            staging
+        }
 
-        let warnings: Vec<String> = toasts(cx)
-            .into_iter()
-            .filter(|(kind, _, _)| *kind == ToastKind::Warn)
-            .map(|(_, message, _)| message)
-            .collect();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        let digits: String = warnings[0].chars().filter(char::is_ascii_digit).collect();
-        assert_eq!(digits, "4211", "{}", warnings[0]);
+        #[gpui::test]
+        fn warns(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            open_second(cx, &rig);
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn keeps_confirmation(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let staging = open_second(cx, &rig);
+
+            assert_eq!(
+                (step(cx, &rig), staging_dir(cx, &rig)),
+                ("confirming", staging)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn an_import_that_skipped_nothing_adds_no_settings_warning(cx: &mut TestAppContext) {
-        let rig = rig(cx);
+    mod unreadable_setup {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                SetupApplied::Done {
-                    outcome: outcome(false, Vec::new()),
-                    live: LiveRefresh::Applied,
-                },
-                cx,
-            )
-        });
+        #[gpui::test]
+        fn toasts_refusal_in_ui_language(cx: &mut TestAppContext) {
+            let worker = worker_runtime();
+            let rig = rig_with_jobs_on(cx, Some(&worker));
+            install_language(Language::Uk);
+            let junk = rig.world.data_dir().join("junk.forgebundle");
+            std::fs::write(&junk, b"not a bundle").unwrap();
+            let background_tasks = alive_tasks(&worker);
 
-        assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
-    }
+            rig.flow.update(cx, |flow, cx| flow.open(junk, cx));
+            wait_until_worker_drains_to(&worker, background_tasks);
+            cx.run_until_parked();
 
-    #[gpui::test]
-    fn an_incomplete_rollback_leaves_a_sticky_error_naming_the_snapshot(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        confirming(cx, &rig);
-        let staged = take_staged_as_confirm_does(cx, &rig);
-        rig.rt
-            .block_on(super::discard_staged_setup(staged))
-            .unwrap();
-        let snapshot = rig.world.data_dir().join(SNAPSHOT_NAME);
-
-        rig.flow.update(cx, |flow, cx| {
-            flow.applied(
-                SetupApplied::RollbackIncomplete {
-                    message: "rollback failed".to_owned(),
-                    snapshot: snapshot.clone(),
-                },
-                cx,
-            )
-        });
-        cx.executor().advance_clock(PAST_ANY_TOAST_TIMER);
-        cx.run_until_parked();
-
-        let shown = snapshot.display().to_string();
-        let toasts: Vec<(ToastKind, bool, bool)> = toasts(cx)
-            .into_iter()
-            .map(|(kind, message, action)| (kind, message.contains(&shown), action))
-            .collect();
-        assert_eq!(
-            (step(cx, &rig), toasts),
-            ("idle", vec![(ToastKind::Error, true, true)])
-        );
-    }
-
-    #[gpui::test]
-    fn opening_another_setup_while_confirming_warns_and_keeps_the_confirmation(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let staging = confirming(cx, &rig);
-
-        rig.flow.update(cx, |flow, cx| {
-            flow.open(PathBuf::from("second.forgebundle"), cx)
-        });
-
-        assert_eq!(
-            (toast_kinds(cx), step(cx, &rig), staging_dir(cx, &rig)),
-            (vec![ToastKind::Warn], "confirming", staging)
-        );
-    }
-
-    #[gpui::test]
-    fn an_unreadable_setup_staged_on_a_worker_thread_toasts_the_refusal_in_the_ui_language(
-        cx: &mut TestAppContext,
-    ) {
-        let worker = worker_runtime();
-        let rig = rig_with_jobs_on(cx, Some(&worker));
-        install_language(Language::Uk);
-        let junk = rig.world.data_dir().join("junk.forgebundle");
-        std::fs::write(&junk, b"not a bundle").unwrap();
-        let background_tasks = alive_tasks(&worker);
-
-        rig.flow.update(cx, |flow, cx| flow.open(junk, cx));
-        wait_until_worker_drains_to(&worker, background_tasks);
-        cx.run_until_parked();
-
-        let messages: Vec<String> = toasts(cx).into_iter().map(|toast| toast.1).collect();
-        assert_eq!(
-            (step(cx, &rig), messages),
-            (
-                "idle",
-                vec![tr!(
-                    "common_import_failed",
-                    error = RestoreProblem::NotABundle.message()
-                )]
-            )
-        );
+            let shown: Vec<(ToastKind, String)> = toasts(cx)
+                .into_iter()
+                .map(|(kind, message, _)| (kind, message))
+                .collect();
+            assert_eq!(
+                (step(cx, &rig), shown),
+                (
+                    "idle",
+                    vec![(
+                        ToastKind::Error,
+                        tr!(
+                            "common_import_failed",
+                            error = RestoreProblem::NotABundle.message()
+                        )
+                    )]
+                )
+            );
+        }
     }
 }

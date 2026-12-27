@@ -245,58 +245,66 @@ mod tests {
         })
     }
 
-    #[test]
-    fn pack_file_names_collapse_separators_and_fall_back_when_nothing_is_left() {
-        let cases = [
-            ("Alerts pack", "Alerts-pack"),
-            ("  Stream -- Alerts!  ", "Stream-Alerts"),
-            ("../../etc/passwd", "etc-passwd"),
-            ("Сповіщення 2", "Сповіщення-2"),
-            ("!!!", "pack"),
-            ("", "pack"),
-        ];
+    mod pack_file_name {
+        use rstest::rstest;
 
-        for (pack_name, stem) in cases {
+        use super::*;
+
+        #[rstest]
+        #[case::spaces("Alerts pack", "Alerts-pack")]
+        #[case::punctuation("  Stream -- Alerts!  ", "Stream-Alerts")]
+        #[case::path_traversal("../../etc/passwd", "etc-passwd")]
+        #[case::cyrillic("Сповіщення 2", "Сповіщення-2")]
+        #[case::only_symbols_fallback("!!!", "pack")]
+        #[case::empty_fallback("", "pack")]
+        fn sanitizes_pack_name(#[case] pack_name: &str, #[case] stem: &str) {
             assert_eq!(
                 pack_file_name(pack_name),
-                format!("{stem}.{BUNDLE_EXTENSION}"),
-                "{pack_name:?}"
+                format!("{stem}.{BUNDLE_EXTENSION}")
             );
         }
     }
 
-    #[gpui::test]
-    fn cancelling_the_export_modal_returns_the_flow_to_idle(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        rig.flow.update(cx, |flow, cx| flow.start(Vec::new(), cx));
-        let modal = rig.flow.read_with(cx, |flow, _| match &flow.step {
-            PackExportStep::Editing(editing) => editing.modal.clone(),
-            _ => panic!("the export modal did not open"),
-        });
+    mod modal {
+        use super::*;
 
-        modal.update(cx, |_, cx| cx.emit(PackExportModalEvent::Cancelled));
-        cx.run_until_parked();
+        #[gpui::test]
+        fn cancel_returns_to_idle(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            rig.flow.update(cx, |flow, cx| flow.start(Vec::new(), cx));
+            let modal = rig.flow.read_with(cx, |flow, _| match &flow.step {
+                PackExportStep::Editing(editing) => editing.modal.clone(),
+                _ => panic!("the export modal did not open"),
+            });
 
-        assert_eq!(step(cx, &rig), "idle");
+            modal.update(cx, |_, cx| cx.emit(PackExportModalEvent::Cancelled));
+            cx.run_until_parked();
+
+            assert_eq!(step(cx, &rig), "idle");
+        }
     }
 
-    #[gpui::test]
-    fn a_dismissed_save_dialog_returns_to_idle_without_a_toast(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        let draft = draft(&rig);
+    mod save_dialog {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.step = PackExportStep::ChoosingFile;
-            flow.file_chosen(None, draft, cx);
-        });
-        let toasts: Vec<ToastKind> = cx.update(|cx| {
-            cx.global::<Toasts>()
-                .items()
-                .iter()
-                .map(|toast| toast.kind)
-                .collect()
-        });
+        #[gpui::test]
+        fn dismissed_returns_to_idle_silently(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+            let draft = draft(&rig);
 
-        assert_eq!((step(cx, &rig), toasts), ("idle", Vec::new()));
+            rig.flow.update(cx, |flow, cx| {
+                flow.step = PackExportStep::ChoosingFile;
+                flow.file_chosen(None, draft, cx);
+            });
+            let toasts: Vec<ToastKind> = cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .map(|toast| toast.kind)
+                    .collect()
+            });
+
+            assert_eq!((step(cx, &rig), toasts), ("idle", Vec::new()));
+        }
     }
 }

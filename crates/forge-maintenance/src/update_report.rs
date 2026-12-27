@@ -222,6 +222,8 @@ fn download_action(version: &str, rt_handle: Handle) -> ToastAction {
 mod tests {
     use std::collections::BTreeSet;
 
+    use rstest::rstest;
+
     use forge_components::ToastKind;
     use forge_storage::Language;
     use forge_update::{ApplyFailure, DatabaseRestore, RollbackReason, UpdateReport};
@@ -231,7 +233,6 @@ mod tests {
 
     const FAILED: &str = "0.7.1";
     const RESTORED: &str = "0.7.0";
-    const LOCALES: [Language; 2] = [Language::En, Language::Uk];
 
     fn rollback_reasons() -> [RollbackReason; 3] {
         [
@@ -344,152 +345,179 @@ mod tests {
             .len()
     }
 
-    #[test]
-    fn severity_is_info_for_success_warn_for_a_kept_old_version_and_error_when_undo_failed() {
-        for (reports, expected) in [
-            (vec![updated()], ToastKind::Info),
-            (every_rolled_back(), ToastKind::Warn),
-            (every_not_applied(), ToastKind::Warn),
-            (every_rollback_failed(), ToastKind::Error),
-        ] {
+    fn flagged_by_installer(report: UpdateReport) -> UpdateReport {
+        let UpdateReport::RolledBack {
+            failed_version,
+            restored_version,
+            reason,
+            database,
+            ..
+        } = report
+        else {
+            panic!("not a rollback: {report:?}");
+        };
+        UpdateReport::RolledBack {
+            failed_version,
+            restored_version,
+            reason,
+            database,
+            installer_still_lists_failed: true,
+        }
+    }
+
+    mod report_notice {
+        use super::*;
+
+        #[rstest]
+        #[case::updated(vec![updated()], ToastKind::Info)]
+        #[case::rolled_back(every_rolled_back(), ToastKind::Warn)]
+        #[case::not_applied(every_not_applied(), ToastKind::Warn)]
+        #[case::rollback_failed(every_rollback_failed(), ToastKind::Error)]
+        fn severity_follows_outcome(
+            #[case] reports: Vec<UpdateReport>,
+            #[case] expected: ToastKind,
+        ) {
             for report in reports {
                 assert_eq!(report_notice(&report).kind, expected, "for {report:?}");
             }
         }
-    }
 
-    #[test]
-    fn only_a_failed_new_version_is_offered_for_download() {
-        let download = || ReportOffer::Download {
-            version: FAILED.to_owned(),
-        };
-        for (reports, expected) in [
-            (vec![updated()], ReportOffer::Nothing),
-            (every_not_applied(), ReportOffer::Nothing),
-            (every_rolled_back(), download()),
-            (every_rollback_failed(), download()),
-        ] {
+        #[rstest]
+        #[case::updated(vec![updated()], false)]
+        #[case::not_applied(every_not_applied(), false)]
+        #[case::rolled_back(every_rolled_back(), true)]
+        #[case::rollback_failed(every_rollback_failed(), true)]
+        fn offers_download_only_for_failed_new_version(
+            #[case] reports: Vec<UpdateReport>,
+            #[case] offers_download: bool,
+        ) {
+            let expected = if offers_download {
+                ReportOffer::Download {
+                    version: FAILED.to_owned(),
+                }
+            } else {
+                ReportOffer::Nothing
+            };
             for report in reports {
                 assert_eq!(report_notice(&report).offer, expected, "for {report:?}");
             }
         }
-    }
 
-    #[test]
-    fn rolled_back_version_names_the_failed_version_only_when_the_new_version_was_undone() {
-        for (reports, expected) in [
-            (vec![updated()], None),
-            (every_not_applied(), None),
-            (every_rolled_back(), Some(FAILED)),
-            (every_rollback_failed(), Some(FAILED)),
-        ] {
-            for report in reports {
-                assert_eq!(rolled_back_version(&report), expected, "for {report:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_message_resolves_its_versions_and_reason_in_both_locales() {
-        for lang in LOCALES {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn message_leaves_no_unresolved_text(#[case] lang: Language) {
             install_language(lang);
             for report in every_report() {
                 let message = report_notice(&report).message;
                 for leak in ["{$", "update_report_", "update_reason_"] {
-                    assert!(
-                        !message.contains(leak),
-                        "{lang:?} {report:?} rendered unresolved text: {message:?}"
-                    );
+                    assert!(!message.contains(leak), "{report:?}: {message:?}");
                 }
+            }
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn message_names_its_versions(#[case] lang: Language) {
+            install_language(lang);
+            for report in every_report() {
+                let message = report_notice(&report).message;
                 for version in versions_named_by(&report) {
                     assert!(
                         message.contains(version),
-                        "{lang:?} {report:?} omits {version}: {message:?}"
+                        "{report:?} omits {version}: {message:?}"
                     );
                 }
             }
         }
-    }
 
-    #[test]
-    fn a_rollback_message_tells_apart_untouched_restored_and_unrestored_data() {
-        for lang in LOCALES {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn rollback_message_distinguishes_database_outcomes(#[case] lang: Language) {
             install_language(lang);
             for reason in rollback_reasons() {
                 let reports: Vec<UpdateReport> = database_outcomes()
                     .into_iter()
                     .map(|database| rolled_back(reason.clone(), database))
                     .collect();
-                assert_eq!(
-                    distinct_messages(&reports),
-                    reports.len(),
-                    "{lang:?} {reason:?}: two data outcomes read the same"
-                );
+                assert_eq!(distinct_messages(&reports), reports.len(), "{reason:?}");
             }
         }
-    }
 
-    #[test]
-    fn only_a_rollback_flagged_by_the_installer_warns_that_windows_still_lists_the_failed_version()
-    {
-        for (lang, phrase) in [
-            (Language::En, "under Installed apps until the next update"),
-            (
-                Language::Uk,
-                "у встановлених програмах до наступного оновлення",
-            ),
-        ] {
+        #[rstest]
+        #[case::en(Language::En, "under Installed apps until the next update")]
+        #[case::uk(Language::Uk, "у встановлених програмах до наступного оновлення")]
+        fn unflagged_rollback_omits_installer_listing_warning(
+            #[case] lang: Language,
+            #[case] phrase: &str,
+        ) {
             install_language(lang);
             for report in every_rolled_back() {
-                let UpdateReport::RolledBack {
-                    failed_version,
-                    restored_version,
-                    reason,
-                    database,
-                    ..
-                } = report.clone()
-                else {
-                    panic!("every_rolled_back built {report:?}");
-                };
-                let flagged = UpdateReport::RolledBack {
-                    failed_version,
-                    restored_version,
-                    reason,
-                    database,
-                    installer_still_lists_failed: true,
-                };
-
                 let plain = report_notice(&report).message;
-                let warned = report_notice(&flagged).message;
-
-                assert!(!plain.contains(phrase), "{lang:?}: {plain:?}");
-                assert!(warned.starts_with(&plain), "{lang:?}: {warned:?}");
-                assert!(warned.contains(phrase), "{lang:?}: {warned:?}");
-                assert!(warned.contains(FAILED), "{lang:?}: {warned:?}");
+                assert!(!plain.contains(phrase), "{plain:?}");
             }
+        }
+
+        #[rstest]
+        #[case::en(Language::En, "under Installed apps until the next update")]
+        #[case::uk(Language::Uk, "у встановлених програмах до наступного оновлення")]
+        fn flagged_rollback_appends_installer_listing_warning(
+            #[case] lang: Language,
+            #[case] phrase: &str,
+        ) {
+            install_language(lang);
+            for report in every_rolled_back() {
+                let plain = report_notice(&report).message;
+                let warned = report_notice(&flagged_by_installer(report)).message;
+                assert!(
+                    warned.starts_with(&plain)
+                        && warned.contains(phrase)
+                        && warned.contains(FAILED),
+                    "{warned:?}"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::rolled_back_en(Language::En, rolled_back_unchanged())]
+        #[case::rolled_back_uk(Language::Uk, rolled_back_unchanged())]
+        #[case::rollback_failed_en(Language::En, every_rollback_failed())]
+        #[case::rollback_failed_uk(Language::Uk, every_rollback_failed())]
+        #[case::not_applied_en(Language::En, every_not_applied())]
+        #[case::not_applied_uk(Language::Uk, every_not_applied())]
+        fn failure_reasons_read_differently(
+            #[case] lang: Language,
+            #[case] reports: Vec<UpdateReport>,
+        ) {
+            install_language(lang);
+
+            assert_eq!(distinct_messages(&reports), reports.len());
         }
     }
 
-    #[test]
-    fn every_failure_reason_reads_differently_in_both_locales() {
-        for lang in LOCALES {
-            install_language(lang);
-            for (label, reports) in [
-                (
-                    "rolled back",
-                    rollback_reasons()
-                        .into_iter()
-                        .map(|reason| rolled_back(reason, DatabaseRestore::Unchanged))
-                        .collect::<Vec<_>>(),
-                ),
-                ("rollback failed", every_rollback_failed()),
-                ("not applied", every_not_applied()),
-            ] {
-                assert_eq!(
-                    distinct_messages(&reports),
-                    reports.len(),
-                    "{lang:?} {label}: two reasons read the same"
-                );
+    fn rolled_back_unchanged() -> Vec<UpdateReport> {
+        rollback_reasons()
+            .into_iter()
+            .map(|reason| rolled_back(reason, DatabaseRestore::Unchanged))
+            .collect()
+    }
+
+    mod rolled_back_version {
+        use super::*;
+
+        #[rstest]
+        #[case::updated(vec![updated()], None)]
+        #[case::not_applied(every_not_applied(), None)]
+        #[case::rolled_back(every_rolled_back(), Some(FAILED))]
+        #[case::rollback_failed(every_rollback_failed(), Some(FAILED))]
+        fn names_failed_version_only_when_new_version_undone(
+            #[case] reports: Vec<UpdateReport>,
+            #[case] expected: Option<&str>,
+        ) {
+            for report in reports {
+                assert_eq!(rolled_back_version(&report), expected, "for {report:?}");
             }
         }
     }

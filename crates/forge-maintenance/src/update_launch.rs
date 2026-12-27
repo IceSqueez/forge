@@ -137,7 +137,6 @@ fn init_supervisor_logging(data_dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-
     use forge_storage::{DATABASE_FILE_NAME, EXPECTED_SCHEMA_VERSION};
     use forge_update::exit_code::{SUPERVISOR_ERROR, USAGE_ERROR};
     use forge_update::{SchemaProbe, SupervisorOutcome};
@@ -146,71 +145,80 @@ mod tests {
     use forge_host::test_support::pack_fixture::Store;
     use forge_host::test_support::sqlite_database_schema;
 
-    #[test]
-    fn supervisor_exits_zero_only_when_the_new_version_is_kept_or_nothing_was_due() {
-        for outcome in [
-            SupervisorOutcome::NothingPending,
-            SupervisorOutcome::Updated,
-            SupervisorOutcome::AwaitingFirstStart,
-        ] {
-            assert_eq!(supervisor_exit_code(outcome), 0, "for {outcome:?}");
+    mod supervisor_exit_code {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_pending(SupervisorOutcome::NothingPending)]
+        #[case::updated(SupervisorOutcome::Updated)]
+        #[case::awaiting_first_start(SupervisorOutcome::AwaitingFirstStart)]
+        fn zero_when_new_version_kept_or_nothing_due(#[case] outcome: SupervisorOutcome) {
+            assert_eq!(supervisor_exit_code(outcome), 0);
         }
-        for outcome in [
-            SupervisorOutcome::RolledBack,
-            SupervisorOutcome::NotApplied,
-            SupervisorOutcome::RollbackFailed,
-        ] {
+
+        #[rstest]
+        #[case::rolled_back(SupervisorOutcome::RolledBack)]
+        #[case::not_applied(SupervisorOutcome::NotApplied)]
+        #[case::rollback_failed(SupervisorOutcome::RollbackFailed)]
+        fn distinct_from_success_usage_and_supervisor_error(#[case] outcome: SupervisorOutcome) {
             let code = supervisor_exit_code(outcome);
+
             assert!(
                 code != 0 && code != USAGE_ERROR && code != SUPERVISOR_ERROR,
-                "{outcome:?} exits {code}, indistinguishable from success, usage or supervisor error"
+                "exits {code}"
+            );
+        }
+
+        #[test]
+        fn rollback_failed_differs_from_rolled_back() {
+            assert_ne!(
+                supervisor_exit_code(SupervisorOutcome::RollbackFailed),
+                supervisor_exit_code(SupervisorOutcome::RolledBack),
             );
         }
     }
 
-    #[test]
-    fn a_failed_rollback_exits_differently_from_a_completed_one() {
-        assert_ne!(
-            supervisor_exit_code(SupervisorOutcome::RollbackFailed),
-            supervisor_exit_code(SupervisorOutcome::RolledBack),
-        );
-    }
+    mod current_schema_version {
+        use rstest::rstest;
 
-    #[test]
-    fn schema_probe_reports_no_version_for_a_missing_or_unreadable_database() {
-        for contents in [
-            None,
-            Some(&b""[..]),
-            Some(&b"this is not a sqlite database, only some bytes on disk"[..]),
-            Some(&[0xff_u8; 4096][..]),
-        ] {
+        use super::*;
+
+        #[rstest]
+        #[case::missing(None)]
+        #[case::empty(Some(&b""[..]))]
+        #[case::text(Some(&b"this is not a sqlite database, only some bytes on disk"[..]))]
+        #[case::garbage(Some(&[0xff_u8; 4096][..]))]
+        fn none_when_database_missing_or_unreadable(#[case] contents: Option<&[u8]>) {
             let dir = tempfile::tempdir().unwrap();
             if let Some(bytes) = contents {
                 std::fs::write(dir.path().join(DATABASE_FILE_NAME), bytes).unwrap();
             }
+
             assert_eq!(
                 StoredSchemaVersion(sqlite_database_schema()).current_schema_version(dir.path()),
-                None,
-                "for {contents:?}"
+                None
             );
         }
-    }
 
-    #[test]
-    fn schema_probe_reads_the_version_of_the_migrated_database_in_the_data_dir() {
-        let store = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let store = Store::open().await;
-                store.provider.shutdown().await;
-                store
-            });
+        #[test]
+        fn reads_migrated_database_in_data_dir() {
+            let store = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let store = Store::open().await;
+                    store.provider.shutdown().await;
+                    store
+                });
 
-        assert_eq!(
-            StoredSchemaVersion(sqlite_database_schema()).current_schema_version(store.data_dir()),
-            Some(EXPECTED_SCHEMA_VERSION)
-        );
+            assert_eq!(
+                StoredSchemaVersion(sqlite_database_schema())
+                    .current_schema_version(store.data_dir()),
+                Some(EXPECTED_SCHEMA_VERSION)
+            );
+        }
     }
 }

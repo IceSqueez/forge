@@ -175,105 +175,140 @@ mod tests {
         std::fs::read_dir(backups_dir(data_dir)).map_or(0, Iterator::count)
     }
 
-    #[test]
-    fn a_handoff_while_a_backup_or_restore_runs_fails_without_writing_anything() {
+    fn budget_exceeded(
+        data_dir: &Path,
+        exclusivity: &TransferExclusivity,
+    ) -> Result<(), HandoffError> {
         let rt = runtime();
-        let data = tempfile::tempdir().unwrap();
-        let exclusivity = TransferExclusivity::new();
-        let _running_backup = exclusivity.try_acquire().unwrap();
-        let (backend, _) = test_backend();
-
-        let result = rt.block_on(prepare_handoff(backend, input(data.path(), &exclusivity)));
-
-        assert_eq!(
-            (result, backups_entries(data.path())),
-            (Err(HandoffError::Busy), 0)
-        );
-    }
-
-    #[test]
-    fn a_handoff_holds_off_backups_and_restores_until_it_settles() {
-        let rt = runtime();
-        let data = tempfile::tempdir().unwrap();
-        let exclusivity = TransferExclusivity::new();
-        let (backend, gate) = test_backend_with_gated_export();
-        let handoff = rt.spawn(prepare_handoff(backend, input(data.path(), &exclusivity)));
-        pump(&rt);
-        let held_while_snapshotting = exclusivity.is_held();
-
-        gate.notify_one();
-        let result = rt.block_on(handoff).unwrap();
-
-        assert_eq!(
-            (
-                held_while_snapshotting,
-                result.is_err(),
-                exclusivity.is_held()
-            ),
-            (true, true, false)
-        );
-    }
-
-    #[test]
-    fn a_snapshot_that_runs_out_of_budget_fails_and_leaves_no_partial_file() {
-        let rt = runtime();
-        let data = tempfile::tempdir().unwrap();
-        let exclusivity = TransferExclusivity::new();
         let backend = test_backend_with_stalling_export();
-
-        let result = rt.block_on(async {
+        rt.block_on(async {
             tokio::time::pause();
-            prepare_handoff(backend, input(data.path(), &exclusivity)).await
-        });
-
-        assert_eq!(
-            (
-                matches!(result, Err(HandoffError::Failed(_))),
-                backups_entries(data.path()),
-                exclusivity.is_held(),
-            ),
-            (true, 0, false)
-        );
+            prepare_handoff(backend, input(data_dir, exclusivity)).await
+        })
     }
 
-    #[test]
-    fn a_snapshot_that_finishes_after_the_budget_is_removed_when_it_lands() {
-        let rt = runtime();
-        let data = tempfile::tempdir().unwrap();
-        let exclusivity = TransferExclusivity::new();
-        let (backend, gate) = test_backend_with_late_export();
+    mod prepare_handoff {
+        use super::*;
 
-        let result = rt.block_on(async {
-            tokio::time::pause();
-            let result = prepare_handoff(backend, input(data.path(), &exclusivity)).await;
+        #[test]
+        fn busy_without_writing_while_transfer_runs() {
+            let rt = runtime();
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+            let _running_backup = exclusivity.try_acquire().unwrap();
+            let (backend, _) = test_backend();
+
+            let result = rt.block_on(prepare_handoff(backend, input(data.path(), &exclusivity)));
+
+            assert_eq!(
+                (result, backups_entries(data.path())),
+                (Err(HandoffError::Busy), 0)
+            );
+        }
+
+        #[test]
+        fn holds_exclusivity_while_snapshotting() {
+            let rt = runtime();
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+            let (backend, gate) = test_backend_with_gated_export();
+            let handoff = rt.spawn(prepare_handoff(backend, input(data.path(), &exclusivity)));
+            pump(&rt);
+
+            let held = exclusivity.is_held();
+
             gate.notify_one();
-            tokio::time::sleep(HANDOFF_PREPARE_BUDGET).await;
-            result
-        });
+            rt.block_on(handoff).unwrap().unwrap_err();
+            assert!(held);
+        }
 
-        assert_eq!(
-            (
-                matches!(result, Err(HandoffError::Failed(_))),
-                backups_entries(data.path()),
-            ),
-            (true, 0)
-        );
+        #[test]
+        fn releases_exclusivity_when_settled() {
+            let rt = runtime();
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+            let (backend, gate) = test_backend_with_gated_export();
+            let handoff = rt.spawn(prepare_handoff(backend, input(data.path(), &exclusivity)));
+            pump(&rt);
+
+            gate.notify_one();
+            rt.block_on(handoff).unwrap().unwrap_err();
+
+            assert!(!exclusivity.is_held());
+        }
     }
 
-    #[test]
-    fn the_update_snapshot_lands_in_the_backups_dir_as_a_stamped_pre_update_database() {
-        let data_dir = Path::new("/data/forge");
-        let now = PrimitiveDateTime::new(
-            Date::from_calendar_date(2026, Month::October, 15).unwrap(),
-            Time::from_hms(9, 5, 7).unwrap(),
-        )
-        .assume_utc();
+    mod snapshot_budget {
+        use super::*;
 
-        let path = update_snapshot_path(data_dir, now, "a1b2c3");
+        #[test]
+        fn fails_handoff_when_exceeded() {
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
 
-        assert_eq!(
-            path,
-            backups_dir(data_dir).join("forge-backup-20261015-090507Z-a1b2c3.pre-update.db")
-        );
+            let result = budget_exceeded(data.path(), &exclusivity);
+
+            assert!(matches!(result, Err(HandoffError::Failed(_))));
+        }
+
+        #[test]
+        fn leaves_no_partial_file_when_exceeded() {
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+
+            budget_exceeded(data.path(), &exclusivity).unwrap_err();
+
+            assert_eq!(backups_entries(data.path()), 0);
+        }
+
+        #[test]
+        fn releases_exclusivity_when_exceeded() {
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+
+            budget_exceeded(data.path(), &exclusivity).unwrap_err();
+
+            assert!(!exclusivity.is_held());
+        }
+
+        #[test]
+        fn removes_snapshot_landing_after_budget() {
+            let rt = runtime();
+            let data = tempfile::tempdir().unwrap();
+            let exclusivity = TransferExclusivity::new();
+            let (backend, gate) = test_backend_with_late_export();
+
+            rt.block_on(async {
+                tokio::time::pause();
+                let result = prepare_handoff(backend, input(data.path(), &exclusivity)).await;
+                gate.notify_one();
+                tokio::time::sleep(HANDOFF_PREPARE_BUDGET).await;
+                result
+            })
+            .unwrap_err();
+
+            assert_eq!(backups_entries(data.path()), 0);
+        }
+    }
+
+    mod update_snapshot_path {
+        use super::*;
+
+        #[test]
+        fn stamps_pre_update_database_in_backups_dir() {
+            let data_dir = Path::new("/data/forge");
+            let now = PrimitiveDateTime::new(
+                Date::from_calendar_date(2026, Month::October, 15).unwrap(),
+                Time::from_hms(9, 5, 7).unwrap(),
+            )
+            .assume_utc();
+
+            let path = update_snapshot_path(data_dir, now, "a1b2c3");
+
+            assert_eq!(
+                path,
+                backups_dir(data_dir).join("forge-backup-20261015-090507Z-a1b2c3.pre-update.db")
+            );
+        }
     }
 }

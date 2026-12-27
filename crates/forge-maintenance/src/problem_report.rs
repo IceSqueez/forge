@@ -637,107 +637,164 @@ mod tests {
         names
     }
 
-    #[test]
-    fn report_folder_name_is_a_zero_padded_utc_timestamp() {
-        let now = OffsetDateTime::new_utc(
-            Date::from_calendar_date(2026, Month::January, 2).unwrap(),
-            Time::from_hms(3, 4, 5).unwrap(),
-        );
-        assert_eq!(report_folder_name(now), "report-20260102-030405");
+    mod report_folder_name {
+        use super::*;
+
+        #[test]
+        fn zero_padded_utc_timestamp() {
+            let now = OffsetDateTime::new_utc(
+                Date::from_calendar_date(2026, Month::January, 2).unwrap(),
+                Time::from_hms(3, 4, 5).unwrap(),
+            );
+
+            assert_eq!(report_folder_name(now), "report-20260102-030405");
+        }
     }
 
-    #[test]
-    fn crash_report_folder_holds_bundle_system_info_and_crash_text() {
-        let temp = tempfile::tempdir().unwrap();
-        let folder = temp.path().join("reports").join("report-1");
-        let written = write_report_folder(&folder, &contents(Some("crash text"))).unwrap();
-        assert_eq!(written, folder);
-        assert_eq!(
-            fs::read_to_string(folder.join(CRASH_REPORT_FILE_NAME)).unwrap(),
-            "crash text"
-        );
-        let mut expected = vec![
-            BUNDLE_FILE_NAME.to_owned(),
-            CRASH_REPORT_FILE_NAME.to_owned(),
-            SYSTEM_INFO_FILE_NAME.to_owned(),
-        ];
-        expected.sort();
-        assert_eq!(sorted_names(&folder), expected);
+    mod write_report_folder {
+        use super::*;
+
+        fn expected_names(names: &[&str]) -> Vec<String> {
+            let mut expected: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+            expected.sort();
+            expected
+        }
+
+        #[test]
+        fn returns_requested_folder_when_free() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("reports").join("report-1");
+
+            let written = write_report_folder(&folder, &contents(None)).unwrap();
+
+            assert_eq!(written, folder);
+        }
+
+        #[test]
+        fn crash_writes_crash_text() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("report-1");
+
+            write_report_folder(&folder, &contents(Some("crash text"))).unwrap();
+
+            assert_eq!(
+                fs::read_to_string(folder.join(CRASH_REPORT_FILE_NAME)).unwrap(),
+                "crash text"
+            );
+        }
+
+        #[test]
+        fn crash_holds_three_files() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("report-1");
+
+            write_report_folder(&folder, &contents(Some("crash text"))).unwrap();
+
+            assert_eq!(
+                sorted_names(&folder),
+                expected_names(&[
+                    BUNDLE_FILE_NAME,
+                    CRASH_REPORT_FILE_NAME,
+                    SYSTEM_INFO_FILE_NAME
+                ])
+            );
+        }
+
+        #[test]
+        fn problem_omits_crash_text() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("report-1");
+
+            write_report_folder(&folder, &contents(None)).unwrap();
+
+            assert_eq!(
+                sorted_names(&folder),
+                expected_names(&[BUNDLE_FILE_NAME, SYSTEM_INFO_FILE_NAME])
+            );
+        }
+
+        #[test]
+        fn suffixes_same_second_reports() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("report-1");
+
+            let written: Vec<PathBuf> = ["first", "second", "third"]
+                .into_iter()
+                .map(|text| write_report_folder(&folder, &contents(Some(text))).unwrap())
+                .collect();
+
+            assert_eq!(
+                written,
+                vec![
+                    folder.clone(),
+                    temp.path().join("report-1-2"),
+                    temp.path().join("report-1-3")
+                ]
+            );
+        }
+
+        #[test]
+        fn keeps_first_report_when_same_second_follows() {
+            let temp = tempfile::tempdir().unwrap();
+            let folder = temp.path().join("report-1");
+            write_report_folder(&folder, &contents(Some("first"))).unwrap();
+
+            write_report_folder(&folder, &contents(Some("second"))).unwrap();
+
+            assert_eq!(
+                fs::read_to_string(folder.join(CRASH_REPORT_FILE_NAME)).unwrap(),
+                "first"
+            );
+        }
+
+        #[test]
+        fn fails_when_path_is_file() {
+            let temp = tempfile::tempdir().unwrap();
+            let blocked: PathBuf = temp.path().join("report-1");
+            fs::write(&blocked, "not a folder").unwrap();
+
+            assert!(write_report_folder(&blocked, &contents(None)).is_err());
+        }
     }
 
-    #[test]
-    fn problem_report_folder_has_no_crash_text() {
-        let temp = tempfile::tempdir().unwrap();
-        let folder = temp.path().join("report-1");
-        write_report_folder(&folder, &contents(None)).unwrap();
-        let mut expected = vec![
-            BUNDLE_FILE_NAME.to_owned(),
-            SYSTEM_INFO_FILE_NAME.to_owned(),
-        ];
-        expected.sort();
-        assert_eq!(sorted_names(&folder), expected);
-    }
+    mod report_draft {
+        use super::*;
 
-    #[test]
-    fn a_second_report_in_the_same_second_gets_its_own_folder() {
-        let temp = tempfile::tempdir().unwrap();
-        let folder = temp.path().join("report-1");
+        #[test]
+        fn fits_oversized_crash_backtrace_into_issue_url() {
+            let backtrace = (0..2000)
+                .map(|frame| format!("{frame:>4}: forge::module_{frame}::function_{frame}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let pending = CrashRecord {
+                message: "boom".to_owned(),
+                location: None,
+                thread: None,
+                backtrace,
+                forge_version: "0.6.2".to_owned(),
+                build_commit: "abc1234".to_owned(),
+                occurred_at_utc: "2026-10-16T10:00:00Z".to_owned(),
+                process_id: 7,
+                system_info: None,
+            };
+            let draft = ReportDraft::new(
+                ReportSubject::Crash(Box::new(pending)),
+                bundle(),
+                LogLevel::Info,
+                &system_info(),
+            );
+            assert!(draft.form.url(REPO_URL).len() <= ISSUE_URL_MAX_BYTES);
+        }
 
-        let first = write_report_folder(&folder, &contents(Some("first"))).unwrap();
-        let second = write_report_folder(&folder, &contents(Some("second"))).unwrap();
-        let third = write_report_folder(&folder, &contents(Some("third"))).unwrap();
-
-        assert_eq!(first, folder);
-        assert_eq!(second, temp.path().join("report-1-2"));
-        assert_eq!(third, temp.path().join("report-1-3"));
-        assert_eq!(
-            fs::read_to_string(first.join(CRASH_REPORT_FILE_NAME)).unwrap(),
-            "first"
-        );
-    }
-
-    #[test]
-    fn write_report_folder_fails_when_the_folder_path_is_a_file() {
-        let temp = tempfile::tempdir().unwrap();
-        let blocked: PathBuf = temp.path().join("report-1");
-        fs::write(&blocked, "not a folder").unwrap();
-        assert!(write_report_folder(&blocked, &contents(None)).is_err());
-    }
-
-    #[test]
-    fn crash_draft_fits_an_oversized_backtrace_into_the_issue_url() {
-        let backtrace = (0..2000)
-            .map(|frame| format!("{frame:>4}: forge::module_{frame}::function_{frame}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let pending = CrashRecord {
-            message: "boom".to_owned(),
-            location: None,
-            thread: None,
-            backtrace,
-            forge_version: "0.6.2".to_owned(),
-            build_commit: "abc1234".to_owned(),
-            occurred_at_utc: "2026-10-16T10:00:00Z".to_owned(),
-            process_id: 7,
-            system_info: None,
-        };
-        let draft = ReportDraft::new(
-            ReportSubject::Crash(Box::new(pending)),
-            bundle(),
-            LogLevel::Info,
-            &system_info(),
-        );
-        assert!(draft.form.url(REPO_URL).len() <= ISSUE_URL_MAX_BYTES);
-    }
-
-    #[test]
-    fn problem_draft_prefills_the_running_forge_version() {
-        let draft = ReportDraft::new(
-            ReportSubject::Problem,
-            bundle(),
-            LogLevel::Info,
-            &system_info(),
-        );
-        assert_eq!(issue_version(&draft.form), Some("v0.6.2 (abc1234)"));
+        #[test]
+        fn prefills_running_version_for_problem() {
+            let draft = ReportDraft::new(
+                ReportSubject::Problem,
+                bundle(),
+                LogLevel::Info,
+                &system_info(),
+            );
+            assert_eq!(issue_version(&draft.form), Some("v0.6.2 (abc1234)"));
+        }
     }
 }

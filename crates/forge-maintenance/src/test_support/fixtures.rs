@@ -12,8 +12,8 @@ pub(crate) use forge_host::test_support::{
     worker_runtime, writes_to, yield_until,
 };
 pub(crate) use forge_ui_base::test_support::{
-    FORMAT_ISOLATES, click_selector, error_toasts, install_presentation, open_under_root,
-    settle_paused_runtime_work, settle_runtime_work, settle_until,
+    FORMAT_ISOLATES, click_selector, error_toasts, in_test_app, install_presentation,
+    open_under_root, settle_paused_runtime_work, settle_runtime_work, settle_until,
 };
 
 use crate::locale_fragment;

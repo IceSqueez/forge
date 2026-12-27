@@ -232,70 +232,112 @@ pub(crate) mod tests {
         modal.update(cx, |modal, cx| modal.take_passphrase(cx).is_some())
     }
 
-    #[gpui::test]
-    fn an_empty_passphrase_is_neither_submitted_nor_taken(cx: &mut TestAppContext) {
-        let (modal, events) = modal_with_events(cx);
+    mod empty_passphrase {
+        use super::*;
 
-        modal.update(cx, |modal, cx| modal.submit(cx));
-        cx.run_until_parked();
+        #[gpui::test]
+        fn not_submitted(cx: &mut TestAppContext) {
+            let (modal, events) = modal_with_events(cx);
 
-        assert_eq!((take(cx, &modal), events.borrow().len()), (false, 0));
+            modal.update(cx, |modal, cx| modal.submit(cx));
+            cx.run_until_parked();
+
+            assert!(events.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn not_taken(cx: &mut TestAppContext) {
+            let (modal, _) = modal_with_events(cx);
+
+            assert!(!take(cx, &modal));
+        }
     }
 
-    #[gpui::test]
-    fn taking_the_passphrase_clears_the_field(cx: &mut TestAppContext) {
-        let (modal, _) = modal_with_events(cx);
-        type_passphrase(cx, &modal, "correct horse battery");
+    mod take_passphrase {
+        use super::*;
 
-        let taken = take(cx, &modal);
+        #[gpui::test]
+        fn clears_field(cx: &mut TestAppContext) {
+            let (modal, _) = modal_with_events(cx);
+            type_passphrase(cx, &modal, "correct horse battery");
 
-        let left = modal.update(cx, |modal, cx| {
-            modal.passphrase.read(cx).content().to_owned()
-        });
-        assert_eq!((taken, left), (true, String::new()));
+            let taken = take(cx, &modal);
+
+            let left = modal.update(cx, |modal, cx| {
+                modal.passphrase.read(cx).content().to_owned()
+            });
+            assert_eq!((taken, left), (true, String::new()));
+        }
     }
 
-    #[gpui::test]
-    fn a_taken_passphrase_blocks_submit_and_cancel_until_a_problem_returns(
-        cx: &mut TestAppContext,
-    ) {
-        let (modal, events) = modal_with_events(cx);
-        type_passphrase(cx, &modal, "correct horse battery");
-        take(cx, &modal);
-        type_passphrase(cx, &modal, "typed while checking");
+    mod taken_passphrase {
+        use super::*;
 
-        modal.update(cx, |modal, cx| {
-            modal.submit(cx);
-            modal.cancel(cx);
-        });
-        cx.run_until_parked();
+        fn taken_modal(
+            cx: &mut TestAppContext,
+        ) -> (
+            Entity<RestorePassphraseModal>,
+            Rc<RefCell<Vec<&'static str>>>,
+        ) {
+            let (modal, events) = modal_with_events(cx);
+            type_passphrase(cx, &modal, "correct horse battery");
+            take(cx, &modal);
+            type_passphrase(cx, &modal, "typed while checking");
+            (modal, events)
+        }
 
-        assert_eq!(events.borrow().len(), 0);
+        #[gpui::test]
+        fn blocks_submit(cx: &mut TestAppContext) {
+            let (modal, events) = taken_modal(cx);
+
+            modal.update(cx, |modal, cx| modal.submit(cx));
+            cx.run_until_parked();
+
+            assert!(events.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn blocks_cancel(cx: &mut TestAppContext) {
+            let (modal, events) = taken_modal(cx);
+
+            modal.update(cx, |modal, cx| modal.cancel(cx));
+            cx.run_until_parked();
+
+            assert!(events.borrow().is_empty());
+        }
     }
 
-    #[gpui::test]
-    fn a_wrong_passphrase_reopens_the_field_for_another_try(cx: &mut TestAppContext) {
-        let (modal, events) = modal_with_events(cx);
-        type_passphrase(cx, &modal, "correct horse battery");
-        take(cx, &modal);
+    mod wrong_passphrase {
+        use super::*;
 
-        modal.update(cx, |modal, cx| {
-            modal.show_problem(RestoreProblem::WrongPassphrase, cx)
-        });
-        type_passphrase(cx, &modal, "second attempt here");
-        modal.update(cx, |modal, cx| modal.submit(cx));
-        cx.run_until_parked();
+        #[gpui::test]
+        fn reopens_field(cx: &mut TestAppContext) {
+            let (modal, events) = modal_with_events(cx);
+            type_passphrase(cx, &modal, "correct horse battery");
+            take(cx, &modal);
 
-        assert_eq!(*events.borrow(), vec!["submitted"]);
+            modal.update(cx, |modal, cx| {
+                modal.show_problem(RestoreProblem::WrongPassphrase, cx)
+            });
+            type_passphrase(cx, &modal, "second attempt here");
+            modal.update(cx, |modal, cx| modal.submit(cx));
+            cx.run_until_parked();
+
+            assert_eq!(*events.borrow(), vec!["submitted"]);
+        }
     }
 
-    #[gpui::test]
-    fn cancelling_an_idle_prompt_reports_cancelled(cx: &mut TestAppContext) {
-        let (modal, events) = modal_with_events(cx);
+    mod cancel {
+        use super::*;
 
-        modal.update(cx, |modal, cx| modal.cancel(cx));
-        cx.run_until_parked();
+        #[gpui::test]
+        fn reports_cancelled_when_idle(cx: &mut TestAppContext) {
+            let (modal, events) = modal_with_events(cx);
 
-        assert_eq!(*events.borrow(), vec!["cancelled"]);
+            modal.update(cx, |modal, cx| modal.cancel(cx));
+            cx.run_until_parked();
+
+            assert_eq!(*events.borrow(), vec!["cancelled"]);
+        }
     }
 }

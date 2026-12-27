@@ -106,75 +106,99 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_update_armed_after_a_restore_takes_the_slot() {
-        let handoff = ExitHandoff::new(None);
-        handoff.arm_restore();
+    mod arm_update {
+        use super::*;
 
-        handoff.arm_update(PathBuf::from("/data/forge"));
+        #[test]
+        fn replaces_armed_restore() {
+            let handoff = ExitHandoff::new(None);
+            handoff.arm_restore();
 
-        assert_eq!(
-            handoff.armed_update_dir(),
-            Some(PathBuf::from("/data/forge"))
-        );
+            handoff.arm_update(PathBuf::from("/data/forge"));
+
+            assert_eq!(
+                handoff.armed_update_dir(),
+                Some(PathBuf::from("/data/forge"))
+            );
+        }
     }
 
-    #[test]
-    fn arming_a_restore_never_displaces_an_armed_update() {
-        let handoff = ExitHandoff::new(None);
-        handoff.arm_update(PathBuf::from("/data/forge"));
+    mod arm_restore {
+        use super::*;
 
-        handoff.arm_restore();
+        #[test]
+        fn keeps_armed_update() {
+            let handoff = ExitHandoff::new(None);
+            handoff.arm_update(PathBuf::from("/data/forge"));
 
-        assert_eq!(
-            handoff.armed_update_dir(),
-            Some(PathBuf::from("/data/forge"))
-        );
+            handoff.arm_restore();
+
+            assert_eq!(
+                handoff.armed_update_dir(),
+                Some(PathBuf::from("/data/forge"))
+            );
+        }
     }
 
-    #[test]
-    fn disarming_a_restore_leaves_an_armed_update_in_place() {
-        let handoff = ExitHandoff::new(None);
-        handoff.arm_update(PathBuf::from("/data/forge"));
+    mod disarm_restore {
+        use super::*;
 
-        handoff.disarm_restore();
+        #[test]
+        fn keeps_armed_update() {
+            let handoff = ExitHandoff::new(None);
+            handoff.arm_update(PathBuf::from("/data/forge"));
 
-        assert_eq!(
-            handoff.armed_update_dir(),
-            Some(PathBuf::from("/data/forge"))
-        );
+            handoff.disarm_restore();
+
+            assert_eq!(
+                handoff.armed_update_dir(),
+                Some(PathBuf::from("/data/forge"))
+            );
+        }
+
+        #[test]
+        fn empties_slot_holding_restore() {
+            let handoff = ExitHandoff::new(None);
+            handoff.arm_restore();
+
+            handoff.disarm_restore();
+
+            assert!(handoff.is_disarmed());
+        }
     }
 
-    #[test]
-    fn disarming_an_armed_restore_empties_the_slot() {
-        let handoff = ExitHandoff::new(None);
-        handoff.arm_restore();
+    mod instance_lock {
+        use super::*;
 
-        handoff.disarm_restore();
+        fn held_handoff(data: &TempDir) -> ExitHandoff {
+            let LockOutcome::Acquired(lock) = acquire_instance_lock(data.path()) else {
+                panic!("the first lock was not acquired");
+            };
+            ExitHandoff::new(Some(lock))
+        }
 
-        assert!(handoff.is_disarmed());
-    }
+        #[test]
+        fn stays_held_until_finish() {
+            let data = TempDir::new().unwrap();
+            let _handoff = held_handoff(&data);
 
-    #[test]
-    fn finishing_releases_the_instance_lock_for_the_next_instance() {
-        let data = TempDir::new().unwrap();
-        let LockOutcome::Acquired(lock) = acquire_instance_lock(data.path()) else {
-            panic!("the first lock was not acquired");
-        };
-        let handoff = ExitHandoff::new(Some(lock));
-        let held = matches!(
-            acquire_instance_lock(data.path()),
-            LockOutcome::AlreadyRunning
-        );
+            assert!(matches!(
+                acquire_instance_lock(data.path()),
+                LockOutcome::AlreadyRunning
+            ));
+        }
 
-        handoff.finish();
+        #[test]
+        fn released_by_finish() {
+            let data = TempDir::new().unwrap();
+            let handoff = held_handoff(&data);
 
-        assert_eq!(
-            (
-                held,
-                matches!(acquire_instance_lock(data.path()), LockOutcome::Acquired(_))
-            ),
-            (true, true)
-        );
+            handoff.finish();
+
+            assert!(matches!(
+                acquire_instance_lock(data.path()),
+                LockOutcome::Acquired(_)
+            ));
+        }
     }
 }

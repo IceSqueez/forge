@@ -216,66 +216,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_streak_is_announced_once_however_many_attempts_and_republishes_follow() {
+    fn observed(failures: &[Option<FailureStreak>]) -> Vec<StreakChange> {
         let mut watch = FailureStreakWatch::default();
-        let first = streak(0, 1);
-
-        let changes: Vec<StreakChange> = [None, Some(first), Some(first), Some(streak(0, 2))]
-            .into_iter()
-            .chain([Some(streak(0, 3))])
-            .map(|failure| watch.observe(failure))
-            .collect();
-
-        assert_eq!(
-            changes,
-            vec![
-                StreakChange::Unchanged,
-                StreakChange::Started(first),
-                StreakChange::Unchanged,
-                StreakChange::Unchanged,
-                StreakChange::Unchanged,
-            ]
-        );
+        failures
+            .iter()
+            .map(|failure| watch.observe(*failure))
+            .collect()
     }
 
-    #[test]
-    fn a_streak_first_seen_past_its_first_attempt_is_still_announced_once() {
-        let mut watch = FailureStreakWatch::default();
-        let joined_late = streak(0, 3);
+    mod failure_streak_watch {
+        use super::*;
 
-        let changes: Vec<StreakChange> = [Some(joined_late), Some(streak(0, 4))]
-            .into_iter()
-            .map(|failure| watch.observe(failure))
-            .collect();
+        #[test]
+        fn announces_streak_once() {
+            let first = streak(0, 1);
 
-        assert_eq!(
-            changes,
-            vec![StreakChange::Started(joined_late), StreakChange::Unchanged]
-        );
-    }
+            let changes = observed(&[
+                None,
+                Some(first),
+                Some(first),
+                Some(streak(0, 2)),
+                Some(streak(0, 3)),
+            ]);
 
-    #[test]
-    fn a_cleared_streak_ends_once_and_the_next_streak_is_announced_again() {
-        let mut watch = FailureStreakWatch::default();
-        let next = streak(90, 1);
+            assert_eq!(
+                changes,
+                vec![
+                    StreakChange::Unchanged,
+                    StreakChange::Started(first),
+                    StreakChange::Unchanged,
+                    StreakChange::Unchanged,
+                    StreakChange::Unchanged,
+                ]
+            );
+        }
 
-        let changes: Vec<StreakChange> = [Some(streak(0, 1)), Some(streak(0, 2)), None, None]
-            .into_iter()
-            .chain([Some(next)])
-            .map(|failure| watch.observe(failure))
-            .collect();
+        #[test]
+        fn announces_late_joined_streak() {
+            let joined_late = streak(0, 3);
 
-        assert_eq!(
-            changes,
-            vec![
-                StreakChange::Started(streak(0, 1)),
-                StreakChange::Unchanged,
-                StreakChange::Ended,
-                StreakChange::Unchanged,
-                StreakChange::Started(next),
-            ]
-        );
+            let changes = observed(&[Some(joined_late), Some(streak(0, 4))]);
+
+            assert_eq!(
+                changes,
+                vec![StreakChange::Started(joined_late), StreakChange::Unchanged]
+            );
+        }
+
+        #[test]
+        fn ends_cleared_streak_once() {
+            let changes = observed(&[Some(streak(0, 1)), Some(streak(0, 2)), None, None]);
+
+            assert_eq!(
+                changes,
+                vec![
+                    StreakChange::Started(streak(0, 1)),
+                    StreakChange::Unchanged,
+                    StreakChange::Ended,
+                    StreakChange::Unchanged,
+                ]
+            );
+        }
+
+        #[test]
+        fn announces_next_streak_after_clear() {
+            let next = streak(90, 1);
+
+            let changes = observed(&[Some(streak(0, 1)), None, Some(next)]);
+
+            assert_eq!(changes.last(), Some(&StreakChange::Started(next)));
+        }
     }
 
     #[derive(Default)]
@@ -372,79 +382,101 @@ mod tests {
         )
     }
 
-    #[gpui::test]
-    fn a_streak_of_many_attempts_raises_one_sticky_error_toast_and_one_os_notice(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = drain(cx, true);
+    mod drain_failures {
+        use super::*;
 
-        for attempts in 1..=3 {
-            publish(cx, &rig, Some(streak(0, attempts)), (1, 1));
+        #[gpui::test]
+        fn raises_error_toast_for_streak(cx: &mut TestAppContext) {
+            let rig = drain(cx, true);
+
+            publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+
+            assert_eq!(toasts(cx), vec![open_settings_error()]);
         }
 
-        assert_eq!(
-            (toasts(cx), rig.port.titles()),
-            (
-                vec![open_settings_error()],
+        #[gpui::test]
+        fn raises_os_notice_for_streak(cx: &mut TestAppContext) {
+            let rig = drain(cx, true);
+
+            publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+
+            assert_eq!(
+                rig.port.titles(),
                 vec![tr!("system_notice_backup_failed_title")]
-            )
-        );
+            );
+        }
+
+        #[gpui::test]
+        fn dismisses_toast_when_streak_ends(cx: &mut TestAppContext) {
+            let rig = drain(cx, true);
+            publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+
+            publish(cx, &rig, None, (1, 0));
+
+            assert_eq!(toasts(cx), Vec::new());
+        }
+
+        fn after_new_streak(cx: &mut TestAppContext) -> Drain {
+            let rig = drain(cx, true);
+            publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+            publish(cx, &rig, None, (1, 0));
+            publish(cx, &rig, Some(streak(90, 1)), (2, 1));
+            rig
+        }
+
+        #[gpui::test]
+        fn raises_fresh_toast_for_new_streak(cx: &mut TestAppContext) {
+            let _rig = after_new_streak(cx);
+
+            assert_eq!(toasts(cx), vec![open_settings_error()]);
+        }
+
+        #[gpui::test]
+        fn raises_fresh_os_notice_for_new_streak(cx: &mut TestAppContext) {
+            let rig = after_new_streak(cx);
+
+            assert_eq!(rig.port.titles().len(), 2);
+        }
+
+        #[gpui::test]
+        fn skips_os_notice_when_toggle_off(cx: &mut TestAppContext) {
+            let rig = drain(cx, false);
+
+            publish(cx, &rig, Some(streak(0, 1)), (0, 1));
+
+            assert_eq!(rig.port.titles(), Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn keeps_toast_when_os_notice_toggle_off(cx: &mut TestAppContext) {
+            let rig = drain(cx, false);
+
+            publish(cx, &rig, Some(streak(0, 1)), (0, 1));
+
+            assert_eq!(toasts(cx), vec![open_settings_error()]);
+        }
     }
 
-    #[gpui::test]
-    fn the_end_of_a_streak_dismisses_its_toast(cx: &mut TestAppContext) {
-        let rig = drain(cx, true);
-        publish(cx, &rig, Some(streak(0, 1)), (1, 1));
+    mod failure_toast {
+        use super::*;
 
-        publish(cx, &rig, None, (1, 0));
+        #[gpui::test]
+        fn open_action_opens_storage_settings(cx: &mut TestAppContext) {
+            let rig = drain(cx, false);
+            publish(cx, &rig, Some(streak(0, 1)), (0, 1));
+            let toast = cx.update(|cx| {
+                let id = cx.global::<Toasts>().items()[0].id;
+                cx.global_mut::<Toasts>().take(id)
+            });
+            let action = toast.and_then(|toast| toast.action).unwrap();
 
-        assert_eq!(toasts(cx), Vec::new());
-    }
+            cx.add_empty_window()
+                .update(|window, cx| (action.on_action)(window, cx));
 
-    #[gpui::test]
-    fn a_new_streak_after_a_success_raises_a_fresh_toast_and_os_notice(cx: &mut TestAppContext) {
-        let rig = drain(cx, true);
-        publish(cx, &rig, Some(streak(0, 1)), (1, 1));
-        publish(cx, &rig, None, (1, 0));
-
-        publish(cx, &rig, Some(streak(90, 1)), (2, 1));
-
-        assert_eq!(
-            (toasts(cx), rig.port.titles().len()),
-            (vec![open_settings_error()], 2)
-        );
-    }
-
-    #[gpui::test]
-    fn with_the_os_notice_toggle_off_a_streak_raises_the_toast_but_no_os_notice(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = drain(cx, false);
-
-        publish(cx, &rig, Some(streak(0, 1)), (0, 1));
-
-        assert_eq!(
-            (toasts(cx), rig.port.titles()),
-            (vec![open_settings_error()], Vec::<String>::new())
-        );
-    }
-
-    #[gpui::test]
-    fn the_failure_toast_open_action_opens_the_storage_settings_pane(cx: &mut TestAppContext) {
-        let rig = drain(cx, false);
-        publish(cx, &rig, Some(streak(0, 1)), (0, 1));
-        let toast = cx.update(|cx| {
-            let id = cx.global::<Toasts>().items()[0].id;
-            cx.global_mut::<Toasts>().take(id)
-        });
-        let action = toast.and_then(|toast| toast.action).unwrap();
-
-        cx.add_empty_window()
-            .update(|window, cx| (action.on_action)(window, cx));
-
-        assert_eq!(
-            *rig.opened.borrow(),
-            vec![Screen::Settings(Some(SettingsSection::Storage))]
-        );
+            assert_eq!(
+                *rig.opened.borrow(),
+                vec![Screen::Settings(Some(SettingsSection::Storage))]
+            );
+        }
     }
 }

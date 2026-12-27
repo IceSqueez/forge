@@ -202,3 +202,23 @@ pub fn nav_log<V: EventEmitter<NavRequested>>(
         }),
     })
 }
+
+pub fn in_test_app(test: impl FnOnce(&mut TestAppContext) + 'static) {
+    let test = std::panic::AssertUnwindSafe(test);
+    gpui::run_test_once(
+        0,
+        Box::new(move |dispatcher| {
+            let wrapped = test;
+            let std::panic::AssertUnwindSafe(test) = wrapped;
+            let mut cx = TestAppContext::build(dispatcher, None);
+            let _entity_refcounts = cx.app.borrow().ref_counts_drop_handle();
+            test(&mut cx);
+            cx.run_until_parked();
+            cx.update(|cx| {
+                cx.background_executor().forbid_parking();
+                cx.quit();
+            });
+            cx.run_until_parked();
+        }),
+    );
+}

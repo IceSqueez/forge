@@ -112,8 +112,8 @@ pub fn statement_row(
 
 #[cfg(test)]
 mod tests {
-    use forge_diagnostics::SELECTABLE_LOG_LEVELS;
     use forge_types::LogLevel;
+    use rstest::rstest;
 
     use super::{StatementTone, export_statement};
     use crate::diagnostic_bundle::Bundle;
@@ -147,77 +147,126 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_command_line_warning_follows_the_bundle_contents_not_the_active_level() {
-        for level in SELECTABLE_LOG_LEVELS {
-            assert!(
-                note_keys(&bundle(0, 3, 0), &level).contains(&TRACE_NOTE.to_owned()),
-                "a bundle carrying command lines must warn at level {level:?}",
-            );
-            assert!(
-                !note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NOTE.to_owned()),
-                "a bundle with no command lines must not claim it carries them at {level:?}",
-            );
+    mod export_statement {
+        use super::*;
+
+        mod command_line_warning {
+            use super::*;
+
+            #[rstest]
+            fn shown_when_bundle_carries_command_lines(
+                #[values(
+                    LogLevel::Trace,
+                    LogLevel::Debug,
+                    LogLevel::Info,
+                    LogLevel::Warn,
+                    LogLevel::Error
+                )]
+                level: LogLevel,
+            ) {
+                assert!(note_keys(&bundle(0, 3, 0), &level).contains(&TRACE_NOTE.to_owned()));
+            }
+
+            #[rstest]
+            fn hidden_when_bundle_has_no_command_lines(
+                #[values(
+                    LogLevel::Trace,
+                    LogLevel::Debug,
+                    LogLevel::Info,
+                    LogLevel::Warn,
+                    LogLevel::Error
+                )]
+                level: LogLevel,
+            ) {
+                assert!(!note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NOTE.to_owned()));
+            }
         }
-    }
 
-    #[test]
-    fn a_trace_level_bundle_with_no_matched_command_still_explains_what_trace_records() {
-        assert!(
-            note_keys(&bundle(0, 0, 0), &LogLevel::Trace).contains(&TRACE_NONE_NOTE.to_owned()),
-        );
+        mod trace_none_note {
+            use super::*;
 
-        for level in SELECTABLE_LOG_LEVELS
-            .into_iter()
-            .filter(|l| *l != LogLevel::Trace)
-        {
-            assert!(
-                !note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NONE_NOTE.to_owned()),
-                "level {level:?} must not explain trace behaviour it is not running at",
-            );
+            #[test]
+            fn shown_at_trace_without_command_lines() {
+                assert!(
+                    note_keys(&bundle(0, 0, 0), &LogLevel::Trace)
+                        .contains(&TRACE_NONE_NOTE.to_owned())
+                );
+            }
+
+            #[rstest]
+            fn hidden_below_trace(
+                #[values(LogLevel::Debug, LogLevel::Info, LogLevel::Warn, LogLevel::Error)]
+                level: LogLevel,
+            ) {
+                assert!(!note_keys(&bundle(0, 0, 0), &level).contains(&TRACE_NONE_NOTE.to_owned()));
+            }
+
+            #[test]
+            fn replaced_by_count_when_command_lines_present() {
+                assert!(
+                    !note_keys(&bundle(0, 2, 0), &LogLevel::Trace)
+                        .contains(&TRACE_NONE_NOTE.to_owned())
+                );
+            }
         }
-        assert!(
-            !note_keys(&bundle(0, 2, 0), &LogLevel::Trace).contains(&TRACE_NONE_NOTE.to_owned()),
-            "the no-match wording must give way to the real count",
-        );
-    }
 
-    #[test]
-    fn the_command_line_warning_is_an_alert_and_the_no_match_explanation_is_too() {
-        for (bundle, key) in [
-            (bundle(0, 1, 0), TRACE_NOTE),
-            (bundle(0, 0, 0), TRACE_NONE_NOTE),
-        ] {
+        #[rstest]
+        #[case::command_line_warning(bundle(0, 1, 0), TRACE_NOTE)]
+        #[case::no_match_explanation(bundle(0, 0, 0), TRACE_NONE_NOTE)]
+        fn trace_note_styled_as_alert(#[case] bundle: Bundle, #[case] key: &str) {
             let alerted = notes(&bundle, &LogLevel::Trace)
                 .into_iter()
                 .find(|(note, _)| note == key)
                 .map(|(_, alert)| alert);
-            assert_eq!(alerted, Some(true), "{key} must be styled as an alert");
-        }
-    }
 
-    #[test]
-    fn the_script_note_switches_on_the_script_line_count() {
-        for (count, expected, other, alert) in [
-            (0usize, SCRIPT_NONE_NOTE, SCRIPT_NOTE, false),
-            (1, SCRIPT_NOTE, SCRIPT_NONE_NOTE, true),
-            (900, SCRIPT_NOTE, SCRIPT_NONE_NOTE, true),
-        ] {
-            let notes = notes(&bundle(count, 0, 0), &LogLevel::Info);
-            assert!(
-                notes.contains(&(expected.to_owned(), alert)),
-                "{count} script lines must state {expected} as alert={alert}: {notes:?}",
-            );
-            assert!(
-                !notes.iter().any(|(key, _)| key == other),
-                "{count} script lines must not also state {other}",
-            );
+            assert_eq!(alerted, Some(true));
         }
-    }
 
-    #[test]
-    fn the_elided_note_appears_only_when_bytes_were_left_out() {
-        assert!(!note_keys(&bundle(0, 0, 0), &LogLevel::Info).contains(&ELIDED_NOTE.to_owned()));
-        assert!(note_keys(&bundle(0, 0, 1), &LogLevel::Info).contains(&ELIDED_NOTE.to_owned()));
+        mod script_note {
+            use super::*;
+
+            #[rstest]
+            #[case::none(0, SCRIPT_NONE_NOTE, false)]
+            #[case::one(1, SCRIPT_NOTE, true)]
+            #[case::many(900, SCRIPT_NOTE, true)]
+            fn states_note_matching_line_count(
+                #[case] count: usize,
+                #[case] expected: &str,
+                #[case] alert: bool,
+            ) {
+                assert!(
+                    notes(&bundle(count, 0, 0), &LogLevel::Info)
+                        .contains(&(expected.to_owned(), alert))
+                );
+            }
+
+            #[rstest]
+            #[case::none(0, SCRIPT_NOTE)]
+            #[case::one(1, SCRIPT_NONE_NOTE)]
+            #[case::many(900, SCRIPT_NONE_NOTE)]
+            fn omits_opposite_note(#[case] count: usize, #[case] other: &str) {
+                assert!(
+                    !note_keys(&bundle(count, 0, 0), &LogLevel::Info).contains(&other.to_owned())
+                );
+            }
+        }
+
+        mod elided_note {
+            use super::*;
+
+            #[test]
+            fn absent_without_elision() {
+                assert!(
+                    !note_keys(&bundle(0, 0, 0), &LogLevel::Info).contains(&ELIDED_NOTE.to_owned())
+                );
+            }
+
+            #[test]
+            fn present_with_elision() {
+                assert!(
+                    note_keys(&bundle(0, 0, 1), &LogLevel::Info).contains(&ELIDED_NOTE.to_owned())
+                );
+            }
+        }
     }
 }

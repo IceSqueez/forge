@@ -327,219 +327,281 @@ mod tests {
         seen
     }
 
-    #[gpui::test]
-    fn a_classic_key_raises_one_warning_with_the_renew_action_however_often_it_is_reported(
-        cx: &mut TestAppContext,
-    ) {
-        let (_rig, renewal) = renewal_rig(cx);
-
-        announce(cx, &renewal, Some(classic_key()));
-        announce(cx, &renewal, Some(classic_key()));
-
-        let raised: Vec<(String, Option<String>)> = cx.update(|cx| {
-            cx.global::<Toasts>()
-                .items()
-                .iter()
-                .filter(|toast| toast.kind == ToastKind::Warn)
-                .map(|toast| {
-                    (
-                        toast.message.to_string(),
-                        toast.action.as_ref().map(|action| action.label.to_string()),
-                    )
-                })
-                .collect()
-        });
-        assert_eq!(
-            raised,
-            vec![(
-                tr!("backup_schedule_renew_notice"),
-                Some(tr!("backup_schedule_renew_btn"))
-            )]
-        );
-    }
-
-    #[gpui::test]
-    fn the_notice_action_opens_the_renewal_dialog(cx: &mut TestAppContext) {
-        let (_rig, renewal) = renewal_rig(cx);
-        announce(cx, &renewal, Some(classic_key()));
-        let action = cx.update(|cx| {
-            let toasts = cx.global_mut::<Toasts>();
-            let id = toasts.items()[0].id;
-            toasts.take(id).and_then(|toast| toast.action).unwrap()
-        });
-        let window = cx.add_empty_window();
-
-        window.update(|window, cx| (action.on_action)(window, cx));
-
-        assert!(dialog_of(cx, &renewal).is_some());
-    }
-
-    #[gpui::test]
-    fn a_current_key_or_no_key_raises_nothing_and_withdraws_an_earlier_notice(
-        cx: &mut TestAppContext,
-    ) {
-        let (_rig, renewal) = renewal_rig(cx);
-        let current = key_for(CLASSIC_PASSPHRASE);
-        let mut warnings = Vec::new();
-
-        for reported in [
-            Some(current),
-            Some(classic_key()),
-            Some(key_for(CLASSIC_PASSPHRASE)),
-            Some(classic_key()),
-            None,
-        ] {
-            announce(cx, &renewal, reported);
-            warnings.push(toasts_of(cx, ToastKind::Warn).len());
-        }
-
-        assert_eq!(warnings, [0, 1, 0, 1, 0]);
-    }
-
-    #[gpui::test]
-    fn opening_without_an_outdated_key_shows_no_dialog(cx: &mut TestAppContext) {
-        let (_rig, renewal) = renewal_rig(cx);
-
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
-
-        assert!(dialog_of(cx, &renewal).is_none());
-    }
-
-    #[gpui::test]
-    fn opening_while_a_dialog_is_open_keeps_that_dialog(cx: &mut TestAppContext) {
-        let (_rig, renewal) = renewal_rig(cx);
-        announce(cx, &renewal, Some(classic_key()));
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
-        let first = dialog_of(cx, &renewal).map(|modal| modal.entity_id());
-
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
-
-        assert_eq!(
-            (
-                first.is_some(),
-                dialog_of(cx, &renewal).map(|m| m.entity_id())
-            ),
-            (true, first)
-        );
-    }
-
-    #[gpui::test]
-    fn a_wrong_passphrase_keeps_the_dialog_open_with_the_error_and_the_stored_key(
-        cx: &mut TestAppContext,
-    ) {
+    fn opened_renewal(cx: &mut TestAppContext) -> (ScheduleRig, Entity<ScheduleKeyRenewal>) {
         let (rig, renewal) = renewal_rig(cx);
         announce(cx, &renewal, Some(classic_key()));
         renewal.update(cx, |renewal, cx| renewal.open(cx));
-
-        answer(cx, &renewal, WRONG_PASSPHRASE);
-        settle_until(cx, &rig.rt, |cx| {
-            dialog_of(cx, &renewal)
-                .is_some_and(|modal| modal.read_with(cx, |m, _| m.shown_current_error().is_some()))
-        });
-
-        assert_eq!(
-            (dialog_of(cx, &renewal).is_some(), rig.stored_key()),
-            (true, Some(classic_key()))
-        );
+        (rig, renewal)
     }
 
-    #[gpui::test]
-    fn the_right_passphrase_stores_a_current_key_and_leaves_the_schedule_switch_alone(
+    fn renewed(
         cx: &mut TestAppContext,
+    ) -> (
+        ScheduleRig,
+        Entity<ScheduleKeyRenewal>,
+        Rc<RefCell<Vec<ScheduleKey>>>,
     ) {
         let (rig, renewal) = renewal_rig(cx);
         let announced = renewals(cx, &renewal);
         announce(cx, &renewal, Some(classic_key()));
         renewal.update(cx, |renewal, cx| renewal.open(cx));
-
         answer(cx, &renewal, CLASSIC_PASSPHRASE);
         settle_until(cx, &rig.rt, |cx| dialog_of(cx, &renewal).is_none());
-
-        let stored = rig.stored_key().unwrap();
-        assert_eq!(
-            (
-                stored.is_outdated(),
-                stored.recipient != classic_key().recipient,
-                rig.stored(&BACKUP_SCHEDULE_ENABLED),
-                announced.borrow().clone(),
-            ),
-            (false, true, Some(false), vec![stored])
-        );
+        (rig, renewal, announced)
     }
 
-    #[gpui::test]
-    fn a_completed_renewal_replaces_the_notice_with_a_success_toast(cx: &mut TestAppContext) {
-        let (rig, renewal) = renewal_rig(cx);
-        announce(cx, &renewal, Some(classic_key()));
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
+    mod notice {
+        use rstest::rstest;
 
-        answer(cx, &renewal, CLASSIC_PASSPHRASE);
-        settle_until(cx, &rig.rt, |cx| dialog_of(cx, &renewal).is_none());
+        use super::*;
+        use crate::test_support::in_test_app;
 
-        assert_eq!(
-            (
-                toasts_of(cx, ToastKind::Warn),
-                toasts_of(cx, ToastKind::Success)
-            ),
-            (
-                Vec::<String>::new(),
-                vec![tr!("backup_schedule_renew_done")]
-            )
-        );
-    }
+        #[gpui::test]
+        fn raises_one_warning_for_repeated_classic_key(cx: &mut TestAppContext) {
+            let (_rig, renewal) = renewal_rig(cx);
 
-    #[gpui::test]
-    fn cancelling_the_dialog_brings_the_notice_back(cx: &mut TestAppContext) {
-        let (_rig, renewal) = renewal_rig(cx);
-        announce(cx, &renewal, Some(classic_key()));
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
-        clear_toasts(cx);
-        let modal = dialog_of(cx, &renewal).unwrap();
+            announce(cx, &renewal, Some(classic_key()));
+            announce(cx, &renewal, Some(classic_key()));
 
-        modal.update(cx, |_, cx| cx.emit(BackupPassphraseEvent::Cancelled));
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                dialog_of(cx, &renewal).is_none(),
-                toasts_of(cx, ToastKind::Warn).len()
-            ),
-            (true, 1)
-        );
-    }
-
-    #[gpui::test]
-    fn a_damaged_stored_identity_reports_the_failure_closes_the_dialog_and_restores_the_notice(
-        cx: &mut TestAppContext,
-    ) {
-        let (rig, renewal) = renewal_rig(cx);
-        let damaged = ScheduleKey {
-            wrapped_identity: "not base64 at all".to_owned(),
-            ..classic_key()
-        };
-        let reason = KeyWork::Renew {
-            key: damaged.clone(),
-            current: Passphrase::new(CLASSIC_PASSPHRASE.to_owned()),
+            let raised: Vec<(String, Option<String>)> = cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .filter(|toast| toast.kind == ToastKind::Warn)
+                    .map(|toast| {
+                        (
+                            toast.message.to_string(),
+                            toast.action.as_ref().map(|action| action.label.to_string()),
+                        )
+                    })
+                    .collect()
+            });
+            assert_eq!(
+                raised,
+                vec![(
+                    tr!("backup_schedule_renew_notice"),
+                    Some(tr!("backup_schedule_renew_btn"))
+                )]
+            );
         }
-        .run()
-        .unwrap_err()
-        .text();
-        announce(cx, &renewal, Some(damaged));
-        renewal.update(cx, |renewal, cx| renewal.open(cx));
-        clear_toasts(cx);
 
-        answer(cx, &renewal, CLASSIC_PASSPHRASE);
-        settle_until(cx, &rig.rt, |cx| dialog_of(cx, &renewal).is_none());
+        #[gpui::test]
+        fn action_opens_renewal_dialog(cx: &mut TestAppContext) {
+            let (_rig, renewal) = renewal_rig(cx);
+            announce(cx, &renewal, Some(classic_key()));
+            let action = cx.update(|cx| {
+                let toasts = cx.global_mut::<Toasts>();
+                let id = toasts.items()[0].id;
+                toasts.take(id).and_then(|toast| toast.action).unwrap()
+            });
+            let window = cx.add_empty_window();
 
-        assert_eq!(
-            (
+            window.update(|window, cx| (action.on_action)(window, cx));
+
+            assert!(dialog_of(cx, &renewal).is_some());
+        }
+
+        #[gpui::test]
+        fn stays_absent_for_current_key(cx: &mut TestAppContext) {
+            let (_rig, renewal) = renewal_rig(cx);
+
+            announce(cx, &renewal, Some(key_for(CLASSIC_PASSPHRASE)));
+
+            assert_eq!(toasts_of(cx, ToastKind::Warn).len(), 0);
+        }
+
+        #[rstest]
+        #[case::by_current_key(Some(key_for(CLASSIC_PASSPHRASE)))]
+        #[case::by_missing_key(None)]
+        fn withdrawn(#[case] reported: Option<ScheduleKey>) {
+            in_test_app(move |cx| {
+                let (_rig, renewal) = renewal_rig(cx);
+                announce(cx, &renewal, Some(classic_key()));
+
+                announce(cx, &renewal, reported);
+
+                assert_eq!(toasts_of(cx, ToastKind::Warn).len(), 0);
+            });
+        }
+    }
+
+    mod open {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_no_dialog_without_outdated_key(cx: &mut TestAppContext) {
+            let (_rig, renewal) = renewal_rig(cx);
+
+            renewal.update(cx, |renewal, cx| renewal.open(cx));
+
+            assert!(dialog_of(cx, &renewal).is_none());
+        }
+
+        #[gpui::test]
+        fn keeps_open_dialog(cx: &mut TestAppContext) {
+            let (_rig, renewal) = opened_renewal(cx);
+            let first = dialog_of(cx, &renewal)
+                .map(|modal| modal.entity_id())
+                .expect("an open renewal dialog");
+
+            renewal.update(cx, |renewal, cx| renewal.open(cx));
+
+            assert_eq!(
+                dialog_of(cx, &renewal).map(|modal| modal.entity_id()),
+                Some(first)
+            );
+        }
+    }
+
+    mod wrong_passphrase {
+        use super::*;
+
+        fn answered_wrong(cx: &mut TestAppContext) -> (ScheduleRig, Entity<ScheduleKeyRenewal>) {
+            let (rig, renewal) = opened_renewal(cx);
+            answer(cx, &renewal, WRONG_PASSPHRASE);
+            settle_until(cx, &rig.rt, |cx| {
+                dialog_of(cx, &renewal).is_some_and(|modal| {
+                    modal.read_with(cx, |m, _| m.shown_current_error().is_some())
+                })
+            });
+            (rig, renewal)
+        }
+
+        #[gpui::test]
+        fn keeps_dialog_open(cx: &mut TestAppContext) {
+            let (_rig, renewal) = answered_wrong(cx);
+
+            assert!(dialog_of(cx, &renewal).is_some());
+        }
+
+        #[gpui::test]
+        fn keeps_stored_key(cx: &mut TestAppContext) {
+            let (rig, _renewal) = answered_wrong(cx);
+
+            assert_eq!(rig.stored_key(), Some(classic_key()));
+        }
+    }
+
+    mod renewal {
+        use super::*;
+
+        #[gpui::test]
+        fn stores_current_key(cx: &mut TestAppContext) {
+            let (rig, _renewal, _announced) = renewed(cx);
+
+            let stored = rig.stored_key().unwrap();
+
+            assert_eq!(
+                (
+                    stored.is_outdated(),
+                    stored.recipient != classic_key().recipient
+                ),
+                (false, true)
+            );
+        }
+
+        #[gpui::test]
+        fn leaves_schedule_switch_off(cx: &mut TestAppContext) {
+            let (rig, _renewal, _announced) = renewed(cx);
+
+            assert_eq!(rig.stored(&BACKUP_SCHEDULE_ENABLED), Some(false));
+        }
+
+        #[gpui::test]
+        fn announces_renewed_key(cx: &mut TestAppContext) {
+            let (rig, _renewal, announced) = renewed(cx);
+
+            assert_eq!(announced.borrow().clone(), vec![rig.stored_key().unwrap()]);
+        }
+
+        #[gpui::test]
+        fn withdraws_notice(cx: &mut TestAppContext) {
+            let (_rig, _renewal, _announced) = renewed(cx);
+
+            assert_eq!(toasts_of(cx, ToastKind::Warn), Vec::<String>::new());
+        }
+
+        #[gpui::test]
+        fn shows_success_toast(cx: &mut TestAppContext) {
+            let (_rig, _renewal, _announced) = renewed(cx);
+
+            assert_eq!(
+                toasts_of(cx, ToastKind::Success),
+                vec![tr!("backup_schedule_renew_done")]
+            );
+        }
+    }
+
+    mod cancel {
+        use super::*;
+
+        fn cancelled(cx: &mut TestAppContext) -> (ScheduleRig, Entity<ScheduleKeyRenewal>) {
+            let (rig, renewal) = opened_renewal(cx);
+            clear_toasts(cx);
+            let modal = dialog_of(cx, &renewal).unwrap();
+            modal.update(cx, |_, cx| cx.emit(BackupPassphraseEvent::Cancelled));
+            cx.run_until_parked();
+            (rig, renewal)
+        }
+
+        #[gpui::test]
+        fn closes_dialog(cx: &mut TestAppContext) {
+            let (_rig, renewal) = cancelled(cx);
+
+            assert!(dialog_of(cx, &renewal).is_none());
+        }
+
+        #[gpui::test]
+        fn restores_notice(cx: &mut TestAppContext) {
+            let (_rig, _renewal) = cancelled(cx);
+
+            assert_eq!(toasts_of(cx, ToastKind::Warn).len(), 1);
+        }
+    }
+
+    mod damaged_identity {
+        use super::*;
+
+        fn damaged() -> ScheduleKey {
+            ScheduleKey {
+                wrapped_identity: "not base64 at all".to_owned(),
+                ..classic_key()
+            }
+        }
+
+        fn answered(cx: &mut TestAppContext) -> ScheduleRig {
+            let (rig, renewal) = renewal_rig(cx);
+            announce(cx, &renewal, Some(damaged()));
+            renewal.update(cx, |renewal, cx| renewal.open(cx));
+            clear_toasts(cx);
+            answer(cx, &renewal, CLASSIC_PASSPHRASE);
+            settle_until(cx, &rig.rt, |cx| dialog_of(cx, &renewal).is_none());
+            rig
+        }
+
+        #[gpui::test]
+        fn reports_failure(cx: &mut TestAppContext) {
+            let _rig = answered(cx);
+
+            let reason = KeyWork::Renew {
+                key: damaged(),
+                current: Passphrase::new(CLASSIC_PASSPHRASE.to_owned()),
+            }
+            .run()
+            .unwrap_err()
+            .text();
+
+            assert_eq!(
                 toasts_of(cx, ToastKind::Error),
-                toasts_of(cx, ToastKind::Warn).len()
-            ),
-            (
-                vec![tr!("backup_schedule_key_failed", error = reason.as_str())],
-                1
-            )
-        );
+                vec![tr!("backup_schedule_key_failed", error = reason.as_str())]
+            );
+        }
+
+        #[gpui::test]
+        fn restores_notice(cx: &mut TestAppContext) {
+            let _rig = answered(cx);
+
+            assert_eq!(toasts_of(cx, ToastKind::Warn).len(), 1);
+        }
     }
 }

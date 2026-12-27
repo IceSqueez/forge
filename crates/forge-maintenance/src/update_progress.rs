@@ -50,41 +50,52 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_known_total_reads_as_a_floored_whole_percent_capped_at_full() {
-        install_language(Language::En);
-        for (received, total, amount, fraction) in [
-            (0, 100, "0%", 0.0),
-            (1, 1000, "0%", 0.0),
-            (500, 1000, "50%", 0.5),
-            (999, 1000, "99%", 0.99),
-            (1000, 1000, "100%", 1.0),
-            (1500, 1000, "100%", 1.0),
-            (u64::MAX - 1, u64::MAX, "99%", 0.99),
-            (u64::MAX, u64::MAX, "100%", 1.0),
-        ] {
+    mod download_readout {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_received(0, 100, "0%", 0.0)]
+        #[case::under_one_percent(1, 1000, "0%", 0.0)]
+        #[case::half(500, 1000, "50%", 0.5)]
+        #[case::floored(999, 1000, "99%", 0.99)]
+        #[case::full(1000, 1000, "100%", 1.0)]
+        #[case::over_full(1500, 1000, "100%", 1.0)]
+        #[case::near_max(u64::MAX - 1, u64::MAX, "99%", 0.99)]
+        #[case::max(u64::MAX, u64::MAX, "100%", 1.0)]
+        fn shows_floored_percent_capped_at_full_when_total_known(
+            #[case] received: u64,
+            #[case] total: u64,
+            #[case] amount: &str,
+            #[case] fraction: f32,
+        ) {
+            install_language(Language::En);
+
             assert_eq!(
                 readout(received, total),
                 DownloadReadout {
                     amount: amount.to_owned(),
                     fraction: Some(fraction),
                 },
-                "{received}/{total}",
             );
         }
-    }
 
-    #[test]
-    fn an_unknown_total_reads_as_received_bytes_without_a_bar() {
-        install_language(Language::En);
-        for (received, amount) in [(0, "0 B"), (2048, "2.0 KiB")] {
+        #[rstest]
+        #[case::nothing_received(0, "0 B")]
+        #[case::kibibytes(2048, "2.0 KiB")]
+        fn shows_received_bytes_without_bar_when_total_unknown(
+            #[case] received: u64,
+            #[case] amount: &str,
+        ) {
+            install_language(Language::En);
+
             assert_eq!(
                 readout(received, 0),
                 DownloadReadout {
                     amount: amount.to_owned(),
                     fraction: None,
                 },
-                "{received}",
             );
         }
     }

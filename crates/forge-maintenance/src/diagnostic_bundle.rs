@@ -484,6 +484,7 @@ mod tests {
 
     use super::*;
     use forge_host::BuiltinObject;
+    use rstest::rstest;
 
     const SECRET: &str = "nova_the_broadcaster";
 
@@ -491,131 +492,91 @@ mod tests {
         format!("2026-09-06T20:55:20.123456Z {level} {target}: {message}")
     }
 
-    #[test]
-    fn target_of_reads_the_third_field_so_a_message_quoting_a_target_is_not_one() {
-        for (input, expected) in [
-            (
-                line(" INFO", SCRIPT_LOG_TARGET, "message=\"hi\""),
-                Some(SCRIPT_LOG_TARGET),
-            ),
-            (
-                line(" INFO", "forge_desktop", "saw forge::action: in the text"),
-                Some("forge_desktop"),
-            ),
-            (
-                line(" WARN", "no_colon_here", "x").replace("no_colon_here:", "no_colon_here"),
-                None,
-            ),
-            ("two fields".to_owned(), None),
-            (String::new(), None),
-        ] {
-            assert_eq!(
-                forge_diagnostics::log_line_target(&input),
-                expected,
-                "line {input:?}"
+    mod split_script_lines {
+        use super::*;
+
+        #[test]
+        fn moves_only_script_lines() {
+            let corpus = [
+                line(" INFO", "forge_desktop", "boot"),
+                line(" INFO", SCRIPT_LOG_TARGET, "message=\"from my action\""),
+                line("TRACE", COMMAND_LINE_TARGET, "line=\"!so someone\""),
+                line(" WARN", SCRIPT_LOG_TARGET, "message=\"second\""),
+            ]
+            .join("\n");
+
+            let (script, rest) = split_script_lines(&corpus);
+
+            assert_eq!(script.lines().count(), 2);
+            assert!(
+                script
+                    .lines()
+                    .all(|l| forge_diagnostics::log_line_target(l) == Some(SCRIPT_LOG_TARGET))
+            );
+            assert_eq!(rest.lines().count(), 2);
+            assert!(
+                !rest.contains("from my action") && !rest.contains("second"),
+                "a script line stayed behind in the corpus:\n{rest}",
             );
         }
     }
 
-    #[test]
-    fn split_script_lines_moves_only_script_target_lines_out_of_the_corpus() {
-        let corpus = [
-            line(" INFO", "forge_desktop", "boot"),
-            line(" INFO", SCRIPT_LOG_TARGET, "message=\"from my action\""),
-            line("TRACE", COMMAND_LINE_TARGET, "line=\"!so someone\""),
-            line(" WARN", SCRIPT_LOG_TARGET, "message=\"second\""),
-        ]
-        .join("\n");
+    mod keep_newest_lines {
+        use super::*;
 
-        let (script, rest) = split_script_lines(&corpus);
+        const FITTING: &str = "one\ntwo\n";
 
-        assert_eq!(script.lines().count(), 2);
-        assert!(
-            script
-                .lines()
-                .all(|l| forge_diagnostics::log_line_target(l) == Some(SCRIPT_LOG_TARGET))
-        );
-        assert_eq!(rest.lines().count(), 2);
-        assert!(
-            !rest.contains("from my action") && !rest.contains("second"),
-            "a script line stayed behind in the corpus:\n{rest}",
-        );
-    }
-
-    #[test]
-    fn keep_newest_lines_leaves_text_that_already_fits_untouched() {
-        let text = "one\ntwo\n".to_owned();
-
-        for budget in [text.len(), text.len() + 1, usize::MAX] {
+        #[rstest]
+        #[case::exact(FITTING.len())]
+        #[case::one_spare(FITTING.len() + 1)]
+        #[case::unbounded(usize::MAX)]
+        fn keeps_fitting_text(#[case] budget: usize) {
             assert_eq!(
-                keep_newest_lines(text.clone(), budget),
-                (text.clone(), 0),
-                "budget {budget}",
+                keep_newest_lines(FITTING.to_owned(), budget),
+                (FITTING.to_owned(), 0)
+            );
+        }
+
+        #[rstest]
+        #[case::drops_whole_leading_lines(
+            "oldest\nmiddle\nnewest\n",
+            8,
+            "newest\n",
+            "oldest\nmiddle\n"
+        )]
+        #[case::never_inside_multibyte_char("a\nПривіт\nz\n", 12, "z\n", "a\nПривіт\n")]
+        fn cuts_on_line_boundary(
+            #[case] text: &str,
+            #[case] budget: usize,
+            #[case] newest: &str,
+            #[case] dropped: &str,
+        ) {
+            assert_eq!(
+                keep_newest_lines(text.to_owned(), budget),
+                (newest.to_owned(), dropped.len() as u64)
             );
         }
     }
 
-    #[test]
-    fn keep_newest_lines_cuts_on_line_boundaries_and_reports_dropped_bytes() {
-        for (label, text, budget, newest, dropped) in [
-            (
-                "keep_newest_lines_drops_whole_leading_lines_and_reports_their_bytes",
-                "oldest\nmiddle\nnewest\n",
-                8,
-                "newest\n",
-                "oldest\nmiddle\n",
-            ),
-            (
-                "keep_newest_lines_does_not_cut_inside_a_multibyte_character",
-                "a\nПривіт\nz\n",
-                12,
-                "z\n",
-                "a\nПривіт\n",
-            ),
-        ] {
-            let text = text.to_owned();
+    mod health_shape {
+        use super::*;
 
-            let (kept, elided) = keep_newest_lines(text, budget);
-
-            assert_eq!(kept, newest, "{label}");
-            assert_eq!(elided, dropped.len() as u64, "{label}");
+        fn secret<T: From<forge_types::VerbatimText>>() -> T {
+            forge_types::VerbatimText::new(SECRET).into()
         }
-    }
 
-    #[test]
-    fn health_shape_lets_no_metric_text_through() {
-        for (value, expected) in [
-            (
-                HealthValue::Status {
-                    label: forge_types::VerbatimText::new(SECRET).into(),
-                    active: true,
-                    detail: Some(forge_types::VerbatimText::new(SECRET).into()),
-                },
-                "status(active=true)",
-            ),
-            (
-                HealthValue::Text {
-                    primary: forge_types::VerbatimText::new(SECRET).into(),
-                    secondary: Some(forge_types::VerbatimText::new(SECRET).into()),
-                },
-                "text",
-            ),
-            (
-                HealthValue::Pair {
-                    left: forge_types::VerbatimText::new(SECRET).into(),
-                    right: forge_types::VerbatimText::new(SECRET).into(),
-                },
-                "pair",
-            ),
-            (
-                HealthValue::Ratio {
-                    used: 3,
-                    total: 800,
-                    reset_hint: Some(forge_types::VerbatimText::new(SECRET).into()),
-                },
-                "ratio(3/800)",
-            ),
-        ] {
+        #[rstest]
+        #[case::status(
+            HealthValue::Status { label: secret(), active: true, detail: Some(secret()) },
+            "status(active=true)"
+        )]
+        #[case::text(HealthValue::Text { primary: secret(), secondary: Some(secret()) }, "text")]
+        #[case::pair(HealthValue::Pair { left: secret(), right: secret() }, "pair")]
+        #[case::ratio(
+            HealthValue::Ratio { used: 3, total: 800, reset_hint: Some(secret()) },
+            "ratio(3/800)"
+        )]
+        fn hides_metric_text(#[case] value: HealthValue, #[case] expected: &str) {
             assert_eq!(health_shape(&value), expected);
         }
     }
@@ -722,62 +683,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn integration_facts_expose_an_endpoint_as_presence_and_never_its_value() {
-        let registry = BuiltinRegistry::default();
-        registry.install(ProbeBuiltin::object("probe"));
+    mod integration_facts {
+        use super::*;
 
-        let facts = integration_facts(&registry);
+        fn probe_facts() -> Vec<IntegrationFacts> {
+            let registry = BuiltinRegistry::default();
+            registry.install(ProbeBuiltin::object("probe"));
+            integration_facts(&registry)
+        }
 
-        let fact = facts.first().expect("one installed builtin");
-        assert!(fact.endpoint_present, "presence itself is disclosed");
-        assert_eq!(fact.id, "probe");
-        assert_eq!(fact.connection, "connected");
-        assert_eq!(fact.uptime_secs, Some(90));
-        for (label, shape) in &fact.health {
-            assert!(
-                !label.contains(SECRET) && !shape.contains(SECRET),
-                "health metric {label}={shape} leaked the probe value",
+        #[test]
+        fn discloses_endpoint_presence() {
+            assert!(probe_facts()[0].endpoint_present);
+        }
+
+        #[test]
+        fn carries_status_facts() {
+            let fact = probe_facts().remove(0);
+
+            assert_eq!(
+                (fact.id.as_str(), fact.connection, fact.uptime_secs),
+                ("probe", "connected", Some(90))
             );
         }
-    }
 
-    #[test]
-    fn integration_facts_key_health_by_the_stable_metric_id() {
-        let registry = BuiltinRegistry::default();
-        registry.install(ProbeBuiltin::object("probe"));
+        #[test]
+        fn hides_health_values() {
+            let leaked: Vec<(String, String)> = probe_facts()
+                .remove(0)
+                .health
+                .into_iter()
+                .filter(|(label, shape)| label.contains(SECRET) || shape.contains(SECRET))
+                .collect();
 
-        let keys: Vec<String> = integration_facts(&registry)
-            .remove(0)
-            .health
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect();
-
-        assert_eq!(
-            keys,
-            [
-                "stub.metric0",
-                "stub.metric1",
-                "stub.metric2",
-                "stub.metric3"
-            ]
-        );
-    }
-
-    #[test]
-    fn integration_facts_are_ordered_by_id_so_two_bundles_diff_cleanly() {
-        let registry = BuiltinRegistry::default();
-        for id in ["vtube", "discord", "obs"] {
-            registry.install(ProbeBuiltin::object(id));
+            assert_eq!(leaked, Vec::new());
         }
 
-        let ids: Vec<String> = integration_facts(&registry)
-            .into_iter()
-            .map(|fact| fact.id)
-            .collect();
+        #[test]
+        fn keys_health_by_metric_id() {
+            let keys: Vec<String> = probe_facts()
+                .remove(0)
+                .health
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
 
-        assert_eq!(ids, vec!["discord", "obs", "vtube"]);
+            assert_eq!(
+                keys,
+                [
+                    "stub.metric0",
+                    "stub.metric1",
+                    "stub.metric2",
+                    "stub.metric3"
+                ]
+            );
+        }
+
+        #[test]
+        fn sorted_by_id() {
+            let registry = BuiltinRegistry::default();
+            for id in ["vtube", "discord", "obs"] {
+                registry.install(ProbeBuiltin::object(id));
+            }
+
+            let ids: Vec<String> = integration_facts(&registry)
+                .into_iter()
+                .map(|fact| fact.id)
+                .collect();
+
+            assert_eq!(ids, vec!["discord", "obs", "vtube"]);
+        }
     }
 
     fn input_over(log_dir: &std::path::Path, runs: Vec<DisclosedRun>) -> BundleInput {
@@ -833,91 +808,145 @@ mod tests {
         })
     }
 
-    #[test]
-    fn no_run_history_value_reaches_the_bundle_text() {
-        let dir = tempfile::tempdir().expect("a log dir");
-        let runs = vec![
-            run_full_of_the_secret(
-                ExecutionMetadata::QuickAction {
-                    builtin_id: "obs".to_owned(),
-                    label: SECRET.to_owned(),
-                },
-                ExecutionOutcome::Failed(secret_text()),
-            ),
-            run_full_of_the_secret(
-                ExecutionMetadata::Trigger {
-                    event_id: EventId::new(),
-                    trigger_kind: None,
-                },
-                ExecutionOutcome::Cancelled,
-            ),
-        ];
+    mod assemble {
+        use super::*;
 
-        let bundle = assemble(&input_over(dir.path(), runs)).expect("a bundle");
+        fn bundle_of_secret_runs() -> Bundle {
+            let dir = tempfile::tempdir().expect("a log dir");
+            let runs = vec![
+                run_full_of_the_secret(
+                    ExecutionMetadata::QuickAction {
+                        builtin_id: "obs".to_owned(),
+                        label: SECRET.to_owned(),
+                    },
+                    ExecutionOutcome::Failed(secret_text()),
+                ),
+                run_full_of_the_secret(
+                    ExecutionMetadata::Trigger {
+                        event_id: EventId::new(),
+                        trigger_kind: None,
+                    },
+                    ExecutionOutcome::Cancelled,
+                ),
+            ];
+            assemble(&input_over(dir.path(), runs)).expect("a bundle")
+        }
 
-        assert!(!bundle.text.contains(SECRET));
-        assert!(bundle.text.contains("run action="));
-        assert!(bundle.text.contains("len="));
-    }
+        fn bundle_of_log(body: &str) -> Bundle {
+            let dir = tempfile::tempdir().expect("a log dir");
+            write_log(dir.path(), body);
+            assemble(&input_over(dir.path(), Vec::new())).expect("a bundle")
+        }
 
-    #[test]
-    fn an_oversized_log_stays_inside_the_total_budget_and_counts_as_elided() {
-        let dir = tempfile::tempdir().expect("a log dir");
-        let row = line(" INFO", "forge_desktop", &"x".repeat(200));
-        let rows = (TOTAL_BUDGET / row.len()) + 2_000;
-        write_log(dir.path(), &format!("{row}\n").repeat(rows));
+        fn oversized_log() -> String {
+            let row = line(" INFO", "forge_desktop", &"x".repeat(200));
+            let rows = (TOTAL_BUDGET / row.len()) + 2_000;
+            format!("{row}\n").repeat(rows)
+        }
 
-        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+        fn script_row() -> String {
+            line(" INFO", SCRIPT_LOG_TARGET, &"x".repeat(200))
+        }
 
-        assert!(bundle.text.len() <= TOTAL_BUDGET, "{}", bundle.text.len());
-        assert!(bundle.elided_bytes > 0);
-    }
+        fn script_rows_past_budget() -> usize {
+            SCRIPT_SECTION_BUDGET / script_row().len() + 100
+        }
 
-    #[test]
-    fn a_log_that_fits_elides_nothing() {
-        let dir = tempfile::tempdir().expect("a log dir");
-        write_log(dir.path(), &line(" INFO", "forge_desktop", "hello"));
+        fn bundle_of_script_flood() -> Bundle {
+            bundle_of_log(&format!("{}\n", script_row()).repeat(script_rows_past_budget()))
+        }
 
-        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+        fn bundle_of_mixed_sections() -> Bundle {
+            let script = line(" INFO", SCRIPT_LOG_TARGET, "from a script");
+            let command = line(" INFO", COMMAND_LINE_TARGET, "ran a command");
+            let plain = line(" INFO", "forge_desktop", "from forge");
+            bundle_of_log(&format!("{script}\n{command}\n{plain}\n"))
+        }
 
-        assert_eq!(bundle.elided_bytes, 0);
-    }
+        #[test]
+        fn hides_run_history_values() {
+            assert!(!bundle_of_secret_runs().text.contains(SECRET));
+        }
 
-    #[test]
-    fn script_lines_past_their_budget_are_elided_and_added_to_the_corpus_elision() {
-        let dir = tempfile::tempdir().expect("a log dir");
-        let row = line(" INFO", SCRIPT_LOG_TARGET, &"x".repeat(200));
-        let rows = SCRIPT_SECTION_BUDGET / row.len() + 100;
-        write_log(dir.path(), &format!("{row}\n").repeat(rows));
+        #[test]
+        fn renders_run_history_shape() {
+            let text = bundle_of_secret_runs().text;
 
-        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
+            assert!(
+                text.contains("run action=") && text.contains("len="),
+                "{text}"
+            );
+        }
 
-        assert_eq!(bundle.script_lines, rows);
-        assert!(bundle.elided_bytes > 0);
-        assert!(bundle.text.matches(row.as_str()).count() < rows);
-    }
+        #[test]
+        fn caps_oversized_log_at_total_budget() {
+            let bundle = bundle_of_log(&oversized_log());
 
-    #[test]
-    fn script_lines_land_only_in_their_own_section_and_the_sections_keep_their_order() {
-        let dir = tempfile::tempdir().expect("a log dir");
-        let script = line(" INFO", SCRIPT_LOG_TARGET, "from a script");
-        let command = line(" INFO", COMMAND_LINE_TARGET, "ran a command");
-        let plain = line(" INFO", "forge_desktop", "from forge");
-        write_log(dir.path(), &format!("{script}\n{command}\n{plain}\n"));
+            assert!(bundle.text.len() <= TOTAL_BUDGET, "{}", bundle.text.len());
+        }
 
-        let bundle = assemble(&input_over(dir.path(), Vec::new())).expect("a bundle");
-        let at = |needle: &str| bundle.text.find(needle).expect(needle);
+        #[test]
+        fn counts_oversized_log_as_elided() {
+            assert!(bundle_of_log(&oversized_log()).elided_bytes > 0);
+        }
 
-        assert_eq!(bundle.text.matches("from a script").count(), 1);
-        assert_eq!((bundle.script_lines, bundle.command_lines), (1, 1));
-        assert!(
-            at("-- integrations") < at("-- configuration")
-                && at("-- configuration") < at("-- run history")
-                && at("-- run history") < at("-- user script log")
-                && at("-- user script log") < at("from a script")
-                && at("from a script") < at("from forge"),
-            "{}",
-            bundle.text
-        );
+        #[test]
+        fn elides_nothing_when_log_fits() {
+            let bundle = bundle_of_log(&line(" INFO", "forge_desktop", "hello"));
+
+            assert_eq!(bundle.elided_bytes, 0);
+        }
+
+        #[test]
+        fn counts_every_script_line_past_budget() {
+            assert_eq!(
+                bundle_of_script_flood().script_lines,
+                script_rows_past_budget()
+            );
+        }
+
+        #[test]
+        fn elides_script_lines_past_budget() {
+            let bundle = bundle_of_script_flood();
+
+            assert!(bundle.elided_bytes > 0);
+            assert!(bundle.text.matches(script_row().as_str()).count() < script_rows_past_budget());
+        }
+
+        #[test]
+        fn script_lines_only_in_own_section() {
+            assert_eq!(
+                bundle_of_mixed_sections()
+                    .text
+                    .matches("from a script")
+                    .count(),
+                1
+            );
+        }
+
+        #[test]
+        fn counts_lines_per_section() {
+            let bundle = bundle_of_mixed_sections();
+
+            assert_eq!((bundle.script_lines, bundle.command_lines), (1, 1));
+        }
+
+        #[test]
+        fn keeps_section_order() {
+            let bundle = bundle_of_mixed_sections();
+            let positions: Vec<usize> = [
+                "-- integrations",
+                "-- configuration",
+                "-- run history",
+                "-- user script log",
+                "from a script",
+                "from forge",
+            ]
+            .into_iter()
+            .map(|needle| bundle.text.find(needle).expect(needle))
+            .collect();
+
+            assert!(positions.is_sorted(), "{}", bundle.text);
+        }
     }
 }

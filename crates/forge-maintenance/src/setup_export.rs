@@ -246,6 +246,7 @@ impl Render for SetupExportFlow {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
 
     use forge_components::{ToastKind, Toasts};
     use forge_storage::Language;
@@ -288,68 +289,103 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_closed_save_dialog_returns_to_idle_without_a_toast(cx: &mut TestAppContext) {
-        let rig = rig(cx);
+    mod file_chosen {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.step = SetupExportStep::ChoosingFile;
-            flow.file_chosen(None, cx);
-        });
+        #[gpui::test]
+        fn none_returns_to_idle_silently(cx: &mut TestAppContext) {
+            let rig = rig(cx);
 
-        assert_eq!(
-            (step(cx, &rig), toasts(cx)),
-            (SetupExportStep::Idle, vec![])
-        );
+            rig.flow.update(cx, |flow, cx| {
+                flow.step = SetupExportStep::ChoosingFile;
+                flow.file_chosen(None, cx);
+            });
+
+            assert_eq!(
+                (step(cx, &rig), toasts(cx)),
+                (SetupExportStep::Idle, vec![])
+            );
+        }
+
+        fn export_to_chosen_file(cx: &mut TestAppContext, rig: &Rig) -> std::path::PathBuf {
+            let destination = rig.world.data_dir().join(setup_file_name());
+            rig.flow.update(cx, |flow, cx| {
+                flow.step = SetupExportStep::ChoosingFile;
+                flow.file_chosen(Some(destination.clone()), cx);
+            });
+            settle_until(cx, &rig.rt, |cx| step(cx, rig) == SetupExportStep::Idle);
+            destination
+        }
+
+        #[gpui::test]
+        fn writes_setup_bundle(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            let destination = export_to_chosen_file(cx, &rig);
+
+            let kind = rig.rt.block_on(read_bundle_kind(destination)).unwrap();
+            assert_eq!(kind, BundleKind::Setup);
+        }
+
+        #[gpui::test]
+        fn success_toast_offers_reveal(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            export_to_chosen_file(cx, &rig);
+
+            assert_eq!(toasts(cx), vec![(ToastKind::Success, true)]);
+        }
     }
 
-    #[gpui::test]
-    fn a_chosen_destination_receives_a_setup_and_a_toast_offers_to_reveal_it(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        let destination = rig.world.data_dir().join(setup_file_name());
+    mod written {
+        use super::*;
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.step = SetupExportStep::ChoosingFile;
-            flow.file_chosen(Some(destination.clone()), cx);
-        });
-        settle_until(cx, &rig.rt, |cx| step(cx, &rig) == SetupExportStep::Idle);
+        fn fail_write(cx: &mut TestAppContext, rig: &Rig) {
+            rig.flow.update(cx, |flow, cx| {
+                flow.step = SetupExportStep::Writing;
+                flow.written(Err(forge_ui_base::RepoFailure::operation("disk full")), cx);
+            });
+        }
 
-        let kind = rig.rt.block_on(read_bundle_kind(destination)).unwrap();
-        assert_eq!(
-            (kind, toasts(cx)),
-            (BundleKind::Setup, vec![(ToastKind::Success, true)])
-        );
+        #[gpui::test]
+        fn failure_shows_error_toast(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            fail_write(cx, &rig);
+
+            assert_eq!(toasts(cx), vec![(ToastKind::Error, false)]);
+        }
+
+        #[gpui::test]
+        fn failure_returns_to_idle(cx: &mut TestAppContext) {
+            let rig = rig(cx);
+
+            fail_write(cx, &rig);
+
+            assert_eq!(step(cx, &rig), SetupExportStep::Idle);
+        }
     }
 
-    #[gpui::test]
-    fn a_failed_write_reports_an_error_and_frees_the_flow(cx: &mut TestAppContext) {
-        let rig = rig(cx);
-        rig.flow.update(cx, |flow, cx| {
-            flow.step = SetupExportStep::Writing;
-            flow.written(Err(forge_ui_base::RepoFailure::operation("disk full")), cx);
-        });
+    mod writing {
+        use rstest::rstest;
 
-        assert_eq!(
-            (step(cx, &rig), toasts(cx)),
-            (SetupExportStep::Idle, vec![(ToastKind::Error, false)])
-        );
-    }
+        use super::*;
 
-    #[gpui::test]
-    fn while_writing_neither_a_new_start_nor_a_dismiss_interrupts_the_export(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig(cx);
-        rig.flow
-            .update(cx, |flow, _| flow.step = SetupExportStep::Writing);
+        type Interrupt = fn(&mut SetupExportFlow, &mut gpui::Context<SetupExportFlow>);
 
-        rig.flow.update(cx, |flow, cx| {
-            flow.start(cx);
-            flow.dismiss(cx);
-        });
+        #[rstest]
+        #[case::start(SetupExportFlow::start)]
+        #[case::dismiss(SetupExportFlow::dismiss)]
+        fn ignores_interruption(#[case] interrupt: Interrupt) {
+            in_test_app(move |cx| {
+                let rig = rig(cx);
+                rig.flow
+                    .update(cx, |flow, _| flow.step = SetupExportStep::Writing);
 
-        assert_eq!(step(cx, &rig), SetupExportStep::Writing);
+                rig.flow.update(cx, interrupt);
+
+                assert_eq!(step(cx, &rig), SetupExportStep::Writing);
+            });
+        }
     }
 }

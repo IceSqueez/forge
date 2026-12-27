@@ -348,7 +348,6 @@ mod tests {
         ScheduledBackupParts, SystemBackupClock, TransferError, TransferExclusivity, backups_dir,
         read_bundle_kind, setup_staging_root, spawn_scheduled_backups,
     };
-    use forge_types::ActionId;
     use gpui::{AppContext, Entity, TestAppContext};
 
     use super::{TransferFlows, TransferRoute};
@@ -426,190 +425,81 @@ mod tests {
     type Start = fn(&mut TransferFlows, &mut gpui::Context<TransferFlows>);
     type Probe = fn(&TransferFlows, &gpui::App) -> bool;
 
-    fn starts() -> [(&'static str, Start, Probe); 5] {
-        [
-            (
-                "backup",
-                |flows, cx| flows.export_full_backup(cx),
-                |flows, cx| flows.backup.read(cx).is_busy(),
-            ),
-            (
-                "export_pack",
-                |flows, cx| flows.export_pack(cx),
-                |flows, cx| flows.pack_export.read(cx).is_busy(),
-            ),
-            (
-                "export_pack_of",
-                |flows, cx| flows.export_pack_of(vec![ActionId::new()], cx),
-                |flows, cx| flows.pack_export.read(cx).is_busy(),
-            ),
-            (
-                "export_setup",
-                |flows, cx| flows.export_setup(cx),
-                |flows, cx| flows.setup_export.read(cx).is_busy(),
-            ),
-            (
-                "start_restore",
-                |flows, cx| flows.start_restore(cx),
-                |flows, cx| flows.restore.read(cx).is_busy(),
-            ),
-        ]
+    mod start {
+        use super::super::TransferFlows;
+        use forge_types::ActionId;
+
+        type Cx<'a> = gpui::Context<'a, TransferFlows>;
+
+        pub(super) fn backup(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.export_full_backup(cx)
+        }
+
+        pub(super) fn export_pack(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.export_pack(cx)
+        }
+
+        pub(super) fn export_pack_of(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.export_pack_of(vec![ActionId::new()], cx)
+        }
+
+        pub(super) fn export_setup(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.export_setup(cx)
+        }
+
+        pub(super) fn start_restore(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.start_restore(cx)
+        }
+
+        pub(super) fn backup_to_backups_dir(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.backup_to_backups_dir(cx)
+        }
+
+        pub(super) fn request_import(flows: &mut TransferFlows, cx: &mut Cx) {
+            flows.request_import(cx)
+        }
+    }
+
+    mod opened {
+        use super::super::TransferFlows;
+
+        pub(super) fn backup(flows: &TransferFlows, cx: &gpui::App) -> bool {
+            flows.backup.read(cx).is_busy()
+        }
+
+        pub(super) fn pack_export(flows: &TransferFlows, cx: &gpui::App) -> bool {
+            flows.pack_export.read(cx).is_busy()
+        }
+
+        pub(super) fn setup_export(flows: &TransferFlows, cx: &gpui::App) -> bool {
+            flows.setup_export.read(cx).is_busy()
+        }
+
+        pub(super) fn restore(flows: &TransferFlows, cx: &gpui::App) -> bool {
+            flows.restore.read(cx).is_busy()
+        }
+
+        pub(super) fn routing(flows: &TransferFlows, _: &gpui::App) -> bool {
+            flows.routing
+        }
     }
 
     fn entries(dir: &Path) -> usize {
         std::fs::read_dir(dir).map_or(0, |listing| listing.count())
     }
 
-    #[gpui::test]
-    fn each_bundle_kind_opens_its_own_import_flow(cx: &mut TestAppContext) {
-        let mut routed = Vec::new();
-
-        for kind in [BundleKind::Full, BundleKind::Pack, BundleKind::Setup] {
-            let rig = stalled_rig(cx);
-            rig.flows.update(cx, |flows, cx| {
-                flows.route_import(PathBuf::from("picked.forgebundle"), Ok(kind), cx)
-            });
-            routed.push(busy_flows(cx, &rig));
-        }
-
-        assert_eq!(
-            routed,
-            vec![
-                (true, false, false),
-                (false, true, false),
-                (false, false, true)
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn a_json_file_is_refused_with_an_error_and_opens_no_flow(cx: &mut TestAppContext) {
-        let rig = stalled_rig(cx);
-        let dir = tempfile::tempdir().unwrap();
-        let json = dir.path().join("action.json");
-        std::fs::write(&json, br#"{"name":"Greeter"}"#).unwrap();
-        let kind = rig.rt.block_on(read_bundle_kind(json.clone()));
-
-        rig.flows
-            .update(cx, |flows, cx| flows.route_import(json, kind, cx));
-
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!(
-            (busy_flows(cx, &rig), kinds),
-            ((false, false, false), vec![ToastKind::Error])
-        );
-    }
-
-    #[gpui::test]
-    fn every_transfer_start_is_refused_with_a_warning_while_another_transfer_runs(
-        cx: &mut TestAppContext,
-    ) {
-        let mut outcomes = Vec::new();
-        let mut expected = Vec::new();
-
-        for (name, start, started) in starts() {
-            let rig = stalled_rig(cx);
-            rig.flows.update(cx, |flows, cx| {
-                flows.route_import(
-                    PathBuf::from("picked.forgebundle"),
-                    Ok(BundleKind::Pack),
-                    cx,
-                )
-            });
-
-            rig.flows.update(cx, start);
-
-            let opened = rig.flows.read_with(cx, started);
-            outcomes.push((name, opened, toasts(cx)));
-            expected.push((
-                name,
-                false,
-                vec![(ToastKind::Warn, tr!("transfer_busy_already"))],
-            ));
-        }
-
-        assert_eq!(outcomes, expected);
-    }
-
-    #[gpui::test]
-    fn an_idle_transfer_start_opens_its_flow_without_a_warning(cx: &mut TestAppContext) {
-        let mut outcomes = Vec::new();
-
-        for (name, start, started) in starts()
-            .into_iter()
-            .filter(|(name, _, _)| *name != "start_restore")
-        {
-            let rig = stalled_rig(cx);
-
-            rig.flows.update(cx, start);
-
-            let opened = rig.flows.read_with(cx, started);
-            outcomes.push((name, opened, toasts(cx).len()));
-        }
-
-        assert_eq!(
-            outcomes,
-            vec![
-                ("backup", true, 0),
-                ("export_pack", true, 0),
-                ("export_pack_of", true, 0),
-                ("export_setup", true, 0),
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn a_running_import_of_any_kind_marks_the_transfers_busy(cx: &mut TestAppContext) {
-        let mut busy = Vec::new();
-
-        for kind in [BundleKind::Full, BundleKind::Pack, BundleKind::Setup] {
-            let rig = stalled_rig(cx);
-            let idle = rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx));
-            rig.flows.update(cx, |flows, cx| {
-                flows.route_import(PathBuf::from("picked.forgebundle"), Ok(kind), cx)
-            });
-            let running = rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx));
-            busy.push((idle, running));
-        }
-
-        assert_eq!(busy, vec![(false, true); 3]);
-    }
-
-    #[gpui::test]
-    fn an_import_result_lands_with_its_toast_and_cleanup_after_its_transfer_port_is_dropped(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = rig_with(cx, true);
-        cx.update(|cx| cx.set_global(TransferRoute(rig.flows.clone())));
-        let port = cx.update(|cx| TransferFlows::port(&rig.flows, cx));
-        let queue = queue_named("Alerts");
-        let action = seed_queued_action(&rig.rt, &rig.world, "Greeter", &queue);
-        let pack_bundle = export_pack(&rig.rt, &rig.world, &[action]);
-        let route = cx.update(|cx| TransferFlows::route(cx).expect("the route is installed"));
-
-        route.update(cx, |flows, cx| {
-            flows.route_import(pack_bundle, Ok(BundleKind::Setup), cx)
+    fn route_picked(cx: &mut TestAppContext, rig: &Rig, kind: BundleKind) {
+        rig.flows.update(cx, |flows, cx| {
+            flows.route_import(PathBuf::from("picked.forgebundle"), Ok(kind), cx)
         });
-        cx.update(move |_| drop(port));
-        settle_until(cx, &rig.rt, |cx| !toasts(cx).is_empty());
+    }
 
-        let staging = setup_staging_root(&rig.world.data_dir());
-        let shown = toasts(cx);
-        let kind_mismatch = crate::restore_problem::RestoreProblem::KindMismatch {
-            expected: BundleKind::Setup,
-            found: BundleKind::Pack,
-        }
-        .message()
-        .replace(&crate::test_support::FORMAT_ISOLATES[..], "");
-        assert!(
-            matches!(
-                shown.as_slice(),
-                [(ToastKind::Error, message)] if message.contains(kind_mismatch.as_str())
-            ) && entries(&staging) == 0
-                && !rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx)),
-            "toasts {shown:?}, {} staged setups left",
-            entries(&staging)
-        );
+    fn busy_warning() -> Vec<(ToastKind, String)> {
+        vec![(ToastKind::Warn, tr!("transfer_busy_already"))]
+    }
+
+    fn toast_kinds(cx: &mut TestAppContext) -> Vec<ToastKind> {
+        toasts(cx).into_iter().map(|toast| toast.0).collect()
     }
 
     struct SharedLock {
@@ -679,204 +569,518 @@ mod tests {
             .read_with(cx, |flows, cx| flows.backup.read(cx).is_busy())
     }
 
-    #[gpui::test]
-    fn every_manual_transfer_is_refused_with_a_warning_while_the_scheduler_holds_the_lock(
-        cx: &mut TestAppContext,
-    ) {
-        let mut outcomes = Vec::new();
-        let mut expected = Vec::new();
-        let extra: [(&'static str, Start, Probe); 2] = [
-            (
-                "backup_to_backups_dir",
-                |flows, cx| flows.backup_to_backups_dir(cx),
-                |flows, cx| flows.backup.read(cx).is_busy(),
-            ),
-            (
-                "request_import",
-                |flows, cx| flows.request_import(cx),
-                |flows, _| flows.routing,
-            ),
-        ];
+    mod route_import {
+        use super::*;
 
-        for (name, start, started) in starts().into_iter().chain(extra) {
+        fn routed(cx: &mut TestAppContext, kind: BundleKind) -> (bool, bool, bool) {
+            let rig = stalled_rig(cx);
+            route_picked(cx, &rig, kind);
+            busy_flows(cx, &rig)
+        }
+
+        fn busy_after_routing(cx: &mut TestAppContext, kind: BundleKind) -> bool {
+            let rig = stalled_rig(cx);
+            route_picked(cx, &rig, kind);
+            rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx))
+        }
+
+        fn route_json(cx: &mut TestAppContext) -> Rig {
+            let rig = stalled_rig(cx);
+            let dir = tempfile::tempdir().unwrap();
+            let json = dir.path().join("action.json");
+            std::fs::write(&json, br#"{"name":"Greeter"}"#).unwrap();
+            let kind = rig.rt.block_on(read_bundle_kind(json.clone()));
+
+            rig.flows
+                .update(cx, |flows, cx| flows.route_import(json, kind, cx));
+            rig
+        }
+
+        #[gpui::test]
+        fn opens_restore_for_full_bundle(cx: &mut TestAppContext) {
+            assert_eq!(routed(cx, BundleKind::Full), (true, false, false));
+        }
+
+        #[gpui::test]
+        fn opens_pack_import_for_pack_bundle(cx: &mut TestAppContext) {
+            assert_eq!(routed(cx, BundleKind::Pack), (false, true, false));
+        }
+
+        #[gpui::test]
+        fn opens_setup_import_for_setup_bundle(cx: &mut TestAppContext) {
+            assert_eq!(routed(cx, BundleKind::Setup), (false, false, true));
+        }
+
+        #[gpui::test]
+        fn marks_busy_during_full_import(cx: &mut TestAppContext) {
+            assert!(busy_after_routing(cx, BundleKind::Full));
+        }
+
+        #[gpui::test]
+        fn marks_busy_during_pack_import(cx: &mut TestAppContext) {
+            assert!(busy_after_routing(cx, BundleKind::Pack));
+        }
+
+        #[gpui::test]
+        fn marks_busy_during_setup_import(cx: &mut TestAppContext) {
+            assert!(busy_after_routing(cx, BundleKind::Setup));
+        }
+
+        #[gpui::test]
+        fn json_shows_error(cx: &mut TestAppContext) {
+            route_json(cx);
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Error]);
+        }
+
+        #[gpui::test]
+        fn json_opens_no_flow(cx: &mut TestAppContext) {
+            let rig = route_json(cx);
+
+            assert_eq!(busy_flows(cx, &rig), (false, false, false));
+        }
+    }
+
+    mod busy {
+        use super::*;
+
+        fn refusal(
+            cx: &mut TestAppContext,
+            start: Start,
+            opened: Probe,
+        ) -> (bool, Vec<(ToastKind, String)>) {
+            let rig = stalled_rig(cx);
+            route_picked(cx, &rig, BundleKind::Pack);
+
+            rig.flows.update(cx, start);
+
+            (rig.flows.read_with(cx, opened), toasts(cx))
+        }
+
+        #[gpui::test]
+        fn refuses_backup(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::backup, opened::backup),
+                (false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_pack(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_pack, opened::pack_export),
+                (false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_pack_of(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_pack_of, opened::pack_export),
+                (false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_setup(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_setup, opened::setup_export),
+                (false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_start_restore(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::start_restore, opened::restore),
+                (false, busy_warning())
+            );
+        }
+    }
+
+    mod idle {
+        use super::*;
+
+        fn start_outcome(cx: &mut TestAppContext, start: Start, opened: Probe) -> (bool, usize) {
+            let rig = stalled_rig(cx);
+
+            rig.flows.update(cx, start);
+
+            (rig.flows.read_with(cx, opened), toasts(cx).len())
+        }
+
+        #[gpui::test]
+        fn backup_opens_flow_silently(cx: &mut TestAppContext) {
+            assert_eq!(start_outcome(cx, start::backup, opened::backup), (true, 0));
+        }
+
+        #[gpui::test]
+        fn export_pack_opens_flow_silently(cx: &mut TestAppContext) {
+            assert_eq!(
+                start_outcome(cx, start::export_pack, opened::pack_export),
+                (true, 0)
+            );
+        }
+
+        #[gpui::test]
+        fn export_pack_of_opens_flow_silently(cx: &mut TestAppContext) {
+            assert_eq!(
+                start_outcome(cx, start::export_pack_of, opened::pack_export),
+                (true, 0)
+            );
+        }
+
+        #[gpui::test]
+        fn export_setup_opens_flow_silently(cx: &mut TestAppContext) {
+            assert_eq!(
+                start_outcome(cx, start::export_setup, opened::setup_export),
+                (true, 0)
+            );
+        }
+    }
+
+    mod dropped_port {
+        use super::*;
+
+        fn mismatched_import_after_port_drop(cx: &mut TestAppContext) -> Rig {
+            let rig = rig_with(cx, true);
+            cx.update(|cx| cx.set_global(TransferRoute(rig.flows.clone())));
+            let port = cx.update(|cx| TransferFlows::port(&rig.flows, cx));
+            let queue = queue_named("Alerts");
+            let action = seed_queued_action(&rig.rt, &rig.world, "Greeter", &queue);
+            let pack_bundle = export_pack(&rig.rt, &rig.world, &[action]);
+            let route = cx.update(|cx| TransferFlows::route(cx).expect("the route is installed"));
+
+            route.update(cx, |flows, cx| {
+                flows.route_import(pack_bundle, Ok(BundleKind::Setup), cx)
+            });
+            cx.update(move |_| drop(port));
+            settle_until(cx, &rig.rt, |cx| !toasts(cx).is_empty());
+            rig
+        }
+
+        #[gpui::test]
+        fn import_result_shows_toast(cx: &mut TestAppContext) {
+            mismatched_import_after_port_drop(cx);
+            let kind_mismatch = crate::restore_problem::RestoreProblem::KindMismatch {
+                expected: BundleKind::Setup,
+                found: BundleKind::Pack,
+            }
+            .message()
+            .replace(&crate::test_support::FORMAT_ISOLATES[..], "");
+
+            let shown = toasts(cx);
+
+            assert!(
+                matches!(
+                    shown.as_slice(),
+                    [(ToastKind::Error, message)] if message.contains(kind_mismatch.as_str())
+                ),
+                "toasts {shown:?}"
+            );
+        }
+
+        #[gpui::test]
+        fn import_cleans_staging(cx: &mut TestAppContext) {
+            let rig = mismatched_import_after_port_drop(cx);
+
+            assert_eq!(entries(&setup_staging_root(&rig.world.data_dir())), 0);
+        }
+
+        #[gpui::test]
+        fn flows_become_idle(cx: &mut TestAppContext) {
+            let rig = mismatched_import_after_port_drop(cx);
+
+            assert!(!rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx)));
+        }
+    }
+
+    mod scheduler_lock {
+        use super::*;
+
+        fn refusal(
+            cx: &mut TestAppContext,
+            start: Start,
+            opened: Probe,
+        ) -> (bool, bool, Vec<(ToastKind, String)>) {
+            let (rig, lock) = shared_rig(cx, false);
+            let _scheduler = lock.exclusivity.try_acquire().unwrap();
+
+            rig.flows.update(cx, start);
+
+            let holds = rig.flows.read_with(cx, |flows, _| flows.guard.is_some());
+            (rig.flows.read_with(cx, opened), holds, toasts(cx))
+        }
+
+        #[gpui::test]
+        fn refuses_backup(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::backup, opened::backup),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_pack(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_pack, opened::pack_export),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_pack_of(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_pack_of, opened::pack_export),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_export_setup(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::export_setup, opened::setup_export),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_start_restore(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::start_restore, opened::restore),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_backup_to_backups_dir(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::backup_to_backups_dir, opened::backup),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn refuses_request_import(cx: &mut TestAppContext) {
+            assert_eq!(
+                refusal(cx, start::request_import, opened::routing),
+                (false, false, busy_warning())
+            );
+        }
+
+        #[gpui::test]
+        fn marks_busy_while_held(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, false);
+
+            let _scheduler = lock.exclusivity.try_acquire().unwrap();
+
+            assert!(rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx)));
+        }
+
+        #[gpui::test]
+        fn clears_busy_on_release(cx: &mut TestAppContext) {
             let (rig, lock) = shared_rig(cx, false);
             let scheduler = lock.exclusivity.try_acquire().unwrap();
 
-            rig.flows.update(cx, start);
-
-            let opened = rig.flows.read_with(cx, started);
-            let holds = rig.flows.read_with(cx, |flows, _| flows.guard.is_some());
-            outcomes.push((name, opened, holds, toasts(cx)));
-            expected.push((
-                name,
-                false,
-                false,
-                vec![(ToastKind::Warn, tr!("transfer_busy_already"))],
-            ));
             drop(scheduler);
+
+            assert!(!rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx)));
         }
-
-        assert_eq!(outcomes, expected);
     }
 
-    #[gpui::test]
-    fn the_scheduler_holding_the_lock_marks_the_transfers_busy_until_it_lets_go(
-        cx: &mut TestAppContext,
-    ) {
-        let (rig, lock) = shared_rig(cx, false);
-        let busy = |cx: &mut TestAppContext| rig.flows.read_with(cx, |flows, cx| flows.is_busy(cx));
+    mod shared_lock {
+        use super::*;
 
-        let idle = busy(cx);
-        let scheduler = lock.exclusivity.try_acquire().unwrap();
-        let held = busy(cx);
-        drop(scheduler);
-        let released = busy(cx);
-
-        assert_eq!((idle, held, released), (false, true, false));
-    }
-
-    #[gpui::test]
-    fn an_open_manual_flow_keeps_the_scheduler_out_of_the_shared_lock(cx: &mut TestAppContext) {
-        let mut outcomes = Vec::new();
-
-        for (name, start, _) in starts()
-            .into_iter()
-            .filter(|(name, _, _)| !matches!(*name, "start_restore" | "export_pack_of"))
-        {
+        fn held_after_start(cx: &mut TestAppContext, start: Start) -> bool {
             let (rig, lock) = shared_rig(cx, false);
 
             rig.flows.update(cx, start);
 
-            outcomes.push((name, lock.exclusivity.try_acquire().is_none()));
+            lock.exclusivity.try_acquire().is_none()
         }
 
-        assert_eq!(
-            outcomes,
-            vec![
-                ("backup", true),
-                ("export_pack", true),
-                ("export_setup", true)
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn a_routed_import_keeps_the_lock_while_its_flow_is_open(cx: &mut TestAppContext) {
-        let mut held = Vec::new();
-
-        for kind in [BundleKind::Full, BundleKind::Pack, BundleKind::Setup] {
+        fn held_after_routing(cx: &mut TestAppContext, kind: BundleKind) -> bool {
             let (rig, lock) = shared_rig(cx, false);
-            rig.flows.update(cx, |flows, cx| {
-                flows.route_import(PathBuf::from("picked.forgebundle"), Ok(kind), cx)
-            });
-            held.push(lock.exclusivity.is_held());
+
+            route_picked(cx, &rig, kind);
+
+            lock.exclusivity.is_held()
         }
 
-        assert_eq!(held, vec![true; 3]);
+        #[gpui::test]
+        fn held_by_open_backup(cx: &mut TestAppContext) {
+            assert!(held_after_start(cx, start::backup));
+        }
+
+        #[gpui::test]
+        fn held_by_open_pack_export(cx: &mut TestAppContext) {
+            assert!(held_after_start(cx, start::export_pack));
+        }
+
+        #[gpui::test]
+        fn held_by_open_setup_export(cx: &mut TestAppContext) {
+            assert!(held_after_start(cx, start::export_setup));
+        }
+
+        #[gpui::test]
+        fn held_while_backup_asks_passphrase(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, false);
+
+            start_backup_to_backups_dir(cx, &rig);
+
+            assert!(lock.exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn held_by_routed_full_import(cx: &mut TestAppContext) {
+            assert!(held_after_routing(cx, BundleKind::Full));
+        }
+
+        #[gpui::test]
+        fn held_by_routed_pack_import(cx: &mut TestAppContext) {
+            assert!(held_after_routing(cx, BundleKind::Pack));
+        }
+
+        #[gpui::test]
+        fn held_by_routed_setup_import(cx: &mut TestAppContext) {
+            assert!(held_after_routing(cx, BundleKind::Setup));
+        }
+
+        #[gpui::test]
+        fn released_by_unreadable_import(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, false);
+            let kind = Err(TransferError::NotABundle);
+
+            rig.flows.update(cx, |flows, cx| {
+                flows.route_import(PathBuf::from("picked.forgebundle"), kind, cx)
+            });
+
+            assert!(!lock.exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn released_by_finished_backup(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, true);
+            let prompt = start_backup_to_backups_dir(cx, &rig);
+
+            confirm_passphrase(cx, &prompt);
+            settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
+
+            assert!(!lock.exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn released_by_failed_backup(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, true);
+            std::fs::write(backups_dir(&rig.world.data_dir()), b"not a folder").unwrap();
+            let prompt = start_backup_to_backups_dir(cx, &rig);
+
+            confirm_passphrase(cx, &prompt);
+            settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
+
+            assert!(!lock.exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn released_by_cancelled_backup(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, false);
+            let prompt = start_backup_to_backups_dir(cx, &rig);
+
+            prompt.update(cx, |_, cx| cx.emit(BackupPassphraseEvent::Cancelled));
+            cx.run_until_parked();
+
+            assert!(!lock.exclusivity.is_held());
+        }
     }
 
-    #[gpui::test]
-    fn an_unreadable_import_releases_the_lock_it_took(cx: &mut TestAppContext) {
-        let (rig, lock) = shared_rig(cx, false);
-        let kind = Err(TransferError::NotABundle);
+    mod manual_backup {
+        use super::*;
 
-        rig.flows.update(cx, |flows, cx| {
-            flows.route_import(PathBuf::from("picked.forgebundle"), kind, cx)
-        });
+        #[gpui::test]
+        fn finished_shows_success_toast(cx: &mut TestAppContext) {
+            let (rig, _lock) = shared_rig(cx, true);
+            let prompt = start_backup_to_backups_dir(cx, &rig);
 
-        assert!(!lock.exclusivity.is_held());
+            confirm_passphrase(cx, &prompt);
+            settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Success]);
+        }
+
+        #[gpui::test]
+        fn finished_remeasures_storage(cx: &mut TestAppContext) {
+            let (rig, lock) = shared_rig(cx, true);
+            settle_until(cx, &rig.rt, |_| measured_backups(&lock).is_some());
+            let before = measured_backups(&lock);
+            let prompt = start_backup_to_backups_dir(cx, &rig);
+
+            confirm_passphrase(cx, &prompt);
+            settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
+            settle_until(cx, &rig.rt, |_| measured_backups(&lock) != before);
+
+            assert_eq!(
+                (
+                    before,
+                    measured_backups(&lock).is_some_and(|bytes| bytes > 0)
+                ),
+                (Some(0), true)
+            );
+        }
+
+        #[gpui::test]
+        fn failed_shows_error_toast(cx: &mut TestAppContext) {
+            let (rig, _lock) = shared_rig(cx, true);
+            std::fs::write(backups_dir(&rig.world.data_dir()), b"not a folder").unwrap();
+            let prompt = start_backup_to_backups_dir(cx, &rig);
+
+            confirm_passphrase(cx, &prompt);
+            settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
+
+            assert_eq!(toast_kinds(cx), vec![ToastKind::Error]);
+        }
     }
 
-    #[gpui::test]
-    fn a_finished_manual_backup_releases_the_lock_and_asks_for_a_storage_remeasure(
-        cx: &mut TestAppContext,
-    ) {
-        let (rig, lock) = shared_rig(cx, true);
-        settle_until(cx, &rig.rt, |_| measured_backups(&lock).is_some());
-        let before = measured_backups(&lock);
-        let prompt = start_backup_to_backups_dir(cx, &rig);
+    mod watching_scheduled {
+        use super::*;
 
-        confirm_passphrase(cx, &prompt);
-        settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
-        settle_until(cx, &rig.rt, |_| measured_backups(&lock) != before);
-
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!(
-            (
-                lock.exclusivity.is_held(),
-                kinds,
-                before,
-                measured_backups(&lock).is_some_and(|bytes| bytes > 0)
-            ),
-            (false, vec![ToastKind::Success], Some(0), true)
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_manual_backup_releases_the_lock(cx: &mut TestAppContext) {
-        let (rig, lock) = shared_rig(cx, true);
-        std::fs::write(backups_dir(&rig.world.data_dir()), b"not a folder").unwrap();
-        let prompt = start_backup_to_backups_dir(cx, &rig);
-
-        confirm_passphrase(cx, &prompt);
-        settle_until(cx, &rig.rt, |cx| !backup_running(cx, &rig));
-
-        let kinds: Vec<ToastKind> = toasts(cx).into_iter().map(|toast| toast.0).collect();
-        assert_eq!(
-            (lock.exclusivity.is_held(), kinds),
-            (false, vec![ToastKind::Error])
-        );
-    }
-
-    #[gpui::test]
-    fn a_cancelled_manual_backup_releases_the_lock(cx: &mut TestAppContext) {
-        let (rig, lock) = shared_rig(cx, false);
-        let prompt = start_backup_to_backups_dir(cx, &rig);
-        let while_asking = lock.exclusivity.is_held();
-
-        prompt.update(cx, |_, cx| cx.emit(BackupPassphraseEvent::Cancelled));
-        cx.run_until_parked();
-
-        assert_eq!((while_asking, lock.exclusivity.is_held()), (true, false));
-    }
-
-    #[gpui::test]
-    fn the_flows_repaint_only_when_a_scheduled_run_starts_or_stops(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, true);
-        let schedule = rig
-            .rt
-            .block_on(async { crate::test_support::gated_running_schedule() });
-        let (pack, data_dir) = (rig.services.clone(), rig.world.data_dir());
-        let handle = schedule.handle.clone();
-        let flows = cx.new(|cx| {
-            TransferFlows::new(pack, data_dir, cx)
-                .with_shared_exclusivity(TransferExclusivity::new(), handle)
-                .watching_scheduled(cx)
-        });
-        cx.run_until_parked();
-        let repaints = std::rc::Rc::new(std::cell::Cell::new(0));
-        let counter = std::rc::Rc::clone(&repaints);
-        cx.update(|cx| {
-            cx.observe(&flows, move |_, _| counter.set(counter.get() + 1))
-                .detach();
-        });
-        let mut status = schedule.handle.status();
-        let mut settle_on = |cx: &mut TestAppContext, state: ScheduleState| {
-            rig.rt.block_on(async {
-                within_hang_guard(status.wait_for(|s| s.state == state))
-                    .await
-                    .unwrap();
+        #[gpui::test]
+        fn repaints_only_on_running_state_change(cx: &mut TestAppContext) {
+            let rig = rig_with(cx, true);
+            let schedule = rig
+                .rt
+                .block_on(async { crate::test_support::gated_running_schedule() });
+            let (pack, data_dir) = (rig.services.clone(), rig.world.data_dir());
+            let handle = schedule.handle.clone();
+            let flows = cx.new(|cx| {
+                TransferFlows::new(pack, data_dir, cx)
+                    .with_shared_exclusivity(TransferExclusivity::new(), handle)
+                    .watching_scheduled(cx)
             });
             cx.run_until_parked();
-            repaints.get()
-        };
+            let repaints = std::rc::Rc::new(std::cell::Cell::new(0));
+            let counter = std::rc::Rc::clone(&repaints);
+            cx.update(|cx| {
+                cx.observe(&flows, move |_, _| counter.set(counter.get() + 1))
+                    .detach();
+            });
+            let mut status = schedule.handle.status();
+            let mut settle_on = |cx: &mut TestAppContext, state: ScheduleState| {
+                rig.rt.block_on(async {
+                    within_hang_guard(status.wait_for(|s| s.state == state))
+                        .await
+                        .unwrap();
+                });
+                cx.run_until_parked();
+                repaints.get()
+            };
 
-        let started = settle_on(cx, ScheduleState::Running);
-        schedule.export_gate.notify_one();
-        let stopped = settle_on(cx, ScheduleState::Idle);
-        schedule.handle.set_suspended(true);
-        let suspended = settle_on(cx, ScheduleState::Suspended);
+            let started = settle_on(cx, ScheduleState::Running);
+            schedule.export_gate.notify_one();
+            let stopped = settle_on(cx, ScheduleState::Idle);
+            schedule.handle.set_suspended(true);
+            let suspended = settle_on(cx, ScheduleState::Suspended);
 
-        assert_eq!((started, stopped, suspended), (1, 2, 2));
+            assert_eq!((started, stopped, suspended), (1, 2, 2));
+        }
     }
 }

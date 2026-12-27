@@ -1231,776 +1231,876 @@ mod tests {
         h.events.borrow().clone()
     }
 
-    #[test]
-    fn failure_of_marks_integrity_errors_unverified_and_the_rest_as_download_failures() {
-        for (error, expected) in [
-            (UpdateError::ArtifactHashMismatch, UpdateFailure::Unverified),
-            (
-                UpdateError::ArtifactSizeMismatch {
-                    expected: 10,
-                    actual: 9,
+    fn assert_schedule_state(schedule: &GatedSchedule, state: ScheduleState) {
+        assert_eq!(schedule.handle.status().current().state, state);
+    }
+
+    fn transfer_running() -> (TransferExclusivity, TransferGuard) {
+        let exclusivity = TransferExclusivity::new();
+        let running = exclusivity.try_acquire().unwrap();
+        (exclusivity, running)
+    }
+
+    mod failure_of {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::hash_mismatch(UpdateError::ArtifactHashMismatch)]
+        #[case::size_mismatch(UpdateError::ArtifactSizeMismatch {
+            expected: 10,
+            actual: 9,
+        })]
+        #[case::oversized(UpdateError::ArtifactOversized { expected: 10 })]
+        #[case::invalid_name(UpdateError::InvalidArtifactName)]
+        fn unverified_when_integrity_error(#[case] error: UpdateError) {
+            assert_eq!(failure_of(&error), UpdateFailure::Unverified);
+        }
+
+        #[rstest]
+        #[case::network(UpdateError::Network("reset".to_owned()))]
+        #[case::status(UpdateError::Status(404))]
+        #[case::rate_limited(UpdateError::RateLimited)]
+        #[case::io(UpdateError::Io(std::io::Error::other("disk full")))]
+        fn download_when_transfer_error(#[case] error: UpdateError) {
+            assert_eq!(failure_of(&error), UpdateFailure::Download);
+        }
+    }
+
+    mod download {
+        use super::*;
+
+        #[gpui::test]
+        fn runs_without_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            downloading(cx, &h);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+            assert!(toast_ids(cx).is_empty());
+        }
+
+        #[gpui::test]
+        fn takes_over_offer_replacing_its_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            offer(cx, &h, download_only());
+            downloading(cx, &h);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+            assert!(toast_ids(cx).is_empty());
+        }
+
+        #[gpui::test]
+        fn fails_without_staging_directory(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            download(
+                cx,
+                &h,
+                UpdateCandidate {
+                    install: Some(install_target("/")),
+                    ..installable()
                 },
-                UpdateFailure::Unverified,
-            ),
-            (
-                UpdateError::ArtifactOversized { expected: 10 },
-                UpdateFailure::Unverified,
-            ),
-            (UpdateError::InvalidArtifactName, UpdateFailure::Unverified),
-            (
-                UpdateError::Network("reset".to_owned()),
-                UpdateFailure::Download,
-            ),
-            (UpdateError::Status(404), UpdateFailure::Download),
-            (UpdateError::RateLimited, UpdateFailure::Download),
-            (
-                UpdateError::Io(std::io::Error::other("disk full")),
-                UpdateFailure::Download,
-            ),
-        ] {
-            assert_eq!(failure_of(&error), expected, "{error}");
-        }
-    }
-
-    #[gpui::test]
-    fn download_runs_silently_without_a_toast(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        downloading(cx, &h);
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn download_takes_over_an_offer_and_replaces_its_toast(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        offer(cx, &h, download_only());
-        downloading(cx, &h);
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn download_fails_when_the_install_has_no_staging_directory(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        download(
-            cx,
-            &h,
-            UpdateCandidate {
-                install: Some(install_target("/")),
-                ..installable()
-            },
-        );
-
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::Failed {
-                failure: UpdateFailure::Download,
-                staged: None,
-                ..
-            }
-        ));
-    }
-
-    #[gpui::test]
-    fn an_offer_arriving_mid_download_does_not_reset_the_download(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        downloading(cx, &h);
-        offer(cx, &h, download_only());
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-    }
-
-    #[gpui::test]
-    fn a_second_download_request_does_not_restart_a_running_download(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let running = downloading(cx, &h);
-        download(cx, &h, installable());
-
-        assert_eq!(ticket(cx, &h), running);
-    }
-
-    #[gpui::test]
-    fn a_verified_download_becomes_ready_with_the_staged_file(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::Ready { staged: s, .. } if s == staged()
-        ));
-    }
-
-    #[gpui::test]
-    fn a_finished_download_raises_the_restart_toast(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-
-        assert_eq!(
-            toast_actions(cx),
-            vec![Some("Restart to update".to_owned())]
-        );
-    }
-
-    #[gpui::test]
-    fn the_answer_of_the_downloader_makes_the_update_ready(cx: &mut TestAppContext) {
-        let downloader = AnsweringDownloader::with(|| Ok(staged()));
-        let h = harness_downloading_with(cx, Arc::clone(&downloader) as _);
-        download(cx, &h, installable());
-
-        drive_until(cx, &h, ready_with_the_staged_update);
-
-        assert_eq!(downloader.requests(), 1);
-    }
-
-    #[gpui::test]
-    fn a_downloader_that_keeps_failing_is_asked_twice_before_the_flow_gives_up(
-        cx: &mut TestAppContext,
-    ) {
-        let downloader = AnsweringDownloader::with(network_error);
-        let h = harness_downloading_with(cx, Arc::clone(&downloader) as _);
-        download(cx, &h, installable());
-
-        drive_until(cx, &h, is_download_failure);
-
-        assert_eq!(downloader.requests(), 2);
-    }
-
-    #[gpui::test]
-    fn a_first_download_failure_retries_silently(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let first = downloading(cx, &h);
-        finish(cx, &h, first, network_error());
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert_ne!(ticket(cx, &h), first);
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_second_download_failure_raises_the_failed_toast_with_retry(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let first = downloading(cx, &h);
-        finish(cx, &h, first, network_error());
-        let second = ticket(cx, &h);
-        finish(cx, &h, second, Err(UpdateError::ArtifactHashMismatch));
-
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::Failed {
-                failure: UpdateFailure::Unverified,
-                staged: None,
-                ..
-            }
-        ));
-        assert_eq!(toast_actions(cx), vec![Some("Retry".to_owned())]);
-    }
-
-    #[gpui::test]
-    fn retry_after_a_failed_download_starts_a_fresh_download(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        failed_twice(cx, &h);
-        let failed_at = ticket(cx, &h);
-        run(cx, &h, UpdateCommand::Retry);
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert_ne!(ticket(cx, &h), failed_at);
-        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
-    }
-
-    #[gpui::test]
-    fn an_automatic_download_records_progress_without_raising_a_toast(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let running = downloading(cx, &h);
-        progressed(cx, &h, running, 40, ARTIFACT_SIZE);
-
-        assert_eq!(
-            running_progress(cx, &h),
-            Some(DownloadProgress {
-                received: 40,
-                total: ARTIFACT_SIZE,
-            })
-        );
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_requested_download_toast_follows_the_whole_percent(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let running = requested(cx, &h);
-        progressed(cx, &h, running, 50, ARTIFACT_SIZE);
-
-        assert_eq!(toast_messages(cx), vec![downloading_message("50%")]);
-        let bar = cx.update(|cx| cx.global::<Toasts>().items()[0].progress);
-        assert_eq!(bar, Some(0.5));
-    }
-
-    #[gpui::test]
-    fn a_requested_download_toast_is_not_rebuilt_while_the_whole_percent_holds(
-        cx: &mut TestAppContext,
-    ) {
-        const MARKER: &str = "untouched";
-        let h = harness(cx);
-        let running = requested(cx, &h);
-        progressed(cx, &h, running, 500, 1000);
-        cx.update(|cx| {
-            let toasts = cx.global_mut::<Toasts>();
-            let id = toasts.items()[0].id;
-            toasts.replace(
-                id,
-                forge_components::ToastData::new(id, forge_components::ToastKind::Info, MARKER),
             );
-        });
-        progressed(cx, &h, running, 509, 1000);
 
-        assert_eq!(toast_messages(cx), vec![MARKER.to_owned()]);
-        assert_eq!(
-            running_progress(cx, &h),
-            Some(DownloadProgress {
-                received: 509,
-                total: 1000,
-            })
-        );
-    }
-
-    #[gpui::test]
-    fn progress_from_a_superseded_download_is_ignored(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let stale = requested(cx, &h);
-        finish(cx, &h, stale, network_error());
-        progressed(cx, &h, stale, 50, ARTIFACT_SIZE);
-
-        assert_eq!(running_progress(cx, &h), Some(DownloadProgress::default()));
-        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
-    }
-
-    #[gpui::test]
-    fn a_dismissed_download_toast_stays_dismissed_as_progress_arrives(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let running = requested(cx, &h);
-        let shown = toast_ids(cx);
-        cx.update(|cx| {
-            for id in shown {
-                cx.global_mut::<Toasts>().dismiss(id);
-            }
-        });
-        progressed(cx, &h, running, 50, ARTIFACT_SIZE);
-
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_silent_retry_of_a_requested_download_keeps_showing_its_progress(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let first = requested(cx, &h);
-        finish(cx, &h, first, network_error());
-
-        assert_ne!(ticket(cx, &h), first);
-        assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
-    }
-
-    #[gpui::test]
-    fn a_failing_manual_retry_raises_the_toast_without_another_silent_retry(
-        cx: &mut TestAppContext,
-    ) {
-        let h = harness(cx);
-        failed_twice(cx, &h);
-        run(cx, &h, UpdateCommand::Retry);
-        let retried = ticket(cx, &h);
-        finish(cx, &h, retried, network_error());
-
-        assert!(is_download_failure(&stage(cx, &h)));
-        assert_eq!(toast_actions(cx), vec![Some("Retry".to_owned())]);
-    }
-
-    #[gpui::test]
-    fn a_late_result_from_a_superseded_download_cannot_finish_the_retry(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let stale = downloading(cx, &h);
-        finish(cx, &h, stale, network_error());
-        finish(cx, &h, stale, Ok(staged()));
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-    }
-
-    #[gpui::test]
-    fn a_late_failure_from_a_superseded_download_does_not_spend_the_retry_again(
-        cx: &mut TestAppContext,
-    ) {
-        let h = harness(cx);
-        let stale = downloading(cx, &h);
-        finish(cx, &h, stale, network_error());
-        let retry = ticket(cx, &h);
-        finish(cx, &h, stale, network_error());
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert_eq!(ticket(cx, &h), retry);
-        assert!(toast_ids(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn close_proceeds_while_no_update_is_ready(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        assert_eq!(close(cx, &h), CloseDecision::Proceed, "idle");
-        offer(cx, &h, download_only());
-        assert_eq!(close(cx, &h), CloseDecision::Proceed, "offered");
-        downloading(cx, &h);
-        assert_eq!(close(cx, &h), CloseDecision::Proceed, "downloading");
-        for _ in 0..2 {
-            let running = ticket(cx, &h);
-            finish(cx, &h, running, network_error());
+            assert!(is_download_failure(&stage(cx, &h)));
         }
-        assert_eq!(close(cx, &h), CloseDecision::Proceed, "failed");
+
+        #[gpui::test]
+        fn keeps_running_download_on_second_request(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = downloading(cx, &h);
+            download(cx, &h, installable());
+
+            assert_eq!(ticket(cx, &h), running);
+        }
+
+        #[gpui::test]
+        fn starts_with_fresh_signal_after_cancelled_one(cx: &mut TestAppContext) {
+            let (h, downloader) = started_download(cx);
+            close(cx, &h);
+
+            download(cx, &h, installable());
+            settle_until(cx, &h.rt, |cx| {
+                drive(cx, &h);
+                downloader.signals().len() == 2
+            });
+
+            assert!(!downloader.signals()[1].is_cancelled());
+        }
     }
 
-    #[gpui::test]
-    fn close_during_a_download_cancels_it_and_a_late_result_changes_nothing(
-        cx: &mut TestAppContext,
-    ) {
-        let (h, downloader) = started_download(cx);
-        let running = ticket(cx, &h);
+    mod offer {
+        use super::*;
 
-        assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        #[gpui::test]
+        fn keeps_running_download(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            downloading(cx, &h);
+            offer(cx, &h, download_only());
 
-        assert!(downloader.signals()[0].is_cancelled());
-        assert!(matches!(stage(cx, &h), UpdateStage::Idle));
-        finish(cx, &h, running, Err(UpdateError::Cancelled));
-        assert_eq!(ticket(cx, &h), running);
-        assert!(matches!(stage(cx, &h), UpdateStage::Idle));
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+        }
     }
 
-    #[gpui::test]
-    fn a_download_after_a_cancelled_one_starts_with_a_fresh_signal(cx: &mut TestAppContext) {
-        let (h, downloader) = started_download(cx);
-        close(cx, &h);
+    mod finish_download {
+        use super::*;
 
-        download(cx, &h, installable());
-        settle_until(cx, &h.rt, |cx| {
-            drive(cx, &h);
-            downloader.signals().len() == 2
-        });
+        #[gpui::test]
+        fn becomes_ready_with_staged_file(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
 
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-        assert!(!downloader.signals()[1].is_cancelled());
+            assert!(ready_with_the_staged_update(&stage(cx, &h)));
+        }
+
+        #[gpui::test]
+        fn raises_restart_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+
+            assert_eq!(
+                toast_actions(cx),
+                vec![Some("Restart to update".to_owned())]
+            );
+        }
+
+        #[gpui::test]
+        fn ignores_result_arriving_after_ready(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let ticket = downloading(cx, &h);
+            finish(cx, &h, ticket, Ok(staged()));
+            finish(cx, &h, ticket, Err(UpdateError::Status(500)));
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
+        }
     }
 
-    #[gpui::test]
-    fn close_after_the_download_finished_keeps_the_staged_update(cx: &mut TestAppContext) {
-        let (h, downloader) = started_download(cx);
-        let running = ticket(cx, &h);
-        finish(cx, &h, running, Ok(staged()));
+    mod downloader {
+        use super::*;
 
-        assert_eq!(close(cx, &h), CloseDecision::Hold);
+        #[gpui::test]
+        fn answer_makes_update_ready(cx: &mut TestAppContext) {
+            let downloader = AnsweringDownloader::with(|| Ok(staged()));
+            let h = harness_downloading_with(cx, Arc::clone(&downloader) as _);
+            download(cx, &h, installable());
 
-        assert!(!downloader.signals()[0].is_cancelled());
+            drive_until(cx, &h, ready_with_the_staged_update);
+
+            assert_eq!(downloader.requests(), 1);
+        }
+
+        #[gpui::test]
+        fn asked_twice_before_flow_gives_up(cx: &mut TestAppContext) {
+            let downloader = AnsweringDownloader::with(network_error);
+            let h = harness_downloading_with(cx, Arc::clone(&downloader) as _);
+            download(cx, &h, installable());
+
+            drive_until(cx, &h, is_download_failure);
+
+            assert_eq!(downloader.requests(), 2);
+        }
     }
 
-    #[gpui::test]
-    fn close_holds_a_ready_update_and_hands_it_off_on_quit(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
+    mod retry {
+        use super::*;
 
-        assert_eq!(close(cx, &h), CloseDecision::Hold);
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::HandingOff {
-                mode: ApplyMode::OnQuit,
-                ..
-            }
-        ));
+        #[gpui::test]
+        fn first_failure_retries_silently(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let first = downloading(cx, &h);
+            finish(cx, &h, first, network_error());
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+            assert_ne!(ticket(cx, &h), first);
+            assert!(toast_ids(cx).is_empty());
+        }
+
+        #[gpui::test]
+        fn second_failure_fails_download(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let first = downloading(cx, &h);
+            finish(cx, &h, first, network_error());
+            let second = ticket(cx, &h);
+            finish(cx, &h, second, Err(UpdateError::ArtifactHashMismatch));
+
+            assert!(matches!(
+                stage(cx, &h),
+                UpdateStage::Failed {
+                    failure: UpdateFailure::Unverified,
+                    staged: None,
+                    ..
+                }
+            ));
+        }
+
+        #[gpui::test]
+        fn second_failure_raises_retry_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            failed_twice(cx, &h);
+
+            assert_eq!(toast_actions(cx), vec![Some("Retry".to_owned())]);
+        }
+
+        #[gpui::test]
+        fn command_starts_fresh_download_after_failure(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            failed_twice(cx, &h);
+            let failed_at = ticket(cx, &h);
+            run(cx, &h, UpdateCommand::Retry);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+            assert_ne!(ticket(cx, &h), failed_at);
+            assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
+        }
+
+        #[gpui::test]
+        fn silent_retry_keeps_requested_progress_toast(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let first = requested(cx, &h);
+            finish(cx, &h, first, network_error());
+
+            assert_ne!(ticket(cx, &h), first);
+            assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
+        }
+
+        #[gpui::test]
+        fn failing_manual_retry_raises_toast_without_silent_retry(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            failed_twice(cx, &h);
+            run(cx, &h, UpdateCommand::Retry);
+            let retried = ticket(cx, &h);
+            finish(cx, &h, retried, network_error());
+
+            assert!(is_download_failure(&stage(cx, &h)));
+            assert_eq!(toast_actions(cx), vec![Some("Retry".to_owned())]);
+        }
+
+        #[gpui::test]
+        fn keeps_ready_update(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Retry);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
+        }
+
+        #[gpui::test]
+        fn requests_restart_again_after_failed_handoff(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+            close(cx, &h);
+            settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+            run(cx, &h, UpdateCommand::Retry);
+
+            assert_eq!(
+                events(cx, &h),
+                vec![
+                    UpdateFlowEvent::RestartRequested,
+                    UpdateFlowEvent::RestartRequested
+                ]
+            );
+            assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
+        }
     }
 
-    #[gpui::test]
-    fn a_second_close_during_the_handoff_keeps_holding(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        close(cx, &h);
+    mod progress {
+        use super::*;
 
-        assert_eq!(close(cx, &h), CloseDecision::Hold);
+        #[gpui::test]
+        fn recorded_without_toast_when_automatic(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = downloading(cx, &h);
+            progressed(cx, &h, running, 40, ARTIFACT_SIZE);
+
+            assert_eq!(
+                running_progress(cx, &h),
+                Some(DownloadProgress {
+                    received: 40,
+                    total: ARTIFACT_SIZE,
+                })
+            );
+            assert!(toast_ids(cx).is_empty());
+        }
+
+        #[gpui::test]
+        fn requested_toast_shows_whole_percent(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = requested(cx, &h);
+            progressed(cx, &h, running, 50, ARTIFACT_SIZE);
+
+            assert_eq!(toast_messages(cx), vec![downloading_message("50%")]);
+        }
+
+        #[gpui::test]
+        fn requested_toast_bar_follows_fraction(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = requested(cx, &h);
+            progressed(cx, &h, running, 50, ARTIFACT_SIZE);
+
+            let bar = cx.update(|cx| cx.global::<Toasts>().items()[0].progress);
+            assert_eq!(bar, Some(0.5));
+        }
+
+        #[gpui::test]
+        fn requested_toast_kept_while_whole_percent_holds(cx: &mut TestAppContext) {
+            const MARKER: &str = "untouched";
+            let h = harness(cx);
+            let running = requested(cx, &h);
+            progressed(cx, &h, running, 500, 1000);
+            cx.update(|cx| {
+                let toasts = cx.global_mut::<Toasts>();
+                let id = toasts.items()[0].id;
+                toasts.replace(
+                    id,
+                    forge_components::ToastData::new(id, forge_components::ToastKind::Info, MARKER),
+                );
+            });
+            progressed(cx, &h, running, 509, 1000);
+
+            assert_eq!(toast_messages(cx), vec![MARKER.to_owned()]);
+        }
+
+        #[gpui::test]
+        fn recorded_while_whole_percent_holds(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = requested(cx, &h);
+            progressed(cx, &h, running, 500, 1000);
+            progressed(cx, &h, running, 509, 1000);
+
+            assert_eq!(
+                running_progress(cx, &h),
+                Some(DownloadProgress {
+                    received: 509,
+                    total: 1000,
+                })
+            );
+        }
+
+        #[gpui::test]
+        fn dismissed_toast_stays_dismissed(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let running = requested(cx, &h);
+            let shown = toast_ids(cx);
+            cx.update(|cx| {
+                for id in shown {
+                    cx.global_mut::<Toasts>().dismiss(id);
+                }
+            });
+            progressed(cx, &h, running, 50, ARTIFACT_SIZE);
+
+            assert!(toast_ids(cx).is_empty());
+        }
     }
 
-    #[gpui::test]
-    fn restart_on_a_ready_update_asks_the_shell_to_close(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
+    mod superseded_download {
+        use super::*;
 
-        assert_eq!(events(cx, &h), vec![UpdateFlowEvent::RestartRequested]);
+        #[gpui::test]
+        fn progress_ignored(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let stale = requested(cx, &h);
+            finish(cx, &h, stale, network_error());
+            progressed(cx, &h, stale, 50, ARTIFACT_SIZE);
+
+            assert_eq!(running_progress(cx, &h), Some(DownloadProgress::default()));
+            assert_eq!(toast_messages(cx), vec![downloading_message("0 B")]);
+        }
+
+        #[gpui::test]
+        fn late_result_cannot_finish_retry(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let stale = downloading(cx, &h);
+            finish(cx, &h, stale, network_error());
+            finish(cx, &h, stale, Ok(staged()));
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+        }
+
+        #[gpui::test]
+        fn late_failure_keeps_retry_running(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let stale = downloading(cx, &h);
+            finish(cx, &h, stale, network_error());
+            let retry = ticket(cx, &h);
+            finish(cx, &h, stale, network_error());
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+            assert_eq!(ticket(cx, &h), retry);
+            assert!(toast_ids(cx).is_empty());
+        }
+
+        #[gpui::test]
+        fn lost_task_keeps_retry_running(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let stale = downloading(cx, &h);
+            finish(cx, &h, stale, network_error());
+            lose(cx, &h, stale);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+        }
     }
 
-    #[gpui::test]
-    fn restart_before_the_update_is_ready_is_ignored(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        downloading(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
+    mod lost_task {
+        use super::*;
 
-        assert!(events(cx, &h).is_empty());
+        #[gpui::test]
+        fn first_loss_retries_download(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let first = downloading(cx, &h);
+            lose(cx, &h, first);
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
+        }
+
+        #[gpui::test]
+        fn second_loss_fails_download(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let first = downloading(cx, &h);
+            lose(cx, &h, first);
+            let second = ticket(cx, &h);
+            lose(cx, &h, second);
+
+            assert!(is_download_failure(&stage(cx, &h)));
+        }
     }
 
-    #[gpui::test]
-    fn a_settled_handoff_after_restart_approves_the_close_in_restart_mode(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
-        close(cx, &h);
-        settle(cx, &h, Ok(()));
+    mod close {
+        use super::*;
 
-        assert_eq!(
-            events(cx, &h),
-            vec![
-                UpdateFlowEvent::RestartRequested,
-                UpdateFlowEvent::CloseApproved
-            ]
-        );
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::HandedOff {
-                mode: ApplyMode::Restart,
-                ..
-            }
-        ));
+        #[gpui::test]
+        fn proceeds_when_idle(cx: &mut TestAppContext) {
+            let h = harness(cx);
+
+            assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn proceeds_when_offered(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            offer(cx, &h, download_only());
+
+            assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn proceeds_while_downloading(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            downloading(cx, &h);
+
+            assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn proceeds_after_failed_download(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            failed_twice(cx, &h);
+
+            assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn cancels_running_download(cx: &mut TestAppContext) {
+            let (h, downloader) = started_download(cx);
+
+            close(cx, &h);
+
+            assert!(downloader.signals()[0].is_cancelled());
+            assert!(matches!(stage(cx, &h), UpdateStage::Idle));
+        }
+
+        #[gpui::test]
+        fn ignores_late_result_after_cancel(cx: &mut TestAppContext) {
+            let (h, _downloader) = started_download(cx);
+            let running = ticket(cx, &h);
+            close(cx, &h);
+
+            finish(cx, &h, running, Err(UpdateError::Cancelled));
+
+            assert_eq!(ticket(cx, &h), running);
+            assert!(matches!(stage(cx, &h), UpdateStage::Idle));
+        }
+
+        #[gpui::test]
+        fn holds_finished_download_without_cancelling(cx: &mut TestAppContext) {
+            let (h, downloader) = started_download(cx);
+            let running = ticket(cx, &h);
+            finish(cx, &h, running, Ok(staged()));
+
+            assert_eq!(close(cx, &h), CloseDecision::Hold);
+            assert!(!downloader.signals()[0].is_cancelled());
+        }
+
+        #[gpui::test]
+        fn holds_ready_update(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+
+            assert_eq!(close(cx, &h), CloseDecision::Hold);
+        }
+
+        #[gpui::test]
+        fn hands_off_ready_update_on_quit(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            close(cx, &h);
+
+            assert!(matches!(
+                stage(cx, &h),
+                UpdateStage::HandingOff {
+                    mode: ApplyMode::OnQuit,
+                    ..
+                }
+            ));
+        }
+
+        #[gpui::test]
+        fn keeps_holding_during_handoff(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            close(cx, &h);
+
+            assert_eq!(close(cx, &h), CloseDecision::Hold);
+        }
     }
 
-    #[gpui::test]
-    fn a_settled_handoff_on_plain_close_approves_the_close_on_quit(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        close(cx, &h);
-        settle(cx, &h, Ok(()));
+    mod restart {
+        use super::*;
 
-        assert_eq!(events(cx, &h), vec![UpdateFlowEvent::CloseApproved]);
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::HandedOff {
-                mode: ApplyMode::OnQuit,
-                ..
-            }
-        ));
+        #[gpui::test]
+        fn requests_close_when_ready(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+
+            assert_eq!(events(cx, &h), vec![UpdateFlowEvent::RestartRequested]);
+        }
+
+        #[gpui::test]
+        fn ignored_before_ready(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            downloading(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+
+            assert!(events(cx, &h).is_empty());
+        }
     }
 
-    #[gpui::test]
-    fn a_failed_handoff_after_restart_keeps_the_window_open(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
-        close(cx, &h);
-        settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+    mod handoff_settled {
+        use super::*;
 
-        assert_eq!(events(cx, &h), vec![UpdateFlowEvent::RestartRequested]);
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::Failed {
-                failure: UpdateFailure::Handoff,
-                staged: Some(_),
-                ..
-            }
-        ));
+        #[gpui::test]
+        fn approves_close_in_restart_mode_after_restart(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+            close(cx, &h);
+            settle(cx, &h, Ok(()));
+
+            assert_eq!(
+                events(cx, &h),
+                vec![
+                    UpdateFlowEvent::RestartRequested,
+                    UpdateFlowEvent::CloseApproved
+                ]
+            );
+            assert!(matches!(
+                stage(cx, &h),
+                UpdateStage::HandedOff {
+                    mode: ApplyMode::Restart,
+                    ..
+                }
+            ));
+        }
+
+        #[gpui::test]
+        fn approves_close_on_quit_after_plain_close(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            close(cx, &h);
+            settle(cx, &h, Ok(()));
+
+            assert_eq!(events(cx, &h), vec![UpdateFlowEvent::CloseApproved]);
+            assert!(matches!(
+                stage(cx, &h),
+                UpdateStage::HandedOff {
+                    mode: ApplyMode::OnQuit,
+                    ..
+                }
+            ));
+        }
+
+        #[gpui::test]
+        fn ignored_without_running_handoff(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            offer(cx, &h, installable());
+            settle(cx, &h, Ok(()));
+
+            assert!(matches!(stage(cx, &h), UpdateStage::Offered(_)));
+            assert!(events(cx, &h).is_empty());
+        }
     }
 
-    #[gpui::test]
-    fn a_failed_handoff_on_quit_still_lets_the_app_quit(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        close(cx, &h);
-        settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+    mod handoff_failed {
+        use super::*;
 
-        assert_eq!(events(cx, &h), vec![UpdateFlowEvent::CloseApproved]);
-        assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        #[gpui::test]
+        fn keeps_window_open_after_restart(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+            close(cx, &h);
+            settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+
+            assert_eq!(events(cx, &h), vec![UpdateFlowEvent::RestartRequested]);
+            assert!(handoff_failed(&stage(cx, &h)));
+        }
+
+        #[gpui::test]
+        fn approves_close_on_quit(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            close(cx, &h);
+            settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+
+            assert_eq!(events(cx, &h), vec![UpdateFlowEvent::CloseApproved]);
+        }
+
+        #[gpui::test]
+        fn next_close_proceeds_on_quit(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            close(cx, &h);
+            settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
+
+            assert_eq!(close(cx, &h), CloseDecision::Proceed);
+        }
     }
 
-    #[gpui::test]
-    fn restart_while_a_transfer_holds_the_guard_waits_with_the_window_open(
-        cx: &mut TestAppContext,
-    ) {
-        let exclusivity = TransferExclusivity::new();
-        let _running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity, |_| None);
+    mod transfer_wait {
+        use super::*;
 
-        restart_and_close(cx, &w.h);
+        #[gpui::test]
+        fn restart_waits_with_window_open(cx: &mut TestAppContext) {
+            let (exclusivity, _running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity, |_| None);
 
-        drive_until(cx, &w.h, waiting_to_restart);
-        assert_eq!(events(cx, &w.h), vec![UpdateFlowEvent::RestartRequested]);
+            restart_and_close(cx, &w.h);
+
+            drive_until(cx, &w.h, waiting_to_restart);
+            assert_eq!(events(cx, &w.h), vec![UpdateFlowEvent::RestartRequested]);
+        }
+
+        #[gpui::test]
+        fn holds_close_meeting_running_transfer(cx: &mut TestAppContext) {
+            let (exclusivity, _running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity, |_| None);
+
+            let decision = restart_and_close(cx, &w.h);
+
+            assert_eq!(decision, CloseDecision::Hold);
+        }
+
+        #[gpui::test]
+        fn next_close_quits_after_restart_started_wait(cx: &mut TestAppContext) {
+            let (exclusivity, _running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity, |_| None);
+            restart_and_close(cx, &w.h);
+            drive_until(cx, &w.h, waiting_to_restart);
+
+            assert_eq!(close(cx, &w.h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn next_close_quits_after_close_started_wait(cx: &mut TestAppContext) {
+            let (exclusivity, _running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity, |_| None);
+            close_into_the_wait(cx, &w.h);
+
+            assert_eq!(close(cx, &w.h), CloseDecision::Proceed);
+        }
+
+        #[gpui::test]
+        fn transfer_end_resumes_handoff_holding_guard(cx: &mut TestAppContext) {
+            let (exclusivity, running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity.clone(), |_| None);
+            restart_and_close(cx, &w.h);
+
+            drop(running);
+
+            drive_until(cx, &w.h, handing_off);
+            assert!(exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn failed_handoff_frees_guard(cx: &mut TestAppContext) {
+            let (exclusivity, running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity.clone(), |_| None);
+            restart_and_close(cx, &w.h);
+            drop(running);
+            drive_until(cx, &w.h, handing_off);
+
+            w.handoff_export.notify_one();
+
+            drive_until(cx, &w.h, handoff_failed);
+            assert!(!exclusivity.is_held());
+        }
     }
 
-    #[gpui::test]
-    fn the_close_that_meets_a_running_transfer_is_held_while_the_update_waits(
-        cx: &mut TestAppContext,
-    ) {
-        let exclusivity = TransferExclusivity::new();
-        let _running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity, |_| None);
+    mod scheduled_backup {
+        use super::*;
 
-        let decision = restart_and_close(cx, &w.h);
+        fn running_schedule_waiting(cx: &mut TestAppContext) -> Waiting {
+            let w = waiting_harness(cx, TransferExclusivity::new(), |shared| {
+                Some(gated_running_schedule_sharing(shared))
+            });
+            settle_schedule(&w.h, w.schedule.as_ref().unwrap(), ScheduleState::Running);
+            w
+        }
 
-        assert_eq!(decision, CloseDecision::Hold);
-        drive_until(cx, &w.h, waiting_to_restart);
+        #[gpui::test]
+        fn stays_suspended_through_handoff(cx: &mut TestAppContext) {
+            let w = running_schedule_waiting(cx);
+            let schedule = w.schedule.as_ref().unwrap();
+            restart_and_close(cx, &w.h);
+
+            schedule.export_gate.notify_one();
+
+            drive_until(cx, &w.h, handing_off);
+            settle_schedule(&w.h, schedule, ScheduleState::Suspended);
+            assert_schedule_state(schedule, ScheduleState::Suspended);
+        }
+
+        #[gpui::test]
+        fn resumes_when_handoff_fails(cx: &mut TestAppContext) {
+            let w = running_schedule_waiting(cx);
+            let schedule = w.schedule.as_ref().unwrap();
+            restart_and_close(cx, &w.h);
+            schedule.export_gate.notify_one();
+            drive_until(cx, &w.h, handing_off);
+
+            w.handoff_export.notify_one();
+
+            drive_until(cx, &w.h, handoff_failed);
+            settle_schedule(&w.h, schedule, ScheduleState::Idle);
+            assert_schedule_state(schedule, ScheduleState::Idle);
+        }
+
+        #[gpui::test]
+        fn idle_schedule_not_suspended_while_waiting(cx: &mut TestAppContext) {
+            let (exclusivity, _running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity, |_| Some(keyless_enabled_schedule()));
+            let schedule = w.schedule.as_ref().unwrap();
+            settle_schedule(&w.h, schedule, ScheduleState::Idle);
+
+            restart_and_close(cx, &w.h);
+
+            drive_until(cx, &w.h, waiting_to_restart);
+            assert_schedule_state(schedule, ScheduleState::Idle);
+        }
+
+        #[gpui::test]
+        fn resumes_when_quitting_out_of_wait(cx: &mut TestAppContext) {
+            let w = running_schedule_waiting(cx);
+            let schedule = w.schedule.as_ref().unwrap();
+            close_into_the_wait(cx, &w.h);
+            close(cx, &w.h);
+
+            schedule.export_gate.notify_one();
+            drive(cx, &w.h);
+
+            settle_schedule(&w.h, schedule, ScheduleState::Idle);
+            assert_schedule_state(schedule, ScheduleState::Idle);
+        }
     }
 
-    #[gpui::test]
-    fn one_more_close_after_a_restart_that_started_the_wait_quits_as_the_toast_promises(
-        cx: &mut TestAppContext,
-    ) {
-        let exclusivity = TransferExclusivity::new();
-        let _running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity, |_| None);
-        restart_and_close(cx, &w.h);
-        drive_until(cx, &w.h, waiting_to_restart);
+    mod quit_from_wait {
+        use super::*;
 
-        assert_eq!(close(cx, &w.h), CloseDecision::Proceed);
+        fn quit_from_wait(cx: &mut TestAppContext) -> (Waiting, TransferExclusivity) {
+            let (exclusivity, running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity.clone(), |_| None);
+            close_into_the_wait(cx, &w.h);
+            close(cx, &w.h);
+            drop(running);
+            drive(cx, &w.h);
+            (w, exclusivity)
+        }
+
+        #[gpui::test]
+        fn keeps_staged_update(cx: &mut TestAppContext) {
+            let (w, _exclusivity) = quit_from_wait(cx);
+
+            assert!(ready_with_the_staged_update(&stage(cx, &w.h)));
+        }
+
+        #[gpui::test]
+        fn starts_no_handoff(cx: &mut TestAppContext) {
+            let (w, _exclusivity) = quit_from_wait(cx);
+
+            assert!(events(cx, &w.h).is_empty());
+        }
+
+        #[gpui::test]
+        fn leaves_guard_free(cx: &mut TestAppContext) {
+            let (_w, exclusivity) = quit_from_wait(cx);
+
+            assert!(!exclusivity.is_held());
+        }
+
+        #[gpui::test]
+        fn returns_guard_freed_just_before_close_unused(cx: &mut TestAppContext) {
+            let (exclusivity, running) = transfer_running();
+            let w = waiting_harness(cx, exclusivity.clone(), |_| None);
+            close_into_the_wait(cx, &w.h);
+            drop(running);
+            pump(&w.h.rt);
+            let taken_by_the_waiter = exclusivity.is_held();
+
+            let decision = close(cx, &w.h);
+            drive(cx, &w.h);
+
+            assert_eq!(
+                (taken_by_the_waiter, decision, exclusivity.is_held()),
+                (true, CloseDecision::Proceed, false)
+            );
+            assert!(ready_with_the_staged_update(&stage(cx, &w.h)));
+        }
     }
 
-    #[gpui::test]
-    fn the_end_of_the_transfer_resumes_the_handoff_holding_the_guard(cx: &mut TestAppContext) {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity.clone(), |_| None);
-        restart_and_close(cx, &w.h);
+    mod abort_restart {
+        use super::*;
 
-        drop(running);
+        #[gpui::test]
+        fn shows_ready_toast_again(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            let id = toast_ids(cx)[0];
+            cx.update(|cx| cx.global_mut::<Toasts>().take(id));
+            run(cx, &h, UpdateCommand::Restart);
+            h.flow.update(cx, |flow, cx| flow.abort_restart(cx));
 
-        drive_until(cx, &w.h, handing_off);
-        assert!(exclusivity.is_held());
-    }
+            assert_eq!(
+                toast_actions(cx),
+                vec![Some("Restart to update".to_owned())]
+            );
+        }
 
-    #[gpui::test]
-    fn a_handoff_failing_after_the_wait_is_retryable_and_frees_the_guard(cx: &mut TestAppContext) {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity.clone(), |_| None);
-        restart_and_close(cx, &w.h);
-        drop(running);
-        drive_until(cx, &w.h, handing_off);
+        #[gpui::test]
+        fn falls_back_to_installing_on_quit(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            ready(cx, &h);
+            run(cx, &h, UpdateCommand::Restart);
+            h.flow.update(cx, |flow, cx| flow.abort_restart(cx));
+            close(cx, &h);
 
-        w.handoff_export.notify_one();
-
-        drive_until(cx, &w.h, handoff_failed);
-        assert!(!exclusivity.is_held());
-    }
-
-    #[gpui::test]
-    fn a_scheduled_backup_running_at_restart_stays_suspended_through_the_handoff(
-        cx: &mut TestAppContext,
-    ) {
-        let w = waiting_harness(cx, TransferExclusivity::new(), |shared| {
-            Some(gated_running_schedule_sharing(shared))
-        });
-        let schedule = w.schedule.as_ref().unwrap();
-        settle_schedule(&w.h, schedule, ScheduleState::Running);
-        restart_and_close(cx, &w.h);
-
-        schedule.export_gate.notify_one();
-
-        drive_until(cx, &w.h, handing_off);
-        settle_schedule(&w.h, schedule, ScheduleState::Suspended);
-    }
-
-    #[gpui::test]
-    fn a_scheduled_backup_suspended_for_the_update_resumes_when_the_handoff_fails(
-        cx: &mut TestAppContext,
-    ) {
-        let w = waiting_harness(cx, TransferExclusivity::new(), |shared| {
-            Some(gated_running_schedule_sharing(shared))
-        });
-        let schedule = w.schedule.as_ref().unwrap();
-        settle_schedule(&w.h, schedule, ScheduleState::Running);
-        restart_and_close(cx, &w.h);
-        schedule.export_gate.notify_one();
-        drive_until(cx, &w.h, handing_off);
-
-        w.handoff_export.notify_one();
-
-        drive_until(cx, &w.h, handoff_failed);
-        settle_schedule(&w.h, schedule, ScheduleState::Idle);
-    }
-
-    #[gpui::test]
-    fn waiting_on_another_transfer_leaves_an_idle_schedule_unsuspended(cx: &mut TestAppContext) {
-        let exclusivity = TransferExclusivity::new();
-        let _running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity, |_| Some(keyless_enabled_schedule()));
-        let schedule = w.schedule.as_ref().unwrap();
-        settle_schedule(&w.h, schedule, ScheduleState::Idle);
-
-        restart_and_close(cx, &w.h);
-
-        drive_until(cx, &w.h, waiting_to_restart);
-        assert_eq!(
-            schedule.handle.status().current().state,
-            ScheduleState::Idle
-        );
-    }
-
-    #[gpui::test]
-    fn one_more_close_after_the_close_that_started_the_wait_quits_as_the_toast_promises(
-        cx: &mut TestAppContext,
-    ) {
-        let exclusivity = TransferExclusivity::new();
-        let _running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity, |_| None);
-        close_into_the_wait(cx, &w.h);
-
-        assert_eq!(close(cx, &w.h), CloseDecision::Proceed);
-    }
-
-    #[gpui::test]
-    fn quitting_out_of_the_wait_keeps_the_staged_update_and_starts_no_install(
-        cx: &mut TestAppContext,
-    ) {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity.clone(), |_| None);
-        close_into_the_wait(cx, &w.h);
-
-        let decision = close(cx, &w.h);
-        drop(running);
-        drive(cx, &w.h);
-
-        assert_eq!(decision, CloseDecision::Proceed);
-        assert!(ready_with_the_staged_update(&stage(cx, &w.h)));
-        assert!(!exclusivity.is_held());
-        assert!(events(cx, &w.h).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_guard_freed_just_before_the_quitting_close_is_handed_back_unused(cx: &mut TestAppContext) {
-        let exclusivity = TransferExclusivity::new();
-        let running = exclusivity.try_acquire().unwrap();
-        let w = waiting_harness(cx, exclusivity.clone(), |_| None);
-        close_into_the_wait(cx, &w.h);
-        drop(running);
-        pump(&w.h.rt);
-        let taken_by_the_waiter = exclusivity.is_held();
-
-        let decision = close(cx, &w.h);
-        drive(cx, &w.h);
-
-        assert_eq!(
-            (taken_by_the_waiter, decision),
-            (true, CloseDecision::Proceed)
-        );
-        assert!(ready_with_the_staged_update(&stage(cx, &w.h)));
-        assert!(!exclusivity.is_held());
-    }
-
-    #[gpui::test]
-    fn quitting_out_of_the_wait_resumes_the_scheduled_backup_the_update_suspended(
-        cx: &mut TestAppContext,
-    ) {
-        let w = waiting_harness(cx, TransferExclusivity::new(), |shared| {
-            Some(gated_running_schedule_sharing(shared))
-        });
-        let schedule = w.schedule.as_ref().unwrap();
-        settle_schedule(&w.h, schedule, ScheduleState::Running);
-        close_into_the_wait(cx, &w.h);
-        close(cx, &w.h);
-
-        schedule.export_gate.notify_one();
-        drive(cx, &w.h);
-
-        settle_schedule(&w.h, schedule, ScheduleState::Idle);
-        assert!(ready_with_the_staged_update(&stage(cx, &w.h)));
-    }
-
-    #[gpui::test]
-    fn retry_after_a_failed_handoff_requests_the_restart_again(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
-        close(cx, &h);
-        settle(cx, &h, Err(RepoFailure::operation("snapshot failed")));
-        run(cx, &h, UpdateCommand::Retry);
-
-        assert_eq!(
-            events(cx, &h),
-            vec![
-                UpdateFlowEvent::RestartRequested,
-                UpdateFlowEvent::RestartRequested
-            ]
-        );
-        assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
-    }
-
-    #[gpui::test]
-    fn a_cancelled_leave_dialog_shows_the_ready_toast_again(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        let id = toast_ids(cx)[0];
-        cx.update(|cx| cx.global_mut::<Toasts>().take(id));
-        run(cx, &h, UpdateCommand::Restart);
-        h.flow.update(cx, |flow, cx| flow.abort_restart(cx));
-
-        assert_eq!(
-            toast_actions(cx),
-            vec![Some("Restart to update".to_owned())]
-        );
-    }
-
-    #[gpui::test]
-    fn a_cancelled_leave_dialog_falls_back_to_installing_on_quit(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Restart);
-        h.flow.update(cx, |flow, cx| flow.abort_restart(cx));
-        close(cx, &h);
-
-        assert!(matches!(
-            stage(cx, &h),
-            UpdateStage::HandingOff {
-                mode: ApplyMode::OnQuit,
-                ..
-            }
-        ));
-    }
-
-    #[gpui::test]
-    fn a_lost_download_task_is_retried_once_then_fails_the_download(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let first = downloading(cx, &h);
-        lose(cx, &h, first);
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-
-        let second = ticket(cx, &h);
-        lose(cx, &h, second);
-        assert!(is_download_failure(&stage(cx, &h)));
-    }
-
-    #[gpui::test]
-    fn a_lost_task_from_a_superseded_download_leaves_the_retry_running(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let stale = downloading(cx, &h);
-        finish(cx, &h, stale, network_error());
-        lose(cx, &h, stale);
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Downloading { .. }));
-    }
-
-    #[gpui::test]
-    fn retry_on_a_ready_update_keeps_it_ready(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        ready(cx, &h);
-        run(cx, &h, UpdateCommand::Retry);
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
-    }
-
-    #[gpui::test]
-    fn a_handoff_result_without_a_running_handoff_keeps_the_offer(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        offer(cx, &h, installable());
-        settle(cx, &h, Ok(()));
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Offered(_)));
-        assert!(events(cx, &h).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_download_result_arriving_after_ready_keeps_the_staged_update(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let ticket = downloading(cx, &h);
-        finish(cx, &h, ticket, Ok(staged()));
-        finish(cx, &h, ticket, Err(UpdateError::Status(500)));
-
-        assert!(matches!(stage(cx, &h), UpdateStage::Ready { .. }));
+            assert!(matches!(
+                stage(cx, &h),
+                UpdateStage::HandingOff {
+                    mode: ApplyMode::OnQuit,
+                    ..
+                }
+            ));
+        }
     }
 }

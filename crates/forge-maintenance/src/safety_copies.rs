@@ -693,6 +693,7 @@ impl Render for SafetyCopiesView {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::in_test_app;
     use std::path::Path;
 
     use forge_components::Toasts;
@@ -925,340 +926,518 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_number_accepts_its_bounds_and_rejects_everything_outside_them() {
-        for number in [
-            SafetyCopyNumber::KeepNewest,
-            SafetyCopyNumber::DeleteAfterDays,
-        ] {
+    #[derive(Clone, Copy, Debug)]
+    enum Typed {
+        Min,
+        Max,
+        PaddedMax,
+        BelowMin,
+        AboveMax,
+        Empty,
+        Blank,
+        Negative,
+        Word,
+        Exponent,
+        Overflow,
+    }
+
+    impl Typed {
+        fn text(self, number: SafetyCopyNumber) -> String {
             let (min, max) = (*number.range().start(), *number.range().end());
-            for (text, expected) in [
-                (min.to_string(), Some(min)),
-                (max.to_string(), Some(max)),
-                (format!(" {max} "), Some(max)),
-                ((min - 1).to_string(), None),
-                ((max + 1).to_string(), None),
-                (String::new(), None),
-                ("   ".to_owned(), None),
-                ("-1".to_owned(), None),
-                ("five".to_owned(), None),
-                ("1e3".to_owned(), None),
-                ("99999999999".to_owned(), None),
-            ] {
-                assert_eq!(number.parse(&text), expected, "{number:?} {text:?}");
+            match self {
+                Self::Min => min.to_string(),
+                Self::Max => max.to_string(),
+                Self::PaddedMax => format!(" {max} "),
+                Self::BelowMin => (min - 1).to_string(),
+                Self::AboveMax => (max + 1).to_string(),
+                Self::Empty => String::new(),
+                Self::Blank => "   ".to_owned(),
+                Self::Negative => "-1".to_owned(),
+                Self::Word => "five".to_owned(),
+                Self::Exponent => "1e3".to_owned(),
+                Self::Overflow => "99999999999".to_owned(),
             }
         }
     }
 
-    #[test]
-    fn setting_one_number_leaves_the_mode_and_the_other_number_alone() {
-        let before = settings(SafetyCopyMode::Never, 3, 40);
-        for (number, value, expected) in [
-            (
-                SafetyCopyNumber::KeepNewest,
-                9,
-                settings(SafetyCopyMode::Never, 9, 40),
-            ),
-            (
-                SafetyCopyNumber::DeleteAfterDays,
-                9,
-                settings(SafetyCopyMode::Never, 3, 9),
-            ),
-        ] {
-            assert_eq!(number.with_value(before, value), expected, "{number:?}");
+    mod safety_copy_number {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::min(Typed::Min, |n: SafetyCopyNumber| *n.range().start())]
+        #[case::max(Typed::Max, |n: SafetyCopyNumber| *n.range().end())]
+        #[case::padded_max(Typed::PaddedMax, |n: SafetyCopyNumber| *n.range().end())]
+        fn parses_in_range(
+            #[values(SafetyCopyNumber::KeepNewest, SafetyCopyNumber::DeleteAfterDays)]
+            number: SafetyCopyNumber,
+            #[case] typed: Typed,
+            #[case] expected: fn(SafetyCopyNumber) -> u32,
+        ) {
+            assert_eq!(number.parse(&typed.text(number)), Some(expected(number)));
+        }
+
+        #[rstest]
+        fn rejects(
+            #[values(SafetyCopyNumber::KeepNewest, SafetyCopyNumber::DeleteAfterDays)]
+            number: SafetyCopyNumber,
+            #[values(
+                Typed::BelowMin,
+                Typed::AboveMax,
+                Typed::Empty,
+                Typed::Blank,
+                Typed::Negative,
+                Typed::Word,
+                Typed::Exponent,
+                Typed::Overflow
+            )]
+            typed: Typed,
+        ) {
+            assert_eq!(number.parse(&typed.text(number)), None);
+        }
+
+        #[rstest]
+        #[case::keep_newest(SafetyCopyNumber::KeepNewest, settings(SafetyCopyMode::Never, 9, 40))]
+        #[case::delete_after_days(
+            SafetyCopyNumber::DeleteAfterDays,
+            settings(SafetyCopyMode::Never, 3, 9)
+        )]
+        fn with_value_changes_only_own_field(
+            #[case] number: SafetyCopyNumber,
+            #[case] expected: SafetyCopySettings,
+        ) {
+            let before = settings(SafetyCopyMode::Never, 3, 40);
+
+            assert_eq!(number.with_value(before, 9), expected);
+        }
+
+        #[test]
+        fn for_mode_gives_field_to_numbered_modes_only() {
+            assert_eq!(
+                MODES.map(SafetyCopyNumber::for_mode),
+                [
+                    Some(SafetyCopyNumber::KeepNewest),
+                    Some(SafetyCopyNumber::DeleteAfterDays),
+                    None
+                ]
+            );
         }
     }
 
-    #[test]
-    fn only_the_numbered_modes_show_a_number_field() {
-        assert_eq!(
-            MODES.map(SafetyCopyNumber::for_mode),
-            [
-                Some(SafetyCopyNumber::KeepNewest),
-                Some(SafetyCopyNumber::DeleteAfterDays),
-                None
-            ]
-        );
-    }
-
-    #[test]
-    fn each_sweep_outcome_maps_to_its_notices() {
-        use SafetyCopyNotice as N;
-        use SweepOrigin::{CleanUp, SettingChange};
-        let not_deleted = |count| N::NotDeleted {
+    fn not_deleted(count: usize) -> SafetyCopyNotice {
+        SafetyCopyNotice::NotDeleted {
             count,
             name: "first.tar.gz".to_owned(),
             reason: "denied".to_owned(),
-        };
-        for (origin, result, expected) in [
-            (
+        }
+    }
+
+    mod notices {
+        use rstest::rstest;
+
+        use super::*;
+        use SafetyCopyNotice as N;
+        use SweepOrigin::{CleanUp, SettingChange};
+
+        #[rstest]
+        #[case::failed(
+            CleanUp,
+            Err(RepoFailure::operation("disk gone")),
+            vec![N::Failed(
                 CleanUp,
-                Err(RepoFailure::operation("disk gone")),
-                vec![N::Failed(
-                    CleanUp,
-                    crate::test_support::shown_in_english(RepoFailure::operation("disk gone")),
-                )],
-            ),
-            (
-                SettingChange,
-                Ok(report(0, &[], true)),
-                vec![N::Deferred(SettingChange)],
-            ),
-            (
-                CleanUp,
-                Ok(report(0, &[], true)),
-                vec![N::Deferred(CleanUp)],
-            ),
-            (
-                CleanUp,
-                Ok(report(2, &[], false)),
-                vec![N::Freed {
-                    removed: 2,
-                    bytes: 2,
-                }],
-            ),
-            (
-                CleanUp,
-                Ok(report(0, &["first.tar.gz", "second.tar.gz"], false)),
-                vec![not_deleted(2)],
-            ),
-            (
-                SettingChange,
-                Ok(report(1, &["first.tar.gz"], false)),
-                vec![
-                    N::Freed {
-                        removed: 1,
-                        bytes: 1,
-                    },
-                    not_deleted(1),
+                crate::test_support::shown_in_english(RepoFailure::operation("disk gone")),
+            )]
+        )]
+        #[case::deferred_setting_change(
+            SettingChange,
+            Ok(report(0, &[], true)),
+            vec![N::Deferred(SettingChange)]
+        )]
+        #[case::deferred_clean_up(CleanUp, Ok(report(0, &[], true)), vec![N::Deferred(CleanUp)])]
+        #[case::freed(
+            CleanUp,
+            Ok(report(2, &[], false)),
+            vec![N::Freed { removed: 2, bytes: 2 }]
+        )]
+        #[case::not_deleted(
+            CleanUp,
+            Ok(report(0, &["first.tar.gz", "second.tar.gz"], false)),
+            vec![not_deleted(2)]
+        )]
+        #[case::freed_with_failures(
+            SettingChange,
+            Ok(report(1, &["first.tar.gz"], false)),
+            vec![N::Freed { removed: 1, bytes: 1 }, not_deleted(1)]
+        )]
+        #[case::saved(SettingChange, Ok(report(0, &[], false)), vec![N::Saved])]
+        #[case::nothing_to_remove(CleanUp, Ok(report(0, &[], false)), vec![N::NothingToRemove])]
+        fn for_sweep(
+            #[case] origin: SweepOrigin,
+            #[case] result: Result<SafetyCopyReport, RepoFailure>,
+            #[case] expected: Vec<SafetyCopyNotice>,
+        ) {
+            assert_eq!(super::super::notices(origin, &result), expected);
+        }
+    }
+
+    mod load {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_stored_policy(cx: &mut TestAppContext) {
+            let r = rig(
+                cx,
+                &[
+                    PolicySeed::Mode("delete_after_days"),
+                    PolicySeed::KeepNewest(7),
+                    PolicySeed::DeleteAfterDays(45),
                 ],
-            ),
-            (SettingChange, Ok(report(0, &[], false)), vec![N::Saved]),
-            (CleanUp, Ok(report(0, &[], false)), vec![N::NothingToRemove]),
-        ] {
-            assert_eq!(notices(origin, &result), expected, "{origin:?} {result:?}");
+                0,
+            );
+
+            settle_until(cx, &r.rt, |cx| {
+                r.settings(cx) == settings(SafetyCopyMode::DeleteAfterDays, 7, 45)
+            });
+            assert_eq!(
+                (
+                    r.shown(cx, SafetyCopyNumber::KeepNewest).0,
+                    r.shown(cx, SafetyCopyNumber::DeleteAfterDays).0
+                ),
+                ("7".to_owned(), "45".to_owned())
+            );
+        }
+
+        #[gpui::test]
+        fn late_load_keeps_card_change(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 0);
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "3");
+            settle_until(cx, &r.rt, |_| {
+                r.stored(&SAFETY_COPIES_KEEP_NEWEST) == Some(3)
+            });
+            r.rt.block_on(PolicySeed::KeepNewest(7).apply(r.provider.as_ref()));
+
+            let reads_before = r.provider.reads_of(&SAFETY_COPIES_DELETE_AFTER_DAYS);
+
+            r.view.update(cx, |view, cx| view.load(cx));
+            settle_until(cx, &r.rt, |_| {
+                r.provider.reads_of(&SAFETY_COPIES_DELETE_AFTER_DAYS) > reads_before
+            });
+            pump(&r.rt);
+            cx.run_until_parked();
+
+            assert_eq!(
+                (
+                    r.settings(cx).keep_newest,
+                    r.shown(cx, SafetyCopyNumber::KeepNewest).0
+                ),
+                (3, "3".to_owned())
+            );
         }
     }
 
-    #[gpui::test]
-    fn the_card_shows_the_stored_policy_once_loaded(cx: &mut TestAppContext) {
-        let r = rig(
-            cx,
-            &[
-                PolicySeed::Mode("delete_after_days"),
-                PolicySeed::KeepNewest(7),
-                PolicySeed::DeleteAfterDays(45),
-            ],
-            0,
-        );
+    mod pick_mode {
+        use super::*;
 
-        settle_until(cx, &r.rt, |cx| {
-            r.settings(cx) == settings(SafetyCopyMode::DeleteAfterDays, 7, 45)
-        });
-        assert_eq!(
-            (
-                r.shown(cx, SafetyCopyNumber::KeepNewest).0,
-                r.shown(cx, SafetyCopyNumber::DeleteAfterDays).0
-            ),
-            ("7".to_owned(), "45".to_owned())
-        );
+        fn picked_keep_newest(cx: &mut TestAppContext) -> Rig {
+            let r = rig(
+                cx,
+                &[PolicySeed::Mode("never"), PolicySeed::KeepNewest(1)],
+                3,
+            );
+            settle_until(cx, &r.rt, |cx| r.settings(cx).mode == SafetyCopyMode::Never);
+            r.view.update(cx, |view, cx| {
+                view.pick_mode(SafetyCopyMode::KeepNewest, cx)
+            });
+            settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 1));
+            r
+        }
+
+        #[gpui::test]
+        fn saves_mode(cx: &mut TestAppContext) {
+            let r = picked_keep_newest(cx);
+
+            assert_eq!(
+                r.stored(&SAFETY_COPIES_MODE),
+                Some("keep_newest".to_owned())
+            );
+        }
+
+        #[gpui::test]
+        fn prunes_under_new_mode(cx: &mut TestAppContext) {
+            let r = picked_keep_newest(cx);
+
+            assert_eq!(r.copies_on_disk(), 1);
+        }
+
+        #[gpui::test]
+        fn current_mode_issues_no_change(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 0);
+
+            r.view.update(cx, |view, cx| {
+                view.pick_mode(SafetyCopyMode::KeepNewest, cx)
+            });
+
+            assert_eq!(r.fence_with_a_real_change(cx), 1);
+        }
+
+        #[gpui::test]
+        fn keeps_other_number(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 0);
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "7");
+            settle_until(cx, &r.rt, |_| {
+                r.stored(&SAFETY_COPIES_KEEP_NEWEST) == Some(7)
+            });
+
+            r.view.update(cx, |view, cx| {
+                view.pick_mode(SafetyCopyMode::DeleteAfterDays, cx);
+            });
+
+            settle_until(cx, &r.rt, |_| {
+                r.stored(&SAFETY_COPIES_MODE) == Some("delete_after_days".to_owned())
+            });
+            assert_eq!(
+                (
+                    r.stored(&SAFETY_COPIES_KEEP_NEWEST),
+                    r.settings(cx).keep_newest
+                ),
+                (Some(7), 7)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn picking_a_mode_saves_it_and_prunes_under_it(cx: &mut TestAppContext) {
-        let r = rig(
-            cx,
-            &[PolicySeed::Mode("never"), PolicySeed::KeepNewest(1)],
-            3,
-        );
-        settle_until(cx, &r.rt, |cx| r.settings(cx).mode == SafetyCopyMode::Never);
+    mod commit_number {
+        use rstest::rstest;
 
-        r.view.update(cx, |view, cx| {
-            view.pick_mode(SafetyCopyMode::KeepNewest, cx)
-        });
+        use super::*;
+        use crate::test_support::in_test_app;
 
-        settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 1));
-        assert_eq!(
-            (r.stored(&SAFETY_COPIES_MODE), r.copies_on_disk()),
-            (Some("keep_newest".to_owned()), 1)
-        );
-    }
+        fn committed_padded(cx: &mut TestAppContext) -> Rig {
+            let r = rig(cx, &[], 3);
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, " 1 ");
+            settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 1));
+            r
+        }
 
-    #[gpui::test]
-    fn picking_the_current_mode_issues_no_change(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 0);
+        #[gpui::test]
+        fn normalises_text(cx: &mut TestAppContext) {
+            let r = committed_padded(cx);
 
-        r.view.update(cx, |view, cx| {
-            view.pick_mode(SafetyCopyMode::KeepNewest, cx)
-        });
-
-        assert_eq!(r.fence_with_a_real_change(cx), 1);
-    }
-
-    #[gpui::test]
-    fn switching_mode_keeps_the_other_number_as_typed(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 0);
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "7");
-        settle_until(cx, &r.rt, |_| {
-            r.stored(&SAFETY_COPIES_KEEP_NEWEST) == Some(7)
-        });
-
-        r.view.update(cx, |view, cx| {
-            view.pick_mode(SafetyCopyMode::DeleteAfterDays, cx);
-        });
-
-        settle_until(cx, &r.rt, |_| {
-            r.stored(&SAFETY_COPIES_MODE) == Some("delete_after_days".to_owned())
-        });
-        assert_eq!(
-            (
-                r.stored(&SAFETY_COPIES_KEEP_NEWEST),
-                r.settings(cx).keep_newest
-            ),
-            (Some(7), 7)
-        );
-    }
-
-    #[gpui::test]
-    fn a_committed_number_is_normalised_saved_and_pruned_under(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 3);
-
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, " 1 ");
-
-        settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 1));
-        assert_eq!(
-            (
+            assert_eq!(
                 r.shown(cx, SafetyCopyNumber::KeepNewest),
-                r.stored(&SAFETY_COPIES_KEEP_NEWEST)
-            ),
-            (("1".to_owned(), false), Some(1))
-        );
-    }
-
-    #[gpui::test]
-    fn an_invalid_number_is_flagged_and_never_saved_or_pruned(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 3);
-        let max = *SafetyCopyNumber::KeepNewest.range().end();
-        let before = r.settings(cx);
-        let mut flagged = Vec::new();
-        for typed in [
-            String::new(),
-            "0".to_owned(),
-            (max + 1).to_string(),
-            "lots".to_owned(),
-        ] {
-            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, &typed);
-            flagged.push(r.shown(cx, SafetyCopyNumber::KeepNewest).1);
+                ("1".to_owned(), false)
+            );
         }
 
-        let toasts = r.fence_with_a_real_change(cx);
+        #[gpui::test]
+        fn saves_value(cx: &mut TestAppContext) {
+            let r = committed_padded(cx);
 
-        assert_eq!(flagged, [true, true, true, true]);
-        assert_eq!(
-            (
-                toasts,
-                r.stored(&SAFETY_COPIES_KEEP_NEWEST),
-                r.copies_on_disk()
-            ),
-            (1, Some(before.keep_newest), 3)
-        );
+            assert_eq!(r.stored(&SAFETY_COPIES_KEEP_NEWEST), Some(1));
+        }
+
+        #[gpui::test]
+        fn prunes_under_value(cx: &mut TestAppContext) {
+            let r = committed_padded(cx);
+
+            assert_eq!(r.copies_on_disk(), 1);
+        }
+
+        fn above_max() -> String {
+            (*SafetyCopyNumber::KeepNewest.range().end() + 1).to_string()
+        }
+
+        #[rstest]
+        #[case::empty(String::new())]
+        #[case::zero("0".to_owned())]
+        #[case::above_max(above_max())]
+        #[case::word("lots".to_owned())]
+        fn invalid_is_flagged(#[case] typed: String) {
+            in_test_app(move |cx| {
+                let r = rig(cx, &[], 3);
+
+                r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, &typed);
+
+                assert!(r.shown(cx, SafetyCopyNumber::KeepNewest).1);
+            });
+        }
+
+        #[rstest]
+        #[case::empty(String::new())]
+        #[case::zero("0".to_owned())]
+        #[case::above_max(above_max())]
+        #[case::word("lots".to_owned())]
+        fn invalid_leaves_storage_untouched(#[case] typed: String) {
+            in_test_app(move |cx| {
+                let r = rig(cx, &[], 3);
+                let before = r.settings(cx);
+
+                r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, &typed);
+                let toasts = r.fence_with_a_real_change(cx);
+
+                assert_eq!(
+                    (
+                        toasts,
+                        r.stored(&SAFETY_COPIES_KEEP_NEWEST),
+                        r.copies_on_disk()
+                    ),
+                    (1, Some(before.keep_newest), 3)
+                );
+            });
+        }
+
+        fn recommitted_current(cx: &mut TestAppContext) -> Rig {
+            let r = rig(cx, &[], 0);
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "");
+            let current = r.settings(cx).keep_newest.to_string();
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, &current);
+            r
+        }
+
+        #[gpui::test]
+        fn current_value_clears_invalid_mark(cx: &mut TestAppContext) {
+            let r = recommitted_current(cx);
+
+            assert!(!r.shown(cx, SafetyCopyNumber::KeepNewest).1);
+        }
+
+        #[gpui::test]
+        fn current_value_issues_no_change(cx: &mut TestAppContext) {
+            let r = recommitted_current(cx);
+
+            assert_eq!(r.fence_with_a_real_change(cx), 1);
+        }
     }
 
-    #[gpui::test]
-    fn committing_the_current_value_issues_no_change_and_clears_the_invalid_mark(
-        cx: &mut TestAppContext,
-    ) {
-        let r = rig(cx, &[], 0);
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "");
-        let current = r.settings(cx).keep_newest.to_string();
+    mod apply_settings {
+        use super::*;
 
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, &current);
-        let cleared = !r.shown(cx, SafetyCopyNumber::KeepNewest).1;
+        #[gpui::test]
+        fn clears_stale_invalid_mark(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 0);
+            r.type_and_commit(cx, SafetyCopyNumber::DeleteAfterDays, "never");
 
-        assert_eq!((cleared, r.fence_with_a_real_change(cx)), (true, 1));
+            r.view.update(cx, |view, cx| {
+                view.apply_settings(settings(SafetyCopyMode::DeleteAfterDays, 4, 12), cx);
+            });
+
+            assert_eq!(
+                r.shown(cx, SafetyCopyNumber::DeleteAfterDays),
+                ("12".to_owned(), false)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn applying_loaded_settings_clears_a_stale_invalid_mark(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 0);
-        r.type_and_commit(cx, SafetyCopyNumber::DeleteAfterDays, "never");
+    mod clean_up {
+        use super::*;
 
-        r.view.update(cx, |view, cx| {
-            view.apply_settings(settings(SafetyCopyMode::DeleteAfterDays, 4, 12), cx);
-        });
+        fn cleaned_with_bundle(cx: &mut TestAppContext) -> (Rig, std::path::PathBuf) {
+            let r = rig(cx, &[], 3);
+            let bundle = backups_dir(r.data_dir.path()).join("forge-backup-manual.forgebundle");
+            std::fs::write(&bundle, b"keep").unwrap();
+            r.view.update(cx, |view, cx| view.clean_up(cx));
+            settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 0));
+            (r, bundle)
+        }
 
-        assert_eq!(
-            r.shown(cx, SafetyCopyNumber::DeleteAfterDays),
-            ("12".to_owned(), false)
-        );
+        #[gpui::test]
+        fn deletes_every_safety_copy(cx: &mut TestAppContext) {
+            let (r, _bundle) = cleaned_with_bundle(cx);
+
+            assert_eq!(r.copies_on_disk(), 0);
+        }
+
+        #[gpui::test]
+        fn keeps_bundles(cx: &mut TestAppContext) {
+            let (_r, bundle) = cleaned_with_bundle(cx);
+
+            assert!(bundle.is_file());
+        }
+
+        #[gpui::test]
+        fn deletes_nothing_during_transfer(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 3);
+            let _running = r.exclusivity.try_acquire().unwrap();
+
+            r.view.update(cx, |view, cx| view.clean_up(cx));
+
+            settle_until(cx, &r.rt, |cx| {
+                r.view.read_with(cx, |view, _| !view.cleaning)
+            });
+            assert_eq!(r.copies_on_disk(), 3);
+        }
     }
 
-    #[gpui::test]
-    fn clean_up_deletes_every_safety_copy_and_leaves_the_bundles(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 3);
-        let bundle = backups_dir(r.data_dir.path()).join("forge-backup-manual.forgebundle");
-        std::fs::write(&bundle, b"keep").unwrap();
-
-        r.view.update(cx, |view, cx| view.clean_up(cx));
-
-        settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 0));
-        assert_eq!((r.copies_on_disk(), bundle.is_file()), (0, true));
-    }
-
-    #[gpui::test]
-    fn clean_up_during_a_transfer_deletes_nothing(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 3);
-        let _running = r.exclusivity.try_acquire().unwrap();
-
-        r.view.update(cx, |view, cx| view.clean_up(cx));
-
-        settle_until(cx, &r.rt, |cx| {
-            r.view.read_with(cx, |view, _| !view.cleaning)
-        });
-        assert_eq!(r.copies_on_disk(), 3);
-    }
-
-    #[gpui::test]
-    fn clean_up_is_blocked_while_cleaning_while_a_transfer_runs_or_when_nothing_is_stored(
-        cx: &mut TestAppContext,
-    ) {
-        let r = rig(cx, &[], 0);
-        let blocked = |cx: &mut TestAppContext, cleaning, usage| {
-            r.view.update(cx, |view, _| {
+    fn clean_up_blocked(cleaning: bool, usage: Option<SafetyCopyUsage>) -> bool {
+        let slot = std::rc::Rc::new(std::cell::Cell::new(None));
+        let seen = std::rc::Rc::clone(&slot);
+        in_test_app(move |cx| {
+            let r = rig(cx, &[], 0);
+            seen.set(Some(r.view.update(cx, |view, _| {
                 view.cleaning = cleaning;
                 view.usage = usage;
                 view.clean_up_blocked()
-            })
-        };
-        let some = Some(SafetyCopyUsage { count: 1, bytes: 1 });
-        let none_stored = Some(SafetyCopyUsage::default());
-
-        let free = [
-            blocked(cx, false, some),
-            blocked(cx, false, None),
-            blocked(cx, true, some),
-            blocked(cx, false, none_stored),
-        ];
-        let guard = r.exclusivity.try_acquire().unwrap();
-        let while_held = blocked(cx, false, some);
-        drop(guard);
-
-        assert_eq!((free, while_held), ([false, false, true, true], true));
-    }
-
-    #[gpui::test]
-    fn a_failed_measurement_shows_the_usage_as_unknown(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 1);
-
-        r.view.update(cx, |view, cx| {
-            view.apply_usage(Err(RepoFailure::operation("unreadable")), cx)
+            })));
         });
-
-        assert_eq!(r.usage(cx), None);
+        slot.get().expect("test app ran")
     }
 
-    #[gpui::test]
-    fn a_sweep_that_removed_copies_makes_storage_used_measure_again(cx: &mut TestAppContext) {
+    mod clean_up_availability {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::stored_copies(Some(SafetyCopyUsage { count: 1, bytes: 1 }))]
+        #[case::unknown_usage(None)]
+        fn allowed_when_idle(#[case] usage: Option<SafetyCopyUsage>) {
+            assert!(!clean_up_blocked(false, usage));
+        }
+
+        #[test]
+        fn blocked_while_cleaning() {
+            assert!(clean_up_blocked(
+                true,
+                Some(SafetyCopyUsage { count: 1, bytes: 1 })
+            ));
+        }
+
+        #[test]
+        fn blocked_when_nothing_stored() {
+            assert!(clean_up_blocked(false, Some(SafetyCopyUsage::default())));
+        }
+
+        #[gpui::test]
+        fn blocked_during_transfer(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 0);
+            let _guard = r.exclusivity.try_acquire().unwrap();
+
+            let blocked = r.view.update(cx, |view, _| {
+                view.cleaning = false;
+                view.usage = Some(SafetyCopyUsage { count: 1, bytes: 1 });
+                view.clean_up_blocked()
+            });
+
+            assert!(blocked);
+        }
+    }
+
+    mod apply_usage {
+        use super::*;
+
+        #[gpui::test]
+        fn failure_shows_unknown(cx: &mut TestAppContext) {
+            let r = rig(cx, &[], 1);
+
+            r.view.update(cx, |view, cx| {
+                view.apply_usage(Err(RepoFailure::operation("unreadable")), cx)
+            });
+
+            assert_eq!(r.usage(cx), None);
+        }
+    }
+
+    fn measured_then_emptied(cx: &mut TestAppContext) -> Rig {
         let r = rig(cx, &[], 1);
         settle_until(cx, &r.rt, |_| {
             r.storage_backups_bytes() == Some(COPY_BYTES as u64)
@@ -1266,82 +1445,78 @@ mod tests {
         for entry in std::fs::read_dir(backups_dir(r.data_dir.path())).unwrap() {
             std::fs::remove_file(entry.unwrap().path()).unwrap();
         }
-
-        r.view.update(cx, |view, cx| {
-            view.sweep_finished(SweepOrigin::CleanUp, Ok(report(1, &[], false)), cx);
-        });
-
-        settle_until(cx, &r.rt, |_| r.storage_backups_bytes() == Some(0));
+        r
     }
 
-    #[gpui::test]
-    fn a_sweep_that_removed_nothing_leaves_storage_used_alone(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 1);
-        settle_until(cx, &r.rt, |_| {
-            r.storage_backups_bytes() == Some(COPY_BYTES as u64)
-        });
-        for entry in std::fs::read_dir(backups_dir(r.data_dir.path())).unwrap() {
-            std::fs::remove_file(entry.unwrap().path()).unwrap();
+    mod sweep_finished {
+        use super::*;
+
+        #[gpui::test]
+        fn remeasures_storage_after_removal(cx: &mut TestAppContext) {
+            let r = measured_then_emptied(cx);
+
+            r.view.update(cx, |view, cx| {
+                view.sweep_finished(SweepOrigin::CleanUp, Ok(report(1, &[], false)), cx);
+            });
+            settle_until(cx, &r.rt, |_| r.storage_backups_bytes() == Some(0));
+
+            assert_eq!(r.storage_backups_bytes(), Some(0));
         }
 
-        r.view.update(cx, |view, cx| {
-            view.sweep_finished(SweepOrigin::CleanUp, Ok(report(0, &[], false)), cx);
-        });
-        settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 0));
-        settle_runtime_work(cx, &r.rt);
+        #[gpui::test]
+        fn keeps_storage_when_nothing_removed(cx: &mut TestAppContext) {
+            let r = measured_then_emptied(cx);
 
-        assert_eq!(r.storage_backups_bytes(), Some(COPY_BYTES as u64));
+            r.view.update(cx, |view, cx| {
+                view.sweep_finished(SweepOrigin::CleanUp, Ok(report(0, &[], false)), cx);
+            });
+            settle_until(cx, &r.rt, |cx| r.usage(cx).is_some_and(|u| u.count == 0));
+            settle_runtime_work(cx, &r.rt);
+
+            assert_eq!(r.storage_backups_bytes(), Some(COPY_BYTES as u64));
+        }
     }
 
-    #[gpui::test]
-    fn a_late_settings_load_does_not_overwrite_a_change_made_on_the_card(cx: &mut TestAppContext) {
-        let r = rig(cx, &[], 0);
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "3");
-        settle_until(cx, &r.rt, |_| {
-            r.stored(&SAFETY_COPIES_KEEP_NEWEST) == Some(3)
-        });
-        r.rt.block_on(PolicySeed::KeepNewest(7).apply(r.provider.as_ref()));
+    mod transfer_running {
+        use super::*;
 
-        let reads_before = r.provider.reads_of(&SAFETY_COPIES_DELETE_AFTER_DAYS);
-
-        r.view.update(cx, |view, cx| view.load(cx));
-        settle_until(cx, &r.rt, |_| {
-            r.provider.reads_of(&SAFETY_COPIES_DELETE_AFTER_DAYS) > reads_before
-        });
-        pump(&r.rt);
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                r.settings(cx).keep_newest,
-                r.shown(cx, SafetyCopyNumber::KeepNewest).0
-            ),
-            (3, "3".to_owned())
-        );
-    }
-
-    #[gpui::test]
-    fn a_change_during_a_transfer_is_saved_deletes_nothing_and_says_it_trims_at_next_start(
-        cx: &mut TestAppContext,
-    ) {
-        let r = rig(cx, &[], 3);
-        let _running = r.exclusivity.try_acquire().unwrap();
-        let next_start = tr!("safety_copies_change_deferred");
-        let deferred_shown = |cx: &mut TestAppContext| {
+        fn deferred_shown(cx: &mut TestAppContext) -> bool {
+            let next_start = tr!("safety_copies_change_deferred");
             cx.update(|cx| {
                 cx.global::<Toasts>()
                     .items()
                     .iter()
                     .any(|toast| toast.message == next_start)
             })
-        };
+        }
 
-        r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "1");
+        fn changed(cx: &mut TestAppContext) -> (Rig, forge_transfer::TransferGuard) {
+            let r = rig(cx, &[], 3);
+            let running = r.exclusivity.try_acquire().unwrap();
+            r.type_and_commit(cx, SafetyCopyNumber::KeepNewest, "1");
+            settle_until(cx, &r.rt, deferred_shown);
+            (r, running)
+        }
 
-        settle_until(cx, &r.rt, deferred_shown);
-        assert_eq!(
-            (r.stored(&SAFETY_COPIES_KEEP_NEWEST), r.copies_on_disk()),
-            (Some(1), 3)
-        );
+        #[gpui::test]
+        fn change_is_saved(cx: &mut TestAppContext) {
+            let (r, _running) = changed(cx);
+
+            assert_eq!(r.stored(&SAFETY_COPIES_KEEP_NEWEST), Some(1));
+        }
+
+        #[gpui::test]
+        fn change_deletes_nothing(cx: &mut TestAppContext) {
+            let (r, _running) = changed(cx);
+
+            assert_eq!(r.copies_on_disk(), 3);
+        }
+
+        #[gpui::test]
+        fn change_shows_deferred_notice(cx: &mut TestAppContext) {
+            let (_r, _running) = changed(cx);
+
+            assert!(deferred_shown(cx));
+        }
     }
 }

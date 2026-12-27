@@ -452,209 +452,236 @@ mod tests {
         (close, exit)
     }
 
-    #[gpui::test]
-    fn a_closed_picker_returns_to_idle_without_an_error(cx: &mut TestAppContext) {
-        let h = harness(cx);
+    mod picker {
+        use super::*;
 
-        h.flow.update(cx, |flow, cx| {
-            flow.step = RestoreStep::Picking;
-            flow.picked(None, cx);
-        });
+        #[gpui::test]
+        fn closed_returns_to_idle_silently(cx: &mut TestAppContext) {
+            let h = harness(cx);
 
-        assert_eq!(
-            (step(cx, &h), cx.update(|cx| error_toasts(cx))),
-            ("idle", 0)
-        );
+            h.flow.update(cx, |flow, cx| {
+                flow.step = RestoreStep::Picking;
+                flow.picked(None, cx);
+            });
+
+            assert_eq!(
+                (step(cx, &h), cx.update(|cx| error_toasts(cx))),
+                ("idle", 0)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_staging_failure_returns_to_idle_with_an_error(cx: &mut TestAppContext) {
-        let h = harness(cx);
+    mod staging {
+        use super::*;
 
-        h.flow.update(cx, |flow, cx| {
-            flow.step = RestoreStep::Staging;
-            flow.staged(Err(RestoreProblem::Damaged), cx);
-        });
+        #[gpui::test]
+        fn failure_returns_to_idle_with_error(cx: &mut TestAppContext) {
+            let h = harness(cx);
 
-        assert_eq!(
-            (step(cx, &h), cx.update(|cx| error_toasts(cx))),
-            ("idle", 1)
-        );
+            h.flow.update(cx, |flow, cx| {
+                flow.step = RestoreStep::Staging;
+                flow.staged(Err(RestoreProblem::Damaged), cx);
+            });
+
+            assert_eq!(
+                (step(cx, &h), cx.update(|cx| error_toasts(cx))),
+                ("idle", 1)
+            );
+        }
+
+        #[gpui::test]
+        fn late_result_discarded_when_idle(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staged = staged_restore_in(&h.rt, h.data.path());
+            let staging = staged.staging_dir().to_path_buf();
+
+            h.flow.update(cx, |flow, cx| flow.staged(Ok(staged), cx));
+            let idle = step(cx, &h);
+            finish_background_work(h.rt);
+
+            assert_eq!((idle, staging.exists()), ("idle", false));
+        }
     }
 
-    #[gpui::test]
-    fn a_wrong_passphrase_keeps_the_prompt_open_for_another_try(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        h.flow.update(cx, |flow, cx| {
-            flow.ask_passphrase(PathBuf::from("/backups/forge.forgebundle"), cx)
-        });
-        let modal = h.flow.read_with(cx, |flow, _| match &flow.step {
-            RestoreStep::Passphrase(step) => step.modal.clone(),
-            _ => panic!("no passphrase prompt"),
-        });
-        type_passphrase(cx, &modal, "correct horse battery");
-        modal.update(cx, |modal, cx| modal.take_passphrase(cx));
+    mod passphrase_prompt {
+        use super::*;
 
-        h.flow.update(cx, |flow, cx| {
-            flow.staged(Err(RestoreProblem::WrongPassphrase), cx)
-        });
-        type_passphrase(cx, &modal, "second attempt here");
+        #[gpui::test]
+        fn wrong_passphrase_keeps_prompt_open(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            h.flow.update(cx, |flow, cx| {
+                flow.ask_passphrase(PathBuf::from("/backups/forge.forgebundle"), cx)
+            });
+            let modal = h.flow.read_with(cx, |flow, _| match &flow.step {
+                RestoreStep::Passphrase(step) => step.modal.clone(),
+                _ => panic!("no passphrase prompt"),
+            });
+            type_passphrase(cx, &modal, "correct horse battery");
+            modal.update(cx, |modal, cx| modal.take_passphrase(cx));
 
-        assert_eq!(
-            (
-                step(cx, &h),
-                modal.update(cx, |modal, cx| modal.can_submit(cx)),
-                cx.update(|cx| error_toasts(cx)),
-            ),
-            ("passphrase", true, 0)
-        );
+            h.flow.update(cx, |flow, cx| {
+                flow.staged(Err(RestoreProblem::WrongPassphrase), cx)
+            });
+            type_passphrase(cx, &modal, "second attempt here");
+
+            assert_eq!(
+                (
+                    step(cx, &h),
+                    modal.update(cx, |modal, cx| modal.can_submit(cx)),
+                    cx.update(|cx| error_toasts(cx)),
+                ),
+                ("passphrase", true, 0)
+            );
+        }
+
+        #[gpui::test]
+        fn cancel_returns_to_idle(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            h.flow.update(cx, |flow, cx| {
+                flow.ask_passphrase(PathBuf::from("/backups/forge.forgebundle"), cx)
+            });
+            let modal = h.flow.read_with(cx, |flow, _| match &flow.step {
+                RestoreStep::Passphrase(step) => step.modal.clone(),
+                _ => panic!("no passphrase prompt"),
+            });
+
+            modal.update(cx, |_, cx| {
+                cx.emit(crate::restore_passphrase_modal::RestorePassphraseEvent::Cancelled)
+            });
+            cx.run_until_parked();
+
+            assert_eq!(step(cx, &h), "idle");
+        }
     }
 
-    #[gpui::test]
-    fn cancelling_the_passphrase_prompt_returns_to_idle(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        h.flow.update(cx, |flow, cx| {
-            flow.ask_passphrase(PathBuf::from("/backups/forge.forgebundle"), cx)
-        });
-        let modal = h.flow.read_with(cx, |flow, _| match &flow.step {
-            RestoreStep::Passphrase(step) => step.modal.clone(),
-            _ => panic!("no passphrase prompt"),
-        });
+    mod confirmation {
+        use super::*;
 
-        modal.update(cx, |_, cx| {
-            cx.emit(crate::restore_passphrase_modal::RestorePassphraseEvent::Cancelled)
-        });
-        cx.run_until_parked();
+        #[gpui::test]
+        fn cancel_discards_staging(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = confirming(cx, &h);
 
-        assert_eq!(step(cx, &h), "idle");
+            h.flow.update(cx, |flow, cx| flow.cancel_confirm(cx));
+            let idle = step(cx, &h);
+            finish_background_work(h.rt);
+
+            assert_eq!((idle, staging.exists()), ("idle", false));
+        }
+
+        #[gpui::test]
+        fn cancel_ignored_while_recording(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = confirming(cx, &h);
+            mark_recording(cx, &h);
+
+            h.flow.update(cx, |flow, cx| flow.cancel_confirm(cx));
+            let still = step(cx, &h);
+            finish_background_work(h.rt);
+
+            assert_eq!((still, staging.exists()), ("confirming", true));
+        }
+
+        #[gpui::test]
+        fn drop_discards_staging(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = confirming(cx, &h);
+            let Harness {
+                flow,
+                data: _data,
+                rt,
+            } = h;
+
+            drop(flow);
+            cx.update(|_| {});
+            cx.run_until_parked();
+            finish_background_work(rt);
+
+            assert!(!staging.exists());
+        }
+
+        #[gpui::test]
+        fn reports_unavailable_without_close_route(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            confirming(cx, &h);
+
+            h.flow.update(cx, |flow, cx| flow.confirm(cx));
+
+            assert_eq!(
+                confirmation(cx, &h),
+                (false, Some(RestoreProblem::Unavailable))
+            );
+        }
+
+        #[gpui::test]
+        fn open_another_backup_warns(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            confirming(cx, &h);
+
+            h.flow.update(cx, |flow, cx| {
+                flow.open(PathBuf::from("second.forgebundle"), cx)
+            });
+            let kinds: Vec<forge_components::ToastKind> = cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .map(|toast| toast.kind)
+                    .collect()
+            });
+
+            assert_eq!(kinds, vec![forge_components::ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn open_another_backup_keeps_confirmation(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = confirming(cx, &h);
+
+            h.flow.update(cx, |flow, cx| {
+                flow.open(PathBuf::from("second.forgebundle"), cx)
+            });
+
+            assert_eq!((step(cx, &h), staging.exists()), ("confirming", true));
+        }
     }
 
-    #[gpui::test]
-    fn a_staging_that_lands_after_the_flow_went_idle_is_discarded(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staged = staged_restore_in(&h.rt, h.data.path());
-        let staging = staged.staging_dir().to_path_buf();
+    mod recorded {
+        use super::*;
 
-        h.flow.update(cx, |flow, cx| flow.staged(Ok(staged), cx));
-        let idle = step(cx, &h);
-        finish_background_work(h.rt);
+        #[gpui::test]
+        fn arms_close_route_with_staging_kept(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            let staging = confirming(cx, &h);
+            mark_recording(cx, &h);
+            let (close, exit) = close_route(cx, &h);
 
-        assert_eq!((idle, staging.exists()), ("idle", false));
-    }
+            h.flow
+                .update(cx, |flow, cx| flow.recorded(close.clone(), Ok(()), cx));
+            let after = (step(cx, &h), exit.restore_is_armed());
+            finish_background_work(h.rt);
 
-    #[gpui::test]
-    fn cancelling_the_confirmation_discards_the_staging(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staging = confirming(cx, &h);
+            assert_eq!((after, staging.exists()), (("idle", true), true));
+        }
 
-        h.flow.update(cx, |flow, cx| flow.cancel_confirm(cx));
-        let idle = step(cx, &h);
-        finish_background_work(h.rt);
+        #[gpui::test]
+        fn failure_reopens_confirmation(cx: &mut TestAppContext) {
+            let h = harness(cx);
+            confirming(cx, &h);
+            mark_recording(cx, &h);
+            let (close, exit) = close_route(cx, &h);
 
-        assert_eq!((idle, staging.exists()), ("idle", false));
-    }
+            h.flow.update(cx, |flow, cx| {
+                flow.recorded(
+                    close.clone(),
+                    Err(RestoreProblem::RestoreAlreadyPending),
+                    cx,
+                )
+            });
 
-    #[gpui::test]
-    fn cancelling_while_the_restore_is_being_recorded_is_ignored(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staging = confirming(cx, &h);
-        mark_recording(cx, &h);
-
-        h.flow.update(cx, |flow, cx| flow.cancel_confirm(cx));
-        let still = step(cx, &h);
-        finish_background_work(h.rt);
-
-        assert_eq!((still, staging.exists()), ("confirming", true));
-    }
-
-    #[gpui::test]
-    fn closing_settings_mid_confirmation_discards_the_staging(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staging = confirming(cx, &h);
-        let Harness {
-            flow,
-            data: _data,
-            rt,
-        } = h;
-
-        drop(flow);
-        cx.update(|_| {});
-        cx.run_until_parked();
-        finish_background_work(rt);
-
-        assert!(!staging.exists());
-    }
-
-    #[gpui::test]
-    fn confirming_without_a_close_route_reports_restore_unavailable(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        confirming(cx, &h);
-
-        h.flow.update(cx, |flow, cx| flow.confirm(cx));
-
-        assert_eq!(
-            confirmation(cx, &h),
-            (false, Some(RestoreProblem::Unavailable))
-        );
-    }
-
-    #[gpui::test]
-    fn a_recorded_restore_is_handed_to_the_close_route_intact(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        let staging = confirming(cx, &h);
-        mark_recording(cx, &h);
-        let (close, exit) = close_route(cx, &h);
-
-        h.flow
-            .update(cx, |flow, cx| flow.recorded(close.clone(), Ok(()), cx));
-        let after = (step(cx, &h), exit.restore_is_armed());
-        finish_background_work(h.rt);
-
-        assert_eq!((after, staging.exists()), (("idle", true), true));
-    }
-
-    #[gpui::test]
-    fn a_failed_recording_reopens_the_confirmation_with_the_problem(cx: &mut TestAppContext) {
-        let h = harness(cx);
-        confirming(cx, &h);
-        mark_recording(cx, &h);
-        let (close, exit) = close_route(cx, &h);
-
-        h.flow.update(cx, |flow, cx| {
-            flow.recorded(
-                close.clone(),
-                Err(RestoreProblem::RestoreAlreadyPending),
-                cx,
-            )
-        });
-
-        assert_eq!(
-            (confirmation(cx, &h), exit.restore_is_armed()),
-            ((false, Some(RestoreProblem::RestoreAlreadyPending)), false)
-        );
-    }
-
-    #[gpui::test]
-    fn opening_another_backup_while_confirming_warns_and_keeps_the_confirmation(
-        cx: &mut TestAppContext,
-    ) {
-        let h = harness(cx);
-        let staging = confirming(cx, &h);
-
-        h.flow.update(cx, |flow, cx| {
-            flow.open(PathBuf::from("second.forgebundle"), cx)
-        });
-        let kinds: Vec<forge_components::ToastKind> = cx.update(|cx| {
-            cx.global::<Toasts>()
-                .items()
-                .iter()
-                .map(|toast| toast.kind)
-                .collect()
-        });
-
-        assert_eq!(
-            (kinds, step(cx, &h), staging.exists()),
-            (vec![forge_components::ToastKind::Warn], "confirming", true)
-        );
+            assert_eq!(
+                (confirmation(cx, &h), exit.restore_is_armed()),
+                ((false, Some(RestoreProblem::RestoreAlreadyPending)), false)
+            );
+        }
     }
 }

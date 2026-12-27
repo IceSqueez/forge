@@ -324,3 +324,6 @@ impl IntegrationSetup for ObsSetup {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

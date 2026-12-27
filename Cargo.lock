@@ -3325,6 +3325,7 @@ dependencies = [
  "forge-types",
  "futures-util",
  "obws",
+ "rstest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

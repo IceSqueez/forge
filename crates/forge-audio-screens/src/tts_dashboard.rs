@@ -550,78 +550,93 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn pause_shows_only_once_the_queue_took_the_command(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let queue = live_queue(&rt);
-        let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
+    mod pause {
+        use super::*;
 
-        dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
-        let paused_before_the_answer = dashboard.paused(cx);
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            dashboard.paused(cx)
-        });
+        #[gpui::test]
+        fn shows_only_once_queue_took_command(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let queue = live_queue(&rt);
+            let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
 
-        assert!(!paused_before_the_answer);
+            dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
+            let paused_before_the_answer = dashboard.paused(cx);
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                dashboard.paused(cx)
+            });
+
+            assert!(!paused_before_the_answer);
+        }
+
+        #[gpui::test]
+        fn keeps_state_when_queue_refuses(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let queue = queue_that_refuses();
+            let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
+
+            dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
+            dashboard.wait_for_a_refusal(&rt, cx);
+
+            assert!(!dashboard.paused(cx));
+        }
+
+        #[gpui::test]
+        fn keeps_state_without_queue(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let dashboard = dashboard(None, &rt, cx);
+
+            dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
+
+            assert!(!dashboard.paused(cx));
+        }
+
+        #[gpui::test]
+        fn toasts_without_queue(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let dashboard = dashboard(None, &rt, cx);
+
+            dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
     }
 
-    #[gpui::test]
-    fn a_refused_pause_leaves_the_state_and_reports_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let queue = queue_that_refuses();
-        let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
+    mod stop_all {
+        use super::*;
 
-        dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
-        dashboard.wait_for_a_refusal(&rt, cx);
+        #[gpui::test]
+        fn empties_rows_only_once_queue_took_command(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let queue = live_queue(&rt);
+            let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
+            dashboard.seat_one_line(cx);
 
-        assert!(!dashboard.paused(cx));
-    }
+            dashboard
+                .view
+                .update(cx, |view, cx| view.confirm_stop_all(cx));
+            let queued_before_the_answer = dashboard.queued(cx);
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                dashboard.queued(cx) == 0
+            });
 
-    #[gpui::test]
-    fn pause_with_no_queue_at_all_is_reported_and_changes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let dashboard = dashboard(None, &rt, cx);
+            assert_eq!(queued_before_the_answer, 1);
+        }
 
-        dashboard.view.update(cx, |view, cx| view.toggle_pause(cx));
+        #[gpui::test]
+        fn keeps_rows_when_queue_refuses(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let queue = queue_that_refuses();
+            let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
+            dashboard.seat_one_line(cx);
 
-        assert_eq!(
-            (dashboard.paused(cx), cx.update(|cx| error_toasts(cx))),
-            (false, 1)
-        );
-    }
+            dashboard
+                .view
+                .update(cx, |view, cx| view.confirm_stop_all(cx));
+            dashboard.wait_for_a_refusal(&rt, cx);
 
-    #[gpui::test]
-    fn stop_all_empties_the_rows_only_once_the_queue_took_the_command(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let queue = live_queue(&rt);
-        let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
-        dashboard.seat_one_line(cx);
-
-        dashboard
-            .view
-            .update(cx, |view, cx| view.confirm_stop_all(cx));
-        let queued_before_the_answer = dashboard.queued(cx);
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            dashboard.queued(cx) == 0
-        });
-
-        assert_eq!(queued_before_the_answer, 1);
-    }
-
-    #[gpui::test]
-    fn a_refused_stop_all_keeps_the_rows_and_reports_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let queue = queue_that_refuses();
-        let dashboard = dashboard(Some(queue.handle.clone()), &rt, cx);
-        dashboard.seat_one_line(cx);
-
-        dashboard
-            .view
-            .update(cx, |view, cx| view.confirm_stop_all(cx));
-        dashboard.wait_for_a_refusal(&rt, cx);
-
-        assert_eq!(dashboard.queued(cx), 1);
+            assert_eq!(dashboard.queued(cx), 1);
+        }
     }
 }

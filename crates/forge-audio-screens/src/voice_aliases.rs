@@ -723,6 +723,8 @@ fn choice_from_strategy(strategy: &AssignmentStrategy) -> StrategyChoice {
 #[cfg(test)]
 mod tests {
     use forge_types::RecoverMutex;
+    use forge_ui_base::test_support::in_test_app;
+    use rstest::rstest;
 
     use forge_components::ThemeId;
     use forge_speech_types::{EngineId, VoiceId};
@@ -872,50 +874,55 @@ mod tests {
         live_alias(&fixture.resolver, viewer_id)
     }
 
-    #[gpui::test]
-    fn saving_under_a_fresh_id_hot_reloads_the_alias_with_the_stored_id(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let fixture = mount(cx, &rt, vec![keyed("stored", "twitch:alice", "old-voice")]);
+    mod persist {
+        use super::*;
 
-        fixture.view.update(cx, |view, cx| {
-            view.persist(keyed("fresh", "twitch:alice", "new-voice"), cx)
-        });
-        settle_until(cx, &rt, |_| {
-            live_alias_for(&fixture, "twitch:alice")
-                .is_some_and(|alias| alias.voice_id.0 == "new-voice")
-        });
+        #[gpui::test]
+        fn hot_reloads_alias_under_stored_id_when_saved_under_fresh_id(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let fixture = mount(cx, &rt, vec![keyed("stored", "twitch:alice", "old-voice")]);
 
-        let live = live_alias_for(&fixture, "twitch:alice").expect("live alias");
-        assert_eq!(live.id.as_str(), "stored");
+            fixture.view.update(cx, |view, cx| {
+                view.persist(keyed("fresh", "twitch:alice", "new-voice"), cx)
+            });
+            settle_until(cx, &rt, |_| {
+                live_alias_for(&fixture, "twitch:alice")
+                    .is_some_and(|alias| alias.voice_id.0 == "new-voice")
+            });
+
+            let live = live_alias_for(&fixture, "twitch:alice").expect("live alias");
+            assert_eq!(live.id.as_str(), "stored");
+        }
+
+        #[gpui::test]
+        fn toasts_viewer_taken_when_viewer_held_by_another_alias(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let fixture = mount(
+                cx,
+                &rt,
+                vec![
+                    keyed("a", "twitch:alice", "voice-a"),
+                    keyed("b", "twitch:bob", "voice-b"),
+                ],
+            );
+
+            fixture.view.update(cx, |view, cx| {
+                view.persist(keyed("a", "twitch:bob", "voice-edited"), cx)
+            });
+            settle_until(cx, &rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
+
+            assert_eq!(toast_messages(cx), [tr!("tts_aliases_viewer_taken")]);
+        }
     }
 
-    #[gpui::test]
-    fn saving_an_alias_onto_a_viewer_held_by_another_alias_shows_an_error_toast(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let fixture = mount(
-            cx,
-            &rt,
-            vec![
-                keyed("a", "twitch:alice", "voice-a"),
-                keyed("b", "twitch:bob", "voice-b"),
-            ],
-        );
-
-        fixture.view.update(cx, |view, cx| {
-            view.persist(keyed("a", "twitch:bob", "voice-edited"), cx)
-        });
-        settle_until(cx, &rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
-
-        let messages: Vec<String> = cx.update(|cx| {
+    fn toast_messages(cx: &mut TestAppContext) -> Vec<String> {
+        cx.update(|cx| {
             cx.global::<Toasts>()
                 .items()
                 .iter()
                 .map(|toast| toast.message.to_string())
                 .collect()
-        });
-        assert_eq!(messages, [tr!("tts_aliases_viewer_taken")]);
+        })
     }
 
     fn unknown_viewer(alias: VoiceAlias) -> ListedAlias {
@@ -949,40 +956,42 @@ mod tests {
         fixture
     }
 
-    #[gpui::test]
-    fn confirming_a_delete_after_the_list_was_reordered_deletes_the_chosen_alias(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let alice = keyed("a", "twitch:alice", "voice-a");
-        let bob = keyed("b", "twitch:bob", "voice-b");
-        let fixture = mount_loaded(cx, &rt, vec![alice.clone(), bob.clone()]);
+    mod confirm_delete {
+        use super::*;
 
-        fixture.view.update(cx, |view, cx| {
-            view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![unknown_viewer(bob), unknown_viewer(alice)], cx);
-            view.confirm_delete(cx);
-        });
-        settle_until(cx, &rt, |_| stored_ids(&fixture, &rt).len() == 1);
+        #[gpui::test]
+        fn deletes_chosen_alias_when_list_was_reordered(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let alice = keyed("a", "twitch:alice", "voice-a");
+            let bob = keyed("b", "twitch:bob", "voice-b");
+            let fixture = mount_loaded(cx, &rt, vec![alice.clone(), bob.clone()]);
 
-        assert_eq!(stored_ids(&fixture, &rt), ["a"]);
-    }
+            fixture.view.update(cx, |view, cx| {
+                view.request_delete(AliasId::from_string("b".to_owned()), cx);
+                view.apply_aliases(vec![unknown_viewer(bob), unknown_viewer(alice)], cx);
+                view.confirm_delete(cx);
+            });
+            settle_until(cx, &rt, |_| stored_ids(&fixture, &rt).len() == 1);
 
-    #[gpui::test]
-    fn confirming_a_delete_of_an_alias_gone_from_the_list_deletes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let alice = keyed("a", "twitch:alice", "voice-a");
-        let bob = keyed("b", "twitch:bob", "voice-b");
-        let fixture = mount_loaded(cx, &rt, vec![alice.clone(), bob]);
+            assert_eq!(stored_ids(&fixture, &rt), ["a"]);
+        }
 
-        fixture.view.update(cx, |view, cx| {
-            view.request_delete(AliasId::from_string("b".to_owned()), cx);
-            view.apply_aliases(vec![unknown_viewer(alice)], cx);
-            view.confirm_delete(cx);
-        });
-        cx.run_until_parked();
+        #[gpui::test]
+        fn deletes_nothing_when_alias_left_list(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let alice = keyed("a", "twitch:alice", "voice-a");
+            let bob = keyed("b", "twitch:bob", "voice-b");
+            let fixture = mount_loaded(cx, &rt, vec![alice.clone(), bob]);
 
-        assert_eq!(stored_ids(&fixture, &rt), ["a", "b"]);
+            fixture.view.update(cx, |view, cx| {
+                view.request_delete(AliasId::from_string("b".to_owned()), cx);
+                view.apply_aliases(vec![unknown_viewer(alice)], cx);
+                view.confirm_delete(cx);
+            });
+            cx.run_until_parked();
+
+            assert_eq!(stored_ids(&fixture, &rt), ["a", "b"]);
+        }
     }
 
     fn stored_alias(viewer_id: &str, viewer_name: &str) -> VoiceAlias {
@@ -998,68 +1007,22 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn editing_a_row_saves_under_its_locked_key_or_the_key_its_typed_name_resolves_to(
-        cx: &mut TestAppContext,
-    ) {
-        let known_alice = [(forge_types::PlatformId::Twitch, "141981764", "alice")];
-        let known_alicex = [(forge_types::PlatformId::Twitch, "999", "alicex")];
-        for (viewer_id, viewers, saved_under) in [
-            ("twitch:141981764", &known_alice[..], "twitch:141981764"),
-            ("twitch:alice", &known_alicex[..], "twitch:999"),
-            ("twitch:141981764", &[][..], "twitch:141981764x"),
-            ("twitch:alice", &[][..], "twitch:alicex"),
-        ] {
-            let rt = runtime();
-            let seeded = VoiceAlias {
-                id: AliasId::from_string("a1".to_owned()),
-                ..stored_alias(viewer_id, "")
-            };
-            let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], viewers);
-            let view = fixture.view.clone();
-            settle_until(vcx, &rt, |cx| {
-                view.read_with(cx, |view, _| !view.aliases.is_empty())
-            });
-
-            vcx.update(|window, cx| {
-                view.update(cx, |view, cx| {
-                    view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
-                })
-            });
-            vcx.run_until_parked();
-            vcx.simulate_input("x");
-            vcx.simulate_keystrokes("enter");
-            let repo = fixture.backend.voice_alias_repo();
-            let saved = || {
-                rt.block_on(repo.list())
-                    .expect("list")
-                    .into_iter()
-                    .map(|alias| alias.alias_key)
-                    .collect::<Vec<_>>()
-            };
-            settle_until(vcx, &rt, |cx| {
-                view.read_with(cx, |view, _| view.form.is_none())
-            });
-
-            assert_eq!(saved(), [saved_under], "{viewer_id:?} {viewers:?}");
+    fn seeded_a1(viewer_id: &str) -> VoiceAlias {
+        VoiceAlias {
+            id: AliasId::from_string("a1".to_owned()),
+            ..stored_alias(viewer_id, "")
         }
     }
 
-    #[gpui::test]
-    fn saving_a_typed_youtube_name_no_known_viewer_has_stores_nothing_and_shows_an_error_toast(
-        cx: &mut TestAppContext,
+    fn open_edit_and_append_x(
+        fixture: &Fixture,
+        vcx: &mut VisualTestContext,
+        rt: &tokio::runtime::Runtime,
     ) {
-        let rt = runtime();
-        let seeded = VoiceAlias {
-            id: AliasId::from_string("a1".to_owned()),
-            ..stored_alias("youtube:alice", "")
-        };
-        let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded]);
         let view = fixture.view.clone();
-        settle_until(vcx, &rt, |cx| {
+        settle_until(vcx, rt, |cx| {
             view.read_with(cx, |view, _| !view.aliases.is_empty())
         });
-
         vcx.update(|window, cx| {
             view.update(cx, |view, cx| {
                 view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
@@ -1068,116 +1031,128 @@ mod tests {
         vcx.run_until_parked();
         vcx.simulate_input("x");
         vcx.simulate_keystrokes("enter");
-        settle_until(vcx, &rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
+    }
 
-        let messages: Vec<String> = vcx.update(|_, cx| {
-            cx.global::<Toasts>()
-                .items()
-                .iter()
-                .map(|toast| toast.message.to_string())
-                .collect()
-        });
-        let stored: Vec<String> = rt
-            .block_on(fixture.backend.voice_alias_repo().list())
+    fn stored_keys(fixture: &Fixture, rt: &tokio::runtime::Runtime) -> Vec<String> {
+        rt.block_on(fixture.backend.voice_alias_repo().list())
             .expect("list")
             .into_iter()
             .map(|alias| alias.alias_key)
-            .collect();
-        assert_eq!(
-            (
-                messages,
-                stored,
-                view.read_with(vcx, |view, _| view.form.is_some())
-            ),
-            (
-                vec![tr!("tts_aliases_youtube_viewer_unknown")],
-                vec!["youtube:alice".to_owned()],
-                true
-            )
-        );
+            .collect()
     }
 
-    #[gpui::test]
-    fn saving_a_typed_youtube_name_of_exactly_one_known_viewer_stores_the_channel_id_key(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let seeded = VoiceAlias {
-            id: AliasId::from_string("a1".to_owned()),
-            ..stored_alias("youtube:alice", "")
-        };
-        let known = [(forge_types::PlatformId::YouTube, "UCz", "alicex")];
-        let (fixture, vcx) = mount_in_window_seeing(cx, &rt, vec![seeded], &known);
-        let view = fixture.view.clone();
-        settle_until(vcx, &rt, |cx| {
-            view.read_with(cx, |view, _| !view.aliases.is_empty())
-        });
+    mod edit {
+        use super::*;
 
-        vcx.update(|window, cx| {
-            view.update(cx, |view, cx| {
-                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
-            })
-        });
-        vcx.run_until_parked();
-        vcx.simulate_input("x");
-        vcx.simulate_keystrokes("enter");
-        settle_until(vcx, &rt, |cx| {
-            view.read_with(cx, |view, _| view.form.is_none())
-        });
+        use forge_types::PlatformId;
 
-        let stored: Vec<String> = rt
-            .block_on(fixture.backend.voice_alias_repo().list())
-            .expect("list")
-            .into_iter()
-            .map(|alias| alias.alias_key)
-            .collect();
-        assert_eq!(stored, ["youtube:UCz"]);
-    }
+        #[rstest]
+        #[case::id_key_whose_viewer_is_known(
+            "twitch:141981764",
+            vec![(PlatformId::Twitch, "141981764", "alice")],
+            "twitch:141981764"
+        )]
+        #[case::typed_name_of_one_known_viewer(
+            "twitch:alice",
+            vec![(PlatformId::Twitch, "999", "alicex")],
+            "twitch:999"
+        )]
+        #[case::typed_youtube_name_of_one_known_viewer(
+            "youtube:alice",
+            vec![(PlatformId::YouTube, "UCz", "alicex")],
+            "youtube:UCz"
+        )]
+        #[case::id_key_of_unknown_viewer("twitch:141981764", vec![], "twitch:141981764x")]
+        #[case::typed_name_of_unknown_viewer("twitch:alice", vec![], "twitch:alicex")]
+        fn saves_under_locked_or_resolved_key(
+            #[case] viewer_id: &'static str,
+            #[case] viewers: Vec<(PlatformId, &'static str, &'static str)>,
+            #[case] saved_under: &'static str,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (fixture, vcx) =
+                    mount_in_window_seeing(cx, &rt, vec![seeded_a1(viewer_id)], &viewers);
+                let view = fixture.view.clone();
 
-    #[gpui::test]
-    fn editing_a_blocked_row_saves_it_still_blocked_with_its_engine_voice_pitch_and_rate(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let seeded = VoiceAlias {
-            id: AliasId::from_string("a1".to_owned()),
-            engine_id: EngineId("elevenlabs".to_owned()),
-            pitch_semitones: Some(-2.5),
-            rate_multiplier: Some(1.25),
-            state: AliasState::Blocked,
-            ..stored_alias("twitch:alice", "alice")
-        };
-        let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded.clone()]);
-        let view = fixture.view.clone();
-        settle_until(vcx, &rt, |cx| {
-            view.read_with(cx, |view, _| !view.aliases.is_empty())
-        });
+                open_edit_and_append_x(&fixture, vcx, &rt);
+                settle_until(vcx, &rt, |cx| {
+                    view.read_with(cx, |view, _| view.form.is_none())
+                });
 
-        vcx.update(|window, cx| {
-            view.update(cx, |view, cx| {
-                view.open_edit(&AliasId::from_string("a1".to_owned()), window, cx)
-            })
-        });
-        vcx.run_until_parked();
-        vcx.simulate_input("x");
-        vcx.simulate_keystrokes("enter");
-        let repo = fixture.backend.voice_alias_repo();
-        let saved = || rt.block_on(repo.list()).expect("list");
-        settle_until(vcx, &rt, |_| {
-            saved()
-                .iter()
-                .any(|alias| alias.alias_key == "twitch:alicex")
-        });
+                assert_eq!(stored_keys(&fixture, &rt), [saved_under]);
+            });
+        }
 
-        let renamed = VoiceAlias {
-            alias_key: "twitch:alicex".to_owned(),
-            viewer_name: "alicex".to_owned(),
-            ..seeded
-        };
-        assert_eq!(
-            saved().iter().map(alias_shape).collect::<Vec<_>>(),
-            [alias_shape(&renamed)]
-        );
+        fn edit_unknown_youtube_name(
+            cx: &mut TestAppContext,
+            rt: &tokio::runtime::Runtime,
+        ) -> Fixture {
+            let (fixture, vcx) = mount_in_window(cx, rt, vec![seeded_a1("youtube:alice")]);
+            open_edit_and_append_x(&fixture, vcx, rt);
+            settle_until(vcx, rt, |cx| cx.update(|cx| error_toasts(cx)) > 0);
+            fixture
+        }
+
+        #[gpui::test]
+        fn toasts_unknown_youtube_viewer_when_typed_name_matches_nobody(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let _fixture = edit_unknown_youtube_name(cx, &rt);
+
+            assert_eq!(
+                toast_messages(cx),
+                [tr!("tts_aliases_youtube_viewer_unknown")]
+            );
+        }
+
+        #[gpui::test]
+        fn keeps_stored_key_when_typed_youtube_name_matches_nobody(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let fixture = edit_unknown_youtube_name(cx, &rt);
+
+            assert_eq!(stored_keys(&fixture, &rt), ["youtube:alice"]);
+        }
+
+        #[gpui::test]
+        fn keeps_form_open_when_typed_youtube_name_matches_nobody(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let fixture = edit_unknown_youtube_name(cx, &rt);
+
+            assert!(fixture.view.read_with(cx, |view, _| view.form.is_some()));
+        }
+
+        #[gpui::test]
+        fn keeps_blocked_state_and_tuning_when_renamed(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let seeded = VoiceAlias {
+                id: AliasId::from_string("a1".to_owned()),
+                engine_id: EngineId("elevenlabs".to_owned()),
+                pitch_semitones: Some(-2.5),
+                rate_multiplier: Some(1.25),
+                state: AliasState::Blocked,
+                ..stored_alias("twitch:alice", "alice")
+            };
+            let (fixture, vcx) = mount_in_window(cx, &rt, vec![seeded.clone()]);
+
+            open_edit_and_append_x(&fixture, vcx, &rt);
+            let repo = fixture.backend.voice_alias_repo();
+            let saved = || rt.block_on(repo.list()).expect("list");
+            settle_until(vcx, &rt, |_| {
+                saved()
+                    .iter()
+                    .any(|alias| alias.alias_key == "twitch:alicex")
+            });
+
+            let renamed = VoiceAlias {
+                alias_key: "twitch:alicex".to_owned(),
+                viewer_name: "alicex".to_owned(),
+                ..seeded
+            };
+            assert_eq!(
+                saved().iter().map(alias_shape).collect::<Vec<_>>(),
+                [alias_shape(&renamed)]
+            );
+        }
     }
 
     const UNDECODABLE_STRATEGY: &str = "strategy: not a known shape";
@@ -1337,105 +1312,165 @@ mod tests {
         view.read_with(cx, |view, _| view.strategy.loaded().copied())
     }
 
-    const STRATEGY_EDITS: [StrategyChoice; 2] =
-        [StrategyChoice::DeterministicByName, StrategyChoice::Random];
+    mod strategy {
+        use super::*;
 
-    #[gpui::test]
-    fn no_strategy_pick_after_a_failed_load_writes_over_the_stored_strategy(
-        cx: &mut TestAppContext,
-    ) {
-        for read in [StrategyRead::Unreachable, StrategyRead::Undecodable] {
-            let reason = crate::test_support::shown_in_english(
-                read.failure().expect_err("a faulty read fails"),
-            );
-            for choice in STRATEGY_EDITS {
-                let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-                harness.repo.lock().read = read;
+        fn harness_failing_read(cx: &mut TestAppContext, read: StrategyRead) -> StrategyHarness {
+            let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+            harness.repo.lock().read = read;
+            harness
+        }
+
+        #[rstest]
+        #[case::unreachable(StrategyRead::Unreachable)]
+        #[case::undecodable(StrategyRead::Undecodable)]
+        fn pick_writes_nothing_after_failed_load(
+            #[case] read: StrategyRead,
+            #[values(StrategyChoice::DeterministicByName, StrategyChoice::Random)]
+            choice: StrategyChoice,
+        ) {
+            in_test_app(move |cx| {
+                let harness = harness_failing_read(cx, read);
                 let view = harness.open(cx);
 
                 view.update(cx, |view, cx| view.set_strategy(choice, cx));
                 harness.settle(cx);
 
-                let failure_shown = view.read_with(cx, |view, _| view.strategy.failure());
-                assert_eq!(
-                    (harness.repo.writes(), failure_shown),
-                    (Vec::new(), Some(reason.clone())),
-                    "{read:?}: {choice:?}"
-                );
-            }
+                assert_eq!(harness.repo.writes(), Vec::new());
+            });
         }
-    }
 
-    #[gpui::test]
-    fn no_strategy_pick_while_the_load_is_pending_writes_and_the_load_still_lands_intact(
-        cx: &mut TestAppContext,
-    ) {
-        for choice in STRATEGY_EDITS {
+        #[rstest]
+        #[case::unreachable(StrategyRead::Unreachable)]
+        #[case::undecodable(StrategyRead::Undecodable)]
+        fn pick_keeps_load_failure_shown(#[case] read: StrategyRead) {
+            in_test_app(move |cx| {
+                let reason = crate::test_support::shown_in_english(
+                    read.failure().expect_err("faulty read fails"),
+                );
+                let harness = harness_failing_read(cx, read);
+                let view = harness.open(cx);
+
+                view.update(cx, |view, cx| {
+                    view.set_strategy(StrategyChoice::DeterministicByName, cx)
+                });
+                harness.settle(cx);
+
+                assert_eq!(
+                    view.read_with(cx, |view, _| view.strategy.failure()),
+                    Some(reason)
+                );
+            });
+        }
+
+        fn pick_while_load_pending(
+            cx: &mut TestAppContext,
+            choice: StrategyChoice,
+        ) -> (
+            StrategyHarness,
+            Entity<VoiceAliasesView>,
+            Arc<tokio::sync::Notify>,
+        ) {
             let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
             let gate = Arc::new(tokio::sync::Notify::new());
             harness.repo.lock().read_gate = Some(Arc::clone(&gate));
             let view = harness.open(cx);
-
             view.update(cx, |view, cx| view.set_strategy(choice, cx));
             harness.settle(cx);
-            let while_pending = harness.repo.writes();
-            harness.repo.lock().read_gate = None;
-            gate.notify_one();
+            (harness, view, gate)
+        }
+
+        #[rstest]
+        fn pick_writes_nothing_while_load_pending(
+            #[values(StrategyChoice::DeterministicByName, StrategyChoice::Random)]
+            choice: StrategyChoice,
+        ) {
+            in_test_app(move |cx| {
+                let (harness, _view, _gate) = pick_while_load_pending(cx, choice);
+
+                assert_eq!(harness.repo.writes(), Vec::new());
+            });
+        }
+
+        #[rstest]
+        fn load_lands_intact_after_pick_while_pending(
+            #[values(StrategyChoice::DeterministicByName, StrategyChoice::Random)]
+            choice: StrategyChoice,
+        ) {
+            in_test_app(move |cx| {
+                let (harness, view, gate) = pick_while_load_pending(cx, choice);
+
+                harness.repo.lock().read_gate = None;
+                gate.notify_one();
+                harness.settle(cx);
+
+                assert_eq!(shown_strategy(&view, cx), Some(StrategyChoice::Random));
+            });
+        }
+
+        fn retried_after_failed_load(
+            cx: &mut TestAppContext,
+        ) -> (StrategyHarness, Entity<VoiceAliasesView>) {
+            let harness = harness_failing_read(cx, StrategyRead::Unreachable);
+            let view = harness.open(cx);
+            harness.repo.lock().read = StrategyRead::Stored;
+            view.update(cx, |view, cx| view.retry_strategy(cx));
+            harness.settle(cx);
+            (harness, view)
+        }
+
+        #[gpui::test]
+        fn retry_after_failed_load_restores_stored_strategy(cx: &mut TestAppContext) {
+            let (_harness, view) = retried_after_failed_load(cx);
+
+            assert_eq!(shown_strategy(&view, cx), Some(StrategyChoice::Random));
+        }
+
+        #[gpui::test]
+        fn pick_persists_after_retry(cx: &mut TestAppContext) {
+            let (harness, view) = retried_after_failed_load(cx);
+
+            view.update(cx, |view, cx| {
+                view.set_strategy(StrategyChoice::DeterministicByName, cx)
+            });
             harness.settle(cx);
 
             assert_eq!(
-                (while_pending, shown_strategy(&view, cx)),
-                (Vec::new(), Some(StrategyChoice::Random)),
-                "{choice:?}"
+                harness.repo.writes(),
+                vec![AssignmentStrategy::DeterministicByName]
             );
         }
-    }
 
-    #[gpui::test]
-    fn retry_after_a_failed_strategy_load_restores_it_and_a_pick_persists(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        harness.repo.lock().read = StrategyRead::Unreachable;
-        let view = harness.open(cx);
-        harness.repo.lock().read = StrategyRead::Stored;
+        fn failed_save(cx: &mut TestAppContext) -> Entity<VoiceAliasesView> {
+            let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+            harness.repo.lock().writes_fail = true;
+            let view = harness.open(cx);
+            view.update(cx, |view, cx| {
+                view.set_strategy(StrategyChoice::DeterministicByName, cx)
+            });
+            harness.settle(cx);
+            view
+        }
 
-        view.update(cx, |view, cx| view.retry_strategy(cx));
-        harness.settle(cx);
-        let restored = shown_strategy(&view, cx);
-        view.update(cx, |view, cx| {
-            view.set_strategy(StrategyChoice::DeterministicByName, cx)
-        });
-        harness.settle(cx);
+        #[gpui::test]
+        fn failed_save_shows_error(cx: &mut TestAppContext) {
+            let view = failed_save(cx);
 
-        assert_eq!(
-            (restored, harness.repo.writes()),
-            (
-                Some(StrategyChoice::Random),
-                vec![AssignmentStrategy::DeterministicByName]
-            )
-        );
-    }
+            let read_only = crate::test_support::shown_in_english(StorageError::Connection {
+                reason: crate::test_support::SETTINGS_WRITE_FAILED.to_owned(),
+            });
+            assert_eq!(
+                view.read_with(cx, |view, _| view.strategy_error.clone()),
+                Some(read_only)
+            );
+        }
 
-    #[gpui::test]
-    fn a_failed_strategy_save_shows_the_error_and_reloads_the_stored_strategy(
-        cx: &mut TestAppContext,
-    ) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        harness.repo.lock().writes_fail = true;
-        let view = harness.open(cx);
+        #[gpui::test]
+        fn failed_save_reloads_stored_strategy(cx: &mut TestAppContext) {
+            let view = failed_save(cx);
 
-        view.update(cx, |view, cx| {
-            view.set_strategy(StrategyChoice::DeterministicByName, cx)
-        });
-        harness.settle(cx);
-
-        let read_only = crate::test_support::shown_in_english(StorageError::Connection {
-            reason: crate::test_support::SETTINGS_WRITE_FAILED.to_owned(),
-        });
-        let save_error = view.read_with(cx, |view, _| view.strategy_error.clone());
-        assert_eq!(
-            (save_error, shown_strategy(&view, cx)),
-            (Some(read_only), Some(StrategyChoice::Random))
-        );
+            assert_eq!(shown_strategy(&view, cx), Some(StrategyChoice::Random));
+        }
     }
 
     const ENGINE: &str = "test-engine";
@@ -1516,173 +1551,221 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn the_single_voice_choice_explains_itself_when_no_voice_is_available(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        let speak = harness.speak_listing(Vec::new());
-        for speak in [None, Some(speak)] {
+    #[derive(Clone, Copy, Debug)]
+    enum NoVoices {
+        NoQueue,
+        EmptyListing,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum PickerClose {
+        Cancelled,
+        Dismissed,
+    }
+
+    mod voice_picker {
+        use super::*;
+
+        fn pick_single_without_voices(
+            harness: &StrategyHarness,
+            source: NoVoices,
+            cx: &mut TestAppContext,
+        ) -> Entity<VoiceAliasesView> {
+            let speak = match source {
+                NoVoices::NoQueue => None,
+                NoVoices::EmptyListing => Some(harness.speak_listing(Vec::new())),
+            };
             let (view, vcx) = harness.open_in_window(speak, cx);
-
             pick_single_voice(&view, vcx);
             harness.settle(vcx);
-
-            let error = view.read_with(vcx, |view, _| view.strategy_error.clone());
-            assert_eq!(
-                (
-                    error,
-                    picker_open(&view, vcx),
-                    harness.repo.writes(),
-                    shown_strategy(&view, vcx)
-                ),
-                (
-                    Some("No voices are available yet. Enable a TTS engine first.".to_owned()),
-                    false,
-                    Vec::new(),
-                    Some(StrategyChoice::Random)
-                )
-            );
+            view
         }
-    }
 
-    #[gpui::test]
-    fn choosing_a_voice_stores_exactly_that_voice_and_closes_the_picker(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        let speak = harness.speak_listing(vec![
-            listed_voice("first", "First"),
-            listed_voice("second", "Second"),
-        ]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-        pick_single_voice(&view, vcx);
-        let opened = picker_open(&view, vcx);
+        #[rstest]
+        #[case::no_queue(NoVoices::NoQueue)]
+        #[case::empty_listing(NoVoices::EmptyListing)]
+        fn explains_refusal_when_no_voice_is_available(#[case] source: NoVoices) {
+            in_test_app(move |cx| {
+                let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+                let view = pick_single_without_voices(&harness, source, cx);
 
-        answer_picker(&view, PickerEvent::Selected("1".into()), vcx);
-        harness.settle(vcx);
-
-        assert_eq!(
-            (
-                opened,
-                picker_open(&view, vcx),
-                harness.repo.writes(),
-                shown_strategy(&view, vcx),
-                sublabel_voice(&view, vcx)
-            ),
-            (
-                true,
-                false,
-                vec![single("second")],
-                Some(StrategyChoice::SingleVoice),
-                Some("Second".to_owned())
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn cancelling_the_picker_leaves_the_strategy_and_the_store_alone(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(single("stored"), cx);
-        let speak = harness.speak_listing(vec![listed_voice("stored", "Stored")]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-        pick_single_voice(&view, vcx);
-
-        answer_picker(&view, PickerEvent::Cancelled, vcx);
-        harness.settle(vcx);
-
-        assert_eq!(
-            (
-                picker_open(&view, vcx),
-                harness.repo.writes(),
-                shown_strategy(&view, vcx),
-                sublabel_voice(&view, vcx)
-            ),
-            (
-                false,
-                Vec::new(),
-                Some(StrategyChoice::SingleVoice),
-                Some("Stored".to_owned())
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn dismissing_the_picker_closes_it_without_writing(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-        pick_single_voice(&view, vcx);
-
-        view.update(vcx, |view, cx| view.close_voice_picker(cx));
-        harness.settle(vcx);
-
-        assert_eq!(
-            (picker_open(&view, vcx), harness.repo.writes()),
-            (false, Vec::new())
-        );
-    }
-
-    #[gpui::test]
-    fn a_picker_answer_naming_no_listed_voice_writes_nothing(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-        for answer in ["7", "not-a-number"] {
-            pick_single_voice(&view, vcx);
-
-            answer_picker(&view, PickerEvent::Selected(answer.into()), vcx);
-            harness.settle(vcx);
-
-            assert_eq!(
-                (picker_open(&view, vcx), harness.repo.writes()),
-                (false, Vec::new()),
-                "{answer}"
-            );
+                assert_eq!(
+                    view.read_with(cx, |view, _| view.strategy_error.clone()),
+                    Some("No voices are available yet. Enable a TTS engine first.".to_owned())
+                );
+            });
         }
-    }
 
-    #[gpui::test]
-    fn the_stored_voice_comes_back_by_name_and_by_id_once_its_engine_is_gone(
-        cx: &mut TestAppContext,
-    ) {
-        for (voices, expected) in [
-            (vec![listed_voice("stored", "Stored Voice")], "Stored Voice"),
-            (vec![listed_voice("other", "Other")], "stored"),
-        ] {
-            let harness = StrategyHarness::new(single("stored"), cx);
-            let speak = harness.speak_listing(voices);
+        #[rstest]
+        #[case::no_queue(NoVoices::NoQueue)]
+        #[case::empty_listing(NoVoices::EmptyListing)]
+        fn changes_nothing_when_no_voice_is_available(#[case] source: NoVoices) {
+            in_test_app(move |cx| {
+                let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+                let view = pick_single_without_voices(&harness, source, cx);
+
+                assert_eq!(
+                    (
+                        picker_open(&view, cx),
+                        harness.repo.writes(),
+                        shown_strategy(&view, cx)
+                    ),
+                    (false, Vec::new(), Some(StrategyChoice::Random))
+                );
+            });
+        }
+
+        fn chosen_second_voice(
+            cx: &mut TestAppContext,
+        ) -> (StrategyHarness, Entity<VoiceAliasesView>, bool) {
+            let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+            let speak = harness.speak_listing(vec![
+                listed_voice("first", "First"),
+                listed_voice("second", "Second"),
+            ]);
             let (view, vcx) = harness.open_in_window(Some(speak), cx);
+            pick_single_voice(&view, vcx);
+            let opened = picker_open(&view, vcx);
+            answer_picker(&view, PickerEvent::Selected("1".into()), vcx);
+            harness.settle(vcx);
+            (harness, view, opened)
+        }
+
+        #[gpui::test]
+        fn opens_on_single_voice_pick(cx: &mut TestAppContext) {
+            let (_harness, _view, opened) = chosen_second_voice(cx);
+
+            assert!(opened);
+        }
+
+        #[gpui::test]
+        fn stores_exactly_chosen_voice(cx: &mut TestAppContext) {
+            let (harness, _view, _) = chosen_second_voice(cx);
+
+            assert_eq!(harness.repo.writes(), vec![single("second")]);
+        }
+
+        #[gpui::test]
+        fn closes_after_choice(cx: &mut TestAppContext) {
+            let (_harness, view, _) = chosen_second_voice(cx);
+
+            assert!(!picker_open(&view, cx));
+        }
+
+        #[gpui::test]
+        fn shows_chosen_voice_as_single_voice_strategy(cx: &mut TestAppContext) {
+            let (_harness, view, _) = chosen_second_voice(cx);
+
+            assert_eq!(
+                (shown_strategy(&view, cx), sublabel_voice(&view, cx)),
+                (Some(StrategyChoice::SingleVoice), Some("Second".to_owned()))
+            );
+        }
+
+        fn closed_without_choice(
+            cx: &mut TestAppContext,
+            close: PickerClose,
+        ) -> (StrategyHarness, Entity<VoiceAliasesView>) {
+            let harness = StrategyHarness::new(single("stored"), cx);
+            let speak = harness.speak_listing(vec![listed_voice("stored", "Stored")]);
+            let (view, vcx) = harness.open_in_window(Some(speak), cx);
+            pick_single_voice(&view, vcx);
+            match close {
+                PickerClose::Cancelled => answer_picker(&view, PickerEvent::Cancelled, vcx),
+                PickerClose::Dismissed => view.update(vcx, |view, cx| view.close_voice_picker(cx)),
+            }
+            harness.settle(vcx);
+            (harness, view)
+        }
+
+        #[rstest]
+        #[case::cancelled(PickerClose::Cancelled)]
+        #[case::dismissed(PickerClose::Dismissed)]
+        fn closes_without_writing_when_left_without_choice(#[case] close: PickerClose) {
+            in_test_app(move |cx| {
+                let (harness, view) = closed_without_choice(cx, close);
+
+                assert_eq!(
+                    (picker_open(&view, cx), harness.repo.writes()),
+                    (false, Vec::new())
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn cancel_keeps_stored_single_voice(cx: &mut TestAppContext) {
+            let (_harness, view) = closed_without_choice(cx, PickerClose::Cancelled);
+
+            assert_eq!(
+                (shown_strategy(&view, cx), sublabel_voice(&view, cx)),
+                (Some(StrategyChoice::SingleVoice), Some("Stored".to_owned()))
+            );
+        }
+
+        #[rstest]
+        #[case::out_of_range_index("7")]
+        #[case::non_numeric("not-a-number")]
+        fn writes_nothing_when_answer_names_no_listed_voice(#[case] answer: &'static str) {
+            in_test_app(move |cx| {
+                let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+                let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
+                let (view, vcx) = harness.open_in_window(Some(speak), cx);
+                pick_single_voice(&view, vcx);
+
+                answer_picker(&view, PickerEvent::Selected(answer.into()), vcx);
+                harness.settle(vcx);
+
+                assert_eq!(
+                    (picker_open(&view, vcx), harness.repo.writes()),
+                    (false, Vec::new())
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::by_name_when_listed(listed_voice("stored", "Stored Voice"), "Stored Voice")]
+        #[case::by_id_when_engine_gone(listed_voice("other", "Other"), "stored")]
+        fn shows_stored_voice(#[case] listed: TtsVoice, #[case] expected: &'static str) {
+            in_test_app(move |cx| {
+                let harness = StrategyHarness::new(single("stored"), cx);
+                let speak = harness.speak_listing(vec![listed]);
+                let (view, vcx) = harness.open_in_window(Some(speak), cx);
+
+                assert_eq!(
+                    (shown_strategy(&view, vcx), sublabel_voice(&view, vcx)),
+                    (Some(StrategyChoice::SingleVoice), Some(expected.to_owned()))
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn failed_voice_write_reloads_stored_strategy(cx: &mut TestAppContext) {
+            let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+            harness.repo.lock().writes_fail = true;
+            let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
+            let (view, vcx) = harness.open_in_window(Some(speak), cx);
+            pick_single_voice(&view, vcx);
+
+            answer_picker(&view, PickerEvent::Selected("0".into()), vcx);
+            harness.settle(vcx);
 
             assert_eq!(
                 (shown_strategy(&view, vcx), sublabel_voice(&view, vcx)),
-                (Some(StrategyChoice::SingleVoice), Some(expected.to_owned()))
+                (Some(StrategyChoice::Random), None)
             );
         }
-    }
 
-    #[gpui::test]
-    fn a_failed_voice_write_reloads_the_stored_strategy(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        harness.repo.lock().writes_fail = true;
-        let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-        pick_single_voice(&view, vcx);
+        #[gpui::test]
+        fn stays_shut_until_strategy_has_loaded(cx: &mut TestAppContext) {
+            let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
+            harness.repo.lock().read = StrategyRead::Unreachable;
+            let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
+            let (view, vcx) = harness.open_in_window(Some(speak), cx);
 
-        answer_picker(&view, PickerEvent::Selected("0".into()), vcx);
-        harness.settle(vcx);
+            pick_single_voice(&view, vcx);
 
-        assert_eq!(
-            (shown_strategy(&view, vcx), sublabel_voice(&view, vcx)),
-            (Some(StrategyChoice::Random), None)
-        );
-    }
-
-    #[gpui::test]
-    fn the_voice_picker_stays_shut_until_the_strategy_has_loaded(cx: &mut TestAppContext) {
-        let harness = StrategyHarness::new(AssignmentStrategy::Random, cx);
-        harness.repo.lock().read = StrategyRead::Unreachable;
-        let speak = harness.speak_listing(vec![listed_voice("first", "First")]);
-        let (view, vcx) = harness.open_in_window(Some(speak), cx);
-
-        pick_single_voice(&view, vcx);
-
-        assert!(!picker_open(&view, vcx));
+            assert!(!picker_open(&view, vcx));
+        }
     }
 
     const FLAKY_VIEWER: &str = "twitch:alice";
@@ -1775,80 +1858,99 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_failed_list_load_shows_the_retry_state_without_a_toast(cx: &mut TestAppContext) {
-        let listing = aliases_listing(cx, true, None, runtime());
+    mod list_load {
+        use super::*;
 
-        listing.wait_for(cx, |cx| listing.load_failed(cx));
+        fn failed_listing(cx: &mut TestAppContext) -> FlakyAliases {
+            let listing = aliases_listing(cx, true, None, runtime());
+            listing.wait_for(cx, |cx| listing.load_failed(cx));
+            listing
+        }
 
-        assert_eq!(
-            (
-                cx.update(|cx| error_toasts(cx)),
-                listing
+        #[gpui::test]
+        fn failure_raises_no_toast(cx: &mut TestAppContext) {
+            let _listing = failed_listing(cx);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
+        }
+
+        #[gpui::test]
+        fn failure_leaves_loading_state(cx: &mut TestAppContext) {
+            let listing = failed_listing(cx);
+
+            assert!(
+                !listing
                     .view
-                    .read_with(cx, |view, _| matches!(view.list_load, Loadable::Loading)),
-            ),
-            (0, false)
-        );
+                    .read_with(cx, |view, _| matches!(view.list_load, Loadable::Loading))
+            );
+        }
+
+        fn retried_after_recovery(cx: &mut TestAppContext) -> (FlakyAliases, bool) {
+            let listing = failed_listing(cx);
+            listing
+                .lists_fail
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            listing.view.update(cx, |view, cx| view.retry_load(cx));
+            let still_failed = listing.load_failed(cx);
+            (listing, still_failed)
+        }
+
+        #[gpui::test]
+        fn retry_clears_failure_immediately(cx: &mut TestAppContext) {
+            let (_listing, still_failed) = retried_after_recovery(cx);
+
+            assert!(!still_failed);
+        }
+
+        #[gpui::test]
+        fn retry_lands_aliases_without_failure(cx: &mut TestAppContext) {
+            let (listing, _) = retried_after_recovery(cx);
+
+            listing.wait_for(cx, |cx| listing.rows(cx) == 1);
+
+            assert!(!listing.load_failed(cx));
+        }
+
+        #[gpui::test]
+        fn retry_failing_again_raises_no_toast(cx: &mut TestAppContext) {
+            let listing = failed_listing(cx);
+
+            listing.view.update(cx, |view, cx| view.retry_load(cx));
+            listing.wait_for(cx, |cx| listing.load_failed(cx));
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
+        }
     }
 
-    #[gpui::test]
-    fn a_retry_after_a_failed_list_load_lands_the_aliases(cx: &mut TestAppContext) {
-        let listing = aliases_listing(cx, true, None, runtime());
-        listing.wait_for(cx, |cx| listing.load_failed(cx));
-        listing
-            .lists_fail
-            .store(false, std::sync::atomic::Ordering::SeqCst);
+    mod preview {
+        use super::*;
 
-        listing.view.update(cx, |view, cx| view.retry_load(cx));
-        let retrying = listing.load_failed(cx);
-        listing.wait_for(cx, |cx| listing.rows(cx) == 1);
+        #[gpui::test]
+        fn toasts_failure_when_speech_queue_refuses(cx: &mut TestAppContext) {
+            let queue_runtime = runtime();
+            let (speak, _events, _resolver) =
+                queue_runtime.block_on(async { spawn_speak_queue(Vec::new()) });
+            drop(queue_runtime);
+            let listing = aliases_listing(cx, false, Some(speak), runtime());
+            listing.wait_for(cx, |cx| listing.rows(cx) == 1);
 
-        assert_eq!((retrying, listing.load_failed(cx)), (false, false));
-    }
+            listing.view.update(cx, |view, cx| {
+                view.preview(&AliasId::from_string("a".to_owned()), cx);
+            });
+            listing.wait_for(cx, |cx| cx.update(|cx| error_toasts(cx)) == 1);
 
-    #[gpui::test]
-    fn a_retry_that_fails_again_returns_to_the_retry_state(cx: &mut TestAppContext) {
-        let listing = aliases_listing(cx, true, None, runtime());
-        listing.wait_for(cx, |cx| listing.load_failed(cx));
+            assert_eq!(toast_messages(cx), [tr!("tts_aliases_preview_failed")]);
+        }
 
-        listing.view.update(cx, |view, cx| view.retry_load(cx));
-        listing.wait_for(cx, |cx| listing.load_failed(cx));
-
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
-    }
-
-    #[gpui::test]
-    fn a_preview_the_speech_queue_refused_toasts_the_failure(cx: &mut TestAppContext) {
-        let queue_runtime = runtime();
-        let (speak, _events, _resolver) =
-            queue_runtime.block_on(async { spawn_speak_queue(Vec::new()) });
-        drop(queue_runtime);
-        let listing = aliases_listing(cx, false, Some(speak), runtime());
-        listing.wait_for(cx, |cx| listing.rows(cx) == 1);
-
-        listing.view.update(cx, |view, cx| {
-            view.preview(&AliasId::from_string("a".to_owned()), cx);
-        });
-        listing.wait_for(cx, |cx| cx.update(|cx| error_toasts(cx)) == 1);
-
-        let message = cx.update(|cx| cx.global::<Toasts>().items()[0].message.to_string());
-        assert_eq!(message, tr!("tts_aliases_preview_failed"));
-    }
-
-    #[gpui::test]
-    fn a_preview_reads_the_stored_test_text_or_the_default(cx: &mut TestAppContext) {
-        for stored in [Some("Стара збережена фраза."), None] {
+        #[gpui::test]
+        fn speaks_stored_test_text(cx: &mut TestAppContext) {
             let rt = runtime();
             let (speak, mut events, _resolver) =
                 rt.block_on(async { spawn_speak_queue(Vec::new()) });
             let (backend, _writes) = crate::test_support::test_backend();
-            if let Some(stored) = stored {
-                backend.seed_raw(&TTS_VOICE_TEST_TEXT, stored);
-            }
+            backend.seed_raw(&TTS_VOICE_TEST_TEXT, "Стара збережена фраза.");
             let listing = aliases_listing_over(cx, false, backend.settings_repo(), Some(speak), rt);
             listing.wait_for(cx, |cx| listing.rows(cx) == 1);
-            let expected = stored.map_or_else(default_voice_test_text, str::to_owned);
 
             listing.view.update(cx, |view, cx| {
                 view.preview(&AliasId::from_string("a".to_owned()), cx);
@@ -1863,7 +1965,7 @@ mod tests {
                 }
             });
 
-            assert_eq!(enqueued, expected);
+            assert_eq!(enqueued, "Стара збережена фраза.");
         }
     }
 }

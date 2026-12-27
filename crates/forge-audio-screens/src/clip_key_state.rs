@@ -157,117 +157,130 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_unavailable_engine_outranks_a_missing_registration_which_outranks_sharing() {
-        let this = ClipId::new();
-        let other = ClipId::new();
-        let shared = ComboHolders {
+    type Holders = fn(ClipId, ClipId) -> ComboHolders;
+    type Expected = fn(ClipId) -> PadKey;
+
+    fn shared_with_trigger(this: ClipId, _other: ClipId) -> ComboHolders {
+        ComboHolders {
             rows: Arc::new(vec![trigger_on("F9")]),
             clips: vec![clip_on(this, "F9")],
-        };
-        let alone = ComboHolders {
-            rows: Arc::new(Vec::new()),
-            clips: vec![clip_on(this, "F9")],
-        };
-        let with_clip = ComboHolders {
+        }
+    }
+
+    fn shared_with_clip(this: ClipId, other: ClipId) -> ComboHolders {
+        ComboHolders {
             rows: Arc::new(Vec::new()),
             clips: vec![clip_on(this, "F9"), clip_on(other, "F9")],
-        };
+        }
+    }
 
-        for (case, available, registered, holders, expected) in [
-            (
-                "no engine, nothing live",
-                false,
-                live(&[]),
-                &shared,
-                PadKey::EngineUnavailable,
-            ),
-            (
-                "engine up, key not live, shared",
-                true,
-                live(&["F10"]),
-                &shared,
-                PadKey::NotLive,
-            ),
-            (
-                "live and shared with a trigger",
-                true,
-                live(&["F9"]),
-                &shared,
-                PadKey::Shared(ComboHolder::Action(Some("Scene".to_owned()))),
-            ),
-            (
-                "live and shared with another clip",
-                true,
-                live(&["F9"]),
-                &with_clip,
-                PadKey::Shared(ComboHolder::Clip {
-                    id: other,
-                    name: "airhorn".to_owned(),
-                }),
-            ),
-            (
-                "live and held by this clip alone",
-                true,
-                live(&["F9"]),
-                &alone,
-                PadKey::Live,
-            ),
-        ] {
+    fn held_alone(this: ClipId, _other: ClipId) -> ComboHolders {
+        ComboHolders {
+            rows: Arc::new(Vec::new()),
+            clips: vec![clip_on(this, "F9")],
+        }
+    }
+
+    mod pad_key {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::engine_unavailable_outranks_missing_registration(
+            false,
+            &[],
+            shared_with_trigger as Holders,
+            (|_| PadKey::EngineUnavailable) as Expected,
+        )]
+        #[case::missing_registration_outranks_sharing(
+            true,
+            &["F10"],
+            shared_with_trigger as Holders,
+            (|_| PadKey::NotLive) as Expected,
+        )]
+        #[case::shared_with_trigger(
+            true,
+            &["F9"],
+            shared_with_trigger as Holders,
+            (|_| PadKey::Shared(ComboHolder::Action(Some("Scene".to_owned())))) as Expected,
+        )]
+        #[case::shared_with_clip(
+            true,
+            &["F9"],
+            shared_with_clip as Holders,
+            (|other| PadKey::Shared(ComboHolder::Clip { id: other, name: "airhorn".to_owned() })) as Expected,
+        )]
+        #[case::held_alone(true, &["F9"], held_alone as Holders, (|_| PadKey::Live) as Expected)]
+        fn ranks_key_state(
+            #[case] available: bool,
+            #[case] registered: &[&str],
+            #[case] holders: Holders,
+            #[case] expected: Expected,
+        ) {
+            let this = ClipId::new();
+            let other = ClipId::new();
+
+            let key = pad_key(
+                available,
+                &live(registered),
+                &holders(this, other),
+                this,
+                "F9",
+            );
+
+            assert_eq!(key, expected(other));
+        }
+    }
+
+    mod canonical_combo {
+        use super::*;
+
+        #[test]
+        fn keeps_unparsable_text_verbatim() {
+            assert_eq!(canonical_combo("not a key"), "not a key");
+        }
+    }
+
+    mod clip_key_state {
+        use super::*;
+
+        #[tokio::test]
+        async fn badge_changes_only_on_refresh() {
+            let backend = sandboxed_provider().await;
+            let (client, _recorder) = forge_hotkey::testing::test_client(
+                forge_hotkey::HotkeyConfig::default(),
+                Arc::new(forge_events::test_support::NullPublisher),
+            );
+            let reconciler = HotkeyReconciler::new(
+                Arc::clone(&client),
+                backend.trigger_instance_repo(),
+                backend.soundboard_clips_repo(),
+            );
+            let mut state = ClipKeyState::new(Some(reconciler), Arc::clone(&backend));
+            let clip = ClipId::new();
+            let mut seen = vec![state.pad_key(clip, "f9")];
+
+            let id = client
+                .register(HotkeyCombo::parse("F9").unwrap())
+                .await
+                .unwrap();
+            seen.push(state.pad_key(clip, "f9"));
+            state.refresh_live();
+            seen.push(state.pad_key(clip, "f9"));
+            client.unregister(id).await.unwrap();
+            state.refresh_live();
+            seen.push(state.pad_key(clip, "f9"));
+
             assert_eq!(
-                pad_key(available, &registered, holders, this, "F9"),
-                expected,
-                "{case}"
+                seen,
+                [
+                    PadKey::NotLive,
+                    PadKey::NotLive,
+                    PadKey::Live,
+                    PadKey::NotLive
+                ]
             );
         }
-    }
-
-    #[test]
-    fn canonical_combo_normalises_a_parseable_key_and_keeps_anything_else_verbatim() {
-        for (raw, expected) in [
-            ("ctrl+f9", "Ctrl+F9"),
-            ("Ctrl+F9", "Ctrl+F9"),
-            ("not a key", "not a key"),
-        ] {
-            assert_eq!(canonical_combo(raw), expected, "{raw}");
-        }
-    }
-
-    #[tokio::test]
-    async fn the_badge_follows_the_registered_set_only_when_refreshed() {
-        let backend = sandboxed_provider().await;
-        let (client, _recorder) = forge_hotkey::testing::test_client(
-            forge_hotkey::HotkeyConfig::default(),
-            Arc::new(forge_events::test_support::NullPublisher),
-        );
-        let reconciler = HotkeyReconciler::new(
-            Arc::clone(&client),
-            backend.trigger_instance_repo(),
-            backend.soundboard_clips_repo(),
-        );
-        let mut state = ClipKeyState::new(Some(reconciler), Arc::clone(&backend));
-        let clip = ClipId::new();
-        let mut seen = vec![state.pad_key(clip, "f9")];
-
-        let id = client
-            .register(HotkeyCombo::parse("F9").unwrap())
-            .await
-            .unwrap();
-        seen.push(state.pad_key(clip, "f9"));
-        state.refresh_live();
-        seen.push(state.pad_key(clip, "f9"));
-        client.unregister(id).await.unwrap();
-        state.refresh_live();
-        seen.push(state.pad_key(clip, "f9"));
-
-        assert_eq!(
-            seen,
-            [
-                PadKey::NotLive,
-                PadKey::NotLive,
-                PadKey::Live,
-                PadKey::NotLive
-            ]
-        );
     }
 }

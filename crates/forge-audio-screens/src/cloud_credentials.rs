@@ -886,7 +886,9 @@ mod tests {
     use forge_components::ToastKind;
     use forge_storage::credentials::MockCredentialsRepo;
     use forge_storage::{Language, StorageError};
+    use forge_ui_base::test_support::in_test_app;
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{
@@ -962,83 +964,95 @@ mod tests {
         });
     }
 
-    #[gpui::test]
-    fn editing_a_key_forgets_only_that_engines_verified_connection(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = view_on(cx, &rt);
-        for edited in ENGINES {
-            view.update(cx, |this, _| {
-                for kind in ENGINES {
-                    this.set_test_status(kind, TestStatus::Ok);
-                }
-            });
+    mod key_edit {
+        use super::*;
 
-            edit_key(&view, edited, cx);
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn forgets_only_edited_engine_verified_connection(#[case] edited: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let view = view_on(cx, &rt);
+                view.update(cx, |this, _| {
+                    for kind in ENGINES {
+                        this.set_test_status(kind, TestStatus::Ok);
+                    }
+                });
 
-            view.read_with(cx, |this, _| {
-                for kind in ENGINES {
-                    let expected = if kind == edited {
+                edit_key(&view, edited, cx);
+
+                let statuses =
+                    view.read_with(cx, |this, _| ENGINES.map(|kind| status_of(this, kind)));
+                let expected = ENGINES.map(|kind| {
+                    if kind == edited {
                         TestStatus::Idle
                     } else {
                         TestStatus::Ok
-                    };
-                    assert_eq!(status_of(this, kind), expected, "{edited:?} then {kind:?}");
-                }
+                    }
+                });
+                assert_eq!(statuses, expected);
             });
         }
     }
 
-    #[gpui::test]
-    fn a_probe_of_fields_edited_since_it_started_reports_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = view_on(cx, &rt);
-        let background_tasks = alive_tasks(&rt);
-        azure_probe_that_fails_offline(&view, cx);
+    mod probe {
+        use super::*;
 
-        edit_key(&view, CloudEngineKind::Azure, cx);
-        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
-        cx.run_until_parked();
+        #[gpui::test]
+        fn reports_nothing_when_fields_edited_since_start(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = view_on(cx, &rt);
+            let background_tasks = alive_tasks(&rt);
+            azure_probe_that_fails_offline(&view, cx);
 
-        assert_eq!(
-            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
-            TestStatus::Idle
-        );
-    }
+            edit_key(&view, CloudEngineKind::Azure, cx);
+            pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+            cx.run_until_parked();
 
-    #[gpui::test]
-    fn a_stale_probe_does_not_settle_the_probe_that_replaced_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = view_on(cx, &rt);
-        let background_tasks = alive_tasks(&rt);
-        azure_probe_that_fails_offline(&view, cx);
+            assert_eq!(
+                view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+                TestStatus::Idle
+            );
+        }
 
-        edit_key(&view, CloudEngineKind::Azure, cx);
-        view.update(cx, |this, _| {
-            this.set_test_status(CloudEngineKind::Azure, TestStatus::Testing);
-        });
-        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
-        cx.run_until_parked();
+        #[gpui::test]
+        fn stale_result_leaves_replacing_probe_unsettled(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = view_on(cx, &rt);
+            let background_tasks = alive_tasks(&rt);
+            azure_probe_that_fails_offline(&view, cx);
 
-        assert_eq!(
-            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
-            TestStatus::Testing
-        );
-    }
+            edit_key(&view, CloudEngineKind::Azure, cx);
+            view.update(cx, |this, _| {
+                this.set_test_status(CloudEngineKind::Azure, TestStatus::Testing);
+            });
+            pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+            cx.run_until_parked();
 
-    #[gpui::test]
-    fn a_probe_of_untouched_fields_reports_its_result(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = view_on(cx, &rt);
-        let background_tasks = alive_tasks(&rt);
-        azure_probe_that_fails_offline(&view, cx);
+            assert_eq!(
+                view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+                TestStatus::Testing
+            );
+        }
 
-        pump_until(&rt, || alive_tasks(&rt) == background_tasks);
-        cx.run_until_parked();
+        #[gpui::test]
+        fn reports_result_for_untouched_fields(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = view_on(cx, &rt);
+            let background_tasks = alive_tasks(&rt);
+            azure_probe_that_fails_offline(&view, cx);
 
-        assert!(matches!(
-            view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
-            TestStatus::Err(_)
-        ));
+            pump_until(&rt, || alive_tasks(&rt) == background_tasks);
+            cx.run_until_parked();
+
+            assert!(matches!(
+                view.read_with(cx, |this, _| status_of(this, CloudEngineKind::Azure)),
+                TestStatus::Err(_)
+            ));
+        }
     }
 
     const PADDED_VALUE: &str = "  stored-value  ";
@@ -1149,119 +1163,255 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn every_required_field_left_blank_refuses_the_credentials(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, Some(()), Ok(()));
+    mod build_creds {
+        use super::*;
 
-        for kind in ENGINES {
-            fill(&rig, kind, PADDED_VALUE, cx);
-            let fields = rig
-                .view
-                .read_with(cx, |this, _| required_fields(this, kind));
-            let complete = rig
-                .view
-                .read_with(cx, |this, cx| this.build_creds(kind, cx).is_some());
-            assert!(complete, "{kind:?} refused a complete form");
-            for blanked in fields {
-                let kept = blanked.read_with(cx, |input, _| input.content().to_owned());
-                blanked.update(cx, |input, cx| input.set_content(BLANK_VALUE, cx));
-                let refused = rig
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn accepts_complete_form(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = rig_with(cx, Some(()), Ok(()));
+                fill(&rig, kind, PADDED_VALUE, cx);
+
+                assert!(
+                    rig.view
+                        .read_with(cx, |this, cx| this.build_creds(kind, cx).is_some())
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::azure_key(CloudEngineKind::Azure, 0)]
+        #[case::azure_region(CloudEngineKind::Azure, 1)]
+        #[case::elevenlabs_key(CloudEngineKind::ElevenLabs, 0)]
+        #[case::openai_key(CloudEngineKind::OpenAI, 0)]
+        #[case::polly_access_key(CloudEngineKind::Polly, 0)]
+        #[case::polly_secret_key(CloudEngineKind::Polly, 1)]
+        #[case::polly_region(CloudEngineKind::Polly, 2)]
+        fn refuses_blank_required_field(#[case] kind: CloudEngineKind, #[case] blanked: usize) {
+            in_test_app(move |cx| {
+                let rig = rig_with(cx, Some(()), Ok(()));
+                fill(&rig, kind, PADDED_VALUE, cx);
+                let field = rig
                     .view
-                    .read_with(cx, |this, cx| this.build_creds(kind, cx).is_none());
-                blanked.update(cx, |input, cx| input.set_content(&kept, cx));
+                    .read_with(cx, |this, _| required_fields(this, kind)[blanked].clone());
 
-                assert!(refused, "{kind:?} accepted a blank required field");
-            }
+                field.update(cx, |input, cx| input.set_content(BLANK_VALUE, cx));
+
+                assert!(
+                    rig.view
+                        .read_with(cx, |this, cx| this.build_creds(kind, cx).is_none())
+                );
+            });
         }
     }
 
-    #[gpui::test]
-    fn a_blank_form_neither_stores_nor_probes(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, Some(()), Ok(()));
+    mod blank_form {
+        use super::*;
 
-        for kind in ENGINES {
-            fill(&rig, kind, BLANK_VALUE, cx);
+        fn submit_blank(rig: &Rig, kind: CloudEngineKind, cx: &mut TestAppContext) {
+            fill(rig, kind, BLANK_VALUE, cx);
             rig.view.update(cx, |this, cx| this.test(kind, cx));
-            save_and_settle(&rig, kind, cx);
-
-            let status = rig.view.read_with(cx, |this, _| status_of(this, kind));
-            assert_eq!(status, TestStatus::Idle, "{kind:?}");
+            save_and_settle(rig, kind, cx);
         }
-        assert_eq!(rig.stored.lock().unwrap().len(), 0);
+
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn stores_nothing(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = rig_with(cx, Some(()), Ok(()));
+
+                submit_blank(&rig, kind, cx);
+
+                assert!(rig.stored.lock().unwrap().is_empty());
+            });
+        }
+
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn starts_no_probe(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = rig_with(cx, Some(()), Ok(()));
+
+                submit_blank(&rig, kind, cx);
+
+                assert_eq!(
+                    rig.view.read_with(cx, |this, _| status_of(this, kind)),
+                    TestStatus::Idle
+                );
+            });
+        }
     }
 
-    #[gpui::test]
-    fn saving_stores_trimmed_values_under_the_engines_id_and_puts_it_live(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, Some(()), Ok(()));
+    mod save {
+        use super::*;
 
-        for kind in ENGINES {
+        fn saved(kind: CloudEngineKind, cx: &mut TestAppContext) -> Rig {
+            let rig = rig_with(cx, Some(()), Ok(()));
             fill(&rig, kind, PADDED_VALUE, cx);
             edit_key(&rig.view, kind, cx);
             save_and_settle(&rig, kind, cx);
-
-            let (id, json) = rig.stored.lock().unwrap().last().cloned().unwrap();
-            assert_eq!(id, kind.credential_id());
-            assert!(json.contains(TRIMMED_VALUE), "{kind:?} stored {json}");
-            assert!(!json.contains(PADDED_VALUE), "{kind:?} stored {json}");
-            let (registered, clean) = rig.view.read_with(cx, |this, _| {
-                (is_registered(this, kind), !dirty(this, kind))
-            });
-            assert_eq!((registered, clean), (true, true), "{kind:?}");
+            rig
         }
-        let mut heard = rig.registered.lock().unwrap().clone();
-        heard.sort_by(|a, b| a.0.cmp(&b.0));
-        let speak = rig.speak.as_ref().unwrap();
-        pump_until(&rig.rt, || {
-            speak.registered_engine_ids().len() == ENGINES.len()
-        });
-        assert_eq!(heard, speak.registered_engine_ids());
-        assert_eq!(heard.len(), ENGINES.len());
-    }
 
-    #[gpui::test]
-    fn a_failed_store_toasts_keeps_the_form_dirty_and_goes_live_nowhere(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, Some(()), Err(STORE_FAILURE));
-        let kind = CloudEngineKind::OpenAI;
-        fill(&rig, kind, PADDED_VALUE, cx);
-        edit_key(&rig.view, kind, cx);
+        fn stored_entry(rig: &Rig) -> (String, String) {
+            rig.stored.lock().unwrap().last().cloned().unwrap()
+        }
 
-        save_and_settle(&rig, kind, cx);
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn stores_under_engine_credential_id(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = saved(kind, cx);
 
-        let (registered, still_dirty) = rig
-            .view
-            .read_with(cx, |this, _| (is_registered(this, kind), dirty(this, kind)));
-        let toasts = toast_kinds(cx);
-        assert_eq!(
-            (
-                registered,
-                still_dirty,
-                rig.registered.lock().unwrap().len()
-            ),
-            (false, true, 0)
-        );
-        assert!(
-            matches!(toasts.as_slice(), [(ToastKind::Error, _)]),
-            "{toasts:?}"
-        );
-    }
+                assert_eq!(stored_entry(&rig).0, kind.credential_id());
+            });
+        }
 
-    #[gpui::test]
-    fn saving_with_no_registry_stores_without_claiming_the_engine_is_live(cx: &mut TestAppContext) {
-        let rig = rig_with(cx, None, Ok(()));
-        let kind = CloudEngineKind::ElevenLabs;
-        fill(&rig, kind, PADDED_VALUE, cx);
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn stores_trimmed_values(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = saved(kind, cx);
 
-        save_and_settle(&rig, kind, cx);
+                let json = stored_entry(&rig).1;
+                assert!(
+                    json.contains(TRIMMED_VALUE) && !json.contains(PADDED_VALUE),
+                    "{json}"
+                );
+            });
+        }
 
-        let registered = rig.view.read_with(cx, |this, _| is_registered(this, kind));
-        assert_eq!(
-            (
-                registered,
-                rig.stored.lock().unwrap().len(),
-                rig.registered.lock().unwrap().len()
-            ),
-            (false, 1, 0)
-        );
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn marks_form_registered_and_clean(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = saved(kind, cx);
+
+                let state = rig
+                    .view
+                    .read_with(cx, |this, _| (is_registered(this, kind), dirty(this, kind)));
+                assert_eq!(state, (true, false));
+            });
+        }
+
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn announces_registered_engine(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = saved(kind, cx);
+
+                assert_eq!(*rig.registered.lock().unwrap(), vec![kind.engine_id()]);
+            });
+        }
+
+        #[rstest]
+        #[case::azure(CloudEngineKind::Azure)]
+        #[case::elevenlabs(CloudEngineKind::ElevenLabs)]
+        #[case::openai(CloudEngineKind::OpenAI)]
+        #[case::polly(CloudEngineKind::Polly)]
+        fn registers_engine_in_live_queue(#[case] kind: CloudEngineKind) {
+            in_test_app(move |cx| {
+                let rig = saved(kind, cx);
+                let speak = rig.speak.as_ref().unwrap();
+
+                pump_until(&rig.rt, || {
+                    speak.registered_engine_ids().contains(&kind.engine_id())
+                });
+
+                assert_eq!(speak.registered_engine_ids(), vec![kind.engine_id()]);
+            });
+        }
+
+        fn failed_store(cx: &mut TestAppContext) -> Rig {
+            let rig = rig_with(cx, Some(()), Err(STORE_FAILURE));
+            fill(&rig, CloudEngineKind::OpenAI, PADDED_VALUE, cx);
+            edit_key(&rig.view, CloudEngineKind::OpenAI, cx);
+            save_and_settle(&rig, CloudEngineKind::OpenAI, cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn failed_store_toasts_error(cx: &mut TestAppContext) {
+            let _rig = failed_store(cx);
+
+            let toasts = toast_kinds(cx);
+            assert!(
+                matches!(toasts.as_slice(), [(ToastKind::Error, _)]),
+                "{toasts:?}"
+            );
+        }
+
+        #[gpui::test]
+        fn failed_store_keeps_form_dirty(cx: &mut TestAppContext) {
+            let rig = failed_store(cx);
+
+            assert!(
+                rig.view
+                    .read_with(cx, |this, _| dirty(this, CloudEngineKind::OpenAI))
+            );
+        }
+
+        #[gpui::test]
+        fn failed_store_registers_nothing(cx: &mut TestAppContext) {
+            let rig = failed_store(cx);
+
+            let registered = rig
+                .view
+                .read_with(cx, |this, _| is_registered(this, CloudEngineKind::OpenAI));
+            assert_eq!(
+                (registered, rig.registered.lock().unwrap().len()),
+                (false, 0)
+            );
+        }
+
+        fn saved_without_registry(cx: &mut TestAppContext) -> Rig {
+            let rig = rig_with(cx, None, Ok(()));
+            fill(&rig, CloudEngineKind::ElevenLabs, PADDED_VALUE, cx);
+            save_and_settle(&rig, CloudEngineKind::ElevenLabs, cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn stores_credentials_without_registry(cx: &mut TestAppContext) {
+            let rig = saved_without_registry(cx);
+
+            assert_eq!(rig.stored.lock().unwrap().len(), 1);
+        }
+
+        #[gpui::test]
+        fn claims_no_registration_without_registry(cx: &mut TestAppContext) {
+            let rig = saved_without_registry(cx);
+
+            let registered = rig.view.read_with(cx, |this, _| {
+                is_registered(this, CloudEngineKind::ElevenLabs)
+            });
+            assert_eq!(
+                (registered, rig.registered.lock().unwrap().len()),
+                (false, 0)
+            );
+        }
     }
 
     fn repo_answering(stored: Result<Option<&'static str>, ()>) -> MockCredentialsRepo {
@@ -1276,26 +1426,33 @@ mod tests {
         repo
     }
 
-    #[tokio::test]
-    async fn stored_region_reads_the_region_and_treats_its_absence_as_none() {
-        for (stored, expected) in [
-            (None, None),
-            (Some(r#"{"api_key":"k"}"#), None),
-            (Some(r#"{"region":null}"#), None),
-            (Some(r#"{"region":"eu-west-1"}"#), Some("eu-west-1")),
-        ] {
-            let repo = repo_answering(Ok(stored));
-            let region = stored_region(&repo, CloudEngineKind::Polly).await;
-            assert_eq!(region.ok().flatten().as_deref(), expected, "{stored:?}");
-        }
-    }
+    mod stored_region {
+        use super::*;
 
-    #[tokio::test]
-    async fn stored_region_reports_corrupt_json_and_a_storage_failure() {
-        for repo in [
-            repo_answering(Ok(Some("not json"))),
-            repo_answering(Err(())),
-        ] {
+        #[rstest]
+        #[case::nothing_stored(None, None)]
+        #[case::field_absent(Some(r#"{"api_key":"k"}"#), None)]
+        #[case::field_null(Some(r#"{"region":null}"#), None)]
+        #[case::region_present(Some(r#"{"region":"eu-west-1"}"#), Some("eu-west-1"))]
+        #[tokio::test]
+        async fn reads_region(
+            #[case] stored: Option<&'static str>,
+            #[case] expected: Option<&'static str>,
+        ) {
+            let repo = repo_answering(Ok(stored));
+
+            let region = stored_region(&repo, CloudEngineKind::Polly).await;
+
+            assert_eq!(region.ok().flatten().as_deref(), expected);
+        }
+
+        #[rstest]
+        #[case::corrupt_json(Ok(Some("not json")))]
+        #[case::storage_failure(Err(()))]
+        #[tokio::test]
+        async fn fails(#[case] stored: Result<Option<&'static str>, ()>) {
+            let repo = repo_answering(stored);
+
             assert!(stored_region(&repo, CloudEngineKind::Azure).await.is_err());
         }
     }

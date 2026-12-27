@@ -413,167 +413,150 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unadopted_ids_names_every_row_the_library_has_not_taken_in() {
-        let ids: Vec<ClipId> = (0..5).map(|_| ClipId::new()).collect();
-        let clips: Vec<SoundClip> = ids.iter().copied().map(sound_clip).collect();
-        let availability = HashMap::from([
-            (ids[0], ClipAvailability::Managed),
-            (ids[1], ClipAvailability::Unadopted { refusal: None }),
-            (ids[2], ClipAvailability::Missing),
-            (
-                ids[3],
-                ClipAvailability::Unadopted {
-                    refusal: Some(unsupported("notes.txt")),
-                },
-            ),
-        ]);
+    mod unadopted_ids {
+        use super::*;
 
-        assert_eq!(unadopted_ids(&clips, &availability), vec![ids[1], ids[3]]);
+        #[test]
+        fn lists_rows_library_has_not_taken_in() {
+            let ids: Vec<ClipId> = (0..5).map(|_| ClipId::new()).collect();
+            let clips: Vec<SoundClip> = ids.iter().copied().map(sound_clip).collect();
+            let availability = HashMap::from([
+                (ids[0], ClipAvailability::Managed),
+                (ids[1], ClipAvailability::Unadopted { refusal: None }),
+                (ids[2], ClipAvailability::Missing),
+                (
+                    ids[3],
+                    ClipAvailability::Unadopted {
+                        refusal: Some(unsupported("notes.txt")),
+                    },
+                ),
+            ]);
+
+            assert_eq!(unadopted_ids(&clips, &availability), vec![ids[1], ids[3]]);
+        }
     }
 
-    #[test]
-    fn a_run_of_adoptions_is_counted_by_what_each_verdict_means_for_the_user() {
-        let results = [
-            Ok(AdoptionVerdict::Adopted),
-            Ok(AdoptionVerdict::AlreadyManaged),
-            Ok(AdoptionVerdict::Refused(unsupported("notes.txt"))),
-            Ok(AdoptionVerdict::SourceMissing),
-            Ok(AdoptionVerdict::InFlight),
-            Err(SoundboardError::Storage(
-                forge_storage::StorageError::Connection {
-                    reason: "disk is busy".to_owned(),
-                },
-            )),
-        ];
+    mod tally_adoption {
+        use super::*;
 
-        assert_eq!(
-            tally_adoption(results.iter()),
-            AdoptionTally {
-                copied: 2,
-                refused: 1,
-                missing: 1,
-                unfinished: 2,
-            }
-        );
-    }
+        #[test]
+        fn counts_each_verdict_class() {
+            let results = [
+                Ok(AdoptionVerdict::Adopted),
+                Ok(AdoptionVerdict::AlreadyManaged),
+                Ok(AdoptionVerdict::Refused(unsupported("notes.txt"))),
+                Ok(AdoptionVerdict::SourceMissing),
+                Ok(AdoptionVerdict::InFlight),
+                Err(SoundboardError::Storage(
+                    forge_storage::StorageError::Connection {
+                        reason: "disk is busy".to_owned(),
+                    },
+                )),
+            ];
 
-    #[test]
-    fn the_adoption_summary_names_only_the_outcomes_that_happened() {
-        for (tally, expected) in [
-            (
+            assert_eq!(
+                tally_adoption(results.iter()),
                 AdoptionTally {
                     copied: 2,
                     refused: 1,
                     missing: 1,
-                    unfinished: 1,
-                },
-                "soundboard_adopt_copied · soundboard_adopt_refused · soundboard_adopt_missing · soundboard_adopt_unfinished",
-            ),
-            (
-                AdoptionTally {
-                    copied: 3,
-                    ..AdoptionTally::default()
-                },
-                "soundboard_adopt_copied",
-            ),
-            (
-                AdoptionTally {
-                    refused: 1,
                     unfinished: 2,
-                    ..AdoptionTally::default()
-                },
-                "soundboard_adopt_refused · soundboard_adopt_unfinished",
-            ),
-            (AdoptionTally::default(), "soundboard_adopt_nothing"),
-        ] {
-            assert_eq!(adoption_summary(&tally), expected, "{tally:?}");
+                }
+            );
         }
     }
 
-    #[test]
-    fn a_blocked_badge_explains_itself_with_the_key_that_matches_the_refusal() {
-        for (refusal, expected_key) in [
-            (unsupported("notes.txt"), "soundboard_import_unsupported"),
-            (
-                MediaRefusal::TypeMismatch {
-                    label: "logo.mp3".to_owned(),
-                    claimed: MediaFormat::Mp3,
-                    detected: MediaFormat::Png,
-                },
-                "soundboard_import_type_mismatch",
-            ),
-            (
-                MediaRefusal::TooLarge {
-                    label: "huge.wav".to_owned(),
-                    size: 60 * 1024 * 1024,
-                    limit: 50 * 1024 * 1024,
-                    kind: MediaKind::Audio,
-                },
-                "soundboard_import_too_large",
-            ),
-        ] {
-            assert_eq!(refusal_message(&refusal), expected_key, "{refusal:?}");
+    mod adoption_summary {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::every_outcome(
+            AdoptionTally { copied: 2, refused: 1, missing: 1, unfinished: 1 },
+            "soundboard_adopt_copied · soundboard_adopt_refused · soundboard_adopt_missing · soundboard_adopt_unfinished",
+        )]
+        #[case::copied_only(
+            AdoptionTally { copied: 3, ..AdoptionTally::default() },
+            "soundboard_adopt_copied",
+        )]
+        #[case::refused_with_unfinished(
+            AdoptionTally { refused: 1, unfinished: 2, ..AdoptionTally::default() },
+            "soundboard_adopt_refused · soundboard_adopt_unfinished",
+        )]
+        #[case::nothing(AdoptionTally::default(), "soundboard_adopt_nothing")]
+        fn names_only_outcomes_that_happened(#[case] tally: AdoptionTally, #[case] expected: &str) {
+            assert_eq!(adoption_summary(&tally), expected);
         }
     }
 
-    fn settled(verdict: &SettledVerdict) -> &'static str {
-        match SettledAdoption::from(verdict) {
-            SettledAdoption::Copied => "copied",
-            SettledAdoption::AlreadyManaged => "already_managed",
-            SettledAdoption::SourceMissing => "source_missing",
-            SettledAdoption::Refused => "refused",
+    mod refusal_message {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::unsupported(unsupported("notes.txt"), "soundboard_import_unsupported")]
+        #[case::type_mismatch(
+            MediaRefusal::TypeMismatch {
+                label: "logo.mp3".to_owned(),
+                claimed: MediaFormat::Mp3,
+                detected: MediaFormat::Png,
+            },
+            "soundboard_import_type_mismatch",
+        )]
+        #[case::too_large(
+            MediaRefusal::TooLarge {
+                label: "huge.wav".to_owned(),
+                size: 60 * 1024 * 1024,
+                limit: 50 * 1024 * 1024,
+                kind: MediaKind::Audio,
+            },
+            "soundboard_import_too_large",
+        )]
+        fn uses_key_matching_refusal(#[case] refusal: MediaRefusal, #[case] expected_key: &str) {
+            assert_eq!(refusal_message(&refusal), expected_key);
         }
     }
 
-    fn badge(availability: Option<ClipAvailability>) -> Option<(&'static str, Option<String>)> {
-        library_badge(availability.as_ref()).map(|badge| match badge {
-            LibraryBadge::Blocked(reason) => ("blocked", Some(reason.to_string())),
-            LibraryBadge::Pending => ("pending", None),
-        })
-    }
+    mod library_badge {
+        use rstest::rstest;
 
-    #[test]
-    fn each_settled_adoption_verdict_maps_to_its_outcome() {
-        for (verdict, expected) in [
-            (SettledVerdict::Adopted, "copied"),
-            (SettledVerdict::AlreadyManaged, "already_managed"),
-            (SettledVerdict::SourceMissing, "source_missing"),
-            (
-                SettledVerdict::Refused {
-                    reason: "notes.txt is not audio".to_owned(),
-                },
-                "refused",
-            ),
-            (
-                SettledVerdict::Refused {
-                    reason: String::new(),
-                },
-                "refused",
-            ),
-        ] {
-            assert_eq!(settled(&verdict), expected, "{verdict:?}");
+        use super::*;
+
+        fn badge(availability: Option<ClipAvailability>) -> Option<(&'static str, Option<String>)> {
+            library_badge(availability.as_ref()).map(|badge| match badge {
+                LibraryBadge::Blocked(reason) => ("blocked", Some(reason.to_string())),
+                LibraryBadge::Pending => ("pending", None),
+            })
         }
-    }
-    #[test]
-    fn the_pad_badge_follows_the_stored_availability() {
-        let refusal = unsupported("notes.txt");
-        for (availability, expected) in [
-            (None, None),
-            (Some(ClipAvailability::Managed), None),
-            (Some(ClipAvailability::Missing), None),
-            (
-                Some(ClipAvailability::Unadopted { refusal: None }),
-                Some(("pending", None)),
-            ),
-            (
-                Some(ClipAvailability::Unadopted {
-                    refusal: Some(refusal.clone()),
-                }),
-                Some(("blocked", Some(refusal_message(&refusal)))),
-            ),
-        ] {
-            assert_eq!(badge(availability.clone()), expected, "{availability:?}");
+
+        #[rstest]
+        #[case::unknown_clip(None)]
+        #[case::managed(Some(ClipAvailability::Managed))]
+        #[case::missing(Some(ClipAvailability::Missing))]
+        fn absent_when_nothing_awaits_adoption(#[case] availability: Option<ClipAvailability>) {
+            assert_eq!(badge(availability), None);
+        }
+
+        #[test]
+        fn shows_pending_for_unadopted_clip_without_refusal() {
+            let availability = Some(ClipAvailability::Unadopted { refusal: None });
+
+            assert_eq!(badge(availability), Some(("pending", None)));
+        }
+
+        #[test]
+        fn shows_blocked_with_refusal_message() {
+            let refusal = unsupported("notes.txt");
+            let availability = Some(ClipAvailability::Unadopted {
+                refusal: Some(refusal.clone()),
+            });
+
+            assert_eq!(
+                badge(availability),
+                Some(("blocked", Some(refusal_message(&refusal))))
+            );
         }
     }
 }

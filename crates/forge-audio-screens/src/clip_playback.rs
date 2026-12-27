@@ -123,15 +123,24 @@ fn toast_text(failed: &PlaybackFailed) -> String {
 mod tests {
     use forge_soundboard::vocabulary::{PlaybackFinished, PlaybackStarted};
     use forge_storage::Language;
+    use forge_ui_base::test_support::in_test_app;
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use forge_components::Toasts;
 
     const CLIP: &str = "01J8Z3N5Q7R9T1V3X5Z7B9D1F3";
+    const OTHER_CLIP: &str = "01J8Z3N5Q7R9T1V3X5Z7B9D1F4";
+
+    type Playback = fn() -> ClipPlayback;
 
     fn clip() -> ClipId {
         CLIP.parse().unwrap()
+    }
+
+    fn other_clip() -> ClipId {
+        OTHER_CLIP.parse().unwrap()
     }
 
     fn setup(cx: &mut TestAppContext) {
@@ -150,6 +159,10 @@ mod tests {
 
     fn failed(label: Option<&str>) -> ClipPlayback {
         failed_for(Some(clip()), label)
+    }
+
+    fn failed_air_horn() -> ClipPlayback {
+        failed(Some("Air Horn"))
     }
 
     fn started() -> ClipPlayback {
@@ -189,213 +202,226 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_failure_the_pad_claimed_raises_no_toast(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        report(&failed(Some("Air Horn")), cx);
-
-        assert!(toasts(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_claim_covers_only_the_first_outcome_so_the_next_failure_toasts(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        report(&failed(Some("Air Horn")), cx);
-        report(&failed(Some("Air Horn")), cx);
-
-        assert_eq!(toasts(cx).len(), 1);
-    }
-
-    #[gpui::test]
-    fn an_unclaimed_failure_raises_one_error_toast_naming_the_clip_and_error(
-        cx: &mut TestAppContext,
-    ) {
-        setup(cx);
-
-        report(&failed(Some("Air Horn")), cx);
-
-        let shown = toasts(cx);
-        assert_eq!(shown.len(), 1);
-        let (kind, message) = &shown[0];
-        assert!(matches!(kind, ToastKind::Error));
-        assert!(message.contains("Air Horn"), "{message}");
-        assert!(message.contains("device lost"), "{message}");
-    }
-
-    #[gpui::test]
-    fn a_start_or_finish_releases_the_claim_so_a_later_failure_toasts(cx: &mut TestAppContext) {
-        setup(cx);
-        for outcome in [started(), finished()] {
-            cx.update(|cx| cx.set_global(Toasts::new()));
-            claim(cx);
-
-            report(&outcome, cx);
-            report(&failed(Some("Air Horn")), cx);
-
-            assert_eq!(toasts(cx).len(), 1, "after {outcome:?}");
-        }
-    }
-
-    #[gpui::test]
-    fn a_start_or_finish_never_toasts(cx: &mut TestAppContext) {
-        setup(cx);
-
-        report(&started(), cx);
-        report(&finished(), cx);
-
-        assert!(toasts(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn a_released_claim_lets_the_next_failure_toast(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        cx.update(|cx| cx.release_pad_play(clip()));
-        report(&failed(Some("Air Horn")), cx);
-
-        assert_eq!(toasts(cx).len(), 1);
-    }
-
-    #[gpui::test]
-    fn releasing_a_clip_that_holds_no_claim_leaves_other_claims_in_place(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        cx.update(|cx| {
-            cx.release_pad_play(ClipId::new());
-            cx.release_pad_play(ClipId::new());
-        });
-        report(&failed(Some("Air Horn")), cx);
-
-        assert!(toasts(cx).is_empty());
-    }
-
-    #[gpui::test]
-    fn releasing_twice_after_a_claim_still_toasts_the_next_failure_once(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        cx.update(|cx| {
-            cx.release_pad_play(clip());
-            cx.release_pad_play(clip());
-        });
-        report(&failed(Some("Air Horn")), cx);
-
-        assert_eq!(toasts(cx).len(), 1);
-    }
-
-    #[gpui::test]
-    fn a_failure_without_a_clip_label_still_toasts_its_error(cx: &mut TestAppContext) {
-        setup(cx);
-
-        report(&failed(None), cx);
-
-        let shown = toasts(cx);
-        assert_eq!(shown.len(), 1);
-        assert!(shown[0].1.contains("device lost"), "{}", shown[0].1);
-    }
-
-    #[gpui::test]
-    fn failures_of_other_or_unknown_clips_toast_and_leave_the_claim_alone(cx: &mut TestAppContext) {
-        setup(cx);
-        claim(cx);
-
-        report(&failed_for(None, None), cx);
-        report(&failed_for(Some(ClipId::new()), Some("Other")), cx);
-        report(&failed(Some("Air Horn")), cx);
-
-        assert_eq!(toasts(cx).len(), 2);
-    }
-
-    fn claim_aged_past_its_lifetime(cx: &mut TestAppContext) -> bool {
-        let Some(claimed_at) = Instant::now().checked_sub(PAD_CLAIM_LIFETIME) else {
-            return false;
-        };
+    fn claim_aged_past_its_lifetime(cx: &mut TestAppContext) {
+        let claimed_at = Instant::now()
+            .checked_sub(PAD_CLAIM_LIFETIME)
+            .expect("monotonic clock runs longer than one claim lifetime");
         cx.update(|cx| {
             cx.default_global::<PadPlays>()
                 .awaiting_outcome
                 .insert(clip(), claimed_at);
         });
-        true
     }
 
-    #[gpui::test]
-    fn a_failure_after_the_claim_expired_is_toasted(cx: &mut TestAppContext) {
-        setup(cx);
-        if !claim_aged_past_its_lifetime(cx) {
-            return;
+    mod pad_claim {
+        use super::*;
+
+        #[gpui::test]
+        fn suppresses_failure_toast(cx: &mut TestAppContext) {
+            setup(cx);
+            claim(cx);
+
+            report(&failed_air_horn(), cx);
+
+            assert!(toasts(cx).is_empty());
         }
 
-        report(&failed(Some("airhorn")), cx);
+        #[gpui::test]
+        fn covers_only_first_outcome(cx: &mut TestAppContext) {
+            setup(cx);
+            claim(cx);
 
-        assert_eq!(toasts(cx).len(), 1);
-    }
+            report(&failed_air_horn(), cx);
+            report(&failed_air_horn(), cx);
 
-    #[gpui::test]
-    fn claiming_another_clip_drops_claims_whose_outcome_never_came(cx: &mut TestAppContext) {
-        setup(cx);
-        if !claim_aged_past_its_lifetime(cx) {
-            return;
+            assert_eq!(toasts(cx).len(), 1);
         }
-        let other: ClipId = "01J8Z3N5Q7R9T1V3X5Z7B9D1F4".parse().unwrap();
 
-        cx.update(|cx| cx.claim_pad_play(other));
+        #[rstest]
+        #[case::started(started as Playback)]
+        #[case::finished(finished as Playback)]
+        fn ends_on_outcome_so_later_failure_toasts(#[case] outcome: Playback) {
+            in_test_app(move |cx| {
+                setup(cx);
+                claim(cx);
 
-        let held = cx.update(|cx| {
-            cx.default_global::<PadPlays>()
-                .awaiting_outcome
-                .keys()
-                .copied()
-                .collect::<Vec<_>>()
-        });
-        assert_eq!(held, [other]);
-    }
+                report(&outcome(), cx);
+                report(&failed_air_horn(), cx);
 
-    fn announced_by(playback: &ClipPlayback, source: EventSource) -> Event {
-        match playback.clone() {
-            ClipPlayback::Started(started) => started.into_event(source, None),
-            ClipPlayback::Finished(finished) => finished.into_event(source, None),
-            ClipPlayback::Failed(failed) => failed.into_event(source, None),
+                assert_eq!(toasts(cx).len(), 1);
+            });
+        }
+
+        #[rstest]
+        #[case::once(1)]
+        #[case::twice(2)]
+        fn release_lets_next_failure_toast(#[case] releases: usize) {
+            in_test_app(move |cx| {
+                setup(cx);
+                claim(cx);
+
+                cx.update(|cx| {
+                    for _ in 0..releases {
+                        cx.release_pad_play(clip());
+                    }
+                });
+                report(&failed_air_horn(), cx);
+
+                assert_eq!(toasts(cx).len(), 1);
+            });
+        }
+
+        #[gpui::test]
+        fn release_of_unclaimed_clip_keeps_other_claims(cx: &mut TestAppContext) {
+            setup(cx);
+            claim(cx);
+
+            cx.update(|cx| cx.release_pad_play(other_clip()));
+            report(&failed_air_horn(), cx);
+
+            assert!(toasts(cx).is_empty());
+        }
+
+        #[rstest]
+        #[case::unknown_clip(None)]
+        #[case::other_clip(Some(OTHER_CLIP))]
+        fn unrelated_failure_keeps_claim(#[case] unrelated: Option<&'static str>) {
+            in_test_app(move |cx| {
+                setup(cx);
+                claim(cx);
+                let unrelated = unrelated.map(|id| id.parse().unwrap());
+
+                report(&failed_for(unrelated, Some("Other")), cx);
+                cx.update(|cx| cx.set_global(Toasts::new()));
+                report(&failed_air_horn(), cx);
+
+                assert!(toasts(cx).is_empty());
+            });
+        }
+
+        #[gpui::test]
+        fn expired_claim_lets_failure_toast(cx: &mut TestAppContext) {
+            setup(cx);
+            claim_aged_past_its_lifetime(cx);
+
+            report(&failed(Some("airhorn")), cx);
+
+            assert_eq!(toasts(cx).len(), 1);
+        }
+
+        #[gpui::test]
+        fn new_claim_drops_expired_claims(cx: &mut TestAppContext) {
+            setup(cx);
+            claim_aged_past_its_lifetime(cx);
+
+            cx.update(|cx| cx.claim_pad_play(other_clip()));
+
+            let held = cx.update(|cx| {
+                cx.default_global::<PadPlays>()
+                    .awaiting_outcome
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(held, [other_clip()]);
         }
     }
 
-    #[test]
-    fn each_playback_kind_from_the_audio_service_reads_as_its_own_outcome() {
-        for playback in [started(), finished(), failed(Some("Air Horn"))] {
-            let event = announced_by(&playback, EventSource::Audio);
+    mod failure_toast {
+        use super::*;
 
-            assert_eq!(
-                ClipPlayback::from_event(&event),
-                Some(playback),
-                "{}",
-                event.kind
-            );
+        #[gpui::test]
+        fn names_clip_and_error_when_unclaimed(cx: &mut TestAppContext) {
+            setup(cx);
+
+            report(&failed_air_horn(), cx);
+
+            let shown = toasts(cx);
+            assert_eq!(shown.len(), 1);
+            let (kind, message) = &shown[0];
+            assert!(matches!(kind, ToastKind::Error));
+            assert!(message.contains("Air Horn"), "{message}");
+            assert!(message.contains("device lost"), "{message}");
+        }
+
+        #[gpui::test]
+        fn names_error_when_clip_label_missing(cx: &mut TestAppContext) {
+            setup(cx);
+
+            report(&failed(None), cx);
+
+            let shown = toasts(cx);
+            assert_eq!(shown.len(), 1);
+            assert!(shown[0].1.contains("device lost"), "{}", shown[0].1);
+        }
+
+        #[rstest]
+        #[case::unknown_clip(None)]
+        #[case::other_clip(Some(OTHER_CLIP))]
+        fn shows_for_unclaimed_clip_while_another_is_claimed(
+            #[case] unrelated: Option<&'static str>,
+        ) {
+            in_test_app(move |cx| {
+                setup(cx);
+                claim(cx);
+                let unrelated = unrelated.map(|id| id.parse().unwrap());
+
+                report(&failed_for(unrelated, Some("Other")), cx);
+
+                assert_eq!(toasts(cx).len(), 1);
+            });
+        }
+
+        #[rstest]
+        #[case::started(started as Playback)]
+        #[case::finished(finished as Playback)]
+        fn not_shown_for_successful_outcome(#[case] outcome: Playback) {
+            in_test_app(move |cx| {
+                setup(cx);
+
+                report(&outcome(), cx);
+
+                assert!(toasts(cx).is_empty());
+            });
         }
     }
 
-    #[test]
-    fn playback_kinds_announced_by_any_other_source_are_ignored() {
-        for source in [
-            EventSource::Core,
-            EventSource::Rhai,
-            EventSource::Http,
-            EventSource::Server,
-        ] {
-            for playback in [started(), finished(), failed(Some("Air Horn"))] {
-                let event = announced_by(&playback, source);
+    mod from_event {
+        use super::*;
 
-                assert_eq!(
-                    ClipPlayback::from_event(&event),
-                    None,
-                    "{} from {source:?}",
-                    event.kind
-                );
+        fn announced_by(playback: &ClipPlayback, source: EventSource) -> Event {
+            match playback.clone() {
+                ClipPlayback::Started(started) => started.into_event(source, None),
+                ClipPlayback::Finished(finished) => finished.into_event(source, None),
+                ClipPlayback::Failed(failed) => failed.into_event(source, None),
             }
+        }
+
+        #[rstest]
+        #[case::started(started as Playback)]
+        #[case::finished(finished as Playback)]
+        #[case::failed(failed_air_horn as Playback)]
+        fn reads_audio_service_playback(#[case] playback: Playback) {
+            let event = announced_by(&playback(), EventSource::Audio);
+
+            assert_eq!(ClipPlayback::from_event(&event), Some(playback()));
+        }
+
+        #[rstest]
+        fn ignores_playback_from_other_sources(
+            #[values(
+                EventSource::Core,
+                EventSource::Rhai,
+                EventSource::Http,
+                EventSource::Server
+            )]
+            source: EventSource,
+            #[values(started as Playback, finished as Playback, failed_air_horn as Playback)]
+            playback: Playback,
+        ) {
+            let event = announced_by(&playback(), source);
+
+            assert_eq!(ClipPlayback::from_event(&event), None);
         }
     }
 }

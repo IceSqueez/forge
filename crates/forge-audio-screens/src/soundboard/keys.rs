@@ -115,43 +115,45 @@ pub(super) fn unregistered_combo(
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
+
     use super::*;
 
-    #[tokio::test]
-    async fn the_save_warning_names_the_clip_key_only_when_the_os_did_not_take_it() {
-        let backend = crate::test_support::sandboxed_provider().await;
-        let (client, _recorder) = forge_hotkey::testing::test_client(
-            forge_hotkey::HotkeyConfig::default(),
-            Arc::new(forge_events::test_support::NullPublisher),
-        );
-        let reconciler = HotkeyReconciler::new(
-            Arc::clone(&client),
-            backend.trigger_instance_repo(),
-            backend.soundboard_clips_repo(),
-        );
-        client
-            .register(forge_hotkey::HotkeyCombo::parse("F9").unwrap())
-            .await
-            .unwrap();
+    mod unregistered_combo {
+        use super::*;
 
-        for (case, hotkey, engine, expected) in [
-            ("registered key", Some("F9"), Some(&*reconciler), None),
-            (
-                "hand-typed registered key",
-                Some("f9"),
-                Some(&*reconciler),
-                None,
-            ),
-            (
-                "refused key",
-                Some("f10"),
-                Some(&*reconciler),
-                Some("F10".to_owned()),
-            ),
-            ("no key", None, Some(&*reconciler), None),
-            ("no hotkey engine", Some("F10"), None, None),
-        ] {
-            assert_eq!(unregistered_combo(hotkey, engine), expected, "{case}");
+        #[rstest]
+        #[case::registered_key(Some("F9"), true, None)]
+        #[case::hand_typed_registered_key(Some("f9"), true, None)]
+        #[case::refused_key(Some("f10"), true, Some("F10"))]
+        #[case::no_key(None, true, None)]
+        #[case::no_hotkey_engine(Some("F10"), false, None)]
+        #[tokio::test]
+        async fn names_key_only_when_os_refused_it(
+            #[case] hotkey: Option<&str>,
+            #[case] with_engine: bool,
+            #[case] expected: Option<&str>,
+        ) {
+            let backend = crate::test_support::sandboxed_provider().await;
+            let (client, _recorder) = forge_hotkey::testing::test_client(
+                forge_hotkey::HotkeyConfig::default(),
+                Arc::new(forge_events::test_support::NullPublisher),
+            );
+            let reconciler = HotkeyReconciler::new(
+                Arc::clone(&client),
+                backend.trigger_instance_repo(),
+                backend.soundboard_clips_repo(),
+            );
+            client
+                .register(forge_hotkey::HotkeyCombo::parse("F9").unwrap())
+                .await
+                .unwrap();
+            let engine = with_engine.then_some(&*reconciler);
+
+            assert_eq!(
+                unregistered_combo(hotkey, engine),
+                expected.map(str::to_owned)
+            );
         }
     }
 }

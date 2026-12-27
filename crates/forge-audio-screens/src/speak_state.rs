@@ -226,6 +226,8 @@ impl SpeakState {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn manual_pause() -> SpeakEvent {
@@ -276,23 +278,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_started_event_without_a_resolved_voice_shows_empty_engine_and_voice() {
-        let mut state = SpeakState::new();
-
-        state.apply_event(SpeakEvent::Started {
-            request_id: rid("a"),
-            voice_id: None,
-            engine_id: None,
-            viewer_name: "viewer-a".into(),
-            text: "hello".into(),
-            duration_secs: 0,
-        });
-
-        let now = state.now_speaking_snapshot().expect("now speaking");
-        assert_eq!((now.engine_id.as_str(), now.voice_id.as_str()), ("", ""));
-    }
-
     fn queue_ids(state: &SpeakState) -> Vec<String> {
         state
             .queue_snapshot()
@@ -309,43 +294,82 @@ mod tests {
         state
     }
 
-    #[test]
-    fn queue_changed_order_reseats_the_pending_list_into_playback_sequence() {
-        let mut state = seeded(&["a", "b", "c"]);
-
-        state.apply_event(queue_changed(&[("c", false), ("a", false), ("b", false)]));
-
-        assert_eq!(queue_ids(&state), ["c", "a", "b"]);
+    fn now_speaking_id(state: &SpeakState) -> Option<String> {
+        state
+            .now_speaking_snapshot()
+            .map(|now| now.request_id.0.clone())
     }
 
-    #[test]
-    fn queue_changed_order_is_the_authority_on_queue_membership() {
-        for (case, order, expected) in [
-            (
-                "an id dropped from the order leaves the list",
-                vec![("a", false), ("c", false)],
-                vec!["a", "c"],
-            ),
-            (
-                "an id with no cached item renders no phantom row",
-                vec![("a", false), ("d", false), ("c", false)],
-                vec!["a", "c"],
-            ),
-        ] {
+    mod started {
+        use super::*;
+
+        #[test]
+        fn shows_empty_engine_and_voice_when_voice_is_unresolved() {
+            let mut state = SpeakState::new();
+
+            state.apply_event(SpeakEvent::Started {
+                request_id: rid("a"),
+                voice_id: None,
+                engine_id: None,
+                viewer_name: "viewer-a".into(),
+                text: "hello".into(),
+                duration_secs: 0,
+            });
+
+            let now = state.now_speaking_snapshot().expect("now speaking");
+            assert_eq!((now.engine_id.as_str(), now.voice_id.as_str()), ("", ""));
+        }
+
+        #[test]
+        fn leaves_remaining_rows_in_broadcast_sequence_after_reorder() {
+            let mut state = seeded(&["a", "b", "c"]);
+            state.apply_event(queue_changed(&[("b", false), ("c", false), ("a", false)]));
+
+            state.apply_event(queue_changed(&[("c", false), ("a", false)]));
+            state.apply_event(started("b"));
+
+            assert_eq!(queue_ids(&state), ["c", "a"]);
+        }
+
+        #[test]
+        fn takes_now_speaking_row_after_reorder() {
+            let mut state = seeded(&["a", "b", "c"]);
+            state.apply_event(queue_changed(&[("b", false), ("c", false), ("a", false)]));
+
+            state.apply_event(queue_changed(&[("c", false), ("a", false)]));
+            state.apply_event(started("b"));
+
+            assert_eq!(now_speaking_id(&state), Some("b".to_owned()));
+        }
+    }
+
+    mod queue_changed {
+        use super::*;
+
+        #[test]
+        fn reseats_pending_list_into_playback_sequence() {
+            let mut state = seeded(&["a", "b", "c"]);
+
+            state.apply_event(queue_changed(&[("c", false), ("a", false), ("b", false)]));
+
+            assert_eq!(queue_ids(&state), ["c", "a", "b"]);
+        }
+
+        #[rstest]
+        #[case::id_dropped_from_order(vec![("a", false), ("c", false)])]
+        #[case::id_without_cached_item(vec![("a", false), ("d", false), ("c", false)])]
+        fn keeps_only_cached_rows_named_by_order(#[case] order: Vec<(&'static str, bool)>) {
             let mut state = seeded(&["a", "b", "c"]);
 
             state.apply_event(queue_changed(&order));
 
-            assert_eq!(queue_ids(&state), expected, "{case}");
+            assert_eq!(queue_ids(&state), ["a", "c"]);
         }
-    }
 
-    #[test]
-    fn queue_changed_entry_overrides_the_priority_the_item_was_enqueued_with() {
-        for (case, enqueued_high, seated_high) in [
-            ("promoted into the high queue", false, true),
-            ("demoted into the normal queue", true, false),
-        ] {
+        #[rstest]
+        #[case::promoted(false, true)]
+        #[case::demoted(true, false)]
+        fn overrides_enqueued_priority(#[case] enqueued_high: bool, #[case] seated_high: bool) {
             let mut state = SpeakState::new();
             state.apply_event(enqueued("a", enqueued_high));
 
@@ -356,33 +380,40 @@ mod tests {
                 .iter()
                 .map(|item| item.is_high_priority)
                 .collect();
-            assert_eq!(flags, [seated_high], "{case}");
+            assert_eq!(flags, [seated_high]);
         }
-    }
 
-    #[test]
-    fn queue_changed_reports_a_repaint_only_when_the_visible_list_moves() {
-        for (case, order, expected) in [
-            ("identical order", vec![("a", false), ("b", false)], false),
-            ("permuted order", vec![("b", false), ("a", false)], true),
-            ("priority flip only", vec![("a", true), ("b", false)], true),
-            ("shrunken membership", vec![("a", false)], true),
-        ] {
+        #[rstest]
+        #[case::identical_order(vec![("a", false), ("b", false)], false)]
+        #[case::permuted_order(vec![("b", false), ("a", false)], true)]
+        #[case::priority_flip_only(vec![("a", true), ("b", false)], true)]
+        #[case::shrunken_membership(vec![("a", false)], true)]
+        fn reports_repaint_only_when_visible_list_moves(
+            #[case] order: Vec<(&'static str, bool)>,
+            #[case] expected: bool,
+        ) {
             let mut state = seeded(&["a", "b"]);
 
-            assert_eq!(state.apply_event(queue_changed(&order)), expected, "{case}");
+            assert_eq!(state.apply_event(queue_changed(&order)), expected);
+        }
+
+        #[test]
+        fn empty_order_clears_pending_list() {
+            let mut state = seeded(&["a", "b"]);
+
+            state.apply_event(queue_changed(&[]));
+
+            assert!(queue_ids(&state).is_empty());
         }
     }
 
-    #[test]
-    fn repeated_enqueued_for_one_request_replaces_the_row_instead_of_duplicating_it() {
-        for (case, between) in [
-            ("back to back", Vec::new()),
-            (
-                "after the order was already reseated",
-                vec![queue_changed(&[("a", false)])],
-            ),
-        ] {
+    mod enqueued {
+        use super::*;
+
+        #[rstest]
+        #[case::back_to_back(Vec::new())]
+        #[case::after_reseat(vec![queue_changed(&[("a", false)])])]
+        fn replaces_row_of_same_request(#[case] between: Vec<SpeakEvent>) {
             let mut state = SpeakState::new();
             state.apply_event(enqueued_saying("a", false, "first"));
             for event in between {
@@ -391,204 +422,270 @@ mod tests {
 
             state.apply_event(enqueued_saying("a", false, "second"));
 
-            let queue = state.queue_snapshot();
-            assert_eq!(queue.len(), 1, "{case}");
-            assert_eq!(queue[0].text, "second", "{case}");
+            let texts: Vec<String> = state
+                .queue_snapshot()
+                .iter()
+                .map(|item| item.text.clone())
+                .collect();
+            assert_eq!(texts, ["second"]);
         }
     }
 
-    #[test]
-    fn starting_a_reordered_item_leaves_the_remaining_rows_in_the_broadcast_sequence() {
-        let mut state = seeded(&["a", "b", "c"]);
-        state.apply_event(queue_changed(&[("b", false), ("c", false), ("a", false)]));
+    mod cleared {
+        use super::*;
 
-        state.apply_event(queue_changed(&[("c", false), ("a", false)]));
-        state.apply_event(started("b"));
-
-        assert_eq!(queue_ids(&state), ["c", "a"]);
-        assert_eq!(
+        fn cleared_while_speaking() -> SpeakState {
+            let mut state = seeded(&["a", "b"]);
+            state.apply_event(queue_changed(&[("b", false)]));
+            state.apply_event(started("a"));
+            state.apply_event(SpeakEvent::Cleared);
             state
-                .now_speaking_snapshot()
-                .map(|ns| ns.request_id.0.clone()),
-            Some("b".to_owned())
-        );
+        }
+
+        #[test]
+        fn keeps_pending_rows() {
+            assert_eq!(queue_ids(&cleared_while_speaking()), ["b"]);
+        }
+
+        #[test]
+        fn drops_now_speaking_row() {
+            assert!(cleared_while_speaking().now_speaking_snapshot().is_none());
+        }
     }
 
-    #[test]
-    fn clearing_the_pending_list_is_owned_by_the_empty_order_not_by_the_cleared_event() {
-        let mut state = seeded(&["a", "b"]);
-        state.apply_event(queue_changed(&[("b", false)]));
-        state.apply_event(started("a"));
+    mod failed {
+        use super::*;
 
-        state.apply_event(SpeakEvent::Cleared);
-        assert_eq!(queue_ids(&state), ["b"]);
-        assert!(state.now_speaking_snapshot().is_none());
+        fn device_loss() -> forge_types::MessageRef {
+            forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+                "speak",
+                "audio_device_lost",
+            ))
+            .with_detail(forge_types::UpstreamDetail::from_redacted(
+                "output stream disconnected",
+            ))
+        }
 
-        state.apply_event(queue_changed(&[]));
-        assert!(queue_ids(&state).is_empty());
+        fn failed_while_speaking() -> (SpeakState, bool) {
+            let mut state = SpeakState::new();
+            state.apply_event(started("a"));
+            let changed = state.apply_event(SpeakEvent::Failed {
+                request_id: rid("a"),
+                message: device_loss(),
+            });
+            (state, changed)
+        }
+
+        #[test]
+        fn reports_repaint() {
+            assert!(failed_while_speaking().1);
+        }
+
+        #[test]
+        fn clears_now_speaking_row() {
+            assert!(failed_while_speaking().0.now_speaking_snapshot().is_none());
+        }
+
+        #[test]
+        fn keeps_reason_as_last_drop() {
+            assert_eq!(
+                failed_while_speaking().0.last_drop(),
+                Some(&UserText::Message(device_loss()))
+            );
+        }
+
+        #[test]
+        fn is_not_counted_as_spoken() {
+            assert_eq!(failed_while_speaking().0.stats_snapshot().spoken, 0);
+        }
     }
 
-    #[test]
-    fn a_failed_utterance_clears_the_now_playing_row_and_keeps_its_reason() {
-        let device_loss = forge_types::MessageRef::new(forge_types::MessageCode::from_static(
-            "speak",
-            "audio_device_lost",
-        ))
-        .with_detail(forge_types::UpstreamDetail::from_redacted(
-            "output stream disconnected",
-        ));
-        let mut state = SpeakState::new();
-        state.apply_event(started("a"));
+    mod skipped {
+        use super::*;
 
-        let changed = state.apply_event(SpeakEvent::Failed {
-            request_id: rid("a"),
-            message: device_loss.clone(),
-        });
+        fn skipped_message() -> forge_types::MessageRef {
+            forge_types::MessageRef::new(forge_types::MessageCode::from_static(
+                "speak",
+                "skipped_by_user",
+            ))
+        }
 
-        assert!(changed);
-        assert!(state.now_speaking_snapshot().is_none());
-        assert_eq!(state.last_drop(), Some(&UserText::Message(device_loss)));
-        assert_eq!(
-            state.stats_snapshot().spoken,
-            0,
-            "an utterance the device dropped must not be counted as spoken"
-        );
+        fn skipped_while_speaking() -> SpeakState {
+            let mut state = SpeakState::new();
+            state.apply_event(started("a"));
+            state.apply_event(SpeakEvent::Skipped {
+                request_id: rid("a"),
+                message: skipped_message(),
+            });
+            state
+        }
+
+        #[test]
+        fn keeps_message_as_last_drop() {
+            assert_eq!(
+                skipped_while_speaking().last_drop().cloned(),
+                Some(UserText::Message(skipped_message()))
+            );
+        }
+
+        #[test]
+        fn counts_as_skipped() {
+            assert_eq!(skipped_while_speaking().stats_snapshot().skipped, 1);
+        }
+
+        #[test]
+        fn clears_now_speaking_row() {
+            assert!(skipped_while_speaking().now_speaking_snapshot().is_none());
+        }
     }
 
-    #[test]
-    fn a_skipped_utterance_keeps_its_message_as_the_last_drop_and_counts_as_skipped() {
-        let skipped = forge_types::MessageRef::new(forge_types::MessageCode::from_static(
-            "speak",
-            "skipped_by_user",
-        ));
-        let mut state = SpeakState::new();
-        state.apply_event(started("a"));
+    mod removed {
+        use super::*;
 
-        state.apply_event(SpeakEvent::Skipped {
-            request_id: rid("a"),
-            message: skipped.clone(),
-        });
+        #[test]
+        fn reports_no_repaint() {
+            let mut state = seeded(&["a", "b"]);
 
-        assert_eq!(
-            (
-                state.last_drop().cloned(),
-                state.stats_snapshot().skipped,
-                state.now_speaking_snapshot().is_none(),
-            ),
-            (Some(UserText::Message(skipped)), 1, true)
-        );
+            assert!(!state.apply_event(SpeakEvent::Removed {
+                request_id: rid("a"),
+            }));
+        }
+
+        #[test]
+        fn keeps_row_until_order_changes() {
+            let mut state = seeded(&["a", "b"]);
+
+            state.apply_event(SpeakEvent::Removed {
+                request_id: rid("a"),
+            });
+
+            assert_eq!(queue_ids(&state), ["a", "b"]);
+        }
     }
 
-    #[test]
-    fn removed_neither_drops_the_row_nor_asks_for_a_repaint_on_its_own() {
-        let mut state = seeded(&["a", "b"]);
+    mod pause_flags {
+        use super::*;
 
-        let changed = state.apply_event(SpeakEvent::Removed {
-            request_id: rid("a"),
-        });
+        #[rstest]
+        #[case::manual_pause(manual_pause())]
+        #[case::resume(SpeakEvent::Resumed)]
+        fn manual_events_keep_gate_hold(#[case] event: SpeakEvent) {
+            let mut state = SpeakState::new();
+            state.apply_event(SpeakEvent::VoiceGateHeld);
 
-        assert!(!changed);
-        assert_eq!(queue_ids(&state), ["a", "b"]);
-    }
+            state.apply_event(event);
 
-    #[test]
-    fn manual_pause_events_leave_the_voice_gate_hold_untouched() {
-        let mut state = SpeakState::new();
-        state.apply_event(SpeakEvent::VoiceGateHeld);
+            assert!(state.gate_held());
+        }
 
-        state.apply_event(manual_pause());
-        assert!(state.gate_held());
-        assert!(state.manual_paused());
+        #[rstest]
+        #[case::gate_held(SpeakEvent::VoiceGateHeld)]
+        #[case::gate_released(SpeakEvent::VoiceGateReleased)]
+        fn gate_events_keep_manual_pause(#[case] event: SpeakEvent) {
+            let mut state = SpeakState::new();
+            state.apply_event(manual_pause());
 
-        state.apply_event(SpeakEvent::Resumed);
-        assert!(
-            state.gate_held(),
-            "clicking resume must not hide an active gate hold"
-        );
-        assert!(!state.manual_paused());
-    }
+            state.apply_event(event);
 
-    #[test]
-    fn voice_gate_events_leave_the_manual_pause_untouched() {
-        let mut state = SpeakState::new();
-        state.apply_event(manual_pause());
+            assert!(state.manual_paused());
+        }
 
-        state.apply_event(SpeakEvent::VoiceGateHeld);
-        assert!(state.manual_paused());
-        assert!(state.gate_held());
-
-        state.apply_event(SpeakEvent::VoiceGateReleased);
-        assert!(
-            state.manual_paused(),
-            "the gate going quiet must not un-pause the queue"
-        );
-        assert!(!state.gate_held());
-    }
-
-    #[test]
-    fn apply_event_reports_change_only_when_a_pause_flag_flips() {
-        for (case, prime, probe, expected) in [
-            ("first manual pause", vec![], manual_pause(), true),
-            (
-                "repeated manual pause",
-                vec![manual_pause()],
-                manual_pause(),
-                false,
-            ),
-            (
-                "resume after pause",
-                vec![manual_pause()],
-                SpeakEvent::Resumed,
-                true,
-            ),
-            ("resume while running", vec![], SpeakEvent::Resumed, false),
-            ("first gate hold", vec![], SpeakEvent::VoiceGateHeld, true),
-            (
-                "repeated gate hold",
-                vec![SpeakEvent::VoiceGateHeld],
-                SpeakEvent::VoiceGateHeld,
-                false,
-            ),
-            (
-                "release after hold",
-                vec![SpeakEvent::VoiceGateHeld],
-                SpeakEvent::VoiceGateReleased,
-                true,
-            ),
-            (
-                "release while open",
-                vec![],
-                SpeakEvent::VoiceGateReleased,
-                false,
-            ),
-        ] {
+        #[rstest]
+        #[case::manual_pause(vec![], manual_pause(), (true, false))]
+        #[case::resume(vec![manual_pause()], SpeakEvent::Resumed, (false, false))]
+        #[case::gate_held(vec![], SpeakEvent::VoiceGateHeld, (false, true))]
+        #[case::gate_released(
+            vec![SpeakEvent::VoiceGateHeld],
+            SpeakEvent::VoiceGateReleased,
+            (false, false)
+        )]
+        fn track_own_event(
+            #[case] prime: Vec<SpeakEvent>,
+            #[case] probe: SpeakEvent,
+            #[case] expected: (bool, bool),
+        ) {
             let mut state = SpeakState::new();
             for event in prime {
                 state.apply_event(event);
             }
-            assert_eq!(state.apply_event(probe), expected, "{case}");
+
+            state.apply_event(probe);
+
+            assert_eq!((state.manual_paused(), state.gate_held()), expected);
+        }
+
+        #[rstest]
+        #[case::first_manual_pause(vec![], manual_pause(), true)]
+        #[case::repeated_manual_pause(vec![manual_pause()], manual_pause(), false)]
+        #[case::resume_after_pause(vec![manual_pause()], SpeakEvent::Resumed, true)]
+        #[case::resume_while_running(vec![], SpeakEvent::Resumed, false)]
+        #[case::first_gate_hold(vec![], SpeakEvent::VoiceGateHeld, true)]
+        #[case::repeated_gate_hold(
+            vec![SpeakEvent::VoiceGateHeld],
+            SpeakEvent::VoiceGateHeld,
+            false
+        )]
+        #[case::release_after_hold(
+            vec![SpeakEvent::VoiceGateHeld],
+            SpeakEvent::VoiceGateReleased,
+            true
+        )]
+        #[case::release_while_open(vec![], SpeakEvent::VoiceGateReleased, false)]
+        fn report_change_only_on_flip(
+            #[case] prime: Vec<SpeakEvent>,
+            #[case] probe: SpeakEvent,
+            #[case] expected: bool,
+        ) {
+            let mut state = SpeakState::new();
+            for event in prime {
+                state.apply_event(event);
+            }
+
+            assert_eq!(state.apply_event(probe), expected);
         }
     }
 
-    #[test]
-    fn a_voice_catalog_change_bumps_the_revision_and_reports_a_repaint() {
-        let mut state = SpeakState::new();
-        let before = state.voice_catalog_revision();
+    mod voice_catalog_changed {
+        use super::*;
 
-        assert!(state.apply_event(SpeakEvent::VoiceCatalogChanged));
+        #[test]
+        fn bumps_revision() {
+            let mut state = SpeakState::new();
+            let before = state.voice_catalog_revision();
 
-        assert_eq!(state.voice_catalog_revision(), before + 1);
+            state.apply_event(SpeakEvent::VoiceCatalogChanged);
+
+            assert_eq!(state.voice_catalog_revision(), before + 1);
+        }
+
+        #[test]
+        fn reports_repaint() {
+            assert!(SpeakState::new().apply_event(SpeakEvent::VoiceCatalogChanged));
+        }
     }
 
-    #[test]
-    fn replay_ready_enables_replay_and_reports_a_change_only_the_first_time() {
-        let mut state = SpeakState::new();
+    mod replay_ready {
+        use super::*;
 
-        let changes = [
-            state.apply_event(SpeakEvent::ReplayReady),
-            state.apply_event(SpeakEvent::ReplayReady),
-        ];
+        #[test]
+        fn enables_replay() {
+            let mut state = SpeakState::new();
 
-        assert_eq!((changes, state.replay_ready()), ([true, false], true));
+            state.apply_event(SpeakEvent::ReplayReady);
+
+            assert!(state.replay_ready());
+        }
+
+        #[test]
+        fn reports_change_only_first_time() {
+            let mut state = SpeakState::new();
+
+            let changes = [
+                state.apply_event(SpeakEvent::ReplayReady),
+                state.apply_event(SpeakEvent::ReplayReady),
+            ];
+
+            assert_eq!(changes, [true, false]);
+        }
     }
 }

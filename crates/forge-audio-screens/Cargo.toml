@@ -39,6 +39,7 @@ ulid = { workspace = true }
 test-support = []
 
 [dev-dependencies]
+rstest = { workspace = true }
 async-trait = { workspace = true }
 forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

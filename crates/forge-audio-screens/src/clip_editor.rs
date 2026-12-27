@@ -894,176 +894,202 @@ mod tests {
         (holders, ComboHolder::Action(Some("Scene".to_owned())))
     }
 
-    #[gpui::test]
-    fn a_captured_free_key_is_saved_as_the_clip_key(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
+    type HolderFixture = fn(&str) -> (ComboHolders, ComboHolder);
 
-        rig.capture(cx, "f9");
+    mod key_capture {
+        use super::*;
 
-        assert_eq!(rig.save(cx), [(Some("F9".to_owned()), None)]);
-    }
+        #[gpui::test]
+        fn saves_captured_free_key(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
 
-    #[gpui::test]
-    fn escape_ends_capture_and_keeps_the_previous_key(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, None, Some("F5"), Some(ComboHolders::default()));
-
-        rig.capture(cx, ESCAPE);
-
-        assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
-    }
-
-    #[gpui::test]
-    fn save_is_refused_while_the_key_field_is_listening(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, None, Some("F5"), Some(ComboHolders::default()));
-
-        rig.act(cx, |editor, cx| editor.start_key_capture(cx));
-
-        assert_eq!(rig.save(cx), []);
-    }
-
-    #[gpui::test]
-    fn an_unusable_keystroke_is_swallowed_and_keeps_the_field_listening(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
-        rig.act(cx, |editor, cx| editor.start_key_capture(cx));
-
-        let consumed = rig.press(cx, Modifiers::default(), "");
-
-        assert_eq!((consumed, rig.capturing(cx)), (true, true));
-    }
-
-    #[gpui::test]
-    fn a_keystroke_outside_capture_is_left_for_the_rest_of_the_app(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
-
-        assert!(!rig.press(cx, Modifiers::default(), "f9"));
-    }
-
-    #[gpui::test]
-    fn replace_saves_the_key_and_names_the_other_holder_to_release(cx: &mut TestAppContext) {
-        for (holders, holder) in [clip_holder("F9"), trigger_holder("F9")] {
-            let rig = Rig::open(cx, None, None, Some(holders));
             rig.capture(cx, "f9");
 
-            rig.act(cx, |editor, cx| editor.replace_holder(cx));
+            assert_eq!(rig.save(cx), [(Some("F9".to_owned()), None)]);
+        }
 
-            assert_eq!(
-                rig.save(cx),
-                [(Some("F9".to_owned()), Some(holder.clone()))],
-                "{holder:?}"
-            );
+        #[gpui::test]
+        fn escape_keeps_previous_key(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, None, Some("F5"), Some(ComboHolders::default()));
+
+            rig.capture(cx, ESCAPE);
+
+            assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
+        }
+
+        #[gpui::test]
+        fn save_refused_while_listening(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, None, Some("F5"), Some(ComboHolders::default()));
+
+            rig.act(cx, |editor, cx| editor.start_key_capture(cx));
+
+            assert_eq!(rig.save(cx), []);
+        }
+
+        #[gpui::test]
+        fn swallows_unusable_keystroke_while_listening(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
+            rig.act(cx, |editor, cx| editor.start_key_capture(cx));
+
+            let consumed = rig.press(cx, Modifiers::default(), "");
+
+            assert_eq!((consumed, rig.capturing(cx)), (true, true));
+        }
+
+        #[gpui::test]
+        fn leaves_keystroke_outside_capture_to_app(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, None, None, Some(ComboHolders::default()));
+
+            assert!(!rig.press(cx, Modifiers::default(), "f9"));
+        }
+
+        #[gpui::test]
+        fn saves_stored_key_unchanged_without_hotkey_engine(cx: &mut TestAppContext) {
+            let rig = Rig::open(cx, Some(ClipId::new()), Some("F5"), None);
+
+            assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
         }
     }
 
-    #[gpui::test]
-    fn a_held_key_waits_for_the_conflict_answer_before_taking_the_field(cx: &mut TestAppContext) {
-        let (holders, _) = clip_holder("F9");
-        let rig = Rig::open(cx, None, Some("F5"), Some(holders));
+    mod key_conflict {
+        use rstest::rstest;
 
-        rig.capture(cx, "f9");
+        use super::*;
 
-        assert!(rig.has_conflict(cx));
+        #[rstest]
+        #[case::clip(clip_holder as HolderFixture)]
+        #[case::trigger(trigger_holder as HolderFixture)]
+        fn replace_saves_key_naming_holder_to_release(#[case] fixture: HolderFixture) {
+            forge_ui_base::test_support::in_test_app(move |cx| {
+                let (holders, holder) = fixture("F9");
+                let rig = Rig::open(cx, None, None, Some(holders));
+                rig.capture(cx, "f9");
+
+                rig.act(cx, |editor, cx| editor.replace_holder(cx));
+
+                assert_eq!(rig.save(cx), [(Some("F9".to_owned()), Some(holder))]);
+            });
+        }
+
+        #[gpui::test]
+        fn held_key_raises_conflict(cx: &mut TestAppContext) {
+            let (holders, _) = clip_holder("F9");
+            let rig = Rig::open(cx, None, Some("F5"), Some(holders));
+
+            rig.capture(cx, "f9");
+
+            assert!(rig.has_conflict(cx));
+        }
+
+        #[gpui::test]
+        fn cancel_keeps_previous_key_releasing_nothing(cx: &mut TestAppContext) {
+            let (holders, _) = clip_holder("F9");
+            let rig = Rig::open(cx, None, Some("F5"), Some(holders));
+            rig.capture(cx, "f9");
+
+            rig.act(cx, |editor, cx| editor.cancel_conflict(cx));
+
+            assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
+        }
+
+        #[gpui::test]
+        fn later_free_capture_drops_replaced_holder(cx: &mut TestAppContext) {
+            let (holders, _) = clip_holder("F9");
+            let rig = Rig::open(cx, None, None, Some(holders));
+            rig.capture(cx, "f9");
+            rig.act(cx, |editor, cx| editor.replace_holder(cx));
+
+            rig.capture(cx, "f10");
+
+            assert_eq!(rig.save(cx), [(Some("F10".to_owned()), None)]);
+        }
+
+        #[gpui::test]
+        fn clear_drops_key_with_replaced_holder(cx: &mut TestAppContext) {
+            let (holders, _) = clip_holder("F9");
+            let rig = Rig::open(cx, None, None, Some(holders));
+            rig.capture(cx, "f9");
+            rig.act(cx, |editor, cx| editor.replace_holder(cx));
+
+            rig.act(cx, |editor, cx| editor.clear_key(cx));
+
+            assert_eq!(rig.save(cx), [(None, None)]);
+        }
+
+        #[gpui::test]
+        fn not_raised_when_edited_clip_recaptures_own_key(cx: &mut TestAppContext) {
+            let own = ClipId::new();
+            let holders = ComboHolders {
+                rows: Arc::new(Vec::new()),
+                clips: vec![ClipKey {
+                    id: own,
+                    name: "airhorn".to_owned(),
+                    combo: "F9".to_owned(),
+                }],
+            };
+            let rig = Rig::open(cx, Some(own), Some("F9"), Some(holders));
+
+            rig.capture(cx, "f9");
+
+            assert!(!rig.has_conflict(cx));
+        }
     }
 
-    #[gpui::test]
-    fn cancelling_a_conflict_keeps_the_previous_key_and_releases_nothing(cx: &mut TestAppContext) {
-        let (holders, _) = clip_holder("F9");
-        let rig = Rig::open(cx, None, Some("F5"), Some(holders));
-        rig.capture(cx, "f9");
-
-        rig.act(cx, |editor, cx| editor.cancel_conflict(cx));
-
-        assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
-    }
-
-    #[gpui::test]
-    fn a_later_free_capture_drops_the_holder_an_earlier_replace_named(cx: &mut TestAppContext) {
-        let (holders, _) = clip_holder("F9");
-        let rig = Rig::open(cx, None, None, Some(holders));
-        rig.capture(cx, "f9");
-        rig.act(cx, |editor, cx| editor.replace_holder(cx));
-
-        rig.capture(cx, "f10");
-
-        assert_eq!(rig.save(cx), [(Some("F10".to_owned()), None)]);
-    }
-
-    #[gpui::test]
-    fn clear_drops_the_key_and_the_holder_a_replace_named(cx: &mut TestAppContext) {
-        let (holders, _) = clip_holder("F9");
-        let rig = Rig::open(cx, None, None, Some(holders));
-        rig.capture(cx, "f9");
-        rig.act(cx, |editor, cx| editor.replace_holder(cx));
-
-        rig.act(cx, |editor, cx| editor.clear_key(cx));
-
-        assert_eq!(rig.save(cx), [(None, None)]);
-    }
-
-    #[gpui::test]
-    fn an_edited_clip_recapturing_its_own_key_raises_no_conflict(cx: &mut TestAppContext) {
-        let own = ClipId::new();
-        let holders = ComboHolders {
-            rows: Arc::new(Vec::new()),
-            clips: vec![ClipKey {
-                id: own,
-                name: "airhorn".to_owned(),
-                combo: "F9".to_owned(),
-            }],
-        };
-        let rig = Rig::open(cx, Some(own), Some("F9"), Some(holders));
-
-        rig.capture(cx, "f9");
-
-        assert!(!rig.has_conflict(cx));
-    }
-
-    #[gpui::test]
-    fn without_a_hotkey_engine_the_stored_key_is_written_back_unchanged(cx: &mut TestAppContext) {
-        let rig = Rig::open(cx, Some(ClipId::new()), Some("F5"), None);
-
-        assert_eq!(rig.save(cx), [(Some("F5".to_owned()), None)]);
-    }
-
-    #[gpui::test]
-    fn the_key_notice_follows_the_hotkeys_integration_switching_off_and_on(
-        cx: &mut TestAppContext,
-    ) {
+    mod hotkeys_notice {
         use crate::soundboard::hotkeys_notice::hotkeys_integration;
         use crate::test_support::{lifecycle_switch, runtime, switch_lifecycle};
         use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
 
-        crate::test_support::install_language(Language::En);
-        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
-        let rt = runtime();
-        let hotkeys_in =
-            |state: LifecycleState| LifecycleStates::from([(hotkeys_integration(), state)]);
-        let (lifecycle, switch) = lifecycle_switch(cx, &rt, hotkeys_in(LifecycleState::Running));
-        let editor = cx.update(|cx| {
-            let launch = ClipEditorLaunch {
-                edit_id: None,
-                name: "airhorn".to_owned(),
-                category: SoundCategory::ALL[0].as_str().to_owned(),
-                file_path: None,
-                loop_playback: false,
-                hotkey: None,
-            };
-            let handle = rt.handle().clone();
-            cx.new(|cx| {
-                ClipEditor::new(launch, None, handle, cx).with_integration_switch(switch, cx)
-            })
-        });
-        let notice_shown = |cx: &mut TestAppContext| {
+        use super::*;
+
+        fn hotkeys_in(state: LifecycleState) -> LifecycleStates {
+            LifecycleStates::from([(hotkeys_integration(), state)])
+        }
+
+        fn notice_after(cx: &mut TestAppContext, switches: &[LifecycleState]) -> bool {
+            crate::test_support::install_language(Language::En);
+            cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
+            let rt = runtime();
+            let (lifecycle, switch) =
+                lifecycle_switch(cx, &rt, hotkeys_in(LifecycleState::Running));
+            let editor = cx.update(|cx| {
+                let launch = ClipEditorLaunch {
+                    edit_id: None,
+                    name: "airhorn".to_owned(),
+                    category: SoundCategory::ALL[0].as_str().to_owned(),
+                    file_path: None,
+                    loop_playback: false,
+                    hotkey: None,
+                };
+                let handle = rt.handle().clone();
+                cx.new(|cx| {
+                    ClipEditor::new(launch, None, handle, cx).with_integration_switch(switch, cx)
+                })
+            });
+            for state in switches {
+                switch_lifecycle(cx, &lifecycle, hotkeys_in(state.clone()));
+            }
             cx.update(|cx| {
                 editor.update(cx, |editor, cx| editor.render_hotkeys_notice(cx).is_some())
             })
-        };
+        }
 
-        let before = notice_shown(cx);
-        switch_lifecycle(cx, &lifecycle, hotkeys_in(LifecycleState::Disabled));
-        let off = notice_shown(cx);
-        switch_lifecycle(cx, &lifecycle, hotkeys_in(LifecycleState::Running));
-        let back_on = notice_shown(cx);
+        #[gpui::test]
+        fn hidden_while_hotkeys_integration_runs(cx: &mut TestAppContext) {
+            assert!(!notice_after(cx, &[]));
+        }
 
-        assert_eq!((before, off, back_on), (false, true, false));
+        #[gpui::test]
+        fn shown_once_hotkeys_integration_switches_off(cx: &mut TestAppContext) {
+            assert!(notice_after(cx, &[LifecycleState::Disabled]));
+        }
+
+        #[gpui::test]
+        fn hidden_again_once_hotkeys_integration_switches_back_on(cx: &mut TestAppContext) {
+            assert!(!notice_after(
+                cx,
+                &[LifecycleState::Disabled, LifecycleState::Running]
+            ));
+        }
     }
 }

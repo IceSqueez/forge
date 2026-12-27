@@ -289,51 +289,56 @@ mod tests {
         .into_event(source, None)
     }
 
-    #[gpui::test]
-    fn a_settled_adoption_marks_the_pad_only_when_the_audio_service_announces_it(
-        cx: &mut TestAppContext,
-    ) {
-        let pads = open(cx);
-        let forged = ClipId::new();
-        let announced = ClipId::new();
+    mod adoption_settled {
+        use rstest::rstest;
 
-        pads.view.update(cx, |pads, cx| {
-            pads.on_bus_event(&settled(forged, EventSource::Core), cx);
-            pads.on_bus_event(&settled(announced, EventSource::Audio), cx);
-        });
+        use super::*;
 
-        let availability = pads.view.read_with(cx, |pads, _| {
-            (
-                pads.availability.get(&forged).cloned(),
-                pads.availability.get(&announced).cloned(),
-            )
-        });
-        assert_eq!(availability, (None, Some(ClipAvailability::Managed)));
+        #[rstest]
+        #[case::audio_service(EventSource::Audio, Some(ClipAvailability::Managed))]
+        #[case::other_source(EventSource::Core, None)]
+        fn marks_pad_managed_only_from_audio_service(
+            #[case] source: EventSource,
+            #[case] expected: Option<ClipAvailability>,
+        ) {
+            forge_ui_base::test_support::in_test_app(move |cx| {
+                let pads = open(cx);
+                let clip = ClipId::new();
+
+                pads.view
+                    .update(cx, |pads, cx| pads.on_bus_event(&settled(clip, source), cx));
+
+                let availability = pads
+                    .view
+                    .read_with(cx, |pads, _| pads.availability.get(&clip).cloned());
+                assert_eq!(availability, expected);
+            });
+        }
     }
 
-    #[test]
-    fn only_a_registration_change_from_the_hotkey_service_refreshes_the_pad_keys() {
-        let bare = |source, kind: &str| Event::new(source, kind, json!({}));
-        for (event, expected) in [
-            (bare(EventSource::Hotkey, hotkey_kinds::REGISTERED), true),
-            (bare(EventSource::Hotkey, hotkey_kinds::UNREGISTERED), true),
-            (bare(EventSource::Midi, hotkey_kinds::REGISTERED), false),
-            (bare(EventSource::Core, hotkey_kinds::UNREGISTERED), false),
-            (
-                bare(
-                    EventSource::Hotkey,
-                    forge_hotkey::vocabulary::HotkeyPressed::KIND,
-                ),
-                false,
-            ),
-        ] {
-            assert_eq!(
-                is_hotkey_registration_change(&event),
-                expected,
-                "{} from {:?}",
-                event.kind,
-                event.source
-            );
+    mod is_hotkey_registration_change {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::registered(EventSource::Hotkey, hotkey_kinds::REGISTERED, true)]
+        #[case::unregistered(EventSource::Hotkey, hotkey_kinds::UNREGISTERED, true)]
+        #[case::registered_from_midi(EventSource::Midi, hotkey_kinds::REGISTERED, false)]
+        #[case::unregistered_from_core(EventSource::Core, hotkey_kinds::UNREGISTERED, false)]
+        #[case::key_press(
+            EventSource::Hotkey,
+            forge_hotkey::vocabulary::HotkeyPressed::KIND,
+            false
+        )]
+        fn accepts_only_hotkey_service_registration_events(
+            #[case] source: EventSource,
+            #[case] kind: &str,
+            #[case] expected: bool,
+        ) {
+            let event = Event::new(source, kind, json!({}));
+
+            assert_eq!(is_hotkey_registration_change(&event), expected);
         }
     }
 }

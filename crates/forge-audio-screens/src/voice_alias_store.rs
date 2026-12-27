@@ -120,6 +120,7 @@ pub async fn block_viewer(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
 
     use forge_speak_queue::SpeakCommand;
     use forge_speech_types::VoiceAlias;
@@ -176,83 +177,125 @@ mod tests {
         yield_until(|| done(resolver)).await;
     }
 
-    #[tokio::test]
-    async fn blocking_a_viewer_without_an_alias_stores_and_hot_reloads_one_blocked_alias_named_from_the_viewer_row()
-     {
-        let backend = sandboxed_provider().await;
-        let repo = backend.voice_alias_repo();
-        seen(
-            backend.viewer_repo().as_ref(),
-            &[(PlatformId::Twitch, "111", "alice")],
-        )
-        .await;
-        let (speak, _events, resolver) = spawn_speak_queue(Vec::new());
+    mod block_viewer {
+        use super::*;
 
-        let stored = block_viewer(
-            repo.as_ref(),
-            Some(&speak),
-            "twitch:111".to_owned(),
-            "stale display name".to_owned(),
-        )
-        .await
-        .expect("block");
-        applied(&resolver, |r| live_alias(r, "twitch:111").is_some()).await;
-
-        let stored = alias_shape(&stored);
-        assert_eq!(
-            (
-                (
-                    stored.viewer_id.as_str(),
-                    stored.viewer_name.as_str(),
-                    stored.state.clone(),
-                ),
-                shapes(repo.list().await.expect("list")),
-                live_alias(&resolver, "twitch:111").map(|live| alias_shape(&live)),
-            ),
-            (
-                ("twitch:111", "alice", AliasState::Blocked),
-                vec![stored.clone()],
-                Some(stored.clone()),
+        async fn block_unaliased_viewer() -> (VoiceAlias, Vec<VoiceAlias>, LiveAliases) {
+            let backend = sandboxed_provider().await;
+            let repo = backend.voice_alias_repo();
+            seen(
+                backend.viewer_repo().as_ref(),
+                &[(PlatformId::Twitch, "111", "alice")],
             )
-        );
-    }
+            .await;
+            let (speak, _events, resolver) = spawn_speak_queue(Vec::new());
 
-    #[tokio::test]
-    async fn blocking_a_viewer_with_an_alias_keeps_its_id_and_voice_and_the_viewer_row_name() {
-        let backend = sandboxed_provider().await;
-        let repo = backend.voice_alias_repo();
-        seen(
-            backend.viewer_repo().as_ref(),
-            &[(PlatformId::Twitch, "111", "alice")],
-        )
-        .await;
-        let existing = alias("a1", "twitch:111", "old_name");
-        repo.upsert(&existing).await.expect("seed");
-
-        for _ in 0..2 {
-            block_viewer(
+            let stored = block_viewer(
                 repo.as_ref(),
-                None,
+                Some(&speak),
                 "twitch:111".to_owned(),
                 "stale display name".to_owned(),
             )
             .await
             .expect("block");
+            applied(&resolver, |r| live_alias(r, "twitch:111").is_some()).await;
+            let listed = repo.list().await.expect("list");
+            (stored, listed, resolver)
         }
 
-        assert_eq!(
-            shapes(repo.list().await.expect("list")),
-            vec![alias_shape(&VoiceAlias {
-                viewer_name: "alice".to_owned(),
-                state: AliasState::Blocked,
-                ..existing
-            })]
-        );
+        #[tokio::test]
+        async fn creates_blocked_alias_named_from_viewer_row_when_viewer_has_none() {
+            let (stored, _, _) = block_unaliased_viewer().await;
+
+            let stored = alias_shape(&stored);
+            assert_eq!(
+                (
+                    stored.viewer_id.as_str(),
+                    stored.viewer_name.as_str(),
+                    stored.state
+                ),
+                ("twitch:111", "alice", AliasState::Blocked)
+            );
+        }
+
+        #[tokio::test]
+        async fn stores_only_created_alias_when_viewer_has_none() {
+            let (stored, listed, _) = block_unaliased_viewer().await;
+
+            assert_eq!(shapes(listed), vec![alias_shape(&stored)]);
+        }
+
+        #[tokio::test]
+        async fn hot_reloads_created_alias_when_viewer_has_none() {
+            let (stored, _, resolver) = block_unaliased_viewer().await;
+
+            assert_eq!(
+                live_alias(&resolver, "twitch:111").map(|live| alias_shape(&live)),
+                Some(alias_shape(&stored))
+            );
+        }
+
+        #[rstest]
+        #[case::once(1)]
+        #[case::twice(2)]
+        #[tokio::test]
+        async fn keeps_existing_alias_id_and_voice_with_viewer_row_name(#[case] blocks: usize) {
+            let backend = sandboxed_provider().await;
+            let repo = backend.voice_alias_repo();
+            seen(
+                backend.viewer_repo().as_ref(),
+                &[(PlatformId::Twitch, "111", "alice")],
+            )
+            .await;
+            let existing = alias("a1", "twitch:111", "old_name");
+            repo.upsert(&existing).await.expect("seed");
+
+            for _ in 0..blocks {
+                block_viewer(
+                    repo.as_ref(),
+                    None,
+                    "twitch:111".to_owned(),
+                    "stale display name".to_owned(),
+                )
+                .await
+                .expect("block");
+            }
+
+            assert_eq!(
+                shapes(repo.list().await.expect("list")),
+                vec![alias_shape(&VoiceAlias {
+                    viewer_name: "alice".to_owned(),
+                    state: AliasState::Blocked,
+                    ..existing
+                })]
+            );
+        }
+
+        #[tokio::test]
+        async fn writes_nothing_when_lookup_fails() {
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_find_by_alias_key()
+                .returning(|_| Err(connection_lost()));
+            repo.expect_upsert().never();
+
+            let outcome =
+                block_viewer(&repo, None, "twitch:111".to_owned(), "alice".to_owned()).await;
+
+            assert!(matches!(outcome, Err(StorageError::Connection { .. })));
+        }
     }
 
-    #[tokio::test]
-    async fn saving_drops_the_previous_live_entry_only_when_it_replaces_an_edited_alias() {
-        for (replaces_existing, old_entry_still_live) in [(true, false), (false, true)] {
+    mod save_alias {
+        use super::*;
+
+        #[rstest]
+        #[case::replacing_edited_alias(true, false)]
+        #[case::adding_new_alias(false, true)]
+        #[tokio::test]
+        async fn drops_previous_live_entry_only_when_replacing(
+            #[case] replaces_existing: bool,
+            #[case] old_entry_still_live: bool,
+        ) {
             let backend = sandboxed_provider().await;
             let repo = backend.voice_alias_repo();
             let existing = alias("a1", "twitch:alice", "alice");
@@ -271,51 +314,58 @@ mod tests {
 
             assert_eq!(
                 live_alias(&resolver, "twitch:alice").is_some(),
-                old_entry_still_live,
-                "replaces_existing = {replaces_existing}"
+                old_entry_still_live
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_rejected_save_returns_the_storage_error_and_reloads_nothing() {
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_upsert()
-            .returning(|_| Err(StorageError::AliasViewerTaken));
-        let (speak, _events, resolver) = spawn_speak_queue(Vec::new());
+        fn rejecting_repo() -> MockVoiceAliasRepo {
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_upsert()
+                .returning(|_| Err(StorageError::AliasViewerTaken));
+            repo
+        }
 
-        let outcome =
-            save_alias(&repo, Some(&speak), &alias("a1", "twitch:bob", "bob"), true).await;
-        speak
-            .send(SpeakCommand::SetAlias(alias(
-                "barrier", "barrier", "barrier",
-            )))
-            .await
-            .expect("queue alive");
-        applied(&resolver, |r| live_alias(r, "barrier").is_some()).await;
+        #[tokio::test]
+        async fn returns_storage_error_when_store_rejects() {
+            let (speak, _events, _resolver) = spawn_speak_queue(Vec::new());
 
-        assert!(matches!(outcome, Err(StorageError::AliasViewerTaken)));
-        assert!(live_alias(&resolver, "twitch:bob").is_none());
-    }
+            let outcome = save_alias(
+                &rejecting_repo(),
+                Some(&speak),
+                &alias("a1", "twitch:bob", "bob"),
+                true,
+            )
+            .await;
 
-    #[tokio::test]
-    async fn blocking_stops_at_a_failed_lookup_without_writing() {
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_find_by_alias_key()
-            .returning(|_| Err(connection_lost()));
-        repo.expect_upsert().never();
+            assert!(matches!(outcome, Err(StorageError::AliasViewerTaken)));
+        }
 
-        let outcome = block_viewer(&repo, None, "twitch:111".to_owned(), "alice".to_owned()).await;
+        #[tokio::test]
+        async fn reloads_nothing_when_store_rejects() {
+            let (speak, _events, resolver) = spawn_speak_queue(Vec::new());
 
-        assert!(matches!(outcome, Err(StorageError::Connection { .. })));
-    }
+            let _rejected = save_alias(
+                &rejecting_repo(),
+                Some(&speak),
+                &alias("a1", "twitch:bob", "bob"),
+                true,
+            )
+            .await;
+            speak
+                .send(SpeakCommand::SetAlias(alias(
+                    "barrier", "barrier", "barrier",
+                )))
+                .await
+                .expect("queue alive");
+            applied(&resolver, |r| live_alias(r, "barrier").is_some()).await;
 
-    #[tokio::test]
-    async fn a_saved_alias_whose_read_back_fails_or_finds_nothing_returns_and_hot_reloads_the_upserted_row()
-     {
-        for read_back in [Err(connection_lost()), Ok(None)] {
-            let upserted = alias("stored-id", "twitch:111", "");
-            let returned = upserted.clone();
+            assert!(live_alias(&resolver, "twitch:bob").is_none());
+        }
+
+        async fn save_with_read_back(
+            read_back: Result<Option<VoiceAlias>, StorageError>,
+        ) -> (VoiceAlias, LiveAliases) {
+            let returned = alias("stored-id", "twitch:111", "");
             let mut repo = MockVoiceAliasRepo::new();
             repo.expect_upsert()
                 .returning(move |_| Ok(returned.clone()));
@@ -333,144 +383,181 @@ mod tests {
             .await
             .expect("save");
             applied(&resolver, |r| live_alias(r, "twitch:111").is_some()).await;
+            (saved, resolver)
+        }
+
+        #[rstest]
+        #[case::read_back_fails(Err(connection_lost()))]
+        #[case::read_back_empty(Ok(None))]
+        #[tokio::test]
+        async fn returns_upserted_row_when_read_back_misses(
+            #[case] read_back: Result<Option<VoiceAlias>, StorageError>,
+        ) {
+            let (saved, _resolver) = save_with_read_back(read_back).await;
 
             assert_eq!(
-                (
-                    alias_shape(&saved),
-                    live_alias(&resolver, "twitch:111").map(|live| alias_shape(&live)),
-                ),
-                (alias_shape(&upserted), Some(alias_shape(&upserted)))
+                alias_shape(&saved),
+                alias_shape(&alias("stored-id", "twitch:111", ""))
+            );
+        }
+
+        #[rstest]
+        #[case::read_back_fails(Err(connection_lost()))]
+        #[case::read_back_empty(Ok(None))]
+        #[tokio::test]
+        async fn hot_reloads_upserted_row_when_read_back_misses(
+            #[case] read_back: Result<Option<VoiceAlias>, StorageError>,
+        ) {
+            let (_saved, resolver) = save_with_read_back(read_back).await;
+
+            assert_eq!(
+                live_alias(&resolver, "twitch:111").map(|live| alias_shape(&live)),
+                Some(alias_shape(&alias("stored-id", "twitch:111", "")))
             );
         }
     }
 
-    #[tokio::test]
-    async fn listing_marks_an_alias_known_only_when_its_key_names_a_stored_viewer_row() {
-        let backend = sandboxed_provider().await;
-        let repo = backend.voice_alias_repo();
-        let viewers = backend.viewer_repo();
-        seen(
-            viewers.as_ref(),
-            &[
-                (PlatformId::Twitch, "141981764", "alice"),
-                (PlatformId::Kick, "bob", "bob"),
-            ],
-        )
-        .await;
-        for (id, key) in [
-            ("a", "twitch:141981764"),
-            ("b", "twitch:bob"),
-            ("c", "bob"),
-            ("d", "kick:bob"),
-        ] {
-            repo.upsert(&alias(id, key, "")).await.expect("seed alias");
+    mod list_aliases {
+        use super::*;
+
+        #[tokio::test]
+        async fn marks_alias_known_only_when_key_names_stored_viewer_row() {
+            let backend = sandboxed_provider().await;
+            let repo = backend.voice_alias_repo();
+            let viewers = backend.viewer_repo();
+            seen(
+                viewers.as_ref(),
+                &[
+                    (PlatformId::Twitch, "141981764", "alice"),
+                    (PlatformId::Kick, "bob", "bob"),
+                ],
+            )
+            .await;
+            for (id, key) in [
+                ("a", "twitch:141981764"),
+                ("b", "twitch:bob"),
+                ("c", "bob"),
+                ("d", "kick:bob"),
+            ] {
+                repo.upsert(&alias(id, key, "")).await.expect("seed alias");
+            }
+
+            let mut listed = list_aliases(repo.as_ref(), viewers.as_ref())
+                .await
+                .expect("list")
+                .into_iter()
+                .map(|listed| (listed.alias.alias_key, listed.known_viewer))
+                .collect::<Vec<_>>();
+            listed.sort();
+
+            assert_eq!(
+                listed,
+                [
+                    ("bob".to_owned(), false),
+                    ("kick:bob".to_owned(), true),
+                    ("twitch:141981764".to_owned(), true),
+                    ("twitch:bob".to_owned(), false),
+                ]
+            );
         }
 
-        let mut listed = list_aliases(repo.as_ref(), viewers.as_ref())
-            .await
-            .expect("list")
-            .into_iter()
-            .map(|listed| (listed.alias.alias_key, listed.known_viewer))
-            .collect::<Vec<_>>();
-        listed.sort();
+        #[tokio::test]
+        async fn fails_when_viewer_lookup_fails() {
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_list()
+                .returning(|| Ok(vec![alias("a", "twitch:111", "")]));
+            let mut viewers = MockViewerRepo::new();
+            viewers
+                .expect_get()
+                .returning(|_, _| Err(connection_lost()));
 
-        assert_eq!(
-            listed,
-            [
-                ("bob".to_owned(), false),
-                ("kick:bob".to_owned(), true),
-                ("twitch:141981764".to_owned(), true),
-                ("twitch:bob".to_owned(), false),
-            ]
-        );
+            let outcome = list_aliases(&repo, &viewers).await;
+
+            assert!(matches!(outcome, Err(StorageError::Connection { .. })));
+        }
     }
 
-    #[tokio::test]
-    async fn listing_fails_when_a_viewer_lookup_fails() {
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_list()
-            .returning(|| Ok(vec![alias("a", "twitch:111", "")]));
-        let mut viewers = MockViewerRepo::new();
-        viewers
-            .expect_get()
-            .returning(|_, _| Err(connection_lost()));
+    mod viewer_id_key {
+        use super::*;
 
-        let outcome = list_aliases(&repo, &viewers).await;
+        #[rstest]
+        #[case::scoped_unique_name("twitch:alice", "twitch:1")]
+        #[case::bare_unique_name("alice", "twitch:1")]
+        #[case::cyrillic_name_folds_case("youtube:зірка", "youtube:UCz")]
+        #[case::scoped_name_unique_on_its_platform("twitch:bob", "twitch:2")]
+        #[case::bare_name_on_two_platforms("bob", "bob")]
+        #[case::name_shared_by_two_viewers("twitch:carol", "twitch:carol")]
+        #[case::name_known_on_other_platform("kick:alice", "kick:alice")]
+        #[case::unknown_name("dave", "dave")]
+        #[tokio::test]
+        async fn takes_id_key_only_when_exactly_one_viewer_matches(
+            #[case] typed: &str,
+            #[case] expected: &str,
+        ) {
+            let backend = sandboxed_provider().await;
+            let viewers = backend.viewer_repo();
+            seen(
+                viewers.as_ref(),
+                &[
+                    (PlatformId::Twitch, "1", "Alice"),
+                    (PlatformId::Twitch, "2", "bob"),
+                    (PlatformId::Kick, "3", "bob"),
+                    (PlatformId::Twitch, "5", "Carol"),
+                    (PlatformId::Twitch, "6", "carol"),
+                    (PlatformId::YouTube, "UCz", "Зірка"),
+                ],
+            )
+            .await;
 
-        assert!(matches!(outcome, Err(StorageError::Connection { .. })));
-    }
-
-    #[tokio::test]
-    async fn a_typed_name_takes_the_id_key_only_when_exactly_one_viewer_matches_it() {
-        let backend = sandboxed_provider().await;
-        let viewers = backend.viewer_repo();
-        seen(
-            viewers.as_ref(),
-            &[
-                (PlatformId::Twitch, "1", "Alice"),
-                (PlatformId::Twitch, "2", "bob"),
-                (PlatformId::Kick, "3", "bob"),
-                (PlatformId::Twitch, "5", "Carol"),
-                (PlatformId::Twitch, "6", "carol"),
-                (PlatformId::YouTube, "UCz", "Зірка"),
-            ],
-        )
-        .await;
-
-        for (typed, expected) in [
-            ("twitch:alice", "twitch:1"),
-            ("alice", "twitch:1"),
-            ("youtube:зірка", "youtube:UCz"),
-            ("twitch:bob", "twitch:2"),
-            ("bob", "bob"),
-            ("twitch:carol", "twitch:carol"),
-            ("kick:alice", "kick:alice"),
-            ("dave", "dave"),
-        ] {
             let key = viewer_id_key(viewers.as_ref(), typed.to_owned())
                 .await
                 .expect("resolve");
 
-            assert_eq!(key, expected, "{typed:?}");
+            assert_eq!(key, expected);
+        }
+
+        #[tokio::test]
+        async fn fails_when_viewer_list_fails() {
+            let mut viewers = MockViewerRepo::new();
+            viewers.expect_list().returning(|| Err(connection_lost()));
+
+            let outcome = viewer_id_key(&viewers, "twitch:alice".to_owned()).await;
+
+            assert!(matches!(outcome, Err(StorageError::Connection { .. })));
         }
     }
 
-    #[tokio::test]
-    async fn only_a_youtube_key_naming_nobody_known_is_an_unknown_youtube_viewer() {
-        let backend = sandboxed_provider().await;
-        let viewers = backend.viewer_repo();
-        seen(
-            viewers.as_ref(),
-            &[
-                (PlatformId::YouTube, "UCz", "Zirka"),
-                (PlatformId::Twitch, "1", "alice"),
-            ],
-        )
-        .await;
+    mod names_unknown_youtube_viewer {
+        use super::*;
 
-        for (key, expected) in [
-            ("youtube:UCz", false),
-            ("youtube:UCmissing", true),
-            ("youtube:Zirka", true),
-            ("twitch:nobody", false),
-            ("kick:nobody", false),
-            ("nobody", false),
-        ] {
+        #[rstest]
+        #[case::known_channel_id("youtube:UCz", false)]
+        #[case::missing_channel_id("youtube:UCmissing", true)]
+        #[case::display_name_not_id("youtube:Zirka", true)]
+        #[case::twitch_key("twitch:nobody", false)]
+        #[case::kick_key("kick:nobody", false)]
+        #[case::bare_name("nobody", false)]
+        #[tokio::test]
+        async fn flags_only_youtube_key_naming_nobody_known(
+            #[case] key: &str,
+            #[case] expected: bool,
+        ) {
+            let backend = sandboxed_provider().await;
+            let viewers = backend.viewer_repo();
+            seen(
+                viewers.as_ref(),
+                &[
+                    (PlatformId::YouTube, "UCz", "Zirka"),
+                    (PlatformId::Twitch, "1", "alice"),
+                ],
+            )
+            .await;
+
             let unknown = names_unknown_youtube_viewer(viewers.as_ref(), key)
                 .await
                 .expect("lookup");
 
-            assert_eq!(unknown, expected, "{key:?}");
+            assert_eq!(unknown, expected);
         }
-    }
-
-    #[tokio::test]
-    async fn resolving_a_typed_name_fails_when_the_viewer_list_fails() {
-        let mut viewers = MockViewerRepo::new();
-        viewers.expect_list().returning(|| Err(connection_lost()));
-
-        let outcome = viewer_id_key(&viewers, "twitch:alice".to_owned()).await;
-
-        assert!(matches!(outcome, Err(StorageError::Connection { .. })));
     }
 }

@@ -248,6 +248,7 @@ mod tests {
 
     use forge_speech_types::{EngineId, VoiceId};
     use forge_storage::Language;
+    use rstest::rstest;
 
     use crate::test_support::install_language;
 
@@ -310,255 +311,327 @@ mod tests {
         }
     }
 
-    #[test]
-    fn filters_combine_into_the_expected_groups() {
-        let unknown = ("cmn-CN", vec!["Ting"]);
-        let english = ("English", vec!["Daniel", "Fred", "Samantha"]);
-        let ukrainian = ("Ukrainian", vec!["Леся"]);
-        for (label, filter, expected) in [
-            (
-                "no filter shows everything of the engine alphabetically",
-                filtered("", None, GenderFilter::All),
-                vec![unknown.clone(), english.clone(), ukrainian.clone()],
-            ),
-            (
-                "name match folds latin case",
-                filtered("SAMA", None, GenderFilter::All),
-                vec![("English", vec!["Samantha"])],
-            ),
-            (
-                "name match folds cyrillic case",
-                filtered("ЛЕС", None, GenderFilter::All),
-                vec![ukrainian.clone()],
-            ),
-            (
-                "language keeps one group and merges its regions",
-                filtered("", Some("en"), GenderFilter::All),
-                vec![english.clone()],
-            ),
-            (
-                "male hides neutral",
-                filtered("", None, GenderFilter::Male),
-                vec![("English", vec!["Daniel"])],
-            ),
-            (
-                "female hides neutral",
-                filtered("", None, GenderFilter::Female),
-                vec![
-                    unknown.clone(),
-                    ("English", vec!["Samantha"]),
-                    ukrainian.clone(),
-                ],
-            ),
-            (
-                "name language and gender combine",
-                filtered("a", Some("en"), GenderFilter::Male),
-                vec![("English", vec!["Daniel"])],
-            ),
-            (
-                "contradicting filters match nothing",
-                filtered("Леся", Some("en"), GenderFilter::All),
-                vec![],
-            ),
-            (
-                "a language the engine lacks is dropped",
-                filtered("", Some("fr"), GenderFilter::All),
-                vec![unknown.clone(), english.clone(), ukrainian.clone()],
-            ),
-        ] {
-            let listing = VoiceListing::derive(catalog(), ENGINE, &filter, name_of);
-            let expected: Vec<(String, Vec<String>)> = expected
-                .into_iter()
-                .map(|(group, names)| {
-                    (
-                        group.to_owned(),
-                        names.into_iter().map(str::to_owned).collect(),
-                    )
-                })
-                .collect();
-            assert_eq!(shown(&listing), expected, "{label}");
-        }
+    fn groups(expected: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        expected
+            .iter()
+            .map(|(group, names)| {
+                (
+                    (*group).to_owned(),
+                    names.iter().map(|name| (*name).to_owned()).collect(),
+                )
+            })
+            .collect()
     }
 
-    #[test]
-    fn language_names_sort_in_alphabet_order_in_either_script() {
-        for (label, unsorted, expected) in [
-            (
-                "ukrainian letters",
-                vec![
-                    "Японська",
-                    "Італійська",
-                    "Китайська",
-                    "Іспанська",
-                    "Ісландська",
-                    "Ґуджараті",
-                    "Естонська",
-                    "Їдиш",
-                    "Йорданська",
-                    "Євейська",
-                    "Грецька",
-                    "Жемайтська",
-                    "Ірландська",
-                ],
-                vec![
-                    "Грецька",
-                    "Ґуджараті",
-                    "Естонська",
-                    "Євейська",
-                    "Жемайтська",
-                    "Ірландська",
-                    "Ісландська",
-                    "Іспанська",
-                    "Італійська",
-                    "Їдиш",
-                    "Йорданська",
-                    "Китайська",
-                    "Японська",
-                ],
-            ),
-            (
-                "apostrophe is ignored",
-                vec!["Вірменська", "В'єтнамська", "Валлійська"],
-                vec!["Валлійська", "В'єтнамська", "Вірменська"],
-            ),
-            (
-                "latin stays plain alphabetical",
-                vec!["Spanish", "english", "German", "Icelandic", "Italian"],
-                vec!["english", "German", "Icelandic", "Italian", "Spanish"],
-            ),
-        ] {
+    const UNKNOWN: (&str, &[&str]) = ("cmn-CN", &["Ting"]);
+    const ENGLISH: (&str, &[&str]) = ("English", &["Daniel", "Fred", "Samantha"]);
+    const UKRAINIAN: (&str, &[&str]) = ("Ukrainian", &["Леся"]);
+
+    mod derive {
+        use super::*;
+
+        #[rstest]
+        #[case::no_filter_shows_engine_alphabetically(
+            filtered("", None, GenderFilter::All),
+            vec![UNKNOWN, ENGLISH, UKRAINIAN]
+        )]
+        #[case::name_folds_latin_case(
+            filtered("SAMA", None, GenderFilter::All),
+            vec![("English", &["Samantha"][..])]
+        )]
+        #[case::name_folds_cyrillic_case(filtered("ЛЕС", None, GenderFilter::All), vec![UKRAINIAN])]
+        #[case::language_merges_regions(filtered("", Some("en"), GenderFilter::All), vec![ENGLISH])]
+        #[case::male_hides_neutral(
+            filtered("", None, GenderFilter::Male),
+            vec![("English", &["Daniel"][..])]
+        )]
+        #[case::female_hides_neutral(
+            filtered("", None, GenderFilter::Female),
+            vec![UNKNOWN, ("English", &["Samantha"][..]), UKRAINIAN]
+        )]
+        #[case::name_language_and_gender_combine(
+            filtered("a", Some("en"), GenderFilter::Male),
+            vec![("English", &["Daniel"][..])]
+        )]
+        #[case::contradicting_filters_match_nothing(
+            filtered("Леся", Some("en"), GenderFilter::All),
+            vec![]
+        )]
+        #[case::language_engine_lacks_is_dropped(
+            filtered("", Some("fr"), GenderFilter::All),
+            vec![UNKNOWN, ENGLISH, UKRAINIAN]
+        )]
+        fn groups_matching_voices(
+            #[case] filter: VoiceFilter,
+            #[case] expected: Vec<(&str, &[&str])>,
+        ) {
+            let listing = VoiceListing::derive(catalog(), ENGINE, &filter, name_of);
+
+            assert_eq!(shown(&listing), groups(&expected));
+        }
+
+        fn listing_of_names(unsorted: &[&'static str]) -> VoiceListing {
             let named: BTreeMap<String, &str> = (b'a'..)
-                .zip(unsorted)
+                .zip(unsorted.iter().copied())
                 .map(|(letter, name)| (format!("x{}", char::from(letter)), name))
                 .collect();
             let voices: Vec<TtsVoice> = named
                 .keys()
                 .map(|code| voice(ENGINE, "Voice", code, VoiceGender::Male))
                 .collect();
+            VoiceListing::derive(Arc::new(voices), ENGINE, &VoiceFilter::default(), |key| {
+                named
+                    .get(key)
+                    .map(|name| (*name).to_owned())
+                    .unwrap_or_default()
+            })
+        }
 
-            let listing =
-                VoiceListing::derive(Arc::new(voices), ENGINE, &VoiceFilter::default(), |key| {
-                    named
-                        .get(key)
-                        .map(|name| (*name).to_owned())
-                        .unwrap_or_default()
-                });
+        const UKRAINIAN_UNSORTED: &[&str] = &[
+            "Японська",
+            "Італійська",
+            "Китайська",
+            "Іспанська",
+            "Ісландська",
+            "Ґуджараті",
+            "Естонська",
+            "Їдиш",
+            "Йорданська",
+            "Євейська",
+            "Грецька",
+            "Жемайтська",
+            "Ірландська",
+        ];
+        const UKRAINIAN_SORTED: &[&str] = &[
+            "Грецька",
+            "Ґуджараті",
+            "Естонська",
+            "Євейська",
+            "Жемайтська",
+            "Ірландська",
+            "Ісландська",
+            "Іспанська",
+            "Італійська",
+            "Їдиш",
+            "Йорданська",
+            "Китайська",
+            "Японська",
+        ];
+        const APOSTROPHE_UNSORTED: &[&str] = &["Вірменська", "В'єтнамська", "Валлійська"];
+        const APOSTROPHE_SORTED: &[&str] = &["Валлійська", "В'єтнамська", "Вірменська"];
+        const LATIN_UNSORTED: &[&str] = &["Spanish", "english", "German", "Icelandic", "Italian"];
+        const LATIN_SORTED: &[&str] = &["english", "German", "Icelandic", "Italian", "Spanish"];
+
+        #[rstest]
+        #[case::ukrainian_letters(UKRAINIAN_UNSORTED, UKRAINIAN_SORTED)]
+        #[case::apostrophe_ignored(APOSTROPHE_UNSORTED, APOSTROPHE_SORTED)]
+        #[case::latin_plain_alphabetical(LATIN_UNSORTED, LATIN_SORTED)]
+        fn sorts_language_choices_alphabetically(
+            #[case] unsorted: &[&'static str],
+            #[case] expected: &[&str],
+        ) {
+            let listing = listing_of_names(unsorted);
 
             let languages: Vec<&str> = listing.languages.iter().map(|l| l.name.as_str()).collect();
+            assert_eq!(languages, expected);
+        }
+
+        #[rstest]
+        #[case::ukrainian_letters(UKRAINIAN_UNSORTED, UKRAINIAN_SORTED)]
+        #[case::apostrophe_ignored(APOSTROPHE_UNSORTED, APOSTROPHE_SORTED)]
+        #[case::latin_plain_alphabetical(LATIN_UNSORTED, LATIN_SORTED)]
+        fn sorts_groups_alphabetically(
+            #[case] unsorted: &[&'static str],
+            #[case] expected: &[&str],
+        ) {
+            let listing = listing_of_names(unsorted);
+
             let groups: Vec<&str> = listing.groups.iter().map(|g| g.name.as_str()).collect();
-            assert_eq!(languages, expected, "{label}");
-            assert_eq!(groups, expected, "{label}");
+            assert_eq!(groups, expected);
         }
-    }
 
-    #[test]
-    fn language_choices_and_total_ignore_the_active_filter() {
-        let filter = filtered("Леся", Some("uk"), GenderFilter::Male);
-
-        let listing = VoiceListing::derive(catalog(), ENGINE, &filter, name_of);
-
-        assert_eq!(listing.engine_total, 5);
-        let choices: Vec<(&str, &str, usize)> = listing
-            .languages
-            .iter()
-            .map(|l| (l.key.as_str(), l.name.as_str(), l.count))
-            .collect();
-        assert_eq!(
-            choices,
-            [
-                ("cmn-CN", "cmn-CN", 1),
-                ("en", "English", 3),
-                ("uk", "Ukrainian", 1),
-            ]
-        );
-        assert_eq!(listing.selected_language_name(), Some("Ukrainian"));
-        assert!(listing.groups.is_empty());
-    }
-
-    #[test]
-    fn a_dropped_language_selection_reads_as_all_languages() {
-        let listing = VoiceListing::derive(
-            catalog(),
-            ENGINE,
-            &filtered("", Some("fr"), GenderFilter::All),
-            name_of,
-        );
-
-        assert_eq!(listing.selected_language, None);
-        assert_eq!(listing.selected_language_name(), None);
-    }
-
-    #[test]
-    fn group_counts_follow_the_filter_while_an_unknown_engine_lists_nothing() {
-        let listing = VoiceListing::derive(
-            catalog(),
-            ENGINE,
-            &filtered("", Some("en"), GenderFilter::Female),
-            name_of,
-        );
-        let counts: Vec<usize> = listing.groups.iter().map(VoiceGroup::count).collect();
-        assert_eq!(counts, [1]);
-
-        let empty = VoiceListing::derive(catalog(), "absent", &VoiceFilter::default(), name_of);
-        assert_eq!(empty.engine_total, 0);
-        assert!(empty.languages.is_empty() && empty.groups.is_empty());
-    }
-
-    #[test]
-    fn language_names_come_from_the_catalog_and_fall_back_to_the_raw_code() {
-        for (language, ukrainian) in [(Language::En, "Ukrainian"), (Language::Uk, "Українська")]
-        {
-            install_language(language);
-            for (key, expected) in [
-                (language_key("uk-UA"), ukrainian),
-                (language_key("uk_UA"), ukrainian),
-                (language_key("cmn-CN"), "cmn-CN"),
-                (language_key("xx-YY"), "xx"),
-            ] {
-                assert_eq!(language_display_name(&key), expected, "{language:?}");
-            }
-            assert!(!language_display_name(&language_key("")).is_empty());
-        }
-    }
-
-    #[test]
-    fn the_listing_is_derived_again_only_when_an_input_changes() {
-        let derivations = Cell::new(0);
-        let counting = |key: &str| {
-            derivations.set(derivations.get() + 1);
-            key.to_owned()
-        };
-        let solo_catalog = Arc::new(vec![voice(ENGINE, "Fred", "en-US", VoiceGender::Male)]);
-        let default_filter = VoiceFilter::default();
-        let narrowed = filtered("f", None, GenderFilter::All);
-        let mut cache = VoiceListingCache::default();
-
-        for (label, engine, filter, names, expected) in [
-            (
-                "first request",
+        fn narrowed_to_nothing() -> VoiceListing {
+            VoiceListing::derive(
+                catalog(),
                 ENGINE,
-                &default_filter,
-                NamesLanguage::En,
-                1,
-            ),
-            ("same inputs", ENGINE, &default_filter, NamesLanguage::En, 1),
-            ("filter change", ENGINE, &narrowed, NamesLanguage::En, 2),
-            ("engine change", "piper", &narrowed, NamesLanguage::En, 2),
-            ("back to engine", ENGINE, &narrowed, NamesLanguage::En, 3),
-            ("ui language", ENGINE, &narrowed, NamesLanguage::Uk, 4),
-        ] {
-            cache.listing_named(&solo_catalog, engine, filter, names, counting);
-            assert_eq!(derivations.get(), expected, "{label}");
+                &filtered("Леся", Some("uk"), GenderFilter::Male),
+                name_of,
+            )
         }
 
-        let replaced_catalog = Arc::new(solo_catalog.as_ref().clone());
-        cache.listing_named(
-            &replaced_catalog,
-            ENGINE,
-            &narrowed,
-            NamesLanguage::Uk,
-            counting,
-        );
-        assert_eq!(derivations.get(), 5, "replaced catalog");
+        #[test]
+        fn engine_total_ignores_active_filter() {
+            assert_eq!(narrowed_to_nothing().engine_total, 5);
+        }
+
+        #[test]
+        fn language_choices_ignore_active_filter() {
+            let listing = narrowed_to_nothing();
+
+            let choices: Vec<(&str, &str, usize)> = listing
+                .languages
+                .iter()
+                .map(|l| (l.key.as_str(), l.name.as_str(), l.count))
+                .collect();
+            assert_eq!(
+                choices,
+                [
+                    ("cmn-CN", "cmn-CN", 1),
+                    ("en", "English", 3),
+                    ("uk", "Ukrainian", 1),
+                ]
+            );
+        }
+
+        #[test]
+        fn selected_language_name_survives_filter_matching_nothing() {
+            assert_eq!(
+                narrowed_to_nothing().selected_language_name(),
+                Some("Ukrainian")
+            );
+        }
+
+        #[test]
+        fn shows_no_groups_when_filter_matches_nothing() {
+            assert!(narrowed_to_nothing().groups.is_empty());
+        }
+
+        #[test]
+        fn reads_language_engine_lacks_as_all_languages() {
+            let listing = VoiceListing::derive(
+                catalog(),
+                ENGINE,
+                &filtered("", Some("fr"), GenderFilter::All),
+                name_of,
+            );
+
+            assert_eq!(listing.selected_language, None);
+        }
+
+        #[test]
+        fn group_counts_follow_filter() {
+            let listing = VoiceListing::derive(
+                catalog(),
+                ENGINE,
+                &filtered("", Some("en"), GenderFilter::Female),
+                name_of,
+            );
+
+            let counts: Vec<usize> = listing.groups.iter().map(VoiceGroup::count).collect();
+            assert_eq!(counts, [1]);
+        }
+
+        #[test]
+        fn lists_nothing_for_unknown_engine() {
+            let listing =
+                VoiceListing::derive(catalog(), "absent", &VoiceFilter::default(), name_of);
+
+            assert_eq!(
+                (
+                    listing.engine_total,
+                    listing.languages.len(),
+                    listing.groups.len()
+                ),
+                (0, 0, 0)
+            );
+        }
+    }
+
+    mod language_display_name {
+        use super::*;
+
+        #[rstest]
+        #[case::en_hyphen_region(Language::En, "uk-UA", "Ukrainian")]
+        #[case::en_underscore_region(Language::En, "uk_UA", "Ukrainian")]
+        #[case::uk_hyphen_region(Language::Uk, "uk-UA", "Українська")]
+        #[case::uk_underscore_region(Language::Uk, "uk_UA", "Українська")]
+        #[case::en_uncatalogued_code(Language::En, "cmn-CN", "cmn-CN")]
+        #[case::uk_uncatalogued_code(Language::Uk, "cmn-CN", "cmn-CN")]
+        #[case::en_unknown_language(Language::En, "xx-YY", "xx")]
+        #[case::uk_unknown_language(Language::Uk, "xx-YY", "xx")]
+        fn reads_catalog_name_or_raw_code(
+            #[case] ui: Language,
+            #[case] locale: &str,
+            #[case] expected: &str,
+        ) {
+            install_language(ui);
+
+            assert_eq!(
+                super::super::language_display_name(&language_key(locale)),
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn names_unset_language(#[case] ui: Language) {
+            install_language(ui);
+
+            assert!(!super::super::language_display_name(&language_key("")).is_empty());
+        }
+    }
+
+    mod cache {
+        use super::*;
+
+        type Request = (&'static str, VoiceFilter, NamesLanguage);
+
+        fn first() -> Request {
+            (ENGINE, VoiceFilter::default(), NamesLanguage::En)
+        }
+
+        fn derivations_after(requests: Vec<Request>) -> usize {
+            let derivations = Cell::new(0);
+            let counting = |key: &str| {
+                derivations.set(derivations.get() + 1);
+                key.to_owned()
+            };
+            let catalog = Arc::new(vec![voice(ENGINE, "Fred", "en-US", VoiceGender::Male)]);
+            let mut cache = VoiceListingCache::default();
+            for (engine, filter, names) in requests {
+                cache.listing_named(&catalog, engine, &filter, names, counting);
+            }
+            derivations.get()
+        }
+
+        fn narrowed() -> VoiceFilter {
+            filtered("f", None, GenderFilter::All)
+        }
+
+        #[test]
+        fn reuses_listing_when_inputs_are_unchanged() {
+            assert_eq!(derivations_after(vec![first(), first()]), 1);
+        }
+
+        #[rstest]
+        #[case::filter(vec![first(), (ENGINE, narrowed(), NamesLanguage::En)])]
+        #[case::engine(vec![
+            first(),
+            ("piper", VoiceFilter::default(), NamesLanguage::En),
+            first(),
+        ])]
+        #[case::ui_language(vec![first(), (ENGINE, VoiceFilter::default(), NamesLanguage::Uk)])]
+        fn derives_again_when_input_changes(#[case] requests: Vec<Request>) {
+            assert_eq!(derivations_after(requests), 2);
+        }
+
+        #[test]
+        fn derives_again_when_catalog_is_replaced() {
+            let derivations = Cell::new(0);
+            let counting = |key: &str| {
+                derivations.set(derivations.get() + 1);
+                key.to_owned()
+            };
+            let catalog = Arc::new(vec![voice(ENGINE, "Fred", "en-US", VoiceGender::Male)]);
+            let replaced = Arc::new(catalog.as_ref().clone());
+            let filter = VoiceFilter::default();
+            let mut cache = VoiceListingCache::default();
+
+            cache.listing_named(&catalog, ENGINE, &filter, NamesLanguage::En, counting);
+            cache.listing_named(&replaced, ENGINE, &filter, NamesLanguage::En, counting);
+
+            assert_eq!(derivations.get(), 2);
+        }
     }
 }

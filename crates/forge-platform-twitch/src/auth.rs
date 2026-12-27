@@ -513,6 +513,22 @@ mod tests {
         assert!(body.contains("scopes="), "{body}");
     }
 
+    #[rstest::rstest]
+    #[case::advertised(7, Duration::from_secs(7))]
+    #[case::zero_clamped_to_minimum(0, Duration::from_secs(MIN_POLL_INTERVAL_SECS))]
+    #[tokio::test]
+    async fn start_paces_polls_at_advertised_interval(
+        #[case] advertised_secs: u64,
+        #[case] expected: Duration,
+    ) {
+        let server = MockServer::start().await;
+        mount_device(&server, 1800, advertised_secs).await;
+
+        let info = flow_at(&server).start().await.unwrap();
+
+        assert_eq!(info.poll_cadence.current(), expected);
+    }
+
     #[tokio::test]
     async fn start_maps_non_200_device_response_to_http_error() {
         let server = MockServer::start().await;

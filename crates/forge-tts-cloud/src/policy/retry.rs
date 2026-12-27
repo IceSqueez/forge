@@ -180,6 +180,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use forge_speech_types::VoiceId;
+    use rstest::rstest;
     use tokio::time::Instant;
 
     fn pcm() -> PcmBuffer {
@@ -244,195 +245,10 @@ mod tests {
         Err(TtsError::NetworkFailed("reset".into()))
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn first_success_returns_without_waiting() {
-        let script = Script::new(vec![]);
-        let started = Instant::now();
-        assert!(run(&script, RetryConfig::default()).await.is_ok());
-        assert_eq!(script.call_count(), 1);
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_attempt_is_capped_at_ten_seconds_by_default() {
-        for (attempt, timed_out) in [
-            (Duration::from_secs(10) - Duration::from_millis(1), false),
-            (Duration::from_secs(10) + Duration::from_millis(1), true),
-        ] {
-            let started = Instant::now();
-            let result = retry_synthesize(engine(), RetryConfig::default(), move || async move {
-                tokio::time::sleep(attempt).await;
-                Ok::<_, TtsError>(pcm())
-            })
-            .await;
-            if timed_out {
-                assert!(
-                    matches!(result, Err(TtsError::Timeout { ms: 10_000 })),
-                    "{result:?}"
-                );
-                assert_eq!(started.elapsed(), Duration::from_secs(10));
-            } else {
-                assert!(result.is_ok(), "{attempt:?}: {result:?}");
-            }
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_timed_out_attempt_is_not_retried() {
-        let calls = Arc::new(Mutex::new(0_usize));
-        let counted = Arc::clone(&calls);
-        let result = retry_synthesize(engine(), RetryConfig::default(), move || {
-            let counted = Arc::clone(&counted);
-            async move {
-                *counted.lock().unwrap() += 1;
-                std::future::pending::<Result<PcmBuffer, TtsError>>().await
-            }
-        })
-        .await;
-        assert!(matches!(result, Err(TtsError::Timeout { .. })));
-        assert_eq!(*calls.lock().unwrap(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn transient_failures_retry_on_the_backoff_schedule_then_surface() {
-        let script = Script::new(vec![network(), network(), network(), network()]);
-        let result = run(&script, RetryConfig::default()).await;
-        assert!(matches!(result, Err(TtsError::NetworkFailed(_))));
-        assert_eq!(script.gaps(), BACKOFF.to_vec());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn rate_limited_attempts_wait_the_longer_of_hint_and_backoff() {
-        let ms = Duration::from_millis;
-        let secs = Duration::from_secs;
-        for (hints, gaps) in [
-            (vec![0, 0], vec![ms(250), secs(1)]),
-            (vec![1, 1, 1], vec![secs(1), secs(1), secs(4)]),
-            (vec![2, 3], vec![secs(2), secs(3)]),
-            (vec![60], vec![secs(60)]),
-        ] {
-            let script = Script::new(hints.iter().map(|&h| rate_limited(h)).collect());
-            let cfg = RetryConfig {
-                total_budget: LONG_BUDGET,
-                ..RetryConfig::default()
-            };
-            let result = run(&script, cfg).await;
-            assert!(result.is_ok(), "hints {hints:?}: {result:?}");
-            assert_eq!(script.gaps(), gaps, "hints {hints:?}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_hint_over_the_wait_threshold_returns_rate_limited_at_once() {
-        let script = Script::new(vec![rate_limited(61)]);
-        let started = Instant::now();
-        let result = run(&script, RetryConfig::default()).await;
-        assert!(matches!(
-            result,
-            Err(TtsError::RateLimited {
-                retry_after_secs: 61
-            })
-        ));
-        assert_eq!(script.call_count(), 1);
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn rate_limit_retries_stop_after_max_retries_with_the_last_hint() {
-        let script = Script::new(vec![
-            rate_limited(1),
-            rate_limited(1),
-            rate_limited(1),
-            rate_limited(5),
-        ]);
-        let result = run(&script, RetryConfig::default()).await;
-        assert!(matches!(
-            result,
-            Err(TtsError::RateLimited {
-                retry_after_secs: 5
-            })
-        ));
-        assert_eq!(script.call_count(), 4);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn rate_limit_and_transient_failures_share_one_retry_budget() {
-        let script = Script::new(vec![rate_limited(1), network(), rate_limited(1), network()]);
-        let result = run(&script, RetryConfig::default()).await;
-        assert!(matches!(result, Err(TtsError::NetworkFailed(_))));
-        assert_eq!(script.call_count(), 4);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn permanent_failures_are_returned_without_a_retry() {
-        for failure in [
-            TtsError::AuthFailed {
-                reason: "bad key".into(),
-            },
-            TtsError::QuotaExceeded {
-                id: engine(),
-                detail: "monthly limit reached".into(),
-            },
-            TtsError::InvalidVoice {
-                id: VoiceId("nope".into()),
-            },
-        ] {
-            let label = failure.to_string();
-            let script = Script::new(vec![Err(failure)]);
-            let result = run(&script, RetryConfig::default()).await;
-            assert!(result.is_err(), "{label}");
-            assert_eq!(script.call_count(), 1, "{label}");
-        }
-    }
-
     fn paced(floor: Duration) -> (RetryConfig, Arc<SynthesisRateLimiter>) {
         let limiter = Arc::new(SynthesisRateLimiter::new());
         limiter.observe_remote_throttle_at(Instant::now().into_std(), floor);
         (RetryConfig::paced_by(Arc::clone(&limiter)), limiter)
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_provider_cool_down_is_sat_out_before_the_attempt_and_outside_its_window() {
-        let ms = Duration::from_millis;
-        let secs = Duration::from_secs;
-        for (floor, first_call) in [
-            (Duration::ZERO, Duration::ZERO),
-            (ms(1), ms(1)),
-            (secs(30), secs(30)),
-            (EXHAUSTED_THRESHOLD, EXHAUSTED_THRESHOLD),
-        ] {
-            let (cfg, _limiter) = paced(floor);
-            let cfg = RetryConfig {
-                total_budget: LONG_BUDGET,
-                ..cfg
-            };
-            let script = Script::new(vec![]);
-            let started = Instant::now();
-            let result = run(&script, cfg).await;
-            assert!(result.is_ok(), "{floor:?}: {result:?}");
-            let calls = script.calls.lock().unwrap().clone();
-            assert_eq!(calls.len(), 1, "{floor:?}");
-            assert_eq!(calls[0] - started, first_call, "{floor:?}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_cool_down_past_the_threshold_returns_its_ceiling_at_once() {
-        for (floor, expected) in [
-            (EXHAUSTED_THRESHOLD + Duration::from_millis(1), 61),
-            (Duration::from_millis(120_500), 121),
-        ] {
-            let (cfg, _limiter) = paced(floor);
-            let script = Script::new(vec![]);
-            let started = Instant::now();
-            let result = run(&script, cfg).await;
-            assert!(
-                matches!(result, Err(TtsError::RateLimited { retry_after_secs }) if retry_after_secs == expected),
-                "{floor:?}: {result:?}"
-            );
-            assert_eq!(script.call_count(), 0);
-            assert_eq!(started.elapsed(), Duration::ZERO);
-        }
     }
 
     async fn run_raising(
@@ -469,112 +285,367 @@ mod tests {
         .await
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_cool_down_raised_by_a_throttled_attempt_is_waited_once() {
-        let (_, limiter) = paced(Duration::ZERO);
-        let script = Script::new(vec![rate_limited(5)]);
-        let result = run_raising(&script, &limiter, Duration::from_secs(5)).await;
-        assert!(result.is_ok(), "{result:?}");
-        assert_eq!(script.gaps(), vec![Duration::from_secs(5)]);
+    mod attempt {
+        use super::*;
+
+        async fn run_lasting(attempt: Duration) -> Result<PcmBuffer, TtsError> {
+            retry_synthesize(engine(), RetryConfig::default(), move || async move {
+                tokio::time::sleep(attempt).await;
+                Ok::<_, TtsError>(pcm())
+            })
+            .await
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn first_success_returns_without_waiting() {
+            let script = Script::new(vec![]);
+            let started = Instant::now();
+
+            let result = run(&script, RetryConfig::default()).await;
+
+            assert!(result.is_ok());
+            assert_eq!(
+                (script.call_count(), started.elapsed()),
+                (1, Duration::ZERO)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn attempt_just_under_ten_seconds_succeeds() {
+            let result = run_lasting(Duration::from_secs(10) - Duration::from_millis(1)).await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn attempt_past_ten_seconds_times_out_at_ten_seconds() {
+            let started = Instant::now();
+
+            let result = run_lasting(Duration::from_secs(10) + Duration::from_millis(1)).await;
+
+            assert!(
+                matches!(result, Err(TtsError::Timeout { ms: 10_000 })),
+                "{result:?}"
+            );
+            assert_eq!(started.elapsed(), Duration::from_secs(10));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn timed_out_attempt_is_not_retried() {
+            let calls = Arc::new(Mutex::new(0_usize));
+            let counted = Arc::clone(&calls);
+            let result = retry_synthesize(engine(), RetryConfig::default(), move || {
+                let counted = Arc::clone(&counted);
+                async move {
+                    *counted.lock().unwrap() += 1;
+                    std::future::pending::<Result<PcmBuffer, TtsError>>().await
+                }
+            })
+            .await;
+
+            assert!(matches!(result, Err(TtsError::Timeout { .. })));
+            assert_eq!(*calls.lock().unwrap(), 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn total_budget_larger_than_attempt_timeout_does_not_extend_attempt() {
+            let cfg = RetryConfig {
+                total_budget: Duration::from_secs(25),
+                attempt_timeout: Duration::from_secs(4),
+                ..RetryConfig::default()
+            };
+
+            let result = retry_synthesize(engine(), cfg, || {
+                std::future::pending::<Result<PcmBuffer, TtsError>>()
+            })
+            .await;
+
+            assert!(
+                matches!(result, Err(TtsError::Timeout { ms: 4_000 })),
+                "{result:?}"
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_long_cool_down_raised_during_a_retry_ends_the_retries_at_once() {
-        let (_, limiter) = paced(Duration::ZERO);
-        let script = Script::new(vec![network()]);
-        let result = run_raising(&script, &limiter, Duration::from_secs(90)).await;
-        assert!(
-            matches!(
+    mod transient_failure {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn retries_on_backoff_schedule_then_surfaces() {
+            let script = Script::new(vec![network(), network(), network(), network()]);
+
+            let result = run(&script, RetryConfig::default()).await;
+
+            assert!(matches!(result, Err(TtsError::NetworkFailed(_))));
+            assert_eq!(script.gaps(), BACKOFF.to_vec());
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn shares_one_retry_count_with_rate_limits() {
+            let script = Script::new(vec![rate_limited(1), network(), rate_limited(1), network()]);
+
+            let result = run(&script, RetryConfig::default()).await;
+
+            assert!(matches!(result, Err(TtsError::NetworkFailed(_))));
+            assert_eq!(script.call_count(), 4);
+        }
+    }
+
+    mod permanent_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::auth_failed(TtsError::AuthFailed { reason: "bad key".into() })]
+        #[case::quota_exceeded(TtsError::QuotaExceeded {
+            id: engine(),
+            detail: "monthly limit reached".into(),
+        })]
+        #[case::invalid_voice(TtsError::InvalidVoice { id: VoiceId("nope".into()) })]
+        #[case::synthesis_failed(TtsError::SynthesisFailed {
+            id: engine(),
+            detail: "HTTP 400".into(),
+        })]
+        #[case::engine_unavailable(TtsError::EngineUnavailable {
+            id: engine(),
+            detail: "bad endpoint".into(),
+        })]
+        #[tokio::test(start_paused = true)]
+        async fn is_returned_without_retry(#[case] failure: TtsError) {
+            let script = Script::new(vec![Err(failure)]);
+
+            let result = run(&script, RetryConfig::default()).await;
+
+            assert!(result.is_err());
+            assert_eq!(script.call_count(), 1);
+        }
+    }
+
+    mod rate_limit {
+        use super::*;
+
+        fn ms(n: u64) -> Duration {
+            Duration::from_millis(n)
+        }
+
+        fn secs(n: u64) -> Duration {
+            Duration::from_secs(n)
+        }
+
+        #[rstest]
+        #[case::zero_hints_follow_backoff(vec![0, 0], vec![ms(250), secs(1)])]
+        #[case::short_hints_lose_to_longer_backoff(vec![1, 1, 1], vec![secs(1), secs(1), secs(4)])]
+        #[case::long_hints_beat_backoff(vec![2, 3], vec![secs(2), secs(3)])]
+        #[case::hint_at_wait_threshold(vec![60], vec![secs(60)])]
+        #[tokio::test(start_paused = true)]
+        async fn waits_longer_of_hint_and_backoff(
+            #[case] hints: Vec<u64>,
+            #[case] gaps: Vec<Duration>,
+        ) {
+            let script = Script::new(hints.iter().map(|&h| rate_limited(h)).collect());
+            let cfg = RetryConfig {
+                total_budget: LONG_BUDGET,
+                ..RetryConfig::default()
+            };
+
+            let result = run(&script, cfg).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(script.gaps(), gaps);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn hint_over_wait_threshold_returns_rate_limited_at_once() {
+            let script = Script::new(vec![rate_limited(61)]);
+            let started = Instant::now();
+
+            let result = run(&script, RetryConfig::default()).await;
+
+            assert!(matches!(
                 result,
                 Err(TtsError::RateLimited {
-                    retry_after_secs: 90
+                    retry_after_secs: 61
                 })
-            ),
-            "{result:?}"
-        );
-        assert_eq!(script.call_count(), 1);
-    }
+            ));
+            assert_eq!(
+                (script.call_count(), started.elapsed()),
+                (1, Duration::ZERO)
+            );
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn retries_share_one_total_budget_and_the_last_attempt_gets_only_what_is_left() {
-        let cfg = RetryConfig {
-            total_budget: Duration::from_secs(25),
-            ..RetryConfig::default()
-        };
-        let calls = Arc::new(Mutex::new(0_usize));
-        let counted = Arc::clone(&calls);
-        let started = Instant::now();
-        let result = retry_synthesize(engine(), cfg, move || {
-            let counted = Arc::clone(&counted);
-            async move {
-                *counted.lock().unwrap() += 1;
-                tokio::time::sleep(Duration::from_secs(9)).await;
-                Err::<PcmBuffer, _>(TtsError::NetworkFailed("reset".into()))
-            }
-        })
-        .await;
+        #[tokio::test(start_paused = true)]
+        async fn retries_stop_after_max_retries_with_last_hint() {
+            let script = Script::new(vec![
+                rate_limited(1),
+                rate_limited(1),
+                rate_limited(1),
+                rate_limited(5),
+            ]);
 
-        assert!(
-            matches!(result, Err(TtsError::Timeout { ms: 5_750 })),
-            "{result:?}"
-        );
-        assert_eq!(*calls.lock().unwrap(), 3);
-        assert_eq!(started.elapsed(), Duration::from_secs(25));
-    }
+            let result = run(&script, RetryConfig::default()).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn a_rate_limit_wait_past_the_budget_fails_at_once_without_sleeping() {
-        let cfg = RetryConfig {
-            total_budget: Duration::from_secs(25),
-            ..RetryConfig::default()
-        };
-        let started = Instant::now();
+            assert!(matches!(
+                result,
+                Err(TtsError::RateLimited {
+                    retry_after_secs: 5
+                })
+            ));
+            assert_eq!(script.call_count(), 4);
+        }
 
-        let result = retry_synthesize(EngineId("t".into()), cfg, || async {
-            Err(TtsError::RateLimited {
-                retry_after_secs: 40,
+        #[tokio::test(start_paused = true)]
+        async fn wait_past_total_budget_fails_at_once_without_sleeping() {
+            let cfg = RetryConfig {
+                total_budget: Duration::from_secs(25),
+                ..RetryConfig::default()
+            };
+            let started = Instant::now();
+
+            let result = retry_synthesize(engine(), cfg, || async {
+                Err(TtsError::RateLimited {
+                    retry_after_secs: 40,
+                })
             })
-        })
-        .await;
+            .await;
 
-        assert!(matches!(
-            result,
-            Err(TtsError::RateLimited {
-                retry_after_secs: 40
+            assert!(matches!(
+                result,
+                Err(TtsError::RateLimited {
+                    retry_after_secs: 40
+                })
+            ));
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+    }
+
+    mod provider_cool_down {
+        use super::*;
+
+        #[rstest]
+        #[case::none(Duration::ZERO)]
+        #[case::one_millisecond(Duration::from_millis(1))]
+        #[case::half_minute(Duration::from_secs(30))]
+        #[case::at_wait_threshold(EXHAUSTED_THRESHOLD)]
+        #[tokio::test(start_paused = true)]
+        async fn is_sat_out_before_first_attempt(#[case] floor: Duration) {
+            let (cfg, _limiter) = paced(floor);
+            let cfg = RetryConfig {
+                total_budget: LONG_BUDGET,
+                ..cfg
+            };
+            let script = Script::new(vec![]);
+            let started = Instant::now();
+
+            let result = run(&script, cfg).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            let calls = script.calls.lock().unwrap().clone();
+            assert_eq!(
+                calls.iter().map(|call| *call - started).collect::<Vec<_>>(),
+                [floor]
+            );
+        }
+
+        #[rstest]
+        #[case::one_millisecond_past(EXHAUSTED_THRESHOLD + Duration::from_millis(1), 61)]
+        #[case::two_minutes_and_fraction(Duration::from_millis(120_500), 121)]
+        #[tokio::test(start_paused = true)]
+        async fn past_wait_threshold_returns_its_ceiling_without_calling_engine(
+            #[case] floor: Duration,
+            #[case] expected: u64,
+        ) {
+            let (cfg, _limiter) = paced(floor);
+            let script = Script::new(vec![]);
+            let started = Instant::now();
+
+            let result = run(&script, cfg).await;
+
+            assert!(
+                matches!(result, Err(TtsError::RateLimited { retry_after_secs }) if retry_after_secs == expected),
+                "{result:?}"
+            );
+            assert_eq!(
+                (script.call_count(), started.elapsed()),
+                (0, Duration::ZERO)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn raised_by_throttled_attempt_is_waited_once() {
+            let (_, limiter) = paced(Duration::ZERO);
+            let script = Script::new(vec![rate_limited(5)]);
+
+            let result = run_raising(&script, &limiter, Duration::from_secs(5)).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(script.gaps(), vec![Duration::from_secs(5)]);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn long_one_raised_during_retry_ends_retries_at_once() {
+            let (_, limiter) = paced(Duration::ZERO);
+            let script = Script::new(vec![network()]);
+
+            let result = run_raising(&script, &limiter, Duration::from_secs(90)).await;
+
+            assert!(
+                matches!(
+                    result,
+                    Err(TtsError::RateLimited {
+                        retry_after_secs: 90
+                    })
+                ),
+                "{result:?}"
+            );
+            assert_eq!(script.call_count(), 1);
+        }
+    }
+
+    mod total_budget {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn last_attempt_gets_only_what_is_left() {
+            let cfg = RetryConfig {
+                total_budget: Duration::from_secs(25),
+                ..RetryConfig::default()
+            };
+            let calls = Arc::new(Mutex::new(0_usize));
+            let counted = Arc::clone(&calls);
+            let started = Instant::now();
+
+            let result = retry_synthesize(engine(), cfg, move || {
+                let counted = Arc::clone(&counted);
+                async move {
+                    *counted.lock().unwrap() += 1;
+                    tokio::time::sleep(Duration::from_secs(9)).await;
+                    Err::<PcmBuffer, _>(TtsError::NetworkFailed("reset".into()))
+                }
             })
-        ));
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
+            .await;
 
-    #[tokio::test(start_paused = true)]
-    async fn an_empty_total_budget_fails_without_calling_the_engine() {
-        let cfg = RetryConfig {
-            total_budget: Duration::ZERO,
-            ..RetryConfig::default()
-        };
-        let script = Script::new(vec![]);
-        let result = run(&script, cfg).await;
-        assert!(
-            matches!(result, Err(TtsError::Timeout { ms: 0 })),
-            "{result:?}"
-        );
-        assert_eq!(script.call_count(), 0);
-    }
+            assert!(
+                matches!(result, Err(TtsError::Timeout { ms: 5_750 })),
+                "{result:?}"
+            );
+            assert_eq!(*calls.lock().unwrap(), 3);
+            assert_eq!(started.elapsed(), Duration::from_secs(25));
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_budget_larger_than_the_attempt_timeout_does_not_extend_the_attempt() {
-        let cfg = RetryConfig {
-            total_budget: Duration::from_secs(25),
-            attempt_timeout: Duration::from_secs(4),
-            ..RetryConfig::default()
-        };
-        let result = retry_synthesize(engine(), cfg, || {
-            std::future::pending::<Result<PcmBuffer, TtsError>>()
-        })
-        .await;
-        assert!(
-            matches!(result, Err(TtsError::Timeout { ms: 4_000 })),
-            "{result:?}"
-        );
+        #[tokio::test(start_paused = true)]
+        async fn empty_budget_fails_without_calling_engine() {
+            let cfg = RetryConfig {
+                total_budget: Duration::ZERO,
+                ..RetryConfig::default()
+            };
+            let script = Script::new(vec![]);
+
+            let result = run(&script, cfg).await;
+
+            assert!(
+                matches!(result, Err(TtsError::Timeout { ms: 0 })),
+                "{result:?}"
+            );
+            assert_eq!(script.call_count(), 0);
+        }
     }
 }

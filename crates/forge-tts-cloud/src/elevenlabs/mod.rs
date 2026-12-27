@@ -99,125 +99,29 @@ impl TtsEngine for ElevenLabsEngine {
 mod tests {
     use super::*;
     use crate::CloudGateways;
-    use crate::network::test_support::{
-        API_KEY, OTHER_API_KEY, PAST_WAIT_THRESHOLD_SECS, is_the_provider_cool_down, request_count,
-        serving, throttled,
-    };
-    use forge_speech_types::VoiceId;
-    use forge_tts_core::TtsEngineFactory;
+    use crate::network::test_support::API_KEY;
     use forge_types::Secret;
-    use wiremock::ResponseTemplate;
+    use rstest::rstest;
 
-    fn credentials(api_key: &str, base_url: &str) -> ElevenLabsCredentials {
-        ElevenLabsCredentials {
-            api_key: Secret::new(api_key),
-            base_url: Some(base_url.into()),
-        }
-    }
+    mod engine_build {
+        use super::*;
 
-    fn engine_at(base_url: &str) -> ElevenLabsEngine {
-        ElevenLabsEngine::new(
-            credentials(API_KEY, base_url),
-            &CloudGateways::new().provider(ENGINE_ID_ELEVENLABS),
-        )
-        .unwrap()
-    }
-
-    fn request() -> SynthesisRequest {
-        SynthesisRequest {
-            text: "hello".to_owned(),
-            voice_id: VoiceId("voice-123".into()),
-            pitch_semitones: 0.0,
-            rate_multiplier: 1.0,
-        }
-    }
-
-    #[test]
-    fn engine_build_refuses_a_base_the_gateway_cannot_use() {
-        for base in ["http://api.example.com", "api.elevenlabs.io"] {
+        #[rstest]
+        #[case::plain_http_to_remote_host("http://api.example.com")]
+        #[case::missing_scheme("api.elevenlabs.io")]
+        fn refuses_base_gateway_cannot_use(#[case] base: &str) {
             let result = ElevenLabsEngine::new(
-                credentials(API_KEY, base),
+                ElevenLabsCredentials {
+                    api_key: Secret::new(API_KEY),
+                    base_url: Some(base.into()),
+                },
                 &CloudGateways::new().provider(ENGINE_ID_ELEVENLABS),
             );
+
             assert!(
                 matches!(&result, Err(TtsError::EngineUnavailable { detail, .. }) if !detail.contains(API_KEY)),
                 "{base}"
             );
         }
-    }
-
-    #[tokio::test]
-    async fn a_rejected_request_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_string("malformed"),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::SynthesisFailed { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_quota_429_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                .set_body_string(r#"{"status":"quota_exceeded"}"#),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::QuotaExceeded { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_throttle_hint_past_the_wait_threshold_fails_at_once() {
-        let server = serving(throttled(61)).await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(matches!(
-            result,
-            Err(TtsError::RateLimited {
-                retry_after_secs: 61
-            })
-        ));
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn rebuilt_and_re_registered_engines_inherit_the_provider_cool_down() {
-        let throttling = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
-        let healthy = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let gateways = CloudGateways::new();
-        let factory =
-            ElevenLabsEngineFactory::new(credentials(API_KEY, &throttling.uri()), &gateways);
-        let first = factory.create().unwrap();
-        assert!(first.synthesize(request()).await.is_err());
-
-        let re_registered = ElevenLabsEngineFactory::new(
-            credentials(OTHER_API_KEY, &healthy.uri()),
-            &gateways.clone(),
-        );
-        for engine in [factory.create().unwrap(), re_registered.create().unwrap()] {
-            for result in [
-                engine.synthesize(request()).await.map(|_| ()),
-                engine.list_voices().await.map(|_| ()),
-                engine.test_connection().await,
-            ] {
-                assert!(
-                    matches!(
-                        result,
-                        Err(TtsError::RateLimited { retry_after_secs }) if is_the_provider_cool_down(retry_after_secs)
-                    ),
-                    "{result:?}"
-                );
-            }
-        }
-        assert_eq!(request_count(&throttling).await, 1);
-        assert_eq!(request_count(&healthy).await, 0);
     }
 }

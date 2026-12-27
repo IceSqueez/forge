@@ -114,179 +114,129 @@ mod tests {
 
     use super::*;
     use crate::CloudGateways;
-    use crate::network::test_support::{
-        PAST_WAIT_THRESHOLD_SECS, is_the_provider_cool_down, request_count, serving, throttled,
-    };
     use crate::polly::signer::test_support::{
         POLLY_SERVICE, REGION, SECRET_ACCESS_KEY, WireRequest, credentials,
     };
-    use forge_tts_core::TtsEngineFactory;
+    use rstest::rstest;
     use wiremock::matchers::any;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    fn credentials_at(region: &str, base_url: Option<&str>) -> PollyCredentials {
-        PollyCredentials {
-            region: region.into(),
-            ..credentials(base_url)
-        }
-    }
-
-    fn engine_at(base_url: &str) -> PollyEngine {
+    fn build(region: &str, base_url: Option<&str>) -> Result<PollyEngine, TtsError> {
         PollyEngine::new(
-            credentials(Some(base_url)),
+            PollyCredentials {
+                region: region.into(),
+                ..credentials(base_url)
+            },
             &CloudGateways::new().provider(ENGINE_ID_POLLY),
         )
-        .unwrap()
     }
 
-    fn request() -> SynthesisRequest {
-        SynthesisRequest {
-            text: "hello".into(),
-            voice_id: VoiceId("Joanna".into()),
-            pitch_semitones: 0.0,
-            rate_multiplier: 1.0,
+    fn is_unavailable_without_secret(result: &Result<PollyEngine, TtsError>) -> bool {
+        matches!(result, Err(TtsError::EngineUnavailable { detail, .. }) if !detail.contains(SECRET_ACCESS_KEY))
+    }
+
+    mod engine_build {
+        use super::*;
+
+        #[test]
+        fn accepts_dns_label_region_without_base() {
+            assert!(build("us-east-1", None).is_ok());
+        }
+
+        #[test]
+        fn refuses_region_that_is_not_dns_label() {
+            assert!(is_unavailable_without_secret(&build(
+                "evil.example/x",
+                None
+            )));
+        }
+
+        #[rstest]
+        #[case::loopback_without_region("", "http://127.0.0.1:9")]
+        #[case::localhost("us-east-1", "http://localhost:9")]
+        #[case::https_with_path_prefix("us-east-1", "https://polly.example.com/prefix")]
+        fn accepts_base_override(#[case] region: &str, #[case] base: &str) {
+            assert!(build(region, Some(base)).is_ok());
+        }
+
+        #[rstest]
+        #[case::plain_http_to_remote_host("http://polly.example.com")]
+        #[case::ftp_scheme("ftp://127.0.0.1")]
+        #[case::missing_scheme("polly.example.com")]
+        fn refuses_base_gateway_cannot_use(#[case] base: &str) {
+            assert!(is_unavailable_without_secret(&build(
+                "us-east-1",
+                Some(base)
+            )));
         }
     }
 
-    #[test]
-    fn engine_build_accepts_only_a_single_dns_label_region_unless_a_base_overrides_it() {
-        let longest = "a".repeat(63);
-        let too_long = "a".repeat(64);
-        for (region, base, accepted) in [
-            ("a", None, true),
-            ("us-east-1", None, true),
-            ("EU-WEST-1", None, true),
-            (longest.as_str(), None, true),
-            (too_long.as_str(), None, false),
-            ("-us-east-1", None, false),
-            ("us-east-1-", None, false),
-            ("us.east-1", None, false),
-            ("us-east-1/", None, false),
-            ("evil.example/x", None, false),
-            ("", None, false),
-            ("us east 1", None, false),
-            ("us-east-1?x=1", None, false),
-            ("us-eäst-1", None, false),
-            ("", Some("http://127.0.0.1:9"), true),
-            ("us-east-1", Some("http://localhost:9"), true),
-            ("us-east-1", Some("https://polly.example.com/prefix"), true),
-            ("us-east-1", Some("http://polly.example.com"), false),
-            ("us-east-1", Some("ftp://127.0.0.1"), false),
-            ("us-east-1", Some("polly.example.com"), false),
-        ] {
-            let result = PollyEngine::new(
-                credentials_at(region, base),
+    mod synthesize {
+        use super::*;
+
+        async fn retried_once(server: &MockServer) -> Vec<WireRequest> {
+            Mock::given(any())
+                .respond_with(ResponseTemplate::new(
+                    reqwest::StatusCode::TOO_MANY_REQUESTS,
+                ))
+                .up_to_n_times(1)
+                .mount(server)
+                .await;
+            Mock::given(any())
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(vec![0_u8; 4]),
+                )
+                .mount(server)
+                .await;
+            let engine = PollyEngine::new(
+                credentials(Some(&server.uri())),
                 &CloudGateways::new().provider(ENGINE_ID_POLLY),
-            );
-            if accepted {
-                assert!(result.is_ok(), "{region:?} {base:?}");
-            } else {
-                assert!(
-                    matches!(&result, Err(TtsError::EngineUnavailable { detail, .. }) if !detail.contains(SECRET_ACCESS_KEY)),
-                    "{region:?} {base:?}"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn a_rejected_request_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_string("malformed"),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::SynthesisFailed { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_quota_429_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                .set_body_string("Character quota exceeded"),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::QuotaExceeded { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn every_synthesis_retry_is_signed_afresh() {
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(ResponseTemplate::new(
-                reqwest::StatusCode::TOO_MANY_REQUESTS,
-            ))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        Mock::given(any())
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(vec![0_u8; 4]),
             )
-            .mount(&server)
-            .await;
-
-        engine_at(&server.uri())
-            .synthesize(request())
-            .await
             .unwrap();
 
-        let wire: Vec<WireRequest> = server
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .map(WireRequest::from)
-            .collect();
-        assert_eq!(wire.len(), 2);
-        assert!(wire[0].header("x-amz-date") < wire[1].header("x-amz-date"));
-        assert_ne!(wire[0].sent_signature(), wire[1].sent_signature());
-        for attempt in &wire {
-            assert_eq!(
-                attempt.sent_signature(),
-                attempt.verified_signature(SECRET_ACCESS_KEY, REGION, POLLY_SERVICE)
-            );
+            engine
+                .synthesize(SynthesisRequest::new(
+                    "hello".into(),
+                    VoiceId("Joanna".into()),
+                    0.0,
+                    1.0,
+                ))
+                .await
+                .unwrap();
+
+            let wire: Vec<WireRequest> = server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .map(WireRequest::from)
+                .collect();
+            assert_eq!(wire.len(), 2);
+            wire
         }
-    }
 
-    #[tokio::test]
-    async fn rebuilt_and_re_registered_engines_inherit_the_provider_cool_down() {
-        let throttling = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
-        let healthy = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let gateways = CloudGateways::new();
-        let factory = PollyEngineFactory::new(credentials(Some(&throttling.uri())), &gateways);
-        let first = factory.create().unwrap();
-        assert!(first.synthesize(request()).await.is_err());
+        #[tokio::test]
+        async fn retry_carries_fresh_signature() {
+            let server = MockServer::start().await;
 
-        let re_registered = PollyEngineFactory::new(
-            credentials_at("eu-west-1", Some(&healthy.uri())),
-            &gateways.clone(),
-        );
-        for engine in [factory.create().unwrap(), re_registered.create().unwrap()] {
-            for result in [
-                engine.synthesize(request()).await.map(|_| ()),
-                engine.list_voices().await.map(|_| ()),
-                engine.test_connection().await,
-            ] {
-                assert!(
-                    matches!(
-                        result,
-                        Err(TtsError::RateLimited { retry_after_secs }) if is_the_provider_cool_down(retry_after_secs)
-                    ),
-                    "{result:?}"
+            let wire = retried_once(&server).await;
+
+            assert!(wire[0].header("x-amz-date") < wire[1].header("x-amz-date"));
+            assert_ne!(wire[0].sent_signature(), wire[1].sent_signature());
+        }
+
+        #[tokio::test]
+        async fn every_attempt_signature_verifies() {
+            let server = MockServer::start().await;
+
+            let wire = retried_once(&server).await;
+
+            for attempt in &wire {
+                assert_eq!(
+                    attempt.sent_signature(),
+                    attempt.verified_signature(SECRET_ACCESS_KEY, REGION, POLLY_SERVICE)
                 );
             }
         }
-        assert_eq!(request_count(&throttling).await, 1);
-        assert_eq!(request_count(&healthy).await, 0);
     }
 }

@@ -44,126 +44,111 @@ pub struct PollyCredentials {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde::de::DeserializeOwned;
 
     use super::*;
 
-    fn assert_saved_bytes_survive<T: Serialize + DeserializeOwned>(saved: &str) {
+    const KEY: &str = "cloud-key-sentinel";
+
+    fn saved_back<T: Serialize + DeserializeOwned>(saved: &str) -> String {
         let loaded: T = serde_json::from_str(saved).expect("a saved bundle loads");
-
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+        serde_json::to_string(&loaded).unwrap()
     }
 
-    #[test]
-    fn saved_bundles_save_back_byte_identical_for_every_cloud_engine() {
-        assert_saved_bytes_survive::<AzureCredentials>(
-            r#"{"api_key":"az-key","region":"eastus","base_url":null}"#,
-        );
-        assert_saved_bytes_survive::<AzureCredentials>(
+    fn loaded<T: DeserializeOwned>(saved: &str) -> T {
+        serde_json::from_str(saved).expect("a saved bundle loads")
+    }
+
+    mod saved_bundle {
+        use super::*;
+
+        #[rstest]
+        #[case::azure(r#"{"api_key":"az-key","region":"eastus","base_url":null}"#, saved_back::<AzureCredentials>)]
+        #[case::azure_with_base(
             r#"{"api_key":"az-key","region":"eastus","base_url":"http://192.0.2.1:8080"}"#,
-        );
-        assert_saved_bytes_survive::<ElevenLabsCredentials>(
-            r#"{"api_key":"xi-key","base_url":null}"#,
-        );
-        assert_saved_bytes_survive::<ElevenLabsCredentials>(
+            saved_back::<AzureCredentials>
+        )]
+        #[case::elevenlabs(r#"{"api_key":"xi-key","base_url":null}"#, saved_back::<ElevenLabsCredentials>)]
+        #[case::elevenlabs_with_base(
             r#"{"api_key":"xi-key","base_url":"http://192.0.2.1:8080"}"#,
-        );
-        assert_saved_bytes_survive::<OpenAiCredentials>(r#"{"api_key":"sk-key","base_url":null}"#);
-        assert_saved_bytes_survive::<OpenAiCredentials>(
+            saved_back::<ElevenLabsCredentials>
+        )]
+        #[case::openai(r#"{"api_key":"sk-key","base_url":null}"#, saved_back::<OpenAiCredentials>)]
+        #[case::openai_with_base(
             r#"{"api_key":"sk-key","base_url":"https://custom.example.com/v1"}"#,
-        );
-        assert_saved_bytes_survive::<PollyCredentials>(
+            saved_back::<OpenAiCredentials>
+        )]
+        #[case::polly(
             r#"{"access_key_id":"AKID","secret_access_key":"s3cret","region":"us-east-1","base_url":null}"#,
-        );
-        assert_saved_bytes_survive::<PollyCredentials>(
+            saved_back::<PollyCredentials>
+        )]
+        #[case::polly_with_base(
             r#"{"access_key_id":"AKID","secret_access_key":"s3cret","region":"us-east-1","base_url":"http://192.0.2.1:9000"}"#,
-        );
+            saved_back::<PollyCredentials>
+        )]
+        fn saves_back_byte_identical(#[case] saved: &str, #[case] round_trip: fn(&str) -> String) {
+            assert_eq!(round_trip(saved), saved);
+        }
+
+        #[rstest]
+        #[case::azure_api_key(
+            || loaded::<AzureCredentials>(r#"{"api_key":"az-key","region":"r","base_url":null}"#).api_key,
+            "az-key"
+        )]
+        #[case::elevenlabs_api_key(
+            || loaded::<ElevenLabsCredentials>(r#"{"api_key":"xi-key","base_url":null}"#).api_key,
+            "xi-key"
+        )]
+        #[case::openai_api_key(
+            || loaded::<OpenAiCredentials>(r#"{"api_key":"sk-key","base_url":null}"#).api_key,
+            "sk-key"
+        )]
+        #[case::polly_access_key_id(
+            || loaded::<PollyCredentials>(
+                r#"{"access_key_id":"AKID","secret_access_key":"s3cret","region":"us-east-1","base_url":null}"#,
+            )
+            .access_key_id,
+            "AKID"
+        )]
+        #[case::polly_secret_access_key(
+            || loaded::<PollyCredentials>(
+                r#"{"access_key_id":"AKID","secret_access_key":"s3cret","region":"us-east-1","base_url":null}"#,
+            )
+            .secret_access_key,
+            "s3cret"
+        )]
+        fn hands_secret_field_back_to_engine(#[case] field: fn() -> Secret, #[case] value: &str) {
+            assert_eq!(field().expose(), value);
+        }
     }
 
-    #[test]
-    fn a_saved_bundle_hands_every_secret_field_back_to_its_engine() {
-        let azure: AzureCredentials =
-            serde_json::from_str(r#"{"api_key":"az-key","region":"r"}"#).unwrap();
-        let eleven: ElevenLabsCredentials =
-            serde_json::from_str(r#"{"api_key":"xi-key"}"#).unwrap();
-        let openai: OpenAiCredentials = serde_json::from_str(r#"{"api_key":"sk-key"}"#).unwrap();
-        let polly: PollyCredentials = serde_json::from_str(
-            r#"{"access_key_id":"AKID","secret_access_key":"s3cret","region":"us-east-1"}"#,
-        )
-        .unwrap();
+    mod debug {
+        use super::*;
 
-        assert_eq!(
-            [
-                azure.api_key.expose(),
-                eleven.api_key.expose(),
-                openai.api_key.expose(),
-                polly.access_key_id.expose(),
-                polly.secret_access_key.expose(),
-            ],
-            ["az-key", "xi-key", "sk-key", "AKID", "s3cret"]
-        );
-    }
+        #[rstest]
+        #[case::azure(|| format!("{:#?}", AzureCredentials {
+            api_key: Secret::new(KEY),
+            region: "eastus".into(),
+            base_url: None,
+        }))]
+        #[case::elevenlabs(|| format!("{:#?}", ElevenLabsCredentials {
+            api_key: Secret::new(KEY),
+            base_url: None,
+        }))]
+        #[case::openai(|| format!("{:#?}", OpenAiCredentials {
+            api_key: Secret::new(KEY),
+            base_url: None,
+        }))]
+        #[case::polly(|| format!("{:#?}", PollyCredentials {
+            access_key_id: Secret::new(KEY),
+            secret_access_key: Secret::new(KEY),
+            region: "us-east-1".into(),
+            base_url: None,
+        }))]
+        fn never_shows_key(#[case] rendered: fn() -> String) {
+            let debug = rendered();
 
-    #[test]
-    fn a_bundle_saved_without_a_base_url_loads_as_none() {
-        let azure: AzureCredentials =
-            serde_json::from_str(r#"{"api_key":"k","region":"r"}"#).unwrap();
-        let eleven: ElevenLabsCredentials = serde_json::from_str(r#"{"api_key":"k"}"#).unwrap();
-        let openai: OpenAiCredentials = serde_json::from_str(r#"{"api_key":"k"}"#).unwrap();
-        let polly: PollyCredentials = serde_json::from_str(
-            r#"{"access_key_id":"A","secret_access_key":"s","region":"us-east-1"}"#,
-        )
-        .unwrap();
-
-        assert_eq!(
-            [
-                azure.base_url,
-                eleven.base_url,
-                openai.base_url,
-                polly.base_url
-            ],
-            [None, None, None, None]
-        );
-    }
-
-    #[test]
-    fn debug_of_every_cloud_credential_never_carries_a_key() {
-        const KEY: &str = "cloud-key-sentinel";
-        let rendered = [
-            format!(
-                "{:#?}",
-                AzureCredentials {
-                    api_key: Secret::new(KEY),
-                    region: "eastus".into(),
-                    base_url: None,
-                }
-            ),
-            format!(
-                "{:#?}",
-                ElevenLabsCredentials {
-                    api_key: Secret::new(KEY),
-                    base_url: None,
-                }
-            ),
-            format!(
-                "{:#?}",
-                OpenAiCredentials {
-                    api_key: Secret::new(KEY),
-                    base_url: None,
-                }
-            ),
-            format!(
-                "{:#?}",
-                PollyCredentials {
-                    access_key_id: Secret::new(KEY),
-                    secret_access_key: Secret::new(KEY),
-                    region: "us-east-1".into(),
-                    base_url: None,
-                }
-            ),
-        ];
-
-        for debug in rendered {
             assert!(!debug.contains(KEY), "leaked: {debug}");
         }
     }

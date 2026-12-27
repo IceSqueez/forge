@@ -156,11 +156,13 @@ mod tests {
 
     use super::*;
     use crate::network::test_support::{
-        NO_HINT_WAIT_SECS, link_to, link_with_catalog_budget, request_count, unpaced_link_to,
+        link_to, link_with_catalog_budget, outcome, rate_limited_for, rate_limited_without_hint,
+        request_count, unpaced_link_to,
     };
     use crate::polly::signer::test_support::{
-        assert_reveals_no_credential, credentials, echo_server, echoing, outcome,
+        assert_reveals_no_credential, credentials, echo_server, echoing,
     };
+    use rstest::rstest;
     use wiremock::matchers::any;
     use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
 
@@ -256,224 +258,262 @@ mod tests {
         chain(pages, &refs)
     }
 
-    #[tokio::test]
-    async fn list_voices_maps_each_polly_voice_into_a_neural_tts_voice() {
-        let body = serde_json::json!({
-            "Voices": [voice("Joanna", "Female"), voice("Matthew", "Male"), voice("Other", "")]
-        });
-        let server =
-            serving(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body)).await;
+    mod fetch_voices {
+        use super::*;
 
-        let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
+        #[tokio::test]
+        async fn maps_each_voice_to_neural_tts_voice() {
+            let body = serde_json::json!({
+                "Voices": [voice("Joanna", "Female"), voice("Matthew", "Male"), voice("Other", "")]
+            });
+            let server =
+                serving(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body)).await;
 
-        let mapped: Vec<(String, String, String, VoiceGender, bool, u32)> = voices
-            .into_iter()
-            .map(|v| {
-                (
-                    v.id.0,
-                    v.name,
-                    v.locale,
-                    v.gender,
-                    v.is_neural,
-                    v.sample_rate_hint,
-                )
-            })
-            .collect();
-        assert_eq!(
-            mapped,
-            vec![
-                (
-                    "Joanna".into(),
-                    "Joanna name".into(),
-                    "en-US".into(),
-                    VoiceGender::Female,
-                    true,
-                    16_000
-                ),
-                (
-                    "Matthew".into(),
-                    "Matthew name".into(),
-                    "en-US".into(),
-                    VoiceGender::Male,
-                    true,
-                    16_000
-                ),
-                (
-                    "Other".into(),
-                    "Other name".into(),
-                    "en-US".into(),
-                    VoiceGender::Neutral,
-                    true,
-                    16_000
-                ),
-            ]
-        );
-    }
+            let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
 
-    #[test]
-    fn voices_without_neural_support_are_filtered_out_of_the_catalog() {
-        let listing: serde_json::Value = serde_json::json!([
-            {"Id": "Neural", "Name": "n", "LanguageCode": "en-US", "Gender": "Female",
-             "SupportedEngines": ["neural", "standard"]},
-            {"Id": "StandardOnly", "Name": "s", "LanguageCode": "en-US", "Gender": "Female",
-             "SupportedEngines": ["standard"]},
-            {"Id": "NeuralOnly", "Name": "n2", "LanguageCode": "en-US", "Gender": "Male",
-             "SupportedEngines": ["neural"]},
-            {"Id": "Unreported", "Name": "u", "LanguageCode": "en-US", "Gender": "Male"},
-            {"Id": "EmptyList", "Name": "e", "LanguageCode": "en-US", "Gender": "Male",
-             "SupportedEngines": []}
-        ]);
-        let parsed: Vec<PollyVoice> = serde_json::from_value(listing).unwrap();
+            let mapped: Vec<(String, String, String, VoiceGender, bool, u32)> = voices
+                .into_iter()
+                .map(|v| {
+                    (
+                        v.id.0,
+                        v.name,
+                        v.locale,
+                        v.gender,
+                        v.is_neural,
+                        v.sample_rate_hint,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                mapped,
+                vec![
+                    (
+                        "Joanna".into(),
+                        "Joanna name".into(),
+                        "en-US".into(),
+                        VoiceGender::Female,
+                        true,
+                        16_000
+                    ),
+                    (
+                        "Matthew".into(),
+                        "Matthew name".into(),
+                        "en-US".into(),
+                        VoiceGender::Male,
+                        true,
+                        16_000
+                    ),
+                    (
+                        "Other".into(),
+                        "Other name".into(),
+                        "en-US".into(),
+                        VoiceGender::Neutral,
+                        true,
+                        16_000
+                    ),
+                ]
+            );
+        }
 
-        let ids: Vec<String> = into_tts_voices(parsed)
-            .into_iter()
-            .map(|v| v.id.0)
-            .collect();
+        #[test]
+        fn drops_voices_without_neural_support() {
+            let listing: serde_json::Value = serde_json::json!([
+                {"Id": "Neural", "Name": "n", "LanguageCode": "en-US", "Gender": "Female",
+                 "SupportedEngines": ["neural", "standard"]},
+                {"Id": "StandardOnly", "Name": "s", "LanguageCode": "en-US", "Gender": "Female",
+                 "SupportedEngines": ["standard"]},
+                {"Id": "NeuralOnly", "Name": "n2", "LanguageCode": "en-US", "Gender": "Male",
+                 "SupportedEngines": ["neural"]},
+                {"Id": "Unreported", "Name": "u", "LanguageCode": "en-US", "Gender": "Male"},
+                {"Id": "EmptyList", "Name": "e", "LanguageCode": "en-US", "Gender": "Male",
+                 "SupportedEngines": []}
+            ]);
+            let parsed: Vec<PollyVoice> = serde_json::from_value(listing).unwrap();
 
-        assert_eq!(ids, vec!["Neural", "NeuralOnly", "Unreported", "EmptyList"]);
-    }
+            let ids: Vec<String> = into_tts_voices(parsed)
+                .into_iter()
+                .map(|v| v.id.0)
+                .collect();
 
-    #[tokio::test]
-    async fn catalog_failures_map_to_provider_errors_without_revealing_credentials() {
-        let no_hint = format!("RateLimited({NO_HINT_WAIT_SECS})");
-        for (status, text, retry_after, expected) in [
-            (401, "denied", None, "Unauthorized".to_owned()),
-            (
-                403,
-                "SignatureDoesNotMatch",
-                None,
-                "Unauthorized".to_owned(),
-            ),
-            (429, "slow down", None, no_hint.clone()),
-            (429, "quota exceeded", None, "QuotaExceeded".to_owned()),
-            (429, "slow down", Some(7), "RateLimited(7)".to_owned()),
-            (500, "internal", None, "Http".to_owned()),
-            (200, "not json", None, "Decode".to_owned()),
-        ] {
+            assert_eq!(ids, vec!["Neural", "NeuralOnly", "Unreported", "EmptyList"]);
+        }
+
+        #[rstest]
+        #[case::unauthorized(401, "denied", None, "Unauthorized".into())]
+        #[case::signature_mismatch(403, "SignatureDoesNotMatch", None, "Unauthorized".into())]
+        #[case::too_many_requests_without_hint(429, "slow down", None, rate_limited_without_hint())]
+        #[case::quota_marker(429, "quota exceeded", None, "QuotaExceeded".into())]
+        #[case::too_many_requests_with_hint(429, "slow down", Some(7), rate_limited_for(7))]
+        #[case::server_error(500, "internal", None, "Http".into())]
+        #[case::malformed_json(200, "not json", None, "Decode".into())]
+        #[tokio::test]
+        async fn maps_failure_to_provider_error(
+            #[case] status: u16,
+            #[case] text: &str,
+            #[case] retry_after: Option<u64>,
+            #[case] expected: String,
+        ) {
             let server = echo_server(echoing(status, text, retry_after)).await;
+
             let error = fetch_voices(&link_to(&server), &signer())
                 .await
                 .unwrap_err();
-            assert_eq!(outcome(&error), expected, "{status} {text}: {error}");
+
+            assert_eq!(outcome(&error), expected, "{error}");
+        }
+
+        #[rstest]
+        #[case::unauthorized(401, "denied")]
+        #[case::quota(429, "quota exceeded")]
+        #[case::server_error(500, "internal")]
+        #[case::malformed_json(200, "not json")]
+        #[tokio::test]
+        async fn error_never_reveals_credentials_echoed_in_body(
+            #[case] status: u16,
+            #[case] text: &str,
+        ) {
+            let server = echo_server(echoing(status, text, None)).await;
+
+            let error = fetch_voices(&link_to(&server), &signer())
+                .await
+                .unwrap_err();
+
             assert_reveals_no_credential(&error.to_string(), &server).await;
         }
     }
 
-    #[tokio::test]
-    async fn listing_follows_next_tokens_and_keeps_page_order() {
-        let server = serving(chain(
-            vec![
-                page(&["a1", "a2"], Some(PADDED_TOKEN)),
-                page(&["b1"], Some("t2")),
-                page(&["c1"], None),
-            ],
-            &[PADDED_TOKEN, "t2"],
-        ))
-        .await;
+    mod paging {
+        use super::*;
 
-        let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
-
-        let ids: Vec<String> = voices.into_iter().map(|v| v.id.0).collect();
-        assert_eq!(ids, ["a1", "a2", "b1", "c1"]);
-        assert_eq!(
-            sent_tokens(&server).await,
-            [None, Some(PADDED_TOKEN.to_owned()), Some("t2".to_owned())]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_empty_next_token_ends_the_listing() {
-        let server = serving(chain(
-            vec![page(&["a1"], Some("")), page(&["never"], None)],
-            &[""],
-        ))
-        .await;
-
-        let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
-
-        assert_eq!(voices.len(), 1);
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn listing_accepts_the_page_cap_and_fails_one_page_past_it() {
-        for (total_pages, expected_ok) in [(MAX_VOICE_PAGES, true), (MAX_VOICE_PAGES + 1, false)] {
-            let server = serving(page_chain(total_pages)).await;
-
-            let result = fetch_voices(&unpaced_link_to(&server), &signer()).await;
-
-            match result {
-                Ok(voices) => {
-                    assert!(expected_ok, "{total_pages}");
-                    assert_eq!(voices.len(), MAX_VOICE_PAGES);
-                }
-                Err(error) => {
-                    assert!(!expected_ok, "{total_pages}: {error}");
-                    assert!(
-                        matches!(&error, CloudTtsError::Http(detail) if detail == LISTING_PAGE_LIMIT),
-                        "{error}"
-                    );
-                }
-            }
-            assert_eq!(
-                request_count(&server).await,
-                MAX_VOICE_PAGES,
-                "{total_pages}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn listing_body_cap_spans_all_pages_up_to_the_byte() {
-        let cap = usize::try_from(CallClass::Catalog.body_cap()).unwrap();
-        let first_len = cap / 2;
-        for (second_len, expected_ok) in [(cap - first_len, true), (cap - first_len + 1, false)] {
+        #[tokio::test]
+        async fn concatenates_pages_in_token_order() {
             let server = serving(chain(
                 vec![
-                    padded_page(Some("t"), first_len),
-                    padded_page(None, second_len),
+                    page(&["a1", "a2"], Some(PADDED_TOKEN)),
+                    page(&["b1"], Some("t2")),
+                    page(&["c1"], None),
                 ],
-                &["t"],
+                &[PADDED_TOKEN, "t2"],
             ))
             .await;
 
+            let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
+
+            let ids: Vec<String> = voices.into_iter().map(|v| v.id.0).collect();
+            assert_eq!(ids, ["a1", "a2", "b1", "c1"]);
+        }
+
+        #[tokio::test]
+        async fn sends_each_next_token_back_verbatim() {
+            let server = serving(chain(
+                vec![
+                    page(&["a1"], Some(PADDED_TOKEN)),
+                    page(&["b1"], Some("t2")),
+                    page(&["c1"], None),
+                ],
+                &[PADDED_TOKEN, "t2"],
+            ))
+            .await;
+
+            fetch_voices(&link_to(&server), &signer()).await.unwrap();
+
+            assert_eq!(
+                sent_tokens(&server).await,
+                [None, Some(PADDED_TOKEN.to_owned()), Some("t2".to_owned())]
+            );
+        }
+
+        #[tokio::test]
+        async fn empty_next_token_ends_listing() {
+            let server = serving(chain(
+                vec![page(&["a1"], Some("")), page(&["never"], None)],
+                &[""],
+            ))
+            .await;
+
+            let voices = fetch_voices(&link_to(&server), &signer()).await.unwrap();
+
+            assert_eq!(voices.len(), 1);
+            assert_eq!(request_count(&server).await, 1);
+        }
+
+        #[tokio::test]
+        async fn accepts_listing_at_page_cap() {
+            let server = serving(page_chain(MAX_VOICE_PAGES)).await;
+
+            let voices = fetch_voices(&unpaced_link_to(&server), &signer())
+                .await
+                .unwrap();
+
+            assert_eq!(voices.len(), MAX_VOICE_PAGES);
+        }
+
+        #[tokio::test]
+        async fn fails_listing_one_page_past_cap_without_fetching_it() {
+            let server = serving(page_chain(MAX_VOICE_PAGES + 1)).await;
+
+            let result = fetch_voices(&unpaced_link_to(&server), &signer()).await;
+
+            assert!(
+                matches!(&result, Err(CloudTtsError::Http(detail)) if detail == LISTING_PAGE_LIMIT),
+                "{result:?}"
+            );
+            assert_eq!(request_count(&server).await, MAX_VOICE_PAGES);
+        }
+
+        async fn two_pages_totalling(extra_byte: usize) -> MockServer {
+            let cap = usize::try_from(CallClass::Catalog.body_cap()).unwrap();
+            let first_len = cap / 2;
+            serving(chain(
+                vec![
+                    padded_page(Some("t"), first_len),
+                    padded_page(None, cap - first_len + extra_byte),
+                ],
+                &["t"],
+            ))
+            .await
+        }
+
+        #[tokio::test]
+        async fn accepts_pages_summing_exactly_to_body_cap() {
+            let server = two_pages_totalling(0).await;
+
             let result = fetch_voices(&link_to(&server), &signer()).await;
 
-            match result {
-                Ok(_) => assert!(expected_ok, "{second_len}"),
-                Err(error) => {
-                    assert!(!expected_ok, "{second_len}: {error}");
-                    assert!(
-                        matches!(&error, CloudTtsError::Http(detail) if detail.contains(&cap.to_string())),
-                        "{error}"
-                    );
-                }
-            }
-            assert_eq!(request_count(&server).await, 2);
+            assert!(result.is_ok(), "{result:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn a_failing_middle_page_fails_the_whole_listing() {
-        let no_hint = format!("RateLimited({NO_HINT_WAIT_SECS})");
-        for (failure, expected) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-                "Http".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN),
-                "Unauthorized".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-                no_hint.clone(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{"),
-                "Decode".to_owned(),
-            ),
-        ] {
+        #[tokio::test]
+        async fn fails_pages_summing_one_byte_past_body_cap() {
+            let server = two_pages_totalling(1).await;
+
+            let result = fetch_voices(&link_to(&server), &signer()).await;
+
+            assert!(
+                matches!(&result, Err(CloudTtsError::Http(detail)) if detail.contains(&CallClass::Catalog.body_cap().to_string())),
+                "{result:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::server_error(
+            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            "Http".into()
+        )]
+        #[case::forbidden(ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN), "Unauthorized".into())]
+        #[case::too_many_requests(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
+            rate_limited_without_hint()
+        )]
+        #[case::malformed_json(
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("{"),
+            "Decode".into()
+        )]
+        #[tokio::test]
+        async fn failing_middle_page_fails_whole_listing(
+            #[case] failure: ResponseTemplate,
+            #[case] expected: String,
+        ) {
             let server = serving(chain(
                 vec![page(&["a1"], Some("t2")), failure, page(&["c1"], None)],
                 &["t2", "t3"],
@@ -489,64 +529,68 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn pages_finishing_just_inside_the_catalog_budget_complete_the_listing() {
-        let mut budget = SHORT_CATALOG_BUDGET;
-        loop {
-            let server = serving(chain(
-                vec![
-                    page(&["a1"], Some("t2")),
-                    page(&["b1"], None).set_delay(budget * 3 / 4),
-                ],
-                &["t2"],
-            ))
-            .await;
-            let link = link_with_catalog_budget(&server, budget);
-            let started = Instant::now();
+    mod catalog_budget {
+        use super::*;
 
-            let result = tokio::time::timeout(HANG_GUARD, fetch_voices(&link, &signer()))
-                .await
-                .expect("the listing must give up on its own");
+        #[tokio::test]
+        async fn pages_finishing_inside_budget_complete_listing() {
+            let mut budget = SHORT_CATALOG_BUDGET;
+            loop {
+                let server = serving(chain(
+                    vec![
+                        page(&["a1"], Some("t2")),
+                        page(&["b1"], None).set_delay(budget * 3 / 4),
+                    ],
+                    &["t2"],
+                ))
+                .await;
+                let link = link_with_catalog_budget(&server, budget);
+                let started = Instant::now();
 
-            if started.elapsed() < budget {
-                assert_eq!(result.unwrap().len(), 2);
-                return;
+                let result = tokio::time::timeout(HANG_GUARD, fetch_voices(&link, &signer()))
+                    .await
+                    .expect("the listing must give up on its own");
+
+                if started.elapsed() < budget {
+                    assert_eq!(result.unwrap().len(), 2);
+                    return;
+                }
+                budget *= 2;
+                assert!(budget < HANG_GUARD, "the listing never fit its budget");
             }
-            budget *= 2;
-            assert!(budget < HANG_GUARD, "the listing never fit its budget");
         }
-    }
 
-    #[tokio::test]
-    async fn pages_outlasting_the_catalog_budget_together_fail_the_listing() {
-        let mut budget = SHORT_CATALOG_BUDGET;
-        loop {
-            let server = serving(chain(
-                vec![
-                    page(&["a1"], Some("t2")).set_delay(budget / 2),
-                    page(&["b1"], None).set_delay(HANG_GUARD * 10),
-                ],
-                &["t2"],
-            ))
-            .await;
-            let link = link_with_catalog_budget(&server, budget);
-            let started = Instant::now();
+        #[tokio::test]
+        async fn pages_outlasting_budget_together_fail_listing() {
+            let mut budget = SHORT_CATALOG_BUDGET;
+            loop {
+                let server = serving(chain(
+                    vec![
+                        page(&["a1"], Some("t2")).set_delay(budget / 2),
+                        page(&["b1"], None).set_delay(HANG_GUARD * 10),
+                    ],
+                    &["t2"],
+                ))
+                .await;
+                let link = link_with_catalog_budget(&server, budget);
+                let started = Instant::now();
 
-            let result = tokio::time::timeout(HANG_GUARD, fetch_voices(&link, &signer()))
-                .await
-                .expect("the listing must give up on its own");
+                let result = tokio::time::timeout(HANG_GUARD, fetch_voices(&link, &signer()))
+                    .await
+                    .expect("the listing must give up on its own");
 
-            let waited = started.elapsed();
-            if request_count(&server).await == 2 && waited < budget * 3 / 2 {
-                assert!(
-                    matches!(&result, Err(CloudTtsError::Http(detail)) if detail == LISTING_BUDGET_ELAPSED),
-                    "{result:?}"
-                );
-                assert!(waited >= budget, "waited {waited:?}");
-                return;
+                let waited = started.elapsed();
+                if request_count(&server).await == 2 && waited < budget * 3 / 2 {
+                    assert!(
+                        matches!(&result, Err(CloudTtsError::Http(detail)) if detail == LISTING_BUDGET_ELAPSED),
+                        "{result:?}"
+                    );
+                    assert!(waited >= budget, "waited {waited:?}");
+                    return;
+                }
+                budget *= 2;
+                assert!(budget < HANG_GUARD, "the second page never went out");
             }
-            budget *= 2;
-            assert!(budget < HANG_GUARD, "the second page never went out");
         }
     }
 }

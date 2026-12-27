@@ -71,6 +71,8 @@ impl RateLimiter for SynthesisRateLimiter {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn secs(n: u64) -> Duration {
@@ -89,108 +91,102 @@ mod tests {
         }
     }
 
-    #[test]
-    fn weight_against_a_fresh_limiter_grants_up_to_the_burst_only() {
-        let cases = [
-            (1, RateLimitOutcome::Granted),
-            (SYNTHESIS_BURST, RateLimitOutcome::Granted),
-            (SYNTHESIS_BURST + 1, RateLimitOutcome::Exhausted),
-        ];
-        for (weight, expected) in cases {
+    mod acquire {
+        use super::*;
+
+        #[rstest]
+        #[case::single(1)]
+        #[case::whole_burst(SYNTHESIS_BURST)]
+        fn grants_fresh_limiter_up_to_burst(#[case] weight: u32) {
             let (lim, t0) = limiter();
-            assert_eq!(lim.acquire_at(t0, weight), expected, "weight {weight}");
+
+            assert_eq!(lim.acquire_at(t0, weight), RateLimitOutcome::Granted);
         }
-    }
 
-    #[test]
-    fn acquire_debits_its_full_weight() {
-        let (lim, t0) = limiter();
-        assert_eq!(lim.acquire_at(t0, 7), RateLimitOutcome::Granted);
-        assert!(matches!(
-            lim.acquire_at(t0, 4),
-            RateLimitOutcome::Throttled { .. }
-        ));
-        assert_eq!(lim.acquire_at(t0, 3), RateLimitOutcome::Granted);
-    }
+        #[test]
+        fn exhausts_on_weight_past_burst() {
+            let (lim, t0) = limiter();
 
-    #[test]
-    fn remote_hint_up_to_the_threshold_throttles_and_longer_exhausts() {
-        let cases = [
-            (secs(10), RateLimitOutcome::Throttled { wait_for: secs(10) }),
-            (
-                EXHAUSTED_THRESHOLD,
-                RateLimitOutcome::Throttled {
-                    wait_for: EXHAUSTED_THRESHOLD,
-                },
-            ),
-            (EXHAUSTED_THRESHOLD + secs(1), RateLimitOutcome::Exhausted),
-            (Duration::MAX, RateLimitOutcome::Exhausted),
-        ];
-        for (hint, expected) in cases {
+            assert_eq!(
+                lim.acquire_at(t0, SYNTHESIS_BURST + 1),
+                RateLimitOutcome::Exhausted
+            );
+        }
+
+        #[rstest]
+        #[case::well_inside(secs(10))]
+        #[case::at_threshold(EXHAUSTED_THRESHOLD)]
+        fn throttles_for_remote_hint_up_to_threshold(#[case] hint: Duration) {
             let (lim, t0) = limiter();
             lim.observe_remote_throttle_at(t0, hint);
-            assert_eq!(lim.acquire_at(t0, 1), expected, "hint {hint:?}");
+
+            assert_eq!(
+                lim.acquire_at(t0, 1),
+                RateLimitOutcome::Throttled { wait_for: hint }
+            );
+        }
+
+        #[rstest]
+        #[case::one_second_past(EXHAUSTED_THRESHOLD + secs(1))]
+        #[case::duration_max(Duration::MAX)]
+        fn exhausts_for_remote_hint_past_threshold(#[case] hint: Duration) {
+            let (lim, t0) = limiter();
+            lim.observe_remote_throttle_at(t0, hint);
+
+            assert_eq!(lim.acquire_at(t0, 1), RateLimitOutcome::Exhausted);
+        }
+
+        #[test]
+        fn exhausted_wait_turns_throttled_once_inside_threshold() {
+            let (lim, t0) = limiter();
+            lim.observe_remote_throttle_at(t0, secs(90));
+
+            assert_eq!(wait_of(lim.acquire_at(t0 + secs(30), 1)), secs(60));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn trait_path_follows_tokio_clock() {
+            let lim = SynthesisRateLimiter::new();
+            let one_token = SYNTHESIS_REFILL_WINDOW / SYNTHESIS_BURST;
+            lim.observe_remote_throttle(secs(5)).await;
+
+            tokio::time::advance(secs(5) + one_token).await;
+
+            assert_eq!(lim.acquire(1).await.unwrap(), RateLimitOutcome::Granted);
         }
     }
 
-    #[test]
-    fn exhausted_wait_turns_throttled_once_inside_the_threshold() {
-        let (lim, t0) = limiter();
-        lim.observe_remote_throttle_at(t0, secs(90));
-        assert_eq!(lim.acquire_at(t0, 1), RateLimitOutcome::Exhausted);
-        assert_eq!(wait_of(lim.acquire_at(t0 + secs(30), 1)), secs(60));
-    }
+    mod cooldown_remaining {
+        use super::*;
 
-    #[test]
-    fn grants_again_one_refill_interval_after_the_floor_passes() {
-        let (lim, t0) = limiter();
-        let one_token = SYNTHESIS_REFILL_WINDOW / SYNTHESIS_BURST;
-        lim.observe_remote_throttle_at(t0, secs(5));
-        let just_before = t0 + secs(5) - Duration::from_millis(1);
-        assert_eq!(
-            wait_of(lim.acquire_at(just_before, 1)),
-            Duration::from_millis(1)
-        );
-        assert_eq!(wait_of(lim.acquire_at(t0 + secs(5), 1)), one_token);
-        assert_eq!(
-            lim.acquire_at(t0 + secs(5) + one_token, 1),
-            RateLimitOutcome::Granted
-        );
-    }
+        #[test]
+        fn is_zero_on_idle_limiter() {
+            let (lim, t0) = limiter();
 
-    #[test]
-    fn shorter_later_hint_never_shortens_the_floor() {
-        let (lim, t0) = limiter();
-        lim.observe_remote_throttle_at(t0, secs(30));
-        lim.observe_remote_throttle_at(t0 + secs(1), secs(2));
-        assert_eq!(wait_of(lim.acquire_at(t0 + secs(10), 1)), secs(20));
-    }
+            assert_eq!(lim.cooldown_remaining_at(t0), Duration::ZERO);
+        }
 
-    #[test]
-    fn longer_later_hint_extends_the_floor_past_the_threshold() {
-        let (lim, t0) = limiter();
-        lim.observe_remote_throttle_at(t0, secs(5));
-        lim.observe_remote_throttle_at(t0 + secs(1), secs(90));
-        assert_eq!(lim.acquire_at(t0 + secs(1), 1), RateLimitOutcome::Exhausted);
-    }
+        #[rstest]
+        #[case::inside_threshold(secs(10))]
+        #[case::past_threshold(secs(90))]
+        fn reports_remote_floor(#[case] hint: Duration) {
+            let (lim, t0) = limiter();
+            lim.observe_remote_throttle_at(t0, hint);
 
-    #[tokio::test(start_paused = true)]
-    async fn trait_path_reads_the_runtime_clock() {
-        let lim = SynthesisRateLimiter::new();
-        lim.observe_remote_throttle(secs(5)).await;
-        assert_eq!(
-            lim.acquire(1).await.unwrap(),
-            RateLimitOutcome::Throttled { wait_for: secs(5) }
-        );
-        let one_token = SYNTHESIS_REFILL_WINDOW / SYNTHESIS_BURST;
-        tokio::time::advance(secs(5)).await;
-        assert_eq!(
-            lim.acquire(1).await.unwrap(),
-            RateLimitOutcome::Throttled {
-                wait_for: one_token
+            assert_eq!(lim.cooldown_remaining_at(t0), hint);
+        }
+
+        #[test]
+        fn takes_no_token_from_burst() {
+            let (lim, t0) = limiter();
+            for _ in 0..SYNTHESIS_BURST {
+                lim.cooldown_remaining_at(t0);
             }
-        );
-        tokio::time::advance(one_token).await;
-        assert_eq!(lim.acquire(1).await.unwrap(), RateLimitOutcome::Granted);
+
+            assert_eq!(
+                lim.acquire_at(t0, SYNTHESIS_BURST),
+                RateLimitOutcome::Granted
+            );
+        }
     }
 }

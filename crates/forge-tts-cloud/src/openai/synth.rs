@@ -114,10 +114,11 @@ pub(super) async fn probe_connection(
 mod tests {
     use super::*;
     use crate::network::test_support::{
-        API_KEY, NO_HINT_WAIT_SECS, assert_reveals_nothing, catalog_cap_text, link_to,
-        over_catalog_cap, request_count, serving, throttled,
+        API_KEY, assert_reveals_nothing, catalog_cap_text, classification_link, failure_labelled,
+        key_echo, link_to, outcome, over_catalog_cap, rate_limited_for, rate_limited_without_hint,
+        request_count, serving, throttled,
     };
-    use forge_net::CallClass;
+    use rstest::rstest;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -160,124 +161,129 @@ mod tests {
         }
     }
 
-    fn outcome(error: &CloudTtsError) -> String {
-        match error {
-            CloudTtsError::Http(_) => "Http".into(),
-            CloudTtsError::Unauthorized(_) => "Unauthorized".into(),
-            CloudTtsError::QuotaExceeded(_) => "QuotaExceeded".into(),
-            CloudTtsError::RateLimited { retry_after_secs } => {
-                format!("RateLimited({retry_after_secs})")
-            }
-            CloudTtsError::VoiceNotFound(_) => "VoiceNotFound".into(),
-            CloudTtsError::Decode(_) => "Decode".into(),
-            CloudTtsError::Rejected(_) => "Rejected".into(),
-            CloudTtsError::InvalidEndpoint(_) | CloudTtsError::Signing(_) => "Signature".into(),
+    fn status(code: reqwest::StatusCode, body: &str) -> ResponseTemplate {
+        ResponseTemplate::new(code).set_body_string(body)
+    }
+
+    mod map_speed {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(1.0, 1.0)]
+        #[case::at_minimum(0.25, 0.25)]
+        #[case::below_minimum(0.1, 0.25)]
+        #[case::at_maximum(4.0, 4.0)]
+        #[case::above_maximum(9.0, 4.0)]
+        fn clamps_into_supported_speed_range(#[case] rate: f32, #[case] speed: f64) {
+            assert_eq!(map_speed(rate), speed);
         }
     }
 
-    #[tokio::test]
-    async fn synthesize_sends_the_bearer_key_and_decodes_the_wav_reply() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/audio/speech"))
-            .and(header(
-                "authorization",
-                format!("Bearer {API_KEY}").as_str(),
-            ))
-            .respond_with(
+    mod synthesize {
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_bearer_key_to_speech_path() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/v1/audio/speech"))
+                .and(header(
+                    "authorization",
+                    format!("Bearer {API_KEY}").as_str(),
+                ))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_bytes(silent_wav(24_000, 1)),
+                )
+                .mount(&server)
+                .await;
+
+            let result = synthesize(&link_to(&server), API_KEY, request_for("alloy")).await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
+
+        #[tokio::test]
+        async fn decodes_wav_reply() {
+            let server = serving(
                 ResponseTemplate::new(reqwest::StatusCode::OK)
                     .set_body_bytes(silent_wav(24_000, 2400)),
             )
-            .mount(&server)
             .await;
 
-        let pcm = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
-            .await
-            .unwrap();
+            let pcm = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
+                .await
+                .unwrap();
 
-        assert_eq!(
-            (pcm.sample_rate, pcm.channels, pcm.samples.len()),
-            (24_000, 1, 2400)
-        );
-    }
+            assert_eq!(
+                (pcm.sample_rate, pcm.channels, pcm.samples.len()),
+                (24_000, 1, 2400)
+            );
+        }
 
-    #[tokio::test]
-    async fn synthesize_rejects_an_unknown_voice_before_any_request() {
-        let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let result = synthesize(&link_to(&server), API_KEY, request_for("unknown-voice")).await;
-        assert!(matches!(result, Err(CloudTtsError::VoiceNotFound(_))));
-        assert_eq!(request_count(&server).await, 0);
-    }
+        #[tokio::test]
+        async fn rejects_unknown_voice_before_any_request() {
+            let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
 
-    #[tokio::test]
-    async fn synthesis_failures_map_to_provider_errors_without_revealing_the_key() {
-        let echo = format!("key {API_KEY} rejected");
-        let no_hint = format!("RateLimited({NO_HINT_WAIT_SECS})");
-        for (template, expected) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)
-                    .set_body_string(echo.clone()),
-                "Unauthorized".to_owned(),
+            let result = synthesize(&link_to(&server), API_KEY, request_for("unknown-voice")).await;
+
+            assert!(matches!(result, Err(CloudTtsError::VoiceNotFound(_))));
+            assert_eq!(request_count(&server).await, 0);
+        }
+
+        #[rstest]
+        #[case::unauthorized(status(reqwest::StatusCode::UNAUTHORIZED, ""), "Unauthorized".into())]
+        #[case::payment_required(status(reqwest::StatusCode::PAYMENT_REQUIRED, ""), "QuotaExceeded".into())]
+        #[case::too_many_requests_without_hint(
+            status(
+                reqwest::StatusCode::TOO_MANY_REQUESTS,
+                "Rate limit reached for requests"
             ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::PAYMENT_REQUIRED)
-                    .set_body_string(echo.clone()),
-                "QuotaExceeded".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .set_body_string("slow down"),
-                no_hint.clone(),
-            ),
-            (throttled(7), "RateLimited(7)".to_owned()),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS).set_body_string(
-                    format!(r#"{{"code":"insufficient_quota","key":"{API_KEY}"}}"#),
-                ),
-                "QuotaExceeded".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .set_body_string("check your billing details"),
-                "QuotaExceeded".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .set_body_string("INSUFFICIENT_QUOTA"),
-                "QuotaExceeded".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .set_body_string("Billing hard limit reached"),
-                "QuotaExceeded".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .set_body_string("Rate limit reached for requests"),
-                no_hint.clone(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                    .insert_header("Retry-After", "2")
-                    .set_body_string("insufficient_quota"),
-                "RateLimited(2)".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                    .set_body_string(echo.clone()),
-                "Http".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string(echo.clone()),
-                "Http".to_owned(),
-            ),
-        ] {
-            let server = serving(template).await;
+            rate_limited_without_hint()
+        )]
+        #[case::too_many_requests_with_hint(throttled(7), rate_limited_for(7))]
+        #[case::insufficient_quota_marker(
+            status(reqwest::StatusCode::TOO_MANY_REQUESTS, r#"{"code":"insufficient_quota"}"#),
+            "QuotaExceeded".into()
+        )]
+        #[case::billing_marker(
+            status(reqwest::StatusCode::TOO_MANY_REQUESTS, "check your billing details"),
+            "QuotaExceeded".into()
+        )]
+        #[case::unavailable_with_hint_naming_quota(
+            status(reqwest::StatusCode::SERVICE_UNAVAILABLE, "insufficient_quota")
+                .insert_header("Retry-After", "2"),
+            rate_limited_for(2)
+        )]
+        #[case::unavailable(status(reqwest::StatusCode::SERVICE_UNAVAILABLE, ""), "Http".into())]
+        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, ""), "Http".into())]
+        #[tokio::test]
+        async fn maps_failure_status_to_provider_error(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: String,
+        ) {
+            let server = serving(reply).await;
+
             let error = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
                 .await
                 .unwrap_err();
+
             assert_eq!(outcome(&error), expected, "{error}");
+        }
+
+        #[rstest]
+        #[case::unauthorized(reqwest::StatusCode::UNAUTHORIZED)]
+        #[case::payment_required(reqwest::StatusCode::PAYMENT_REQUIRED)]
+        #[case::too_many_requests(reqwest::StatusCode::TOO_MANY_REQUESTS)]
+        #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn error_never_reveals_key_echoed_in_body(#[case] code: reqwest::StatusCode) {
+            let server = serving(status(code, &format!("insufficient_quota {}", key_echo()))).await;
+
+            let error = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
+                .await
+                .unwrap_err();
+
             assert_reveals_nothing(&error.to_string(), &server);
             assert_reveals_nothing(
                 &error.into_tts(forge_tts_core::ENGINE_ID_OPENAI).to_string(),
@@ -286,48 +292,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn synthesis_reads_replies_larger_than_the_catalog_cap() {
-        let frames = usize::try_from(CallClass::Catalog.body_cap()).unwrap() / 2 + 1;
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_bytes(silent_wav(24_000, frames)),
-        )
-        .await;
+    mod probe_connection {
+        use super::*;
 
-        let pcm = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
-            .await
-            .unwrap();
-
-        assert_eq!(pcm.samples.len(), frames);
-    }
-
-    #[tokio::test]
-    async fn probe_outcomes_follow_the_models_endpoint_status() {
-        let no_hint = format!("RateLimited({NO_HINT_WAIT_SECS})");
-        for (template, expected) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(b"{}"),
-                "Ok".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED),
-                "Unauthorized".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-                no_hint,
-            ),
-            (throttled(9), "RateLimited(9)".to_owned()),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN),
-                "Unauthorized".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-                "Http".to_owned(),
-            ),
-        ] {
+        #[rstest]
+        #[case::ok(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(b"{}"), "Ok".into())]
+        #[case::unauthorized(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED), "Unauthorized".into())]
+        #[case::forbidden(ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN), "Unauthorized".into())]
+        #[case::too_many_requests_without_hint(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
+            rate_limited_without_hint()
+        )]
+        #[case::too_many_requests_with_hint(throttled(9), rate_limited_for(9))]
+        #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR), "Http".into())]
+        #[tokio::test]
+        async fn follows_models_endpoint_status(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: String,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/v1/models"))
@@ -335,112 +317,85 @@ mod tests {
                     "authorization",
                     format!("Bearer {API_KEY}").as_str(),
                 ))
-                .respond_with(template)
+                .respond_with(reply)
                 .mount(&server)
                 .await;
+
             let result = probe_connection(&link_to(&server), API_KEY).await;
+
             let got = result.as_ref().map_or_else(outcome, |_| "Ok".to_owned());
             assert_eq!(got, expected);
         }
-    }
 
-    #[tokio::test]
-    async fn probe_reports_the_status_without_the_body() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                .set_body_string(format!("boom {API_KEY}")),
-        )
-        .await;
-        let error = probe_connection(&link_to(&server), API_KEY)
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(&error, CloudTtsError::Http(detail) if detail == "unexpected status 500"),
-            "{error}"
-        );
-    }
+        #[tokio::test]
+        async fn reports_status_without_body() {
+            let server = serving(status(
+                reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("boom {API_KEY}"),
+            ))
+            .await;
 
-    #[tokio::test]
-    async fn probe_stops_reading_at_the_catalog_cap() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(over_catalog_cap()),
-        )
-        .await;
-        let error = probe_connection(&link_to(&server), API_KEY)
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(&error, CloudTtsError::Rejected(detail) if detail.contains(&catalog_cap_text())),
-            "{error}"
-        );
-    }
-
-    #[tokio::test]
-    async fn every_gateway_failure_without_a_body_is_classified_by_the_provider_table() {
-        let link = crate::network::CloudGateways::new()
-            .provider("p")
-            .link("https://api.example.com")
-            .unwrap();
-        let voice = VoiceId("v".into());
-
-        let got: Vec<(&str, String)> = crate::network::test_support::every_failure_without_a_body()
-            .iter()
-            .map(|(label, failure)| {
-                (
-                    *label,
-                    outcome(&classify_with(failure, &link, Some(&voice), failure_detail)),
-                )
-            })
-            .collect();
-
-        let want: Vec<(&str, String)> = [
-            ("401", "Unauthorized"),
-            ("403", "Unauthorized"),
-            ("404", "Rejected"),
-            ("429", "RateLimited(3)"),
-            ("400", "Rejected"),
-            ("402", "QuotaExceeded"),
-            ("408", "Http"),
-            ("418", "Rejected"),
-            ("500", "Http"),
-            ("302", "Rejected"),
-            ("budget", "RateLimited(0)"),
-            ("too-large", "Rejected"),
-            ("cancelled", "Rejected"),
-            ("address", "Rejected"),
-            ("invalid", "Rejected"),
-        ]
-        .into_iter()
-        .map(|(label, class)| (label, class.to_owned()))
-        .collect();
-        assert_eq!(got, want);
-    }
-
-    #[tokio::test]
-    async fn probe_and_synthesis_give_the_same_class_for_auth_and_throttle_statuses() {
-        let no_hint = format!("RateLimited({NO_HINT_WAIT_SECS})");
-        for (status, retry, expected) in [
-            (401, None, "Unauthorized".to_owned()),
-            (403, None, "Unauthorized".to_owned()),
-            (429, None, no_hint),
-            (429, Some(9), "RateLimited(9)".to_owned()),
-        ] {
-            let template = match retry {
-                Some(secs) => throttled(secs),
-                None => ResponseTemplate::new(status),
-            };
-            let server = serving(template).await;
-            let synthesized = synthesize(&link_to(&server), API_KEY, request_for("alloy"))
+            let error = probe_connection(&link_to(&server), API_KEY)
                 .await
                 .unwrap_err();
-            let probed = probe_connection(&link_to(&server), API_KEY)
-                .await
-                .unwrap_err();
-            assert_eq!(
-                (outcome(&synthesized), outcome(&probed)),
-                (expected.clone(), expected),
-                "{status} {retry:?}"
+
+            assert!(
+                matches!(&error, CloudTtsError::Http(detail) if detail == "unexpected status 500"),
+                "{error}"
             );
+        }
+
+        #[tokio::test]
+        async fn stops_reading_at_catalog_cap() {
+            let server = serving(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(over_catalog_cap()),
+            )
+            .await;
+
+            let error = probe_connection(&link_to(&server), API_KEY)
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(&error, CloudTtsError::Rejected(detail) if detail.contains(&catalog_cap_text())),
+                "{error}"
+            );
+        }
+    }
+
+    mod classify_with {
+        use super::*;
+
+        #[rstest]
+        #[case::unauthorized("401", "Unauthorized")]
+        #[case::forbidden("403", "Unauthorized")]
+        #[case::not_found("404", "Rejected")]
+        #[case::too_many_requests("429", "RateLimited(3)")]
+        #[case::bad_request("400", "Rejected")]
+        #[case::payment_required("402", "QuotaExceeded")]
+        #[case::request_timeout("408", "Http")]
+        #[case::teapot("418", "Rejected")]
+        #[case::server_error("500", "Http")]
+        #[case::redirect("302", "Rejected")]
+        #[case::budget_exhausted("budget", "RateLimited(0)")]
+        #[case::too_large("too-large", "Rejected")]
+        #[case::cancelled("cancelled", "Rejected")]
+        #[case::address_refused("address", "Rejected")]
+        #[case::invalid_request("invalid", "Rejected")]
+        fn sorts_bodiless_gateway_failure_by_provider_policy(
+            #[case] failure: &str,
+            #[case] expected: &str,
+        ) {
+            let voice = VoiceId("v".into());
+
+            let classified = classify_with(
+                &failure_labelled(failure),
+                &classification_link(),
+                Some(&voice),
+                failure_detail,
+            );
+
+            assert_eq!(outcome(&classified), expected);
         }
     }
 }

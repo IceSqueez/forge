@@ -234,7 +234,6 @@ pub(crate) mod test_support {
     use wiremock::{Mock, MockServer, Respond, ResponseTemplate};
 
     use crate::credentials::PollyCredentials;
-    use crate::error::CloudTtsError;
 
     pub(crate) const ACCESS_KEY_ID: &str = "AKIAIOSFODNN7EXAMPLE";
     pub(crate) const SECRET_ACCESS_KEY: &str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
@@ -446,21 +445,6 @@ pub(crate) mod test_support {
         assert!(!text.contains(SECRET_ACCESS_KEY), "secret leaked: {text}");
     }
 
-    pub(crate) fn outcome(error: &CloudTtsError) -> String {
-        match error {
-            CloudTtsError::Http(_) => "Http".into(),
-            CloudTtsError::Unauthorized(_) => "Unauthorized".into(),
-            CloudTtsError::QuotaExceeded(_) => "QuotaExceeded".into(),
-            CloudTtsError::RateLimited { retry_after_secs } => {
-                format!("RateLimited({retry_after_secs})")
-            }
-            CloudTtsError::InvalidEndpoint(_) | CloudTtsError::Signing(_) => "Signature".into(),
-            CloudTtsError::VoiceNotFound(_) => "VoiceNotFound".into(),
-            CloudTtsError::Rejected(_) => "Rejected".into(),
-            CloudTtsError::Decode(_) => "Decode".into(),
-        }
-    }
-
     fn mac(key: &[u8], data: &[u8]) -> Vec<u8> {
         let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
         mac.update(data);
@@ -485,6 +469,7 @@ mod tests {
     use crate::network::CloudGateways;
     use crate::network::test_support::{link_to, serving};
     use forge_net::{GatewayFailure, InvalidRequest};
+    use rstest::rstest;
     use wiremock::{MockServer, ResponseTemplate};
 
     const SPEECH_BODY: &[u8] = br#"{"Text":"hello"}"#;
@@ -542,100 +527,109 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reference_signer_reproduces_the_published_aws_test_vectors() {
-        let secret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
-        for (wire, expected) in [
-            (
-                wire_fixture("GET", "/", None, b"", "20150830T123600Z"),
-                "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31",
-            ),
-            (
-                wire_fixture("POST", "/", None, b"", "20150830T123600Z"),
-                "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b",
-            ),
-            (
-                wire_fixture(
-                    "GET",
-                    "/",
-                    Some("Param2=value2&Param1=value1"),
-                    b"",
-                    "20150830T123600Z",
-                ),
-                "b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500",
-            ),
-        ] {
+    const NO_QUERY: &[(&str, &str)] = &[];
+    const TOKEN_QUERY: &[(&str, &str)] = &[("NextToken", PADDED_TOKEN)];
+    const AWS_EXAMPLE_SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+    const AWS_EXAMPLE_DATE: &str = "20150830T123600Z";
+
+    mod reference_signature {
+        use super::*;
+
+        #[rstest]
+        #[case::get_vanilla(
+            wire_fixture("GET", "/", None, b"", AWS_EXAMPLE_DATE),
+            "5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"
+        )]
+        #[case::post_vanilla(
+            wire_fixture("POST", "/", None, b"", AWS_EXAMPLE_DATE),
+            "5da7c1a2acd57cee7505fc6676e4e544621c30862966e37dddb68e92efbe5d6b"
+        )]
+        #[case::get_unordered_query(
+            wire_fixture("GET", "/", Some("Param2=value2&Param1=value1"), b"", AWS_EXAMPLE_DATE),
+            "b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500"
+        )]
+        fn reproduces_published_aws_test_vector(#[case] wire: WireRequest, #[case] expected: &str) {
             assert_eq!(
-                reference_signature(&wire, "host;x-amz-date", secret, REGION, "service"),
-                expected,
-                "{} {:?}",
-                wire.method,
-                wire.query
+                reference_signature(
+                    &wire,
+                    "host;x-amz-date",
+                    AWS_EXAMPLE_SECRET,
+                    REGION,
+                    "service"
+                ),
+                expected
             );
         }
     }
 
-    #[tokio::test]
-    async fn authorization_equals_the_hand_computed_known_answer_for_each_target() {
-        let speech: &[(&str, &str)] = &[];
-        let token: &[(&str, &str)] = &[("NextToken", PADDED_TOKEN)];
-        let cases = [
-            (
-                "https://polly.us-east-1.amazonaws.com",
-                Method::Get,
-                "/v1/voices",
-                speech,
-                None,
-                "host;x-amz-date",
-                "4978ce6d14fcc497b05e5fdc15cbbf0b426e42dc71ac42d189379a0149d5d493",
-            ),
-            (
-                "https://polly.us-east-1.amazonaws.com",
-                Method::Get,
-                "/v1/voices",
-                token,
-                None,
-                "host;x-amz-date",
-                "7cc0cd0eb21d546cd549edb54f6e289198519a22d59f276137a579b4933ceac4",
-            ),
-            (
-                "https://polly.us-east-1.amazonaws.com",
-                Method::Post,
-                "/v1/speech",
-                speech,
-                Some(SPEECH_BODY),
-                "content-type;host;x-amz-date",
-                "36fa6c5732bd7fed2481c4c99c0191e1c9072ef2e92accb6943563df5d7d83ab",
-            ),
-            (
-                "https://polly.example.com:8443/prefix",
-                Method::Get,
-                "/v1/voices",
-                speech,
-                None,
-                "host;x-amz-date",
-                "95faaa5ad47d94874aac18576b36cf80734b23a122ccef5f564934faa863d873",
-            ),
-            (
-                "https://polly.example.com:443",
-                Method::Get,
-                "/v1/voices",
-                speech,
-                None,
-                "host;x-amz-date",
-                "8f2772fdd9aef1f2a88f571fa519361b4de3e300eb4234c5735eac3cbc8c8a5d",
-            ),
-            (
-                "https://polly.example.com/pro xy",
-                Method::Get,
-                "/v1/voices",
-                speech,
-                None,
-                "host;x-amz-date",
-                "5b93c70c203fe47e608b5747ac3fc09019c5282c4b1ccec116c670f6d6ecc1c7",
-            ),
-        ];
-        for (base, method, path, query, body, signed_headers, signature) in cases {
+    mod request_at {
+        use super::*;
+
+        #[rstest]
+        #[case::voice_list(
+            "https://polly.us-east-1.amazonaws.com",
+            Method::Get,
+            "/v1/voices",
+            NO_QUERY,
+            None,
+            "host;x-amz-date",
+            "4978ce6d14fcc497b05e5fdc15cbbf0b426e42dc71ac42d189379a0149d5d493"
+        )]
+        #[case::voice_list_with_padded_token(
+            "https://polly.us-east-1.amazonaws.com",
+            Method::Get,
+            "/v1/voices",
+            TOKEN_QUERY,
+            None,
+            "host;x-amz-date",
+            "7cc0cd0eb21d546cd549edb54f6e289198519a22d59f276137a579b4933ceac4"
+        )]
+        #[case::speech_with_json_body(
+            "https://polly.us-east-1.amazonaws.com",
+            Method::Post,
+            "/v1/speech",
+            NO_QUERY,
+            Some(SPEECH_BODY),
+            "content-type;host;x-amz-date",
+            "36fa6c5732bd7fed2481c4c99c0191e1c9072ef2e92accb6943563df5d7d83ab"
+        )]
+        #[case::custom_port_and_path_prefix(
+            "https://polly.example.com:8443/prefix",
+            Method::Get,
+            "/v1/voices",
+            NO_QUERY,
+            None,
+            "host;x-amz-date",
+            "95faaa5ad47d94874aac18576b36cf80734b23a122ccef5f564934faa863d873"
+        )]
+        #[case::default_port_spelled_out(
+            "https://polly.example.com:443",
+            Method::Get,
+            "/v1/voices",
+            NO_QUERY,
+            None,
+            "host;x-amz-date",
+            "8f2772fdd9aef1f2a88f571fa519361b4de3e300eb4234c5735eac3cbc8c8a5d"
+        )]
+        #[case::path_prefix_with_space(
+            "https://polly.example.com/pro xy",
+            Method::Get,
+            "/v1/voices",
+            NO_QUERY,
+            None,
+            "host;x-amz-date",
+            "5b93c70c203fe47e608b5747ac3fc09019c5282c4b1ccec116c670f6d6ecc1c7"
+        )]
+        #[tokio::test]
+        async fn authorization_equals_hand_computed_known_answer(
+            #[case] base: &str,
+            #[case] method: Method,
+            #[case] path: &str,
+            #[case] query: &[(&str, &str)],
+            #[case] body: Option<&[u8]>,
+            #[case] signed_headers: &str,
+            #[case] signature: &str,
+        ) {
             let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
             let request = signer()
                 .request_at(
@@ -655,117 +649,144 @@ mod tests {
                     )
                     .as_str(),
                     Some(FIXED_AMZ_DATE)
-                ),
-                "{base} {path} {query:?}"
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn the_signature_verifies_against_the_host_path_query_and_body_on_the_wire() {
-        let no_query: &[(&str, &str)] = &[];
-        let token: &[(&str, &str)] = &[("NextToken", PADDED_TOKEN)];
-        for (prefix, method, query, body) in [
-            ("", Method::Get, no_query, None),
-            ("/prefix", Method::Get, token, None),
-            ("/pro xy/", Method::Get, token, None),
-            ("", Method::Post, no_query, Some(SPEECH_BODY)),
-            ("/prefix", Method::Post, no_query, Some(SPEECH_BODY)),
-        ] {
+        async fn sent_through_prefix(
+            prefix: &str,
+            method: Method,
+            query: &[(&str, &str)],
+            body: Option<&[u8]>,
+        ) -> (MockServer, WireRequest) {
             let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
             let link = link_at(&format!("{}{prefix}", server.uri()));
             let request = signer()
                 .request_at(&link, call(method, "/v1/voices", query, body), fixed_time())
                 .unwrap();
             link.send(request).await.unwrap();
+            let wire = wire_of(&server).await.remove(0);
+            (server, wire)
+        }
 
-            let wire = wire_of(&server).await;
-            let wire = &wire[0];
+        #[rstest]
+        #[case::get_at_root("", Method::Get, NO_QUERY, None)]
+        #[case::get_with_token_under_prefix("/prefix", Method::Get, TOKEN_QUERY, None)]
+        #[case::get_with_token_under_spaced_prefix("/pro xy/", Method::Get, TOKEN_QUERY, None)]
+        #[case::post_at_root("", Method::Post, NO_QUERY, Some(SPEECH_BODY))]
+        #[case::post_under_prefix("/prefix", Method::Post, NO_QUERY, Some(SPEECH_BODY))]
+        #[tokio::test]
+        async fn signature_verifies_against_request_on_wire(
+            #[case] prefix: &str,
+            #[case] method: Method,
+            #[case] query: &[(&str, &str)],
+            #[case] body: Option<&[u8]>,
+        ) {
+            let (_server, wire) = sent_through_prefix(prefix, method, query, body).await;
+
+            assert_eq!(
+                wire.sent_signature(),
+                wire.verified_signature(SECRET_ACCESS_KEY, REGION, POLLY_SERVICE),
+                "{:?}",
+                wire.path
+            );
+        }
+
+        #[tokio::test]
+        async fn signs_host_of_server_actually_reached() {
+            let (server, wire) = sent_through_prefix("/prefix", Method::Get, NO_QUERY, None).await;
+
             assert_eq!(
                 wire.header("host"),
                 Some(server.address().to_string().as_str())
             );
+        }
+
+        #[tokio::test]
+        async fn keeps_user_agent_header() {
+            let (_server, wire) = sent_through_prefix("", Method::Get, NO_QUERY, None).await;
+
             assert!(wire.header("user-agent").is_some());
+        }
+
+        #[tokio::test]
+        async fn sends_next_token_in_canonical_encoding() {
+            let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let link = link_to(&server);
+            let request = signer()
+                .request_at(
+                    &link,
+                    call(
+                        Method::Get,
+                        "/v1/voices",
+                        &[("NextToken", PADDED_TOKEN)],
+                        None,
+                    ),
+                    fixed_time(),
+                )
+                .unwrap();
+            link.send(request).await.unwrap();
+
+            let wire = wire_of(&server).await;
+            assert_eq!(wire[0].query.as_deref(), Some(PADDED_TOKEN_ENCODED));
+        }
+
+        #[tokio::test]
+        async fn sends_json_body_as_exact_hashed_bytes() {
+            let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let link = link_to(&server);
+            let request = signer()
+                .request_at(
+                    &link,
+                    call(Method::Post, "/v1/speech", &[], Some(SPEECH_BODY)),
+                    fixed_time(),
+                )
+                .unwrap();
+            link.send(request).await.unwrap();
+
+            let wire = wire_of(&server).await;
             assert_eq!(
-                wire.sent_signature(),
-                wire.verified_signature(SECRET_ACCESS_KEY, REGION, POLLY_SERVICE),
-                "{prefix:?} {:?}",
-                wire.path
+                (wire[0].body.as_slice(), wire[0].header("content-type")),
+                (SPEECH_BODY, Some("application/json"))
+            );
+        }
+
+        #[tokio::test]
+        async fn never_sends_secret_key() {
+            let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let link = link_to(&server);
+            let request = signer()
+                .request_at(
+                    &link,
+                    call(Method::Post, "/v1/speech", &[], Some(SPEECH_BODY)),
+                    fixed_time(),
+                )
+                .unwrap();
+            link.send(request).await.unwrap();
+
+            let wire = wire_of(&server).await;
+            let wire = &wire[0];
+            assert!(
+                wire.headers
+                    .iter()
+                    .all(|(_, value)| !value.contains(SECRET_ACCESS_KEY))
+                    && !String::from_utf8_lossy(&wire.body).contains(SECRET_ACCESS_KEY)
+                    && !wire.path.contains(SECRET_ACCESS_KEY)
             );
         }
     }
 
-    #[tokio::test]
-    async fn next_token_travels_in_its_canonical_encoding() {
-        let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let link = link_to(&server);
-        let request = signer()
-            .request_at(
-                &link,
-                call(
-                    Method::Get,
-                    "/v1/voices",
-                    &[("NextToken", PADDED_TOKEN)],
-                    None,
-                ),
-                fixed_time(),
-            )
-            .unwrap();
-        link.send(request).await.unwrap();
+    mod request {
+        use super::*;
 
-        let wire = wire_of(&server).await;
-        assert_eq!(wire[0].query.as_deref(), Some(PADDED_TOKEN_ENCODED));
-    }
+        #[rstest]
+        #[case::query_in_path("/v1/voices?NextToken=x")]
+        #[case::fragment_in_path("/v1/voices#frag")]
+        fn refuses_path_gateway_cannot_resolve(#[case] path: &str) {
+            let link = link_at("https://polly.us-east-1.amazonaws.com");
 
-    #[tokio::test]
-    async fn the_json_body_is_sent_as_the_exact_bytes_that_were_hashed() {
-        let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let link = link_to(&server);
-        let request = signer()
-            .request_at(
-                &link,
-                call(Method::Post, "/v1/speech", &[], Some(SPEECH_BODY)),
-                fixed_time(),
-            )
-            .unwrap();
-        link.send(request).await.unwrap();
-
-        let wire = wire_of(&server).await;
-        assert_eq!(
-            (wire[0].body.as_slice(), wire[0].header("content-type")),
-            (SPEECH_BODY, Some("application/json"))
-        );
-    }
-
-    #[tokio::test]
-    async fn the_secret_key_never_travels_on_the_wire() {
-        let server = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let link = link_to(&server);
-        let request = signer()
-            .request_at(
-                &link,
-                call(Method::Post, "/v1/speech", &[], Some(SPEECH_BODY)),
-                fixed_time(),
-            )
-            .unwrap();
-        link.send(request).await.unwrap();
-
-        let wire = wire_of(&server).await;
-        let wire = &wire[0];
-        assert!(
-            wire.headers
-                .iter()
-                .all(|(_, value)| !value.contains(SECRET_ACCESS_KEY))
-                && !String::from_utf8_lossy(&wire.body).contains(SECRET_ACCESS_KEY)
-                && !wire.path.contains(SECRET_ACCESS_KEY)
-        );
-    }
-
-    #[test]
-    fn a_path_the_gateway_cannot_resolve_is_an_invalid_endpoint() {
-        let link = link_at("https://polly.us-east-1.amazonaws.com");
-        for path in ["/v1/voices?NextToken=x", "/v1/voices#frag"] {
             let result = signer().request(&link, call(Method::Get, path, &[], None));
+
             assert!(
                 matches!(&result, Err(CloudTtsError::InvalidEndpoint(detail))
                     if *detail == GatewayFailure::InvalidRequest(InvalidRequest::QueryInPath).to_string()),

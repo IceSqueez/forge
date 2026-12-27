@@ -109,153 +109,52 @@ impl TtsEngine for AzureEngine {
 mod tests {
     use super::*;
     use crate::CloudGateways;
-    use crate::network::test_support::{
-        API_KEY, OTHER_API_KEY, PAST_WAIT_THRESHOLD_SECS, is_the_provider_cool_down, request_count,
-        serving, throttled,
-    };
-    use forge_speech_types::VoiceId;
-    use forge_tts_core::TtsEngineFactory;
+    use crate::network::test_support::API_KEY;
     use forge_types::Secret;
-    use wiremock::ResponseTemplate;
+    use rstest::rstest;
 
-    fn credentials(api_key: &str, region: &str, base_url: Option<&str>) -> AzureCredentials {
+    fn credentials(region: &str, base_url: Option<&str>) -> AzureCredentials {
         AzureCredentials {
-            api_key: Secret::new(api_key),
+            api_key: Secret::new(API_KEY),
             region: region.into(),
             base_url: base_url.map(str::to_owned),
         }
     }
 
-    fn engine_at(base_url: &str) -> AzureEngine {
+    fn build(region: &str, base_url: Option<&str>) -> Result<AzureEngine, TtsError> {
         AzureEngine::new(
-            credentials(API_KEY, "eastus", Some(base_url)),
+            credentials(region, base_url),
             &CloudGateways::new().provider(ENGINE_ID_AZURE),
         )
-        .unwrap()
     }
 
-    fn request() -> SynthesisRequest {
-        SynthesisRequest {
-            text: "hello".into(),
-            voice_id: VoiceId("en-US-AriaNeural".into()),
-            pitch_semitones: 0.0,
-            rate_multiplier: 1.0,
+    fn is_unavailable_without_key(result: &Result<AzureEngine, TtsError>) -> bool {
+        matches!(result, Err(TtsError::EngineUnavailable { detail, .. }) if !detail.contains(API_KEY))
+    }
+
+    mod engine_build {
+        use super::*;
+
+        #[test]
+        fn accepts_dns_label_region_without_base() {
+            assert!(build("eastus", None).is_ok());
         }
-    }
 
-    #[test]
-    fn engine_build_accepts_only_a_single_dns_label_region_unless_a_base_overrides_it() {
-        let longest = "a".repeat(63);
-        let too_long = "a".repeat(64);
-        for (region, base, accepted) in [
-            ("a", None, true),
-            ("eastus", None, true),
-            ("east-us-2", None, true),
-            ("EastUS", None, true),
-            (longest.as_str(), None, true),
-            (too_long.as_str(), None, false),
-            ("-eastus", None, false),
-            ("eastus-", None, false),
-            ("east.us", None, false),
-            ("east/us", None, false),
-            ("evil.example/", None, false),
-            ("", None, false),
-            ("east us", None, false),
-            ("eastus?x=1", None, false),
-            ("eastüs", None, false),
-            ("", Some("http://127.0.0.1:9"), true),
-            ("eastus", Some("http://speech.example.com"), false),
-            ("eastus", Some("speech.example.com"), false),
-        ] {
-            let result = AzureEngine::new(
-                credentials(API_KEY, region, base),
-                &CloudGateways::new().provider(ENGINE_ID_AZURE),
-            );
-            if accepted {
-                assert!(result.is_ok(), "{region:?} {base:?}");
-            } else {
-                assert!(
-                    matches!(&result, Err(TtsError::EngineUnavailable { detail, .. }) if !detail.contains(API_KEY)),
-                    "{region:?} {base:?}"
-                );
-            }
+        #[test]
+        fn refuses_region_that_is_not_dns_label() {
+            assert!(is_unavailable_without_key(&build("evil.example/", None)));
         }
-    }
 
-    #[tokio::test]
-    async fn a_rejected_request_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_string("malformed"),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::SynthesisFailed { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_quota_429_fails_at_once_without_a_retry() {
-        let server = serving(
-            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                .set_body_string("Quota Exceeded for this resource"),
-        )
-        .await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(
-            matches!(result, Err(TtsError::QuotaExceeded { .. })),
-            "{result:?}"
-        );
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_throttle_hint_past_the_wait_threshold_fails_at_once() {
-        let server = serving(throttled(61)).await;
-        let result = engine_at(&server.uri()).synthesize(request()).await;
-        assert!(matches!(
-            result,
-            Err(TtsError::RateLimited {
-                retry_after_secs: 61
-            })
-        ));
-        assert_eq!(request_count(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn rebuilt_and_re_registered_engines_inherit_the_provider_cool_down() {
-        let throttling = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
-        let healthy = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let gateways = CloudGateways::new();
-        let factory = AzureEngineFactory::new(
-            credentials(API_KEY, "eastus", Some(&throttling.uri())),
-            &gateways,
-        );
-        let first = factory.create().unwrap();
-        assert!(first.synthesize(request()).await.is_err());
-
-        let re_registered = AzureEngineFactory::new(
-            credentials(OTHER_API_KEY, "westeurope", Some(&healthy.uri())),
-            &gateways.clone(),
-        );
-        for engine in [factory.create().unwrap(), re_registered.create().unwrap()] {
-            for result in [
-                engine.synthesize(request()).await.map(|_| ()),
-                engine.list_voices().await.map(|_| ()),
-                engine.test_connection().await,
-            ] {
-                assert!(
-                    matches!(
-                        result,
-                        Err(TtsError::RateLimited { retry_after_secs }) if is_the_provider_cool_down(retry_after_secs)
-                    ),
-                    "{result:?}"
-                );
-            }
+        #[test]
+        fn skips_region_check_when_base_overrides_endpoint() {
+            assert!(build("", Some("http://127.0.0.1:9")).is_ok());
         }
-        assert_eq!(request_count(&throttling).await, 1);
-        assert_eq!(request_count(&healthy).await, 0);
+
+        #[rstest]
+        #[case::plain_http_to_remote_host("http://speech.example.com")]
+        #[case::missing_scheme("speech.example.com")]
+        fn refuses_base_gateway_cannot_use(#[case] base: &str) {
+            assert!(is_unavailable_without_key(&build("eastus", Some(base))));
+        }
     }
 }

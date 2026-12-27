@@ -174,6 +174,7 @@ pub(crate) mod test_support {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::{CLOUD_TTS_PROFILE, CloudGateways, ProviderLink};
+    use crate::error::CloudTtsError;
     use crate::policy::SynthesisRateLimiter;
     use crate::policy::rate_limit::EXHAUSTED_THRESHOLD;
 
@@ -311,6 +312,47 @@ pub(crate) mod test_support {
         ]
     }
 
+    pub(crate) fn failure_labelled(label: &str) -> GatewayFailure {
+        every_failure_without_a_body()
+            .into_iter()
+            .find_map(|(known, failure)| (known == label).then_some(failure))
+            .unwrap_or_else(|| panic!("no fixture failure labelled {label}"))
+    }
+
+    pub(crate) fn classification_link() -> ProviderLink {
+        CloudGateways::new()
+            .provider("p")
+            .link("https://api.example.com")
+            .unwrap()
+    }
+
+    pub(crate) fn outcome(error: &CloudTtsError) -> String {
+        match error {
+            CloudTtsError::Http(_) => "Http".into(),
+            CloudTtsError::Unauthorized(_) => "Unauthorized".into(),
+            CloudTtsError::QuotaExceeded(_) => "QuotaExceeded".into(),
+            CloudTtsError::RateLimited { retry_after_secs } => {
+                format!("RateLimited({retry_after_secs})")
+            }
+            CloudTtsError::InvalidEndpoint(_) | CloudTtsError::Signing(_) => "Signature".into(),
+            CloudTtsError::VoiceNotFound(_) => "VoiceNotFound".into(),
+            CloudTtsError::Rejected(_) => "Rejected".into(),
+            CloudTtsError::Decode(_) => "Decode".into(),
+        }
+    }
+
+    pub(crate) fn rate_limited_for(retry_after_secs: u64) -> String {
+        format!("RateLimited({retry_after_secs})")
+    }
+
+    pub(crate) fn rate_limited_without_hint() -> String {
+        rate_limited_for(NO_HINT_WAIT_SECS)
+    }
+
+    pub(crate) fn key_echo() -> String {
+        format!("key {API_KEY} rejected")
+    }
+
     pub(crate) fn throttled(retry_after_secs: u64) -> ResponseTemplate {
         ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
             .insert_header("Retry-After", retry_after_secs.to_string())
@@ -341,74 +383,179 @@ mod tests {
     };
     use super::*;
     use forge_net::{BodyExcerpt, InvalidRequest, ThrottleScope};
-    use wiremock::ResponseTemplate;
+    use rstest::rstest;
+    use wiremock::{MockServer, ResponseTemplate};
 
-    #[test]
-    fn ceil_secs_rounds_any_fraction_up_and_saturates() {
-        for (wait, expected) in [
-            (Duration::ZERO, 0),
-            (Duration::from_nanos(1), 1),
-            (Duration::from_secs(1), 1),
-            (Duration::from_secs(1) + Duration::from_nanos(1), 2),
-            (Duration::from_millis(59_001), 60),
-            (Duration::MAX, u64::MAX),
-        ] {
-            assert_eq!(ceil_secs(wait), expected, "{wait:?}");
+    mod ceil_secs {
+        use super::*;
+
+        #[rstest]
+        #[case::zero(Duration::ZERO, 0)]
+        #[case::one_nanosecond(Duration::from_nanos(1), 1)]
+        #[case::whole_second(Duration::from_secs(1), 1)]
+        #[case::second_and_nanosecond(Duration::from_secs(1) + Duration::from_nanos(1), 2)]
+        #[case::just_past_59_seconds(Duration::from_millis(59_001), 60)]
+        fn rounds_fraction_up(#[case] wait: Duration, #[case] expected: u64) {
+            assert_eq!(ceil_secs(wait), expected);
+        }
+
+        #[test]
+        fn saturates_at_duration_max() {
+            assert_eq!(ceil_secs(Duration::MAX), u64::MAX);
         }
     }
 
-    #[tokio::test]
-    async fn throttle_secs_answers_only_for_throttle_failures() {
-        let link = CloudGateways::new()
-            .provider("p")
-            .link("https://api.example.com")
+    mod is_dns_label {
+        use super::*;
+
+        #[rstest]
+        #[case::single_letter("a")]
+        #[case::plain("eastus")]
+        #[case::inner_hyphens("east-us-2")]
+        #[case::upper_case("EastUS")]
+        #[case::longest(&"a".repeat(63))]
+        fn accepts(#[case] value: &str) {
+            assert!(is_dns_label(value));
+        }
+
+        #[rstest]
+        #[case::one_past_longest(&"a".repeat(64))]
+        #[case::leading_hyphen("-eastus")]
+        #[case::trailing_hyphen("eastus-")]
+        #[case::dot("east.us")]
+        #[case::slash("east/us")]
+        #[case::host_with_path("evil.example/")]
+        #[case::empty("")]
+        #[case::space("east us")]
+        #[case::query("eastus?x=1")]
+        #[case::non_ascii_letter("eastüs")]
+        fn rejects(#[case] value: &str) {
+            assert!(!is_dns_label(value));
+        }
+    }
+
+    mod is_plain_path_segment {
+        use super::*;
+
+        #[rstest]
+        #[case::letter("a")]
+        #[case::upper_case_letter("Z")]
+        #[case::digit("0")]
+        #[case::hyphen("-")]
+        #[case::underscore("_")]
+        #[case::provider_voice_id("21m00Tcm4TlvDq8ikWAM")]
+        #[case::mixed("a-b_C9")]
+        fn accepts(#[case] value: &str) {
+            assert!(is_plain_path_segment(value));
+        }
+
+        #[rstest]
+        #[case::query("a?b")]
+        #[case::fragment("a#b")]
+        #[case::parent_traversal("../../v1/user")]
+        #[case::sibling_traversal("../voice-123")]
+        #[case::slash("a/b")]
+        #[case::encoded_traversal("%2e%2e/user")]
+        #[case::empty("")]
+        #[case::dot(".")]
+        #[case::double_dot("..")]
+        #[case::inner_dot("a.b")]
+        #[case::space("a b")]
+        #[case::backslash("a\\b")]
+        #[case::non_ascii_letter("é")]
+        #[case::non_ascii_digit("\u{0661}")]
+        fn rejects(#[case] value: &str) {
+            assert!(!is_plain_path_segment(value));
+        }
+    }
+
+    mod throttle_secs {
+        use super::*;
+
+        fn rate_limited(retry_after: Duration) -> GatewayFailure {
+            GatewayFailure::RateLimited {
+                status: 429,
+                retry_after,
+                scope: ThrottleScope::Bucket,
+                excerpt: BodyExcerpt::default(),
+            }
+        }
+
+        #[rstest]
+        #[case::rate_limited_with_fraction(rate_limited(Duration::from_millis(1_500)), Some(2))]
+        #[case::rate_limited_without_wait(rate_limited(Duration::ZERO), Some(0))]
+        #[case::budget_exhausted_on_idle_provider(
+            GatewayFailure::BudgetExhausted { retry_after: None },
+            Some(0)
+        )]
+        #[case::server_error(
+            GatewayFailure::ServerError { status: 503, excerpt: BodyExcerpt::default() },
+            None
+        )]
+        #[case::invalid_request(GatewayFailure::InvalidRequest(InvalidRequest::MalformedUrl), None)]
+        #[case::cancelled(GatewayFailure::Cancelled, None)]
+        fn answers_only_for_throttle_failures(
+            #[case] failure: GatewayFailure,
+            #[case] expected: Option<u64>,
+        ) {
+            let link = CloudGateways::new()
+                .provider("p")
+                .link("https://api.example.com")
+                .unwrap();
+
+            assert_eq!(link.throttle_secs(&failure), expected);
+        }
+    }
+
+    mod provider_cool_down {
+        use super::*;
+
+        struct CooledProvider {
+            gateways: CloudGateways,
+            throttling: MockServer,
+            healthy: MockServer,
+        }
+
+        async fn cooled_provider() -> CooledProvider {
+            let throttling = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
+            let healthy = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let gateways = CloudGateways::new();
+            let throttled_link = gateways.provider("p").link(&throttling.uri()).unwrap();
+            assert!(matches!(
+                throttled_link.send(GatewayRequest::get("x")).await,
+                Err(GatewayFailure::RateLimited { .. })
+            ));
+            CooledProvider {
+                gateways,
+                throttling,
+                healthy,
+            }
+        }
+
+        #[derive(Clone, Copy)]
+        enum Relink {
+            SameBase,
+            OtherBaseFromClonedGateways,
+        }
+
+        #[rstest]
+        #[case::same_base(Relink::SameBase)]
+        #[case::other_base_from_cloned_gateways(Relink::OtherBaseFromClonedGateways)]
+        #[tokio::test]
+        async fn reaches_every_link_of_that_provider(#[case] relink: Relink) {
+            let cooled = cooled_provider().await;
+            let link = match relink {
+                Relink::SameBase => cooled.gateways.provider("p").link(&cooled.throttling.uri()),
+                Relink::OtherBaseFromClonedGateways => cooled
+                    .gateways
+                    .clone()
+                    .provider("p")
+                    .link(&cooled.healthy.uri()),
+            }
             .unwrap();
-        let rate_limited = |retry_after| GatewayFailure::RateLimited {
-            status: 429,
-            retry_after,
-            scope: ThrottleScope::Bucket,
-            excerpt: BodyExcerpt::default(),
-        };
-        for (failure, expected) in [
-            (rate_limited(Duration::from_millis(1_500)), Some(2)),
-            (rate_limited(Duration::ZERO), Some(0)),
-            (
-                GatewayFailure::BudgetExhausted { retry_after: None },
-                Some(0),
-            ),
-            (
-                GatewayFailure::ServerError {
-                    status: 503,
-                    excerpt: BodyExcerpt::default(),
-                },
-                None,
-            ),
-            (
-                GatewayFailure::InvalidRequest(InvalidRequest::MalformedUrl),
-                None,
-            ),
-            (GatewayFailure::Cancelled, None),
-        ] {
-            assert_eq!(link.throttle_secs(&failure), expected, "{failure:?}");
-        }
-    }
 
-    #[tokio::test]
-    async fn a_provider_cool_down_reaches_every_link_of_that_provider() {
-        let first = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
-        let second = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let gateways = CloudGateways::new();
-        let throttled_link = gateways.provider("p").link(&first.uri()).unwrap();
-        assert!(matches!(
-            throttled_link.send(GatewayRequest::get("x")).await,
-            Err(GatewayFailure::RateLimited { .. })
-        ));
-
-        for link in [
-            gateways.provider("p").link(&first.uri()).unwrap(),
-            gateways.clone().provider("p").link(&second.uri()).unwrap(),
-        ] {
             let failure = link.send(GatewayRequest::get("x")).await.unwrap_err();
+
             assert_eq!(
                 failure,
                 GatewayFailure::BudgetExhausted { retry_after: None }
@@ -419,23 +566,40 @@ mod tests {
                 "{failure:?}"
             );
         }
-        assert_eq!(request_count(&first).await, 1);
-        assert_eq!(request_count(&second).await, 0);
-    }
 
-    #[tokio::test]
-    async fn a_provider_cool_down_leaves_other_providers_untouched() {
-        let throttling = serving(throttled(PAST_WAIT_THRESHOLD_SECS)).await;
-        let healthy = serving(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let gateways = CloudGateways::new();
-        let throttled_link = gateways.provider("p").link(&throttling.uri()).unwrap();
-        assert!(matches!(
-            throttled_link.send(GatewayRequest::get("x")).await,
-            Err(GatewayFailure::RateLimited { .. })
-        ));
+        #[tokio::test]
+        async fn sends_nothing_while_provider_cools_down() {
+            let cooled = cooled_provider().await;
+            let link = cooled
+                .gateways
+                .provider("p")
+                .link(&cooled.healthy.uri())
+                .unwrap();
 
-        let other = gateways.provider("q").link(&healthy.uri()).unwrap();
+            link.send(GatewayRequest::get("x"))
+                .await
+                .expect_err("the provider is cooling down");
 
-        assert!(other.send(GatewayRequest::get("x")).await.is_ok());
+            assert_eq!(
+                (
+                    request_count(&cooled.throttling).await,
+                    request_count(&cooled.healthy).await
+                ),
+                (1, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_other_providers_untouched() {
+            let cooled = cooled_provider().await;
+
+            let other = cooled
+                .gateways
+                .provider("q")
+                .link(&cooled.healthy.uri())
+                .unwrap();
+
+            assert!(other.send(GatewayRequest::get("x")).await.is_ok());
+        }
     }
 }

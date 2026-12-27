@@ -118,3 +118,44 @@ fn contains_any_ignoring_case(text: &str, markers: &[&str]) -> bool {
         .iter()
         .any(|marker| text.contains(&marker.to_ascii_lowercase()))
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_net::GatewayRequest;
+    use rstest::rstest;
+    use wiremock::ResponseTemplate;
+
+    use super::*;
+    use crate::network::test_support::{link_to, serving};
+
+    const POLICY: ProviderPolicy = ProviderPolicy {
+        quota_markers: &["quota"],
+        payment_required_is_quota: false,
+        voice_signal: VoiceSignal::Unreported,
+    };
+
+    mod classify {
+        use super::*;
+
+        #[rstest]
+        #[case::lower_case("quota exceeded")]
+        #[case::upper_case("QUOTA EXCEEDED")]
+        #[case::mixed_case("Monthly Quota reached")]
+        #[tokio::test]
+        async fn reads_quota_marker_ignoring_case(#[case] body: &str) {
+            let server = serving(
+                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS).set_body_string(body),
+            )
+            .await;
+            let link = link_to(&server);
+            let failure = link
+                .send(GatewayRequest::get("/x"))
+                .await
+                .expect_err("the server throttles");
+
+            let classified = classify(&failure, &link, POLICY, None, failure_detail);
+
+            assert!(matches!(classified, Classified::Quota(_)));
+        }
+    }
+}

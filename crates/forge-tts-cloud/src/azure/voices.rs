@@ -69,104 +69,133 @@ pub(super) async fn fetch_voices(
 mod tests {
     use super::*;
     use crate::network::test_support::{
-        API_KEY, NO_HINT_WAIT_SECS, assert_reveals_nothing, catalog_cap_text, link_to,
-        over_catalog_cap, serving, throttled,
+        API_KEY, assert_reveals_nothing, catalog_cap_text, key_echo, link_to, outcome,
+        over_catalog_cap, rate_limited_for, rate_limited_without_hint, serving, throttled,
     };
+    use rstest::rstest;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
-    async fn list_voices_parses_json() {
-        let server = MockServer::start().await;
-        let body = serde_json::json!([
-            {
-                "ShortName": "en-US-AriaNeural",
-                "DisplayName": "Aria",
-                "Locale": "en-US",
-                "Gender": "Female"
-            },
-            {
-                "ShortName": "en-US-GuyNeural",
-                "DisplayName": "Guy",
-                "Locale": "en-US",
-                "Gender": "Male"
-            },
-            {
-                "ShortName": "uk-UA-OstapNeural",
-                "DisplayName": "Ostap",
-                "Locale": "uk-UA",
-                "Gender": "Male"
-            }
-        ]);
-
-        Mock::given(method("GET"))
-            .and(path("/cognitiveservices/voices/list"))
-            .and(header("Ocp-Apim-Subscription-Key", API_KEY))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(&body))
-            .mount(&server)
-            .await;
-
-        let voices = fetch_voices(&link_to(&server), API_KEY).await.unwrap();
-
-        assert_eq!(voices.len(), 3);
-        assert_eq!(voices[0].id, VoiceId("en-US-AriaNeural".into()));
-        assert_eq!(voices[0].name, "Aria");
-        assert_eq!(voices[0].locale, "en-US");
-        assert!(matches!(voices[0].gender, VoiceGender::Female));
-        assert!(matches!(voices[1].gender, VoiceGender::Male));
-        assert_eq!(voices[2].locale, "uk-UA");
-        assert_eq!(voices[0].sample_rate_hint, 24_000);
-        assert!(voices[0].is_neural);
+    fn status(code: reqwest::StatusCode, body: &str) -> ResponseTemplate {
+        ResponseTemplate::new(code).set_body_string(body)
     }
 
-    #[tokio::test]
-    async fn catalog_failures_map_to_provider_errors_without_revealing_the_key() {
-        let echo = format!("key {API_KEY} rejected");
-        let cap = catalog_cap_text();
-        for (template, expected) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)
-                    .set_body_string(echo.clone()),
-                "Unauthorized".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN).set_body_string(echo.clone()),
-                "Unauthorized".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS),
-                format!("RateLimited({NO_HINT_WAIT_SECS})"),
-            ),
-            (throttled(4), "RateLimited(4)".to_owned()),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string(echo.clone()),
-                "Http".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("[{"),
-                "Decode".to_owned(),
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(over_catalog_cap()),
-                format!("Rejected({cap})"),
-            ),
-        ] {
-            let server = serving(template).await;
+    type Projected = (String, String, String, VoiceGender, bool, u32);
+
+    fn projected(voices: Vec<TtsVoice>) -> Vec<Projected> {
+        voices
+            .into_iter()
+            .map(|v| {
+                (
+                    v.id.0,
+                    v.name,
+                    v.locale,
+                    v.gender,
+                    v.is_neural,
+                    v.sample_rate_hint,
+                )
+            })
+            .collect()
+    }
+
+    mod fetch_voices {
+        use super::*;
+
+        #[tokio::test]
+        async fn maps_each_entry_to_neural_tts_voice() {
+            let server = MockServer::start().await;
+            let body = serde_json::json!([
+                {"ShortName": "en-US-AriaNeural", "DisplayName": "Aria", "Locale": "en-US", "Gender": "Female"},
+                {"ShortName": "uk-UA-OstapNeural", "DisplayName": "Ostap", "Locale": "uk-UA", "Gender": "Male"},
+                {"ShortName": "xx-XX-OtherNeural", "DisplayName": "Other", "Locale": "xx-XX", "Gender": "Unknown"}
+            ]);
+            Mock::given(method("GET"))
+                .and(path("/cognitiveservices/voices/list"))
+                .and(header("Ocp-Apim-Subscription-Key", API_KEY))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(&body))
+                .mount(&server)
+                .await;
+
+            let voices = fetch_voices(&link_to(&server), API_KEY).await.unwrap();
+
+            assert_eq!(
+                projected(voices),
+                vec![
+                    (
+                        "en-US-AriaNeural".into(),
+                        "Aria".into(),
+                        "en-US".into(),
+                        VoiceGender::Female,
+                        true,
+                        24_000
+                    ),
+                    (
+                        "uk-UA-OstapNeural".into(),
+                        "Ostap".into(),
+                        "uk-UA".into(),
+                        VoiceGender::Male,
+                        true,
+                        24_000
+                    ),
+                    (
+                        "xx-XX-OtherNeural".into(),
+                        "Other".into(),
+                        "xx-XX".into(),
+                        VoiceGender::Neutral,
+                        true,
+                        24_000
+                    ),
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::unauthorized(status(reqwest::StatusCode::UNAUTHORIZED, ""), "Unauthorized".into())]
+        #[case::forbidden(status(reqwest::StatusCode::FORBIDDEN, ""), "Unauthorized".into())]
+        #[case::too_many_requests_without_hint(
+            status(reqwest::StatusCode::TOO_MANY_REQUESTS, ""),
+            rate_limited_without_hint()
+        )]
+        #[case::too_many_requests_with_hint(throttled(4), rate_limited_for(4))]
+        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, ""), "Http".into())]
+        #[case::malformed_json(status(reqwest::StatusCode::OK, r#"[{"#), "Decode".into())]
+        #[tokio::test]
+        async fn maps_failure_to_provider_error(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: String,
+        ) {
+            let server = serving(reply).await;
+
             let error = fetch_voices(&link_to(&server), API_KEY).await.unwrap_err();
-            let got = match &error {
-                CloudTtsError::Unauthorized(_) => "Unauthorized".to_owned(),
-                CloudTtsError::RateLimited { retry_after_secs } => {
-                    format!("RateLimited({retry_after_secs})")
-                }
-                CloudTtsError::Rejected(detail) if detail.contains(&cap) => {
-                    format!("Rejected({cap})")
-                }
-                CloudTtsError::Http(_) => "Http".to_owned(),
-                CloudTtsError::Decode(_) => "Decode".to_owned(),
-                other => format!("{other:?}"),
-            };
-            assert_eq!(got, expected, "{error}");
+
+            assert_eq!(outcome(&error), expected, "{error}");
+        }
+
+        #[tokio::test]
+        async fn stops_reading_at_catalog_cap() {
+            let server = serving(
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(over_catalog_cap()),
+            )
+            .await;
+
+            let error = fetch_voices(&link_to(&server), API_KEY).await.unwrap_err();
+
+            assert!(
+                matches!(&error, CloudTtsError::Rejected(detail) if detail.contains(&catalog_cap_text())),
+                "{error}"
+            );
+        }
+
+        #[rstest]
+        #[case::unauthorized(reqwest::StatusCode::UNAUTHORIZED)]
+        #[case::forbidden(reqwest::StatusCode::FORBIDDEN)]
+        #[case::server_error(reqwest::StatusCode::INTERNAL_SERVER_ERROR)]
+        #[tokio::test]
+        async fn error_never_reveals_key_echoed_in_body(#[case] code: reqwest::StatusCode) {
+            let server = serving(status(code, &key_echo())).await;
+
+            let error = fetch_voices(&link_to(&server), API_KEY).await.unwrap_err();
+
             assert_reveals_nothing(&error.to_string(), &server);
         }
     }

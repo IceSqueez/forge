@@ -110,54 +110,58 @@ impl Rig {
     }
 }
 
-#[tokio::test]
-async fn releasing_a_clip_holder_unbinds_only_that_clip_and_frees_its_key() {
-    let rig = Rig::start().await;
-    let held = rig.seed_clip("airhorn", "F9").await;
-    let other = rig.seed_clip("bell", "F10").await;
-    rig.reconciler.reconcile().await;
+mod release_holder {
+    use super::*;
 
-    rig.release(
-        ComboHolder::Clip {
-            id: held.id,
-            name: held.name.clone(),
-        },
-        "F9",
-    )
-    .await;
+    #[tokio::test]
+    async fn clip_holder_unbinds_only_that_clip() {
+        let rig = Rig::start().await;
+        let held = rig.seed_clip("airhorn", "F9").await;
+        let other = rig.seed_clip("bell", "F10").await;
+        rig.reconciler.reconcile().await;
 
-    assert_eq!(
-        (
-            rig.clip_hotkey(held.id).await,
-            rig.clip_hotkey(other.id).await,
-            rig.registered(),
-        ),
-        (None, Some("F10".to_owned()), vec!["F10".to_owned()])
-    );
-}
-
-#[tokio::test]
-async fn releasing_a_trigger_holder_leaves_a_clip_on_the_same_key_bound_and_live() {
-    let rig = Rig::start().await;
-    rig.seed_trigger("F9").await;
-    let clip = rig.seed_clip("airhorn", "F9").await;
-    rig.reconciler.reconcile().await;
-
-    rig.release(ComboHolder::Action(Some("Scene".to_owned())), "F9")
+        rig.release(
+            ComboHolder::Clip {
+                id: held.id,
+                name: held.name.clone(),
+            },
+            "F9",
+        )
         .await;
 
-    let triggers = rig
-        .backend
-        .trigger_instance_repo()
-        .list_all()
-        .await
-        .unwrap();
-    assert_eq!(
-        (
-            triggers.len(),
-            rig.clip_hotkey(clip.id).await,
-            rig.registered()
-        ),
-        (0, Some("F9".to_owned()), vec!["F9".to_owned()])
-    );
+        assert_eq!(
+            (
+                rig.clip_hotkey(held.id).await,
+                rig.clip_hotkey(other.id).await,
+                rig.registered(),
+            ),
+            (None, Some("F10".to_owned()), vec!["F10".to_owned()])
+        );
+    }
+
+    #[tokio::test]
+    async fn trigger_holder_leaves_clip_on_same_key_live() {
+        let rig = Rig::start().await;
+        rig.seed_trigger("F9").await;
+        let clip = rig.seed_clip("airhorn", "F9").await;
+        rig.reconciler.reconcile().await;
+
+        rig.release(ComboHolder::Action(Some("Scene".to_owned())), "F9")
+            .await;
+
+        let triggers = rig
+            .backend
+            .trigger_instance_repo()
+            .list_all()
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                triggers.len(),
+                rig.clip_hotkey(clip.id).await,
+                rig.registered()
+            ),
+            (0, Some("F9".to_owned()), vec!["F9".to_owned()])
+        );
+    }
 }

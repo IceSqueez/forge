@@ -177,6 +177,7 @@ mod tests {
     use forge_storage::Language;
     use forge_storage::test_support::stored_clip;
     use forge_types::ActionId;
+    use rstest::rstest;
 
     use super::*;
     use forge_hotkey::BindingHalf;
@@ -221,144 +222,144 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_hold_is_one_holder_for_whichever_half_is_being_edited() {
-        let (row, press, release) = hold_row("Ctrl+F1");
-        let rows = vec![row];
+    mod holder_of_combo {
+        use super::*;
 
-        for (case, claimant, expect_holder) in [
-            ("editing the press half", Claimant::Trigger(press), false),
-            (
-                "editing the release half",
-                Claimant::Trigger(release),
-                false,
-            ),
-            (
-                "editing an unrelated binding",
-                Claimant::Trigger(TriggerInstanceId::new()),
-                true,
-            ),
-            ("adding a new binding", Claimant::NewTrigger, true),
-        ] {
+        fn hold() -> (Vec<BindingRow>, TriggerInstanceId, TriggerInstanceId) {
+            let (row, press, release) = hold_row("Ctrl+F1");
+            (vec![row], press, release)
+        }
+
+        #[test]
+        fn hold_skips_own_press_half() {
+            let (rows, press, _) = hold();
+
+            assert!(holder_of_combo(&rows, &[], "Ctrl+F1", Claimant::Trigger(press)).is_none());
+        }
+
+        #[test]
+        fn hold_skips_own_release_half() {
+            let (rows, _, release) = hold();
+
+            assert!(holder_of_combo(&rows, &[], "Ctrl+F1", Claimant::Trigger(release)).is_none());
+        }
+
+        #[rstest]
+        #[case::unrelated_binding(Claimant::Trigger(TriggerInstanceId::new()))]
+        #[case::new_binding(Claimant::NewTrigger)]
+        fn hold_holds_against_other_claimant(#[case] claimant: Claimant) {
+            let (rows, _, _) = hold();
+
+            assert!(holder_of_combo(&rows, &[], "Ctrl+F1", claimant).is_some());
+        }
+
+        #[test]
+        fn new_trigger_joins_row_with_free_other_edge() {
+            let rows = vec![press_row("F9", Some("Scene"))];
+
             assert_eq!(
-                holder_of_combo(&rows, &[], "Ctrl+F1", claimant).is_some(),
-                expect_holder,
-                "wrong holder verdict while {case}"
+                holder_of_combo(&rows, &[], "F9", Claimant::NewTrigger),
+                None
             );
         }
-    }
 
-    #[test]
-    fn combo_holder_ignores_rows_bound_to_another_combo() {
-        let (row, _, _) = hold_row("Ctrl+F1");
-        let rows = vec![row];
+        #[test]
+        fn clip_cannot_join_trigger_row() {
+            let rows = vec![press_row("F9", Some("Scene"))];
 
-        assert!(combo_holder(&rows, "Ctrl+F2", None).is_none());
-    }
-
-    #[test]
-    fn only_a_new_trigger_may_join_a_row_whose_other_edge_is_free() {
-        let rows = vec![press_row("F9", Some("Scene"))];
-
-        for (claimant, expected) in [
-            (Claimant::NewTrigger, None),
-            (
-                Claimant::Clip(None),
-                Some(ComboHolder::Action(Some("Scene".to_owned()))),
-            ),
-        ] {
             assert_eq!(
-                holder_of_combo(&rows, &[], "F9", claimant),
-                expected,
-                "{claimant:?}"
+                holder_of_combo(&rows, &[], "F9", Claimant::Clip(None)),
+                Some(ComboHolder::Action(Some("Scene".to_owned())))
             );
         }
-    }
 
-    #[test]
-    fn a_trigger_row_is_named_before_a_clip_sharing_its_combo() {
-        let rows = vec![press_row("F9", Some("Scene"))];
-        let clips = vec![clip_key("F9", "airhorn")];
+        #[test]
+        fn names_trigger_row_before_clip_sharing_combo() {
+            let rows = vec![press_row("F9", Some("Scene"))];
+            let clips = vec![clip_key("F9", "airhorn")];
 
-        assert_eq!(
-            holder_of_combo(&rows, &clips, "F9", Claimant::Clip(None)),
-            Some(ComboHolder::Action(Some("Scene".to_owned())))
-        );
-    }
+            assert_eq!(
+                holder_of_combo(&rows, &clips, "F9", Claimant::Clip(None)),
+                Some(ComboHolder::Action(Some("Scene".to_owned())))
+            );
+        }
 
-    #[test]
-    fn a_clip_holds_its_combo_against_every_claimant_but_itself() {
-        let held = clip_key("F9", "airhorn");
-        let clips = vec![held.clone()];
-        let as_holder = Some(ComboHolder::Clip {
-            id: held.id,
-            name: held.name.clone(),
-        });
+        #[test]
+        fn clip_recapturing_own_key_finds_no_holder() {
+            let held = clip_key("F9", "airhorn");
+            let clips = vec![held.clone()];
 
-        for (case, claimant, expected) in [
-            (
-                "the clip recapturing its own key",
-                Claimant::Clip(Some(held.id)),
-                None,
-            ),
-            (
-                "another clip",
-                Claimant::Clip(Some(ClipId::new())),
-                as_holder.clone(),
-            ),
-            (
-                "a clip being added",
-                Claimant::Clip(None),
-                as_holder.clone(),
-            ),
-            ("a new trigger", Claimant::NewTrigger, as_holder.clone()),
-            (
-                "a trigger being rebound",
-                Claimant::Trigger(TriggerInstanceId::new()),
-                as_holder.clone(),
-            ),
-        ] {
+            assert_eq!(
+                holder_of_combo(&[], &clips, "F9", Claimant::Clip(Some(held.id))),
+                None
+            );
+        }
+
+        #[rstest]
+        #[case::other_clip(Claimant::Clip(Some(ClipId::new())))]
+        #[case::clip_being_added(Claimant::Clip(None))]
+        #[case::new_trigger(Claimant::NewTrigger)]
+        #[case::rebound_trigger(Claimant::Trigger(TriggerInstanceId::new()))]
+        fn clip_holds_combo_against_claimant(#[case] claimant: Claimant) {
+            let held = clip_key("F9", "airhorn");
+            let clips = vec![held.clone()];
+
             assert_eq!(
                 holder_of_combo(&[], &clips, "F9", claimant),
-                expected,
-                "wrong holder for {case}"
+                Some(ComboHolder::Clip {
+                    id: held.id,
+                    name: held.name,
+                })
+            );
+        }
+
+        #[test]
+        fn hand_typed_clip_key_conflicts_with_canonical_spelling() {
+            let typed = stored_clip("airhorn", Some("ctrl+f9"));
+            let clips = clip_keys(&[typed.clone(), stored_clip("bell", Some("  "))]);
+
+            assert_eq!(
+                holder_of_combo(&[], &clips, "Ctrl+F9", Claimant::NewTrigger),
+                Some(ComboHolder::Clip {
+                    id: typed.id,
+                    name: typed.name,
+                })
             );
         }
     }
 
-    #[test]
-    fn a_hand_typed_clip_key_conflicts_with_its_captured_canonical_spelling() {
-        let typed = stored_clip("airhorn", Some("ctrl+f9"));
-        let clips = clip_keys(&[typed.clone(), stored_clip("bell", Some("  "))]);
+    mod combo_holder {
+        use super::*;
 
-        assert_eq!(
-            holder_of_combo(&[], &clips, "Ctrl+F9", Claimant::NewTrigger),
-            Some(ComboHolder::Clip {
-                id: typed.id,
-                name: typed.name,
-            })
-        );
+        #[test]
+        fn ignores_rows_bound_to_other_combo() {
+            let (row, _, _) = hold_row("Ctrl+F1");
+
+            assert!(combo_holder(&[row], "Ctrl+F2", None).is_none());
+        }
     }
 
-    #[test]
-    fn a_holder_is_labelled_by_its_action_or_its_soundboard_clip() {
-        crate::test_support::install_language(Language::En);
+    mod holder_label {
+        use super::*;
 
-        for (holder, expected) in [
-            (ComboHolder::Action(Some("Scene".to_owned())), "Scene"),
-            (ComboHolder::Action(None), "an unassigned binding"),
-            (
-                ComboHolder::Clip {
-                    id: ClipId::new(),
-                    name: "airhorn".to_owned(),
-                },
-                "Soundboard: airhorn",
-            ),
-        ] {
+        #[rstest]
+        #[case::action(ComboHolder::Action(Some("Scene".to_owned())), "Scene")]
+        #[case::unassigned(ComboHolder::Action(None), "an unassigned binding")]
+        #[case::clip(
+            ComboHolder::Clip {
+                id: ClipId::new(),
+                name: "airhorn".to_owned(),
+            },
+            "Soundboard: airhorn"
+        )]
+        fn names_action_or_soundboard_clip(#[case] holder: ComboHolder, #[case] expected: &str) {
+            crate::test_support::install_language(Language::En);
+
             let label = holder
                 .label()
                 .replace(forge_ui_base::test_support::FORMAT_ISOLATES, "");
-            assert_eq!(label, expected, "{holder:?}");
+
+            assert_eq!(label, expected);
         }
     }
 }

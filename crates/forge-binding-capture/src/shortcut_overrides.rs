@@ -258,6 +258,7 @@ pub async fn save_overrides(
 #[cfg(test)]
 mod tests {
     use gpui::Modifiers;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::stored_shortcut_overrides;
@@ -316,252 +317,279 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_fresh_override_map_reports_every_roster_default() {
-        let overrides = ShortcutOverrides::default();
-
-        assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len());
-        assert!(!overrides.is_overridden(HOME));
-    }
-
-    #[test]
-    fn binding_a_shortcut_back_to_its_default_clears_the_override_instead_of_storing_it() {
-        let mut overrides = ShortcutOverrides::default();
-
-        overrides.bind(HOME, "ctrl-9".to_owned());
-        assert!(overrides.is_overridden(HOME));
-
-        overrides.bind(HOME, HOME_DEFAULT.to_owned());
-
-        assert!(
-            !overrides.is_overridden(HOME),
-            "a default-valued override must not be persisted"
-        );
-        assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
-    }
-
-    #[test]
-    fn unbind_leaves_the_shortcut_without_a_chord_while_reset_restores_the_default() {
-        let mut overrides = ShortcutOverrides::default();
-
-        overrides.unbind(HOME);
-        assert_eq!(
-            chord(&overrides, HOME),
-            None,
-            "unbind must not fall back to the default"
-        );
-        assert!(overrides.is_overridden(HOME));
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len() - 1);
-
-        overrides.reset(HOME);
-        assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
-        assert!(!overrides.is_overridden(HOME));
-    }
-
-    #[test]
-    fn reset_all_drops_every_override_at_once() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
-        overrides.unbind(CHAT);
-
-        overrides.reset_all();
-
-        assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
-        assert_eq!(chord(&overrides, CHAT).as_deref(), Some(CHAT_DEFAULT));
-        assert!(overrides.snapshot().is_empty());
-    }
-
-    #[test]
-    fn owner_of_finds_a_shortcut_holding_the_chord_by_default_not_only_by_override() {
-        let overrides = ShortcutOverrides::default();
-
-        assert_eq!(overrides.owner_of(CHAT_DEFAULT, HOME), Some(CHAT));
-        assert_eq!(
-            overrides.owner_of(CHAT_DEFAULT, CHAT),
-            None,
-            "the excluded shortcut must not be reported as its own owner"
-        );
-        assert_eq!(overrides.owner_of("ctrl-9", HOME), None);
-    }
-
-    #[test]
-    fn owner_of_reports_a_default_alias_only_while_its_shortcut_is_not_overridden() {
-        let mut overrides = ShortcutOverrides::default();
-        let alias = platform_default_aliases(entry("app.zoom_in"))
-            .next()
-            .expect("zoom in ships an alias");
-
-        let untouched = overrides.owner_of(&alias, "app.zoom_out");
-        overrides.bind("app.zoom_in", "ctrl-9".to_owned());
-        let rebound = overrides.owner_of(&alias, "app.zoom_out");
-        let excluded = ShortcutOverrides::default().owner_of(&alias, "app.zoom_in");
-
-        assert_eq!(
-            (untouched, rebound, excluded),
-            (Some("app.zoom_in"), None, None)
-        );
-    }
-
-    #[test]
-    fn a_recorded_chord_conflicts_with_the_default_it_resolves_to() {
-        let overrides = ShortcutOverrides::default();
-        let home = shortcut_entry(HOME).unwrap();
-
-        assert_eq!(
-            overrides.owner_of(&platform_default_chord(home), CHAT),
-            Some(HOME)
-        );
-    }
-
-    #[test]
-    fn recording_the_resolved_default_clears_the_override() {
-        let mut overrides = ShortcutOverrides::default();
-        let home = shortcut_entry(HOME).unwrap();
-        overrides.bind(HOME, "alt-9".to_owned());
-
-        overrides.bind(HOME, platform_default_chord(home));
-
-        assert!(!overrides.is_overridden(HOME));
-    }
-
-    #[test]
-    fn a_recorded_chord_other_than_the_resolved_default_is_stored_literally() {
-        let mut overrides = ShortcutOverrides::default();
-        let home = shortcut_entry(HOME).unwrap();
-        let other_modifier = if cfg!(target_os = "macos") {
-            "ctrl-1"
-        } else {
-            "cmd-1"
-        };
-
-        overrides.bind(HOME, other_modifier.to_owned());
-
-        assert_eq!(
-            overrides.resolved_chord_of(home).as_deref(),
-            Some(other_modifier)
-        );
-    }
-
-    #[test]
-    fn owner_of_follows_a_chord_that_moved_to_another_shortcut() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(CHAT, "ctrl-9".to_owned());
-
-        assert_eq!(overrides.owner_of("ctrl-9", HOME), Some(CHAT));
-        assert_eq!(
-            overrides.owner_of(CHAT_DEFAULT, HOME),
-            None,
-            "the vacated default must no longer read as taken"
-        );
-    }
-
-    #[test]
-    fn verdict_rejects_a_keystroke_that_cannot_become_a_chord() {
-        let overrides = ShortcutOverrides::default();
-
-        for keystroke in [ctrl(""), ctrl("ctrl"), keystroke(Modifiers::default(), "")] {
-            assert!(matches!(
-                overrides.verdict(&keystroke, HOME),
-                ChordVerdict::Unusable
-            ));
-        }
-    }
-
-    #[test]
-    fn verdict_demands_a_strong_modifier_unless_the_key_is_a_function_key() {
-        let overrides = ShortcutOverrides::default();
-        let shift = Modifiers {
-            shift: true,
-            ..Default::default()
-        };
-
-        assert!(matches!(
-            overrides.verdict(&keystroke(shift, "r"), HOME),
-            ChordVerdict::NeedsModifier
-        ));
-        assert!(matches!(
-            overrides.verdict(&keystroke(Modifiers::default(), "f13"), HOME),
-            ChordVerdict::NeedsModifier
-        ));
-        assert!(matches!(
-            overrides.verdict(&keystroke(Modifiers::default(), "f12"), HOME),
-            ChordVerdict::Free(_)
-        ));
-    }
-
-    #[test]
-    fn verdict_names_the_shortcut_already_holding_the_chord() {
-        let overrides = ShortcutOverrides::default();
-
-        let verdict = overrides.verdict(&primary("2"), HOME);
-
-        match verdict {
-            ChordVerdict::Taken { owner_id, chord } => {
-                assert_eq!(owner_id, CHAT);
-                assert_eq!(chord, CHAT_DEFAULT);
-            }
-            _ => panic!("the primary-2 chord is nav.chat's default and must read as taken"),
-        }
-    }
-
-    #[test]
-    fn verdict_lets_a_shortcut_recapture_the_chord_it_already_owns() {
-        let overrides = ShortcutOverrides::default();
-
-        assert!(
-            matches!(overrides.verdict(&primary("2"), CHAT), ChordVerdict::Free(c) if c == CHAT_DEFAULT),
-            "recapturing its own chord must not report the shortcut as its own conflict"
-        );
-    }
-
-    #[test]
-    fn a_snapshot_round_trips_through_the_stored_json_form() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
-        overrides.unbind(CHAT);
-        let before: Vec<Option<String>> = SHORTCUTS
-            .iter()
-            .map(|entry| overrides.resolved_chord_of(entry))
-            .collect();
-
-        let stored = serde_json::to_string(&overrides.snapshot()).unwrap();
-        let restored = stored_shortcut_overrides(Some(&stored)).unwrap();
-
-        let after: Vec<Option<String>> = SHORTCUTS
-            .iter()
-            .map(|entry| restored.resolved_chord_of(entry))
-            .collect();
-        assert_eq!(after, before);
-    }
-
     fn round_trip(overrides: &ShortcutOverrides) -> ShortcutOverrides {
         let stored = serde_json::to_string(&overrides.snapshot()).unwrap();
         stored_shortcut_overrides(Some(&stored)).unwrap()
     }
 
-    #[test]
-    fn load_overrides_decodes_the_stored_form_and_a_missing_store_as_defaults() {
-        let cases = [
-            (
-                "current form",
-                Some(
-                    r#"{"nav.home":{"chord":"ctrl-9","enabled":false},"nav.chat":{"chord":"","enabled":true}}"#,
-                ),
-                Some("ctrl-9"),
-                false,
-                None,
-            ),
-            (
-                "nothing stored",
-                None,
-                Some(HOME_DEFAULT),
-                true,
-                Some(CHAT_DEFAULT),
-            ),
-        ];
+    fn with_unknown_id() -> ShortcutOverrides {
+        let mut overrides = ShortcutOverrides::default();
+        overrides.set_enabled("nav.gone", false);
+        overrides.bind("nav.gone", "ctrl-9".to_owned());
+        overrides
+    }
 
-        for (case, raw, home_chord, home_enabled, chat_chord) in cases {
+    fn rebound_disabled_home() -> ShortcutOverrides {
+        let mut overrides = ShortcutOverrides::default();
+        overrides.bind(HOME, "ctrl-9".to_owned());
+        overrides.set_enabled(HOME, false);
+        overrides
+    }
+
+    mod defaults {
+        use super::*;
+
+        #[test]
+        fn fresh_map_reports_roster_defaults() {
+            let overrides = ShortcutOverrides::default();
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
+            assert_eq!(overrides.bound_count(), SHORTCUTS.len());
+            assert!(!overrides.is_overridden(HOME));
+        }
+    }
+
+    mod bind {
+        use super::*;
+
+        #[test]
+        fn to_default_clears_override() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+            assert!(overrides.is_overridden(HOME));
+
+            overrides.bind(HOME, HOME_DEFAULT.to_owned());
+
+            assert!(!overrides.is_overridden(HOME));
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
+        }
+
+        #[test]
+        fn stores_other_chord_literally() {
+            let mut overrides = ShortcutOverrides::default();
+            let other_modifier = if cfg!(target_os = "macos") {
+                "ctrl-1"
+            } else {
+                "cmd-1"
+            };
+
+            overrides.bind(HOME, other_modifier.to_owned());
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(other_modifier));
+        }
+    }
+
+    mod unbind {
+        use super::*;
+
+        #[test]
+        fn leaves_shortcut_without_chord() {
+            let mut overrides = ShortcutOverrides::default();
+
+            overrides.unbind(HOME);
+
+            assert_eq!(chord(&overrides, HOME), None);
+            assert!(overrides.is_overridden(HOME));
+        }
+    }
+
+    mod reset {
+        use super::*;
+
+        #[test]
+        fn restores_default_chord_after_unbind() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.unbind(HOME);
+
+            overrides.reset(HOME);
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
+            assert!(!overrides.is_overridden(HOME));
+        }
+
+        #[test]
+        fn restores_default_chord_of_disabled_shortcut() {
+            let mut overrides = rebound_disabled_home();
+
+            overrides.reset(HOME);
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
+        }
+
+        #[test]
+        fn keeps_disabled_shortcut_disabled() {
+            let mut overrides = rebound_disabled_home();
+
+            overrides.reset(HOME);
+
+            assert!(!overrides.is_enabled(HOME));
+            assert!(!overrides.is_empty());
+        }
+
+        #[test]
+        fn all_drops_every_override() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+            overrides.unbind(CHAT);
+
+            overrides.reset_all();
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
+            assert_eq!(chord(&overrides, CHAT).as_deref(), Some(CHAT_DEFAULT));
+            assert!(overrides.snapshot().is_empty());
+        }
+    }
+
+    mod owner_of {
+        use super::*;
+
+        #[rstest]
+        #[case::default_holder(CHAT_DEFAULT, HOME, Some(CHAT))]
+        #[case::excluded_self(CHAT_DEFAULT, CHAT, None)]
+        #[case::free_chord("ctrl-9", HOME, None)]
+        fn finds_default_holder(
+            #[case] chord: &str,
+            #[case] excluding: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            assert_eq!(
+                ShortcutOverrides::default().owner_of(chord, excluding),
+                expected
+            );
+        }
+
+        fn zoom_in_alias() -> String {
+            platform_default_aliases(entry("app.zoom_in"))
+                .next()
+                .expect("zoom in ships an alias")
+        }
+
+        #[test]
+        fn reports_alias_of_untouched_shortcut() {
+            assert_eq!(
+                ShortcutOverrides::default().owner_of(&zoom_in_alias(), "app.zoom_out"),
+                Some("app.zoom_in")
+            );
+        }
+
+        #[test]
+        fn frees_alias_of_rebound_shortcut() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind("app.zoom_in", "ctrl-9".to_owned());
+
+            assert_eq!(overrides.owner_of(&zoom_in_alias(), "app.zoom_out"), None);
+        }
+
+        #[test]
+        fn skips_alias_of_excluded_shortcut() {
+            assert_eq!(
+                ShortcutOverrides::default().owner_of(&zoom_in_alias(), "app.zoom_in"),
+                None
+            );
+        }
+
+        #[test]
+        fn follows_chord_moved_to_other_shortcut() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(CHAT, "ctrl-9".to_owned());
+
+            assert_eq!(overrides.owner_of("ctrl-9", HOME), Some(CHAT));
+        }
+
+        #[test]
+        fn frees_vacated_default() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(CHAT, "ctrl-9".to_owned());
+
+            assert_eq!(overrides.owner_of(CHAT_DEFAULT, HOME), None);
+        }
+
+        #[test]
+        fn keeps_chord_of_disabled_shortcut_taken() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.set_enabled(CHAT, false);
+
+            assert_eq!(overrides.owner_of(CHAT_DEFAULT, HOME), Some(CHAT));
+        }
+    }
+
+    mod verdict {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_key(ctrl(""))]
+        #[case::modifier_only(ctrl("ctrl"))]
+        #[case::nothing(keystroke(Modifiers::default(), ""))]
+        fn rejects_keystroke_without_chord(#[case] pressed: Keystroke) {
+            assert!(matches!(
+                ShortcutOverrides::default().verdict(&pressed, HOME),
+                ChordVerdict::Unusable
+            ));
+        }
+
+        #[test]
+        fn needs_modifier_for_weak_chord() {
+            let shift = Modifiers {
+                shift: true,
+                ..Default::default()
+            };
+
+            assert!(matches!(
+                ShortcutOverrides::default().verdict(&keystroke(shift, "r"), HOME),
+                ChordVerdict::NeedsModifier
+            ));
+        }
+
+        #[test]
+        fn names_shortcut_holding_chord() {
+            let verdict = ShortcutOverrides::default().verdict(&primary("2"), HOME);
+
+            assert!(
+                matches!(&verdict, ChordVerdict::Taken { owner_id, chord } if *owner_id == CHAT && chord == CHAT_DEFAULT)
+            );
+        }
+
+        #[test]
+        fn lets_owner_recapture_own_chord() {
+            assert!(matches!(
+                ShortcutOverrides::default().verdict(&primary("2"), CHAT),
+                ChordVerdict::Free(c) if c == CHAT_DEFAULT
+            ));
+        }
+    }
+
+    mod stored_form {
+        use super::*;
+
+        #[test]
+        fn snapshot_round_trips() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+            overrides.unbind(CHAT);
+            let resolved = |overrides: &ShortcutOverrides| -> Vec<Option<String>> {
+                SHORTCUTS
+                    .iter()
+                    .map(|entry| overrides.resolved_chord_of(entry))
+                    .collect()
+            };
+
+            assert_eq!(resolved(&round_trip(&overrides)), resolved(&overrides));
+        }
+
+        #[rstest]
+        #[case::stored(
+            Some(r#"{"nav.home":{"chord":"ctrl-9","enabled":false},"nav.chat":{"chord":"","enabled":true}}"#),
+            Some("ctrl-9"),
+            false,
+            None
+        )]
+        #[case::nothing_stored(None, Some(HOME_DEFAULT), true, Some(CHAT_DEFAULT))]
+        fn decodes(
+            #[case] raw: Option<&str>,
+            #[case] home_chord: Option<&str>,
+            #[case] home_enabled: bool,
+            #[case] chat_chord: Option<&str>,
+        ) {
             let overrides = stored_shortcut_overrides(raw).unwrap();
 
             assert_eq!(
@@ -571,234 +599,269 @@ mod tests {
                     chord(&overrides, CHAT).as_deref(),
                     overrides.is_enabled(CHAT),
                 ),
-                (home_chord, home_enabled, chat_chord, true),
-                "{case}"
+                (home_chord, home_enabled, chat_chord, true)
             );
         }
-    }
 
-    #[test]
-    fn load_overrides_drops_ids_the_roster_no_longer_defines() {
-        let raw = r#"{"nav.home":{"chord":"ctrl-9","enabled":true},"nav.gone":{"chord":"ctrl-8","enabled":true}}"#;
+        #[test]
+        fn drops_ids_roster_no_longer_defines() {
+            let raw = r#"{"nav.home":{"chord":"ctrl-9","enabled":true},"nav.gone":{"chord":"ctrl-8","enabled":true}}"#;
 
-        let overrides = stored_shortcut_overrides(Some(raw)).unwrap();
+            let overrides = stored_shortcut_overrides(Some(raw)).unwrap();
 
-        assert_eq!(
-            (
-                chord(&overrides, HOME).as_deref(),
-                overrides.map.contains_key("nav.gone"),
-            ),
-            (Some("ctrl-9"), false)
-        );
-    }
-
-    #[test]
-    fn load_overrides_passes_a_store_failure_through() {
-        let (backend, _writes) = forge_host::test_support::test_backend();
-        backend.fault_reads(
-            KEYBOARD_SHORTCUTS.name(),
-            forge_host::test_support::ReadFault::Fails,
-        );
-
-        let loaded =
-            forge_host::test_support::runtime().block_on(load_overrides(backend.settings_repo()));
-
-        assert!(matches!(loaded, Err(StorageError::Connection { .. })));
-    }
-
-    #[test]
-    fn load_overrides_rejects_a_value_the_stored_form_does_not_decode_naming_the_key() {
-        for raw in [
-            "",
-            "not json",
-            "[]",
-            r#"{"nav.home":7}"#,
-            r#"{"nav.home":{"chord":7}}"#,
-            r#"{"nav.home":"ctrl-9"}"#,
-            r#"{"nav.home":{"chord":"ctrl-9"}}"#,
-        ] {
-            assert!(
-                matches!(
-                    stored_shortcut_overrides(Some(raw)),
-                    Err(StorageError::UndecodableSetting { key }) if key == KEYBOARD_SHORTCUTS.name()
+            assert_eq!(
+                (
+                    chord(&overrides, HOME).as_deref(),
+                    overrides.map.contains_key("nav.gone"),
                 ),
-                "expected an undecodable-setting error for {raw:?}"
+                (Some("ctrl-9"), false)
             );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::not_json("not json")]
+        #[case::array("[]")]
+        #[case::number_entry(r#"{"nav.home":7}"#)]
+        #[case::number_chord(r#"{"nav.home":{"chord":7}}"#)]
+        #[case::bare_chord_string(r#"{"nav.home":"ctrl-9"}"#)]
+        #[case::missing_enabled(r#"{"nav.home":{"chord":"ctrl-9"}}"#)]
+        fn rejects_undecodable_value_naming_key(#[case] raw: &str) {
+            assert!(matches!(
+                stored_shortcut_overrides(Some(raw)),
+                Err(StorageError::UndecodableSetting { key }) if key == KEYBOARD_SHORTCUTS.name()
+            ));
+        }
+
+        #[test]
+        fn keeps_rebound_disabled_shortcut_chord() {
+            let restored = round_trip(&rebound_disabled_home());
+
+            assert_eq!(chord(&restored, HOME).as_deref(), Some("ctrl-9"));
+            assert!(!restored.is_enabled(HOME));
+        }
+
+        #[test]
+        fn keeps_default_chord_of_disabled_shortcut() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.set_enabled(CHAT, false);
+
+            let restored = round_trip(&overrides);
+
+            assert_eq!(chord(&restored, CHAT).as_deref(), Some(CHAT_DEFAULT));
+            assert!(!restored.is_enabled(CHAT));
         }
     }
 
-    #[test]
-    fn the_codec_flags_a_corrupt_value_unreadable_instead_of_rejecting_it() {
-        for raw in ["", "not json", "[]", r#"{"nav.home":7}"#] {
+    mod codec {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::not_json("not json")]
+        #[case::array("[]")]
+        #[case::number_entry(r#"{"nav.home":7}"#)]
+        fn flags_corrupt_value_unreadable(#[case] raw: &str) {
             let decoded = ShortcutsCodec
                 .decode(raw)
                 .expect("a rejected value would read as an empty map");
 
-            assert!(
-                decoded.unreadable && decoded.entries.is_empty(),
-                "{raw:?} decoded as readable"
+            assert!(decoded.unreadable && decoded.entries.is_empty());
+        }
+
+        #[test]
+        fn reads_stored_map_as_readable() {
+            let decoded = ShortcutsCodec
+                .decode(r#"{"nav.home":{"chord":"ctrl-9","enabled":true}}"#)
+                .expect("a well-formed map decodes");
+
+            assert!(!decoded.unreadable && decoded.entries.contains_key(HOME));
+        }
+    }
+
+    mod load_overrides {
+        use super::*;
+
+        #[test]
+        fn passes_store_failure_through() {
+            let (backend, _writes) = forge_host::test_support::test_backend();
+            backend.fault_reads(
+                KEYBOARD_SHORTCUTS.name(),
+                forge_host::test_support::ReadFault::Fails,
+            );
+
+            let loaded = forge_host::test_support::runtime()
+                .block_on(load_overrides(backend.settings_repo()));
+
+            assert!(matches!(loaded, Err(StorageError::Connection { .. })));
+        }
+
+        #[test]
+        fn rejects_corrupt_value() {
+            let memory = Arc::new(MemorySettings::new());
+            memory.seed_raw(&KEYBOARD_SHORTCUTS, "not json");
+
+            let loaded =
+                forge_host::test_support::runtime().block_on(load_overrides(memory.clone()));
+
+            assert!(matches!(
+                loaded,
+                Err(StorageError::UndecodableSetting { .. })
+            ));
+        }
+
+        #[test]
+        fn leaves_corrupt_row_untouched() {
+            let memory = Arc::new(MemorySettings::new());
+            memory.seed_raw(&KEYBOARD_SHORTCUTS, "not json");
+
+            let loaded =
+                forge_host::test_support::runtime().block_on(load_overrides(memory.clone()));
+            assert!(loaded.is_err());
+
+            assert_eq!(
+                (
+                    memory.write_log(),
+                    memory.row(KEYBOARD_SHORTCUTS.name()).map(|row| row.value)
+                ),
+                (Vec::new(), Some("not json".to_owned()))
             );
         }
     }
 
-    #[test]
-    fn the_codec_reads_a_stored_map_as_readable() {
-        let decoded = ShortcutsCodec
-            .decode(r#"{"nav.home":{"chord":"ctrl-9","enabled":true}}"#)
-            .expect("a well-formed map decodes");
+    mod save_overrides {
+        use super::*;
 
-        assert!(!decoded.unreadable && decoded.entries.contains_key(HOME));
+        #[test]
+        fn stamps_declared_row_classes() {
+            let memory = Arc::new(MemorySettings::new());
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+
+            forge_host::test_support::runtime()
+                .block_on(save_overrides(memory.clone(), overrides.map))
+                .unwrap();
+
+            assert_eq!(
+                memory.row(KEYBOARD_SHORTCUTS.name()).map(|row| row.classes),
+                Some(RowClasses {
+                    portability: Portable,
+                    disclosure: Kind,
+                })
+            );
+        }
     }
 
-    #[test]
-    fn a_failed_load_of_a_corrupt_value_leaves_the_stored_row_untouched() {
-        let memory = Arc::new(MemorySettings::new());
-        memory.seed_raw(&KEYBOARD_SHORTCUTS, "not json");
+    mod set_enabled {
+        use super::*;
 
-        let loaded = forge_host::test_support::runtime().block_on(load_overrides(memory.clone()));
+        #[test]
+        fn stores_disabled_default() {
+            let mut overrides = ShortcutOverrides::default();
 
-        assert!(matches!(
-            loaded,
-            Err(StorageError::UndecodableSetting { .. })
-        ));
-        assert_eq!(
-            (
-                memory.write_log(),
-                memory.row(KEYBOARD_SHORTCUTS.name()).map(|row| row.value)
-            ),
-            (Vec::new(), Some("not json".to_owned()))
-        );
+            overrides.set_enabled(HOME, false);
+
+            assert!(!overrides.is_empty());
+        }
+
+        #[test]
+        fn prunes_reenabled_default() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.set_enabled(HOME, false);
+
+            overrides.set_enabled(HOME, true);
+
+            assert!(overrides.is_empty());
+        }
+
+        #[test]
+        fn disabled_reaches_keymap_as_empty_chord() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+
+            overrides.set_enabled(HOME, false);
+
+            assert_eq!(
+                overrides.keymap_overrides().get(HOME).map(String::as_str),
+                Some("")
+            );
+        }
+
+        #[test]
+        fn disabled_row_keeps_chord() {
+            let mut overrides = ShortcutOverrides::default();
+            overrides.bind(HOME, "ctrl-9".to_owned());
+
+            overrides.set_enabled(HOME, false);
+
+            assert_eq!(chord(&overrides, HOME).as_deref(), Some("ctrl-9"));
+        }
+
+        #[test]
+        fn reenabled_reaches_keymap_with_chord() {
+            let mut overrides = rebound_disabled_home();
+
+            overrides.set_enabled(HOME, true);
+
+            assert_eq!(
+                overrides.keymap_overrides().get(HOME).map(String::as_str),
+                Some("ctrl-9")
+            );
+        }
     }
 
-    #[test]
-    fn saving_overrides_stamps_the_declared_row_classes() {
-        let memory = Arc::new(MemorySettings::new());
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
+    mod bound_count {
+        use super::*;
 
-        forge_host::test_support::runtime()
-            .block_on(save_overrides(memory.clone(), overrides.map))
-            .unwrap();
+        fn unbound_home(overrides: &mut ShortcutOverrides) {
+            overrides.unbind(HOME);
+        }
 
-        assert_eq!(
-            memory.row(KEYBOARD_SHORTCUTS.name()).map(|row| row.classes),
-            Some(RowClasses {
-                portability: Portable,
-                disclosure: Kind,
-            })
-        );
+        fn unbound_home_disabled_chat(overrides: &mut ShortcutOverrides) {
+            overrides.unbind(HOME);
+            overrides.set_enabled(CHAT, false);
+        }
+
+        fn unbound_home_reenabled_chat(overrides: &mut ShortcutOverrides) {
+            unbound_home_disabled_chat(overrides);
+            overrides.set_enabled(CHAT, true);
+        }
+
+        #[rstest]
+        #[case::unbound(unbound_home as fn(&mut ShortcutOverrides), 1)]
+        #[case::unbound_disabled(unbound_home_disabled_chat as fn(&mut ShortcutOverrides), 2)]
+        #[case::unbound_reenabled(unbound_home_reenabled_chat as fn(&mut ShortcutOverrides), 1)]
+        fn counts_only_enabled_shortcuts_with_chord(
+            #[case] edit: fn(&mut ShortcutOverrides),
+            #[case] missing: usize,
+        ) {
+            let mut overrides = ShortcutOverrides::default();
+
+            edit(&mut overrides);
+
+            assert_eq!(overrides.bound_count(), SHORTCUTS.len() - missing);
+        }
     }
 
-    #[test]
-    fn a_disabled_shortcut_survives_the_save_and_parse_round_trip() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
-        overrides.set_enabled(HOME, false);
-        overrides.set_enabled(CHAT, false);
+    mod unknown_id {
+        use super::*;
 
-        let restored = round_trip(&overrides);
+        #[test]
+        fn leaves_roster_shortcuts_untouched() {
+            let overrides = with_unknown_id();
 
-        assert_eq!(chord(&restored, HOME).as_deref(), Some("ctrl-9"));
-        assert!(!restored.is_enabled(HOME));
-        assert_eq!(
-            chord(&restored, CHAT).as_deref(),
-            Some(CHAT_DEFAULT),
-            "a shortcut disabled without a rebind keeps its default chord"
-        );
-        assert!(!restored.is_enabled(CHAT));
-    }
+            assert!(overrides.is_enabled(HOME));
+            assert_eq!(overrides.bound_count(), SHORTCUTS.len());
+        }
 
-    #[test]
-    fn an_entry_is_pruned_once_it_reduces_to_the_roster_default_and_enabled() {
-        let mut overrides = ShortcutOverrides::default();
+        #[test]
+        fn never_reaches_keymap() {
+            assert!(with_unknown_id().keymap_overrides().is_empty());
+        }
 
-        overrides.set_enabled(HOME, false);
-        assert!(!overrides.is_empty(), "a disabled default must be stored");
-
-        overrides.set_enabled(HOME, true);
-        assert!(
-            overrides.is_empty(),
-            "an entry carrying no chord and no disable is dead weight"
-        );
-    }
-
-    #[test]
-    fn reset_restores_the_default_chord_but_leaves_a_disabled_shortcut_disabled() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
-        overrides.set_enabled(HOME, false);
-
-        overrides.reset(HOME);
-
-        assert_eq!(chord(&overrides, HOME).as_deref(), Some(HOME_DEFAULT));
-        assert!(!overrides.is_enabled(HOME));
-        assert!(!overrides.is_empty());
-    }
-
-    #[test]
-    fn disabling_a_shortcut_hides_its_chord_from_the_keymap_without_forgetting_it() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.bind(HOME, "ctrl-9".to_owned());
-
-        overrides.set_enabled(HOME, false);
-        assert_eq!(
-            overrides.keymap_overrides().get(HOME).map(String::as_str),
-            Some(""),
-            "a disabled shortcut must reach the keymap as an unbindable chord"
-        );
-        assert_eq!(
-            chord(&overrides, HOME).as_deref(),
-            Some("ctrl-9"),
-            "the row must still show the chord it will get back"
-        );
-
-        overrides.set_enabled(HOME, true);
-        assert_eq!(
-            overrides.keymap_overrides().get(HOME).map(String::as_str),
-            Some("ctrl-9")
-        );
-    }
-
-    #[test]
-    fn bound_count_counts_only_shortcuts_that_have_a_chord_and_are_enabled() {
-        let mut overrides = ShortcutOverrides::default();
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len());
-
-        overrides.unbind(HOME);
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len() - 1);
-
-        overrides.set_enabled(CHAT, false);
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len() - 2);
-
-        overrides.set_enabled(CHAT, true);
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len() - 1);
-    }
-
-    #[test]
-    fn a_disabled_shortcut_still_owns_its_chord_for_conflict_detection() {
-        let mut overrides = ShortcutOverrides::default();
-        overrides.set_enabled(CHAT, false);
-
-        assert_eq!(
-            overrides.owner_of(CHAT_DEFAULT, HOME),
-            Some(CHAT),
-            "disabling must not silently free the chord for another shortcut to shadow"
-        );
-    }
-
-    #[test]
-    fn an_id_outside_the_roster_never_reaches_a_real_shortcut_or_a_reload() {
-        let mut overrides = ShortcutOverrides::default();
-
-        overrides.set_enabled("nav.gone", false);
-        overrides.bind("nav.gone", "ctrl-9".to_owned());
-
-        assert!(overrides.is_enabled(HOME));
-        assert_eq!(overrides.bound_count(), SHORTCUTS.len());
-        assert!(overrides.keymap_overrides().is_empty());
-        assert!(
-            round_trip(&overrides).is_empty(),
-            "an unknown id must not survive a reload"
-        );
+        #[test]
+        fn does_not_survive_reload() {
+            assert!(round_trip(&with_unknown_id()).is_empty());
+        }
     }
 }

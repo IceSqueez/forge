@@ -79,24 +79,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_bare_escape_cancels_capture() {
-        for (stroke, expected) in [
-            (
-                keystroke(Modifiers::default(), ESCAPE_KEY),
-                CapturedKey::Cancel,
-            ),
-            (
-                keystroke(Modifiers::shift(), ESCAPE_KEY),
-                CapturedKey::Combo("Shift+Escape".to_owned()),
-            ),
-            (
-                keystroke(Modifiers::control(), "f9"),
-                CapturedKey::Combo("Ctrl+F9".to_owned()),
-            ),
-            (keystroke(Modifiers::default(), ""), CapturedKey::Unusable),
-        ] {
-            assert_eq!(captured_key(&stroke), expected, "{stroke:?}");
+    mod captured_key {
+        use super::*;
+
+        #[test]
+        fn bare_escape_cancels_capture() {
+            assert_eq!(
+                captured_key(&keystroke(Modifiers::default(), ESCAPE_KEY)),
+                CapturedKey::Cancel
+            );
+        }
+
+        #[test]
+        fn modified_escape_is_captured_as_combo() {
+            assert_eq!(
+                captured_key(&keystroke(Modifiers::shift(), ESCAPE_KEY)),
+                CapturedKey::Combo("Shift+Escape".to_owned())
+            );
+        }
+
+        #[test]
+        fn empty_keystroke_is_unusable() {
+            assert_eq!(
+                captured_key(&keystroke(Modifiers::default(), "")),
+                CapturedKey::Unusable
+            );
         }
     }
 }

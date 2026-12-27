@@ -31,6 +31,7 @@ pub(crate) fn keystroke_to_combo(keystroke: &Keystroke) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use gpui::Modifiers;
+    use rstest::rstest;
 
     use super::*;
 
@@ -42,87 +43,52 @@ mod tests {
         }
     }
 
-    #[test]
-    fn keystroke_to_combo_maps_each_gpui_modifier_flag_to_its_own_combo_token() {
-        let cases = [
-            (Modifiers::default(), "A"),
-            (
-                Modifiers {
-                    control: true,
-                    ..Default::default()
-                },
-                "Ctrl+A",
-            ),
-            (
-                Modifiers {
-                    shift: true,
-                    ..Default::default()
-                },
-                "Shift+A",
-            ),
-            (
-                Modifiers {
-                    alt: true,
-                    ..Default::default()
-                },
-                "Alt+A",
-            ),
-            (
-                Modifiers {
-                    platform: true,
-                    ..Default::default()
-                },
-                "Meta+A",
-            ),
-            (
-                Modifiers {
-                    function: true,
-                    ..Default::default()
-                },
-                "A",
-            ),
-            (
-                Modifiers {
-                    control: true,
-                    shift: true,
-                    alt: true,
-                    platform: true,
-                    function: false,
-                },
-                "Ctrl+Shift+Alt+Meta+A",
-            ),
-        ];
-
-        for (modifiers, expected) in cases {
-            assert_eq!(
-                keystroke_to_combo(&keystroke(modifiers, "a")).as_deref(),
-                Some(expected),
-                "wrong combo for {modifiers:?}"
-            );
+    fn ctrl() -> Modifiers {
+        Modifiers {
+            control: true,
+            ..Default::default()
         }
     }
 
-    #[test]
-    fn keystroke_to_combo_rejects_keystrokes_the_combo_grammar_cannot_express() {
-        let ctrl = Modifiers {
-            control: true,
-            ..Default::default()
-        };
-        let cases = [
-            (Modifiers::default(), ""),
-            (ctrl, ""),
-            (ctrl, "f13"),
-            (ctrl, ";"),
-            (Modifiers::default(), "shift"),
-            (ctrl, "shift"),
-        ];
+    mod keystroke_to_combo {
+        use super::*;
 
-        for (modifiers, key) in cases {
+        #[rstest]
+        #[case::none(Modifiers::default(), "A")]
+        #[case::control(ctrl(), "Ctrl+A")]
+        #[case::shift(Modifiers { shift: true, ..Default::default() }, "Shift+A")]
+        #[case::alt(Modifiers { alt: true, ..Default::default() }, "Alt+A")]
+        #[case::platform(Modifiers { platform: true, ..Default::default() }, "Meta+A")]
+        #[case::function_dropped(Modifiers { function: true, ..Default::default() }, "A")]
+        #[case::every_modifier(
+            Modifiers {
+                control: true,
+                shift: true,
+                alt: true,
+                platform: true,
+                function: false,
+            },
+            "Ctrl+Shift+Alt+Meta+A"
+        )]
+        fn maps_each_modifier_to_own_token(#[case] modifiers: Modifiers, #[case] expected: &str) {
             assert_eq!(
-                keystroke_to_combo(&keystroke(modifiers, key)),
-                None,
-                "expected no combo for key {key:?} with {modifiers:?}"
+                keystroke_to_combo(&keystroke(modifiers, "a")).as_deref(),
+                Some(expected)
             );
+        }
+
+        #[rstest]
+        #[case::empty_key(Modifiers::default(), "")]
+        #[case::empty_key_with_modifier(ctrl(), "")]
+        #[case::unsupported_function_key(ctrl(), "f13")]
+        #[case::punctuation(ctrl(), ";")]
+        #[case::modifier_as_key(Modifiers::default(), "shift")]
+        #[case::modifier_as_key_with_modifier(ctrl(), "shift")]
+        fn rejects_keystroke_outside_combo_grammar(
+            #[case] modifiers: Modifiers,
+            #[case] key: &str,
+        ) {
+            assert_eq!(keystroke_to_combo(&keystroke(modifiers, key)), None);
         }
     }
 }

@@ -127,6 +127,7 @@ mod tests {
     use super::*;
     use crate::test_support::MapGlobals;
     use forge_events::test_support::CapturingPublisher;
+    use rstest::rstest;
 
     use forge_events::test_support::NullPublisher;
     use forge_types::EventId;
@@ -160,59 +161,47 @@ mod tests {
         runner.execute(config, &ctx).await.0.outcome
     }
 
+    #[rstest]
+    #[case::first_only_drops_leftmost_match("1", false, &[2, 1, 3, 1])]
+    #[case::remove_all_drops_every_match("1", true, &[2, 3])]
+    #[case::absent_value_leaves_array_unchanged("99", false, &[1, 2, 1, 3, 1])]
     #[tokio::test]
-    async fn array_remove_drops_the_requested_matches() {
-        for (label, input, expected) in [
-            (
-                "array_remove_first_only_drops_leftmost_match",
-                &cfg("list", "1", false),
-                vec![
-                    Variant::Int(2),
-                    Variant::Int(1),
-                    Variant::Int(3),
-                    Variant::Int(1),
-                ],
-            ),
-            (
-                "array_remove_all_drops_every_match",
-                &cfg("list", "1", true),
-                vec![Variant::Int(2), Variant::Int(3)],
-            ),
-            (
-                "array_remove_absent_value_leaves_array_unchanged",
-                &cfg("list", "99", false),
-                vec![
-                    Variant::Int(1),
-                    Variant::Int(2),
-                    Variant::Int(1),
-                    Variant::Int(3),
-                    Variant::Int(1),
-                ],
-            ),
-        ] {
-            let globals = seeded();
-            let outcome = run(globals.clone(), input).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "{label}");
-            assert_eq!(globals.array("list"), expected, "{label}");
-        }
+    async fn drops_requested_matches(
+        #[case] value: &str,
+        #[case] remove_all: bool,
+        #[case] expected: &[i64],
+    ) {
+        let globals = seeded();
+
+        let outcome = run(globals.clone(), &cfg("list", value, remove_all)).await;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(
+            globals.array("list"),
+            expected
+                .iter()
+                .copied()
+                .map(Variant::Int)
+                .collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
-    async fn array_remove_missing_key_reports_failed() {
+    async fn missing_key_reports_failed() {
         let globals = Arc::new(MapGlobals::default());
         let outcome = run(globals, &cfg("ghost", "1", false)).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 
     #[tokio::test]
-    async fn array_remove_non_array_global_reports_failed() {
+    async fn non_array_global_reports_failed() {
         let globals = Arc::new(MapGlobals::with([("list", Variant::Int(5))]));
         let outcome = run(globals, &cfg("list", "1", false)).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 
     #[tokio::test]
-    async fn array_remove_runner_emits_global_array_removed_with_element_and_length() {
+    async fn publishes_array_removed_with_element_and_length() {
         let globals = seeded();
         let publisher = CapturingPublisher::default();
         let parent = EventId::new();

@@ -137,175 +137,6 @@ fn top_level(tel: &[SubActionTelemetry]) -> Vec<&SubActionTelemetry> {
     tel.iter().filter(|t| !t.is_nested()).collect()
 }
 
-#[tokio::test]
-async fn branch_body_step_is_path_tagged_and_marked_nested_for_the_taken_arm() {
-    let eng = engine();
-    for (condition, arm) in [("1 == 1", "then"), ("1 == 2", "else")] {
-        let cfg = if_cfg(
-            condition,
-            inline(vec![args_set_step("marker", "T")]),
-            inline(vec![args_set_step("marker", "E")]),
-        );
-        let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
-
-        assert_eq!(
-            nested_paths(&run.telemetry),
-            vec![format!("0.{arm}/0.core.args.set")],
-            "condition {condition}: nested body step must carry the arm-tagged locator",
-        );
-    }
-}
-
-#[tokio::test]
-async fn consumers_filtering_out_nested_rows_see_only_positional_top_level_steps() {
-    let eng = engine();
-    let branch = inline(vec![args_set_step("a", "1"), args_set_step("b", "2")]);
-    let steps = vec![
-        step("core.args.set", args_set("top", "0")),
-        step(
-            "core.logic.if_then_else",
-            if_cfg("1 == 1", branch, inline(vec![])),
-        ),
-    ];
-    let run = run_top(&eng, steps).await;
-
-    let top = top_level(&run.telemetry);
-    assert_eq!(
-        top.len(),
-        2,
-        "only the two positional top-level steps survive"
-    );
-    assert_eq!(top[0].position.top_level(), Some(0));
-    assert_eq!(top[0].kind, "core.args.set");
-    assert_eq!(top[1].position.top_level(), Some(1));
-    assert_eq!(top[1].kind, "core.logic.if_then_else");
-    assert_eq!(
-        nested_paths(&run.telemetry).len(),
-        2,
-        "both branch steps stay as nested rows"
-    );
-}
-
-#[tokio::test]
-async fn each_loop_iteration_tags_its_body_step_with_the_zero_based_iteration_number() {
-    let eng = engine();
-    let body = inline(vec![args_set_step("x", "%loop.index%")]);
-    let run = run_top(&eng, vec![step("core.logic.loop", loop_cfg(2, body))]).await;
-
-    assert_eq!(
-        nested_paths(&run.telemetry),
-        vec![
-            "0.body#0/0.core.args.set".to_owned(),
-            "0.body#1/0.core.args.set".to_owned(),
-        ],
-        "each iteration lifts its body step under a distinct body#N arm",
-    );
-}
-
-#[tokio::test]
-async fn switch_tags_the_nested_step_with_the_matched_case_index_or_default() {
-    let eng = engine();
-    for (selector, arm) in [("a", "case0"), ("zzz", "default")] {
-        let cfg = switch_cfg(
-            selector,
-            vec![case(
-                Variant::String("a".to_owned()),
-                inline(vec![args_set_step("hit", "X")]),
-            )],
-            inline(vec![args_set_step("hit", "D")]),
-        );
-        let run = run_top(&eng, vec![step("core.logic.switch_case", cfg)]).await;
-
-        assert_eq!(
-            nested_paths(&run.telemetry),
-            vec![format!("0.{arm}/0.core.args.set")],
-            "selector {selector}: nested step must carry the {arm} arm tag",
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_composite_runs_its_body_under_its_own_run_event() {
-    let body = || inline(vec![args_set_step("hit", "X")]);
-    for (kind, cfg) in [
-        (
-            "core.logic.if_then_else",
-            if_cfg("1 == 1", body(), inline(vec![])),
-        ),
-        ("core.logic.loop", loop_cfg(1, body())),
-        (
-            "core.logic.switch_case",
-            switch_cfg(
-                "a",
-                vec![case(Variant::String("a".to_owned()), body())],
-                inline(vec![]),
-            ),
-        ),
-    ] {
-        let bus = forge_bus::EventBus::new(
-            Arc::new(forge_bus::NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        run_top(&engine_on(Arc::clone(&bus)), vec![step(kind, cfg)]).await;
-
-        let runs: Vec<(String, EventId, Option<EventId>)> = bus
-            .recent(usize::MAX)
-            .into_iter()
-            .filter(|event| event.kind == "subaction.run")
-            .map(|event| {
-                (
-                    event.payload["kind"].as_str().unwrap().to_owned(),
-                    event.id,
-                    event.caused_by,
-                )
-            })
-            .collect();
-        let container = runs.iter().find(|(k, ..)| k == kind).unwrap().1;
-        let nested: Vec<Option<EventId>> = runs
-            .iter()
-            .filter(|(k, ..)| k == "core.args.set")
-            .map(|(.., caused_by)| *caused_by)
-            .collect();
-        assert_eq!(nested, vec![Some(container)], "{kind}");
-    }
-}
-
-#[tokio::test]
-async fn deeply_nested_step_accumulates_the_full_parent_path_across_composites() {
-    let eng = engine();
-    let inner_loop = chain_step(
-        "core.logic.loop",
-        loop_cfg(1, inline(vec![args_set_step("deep", "1")])),
-    );
-    let cfg = if_cfg("1 == 1", inline(vec![inner_loop]), inline(vec![]));
-    let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
-
-    let paths = nested_paths(&run.telemetry);
-    assert!(
-        paths.contains(&"0.then/0.core.logic.loop".to_owned()),
-        "the loop step folds once under the if, got {paths:?}",
-    );
-    assert!(
-        paths.contains(&"0.then/0.body#0/0.core.args.set".to_owned()),
-        "the loop body step keeps its body#0 trail with the if path prepended, got {paths:?}",
-    );
-}
-
-#[tokio::test]
-async fn empty_branch_body_leaves_only_the_non_nested_composite_row() {
-    let eng = engine();
-    let cfg = if_cfg("1 == 1", inline(vec![]), inline(vec![]));
-    let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
-
-    assert!(
-        nested_paths(&run.telemetry).is_empty(),
-        "an empty branch lifts nothing",
-    );
-    let top = top_level(&run.telemetry);
-    assert_eq!(top.len(), 1);
-    assert_eq!(top[0].kind, "core.logic.if_then_else");
-}
-
 const RECORDED_ITERATIONS: usize = forge_steps::MAX_RECORDED_ITERATIONS as usize;
 
 fn recorded_iteration_paths(iterations: usize) -> Vec<String> {
@@ -369,39 +200,6 @@ fn summary_rows(tel: &[SubActionTelemetry]) -> Vec<(String, bool)> {
         .collect()
 }
 
-#[tokio::test]
-async fn a_loop_of_exactly_the_recorded_iterations_keeps_every_step_and_adds_no_summary() {
-    let eng = engine();
-    let run = run_loop(&eng, loop_cfg(RECORDED_ITERATIONS as i64, index_body()), 0).await;
-
-    assert_eq!(
-        nested_paths(&run.telemetry),
-        recorded_iteration_paths(RECORDED_ITERATIONS)
-    );
-}
-
-#[tokio::test]
-async fn iterations_past_the_recorded_ones_collapse_into_one_skipped_summary_in_every_mode() {
-    let eng = engine();
-    for (label, cfg, items, last) in [
-        ("count 101", loop_cfg(101, index_body()), 0, 100),
-        ("count 250", loop_cfg(250, index_body()), 0, 249),
-        ("while 101", while_true_cfg(101), 0, 100),
-        ("foreach 101", foreach_cfg(), 101, 100),
-    ] {
-        let run = run_loop(&eng, cfg, items).await;
-
-        let mut expected = recorded_iteration_paths(RECORDED_ITERATIONS);
-        expected.push(format!("0.body#100-{last}"));
-        assert_eq!(nested_paths(&run.telemetry), expected, "{label}");
-        assert_eq!(
-            summary_rows(&run.telemetry),
-            vec![(format!("0.body#100-{last}"), true)],
-            "{label}"
-        );
-    }
-}
-
 fn tripping_loop(on_trip: &str) -> SubActionConfig {
     let mut trip = SubActionConfig::new();
     trip.insert("on_trip".to_owned(), Variant::String(on_trip.to_owned()));
@@ -414,27 +212,246 @@ fn tripping_loop(on_trip: &str) -> SubActionConfig {
     )
 }
 
-#[tokio::test]
-async fn a_failure_past_the_recorded_iterations_ends_the_summary_at_the_failing_iteration() {
-    let eng = engine();
-    let run = run_loop(&eng, tripping_loop("fail"), 0).await;
+mod arm_tag {
+    use super::*;
+    use rstest::rstest;
 
-    assert_eq!(
-        (summary_rows(&run.telemetry), run.signal),
-        (
-            vec![(format!("0.body#100-{TRIP_ITERATION}"), true)],
-            ChainSignal::Error(forge_types::VerbatimText::new("boom").into())
-        )
-    );
+    #[rstest]
+    #[case::then_branch("1 == 1", "then")]
+    #[case::else_branch("1 == 2", "else")]
+    #[tokio::test]
+    async fn if_arm_tags_nested_step(#[case] condition: &str, #[case] arm: &str) {
+        let cfg = if_cfg(
+            condition,
+            inline(vec![args_set_step("marker", "T")]),
+            inline(vec![args_set_step("marker", "E")]),
+        );
+
+        let run = run_top(&engine(), vec![step("core.logic.if_then_else", cfg)]).await;
+
+        assert_eq!(
+            nested_paths(&run.telemetry),
+            vec![format!("0.{arm}/0.core.args.set")]
+        );
+    }
+
+    #[rstest]
+    #[case::matched_case("a", "case0")]
+    #[case::default_arm("zzz", "default")]
+    #[tokio::test]
+    async fn switch_arm_tags_nested_step(#[case] selector: &str, #[case] arm: &str) {
+        let cfg = switch_cfg(
+            selector,
+            vec![case(
+                Variant::String("a".to_owned()),
+                inline(vec![args_set_step("hit", "X")]),
+            )],
+            inline(vec![args_set_step("hit", "D")]),
+        );
+
+        let run = run_top(&engine(), vec![step("core.logic.switch_case", cfg)]).await;
+
+        assert_eq!(
+            nested_paths(&run.telemetry),
+            vec![format!("0.{arm}/0.core.args.set")]
+        );
+    }
+
+    #[tokio::test]
+    async fn loop_iteration_tags_body_step_with_zero_based_index() {
+        let eng = engine();
+        let body = inline(vec![args_set_step("x", "%loop.index%")]);
+        let run = run_top(&eng, vec![step("core.logic.loop", loop_cfg(2, body))]).await;
+
+        assert_eq!(
+            nested_paths(&run.telemetry),
+            vec![
+                "0.body#0/0.core.args.set".to_owned(),
+                "0.body#1/0.core.args.set".to_owned(),
+            ],
+            "each iteration lifts its body step under a distinct body#N arm",
+        );
+    }
+
+    #[tokio::test]
+    async fn deep_nesting_accumulates_full_parent_path() {
+        let eng = engine();
+        let inner_loop = chain_step(
+            "core.logic.loop",
+            loop_cfg(1, inline(vec![args_set_step("deep", "1")])),
+        );
+        let cfg = if_cfg("1 == 1", inline(vec![inner_loop]), inline(vec![]));
+        let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
+
+        let paths = nested_paths(&run.telemetry);
+        assert!(
+            paths.contains(&"0.then/0.core.logic.loop".to_owned()),
+            "the loop step folds once under the if, got {paths:?}",
+        );
+        assert!(
+            paths.contains(&"0.then/0.body#0/0.core.args.set".to_owned()),
+            "the loop body step keeps its body#0 trail with the if path prepended, got {paths:?}",
+        );
+    }
 }
 
-#[tokio::test]
-async fn a_cancel_past_the_recorded_iterations_ends_the_summary_at_the_aborted_iteration() {
-    let eng = engine();
-    let run = run_loop(&eng, tripping_loop("cancel"), 0).await;
+mod top_level_rows {
+    use super::*;
 
-    assert_eq!(
-        summary_rows(&run.telemetry),
-        vec![(format!("0.body#100-{TRIP_ITERATION}"), true)]
-    );
+    #[tokio::test]
+    async fn nested_filter_leaves_positional_steps() {
+        let eng = engine();
+        let branch = inline(vec![args_set_step("a", "1"), args_set_step("b", "2")]);
+        let steps = vec![
+            step("core.args.set", args_set("top", "0")),
+            step(
+                "core.logic.if_then_else",
+                if_cfg("1 == 1", branch, inline(vec![])),
+            ),
+        ];
+        let run = run_top(&eng, steps).await;
+
+        let top = top_level(&run.telemetry);
+        assert_eq!(
+            top.len(),
+            2,
+            "only the two positional top-level steps survive"
+        );
+        assert_eq!(top[0].position.top_level(), Some(0));
+        assert_eq!(top[0].kind, "core.args.set");
+        assert_eq!(top[1].position.top_level(), Some(1));
+        assert_eq!(top[1].kind, "core.logic.if_then_else");
+        assert_eq!(
+            nested_paths(&run.telemetry).len(),
+            2,
+            "both branch steps stay as nested rows"
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_branch_leaves_only_composite_row() {
+        let eng = engine();
+        let cfg = if_cfg("1 == 1", inline(vec![]), inline(vec![]));
+        let run = run_top(&eng, vec![step("core.logic.if_then_else", cfg)]).await;
+
+        assert!(
+            nested_paths(&run.telemetry).is_empty(),
+            "an empty branch lifts nothing",
+        );
+        let top = top_level(&run.telemetry);
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].kind, "core.logic.if_then_else");
+    }
+}
+
+mod run_event {
+    use super::*;
+    use rstest::rstest;
+
+    fn hit_body() -> Variant {
+        inline(vec![args_set_step("hit", "X")])
+    }
+
+    #[rstest]
+    #[case::if_then_else("core.logic.if_then_else", if_cfg("1 == 1", hit_body(), inline(vec![])))]
+    #[case::loop_body("core.logic.loop", loop_cfg(1, hit_body()))]
+    #[case::switch_case(
+        "core.logic.switch_case",
+        switch_cfg("a", vec![case(Variant::String("a".to_owned()), hit_body())], inline(vec![]))
+    )]
+    #[tokio::test]
+    async fn composite_body_runs_under_composite_run_event(
+        #[case] kind: &str,
+        #[case] cfg: SubActionConfig,
+    ) {
+        let bus = forge_bus::EventBus::new(
+            Arc::new(forge_bus::NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+
+        run_top(&engine_on(Arc::clone(&bus)), vec![step(kind, cfg)]).await;
+
+        let runs: Vec<(String, EventId, Option<EventId>)> = bus
+            .recent(usize::MAX)
+            .into_iter()
+            .filter(|event| event.kind == "subaction.run")
+            .map(|event| {
+                (
+                    event.payload["kind"].as_str().unwrap().to_owned(),
+                    event.id,
+                    event.caused_by,
+                )
+            })
+            .collect();
+        let container = runs.iter().find(|(k, ..)| k == kind).unwrap().1;
+        let nested: Vec<Option<EventId>> = runs
+            .iter()
+            .filter(|(k, ..)| k == "core.args.set")
+            .map(|(.., caused_by)| *caused_by)
+            .collect();
+        assert_eq!(nested, vec![Some(container)]);
+    }
+}
+
+mod iteration_summary {
+    use super::*;
+    use rstest::rstest;
+
+    #[tokio::test]
+    async fn absent_at_exactly_recorded_iterations() {
+        let eng = engine();
+        let run = run_loop(&eng, loop_cfg(RECORDED_ITERATIONS as i64, index_body()), 0).await;
+
+        assert_eq!(
+            nested_paths(&run.telemetry),
+            recorded_iteration_paths(RECORDED_ITERATIONS)
+        );
+    }
+
+    #[rstest]
+    #[case::count_one_past(loop_cfg(101, index_body()), 0, 100)]
+    #[case::count_far_past(loop_cfg(250, index_body()), 0, 249)]
+    #[case::while_one_past(while_true_cfg(101), 0, 100)]
+    #[case::foreach_one_past(foreach_cfg(), 101, 100)]
+    #[tokio::test]
+    async fn collapses_extra_iterations_into_one_skipped_row(
+        #[case] cfg: SubActionConfig,
+        #[case] items: usize,
+        #[case] last: usize,
+    ) {
+        let run = run_loop(&engine(), cfg, items).await;
+
+        let mut expected = recorded_iteration_paths(RECORDED_ITERATIONS);
+        expected.push(format!("0.body#100-{last}"));
+        assert_eq!(nested_paths(&run.telemetry), expected);
+        assert_eq!(
+            summary_rows(&run.telemetry),
+            vec![(format!("0.body#100-{last}"), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn failure_past_recorded_iterations_ends_at_failing_iteration() {
+        let eng = engine();
+        let run = run_loop(&eng, tripping_loop("fail"), 0).await;
+
+        assert_eq!(
+            (summary_rows(&run.telemetry), run.signal),
+            (
+                vec![(format!("0.body#100-{TRIP_ITERATION}"), true)],
+                ChainSignal::Error(forge_types::VerbatimText::new("boom").into())
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_past_recorded_iterations_ends_at_aborted_iteration() {
+        let eng = engine();
+        let run = run_loop(&eng, tripping_loop("cancel"), 0).await;
+
+        assert_eq!(
+            summary_rows(&run.telemetry),
+            vec![(format!("0.body#100-{TRIP_ITERATION}"), true)]
+        );
+    }
 }

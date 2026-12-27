@@ -98,7 +98,7 @@ mod tests {
     use forge_types::EventId;
 
     #[tokio::test]
-    async fn titlecase_capitalizes_only_after_whitespace_not_hyphen_or_underscore() {
+    async fn capitalizes_only_letters_after_whitespace() {
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "source".to_owned(),

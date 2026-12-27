@@ -73,82 +73,86 @@ async fn await_history(runs: &mut SavedRuns, id: ActionId) -> ExecutionOutcome {
     .expect("a run must record an outcome to history")
 }
 
-#[tokio::test]
-async fn cancel_runner_aborts_a_live_in_flight_execution() {
-    let (dp, _media) = make_dp().await;
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let cancel_registry = Arc::new(ActionCancelRegistry::new());
+mod cancel_step {
+    use super::*;
 
-    let running = Arc::new(Notify::new());
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(GateRunner {
-        running: Arc::clone(&running),
-    }))
-    .unwrap();
+    #[tokio::test]
+    async fn aborts_live_in_flight_run() {
+        let (dp, _media) = make_dp().await;
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let cancel_registry = Arc::new(ActionCancelRegistry::new());
 
-    let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: forge_engine::Catalog::new(
-            dp.action_repo(),
-            dp.trigger_instance_repo(),
-            dp.catalog_revision(),
-        ),
-        actions: dp.action_repo(),
-        history,
-        sub_action_registry: Arc::new(reg),
-        cancel_registry: Arc::clone(&cancel_registry),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-
-    let target = ActionId::new();
-    dp.action_repo()
-        .save(&action(
-            target,
-            vec![SubActionStep {
-                kind_id: "test.gate".to_owned(),
-                config: SubActionConfig::new(),
-                enabled: true,
-                continue_on_error: false,
-                condition: None,
-                label: None,
-            }],
-        ))
-        .await
+        let running = Arc::new(Notify::new());
+        let mut reg = SubActionRegistry::new();
+        reg.register(Box::new(GateRunner {
+            running: Arc::clone(&running),
+        }))
         .unwrap();
 
-    engine
-        .dispatch(ExecutionRequest {
-            action_id: target,
-            trigger_event_id: EventId::new(),
-            trigger_kind: None,
-            manual_test: false,
-            initial_args: ArgStack::new(),
-        })
-        .await
-        .unwrap();
+        let (history, mut runs) = observed_history();
+        let engine = spawn_action_engine(forge_engine::ActionEngineParts {
+            bus: Arc::clone(&bus),
+            catalog: forge_engine::Catalog::new(
+                dp.action_repo(),
+                dp.trigger_instance_repo(),
+                dp.catalog_revision(),
+            ),
+            actions: dp.action_repo(),
+            history,
+            sub_action_registry: Arc::new(reg),
+            cancel_registry: Arc::clone(&cancel_registry),
+            date_names: forge_bus::DateNamesHandle::default(),
+            config: forge_engine::EngineTunables::default(),
+        });
 
-    tokio::time::timeout(HANG_GUARD, running.notified())
-        .await
-        .expect("gated action never reached its in-flight point");
+        let target = ActionId::new();
+        dp.action_repo()
+            .save(&action(
+                target,
+                vec![SubActionStep {
+                    kind_id: "test.gate".to_owned(),
+                    config: SubActionConfig::new(),
+                    enabled: true,
+                    continue_on_error: false,
+                    condition: None,
+                    label: None,
+                }],
+            ))
+            .await
+            .unwrap();
 
-    let cancel_runner = CoreActionCancelRunner::new(Arc::clone(&cancel_registry));
-    let stack = ArgStack::new();
-    let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
-    let (telemetry, _) = cancel_runner
-        .execute(&cancel_cfg(&target.to_string()), &ctx)
-        .await;
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        engine
+            .dispatch(ExecutionRequest {
+                action_id: target,
+                trigger_event_id: EventId::new(),
+                trigger_kind: None,
+                manual_test: false,
+                initial_args: ArgStack::new(),
+            })
+            .await
+            .unwrap();
 
-    assert_eq!(
-        await_history(&mut runs, target).await,
-        ExecutionOutcome::Cancelled,
-        "the runner's cancel must unwind the live execution to Cancelled"
-    );
+        tokio::time::timeout(HANG_GUARD, running.notified())
+            .await
+            .expect("gated action never reached its in-flight point");
+
+        let cancel_runner = CoreActionCancelRunner::new(Arc::clone(&cancel_registry));
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+        let (telemetry, _) = cancel_runner
+            .execute(&cancel_cfg(&target.to_string()), &ctx)
+            .await;
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+
+        assert_eq!(
+            await_history(&mut runs, target).await,
+            ExecutionOutcome::Cancelled,
+            "the runner's cancel must unwind the live execution to Cancelled"
+        );
+    }
 }
 
 #[tokio::test]
@@ -241,98 +245,104 @@ fn composite_config(entries: &[(&str, Variant)]) -> SubActionConfig {
         .collect()
 }
 
-fn interrupted_composites() -> [(&'static str, SubActionStep); 3] {
-    [
-        (
-            "if",
-            plain_step(
-                "core.logic.if_then_else",
-                composite_config(&[
-                    ("condition", Variant::String("1 == 1".to_owned())),
-                    ("then_chain", interrupted_chain()),
-                    ("else_chain", Variant::Array(Vec::new())),
-                ]),
-            ),
-        ),
-        (
-            "switch",
-            plain_step(
-                "core.logic.switch_case",
-                composite_config(&[
-                    ("expression", Variant::String("zzz".to_owned())),
-                    ("cases", Variant::Array(Vec::new())),
-                    ("default_chain", interrupted_chain()),
-                ]),
-            ),
-        ),
-        (
-            "loop",
-            plain_step(
-                "core.logic.loop",
-                composite_config(&[
-                    ("mode", Variant::String("count".to_owned())),
-                    ("count", Variant::Int(3)),
-                    ("body", interrupted_chain()),
-                ]),
-            ),
-        ),
-    ]
+#[derive(Clone, Copy)]
+enum Composite {
+    IfThenElse,
+    SwitchCase,
+    Loop,
+    RunAction,
 }
 
-#[tokio::test]
-async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
-    let (dp, _media) = make_dp().await;
-    let config = EngineTunables::default();
-    let gate = Arc::new(ConditionGate::new(&config));
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(CancelsItsRunRunner)).unwrap();
-    reg.register(Box::new(CoreArgsSetRunner)).unwrap();
-    reg.register(Box::new(CoreLogicSwitchCaseRunner)).unwrap();
-    reg.register(Box::new(CoreLogicIfThenElseRunner::new(Arc::clone(&gate))))
-        .unwrap();
-    reg.register(Box::new(CoreLogicLoopRunner::new(gate)))
-        .unwrap();
-    reg.register(Box::new(CoreActionRunRunner::new(dp.action_repo())))
-        .unwrap();
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let (history, mut runs) = observed_history();
-    let engine = spawn_action_engine(forge_engine::ActionEngineParts {
-        bus: Arc::clone(&bus),
-        catalog: forge_engine::Catalog::new(
-            dp.action_repo(),
-            dp.trigger_instance_repo(),
-            dp.catalog_revision(),
+fn interrupted_composite(composite: Composite, child: ActionId) -> SubActionStep {
+    match composite {
+        Composite::IfThenElse => plain_step(
+            "core.logic.if_then_else",
+            composite_config(&[
+                ("condition", Variant::String("1 == 1".to_owned())),
+                ("then_chain", interrupted_chain()),
+                ("else_chain", Variant::Array(Vec::new())),
+            ]),
         ),
-        actions: dp.action_repo(),
-        history,
-        sub_action_registry: Arc::new(reg),
-        cancel_registry: Arc::new(ActionCancelRegistry::new()),
-        date_names: forge_bus::DateNamesHandle::default(),
-        config: forge_engine::EngineTunables::default(),
-    });
-    let child = ActionId::new();
-    dp.action_repo()
-        .save(&action(
-            child,
-            vec![
-                plain_step("test.cancels_its_run", SubActionConfig::new()),
-                plain_step("core.args.set", SubActionConfig::new()),
-            ],
-        ))
-        .await
-        .unwrap();
-    let nested_run = (
-        "run action",
-        plain_step("core.action.run", cancel_cfg(&child.to_string())),
-    );
+        Composite::SwitchCase => plain_step(
+            "core.logic.switch_case",
+            composite_config(&[
+                ("expression", Variant::String("zzz".to_owned())),
+                ("cases", Variant::Array(Vec::new())),
+                ("default_chain", interrupted_chain()),
+            ]),
+        ),
+        Composite::Loop => plain_step(
+            "core.logic.loop",
+            composite_config(&[
+                ("mode", Variant::String("count".to_owned())),
+                ("count", Variant::Int(3)),
+                ("body", interrupted_chain()),
+            ]),
+        ),
+        Composite::RunAction => plain_step("core.action.run", cancel_cfg(&child.to_string())),
+    }
+}
 
-    for (label, composite) in interrupted_composites().into_iter().chain([nested_run]) {
+mod cancel_inside_composite {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::if_then_else(Composite::IfThenElse)]
+    #[case::switch_case(Composite::SwitchCase)]
+    #[case::loop_body(Composite::Loop)]
+    #[case::nested_run_action(Composite::RunAction)]
+    #[tokio::test]
+    async fn records_run_as_cancelled(#[case] composite: Composite) {
+        let (dp, _media) = make_dp().await;
+        let config = EngineTunables::default();
+        let gate = Arc::new(ConditionGate::new(&config));
+        let mut reg = SubActionRegistry::new();
+        reg.register(Box::new(CancelsItsRunRunner)).unwrap();
+        reg.register(Box::new(CoreArgsSetRunner)).unwrap();
+        reg.register(Box::new(CoreLogicSwitchCaseRunner)).unwrap();
+        reg.register(Box::new(CoreLogicIfThenElseRunner::new(Arc::clone(&gate))))
+            .unwrap();
+        reg.register(Box::new(CoreLogicLoopRunner::new(gate)))
+            .unwrap();
+        reg.register(Box::new(CoreActionRunRunner::new(dp.action_repo())))
+            .unwrap();
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let (history, mut runs) = observed_history();
+        let engine = spawn_action_engine(forge_engine::ActionEngineParts {
+            bus: Arc::clone(&bus),
+            catalog: forge_engine::Catalog::new(
+                dp.action_repo(),
+                dp.trigger_instance_repo(),
+                dp.catalog_revision(),
+            ),
+            actions: dp.action_repo(),
+            history,
+            sub_action_registry: Arc::new(reg),
+            cancel_registry: Arc::new(ActionCancelRegistry::new()),
+            date_names: forge_bus::DateNamesHandle::default(),
+            config: forge_engine::EngineTunables::default(),
+        });
+        let child = ActionId::new();
+        dp.action_repo()
+            .save(&action(
+                child,
+                vec![
+                    plain_step("test.cancels_its_run", SubActionConfig::new()),
+                    plain_step("core.args.set", SubActionConfig::new()),
+                ],
+            ))
+            .await
+            .unwrap();
         let target = ActionId::new();
         dp.action_repo()
-            .save(&action(target, vec![composite]))
+            .save(&action(
+                target,
+                vec![interrupted_composite(composite, child)],
+            ))
             .await
             .unwrap();
 
@@ -349,8 +359,7 @@ async fn a_run_cancelled_inside_a_composite_step_is_recorded_as_cancelled() {
 
         assert_eq!(
             await_history(&mut runs, target).await,
-            ExecutionOutcome::Cancelled,
-            "{label}"
+            ExecutionOutcome::Cancelled
         );
     }
 }

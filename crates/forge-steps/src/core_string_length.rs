@@ -127,6 +127,7 @@ impl SubActionRunner for CoreStringLengthRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::EventId;
 
@@ -140,9 +141,11 @@ mod tests {
         out.get("string.result").and_then(|v| v.as_int()).unwrap()
     }
 
+    #[rstest]
+    #[case::chars("chars", 6)]
+    #[case::bytes("bytes", 12)]
     #[tokio::test]
-    async fn length_bytes_mode_exceeds_char_count_for_non_ascii() {
-        assert_eq!(length_of("chars").await, 6);
-        assert_eq!(length_of("bytes").await, 12);
+    async fn counts_non_ascii_text_by_mode(#[case] mode: &str, #[case] expected: i64) {
+        assert_eq!(length_of(mode).await, expected);
     }
 }

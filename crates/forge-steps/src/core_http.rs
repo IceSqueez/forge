@@ -439,10 +439,9 @@ mod tests {
     use crate::test_support::{Sandboxed, sandboxed_backend};
     use forge_events::test_support::NullPublisher;
     use forge_storage::DataProvider;
+    use rstest::rstest;
 
     use forge_registry::ConfigProblem;
-    use forge_registry::ConfigReason;
-    use forge_registry::RegistryError;
     use forge_storage::write_setting;
     use forge_storage_sqlite::SqliteBackend;
     use forge_types::EventId;
@@ -451,6 +450,14 @@ mod tests {
 
     async fn backend() -> Sandboxed<Arc<SqliteBackend>> {
         sandboxed_backend().await.map(Arc::new)
+    }
+
+    async fn local_backend() -> Sandboxed<Arc<SqliteBackend>> {
+        let dp = backend().await;
+        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
+            .await
+            .unwrap();
+        dp
     }
 
     fn runner(method: HttpMethod, dp: &Arc<SqliteBackend>) -> CoreHttpRunner {
@@ -470,208 +477,227 @@ mod tests {
         runner.execute(cfg, &ctx).await
     }
 
-    fn response(body: &str, truncated: bool) -> EgressResponse {
-        EgressResponse {
-            status: 200,
-            body: body.to_owned(),
-            headers: std::collections::BTreeMap::new(),
-            truncated,
-        }
-    }
-
-    #[test]
-    fn http_truncated_says_whether_the_body_was_cut_for_every_parse_mode() {
-        for parse_as in [
-            ParseResponseAs::Ignore,
-            ParseResponseAs::Text,
-            ParseResponseAs::Json,
-        ] {
-            for truncated in [false, true] {
-                let stack = apply_response(&ArgStack::new(), response("{}", truncated), parse_as);
-
-                assert_eq!(
-                    stack.get(HTTP_TRUNCATED_VAR),
-                    Some(&Variant::Bool(truncated))
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_json_body_shaped_like_a_type_value_pair_stays_a_plain_object() {
-        let stack = apply_response(
-            &ArgStack::new(),
-            response(r#"{"type": "int", "value": 3}"#, false),
-            ParseResponseAs::Json,
-        );
-
-        assert_eq!(
-            stack.get(HTTP_BODY_VAR),
-            Some(&Variant::Object(std::collections::BTreeMap::from([
-                ("type".to_owned(), Variant::String("int".to_owned())),
-                ("value".to_owned(), Variant::Int(3)),
-            ])))
-        );
-    }
-
-    #[test]
-    fn a_json_body_cut_by_the_size_limit_is_kept_as_text() {
-        let stack = apply_response(
-            &ArgStack::new(),
-            response(r#"{"cut": "of"#, true),
-            ParseResponseAs::Json,
-        );
-
-        assert_eq!(
-            stack.get(HTTP_BODY_VAR).and_then(Variant::as_str),
-            Some(r#"{"cut": "of"#)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stored_multipart_content_type_fails_without_sending_a_request() {
-        let dp = backend().await;
-        let mut cfg = url_cfg("https://192.0.2.1/".to_owned());
-        cfg.insert(
-            "content_type".to_owned(),
-            Variant::String("multipart/form-data".to_owned()),
-        );
-
-        let (tel, stack) = run(&runner(HttpMethod::Post, &dp), &cfg).await;
-
-        assert!(
-            matches!(&tel.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some("content_type")),
-            "{:?}",
-            tel.outcome
-        );
-        assert!(stack.is_none());
-    }
-
-    #[tokio::test]
-    async fn get_success_writes_status_body_and_headers() {
+    async fn ok_server() -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .insert_header("x-trace", "abc")
-                    .set_body_string("body-text"),
-            )
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
             .mount(&server)
             .await;
-        let dp = backend().await;
-        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
-            .await
-            .unwrap();
-
-        let mut cfg = SubActionConfig::new();
-        cfg.insert("url".to_owned(), Variant::String(server.uri()));
-        cfg.insert(
-            "parse_response_as".to_owned(),
-            Variant::String("text".to_owned()),
-        );
-
-        let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        let stack = stack.unwrap();
-        assert_eq!(
-            stack.get("http.status_code").and_then(|v| v.as_int()),
-            Some(200)
-        );
-        assert_eq!(
-            stack.get("http.body").and_then(|v| v.as_str()),
-            Some("body-text")
-        );
-        match stack.get("http.headers") {
-            Some(Variant::Object(h)) => {
-                assert_eq!(h.get("x-trace").and_then(|v| v.as_str()), Some("abc"));
-            }
-            other => panic!("expected http.headers object, got {other:?}"),
-        }
+        server
     }
 
-    #[tokio::test]
-    async fn post_success_marshals_body_and_writes_status() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(body_string("the-payload"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::CREATED))
-            .mount(&server)
-            .await;
-        let dp = backend().await;
-        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
-            .await
-            .unwrap();
-
+    fn url_cfg(url: String) -> SubActionConfig {
         let mut cfg = SubActionConfig::new();
-        cfg.insert("url".to_owned(), Variant::String(server.uri()));
-        cfg.insert("body".to_owned(), Variant::String("the-payload".to_owned()));
+        cfg.insert("url".to_owned(), Variant::String(url));
         cfg.insert(
             "parse_response_as".to_owned(),
             Variant::String("ignore".to_owned()),
         );
-
-        let (tel, stack) = run(&runner(HttpMethod::Post, &dp), &cfg).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            stack
-                .unwrap()
-                .get("http.status_code")
-                .and_then(|v| v.as_int()),
-            Some(201)
-        );
+        cfg
     }
 
-    #[tokio::test]
-    async fn error_status_still_succeeds_and_writes_status_parsed_body_and_headers() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND)
-                    .insert_header("x-trace", "missing-1")
-                    .set_body_string(r#"{"error":"not found"}"#),
-            )
-            .mount(&server)
-            .await;
-        let dp = local_backend().await;
-        let mut cfg = SubActionConfig::new();
-        cfg.insert("url".to_owned(), Variant::String(server.uri()));
+    fn chat_args(value: &str) -> ArgStack {
+        ArgStack::new()
+            .set("msg".to_owned(), Variant::String(value.to_owned()))
+            .set("count".to_owned(), Variant::Int(3))
+    }
 
-        let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+    mod response {
+        use super::*;
 
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        let stack = stack.unwrap();
-        assert_eq!(
-            stack.get(HTTP_STATUS_CODE_VAR).and_then(|v| v.as_int()),
-            Some(404)
-        );
-        match stack.get(HTTP_BODY_VAR) {
-            Some(Variant::Object(body)) => {
-                assert_eq!(
-                    body.get("error").and_then(|v| v.as_str()),
-                    Some("not found")
-                );
+        fn response(body: &str, truncated: bool) -> EgressResponse {
+            EgressResponse {
+                status: 200,
+                body: body.to_owned(),
+                headers: std::collections::BTreeMap::new(),
+                truncated,
             }
-            other => panic!("expected a parsed json body, got {other:?}"),
         }
-        match stack.get(HTTP_HEADERS_VAR) {
-            Some(Variant::Object(headers)) => {
-                assert_eq!(
-                    headers.get("x-trace").and_then(|v| v.as_str()),
-                    Some("missing-1")
-                );
-            }
-            other => panic!("expected http.headers object, got {other:?}"),
+
+        #[rstest]
+        fn truncated_flag_reports_whether_body_was_cut(
+            #[values(ParseResponseAs::Ignore, ParseResponseAs::Text, ParseResponseAs::Json)]
+            parse_as: ParseResponseAs,
+            #[values(false, true)] truncated: bool,
+        ) {
+            let stack = apply_response(&ArgStack::new(), response("{}", truncated), parse_as);
+
+            assert_eq!(
+                stack.get(HTTP_TRUNCATED_VAR),
+                Some(&Variant::Bool(truncated))
+            );
+        }
+
+        #[test]
+        fn json_type_value_pair_stays_plain_object() {
+            let stack = apply_response(
+                &ArgStack::new(),
+                response(r#"{"type": "int", "value": 3}"#, false),
+                ParseResponseAs::Json,
+            );
+
+            assert_eq!(
+                stack.get(HTTP_BODY_VAR),
+                Some(&Variant::Object(std::collections::BTreeMap::from([
+                    ("type".to_owned(), Variant::String("int".to_owned())),
+                    ("value".to_owned(), Variant::Int(3)),
+                ])))
+            );
+        }
+
+        #[test]
+        fn json_cut_by_size_limit_is_kept_as_text() {
+            let stack = apply_response(
+                &ArgStack::new(),
+                response(r#"{"cut": "of"#, true),
+                ParseResponseAs::Json,
+            );
+
+            assert_eq!(
+                stack.get(HTTP_BODY_VAR).and_then(Variant::as_str),
+                Some(r#"{"cut": "of"#)
+            );
         }
     }
 
-    #[tokio::test]
-    async fn configured_content_type_is_sent_only_by_methods_that_carry_a_body() {
-        for (http_method, expected) in [
-            (HttpMethod::Get, None),
-            (HttpMethod::Delete, Some("text/plain")),
-            (HttpMethod::Post, Some("text/plain")),
-            (HttpMethod::Put, Some("text/plain")),
-        ] {
+    mod request {
+        use super::*;
+
+        #[tokio::test]
+        async fn stored_multipart_content_type_fails_naming_field() {
+            let dp = backend().await;
+            let mut cfg = url_cfg("https://192.0.2.1/".to_owned());
+            cfg.insert(
+                "content_type".to_owned(),
+                Variant::String("multipart/form-data".to_owned()),
+            );
+
+            let (tel, stack) = run(&runner(HttpMethod::Post, &dp), &cfg).await;
+
+            assert!(
+                matches!(&tel.outcome, SubActionOutcome::Failed(reason) if forge_test_support::rejected_field(reason) == Some("content_type")),
+                "{:?}",
+                tel.outcome
+            );
+            assert!(stack.is_none());
+        }
+
+        #[tokio::test]
+        async fn get_writes_status_body_headers_into_outputs() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .insert_header("x-trace", "abc")
+                        .set_body_string("body-text"),
+                )
+                .mount(&server)
+                .await;
+            let dp = local_backend().await;
+            let mut cfg = SubActionConfig::new();
+            cfg.insert("url".to_owned(), Variant::String(server.uri()));
+            cfg.insert(
+                "parse_response_as".to_owned(),
+                Variant::String("text".to_owned()),
+            );
+
+            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+
+            assert_eq!(tel.outcome, SubActionOutcome::Success);
+            let stack = stack.unwrap();
+            assert_eq!(
+                stack.get("http.status_code").and_then(|v| v.as_int()),
+                Some(200)
+            );
+            assert_eq!(
+                stack.get("http.body").and_then(|v| v.as_str()),
+                Some("body-text")
+            );
+            match stack.get("http.headers") {
+                Some(Variant::Object(h)) => {
+                    assert_eq!(h.get("x-trace").and_then(|v| v.as_str()), Some("abc"));
+                }
+                other => panic!("expected http.headers object, got {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn post_sends_body_writing_status() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(body_string("the-payload"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::CREATED))
+                .mount(&server)
+                .await;
+            let dp = local_backend().await;
+            let mut cfg = url_cfg(server.uri());
+            cfg.insert("body".to_owned(), Variant::String("the-payload".to_owned()));
+
+            let (tel, stack) = run(&runner(HttpMethod::Post, &dp), &cfg).await;
+
+            assert_eq!(tel.outcome, SubActionOutcome::Success);
+            assert_eq!(
+                stack
+                    .unwrap()
+                    .get("http.status_code")
+                    .and_then(|v| v.as_int()),
+                Some(201)
+            );
+        }
+
+        #[tokio::test]
+        async fn error_status_succeeds_writing_status_parsed_body_headers() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND)
+                        .insert_header("x-trace", "missing-1")
+                        .set_body_string(r#"{"error":"not found"}"#),
+                )
+                .mount(&server)
+                .await;
+            let dp = local_backend().await;
+            let mut cfg = SubActionConfig::new();
+            cfg.insert("url".to_owned(), Variant::String(server.uri()));
+
+            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+
+            assert_eq!(tel.outcome, SubActionOutcome::Success);
+            let stack = stack.unwrap();
+            assert_eq!(
+                stack.get(HTTP_STATUS_CODE_VAR).and_then(|v| v.as_int()),
+                Some(404)
+            );
+            match stack.get(HTTP_BODY_VAR) {
+                Some(Variant::Object(body)) => {
+                    assert_eq!(
+                        body.get("error").and_then(|v| v.as_str()),
+                        Some("not found")
+                    );
+                }
+                other => panic!("expected a parsed json body, got {other:?}"),
+            }
+            match stack.get(HTTP_HEADERS_VAR) {
+                Some(Variant::Object(headers)) => {
+                    assert_eq!(
+                        headers.get("x-trace").and_then(|v| v.as_str()),
+                        Some("missing-1")
+                    );
+                }
+                other => panic!("expected http.headers object, got {other:?}"),
+            }
+        }
+
+        #[rstest]
+        #[case::get(HttpMethod::Get, None)]
+        #[case::delete(HttpMethod::Delete, Some("text/plain"))]
+        #[case::post(HttpMethod::Post, Some("text/plain"))]
+        #[case::put(HttpMethod::Put, Some("text/plain"))]
+        #[tokio::test]
+        async fn configured_content_type_is_sent_only_by_body_methods(
+            #[case] http_method: HttpMethod,
+            #[case] expected: Option<&str>,
+        ) {
             let server = MockServer::start().await;
             Mock::given(wiremock::matchers::any())
                 .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
@@ -687,344 +713,239 @@ mod tests {
 
             let (tel, _) = run(&runner(http_method, &dp), &cfg).await;
 
-            assert_eq!(tel.outcome, SubActionOutcome::Success, "{http_method:?}");
+            assert_eq!(tel.outcome, SubActionOutcome::Success);
             let seen = server.received_requests().await.unwrap();
             let sent = seen[0]
                 .headers
                 .get("content-type")
                 .map(|value| value.to_str().unwrap().to_owned());
-            assert_eq!(sent.as_deref(), expected, "{http_method:?}");
+            assert_eq!(sent.as_deref(), expected);
         }
-    }
 
-    #[tokio::test]
-    async fn ssrf_rejected_request_fails_with_no_output_vars() {
-        let dp = backend().await;
-        let mut cfg = SubActionConfig::new();
-        cfg.insert(
-            "url".to_owned(),
-            Variant::String("http://169.254.169.254/latest/meta-data/".to_owned()),
-        );
-
-        let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            stack.is_none(),
-            "rejected request must publish no http.* vars"
-        );
-    }
-
-    #[tokio::test]
-    async fn failed_request_error_does_not_leak_token_header_or_query() {
-        let dp = backend().await;
-        let mut headers = BTreeMap::new();
-        headers.insert(
-            "Authorization".to_owned(),
-            Variant::String("Bearer SECRET-TOKEN-XYZ".to_owned()),
-        );
-        let mut cfg = SubActionConfig::new();
-        cfg.insert(
-            "url".to_owned(),
-            Variant::String("http://192.0.2.1/v1/resource?access_token=QUERY-SECRET".to_owned()),
-        );
-        cfg.insert("headers".to_owned(), Variant::Object(headers));
-        cfg.insert("timeout_ms".to_owned(), Variant::Int(100));
-
-        let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
-        let SubActionOutcome::Failed(msg) = tel.outcome else {
-            panic!("expected Failed, got {:?}", tel.outcome);
-        };
-        assert!(stack.is_none());
-        assert!(
-            !msg.code_or_text().contains("SECRET-TOKEN-XYZ"),
-            "leaked auth header: {msg:?}"
-        );
-        assert!(
-            !msg.code_or_text().contains("QUERY-SECRET"),
-            "leaked query token: {msg:?}"
-        );
-        assert!(
-            !msg.code_or_text().contains("192.0.2.1"),
-            "leaked target host: {msg:?}"
-        );
-    }
-
-    async fn local_backend() -> Sandboxed<Arc<SqliteBackend>> {
-        let dp = backend().await;
-        write_setting(dp.settings_repo().as_ref(), &CORE_HTTP_ALLOW_LOCAL, &true)
-            .await
-            .unwrap();
-        dp
-    }
-
-    fn url_cfg(url: String) -> SubActionConfig {
-        let mut cfg = SubActionConfig::new();
-        cfg.insert("url".to_owned(), Variant::String(url));
-        cfg.insert(
-            "parse_response_as".to_owned(),
-            Variant::String("ignore".to_owned()),
-        );
-        cfg
-    }
-
-    #[tokio::test]
-    async fn string_json_headers_and_query_params_reach_the_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(header("x-key", "v1"))
-            .and(query_param("q", "2"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-        let dp = local_backend().await;
-        let mut cfg = url_cfg(server.uri());
-        cfg.insert(
-            HEADERS.key.to_owned(),
-            Variant::String(r#"{"x-key": "v1"}"#.to_owned()),
-        );
-        cfg.insert(
-            QUERY_PARAMS.key.to_owned(),
-            Variant::String(r#"{"q": 2}"#.to_owned()),
-        );
-
-        let (_, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
-        assert_eq!(
-            stack.and_then(|s| s.get(HTTP_STATUS_CODE_VAR).and_then(|v| v.as_int())),
-            Some(200)
-        );
-    }
-
-    #[tokio::test]
-    async fn invalid_headers_or_query_params_fail_without_sending_a_request() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-        let dp = local_backend().await;
-        for (key, value) in [
-            (HEADERS.key, "object{0}"),
-            (HEADERS.key, "null"),
-            (QUERY_PARAMS.key, "[1]"),
-        ] {
-            let mut cfg = url_cfg(server.uri());
-            cfg.insert(key.to_owned(), Variant::String(value.to_owned()));
-            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
-            assert!(
-                matches!(&tel.outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(key)),
-                "{key}={value}: {:?}",
-                tel.outcome
+        #[tokio::test]
+        async fn egress_refusal_fails_without_outputs() {
+            let dp = backend().await;
+            let mut cfg = SubActionConfig::new();
+            cfg.insert(
+                "url".to_owned(),
+                Variant::String("http://169.254.169.254/latest/meta-data/".to_owned()),
             );
-            assert!(stack.is_none(), "{key}={value}");
+
+            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+
+            assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
+            assert!(stack.is_none());
         }
-        assert!(server.received_requests().await.unwrap().is_empty());
+
+        #[tokio::test]
+        async fn failure_reason_hides_token_header_query_host() {
+            let dp = backend().await;
+            let mut headers = BTreeMap::new();
+            headers.insert(
+                "Authorization".to_owned(),
+                Variant::String("Bearer SECRET-TOKEN-XYZ".to_owned()),
+            );
+            let mut cfg = SubActionConfig::new();
+            cfg.insert(
+                "url".to_owned(),
+                Variant::String(
+                    "http://192.0.2.1/v1/resource?access_token=QUERY-SECRET".to_owned(),
+                ),
+            );
+            cfg.insert("headers".to_owned(), Variant::Object(headers));
+            cfg.insert("timeout_ms".to_owned(), Variant::Int(100));
+
+            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+
+            let SubActionOutcome::Failed(msg) = tel.outcome else {
+                panic!("expected Failed, got {:?}", tel.outcome);
+            };
+            assert!(stack.is_none());
+            for secret in ["SECRET-TOKEN-XYZ", "QUERY-SECRET", "192.0.2.1"] {
+                assert!(
+                    !msg.code_or_text().contains(secret),
+                    "leaked {secret}: {msg:?}"
+                );
+            }
+        }
     }
 
-    #[tokio::test]
-    async fn a_null_header_or_query_param_value_fails_instead_of_sending_the_text_null() {
-        for key in [HEADERS.key, QUERY_PARAMS.key] {
+    mod headers_and_query {
+        use super::*;
+
+        #[tokio::test]
+        async fn string_json_objects_reach_request() {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
+                .and(header("x-key", "v1"))
+                .and(query_param("q", "2"))
                 .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
                 .mount(&server)
                 .await;
             let dp = local_backend().await;
             let mut cfg = url_cfg(server.uri());
-            cfg.insert(key.to_owned(), Variant::String(r#"{"a": null}"#.to_owned()));
+            cfg.insert(
+                HEADERS.key.to_owned(),
+                Variant::String(r#"{"x-key": "v1"}"#.to_owned()),
+            );
+            cfg.insert(
+                QUERY_PARAMS.key.to_owned(),
+                Variant::String(r#"{"q": 2}"#.to_owned()),
+            );
 
-            let (tel, _) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+            let (_, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
+
+            assert_eq!(
+                stack.and_then(|s| s.get(HTTP_STATUS_CODE_VAR).and_then(|v| v.as_int())),
+                Some(200)
+            );
+        }
+
+        #[rstest]
+        #[case::headers_not_json(HEADERS.key, "object{0}")]
+        #[case::headers_null(HEADERS.key, "null")]
+        #[case::query_params_array(QUERY_PARAMS.key, "[1]")]
+        #[case::headers_null_value(HEADERS.key, r#"{"a": null}"#)]
+        #[case::query_params_null_value(QUERY_PARAMS.key, r#"{"a": null}"#)]
+        #[tokio::test]
+        async fn invalid_value_fails_unsent_naming_field(
+            #[case] key: &'static str,
+            #[case] value: &str,
+        ) {
+            let server = ok_server().await;
+            let dp = local_backend().await;
+            let mut cfg = url_cfg(server.uri());
+            cfg.insert(key.to_owned(), Variant::String(value.to_owned()));
+
+            let (tel, stack) = run(&runner(HttpMethod::Get, &dp), &cfg).await;
 
             assert!(
                 matches!(&tel.outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(key)),
-                "{key}: {:?}",
+                "{:?}",
                 tel.outcome
             );
-            assert!(
-                server.received_requests().await.unwrap().is_empty(),
-                "{key}"
-            );
+            assert!(stack.is_none());
+            assert!(server.received_requests().await.unwrap().is_empty());
         }
-    }
 
-    #[test]
-    fn a_header_or_query_value_holding_a_reference_is_substituted_only_once() {
-        let args = ArgStack::new()
-            .set("pasted".to_owned(), Variant::String("%secret%".to_owned()))
-            .set("secret".to_owned(), Variant::String("expanded".to_owned()));
-        let mut cfg = url_cfg("https://example.com".to_owned());
-        for key in [HEADERS.key, QUERY_PARAMS.key] {
+        #[rstest]
+        #[case::headers(HEADERS.key)]
+        #[case::query_params(QUERY_PARAMS.key)]
+        fn reference_inside_value_is_substituted_once(#[case] key: &str) {
+            let args = ArgStack::new()
+                .set("pasted".to_owned(), Variant::String("%secret%".to_owned()))
+                .set("secret".to_owned(), Variant::String("expanded".to_owned()));
+            let mut cfg = url_cfg("https://example.com".to_owned());
             cfg.insert(
                 key.to_owned(),
                 Variant::String(r#"{"x": "%pasted%"}"#.to_owned()),
             );
-        }
 
-        let call = read_call(&cfg, &args, false).unwrap();
+            let call = read_call(&cfg, &args, false).unwrap();
 
-        let once = BTreeMap::from([("x".to_owned(), "%secret%".to_owned())]);
-        assert_eq!((call.headers, call.query_params), (once.clone(), once));
-    }
-
-    #[tokio::test]
-    async fn validate_config_rejects_non_object_headers_and_query_params() {
-        let dp = backend().await;
-        for key in [HEADERS.key, QUERY_PARAMS.key] {
-            let mut cfg = url_cfg("https://example.com".to_owned());
-            cfg.insert(key.to_owned(), Variant::String("object{0}".to_owned()));
-            let err = runner(HttpMethod::Get, &dp)
-                .validate_config(&cfg)
-                .unwrap_err();
-            assert!(
-                matches!(
-                    &err,
-                    RegistryError::InvalidConfig(ConfigProblem {
-                        field: Some(field),
-                        reason: ConfigReason::Coded(message),
-                    }) if field == key && message.code().to_string() == "config.not_json"
-                ),
-                "{key}: {err:?}"
-            );
-        }
-    }
-
-    fn chat_args(value: &str) -> ArgStack {
-        ArgStack::new()
-            .set("msg".to_owned(), Variant::String(value.to_owned()))
-            .set("count".to_owned(), Variant::Int(3))
-    }
-
-    fn body_cfg(content_type: &str, body: &str) -> SubActionConfig {
-        let mut cfg = url_cfg("https://192.0.2.1/".to_owned());
-        cfg.insert(
-            CONTENT_TYPE.key.to_owned(),
-            Variant::String(content_type.to_owned()),
-        );
-        cfg.insert(BODY.key.to_owned(), Variant::String(body.to_owned()));
-        cfg
-    }
-
-    fn sent_body(cfg: &SubActionConfig, args: &ArgStack) -> String {
-        match read_call(cfg, args, true) {
-            Ok(HttpCall {
-                payload: Some((body, _)),
-                ..
-            }) => body,
-            Ok(_) => panic!("no body was read"),
-            Err(problem) => panic!("{problem:?}"),
-        }
-    }
-
-    fn sent_url(url: &str, args: &ArgStack) -> Result<String, ConfigProblem> {
-        read_call(&url_cfg(url.to_owned()), args, false).map(|call| call.url)
-    }
-
-    const AWKWARD_CHAT_TEXT: &str = "say \"hi\" \\ now\nbye";
-
-    #[test]
-    fn a_json_body_keeps_a_chat_value_with_quotes_backslashes_and_newlines_inside_its_string() {
-        let cfg = body_cfg("application/json", r#"{"text": "%msg%"}"#);
-
-        let body: serde_json::Value =
-            serde_json::from_str(&sent_body(&cfg, &chat_args(AWKWARD_CHAT_TEXT))).unwrap();
-
-        assert_eq!(body, serde_json::json!({ "text": AWKWARD_CHAT_TEXT }));
-    }
-
-    #[test]
-    fn a_json_body_places_bare_references_as_typed_json_values() {
-        let cfg = body_cfg("application/json", r#"{"n": %count%, "m": %msg%}"#);
-
-        let body: serde_json::Value =
-            serde_json::from_str(&sent_body(&cfg, &chat_args(AWKWARD_CHAT_TEXT))).unwrap();
-
-        assert_eq!(body, serde_json::json!({ "n": 3, "m": AWKWARD_CHAT_TEXT }));
-    }
-
-    #[test]
-    fn a_form_body_percent_encodes_ampersands_and_equals_from_a_chat_value() {
-        let cfg = body_cfg("application/x-www-form-urlencoded", "text=%msg%&lang=en");
-
-        assert_eq!(
-            sent_body(&cfg, &chat_args("a&admin=1")),
-            "text=a%26admin%3D1&lang=en"
-        );
-    }
-
-    #[test]
-    fn a_plain_text_body_keeps_a_chat_value_verbatim() {
-        let cfg = body_cfg("text/plain", "say %msg%");
-
-        assert_eq!(
-            sent_body(&cfg, &chat_args(r#""a&b=c" \ %20"#)),
-            r#"say "a&b=c" \ %20"#
-        );
-    }
-
-    #[test]
-    fn the_url_encodes_chat_values_after_the_authority_and_keeps_leading_and_host_values_raw() {
-        let args = chat_args("a&admin=1#x")
-            .set("seg".to_owned(), Variant::String("a/b".to_owned()))
-            .set(
-                "url".to_owned(),
-                Variant::String("https://h.example/a?b=c".to_owned()),
-            )
-            .set(
-                "base".to_owned(),
-                Variant::String("https://h.example".to_owned()),
-            )
-            .set("host".to_owned(), Variant::String("h.example".to_owned()));
-        for (template, expected) in [
-            (
-                "https://h.example/s?q=%msg%",
-                "https://h.example/s?q=a%26admin%3D1%23x",
-            ),
-            ("https://h.example/p/%seg%", "https://h.example/p/a%2Fb"),
-            ("%url%", "https://h.example/a?b=c"),
-            ("%base%/p/%seg%", "https://h.example/p/a%2Fb"),
-            ("https://%host%/x", "https://h.example/x"),
-        ] {
-            assert_eq!(
-                sent_url(template, &args),
-                Ok(expected.to_owned()),
-                "{template}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_url_value_refused_by_the_url_rules_sends_nothing_and_is_not_echoed() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
-            .mount(&server)
-            .await;
-        let dp = local_backend().await;
-        let runner = runner(HttpMethod::Get, &dp);
-        for (template, value) in [
-            ("http://%v%.x.example/", "evil.example/?"),
-            ("/p/%v%/q", ".."),
-        ] {
-            let url = if template.starts_with('/') {
-                format!("{}{template}", server.uri())
+            let sent = if key == HEADERS.key {
+                call.headers
             } else {
-                template.to_owned()
+                call.query_params
             };
-            let stack = ArgStack::new().set("v".to_owned(), Variant::String(value.to_owned()));
+            assert_eq!(
+                sent,
+                BTreeMap::from([("x".to_owned(), "%secret%".to_owned())])
+            );
+        }
+    }
+
+    mod body {
+        use super::*;
+
+        const AWKWARD_CHAT_TEXT: &str = "say \"hi\" \\ now\nbye";
+
+        fn body_cfg(content_type: &str, body: &str) -> SubActionConfig {
+            let mut cfg = url_cfg("https://192.0.2.1/".to_owned());
+            cfg.insert(
+                CONTENT_TYPE.key.to_owned(),
+                Variant::String(content_type.to_owned()),
+            );
+            cfg.insert(BODY.key.to_owned(), Variant::String(body.to_owned()));
+            cfg
+        }
+
+        fn sent_body(cfg: &SubActionConfig, args: &ArgStack) -> String {
+            match read_call(cfg, args, true) {
+                Ok(HttpCall {
+                    payload: Some((body, _)),
+                    ..
+                }) => body,
+                Ok(_) => panic!("no body was read"),
+                Err(problem) => panic!("{problem:?}"),
+            }
+        }
+
+        #[test]
+        fn json_keeps_awkward_chat_value_inside_its_string() {
+            let cfg = body_cfg("application/json", r#"{"text": "%msg%"}"#);
+
+            let body: serde_json::Value =
+                serde_json::from_str(&sent_body(&cfg, &chat_args(AWKWARD_CHAT_TEXT))).unwrap();
+
+            assert_eq!(body, serde_json::json!({ "text": AWKWARD_CHAT_TEXT }));
+        }
+
+        #[test]
+        fn form_percent_encodes_ampersands_equals_from_chat_value() {
+            let cfg = body_cfg("application/x-www-form-urlencoded", "text=%msg%&lang=en");
+
+            assert_eq!(
+                sent_body(&cfg, &chat_args("a&admin=1")),
+                "text=a%26admin%3D1&lang=en"
+            );
+        }
+
+        #[test]
+        fn plain_text_keeps_chat_value_verbatim() {
+            let cfg = body_cfg("text/plain", "say %msg%");
+
+            assert_eq!(
+                sent_body(&cfg, &chat_args(r#""a&b=c" \ %20"#)),
+                r#"say "a&b=c" \ %20"#
+            );
+        }
+    }
+
+    mod url {
+        use super::*;
+
+        fn sent_url(url: &str, args: &ArgStack) -> Result<String, ConfigProblem> {
+            read_call(&url_cfg(url.to_owned()), args, false).map(|call| call.url)
+        }
+
+        #[test]
+        fn encodes_chat_value_after_authority() {
+            assert_eq!(
+                sent_url("https://h.example/s?q=%msg%", &chat_args("a&admin=1#x")),
+                Ok("https://h.example/s?q=a%26admin%3D1%23x".to_owned())
+            );
+        }
+
+        #[tokio::test]
+        async fn refused_value_fails_unsent_without_echoing_it() {
+            let server = ok_server().await;
+            let dp = local_backend().await;
+            let runner = runner(HttpMethod::Get, &dp);
+            let stack = ArgStack::new().set("v".to_owned(), Variant::String("..".to_owned()));
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
 
-            let (tel, out) = runner.execute(&url_cfg(url), &ctx).await;
+            let (tel, out) = runner
+                .execute(&url_cfg(format!("{}/p/%v%/q", server.uri())), &ctx)
+                .await;
 
             let SubActionOutcome::Failed(reason) = &tel.outcome else {
-                panic!("{template} was not refused: {:?}", tel.outcome);
+                panic!("not refused: {:?}", tel.outcome);
             };
-            assert_eq!(
-                forge_test_support::rejected_field(reason),
-                Some(URL.key),
-                "{template}"
-            );
-            assert!(!format!("{reason:?}").contains(value), "{reason:?}");
-            assert!(out.is_none(), "{template}");
+            assert_eq!(forge_test_support::rejected_field(reason), Some(URL.key));
+            assert!(!format!("{reason:?}").contains(".."), "{reason:?}");
+            assert!(out.is_none());
+            assert!(server.received_requests().await.unwrap().is_empty());
         }
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

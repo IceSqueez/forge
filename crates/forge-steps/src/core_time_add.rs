@@ -217,6 +217,7 @@ impl SubActionRunner for CoreTimeAddRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use crate::os_ports::test_ports::utc;
     use forge_types::{EventId, SubActionOutcome};
@@ -236,102 +237,56 @@ mod tests {
         c
     }
 
+    async fn shifted(base: OffsetDateTime, amount: i64, unit: &str) -> OffsetDateTime {
+        let (_, out) = run(&cfg(Variant::Datetime(base), amount, unit)).await;
+        *out.unwrap()
+            .get("time.result")
+            .and_then(|v| v.as_datetime())
+            .unwrap()
+    }
+
+    #[rstest]
+    #[case::month_into_leap_february((2024, Month::January, 31), 1, "months", (2024, Month::February, 29))]
+    #[case::month_into_common_february((2023, Month::January, 31), 1, "months", (2023, Month::February, 28))]
+    #[case::month_across_year_end((2023, Month::December, 15), 1, "months", (2024, Month::January, 15))]
+    #[case::month_back_into_february((2024, Month::March, 31), -1, "months", (2024, Month::February, 29))]
+    #[case::month_back_across_year_start((2024, Month::January, 15), -1, "months", (2023, Month::December, 15))]
+    #[case::twelve_months((2024, Month::January, 1), 12, "months", (2025, Month::January, 1))]
+    #[case::year((2024, Month::January, 31), 1, "years", (2025, Month::January, 31))]
+    #[case::year_from_leap_day((2024, Month::February, 29), 1, "years", (2025, Month::February, 28))]
     #[tokio::test]
-    async fn add_calendar_month_and_year_arithmetic_clamps_to_valid_day() {
-        let cases = [
-            (
-                (2024, Month::January, 31),
-                1,
-                "months",
-                (2024, Month::February, 29),
-            ),
-            (
-                (2023, Month::January, 31),
-                1,
-                "months",
-                (2023, Month::February, 28),
-            ),
-            (
-                (2023, Month::December, 15),
-                1,
-                "months",
-                (2024, Month::January, 15),
-            ),
-            (
-                (2024, Month::March, 31),
-                -1,
-                "months",
-                (2024, Month::February, 29),
-            ),
-            (
-                (2024, Month::January, 15),
-                -1,
-                "months",
-                (2023, Month::December, 15),
-            ),
-            (
-                (2024, Month::January, 1),
-                12,
-                "months",
-                (2025, Month::January, 1),
-            ),
-            (
-                (2024, Month::January, 31),
-                1,
-                "years",
-                (2025, Month::January, 31),
-            ),
-            (
-                (2024, Month::February, 29),
-                1,
-                "years",
-                (2025, Month::February, 28),
-            ),
-        ];
-        for ((by, bm, bd), amount, unit, (ey, em, ed)) in cases {
-            let base = utc(by, bm, bd, 8, 30, 15);
-            let expected = utc(ey, em, ed, 8, 30, 15);
-            let (outcome, out) = run(&cfg(Variant::Datetime(base), amount, unit)).await;
-            assert!(
-                matches!(outcome, SubActionOutcome::Success),
-                "{by}-{bm:?}-{bd} {amount} {unit}"
-            );
-            let got = *out
-                .unwrap()
-                .get("time.result")
-                .and_then(|v| v.as_datetime())
-                .unwrap();
-            assert_eq!(got, expected, "{by}-{bm:?}-{bd} {amount} {unit}");
-        }
+    async fn calendar_unit_clamps_to_valid_day(
+        #[case] (by, bm, bd): (i32, Month, u8),
+        #[case] amount: i64,
+        #[case] unit: &str,
+        #[case] (ey, em, ed): (i32, Month, u8),
+    ) {
+        assert_eq!(
+            shifted(utc(by, bm, bd, 8, 30, 15), amount, unit).await,
+            utc(ey, em, ed, 8, 30, 15)
+        );
+    }
+
+    #[rstest]
+    #[case::seconds(90, "seconds", utc(2024, Month::January, 1, 0, 1, 30))]
+    #[case::minutes(90, "minutes", utc(2024, Month::January, 1, 1, 30, 0))]
+    #[case::hours(25, "hours", utc(2024, Month::January, 2, 1, 0, 0))]
+    #[case::days(1, "days", utc(2024, Month::January, 2, 0, 0, 0))]
+    #[case::negative_days(-1, "days", utc(2023, Month::December, 31, 0, 0, 0))]
+    #[tokio::test]
+    async fn duration_unit_shifts_by_exact_amount(
+        #[case] amount: i64,
+        #[case] unit: &str,
+        #[case] expected: OffsetDateTime,
+    ) {
+        assert_eq!(
+            shifted(utc(2024, Month::January, 1, 0, 0, 0), amount, unit).await,
+            expected
+        );
     }
 
     #[tokio::test]
-    async fn add_duration_units_shift_by_exact_amount() {
-        let base = utc(2024, Month::January, 1, 0, 0, 0);
-        let cases = [
-            (90, "seconds", utc(2024, Month::January, 1, 0, 1, 30)),
-            (90, "minutes", utc(2024, Month::January, 1, 1, 30, 0)),
-            (25, "hours", utc(2024, Month::January, 2, 1, 0, 0)),
-            (1, "days", utc(2024, Month::January, 2, 0, 0, 0)),
-            (-1, "days", utc(2023, Month::December, 31, 0, 0, 0)),
-        ];
-        for (amount, unit, expected) in cases {
-            let (outcome, out) = run(&cfg(Variant::Datetime(base), amount, unit)).await;
-            assert!(
-                matches!(outcome, SubActionOutcome::Success),
-                "{amount} {unit}"
-            );
-            let got = *out
-                .unwrap()
-                .get("time.result")
-                .and_then(|v| v.as_datetime())
-                .unwrap();
-            assert_eq!(got, expected, "{amount} {unit}");
-        }
-    }
-
-    #[tokio::test]
-    async fn add_writes_result_under_custom_into_var() {
+    async fn into_var_override_replaces_default_result_name() {
         let base = utc(2024, Month::January, 1, 0, 0, 0);
         let mut c = cfg(Variant::Datetime(base), 1, "days");
         c.insert(
@@ -344,47 +299,39 @@ mod tests {
         assert_eq!(got, utc(2024, Month::January, 2, 0, 0, 0));
     }
 
+    #[rstest]
+    #[case::max_seconds(i64::MAX, "seconds")]
+    #[case::min_seconds(i64::MIN, "seconds")]
+    #[case::minutes_overflowing_seconds(i64::MAX / 60 + 1, "minutes")]
+    #[case::max_hours(i64::MAX, "hours")]
+    #[case::days_past_last_year(5_000_000, "days")]
+    #[case::days_before_first_year(-5_000_000, "days")]
+    #[case::max_months(i64::MAX, "months")]
+    #[case::months_past_last_year(200_000, "months")]
+    #[case::years_overflowing_months(i64::MAX / 12 + 1, "years")]
+    #[case::years_wrapping_to_valid_year(1_537_228_672_809_129_302, "years")]
+    #[case::years_past_last_year(10_000, "years")]
     #[tokio::test]
-    async fn add_out_of_range_amount_fails_without_panic() {
+    async fn out_of_range_amount_fails_with_range_reason(#[case] amount: i64, #[case] unit: &str) {
         let base = Variant::Datetime(utc(2024, Month::January, 1, 0, 0, 0));
-        for (amount, unit) in [
-            (i64::MAX, "seconds"),
-            (i64::MIN, "seconds"),
-            (i64::MAX / 60 + 1, "minutes"),
-            (i64::MAX, "hours"),
-            (5_000_000, "days"),
-            (-5_000_000, "days"),
-            (i64::MAX, "months"),
-            (200_000, "months"),
-            (i64::MAX / 12 + 1, "years"),
-            (1_537_228_672_809_129_302, "years"),
-            (10_000, "years"),
-        ] {
-            let (outcome, out) = run(&cfg(base.clone(), amount, unit)).await;
-            assert!(
-                matches!(&outcome, SubActionOutcome::Failed(reason) if reason.code_or_text().contains("range")),
-                "{amount} {unit} must fail with a range reason, got {outcome:?}"
-            );
-            assert!(
-                out.is_none(),
-                "{amount} {unit} must not produce a scope stack"
-            );
-        }
+        let (outcome, out) = run(&cfg(base, amount, unit)).await;
+        assert!(
+            matches!(&outcome, SubActionOutcome::Failed(reason) if reason.code_or_text().contains("range")),
+            "{outcome:?}"
+        );
+        assert!(out.is_none());
     }
 
     #[tokio::test]
-    async fn add_reaching_the_last_representable_year_still_succeeds() {
-        let base = Variant::Datetime(utc(2024, Month::January, 1, 0, 0, 0));
-        let (outcome, out) = run(&cfg(base, 9999 - 2024, "years")).await;
-        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    async fn reaching_last_representable_year_succeeds() {
         assert_eq!(
-            out.unwrap().get("time.result"),
-            Some(&Variant::Datetime(utc(9999, Month::January, 1, 0, 0, 0)))
+            shifted(utc(2024, Month::January, 1, 0, 0, 0), 9999 - 2024, "years").await,
+            utc(9999, Month::January, 1, 0, 0, 0)
         );
     }
 
     #[tokio::test]
-    async fn add_unparseable_base_yields_failed() {
+    async fn unparseable_base_fails_without_variables() {
         let (outcome, out) = run(&cfg(
             Variant::String("not a datetime".to_owned()),
             1,

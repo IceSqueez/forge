@@ -70,3 +70,42 @@ pub(crate) fn stored_utc(
         Ok(None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_types::{MessageArg, VerbatimText};
+
+    mod checked_pattern {
+        use super::*;
+
+        fn unparsable_problem() -> ConfigProblem {
+            match checked_time_pattern("pattern_key", "yyyy qqq", None) {
+                Err(problem) => problem,
+                Ok(_) => panic!("expected an unparsable pattern to be refused"),
+            }
+        }
+
+        #[test]
+        fn refuses_unparsable_pattern_on_given_key() {
+            assert_eq!(unparsable_problem().field.as_deref(), Some("pattern_key"));
+        }
+
+        #[test]
+        fn refusal_carries_invalid_pattern_code() {
+            assert!(matches!(
+                unparsable_problem().reason,
+                ConfigReason::Coded(message) if message.code() == &step_messages::TIME_PATTERN_INVALID
+            ));
+        }
+
+        #[test]
+        fn refusal_carries_pattern_verbatim() {
+            assert!(matches!(
+                unparsable_problem().reason,
+                ConfigReason::Coded(message)
+                    if message.arg("pattern") == Some(&MessageArg::Verbatim(VerbatimText::new("yyyy qqq")))
+            ));
+        }
+    }
+}

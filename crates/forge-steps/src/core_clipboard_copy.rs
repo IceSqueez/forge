@@ -113,7 +113,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn maps_port_error_to_failed_without_panicking() {
+    async fn port_error_fails_step() {
         let port = Arc::new(RecordingClipboardPort::new().copy_fails(MockErr::Failed));
         let outcome = run(Arc::clone(&port), ArgStack::new(), "x").await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));

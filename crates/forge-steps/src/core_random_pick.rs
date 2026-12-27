@@ -216,6 +216,7 @@ impl SubActionRunner for CoreRandomPickRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::EventId;
     use forge_types::SubActionOutcome;
@@ -236,6 +237,11 @@ mod tests {
         c
     }
 
+    fn with_weights(mut cfg: SubActionConfig, weights: Variant) -> SubActionConfig {
+        cfg.insert("weights".to_owned(), weights);
+        cfg
+    }
+
     async fn run(
         runner: &CoreRandomPickRunner,
         cfg: &SubActionConfig,
@@ -246,170 +252,11 @@ mod tests {
         (telemetry.outcome, produced)
     }
 
-    #[tokio::test]
-    async fn pick_produces_member_of_source_list() {
-        let cases = [
-            (str_array(&["a", "b", "c"]), ["a", "b", "c"]),
-            (Variant::String("x\ny\nz".to_owned()), ["x", "y", "z"]),
-        ];
-        for (items, expected_set) in cases {
-            let runner = CoreRandomPickRunner;
-            let cfg = cfg(items, "chosen");
-            for _ in 0..200 {
-                let (outcome, produced) = run(&runner, &cfg).await;
-                assert!(matches!(outcome, SubActionOutcome::Success));
-                let picked = produced.unwrap().get("chosen").unwrap().clone();
-                assert!(
-                    matches!(&picked, Variant::String(s) if expected_set.contains(&s.as_str())),
-                    "picked outside source set: {picked:?}"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn pick_respects_zero_weight_never_selecting_it() {
-        let runner = CoreRandomPickRunner;
-        let mut cfg = cfg(str_array(&["never", "always"]), "chosen");
-        cfg.insert(
-            "weights".to_owned(),
-            Variant::Array(vec![Variant::Float(0.0), Variant::Float(1.0)]),
-        );
-        for _ in 0..100 {
-            let (outcome, produced) = run(&runner, &cfg).await;
-            assert!(matches!(outcome, SubActionOutcome::Success));
-            assert_eq!(
-                produced.unwrap().get("chosen"),
-                Some(&Variant::String("always".to_owned()))
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn pick_with_a_blank_target_var_fails_instead_of_writing_a_default_name() {
-        let runner = CoreRandomPickRunner;
-        let (outcome, produced) = run(&runner, &cfg(str_array(&["only"]), "")).await;
-        assert!(
-            matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "into_var", "config.required")),
-            "{outcome:?}"
-        );
-        assert!(produced.is_none());
-    }
-
-    #[tokio::test]
-    async fn pick_failure_paths_produce_no_stack() {
-        let empty = cfg(Variant::Array(vec![]), "chosen");
-
-        let mut mismatch = cfg(str_array(&["a", "b"]), "chosen");
-        mismatch.insert(
-            "weights".to_owned(),
-            Variant::Array(vec![Variant::Float(1.0)]),
-        );
-
-        let mut all_zero = cfg(str_array(&["a", "b"]), "chosen");
-        all_zero.insert(
-            "weights".to_owned(),
-            Variant::Array(vec![Variant::Float(0.0), Variant::Float(0.0)]),
-        );
-
-        let runner = CoreRandomPickRunner;
-        for (label, cfg) in [
-            ("empty items", empty),
-            ("weights length mismatch", mismatch),
-            ("all-zero weights", all_zero),
-        ] {
-            let (outcome, produced) = run(&runner, &cfg).await;
-            assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)),
-                "{label} must fail"
-            );
-            assert!(produced.is_none(), "{label} must not produce a scope stack");
-        }
-    }
-
-    #[tokio::test]
-    async fn pick_rejects_a_non_numeric_weight_naming_its_position() {
-        let mut text_weights = cfg(Variant::String("a\nb\nc".to_owned()), "chosen");
-        text_weights.insert(
-            "weights".to_owned(),
-            Variant::String("1\n\n  abc  \n2".to_owned()),
-        );
-
-        let mut array_weights = cfg(str_array(&["a", "b", "c"]), "chosen");
-        array_weights.insert(
-            "weights".to_owned(),
-            Variant::Array(vec![
-                Variant::Int(1),
-                Variant::String("abc".to_owned()),
-                Variant::Int(2),
-            ]),
-        );
-
-        let runner = CoreRandomPickRunner;
-        for (label, cfg) in [("text", text_weights), ("array", array_weights)] {
-            let (outcome, produced) = run(&runner, &cfg).await;
-            assert_eq!(
-                outcome,
-                SubActionOutcome::Failed(forge_registry::step_problem(
-                    "core.random.pick",
-                    &ConfigProblem::field(
-                        "weights",
-                        ConfigReason::Coded(crate::step_messages::weight_not_a_number(2))
-                    )
-                )),
-                "{label}"
-            );
-            assert!(produced.is_none(), "{label}");
-        }
-    }
-
-    #[tokio::test]
-    async fn pick_accepts_integer_weights_in_an_array() {
-        let runner = CoreRandomPickRunner;
-        let mut cfg = cfg(str_array(&["never", "always"]), "chosen");
-        cfg.insert(
-            "weights".to_owned(),
-            Variant::Array(vec![Variant::Int(0), Variant::Int(3)]),
-        );
-        for _ in 0..50 {
-            let (outcome, produced) = run(&runner, &cfg).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
-            assert_eq!(
-                produced.unwrap().get("chosen"),
-                Some(&Variant::String("always".to_owned()))
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn pick_text_items_are_trimmed_and_interpolated() {
-        let runner = CoreRandomPickRunner;
-        let stack = ArgStack::new().set("name".to_owned(), Variant::String("Ann".to_owned()));
-        for (weights, expected) in [("1\n0", "hi Ann"), ("0\n1", "bye")] {
-            let mut cfg = cfg(
-                Variant::String("  hi %name%  \n\n\t bye \t".to_owned()),
-                "chosen",
-            );
-            cfg.insert("weights".to_owned(), Variant::String(weights.to_owned()));
-            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
-            let (telemetry, produced) = runner.execute(&cfg, &ctx).await;
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Success),
-                "{weights:?}: {:?}",
-                telemetry.outcome
-            );
-            assert_eq!(
-                produced.unwrap().get("chosen"),
-                Some(&Variant::String(expected.to_owned())),
-                "{weights:?}"
-            );
-        }
-    }
-
     fn weighted_cfg(weights: &str) -> SubActionConfig {
-        let mut cfg = cfg(Variant::String("a\nb".to_owned()), "chosen");
-        cfg.insert("weights".to_owned(), Variant::String(weights.to_owned()));
-        cfg
+        with_weights(
+            cfg(Variant::String("a\nb".to_owned()), "chosen"),
+            Variant::String(weights.to_owned()),
+        )
     }
 
     fn weight_problem(position: usize) -> Result<(), ConfigProblem> {
@@ -419,51 +266,170 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn editing_defers_a_referenced_weight_but_still_checks_literal_ones() {
-        let runner = CoreRandomPickRunner;
-        assert_eq!(
-            (
-                runner.check_config(&weighted_cfg("%w%\n1"), Interpolation::Deferred),
-                runner.check_config(&weighted_cfg("abc\n1"), Interpolation::Deferred),
-            ),
-            (Ok(()), weight_problem(1))
-        );
-    }
+    mod pick {
+        use super::*;
 
-    #[test]
-    fn checking_against_arguments_validates_the_substituted_weight() {
-        let runner = CoreRandomPickRunner;
-        let numeric = ArgStack::new().set("w".to_owned(), Variant::Int(3));
-        let wordy = ArgStack::new().set("w".to_owned(), Variant::String("abc".to_owned()));
-        let cfg = weighted_cfg("%w%\n1");
-        assert_eq!(
-            (
-                runner.check_config(&cfg, Interpolation::Against(&numeric)),
-                runner.check_config(&cfg, Interpolation::Against(&wordy)),
-            ),
-            (Ok(()), weight_problem(1))
-        );
-    }
+        #[rstest]
+        #[case::array(str_array(&["a", "b", "c"]), ["a", "b", "c"])]
+        #[case::text_lines(Variant::String("x\ny\nz".to_owned()), ["x", "y", "z"])]
+        #[tokio::test]
+        async fn always_produces_member_of_source_list(
+            #[case] items: Variant,
+            #[case] expected_set: [&str; 3],
+        ) {
+            let cfg = cfg(items, "chosen");
+            for _ in 0..200 {
+                let (_, produced) = run(&CoreRandomPickRunner, &cfg).await;
+                let picked = produced.unwrap().get("chosen").unwrap().clone();
+                assert!(
+                    matches!(&picked, Variant::String(s) if expected_set.contains(&s.as_str())),
+                    "picked outside source set: {picked:?}"
+                );
+            }
+        }
 
-    #[tokio::test]
-    async fn pick_uses_weights_substituted_from_the_scope() {
-        let runner = CoreRandomPickRunner;
-        let stack = ArgStack::new()
-            .set("never".to_owned(), Variant::Int(0))
-            .set("always".to_owned(), Variant::String("2".to_owned()));
-        let cfg = weighted_cfg("%never%\n%always%");
-        for _ in 0..50 {
-            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
-            let (telemetry, produced) = runner.execute(&cfg, &ctx).await;
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Success),
-                "{:?}",
-                telemetry.outcome
+        #[rstest]
+        #[case::first("1\n0", "hi Ann")]
+        #[case::second("0\n1", "bye")]
+        #[tokio::test]
+        async fn text_items_are_trimmed_with_arguments_substituted(
+            #[case] weights: &str,
+            #[case] expected: &str,
+        ) {
+            let stack = ArgStack::new().set("name".to_owned(), Variant::String("Ann".to_owned()));
+            let cfg = with_weights(
+                cfg(
+                    Variant::String("  hi %name%  \n\n\t bye \t".to_owned()),
+                    "chosen",
+                ),
+                Variant::String(weights.to_owned()),
             );
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+            let (_, produced) = CoreRandomPickRunner.execute(&cfg, &ctx).await;
             assert_eq!(
                 produced.unwrap().get("chosen"),
-                Some(&Variant::String("b".to_owned()))
+                Some(&Variant::String(expected.to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn blank_target_var_fails_instead_of_writing_default_name() {
+            let (outcome, _) = run(&CoreRandomPickRunner, &cfg(str_array(&["only"]), "")).await;
+            assert!(
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "into_var", "config.required")),
+                "{outcome:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::empty_items(cfg(Variant::Array(vec![]), "chosen"))]
+        #[case::weights_length_mismatch(with_weights(
+            cfg(str_array(&["a", "b"]), "chosen"),
+            Variant::Array(vec![Variant::Float(1.0)])
+        ))]
+        #[case::all_zero_weights(with_weights(
+            cfg(str_array(&["a", "b"]), "chosen"),
+            Variant::Array(vec![Variant::Float(0.0), Variant::Float(0.0)])
+        ))]
+        #[case::blank_target_var(cfg(str_array(&["only"]), ""))]
+        #[tokio::test]
+        async fn failure_produces_no_variables(#[case] cfg: SubActionConfig) {
+            let (outcome, produced) = run(&CoreRandomPickRunner, &cfg).await;
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
+        }
+    }
+
+    mod weights {
+        use super::*;
+
+        #[rstest]
+        #[case::float(Variant::Array(vec![Variant::Float(0.0), Variant::Float(1.0)]))]
+        #[case::integer(Variant::Array(vec![Variant::Int(0), Variant::Int(3)]))]
+        #[tokio::test]
+        async fn zero_weight_is_never_selected(#[case] weights: Variant) {
+            let cfg = with_weights(cfg(str_array(&["never", "always"]), "chosen"), weights);
+            for _ in 0..100 {
+                let (_, produced) = run(&CoreRandomPickRunner, &cfg).await;
+                assert_eq!(
+                    produced.unwrap().get("chosen"),
+                    Some(&Variant::String("always".to_owned()))
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn substituted_from_scope_steer_pick() {
+            let stack = ArgStack::new()
+                .set("never".to_owned(), Variant::Int(0))
+                .set("always".to_owned(), Variant::String("2".to_owned()));
+            let cfg = weighted_cfg("%never%\n%always%");
+            for _ in 0..50 {
+                let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
+                let (_, produced) = CoreRandomPickRunner.execute(&cfg, &ctx).await;
+                assert_eq!(
+                    produced.unwrap().get("chosen"),
+                    Some(&Variant::String("b".to_owned()))
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::text(with_weights(
+            cfg(Variant::String("a\nb\nc".to_owned()), "chosen"),
+            Variant::String("1\n\n  abc  \n2".to_owned())
+        ))]
+        #[case::array(with_weights(
+            cfg(str_array(&["a", "b", "c"]), "chosen"),
+            Variant::Array(vec![
+                Variant::Int(1),
+                Variant::String("abc".to_owned()),
+                Variant::Int(2),
+            ])
+        ))]
+        #[tokio::test]
+        async fn non_numeric_fails_naming_its_position(#[case] cfg: SubActionConfig) {
+            let (outcome, _) = run(&CoreRandomPickRunner, &cfg).await;
+            assert_eq!(
+                outcome,
+                SubActionOutcome::Failed(forge_registry::step_problem(
+                    "core.random.pick",
+                    &ConfigProblem::field(
+                        "weights",
+                        ConfigReason::Coded(crate::step_messages::weight_not_a_number(2))
+                    )
+                ))
+            );
+        }
+
+        #[test]
+        fn referenced_weight_is_deferred_when_editing() {
+            assert_eq!(
+                CoreRandomPickRunner.check_config(&weighted_cfg("%w%\n1"), Interpolation::Deferred),
+                Ok(())
+            );
+        }
+
+        #[test]
+        fn literal_non_numeric_weight_is_refused_when_editing() {
+            assert_eq!(
+                CoreRandomPickRunner.check_config(&weighted_cfg("abc\n1"), Interpolation::Deferred),
+                weight_problem(1)
+            );
+        }
+
+        #[rstest]
+        #[case::numeric(Variant::Int(3), Ok(()))]
+        #[case::wordy(Variant::String("abc".to_owned()), weight_problem(1))]
+        fn substituted_weight_is_checked_against_arguments(
+            #[case] value: Variant,
+            #[case] expected: Result<(), ConfigProblem>,
+        ) {
+            let args = ArgStack::new().set("w".to_owned(), value);
+            assert_eq!(
+                CoreRandomPickRunner
+                    .check_config(&weighted_cfg("%w%\n1"), Interpolation::Against(&args)),
+                expected
             );
         }
     }

@@ -82,7 +82,7 @@ mod tests {
     use forge_types::EventId;
 
     #[tokio::test]
-    async fn lowercase_folds_source_into_result_var() {
+    async fn folds_source_into_result_var() {
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "source".to_owned(),

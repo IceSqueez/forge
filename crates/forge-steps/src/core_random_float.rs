@@ -139,6 +139,7 @@ impl SubActionRunner for CoreRandomFloatRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::EventId;
     use forge_types::SubActionOutcome;
@@ -162,73 +163,71 @@ mod tests {
         (telemetry.outcome, produced)
     }
 
-    #[tokio::test]
-    async fn float_result_always_lands_within_inclusive_bounds() {
-        let cfg = cfg(2.0, 5.0, "r");
-        for _ in 0..200 {
-            let (outcome, produced) = run(&cfg).await;
-            assert!(matches!(outcome, SubActionOutcome::Success));
-            match produced.unwrap().get("r") {
-                Some(Variant::Float(f)) => {
-                    assert!((2.0..=5.0).contains(f), "out of bounds: {f}")
-                }
-                other => panic!("expected Float in scope, got {other:?}"),
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn float_non_finite_bound_fails_naming_the_bound() {
-        for (key, cfg) in [
-            ("min", cfg(f64::NAN, 1.0, "r")),
-            (
-                "max",
-                cfg_v(Variant::Float(0.0), Variant::String("inf".to_owned()), "r"),
-            ),
-        ] {
-            let (outcome, produced) = run(&cfg).await;
-            assert!(produced.is_none(), "{key}: must not produce a scope stack");
-            assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, key, "config.not_a_number")),
-                "{key}: got {outcome:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn float_span_of_exactly_f64_max_still_samples_within_bounds() {
-        let half = f64::MAX / 2.0;
-        let (outcome, produced) = run(&cfg(-half, half, "r")).await;
-        assert!(matches!(outcome, SubActionOutcome::Success));
+    fn sampled(produced: Option<ArgStack>) -> f64 {
         match produced.unwrap().get("r") {
-            Some(Variant::Float(f)) => assert!((-half..=half).contains(f), "out of bounds: {f}"),
+            Some(Variant::Float(f)) => *f,
             other => panic!("expected Float in scope, got {other:?}"),
         }
     }
 
-    #[tokio::test]
-    async fn float_min_equals_max_yields_that_exact_value() {
-        let (_outcome, produced) = run(&cfg(3.5, 3.5, "r")).await;
-        assert_eq!(produced.unwrap().get("r"), Some(&Variant::Float(3.5)));
+    mod sample {
+        use super::*;
+
+        #[tokio::test]
+        async fn always_lands_within_inclusive_bounds() {
+            let cfg = cfg(2.0, 5.0, "r");
+            for _ in 0..200 {
+                let f = sampled(run(&cfg).await.1);
+                assert!((2.0..=5.0).contains(&f), "out of bounds: {f}");
+            }
+        }
+
+        #[tokio::test]
+        async fn span_of_exactly_f64_max_lands_within_bounds() {
+            let half = f64::MAX / 2.0;
+            let f = sampled(run(&cfg(-half, half, "r")).await.1);
+            assert!((-half..=half).contains(&f), "out of bounds: {f}");
+        }
+
+        #[tokio::test]
+        async fn equal_bounds_yield_that_exact_value() {
+            let (_outcome, produced) = run(&cfg(3.5, 3.5, "r")).await;
+            assert_eq!(produced.unwrap().get("r"), Some(&Variant::Float(3.5)));
+        }
     }
 
-    #[tokio::test]
-    async fn float_failure_paths_fail_without_panic_or_scope_stack() {
-        let cases = [
-            ("min greater than max", cfg(5.0, 1.0, "r")),
-            (
-                "unparseable min",
-                cfg_v(Variant::String("abc".to_owned()), Variant::Float(1.0), "r"),
-            ),
-            ("span overflowing f64", cfg(-1e308, 1e308, "r")),
-        ];
-        for (label, cfg) in cases {
-            let (outcome, produced) = run(&cfg).await;
+    mod failure {
+        use super::*;
+
+        #[rstest]
+        #[case::nan_min("min", cfg(f64::NAN, 1.0, "r"))]
+        #[case::infinite_max(
+            "max",
+            cfg_v(Variant::Float(0.0), Variant::String("inf".to_owned()), "r")
+        )]
+        #[tokio::test]
+        async fn non_finite_bound_names_bound(#[case] key: &str, #[case] cfg: SubActionConfig) {
+            let (outcome, _) = run(&cfg).await;
             assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)),
-                "{label} must fail"
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, key, "config.not_a_number")),
+                "{outcome:?}"
             );
-            assert!(produced.is_none(), "{label} must not produce a scope stack");
+        }
+
+        #[rstest]
+        #[case::min_above_max(cfg(5.0, 1.0, "r"))]
+        #[case::unparseable_min(cfg_v(
+            Variant::String("abc".to_owned()),
+            Variant::Float(1.0),
+            "r"
+        ))]
+        #[case::span_overflowing_f64(cfg(-1e308, 1e308, "r"))]
+        #[case::nan_min(cfg(f64::NAN, 1.0, "r"))]
+        #[tokio::test]
+        async fn produces_no_variables(#[case] cfg: SubActionConfig) {
+            let (outcome, produced) = run(&cfg).await;
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert!(produced.is_none());
         }
     }
 }

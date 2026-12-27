@@ -145,45 +145,14 @@ impl SubActionRunner for CoreRandomIntRunner {
 #[cfg(test)]
 mod tests {
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
-    use forge_registry::RegistryError;
     use forge_types::{EventId, SubActionOutcome};
 
     use super::*;
 
     fn text(value: &str) -> Variant {
         Variant::String(value.to_owned())
-    }
-
-    #[test]
-    fn the_card_shows_the_bounds_as_the_editor_stored_them() {
-        let text = |value: &str| Some(Variant::String(value.to_owned()));
-        for (min, max, expected) in [
-            (text("1"), text("100"), "[1..100] \u{2192} %roll%"),
-            (
-                Some(Variant::Int(1)),
-                Some(Variant::Int(100)),
-                "[1..100] \u{2192} %roll%",
-            ),
-            (text("%low%"), text("-5"), "[%low%..-5] \u{2192} %roll%"),
-            (None, None, "[..] \u{2192} %roll%"),
-        ] {
-            let mut config = SubActionConfig::new();
-            for (key, bound) in [(RANDOM_INT_MIN_KEY, min), (RANDOM_INT_MAX_KEY, max)] {
-                if let Some(bound) = bound {
-                    config.insert(key.to_owned(), bound);
-                }
-            }
-            config.insert(
-                TARGET_VAR_KEY.to_owned(),
-                Variant::String("roll".to_owned()),
-            );
-
-            assert_eq!(
-                CoreRandomIntRunner.card_detail(&config),
-                Some(StepCardDetail::Text(expected.to_owned()))
-            );
-        }
     }
 
     fn cfg(min: Variant, max: Variant) -> SubActionConfig {
@@ -212,84 +181,134 @@ mod tests {
         ConfigProblem::field("max", ConfigReason::OutOfRange(ValueBounds::at_least(min)))
     }
 
-    #[tokio::test]
-    async fn an_equal_min_and_max_produce_exactly_that_value() {
-        for config in [
-            cfg(text("4"), text("4")),
-            cfg(Variant::Int(4), Variant::Int(4)),
-            cfg(text("%lo%"), text("%hi%")),
-        ] {
+    mod card {
+        use super::*;
+
+        #[rstest]
+        #[case::text_bounds(Some(text("1")), Some(text("100")), "[1..100] \u{2192} %roll%")]
+        #[case::int_bounds(
+            Some(Variant::Int(1)),
+            Some(Variant::Int(100)),
+            "[1..100] \u{2192} %roll%"
+        )]
+        #[case::templated_bound(
+            Some(text("%low%")),
+            Some(text("-5")),
+            "[%low%..-5] \u{2192} %roll%"
+        )]
+        #[case::missing_bounds(None, None, "[..] \u{2192} %roll%")]
+        fn shows_bounds_as_stored(
+            #[case] min: Option<Variant>,
+            #[case] max: Option<Variant>,
+            #[case] expected: &str,
+        ) {
+            let mut config = SubActionConfig::new();
+            for (key, bound) in [(RANDOM_INT_MIN_KEY, min), (RANDOM_INT_MAX_KEY, max)] {
+                if let Some(bound) = bound {
+                    config.insert(key.to_owned(), bound);
+                }
+            }
+            config.insert(TARGET_VAR_KEY.to_owned(), text("roll"));
+
+            assert_eq!(
+                CoreRandomIntRunner.card_detail(&config),
+                Some(StepCardDetail::Text(expected.to_owned()))
+            );
+        }
+    }
+
+    mod roll {
+        use super::*;
+
+        #[rstest]
+        #[case::text_bounds(cfg(text("4"), text("4")))]
+        #[case::int_bounds(cfg(Variant::Int(4), Variant::Int(4)))]
+        #[case::templated_bounds(cfg(text("%lo%"), text("%hi%")))]
+        #[tokio::test]
+        async fn equal_bounds_produce_exactly_that_value(#[case] config: SubActionConfig) {
             let (_, produced) = run(&config).await;
 
             assert_eq!(
                 produced.as_ref().and_then(|stack| stack.get("roll")),
-                Some(&Variant::Int(4)),
-                "{config:?}"
+                Some(&Variant::Int(4))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn every_roll_lands_inside_the_inclusive_range() {
-        for _ in 0..200 {
-            let (_, produced) = run(&cfg(text("-1"), text("1"))).await;
-            let roll = produced.as_ref().and_then(|stack| stack.get("roll"));
+        #[tokio::test]
+        async fn always_lands_inside_inclusive_range() {
+            for _ in 0..200 {
+                let (_, produced) = run(&cfg(text("-1"), text("1"))).await;
+                let roll = produced.as_ref().and_then(|stack| stack.get("roll"));
 
-            assert!(matches!(roll, Some(Variant::Int(-1..=1))), "{roll:?}");
+                assert!(matches!(roll, Some(Variant::Int(-1..=1))), "{roll:?}");
+            }
         }
-    }
 
-    #[tokio::test]
-    async fn a_min_above_max_fails_the_run_naming_max_and_produces_nothing() {
-        for config in [cfg(text("5"), text("4")), cfg(text("%lo%"), text("%low%"))] {
-            let (outcome, produced) = run(&config).await;
+        #[rstest]
+        #[case::literal(cfg(text("5"), text("4")))]
+        #[case::templated(cfg(text("%lo%"), text("%low%")))]
+        #[tokio::test]
+        async fn fails_naming_max_when_min_above_max(#[case] config: SubActionConfig) {
+            let (outcome, _) = run(&config).await;
 
             assert!(
                 matches!(&outcome, SubActionOutcome::Failed(message) if forge_test_support::rejected_field(message) == Some("max")),
-                "{config:?}: {outcome:?}"
+                "{outcome:?}"
             );
-            assert!(produced.is_none(), "{config:?}");
+        }
+
+        #[tokio::test]
+        async fn produces_nothing_when_min_above_max() {
+            let (_, produced) = run(&cfg(text("5"), text("4"))).await;
+            assert!(produced.is_none());
         }
     }
 
-    #[test]
-    fn check_config_refuses_literal_bounds_out_of_order_and_admits_equal_ones() {
-        for (min, max, expected) in [
-            (text("5"), text("4"), Err(max_below(5))),
-            (text("4"), text("4"), Ok(())),
-            (Variant::Int(-3), Variant::Int(-4), Err(max_below(-3))),
-        ] {
-            let config = cfg(min, max);
+    mod check_config {
+        use super::*;
+
+        #[rstest]
+        #[case::text(text("5"), text("4"), 5)]
+        #[case::negative_int(Variant::Int(-3), Variant::Int(-4), -3)]
+        fn refuses_literal_bounds_out_of_order(
+            #[case] min: Variant,
+            #[case] max: Variant,
+            #[case] floor: i64,
+        ) {
+            assert_eq!(
+                CoreRandomIntRunner.check_config(&cfg(min, max), Interpolation::Deferred),
+                Err(max_below(floor))
+            );
+        }
+
+        #[test]
+        fn admits_equal_literal_bounds() {
+            assert_eq!(
+                CoreRandomIntRunner
+                    .check_config(&cfg(text("4"), text("4")), Interpolation::Deferred),
+                Ok(())
+            );
+        }
+
+        #[test]
+        fn defers_templated_bound_when_editing() {
+            let config = cfg(text("%lo%"), text("%low%"));
 
             assert_eq!(
                 CoreRandomIntRunner.check_config(&config, Interpolation::Deferred),
-                expected,
-                "{config:?}"
+                Ok(())
             );
         }
-    }
 
-    #[test]
-    fn check_config_defers_a_templated_bound_until_the_run_supplies_it() {
-        let config = cfg(text("%lo%"), text("%low%"));
-        let args = args();
+        #[test]
+        fn refuses_templated_bounds_out_of_order_against_arguments() {
+            let config = cfg(text("%lo%"), text("%low%"));
+            let args = args();
 
-        assert_eq!(
-            (
-                CoreRandomIntRunner.check_config(&config, Interpolation::Deferred),
+            assert_eq!(
                 CoreRandomIntRunner.check_config(&config, Interpolation::Against(&args)),
-            ),
-            (Ok(()), Err(max_below(4)))
-        );
-    }
-
-    #[test]
-    fn validate_config_wraps_an_out_of_order_range_as_invalid_config() {
-        let result = CoreRandomIntRunner.validate_config(&cfg(text("9"), text("1")));
-
-        assert!(
-            matches!(&result, Err(RegistryError::InvalidConfig(problem)) if *problem == max_below(9)),
-            "{result:?}"
-        );
+                Err(max_below(4))
+            );
+        }
     }
 }

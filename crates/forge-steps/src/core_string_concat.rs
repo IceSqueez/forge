@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concat_joins_array_parts_with_separator_into_result_var() {
+    async fn joins_array_parts_with_separator_into_result_var() {
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "parts".to_owned(),

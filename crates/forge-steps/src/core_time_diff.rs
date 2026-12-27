@@ -172,6 +172,7 @@ impl SubActionRunner for CoreTimeDiffRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use crate::os_ports::test_ports::utc;
     use forge_types::{EventId, SubActionOutcome};
@@ -192,33 +193,26 @@ mod tests {
         c
     }
 
+    #[rstest]
+    #[case::seconds("seconds", 90.0_f64)]
+    #[case::minutes("minutes", 1.5)]
+    #[case::hours("hours", 90.0 / 3600.0)]
+    #[case::days("days", 90.0 / 86_400.0)]
     #[tokio::test]
-    async fn diff_computes_signed_fractional_value_per_unit() {
+    async fn reports_fractional_value_in_unit(#[case] unit: &str, #[case] expected: f64) {
         let from = utc(2024, Month::January, 1, 0, 0, 0);
         let to = utc(2024, Month::January, 1, 0, 1, 30);
-        for (unit, expected) in [
-            ("seconds", 90.0_f64),
-            ("minutes", 1.5),
-            ("hours", 90.0 / 3600.0),
-            ("days", 90.0 / 86_400.0),
-        ] {
-            let (outcome, out) =
-                run(&cfg(Variant::Datetime(from), Variant::Datetime(to), unit)).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "unit {unit}");
-            let v = out
-                .unwrap()
-                .get("time.diff_value")
-                .and_then(|v| v.as_float())
-                .unwrap();
-            assert!(
-                (v - expected).abs() < 1e-9,
-                "unit {unit}: got {v}, want {expected}"
-            );
-        }
+        let (_, out) = run(&cfg(Variant::Datetime(from), Variant::Datetime(to), unit)).await;
+        let v = out
+            .unwrap()
+            .get("time.diff_value")
+            .and_then(|v| v.as_float())
+            .unwrap();
+        assert!((v - expected).abs() < 1e-9, "got {v}, want {expected}");
     }
 
     #[tokio::test]
-    async fn diff_is_negative_when_to_precedes_from() {
+    async fn is_negative_when_to_precedes_from() {
         let from = utc(2024, Month::January, 1, 0, 1, 30);
         let to = utc(2024, Month::January, 1, 0, 0, 0);
         let (_, out) = run(&cfg(
@@ -236,7 +230,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn diff_same_instant_is_zero() {
+    async fn is_zero_for_same_instant() {
         let dt = utc(2024, Month::January, 1, 12, 0, 0);
         let (_, out) = run(&cfg(
             Variant::Datetime(dt),
@@ -253,7 +247,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn diff_unparseable_from_yields_failed() {
+    async fn unparseable_from_fails_without_variables() {
         let to = utc(2024, Month::January, 1, 0, 0, 0);
         let (outcome, out) = run(&cfg(
             Variant::String("garbage".to_owned()),

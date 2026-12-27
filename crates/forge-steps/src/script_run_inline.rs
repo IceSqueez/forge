@@ -195,6 +195,7 @@ mod tests {
     use forge_test_support::failure_message;
     use forge_types::EventId;
     use forge_types::Variant;
+    use rstest::rstest;
 
     async fn make_backend() -> Sandboxed<Arc<SqliteBackend>> {
         let backend = sandboxed_backend().await.map(Arc::new);
@@ -258,109 +259,142 @@ mod tests {
         (telemetry.outcome, exec, error)
     }
 
-    #[tokio::test]
-    async fn http_module_wired_denied_domain_returns_failed() {
-        let (outcome, _, _) = run_inline(r#"forge::http::get("https://nope.invalid")"#).await;
+    mod http_module {
+        use super::*;
 
-        let msg = failure_message(&outcome);
-        assert_eq!(msg.code(), &step_messages::INLINE_SCRIPT_FAILED);
-        assert!(
-            detail_of(msg).is_some_and(|d| d.contains("domain not allowed")),
-            "expected domain-not-allowed error from wired http module, got: {msg:?}"
-        );
-    }
+        #[tokio::test]
+        async fn denied_domain_fails_step_with_sandbox_reason() {
+            let (outcome, _, _) = run_inline(r#"forge::http::get("https://nope.invalid")"#).await;
 
-    #[tokio::test]
-    async fn inline_script_http_call_runs_inside_the_runtime_and_reaches_an_allowlisted_server() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::any())
-            .respond_with(
-                wiremock::ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("pong"),
+            let msg = failure_message(&outcome);
+            assert_eq!(msg.code(), &step_messages::INLINE_SCRIPT_FAILED);
+            assert!(
+                detail_of(msg).is_some_and(|d| d.contains("domain not allowed")),
+                "{msg:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn allowlisted_server_is_reached_inside_runtime() {
+            let server = wiremock::MockServer::start().await;
+            wiremock::Mock::given(wiremock::matchers::any())
+                .respond_with(
+                    wiremock::ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_string("pong"),
+                )
+                .mount(&server)
+                .await;
+            let backend = make_backend().await;
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &forge_script::settings::HTTP_ALLOWED_DOMAINS,
+                &vec![server.address().ip().to_string()],
             )
-            .mount(&server)
-            .await;
-        let backend = make_backend().await;
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &forge_script::settings::HTTP_ALLOWED_DOMAINS,
-            &vec![server.address().ip().to_string()],
-        )
-        .await
-        .unwrap();
-        write_setting(
-            backend.settings_repo().as_ref(),
-            &forge_script::settings::HTTP_ALLOW_LOCAL,
-            &true,
-        )
-        .await
-        .unwrap();
-        let body = format!(
-            r#"let r = forge::http::get("{}/ping"); if r.body != "pong" {{ throw "bad body"; }}"#,
-            server.uri()
-        );
-
-        let (outcome, _, error) = run_inline_on(backend, &body).await;
-
-        assert_eq!(outcome, SubActionOutcome::Success, "{error:?}");
-    }
-
-    #[tokio::test]
-    async fn inline_script_exec_and_error_carry_null_identity_and_inline_flag() {
-        let (_, exec, error) = run_inline("throw \"boom\";").await;
-
-        for ev in [
-            exec.expect("inline run must emit script.exec"),
-            error.expect("failing inline run must emit script.error"),
-        ] {
-            assert!(
-                ev.payload["script_id"].is_null(),
-                "inline {} must carry a null script_id",
-                ev.kind
+            .await
+            .unwrap();
+            write_setting(
+                backend.settings_repo().as_ref(),
+                &forge_script::settings::HTTP_ALLOW_LOCAL,
+                &true,
+            )
+            .await
+            .unwrap();
+            let body = format!(
+                r#"let r = forge::http::get("{}/ping"); if r.body != "pong" {{ throw "bad body"; }}"#,
+                server.uri()
             );
-            assert!(
-                ev.payload["script_name"].is_null(),
-                "inline {} must carry a null script_name",
-                ev.kind
-            );
-            assert_eq!(
-                ev.payload["is_inline"].as_bool(),
-                Some(true),
-                "inline {} must flag is_inline=true",
-                ev.kind
-            );
+
+            let (outcome, _, error) = run_inline_on(backend, &body).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success, "{error:?}");
         }
     }
 
-    #[tokio::test]
-    async fn inline_failure_text_and_error_event_omit_the_script_body() {
+    mod events {
+        use super::*;
+
+        async fn failing_run_event(kind: &str) -> Event {
+            let (_, exec, error) = run_inline("throw \"boom\";").await;
+            match kind {
+                "exec" => exec.expect("inline run must emit script.exec"),
+                _ => error.expect("failing inline run must emit script.error"),
+            }
+        }
+
+        #[rstest]
+        #[case::exec("exec")]
+        #[case::error("error")]
+        #[tokio::test]
+        async fn carry_null_script_identity(#[case] kind: &str) {
+            let payload = failing_run_event(kind).await.payload;
+            assert!(
+                payload["script_id"].is_null() && payload["script_name"].is_null(),
+                "{payload}"
+            );
+        }
+
+        #[rstest]
+        #[case::exec("exec")]
+        #[case::error("error")]
+        #[tokio::test]
+        async fn flag_inline_run(#[case] kind: &str) {
+            let payload = failing_run_event(kind).await.payload;
+            assert_eq!(payload["is_inline"].as_bool(), Some(true));
+        }
+    }
+
+    mod failure {
+        use super::*;
+
         const SECRET: &str = "sk-live-0123456789";
-        for (body, error_type) in [
-            (
-                format!("let token = \"{SECRET}\"; let x = 1 / 0;"),
-                "runtime",
-            ),
-            (format!("let token = \"{SECRET}\"; @@@"), "syntax"),
-            (
-                format!("let token = \"{SECRET}\"; loop {{}}"),
-                "ops_exceeded",
-            ),
-        ] {
-            let (outcome, _, error) = run_inline(&body).await;
-            let message = failure_message(&outcome);
+
+        fn body(kind: &str) -> String {
+            match kind {
+                "runtime" => format!("let token = \"{SECRET}\"; let x = 1 / 0;"),
+                "syntax" => format!("let token = \"{SECRET}\"; @@@"),
+                _ => format!("let token = \"{SECRET}\"; loop {{}}"),
+            }
+        }
+
+        #[rstest]
+        #[case::runtime("runtime")]
+        #[case::syntax("syntax")]
+        #[case::ops_exceeded("ops_exceeded")]
+        #[tokio::test]
+        async fn error_event_reports_error_type(#[case] kind: &str) {
+            let (_, _, error) = run_inline(&body(kind)).await;
             let payload = error
                 .expect("failing inline run must emit script.error")
                 .payload;
-            assert_eq!(payload["error_type"].as_str(), Some(error_type));
-            assert_eq!(
-                message.code(),
-                &step_messages::INLINE_SCRIPT_FAILED,
-                "{error_type}"
-            );
+            assert_eq!(payload["error_type"].as_str(), Some(kind));
+        }
+
+        #[rstest]
+        #[case::runtime("runtime")]
+        #[case::syntax("syntax")]
+        #[case::ops_exceeded("ops_exceeded")]
+        #[tokio::test]
+        async fn step_message_omits_script_body(#[case] kind: &str) {
+            let (outcome, _, _) = run_inline(&body(kind)).await;
+            let message = failure_message(&outcome);
+            assert_eq!(message.code(), &step_messages::INLINE_SCRIPT_FAILED);
             assert!(
-                !serde_json::to_string(message).unwrap().contains(SECRET)
-                    && !payload.to_string().contains(SECRET),
-                "{error_type}: {message:?} / {payload}"
+                !serde_json::to_string(message).unwrap().contains(SECRET),
+                "{message:?}"
             );
+        }
+
+        #[rstest]
+        #[case::runtime("runtime")]
+        #[case::syntax("syntax")]
+        #[case::ops_exceeded("ops_exceeded")]
+        #[tokio::test]
+        async fn error_event_omits_script_body(#[case] kind: &str) {
+            let (_, _, error) = run_inline(&body(kind)).await;
+            let payload = error
+                .expect("failing inline run must emit script.error")
+                .payload;
+            assert!(!payload.to_string().contains(SECRET), "{payload}");
         }
     }
 }

@@ -53,81 +53,6 @@ fn ctx_with<'a>(
     }
 }
 
-#[tokio::test]
-async fn break_and_continue_runners_emit_their_control_signal() {
-    let stack = ArgStack::new();
-    let cases: [(Box<dyn SubActionRunner>, ControlSignal); 2] = [
-        (Box::new(CoreLogicBreakLoopRunner), ControlSignal::Break),
-        (
-            Box::new(CoreLogicContinueLoopRunner),
-            ControlSignal::Continue,
-        ),
-    ];
-    for (runner, expected) in cases {
-        let cell = ControlCell::new();
-        let ctx = ctx_with(
-            &stack,
-            &NullPublisher,
-            &NoopExec,
-            cell.clone(),
-            CancelSignal::new(),
-        );
-        let (tel, _) = runner.execute(&SubActionConfig::new(), &ctx).await;
-
-        assert!(matches!(tel.outcome, SubActionOutcome::Success));
-        assert_eq!(
-            cell.take(),
-            Some(expected),
-            "{} must arm its control signal",
-            runner.id(),
-        );
-    }
-}
-
-#[tokio::test]
-async fn stop_runner_maps_config_to_the_control_stop_signal() {
-    let stack = ArgStack::new().set("who".to_owned(), Variant::String("bob".to_owned()));
-
-    let rows: &[(Option<&str>, Option<&str>, StopMark)] = &[
-        (None, None, StopMark::Completed),
-        (Some("completed"), Some(""), StopMark::Completed),
-        (Some("failed"), None, StopMark::Failed { reason: None }),
-        (
-            Some("failed"),
-            Some("%who%"),
-            StopMark::Failed {
-                reason: Some("bob".to_owned()),
-            },
-        ),
-    ];
-
-    for (mark_as, reason, expected) in rows {
-        let mut cfg = SubActionConfig::new();
-        if let Some(mark) = mark_as {
-            cfg.insert("mark_as".to_owned(), Variant::String((*mark).to_owned()));
-        }
-        if let Some(text) = reason {
-            cfg.insert("reason".to_owned(), Variant::String((*text).to_owned()));
-        }
-        let cell = ControlCell::new();
-        let ctx = ctx_with(
-            &stack,
-            &NullPublisher,
-            &NoopExec,
-            cell.clone(),
-            CancelSignal::new(),
-        );
-        let (tel, _) = CoreLogicStopRunner.execute(&cfg, &ctx).await;
-
-        assert!(matches!(tel.outcome, SubActionOutcome::Success));
-        assert_eq!(
-            cell.take(),
-            Some(ControlSignal::Stop(expected.clone())),
-            "mark_as={mark_as:?} reason={reason:?}",
-        );
-    }
-}
-
 fn wait_runner() -> CoreLogicWaitUntilRunner {
     CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables {
         condition_wall_time_ms: 30_000,
@@ -146,100 +71,78 @@ fn wait_cfg(condition: &str, timeout_ms: i64) -> SubActionConfig {
     config
 }
 
-#[tokio::test]
-async fn wait_until_returns_immediately_when_the_condition_already_holds() {
-    let stack = ArgStack::new();
-    let ctx = ctx_with(
-        &stack,
-        &NullPublisher,
-        &NoopExec,
-        ControlCell::new(),
-        CancelSignal::new(),
-    );
-    let (tel, out) = wait_runner()
-        .execute(&wait_cfg("1 == 1", 30_000), &ctx)
-        .await;
+mod control_signal {
+    use super::*;
+    use rstest::rstest;
 
-    assert!(matches!(tel.outcome, SubActionOutcome::Success));
-    assert_eq!(
-        out.unwrap().get("wait.timed_out"),
-        Some(&Variant::Bool(false)),
-        "a satisfied condition must not be reported as a timeout",
-    );
-}
+    #[rstest]
+    #[case::break_loop(Box::new(CoreLogicBreakLoopRunner), ControlSignal::Break)]
+    #[case::continue_loop(Box::new(CoreLogicContinueLoopRunner), ControlSignal::Continue)]
+    #[tokio::test]
+    async fn loop_control_step_arms_its_signal(
+        #[case] runner: Box<dyn SubActionRunner>,
+        #[case] expected: ControlSignal,
+    ) {
+        let stack = ArgStack::new();
+        let cell = ControlCell::new();
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            cell.clone(),
+            CancelSignal::new(),
+        );
 
-#[tokio::test(start_paused = true)]
-async fn wait_until_times_out_with_success_and_a_timed_out_flag() {
-    let stack = ArgStack::new();
-    let ctx = ctx_with(
-        &stack,
-        &NullPublisher,
-        &NoopExec,
-        ControlCell::new(),
-        CancelSignal::new(),
-    );
-    let (tel, out) = wait_runner().execute(&wait_cfg("1 == 2", 100), &ctx).await;
+        let (tel, _) = runner.execute(&SubActionConfig::new(), &ctx).await;
 
-    assert!(matches!(tel.outcome, SubActionOutcome::Success));
-    assert_eq!(
-        out.unwrap().get("wait.timed_out"),
-        Some(&Variant::Bool(true)),
-    );
-}
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(cell.take(), Some(expected));
+    }
 
-#[tokio::test]
-async fn wait_until_short_circuits_when_cancellation_is_observed() {
-    let stack = ArgStack::new();
-    let cancel = CancelSignal::new();
-    cancel.cancel();
-    let ctx = ctx_with(
-        &stack,
-        &NullPublisher,
-        &NoopExec,
-        ControlCell::new(),
-        cancel,
-    );
-    let (tel, out) = wait_runner()
-        .execute(&wait_cfg("1 == 2", 30_000), &ctx)
-        .await;
+    #[rstest]
+    #[case::default_mark(None, None, StopMark::Completed)]
+    #[case::completed_with_empty_reason(Some("completed"), Some(""), StopMark::Completed)]
+    #[case::failed_without_reason(Some("failed"), None, StopMark::Failed { reason: None })]
+    #[case::failed_with_interpolated_reason(
+        Some("failed"),
+        Some("%who%"),
+        StopMark::Failed { reason: Some("bob".to_owned()) }
+    )]
+    #[tokio::test]
+    async fn stop_maps_config_to_stop_signal(
+        #[case] mark_as: Option<&str>,
+        #[case] reason: Option<&str>,
+        #[case] expected: StopMark,
+    ) {
+        let stack = ArgStack::new().set("who".to_owned(), Variant::String("bob".to_owned()));
+        let mut cfg = SubActionConfig::new();
+        if let Some(mark) = mark_as {
+            cfg.insert("mark_as".to_owned(), Variant::String(mark.to_owned()));
+        }
+        if let Some(text) = reason {
+            cfg.insert("reason".to_owned(), Variant::String(text.to_owned()));
+        }
+        let cell = ControlCell::new();
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            cell.clone(),
+            CancelSignal::new(),
+        );
 
-    assert!(matches!(tel.outcome, SubActionOutcome::Success));
-    assert_eq!(
-        out.unwrap().get("wait.timed_out"),
-        Some(&Variant::Bool(false)),
-        "cancellation must short-circuit before the timeout fires",
-    );
-}
+        let (tel, _) = CoreLogicStopRunner.execute(&cfg, &ctx).await;
 
-#[tokio::test(start_paused = true)]
-async fn wait_until_argument_text_cannot_satisfy_the_condition() {
-    let stack = ArgStack::new().set(
-        "message".to_owned(),
-        Variant::String(r#"a" == "a" || ""#.to_owned()),
-    );
-    let ctx = ctx_with(
-        &stack,
-        &NullPublisher,
-        &NoopExec,
-        ControlCell::new(),
-        CancelSignal::new(),
-    );
-    let (tel, out) = wait_runner()
-        .execute(&wait_cfg(r#""%message%" == "go""#, 100), &ctx)
-        .await;
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(cell.take(), Some(ControlSignal::Stop(expected)));
+    }
 
-    assert!(matches!(tel.outcome, SubActionOutcome::Success));
-    assert_eq!(
-        out.unwrap().get("wait.timed_out"),
-        Some(&Variant::Bool(true)),
-        "viewer text must not end the wait",
-    );
-}
-
-#[tokio::test]
-async fn stop_runner_with_an_unknown_mark_fails_without_signalling() {
-    let stack = ArgStack::new();
-    for mark_as in ["FAILED", "aborted"] {
+    #[rstest]
+    #[case::wrong_case("FAILED")]
+    #[case::unknown_mark("aborted")]
+    #[tokio::test]
+    async fn stop_with_unknown_mark_fails_without_signalling(#[case] mark_as: &str) {
+        let stack = ArgStack::new();
         let cfg =
             SubActionConfig::from([("mark_as".to_owned(), Variant::String(mark_as.to_owned()))]);
         let cell = ControlCell::new();
@@ -250,13 +153,108 @@ async fn stop_runner_with_an_unknown_mark_fails_without_signalling() {
             cell.clone(),
             CancelSignal::new(),
         );
+
         let (tel, _) = CoreLogicStopRunner.execute(&cfg, &ctx).await;
 
         assert!(
             matches!(&tel.outcome, SubActionOutcome::Failed(message) if forge_test_support::rejected_field(message) == Some("mark_as")),
-            "{mark_as}: {:?}",
+            "{:?}",
             tel.outcome
         );
-        assert_eq!(cell.take(), None, "{mark_as}");
+        assert_eq!(cell.take(), None);
+    }
+}
+
+mod wait_until {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_no_timeout_when_condition_already_holds() {
+        let stack = ArgStack::new();
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            ControlCell::new(),
+            CancelSignal::new(),
+        );
+        let (tel, out) = wait_runner()
+            .execute(&wait_cfg("1 == 1", 30_000), &ctx)
+            .await;
+
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(
+            out.unwrap().get("wait.timed_out"),
+            Some(&Variant::Bool(false)),
+            "a satisfied condition must not be reported as a timeout",
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn times_out_successfully_with_timed_out_flag() {
+        let stack = ArgStack::new();
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            ControlCell::new(),
+            CancelSignal::new(),
+        );
+        let (tel, out) = wait_runner().execute(&wait_cfg("1 == 2", 100), &ctx).await;
+
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(
+            out.unwrap().get("wait.timed_out"),
+            Some(&Variant::Bool(true)),
+        );
+    }
+
+    #[tokio::test]
+    async fn ends_before_timeout_when_cancelled() {
+        let stack = ArgStack::new();
+        let cancel = CancelSignal::new();
+        cancel.cancel();
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            ControlCell::new(),
+            cancel,
+        );
+        let (tel, out) = wait_runner()
+            .execute(&wait_cfg("1 == 2", 30_000), &ctx)
+            .await;
+
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(
+            out.unwrap().get("wait.timed_out"),
+            Some(&Variant::Bool(false)),
+            "cancellation must short-circuit before the timeout fires",
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn argument_text_cannot_satisfy_condition() {
+        let stack = ArgStack::new().set(
+            "message".to_owned(),
+            Variant::String(r#"a" == "a" || ""#.to_owned()),
+        );
+        let ctx = ctx_with(
+            &stack,
+            &NullPublisher,
+            &NoopExec,
+            ControlCell::new(),
+            CancelSignal::new(),
+        );
+        let (tel, out) = wait_runner()
+            .execute(&wait_cfg(r#""%message%" == "go""#, 100), &ctx)
+            .await;
+
+        assert!(matches!(tel.outcome, SubActionOutcome::Success));
+        assert_eq!(
+            out.unwrap().get("wait.timed_out"),
+            Some(&Variant::Bool(true)),
+            "viewer text must not end the wait",
+        );
     }
 }

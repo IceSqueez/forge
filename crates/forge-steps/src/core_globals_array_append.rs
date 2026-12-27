@@ -130,6 +130,7 @@ mod tests {
     use super::*;
     use crate::test_support::MapGlobals;
     use forge_events::test_support::CapturingPublisher;
+    use rstest::rstest;
 
     use forge_events::test_support::NullPublisher;
     use forge_types::EventId;
@@ -143,6 +144,10 @@ mod tests {
         c
     }
 
+    fn ints(values: &[i64]) -> Vec<Variant> {
+        values.iter().copied().map(Variant::Int).collect()
+    }
+
     async fn run(globals: Arc<MapGlobals>, config: &SubActionConfig) -> SubActionOutcome {
         let runner = CoreGlobalsArrayAppendRunner::new(globals);
         let stack = ArgStack::new();
@@ -150,31 +155,26 @@ mod tests {
         runner.execute(config, &ctx).await.0.outcome
     }
 
+    #[rstest]
+    #[case::zero_max_length_is_unbounded(&[1, 2, 3], 0, &[1, 2, 3, 4])]
+    #[case::reaching_max_length_keeps_every_element(&[1, 2], 3, &[1, 2, 4])]
+    #[case::past_max_length_drops_oldest(&[1, 2, 3], 3, &[2, 3, 4])]
     #[tokio::test]
-    async fn array_append_appends_and_caps_the_length_fifo() {
-        for (label, stored, config, expected) in [
-            (
-                "array_append_adds_parsed_value_at_end",
-                vec![Variant::Int(1), Variant::Int(2)],
-                &cfg("list", "3", 0),
-                vec![Variant::Int(1), Variant::Int(2), Variant::Int(3)],
-            ),
-            (
-                "array_append_past_max_length_drains_oldest_fifo",
-                vec![Variant::Int(1), Variant::Int(2), Variant::Int(3)],
-                &cfg("list", "4", 3),
-                vec![Variant::Int(2), Variant::Int(3), Variant::Int(4)],
-            ),
-        ] {
-            let globals = Arc::new(MapGlobals::with([("list", Variant::Array(stored))]));
-            let outcome = run(globals.clone(), config).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "{label}");
-            assert_eq!(globals.array("list"), expected, "{label}");
-        }
+    async fn appends_parsed_value_at_end(
+        #[case] stored: &[i64],
+        #[case] max_length: i64,
+        #[case] expected: &[i64],
+    ) {
+        let globals = Arc::new(MapGlobals::with([("list", Variant::Array(ints(stored)))]));
+
+        let outcome = run(globals.clone(), &cfg("list", "4", max_length)).await;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(globals.array("list"), ints(expected));
     }
 
     #[tokio::test]
-    async fn array_append_creates_single_element_array_when_key_missing() {
+    async fn creates_single_element_array_when_key_missing() {
         let globals = Arc::new(MapGlobals::default());
         let outcome = run(globals.clone(), &cfg("fresh", "hello", 0)).await;
         assert!(matches!(outcome, SubActionOutcome::Success));
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn array_append_to_created_global_is_session() {
+    async fn created_global_is_session_only() {
         let globals = Arc::new(MapGlobals::default());
         let outcome = run(globals.clone(), &cfg("fresh", "hello", 0)).await;
         assert!(matches!(outcome, SubActionOutcome::Success));
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn array_append_preserves_existing_persisted_flag() {
+    async fn keeps_existing_persisted_flag() {
         let globals = Arc::new(MapGlobals::seeded([(
             "list",
             Variant::Array(vec![Variant::Int(1)]),
@@ -205,24 +205,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn array_append_non_array_global_reports_failed() {
+    async fn non_array_global_reports_failed() {
         let globals = Arc::new(MapGlobals::with([("list", Variant::Int(5))]));
         let outcome = run(globals, &cfg("list", "x", 0)).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 
     #[tokio::test]
-    async fn array_append_max_length_zero_is_unbounded() {
-        let globals = Arc::new(MapGlobals::with([(
-            "list",
-            Variant::Array(vec![Variant::Int(1), Variant::Int(2), Variant::Int(3)]),
-        )]));
-        run(globals.clone(), &cfg("list", "4", 0)).await;
-        assert_eq!(globals.array("list").len(), 4, "0 must not bound the array");
-    }
-
-    #[tokio::test]
-    async fn array_append_runner_emits_global_array_appended_with_element_and_length() {
+    async fn publishes_array_appended_with_element_and_length() {
         let globals = Arc::new(MapGlobals::with([(
             "list",
             Variant::Array(vec![Variant::Int(1), Variant::Int(2)]),

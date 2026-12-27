@@ -54,158 +54,172 @@ async fn output(
         .unwrap_or_else(|| panic!("{}: no output", runner.id()))
 }
 
-#[tokio::test]
-async fn every_string_runner_resolves_variables_in_its_text_inputs() {
-    let stack = args(&[
-        ("name", s("Alice")),
-        ("padded", s("  Alice  ")),
-        ("greeting", s("hello world")),
-        ("csv", s("a,b")),
-        ("sep", s("-")),
-        ("dot", s(".")),
-        ("x", s("X")),
-    ]);
-    let cases: Vec<(Box<dyn SubActionRunner>, SubActionConfig, Variant)> = vec![
-        (
-            Box::new(CoreStringFormatRunner),
-            cfg(&[("template", s("Hi %name%"))]),
-            s("Hi Alice"),
-        ),
-        (
-            Box::new(CoreStringConcatRunner),
-            cfg(&[
-                ("parts", Variant::Array(vec![s("Hi"), s("%name%")])),
-                ("separator", s("%sep%")),
-            ]),
-            s("Hi-Alice"),
-        ),
-        (
-            Box::new(CoreStringConcatRunner),
-            cfg(&[("parts", s("Hi\n%name%")), ("separator", s(" "))]),
-            s("Hi Alice"),
-        ),
-        (
-            Box::new(CoreStringUppercaseRunner),
-            cfg(&[("source", s("%name%"))]),
-            s("ALICE"),
-        ),
-        (
-            Box::new(CoreStringLowercaseRunner),
-            cfg(&[("source", s("%name%"))]),
-            s("alice"),
-        ),
-        (
-            Box::new(CoreStringTitlecaseRunner),
-            cfg(&[("source", s("%greeting%"))]),
-            s("Hello World"),
-        ),
-        (
-            Box::new(CoreStringTrimRunner),
-            cfg(&[("source", s("%padded%"))]),
-            s("Alice"),
-        ),
-        (
-            Box::new(CoreStringLengthRunner),
-            cfg(&[("source", s("%name%"))]),
-            Variant::Int(5),
-        ),
-        (
-            Box::new(CoreStringSubstringRunner),
-            cfg(&[
-                ("source", s("%name%")),
-                ("start_index", Variant::Int(0)),
-                ("end_index", Variant::Int(2)),
-            ]),
-            s("Al"),
-        ),
-        (
-            Box::new(CoreStringSplitRunner),
-            cfg(&[("source", s("%csv%")), ("separator", s(","))]),
-            Variant::Array(vec![s("a"), s("b")]),
-        ),
-        (
-            Box::new(CoreStringReplaceRunner),
-            cfg(&[
-                ("source", s("%name%.b")),
-                ("search", s("%dot%")),
-                ("replace_with", s("%x%")),
-                ("is_regex", Variant::Bool(false)),
-            ]),
-            s("AliceXb"),
-        ),
-        (
-            Box::new(CoreStringRegexMatchRunner),
-            cfg(&[("source", s("%name%")), ("pattern", s("^Ali"))]),
-            Variant::Bool(true),
-        ),
-    ];
-    for (runner, config, expected) in cases {
-        assert_eq!(
-            output(runner.as_ref(), &config, &stack).await,
-            expected,
-            "{}",
-            runner.id()
-        );
-    }
-}
-
-#[tokio::test]
-async fn regex_patterns_are_never_built_from_argument_text() {
-    let stack = args(&[
-        ("msg", s("a.b")),
-        ("any", s(".*")),
-        ("dot", s(".")),
-        ("x", s("X")),
-    ]);
-    let regex_replace = cfg(&[
-        ("source", s("%msg%")),
-        ("search", s("%dot%")),
-        ("replace_with", s("%x%")),
-        ("is_regex", Variant::Bool(true)),
-    ]);
-    assert_eq!(
-        output(&CoreStringReplaceRunner, &regex_replace, &stack).await,
-        s("a.b"),
-        "a regex search must match the literal token, not the argument's regex syntax",
-    );
-
-    let regex_match = cfg(&[("source", s("%msg%")), ("pattern", s("%any%"))]);
-    assert_eq!(
-        output(&CoreStringRegexMatchRunner, &regex_match, &stack).await,
-        Variant::Bool(false),
-    );
-}
-
 fn math_cfg(expression: &str) -> SubActionConfig {
     cfg(&[("expression", s(expression))])
 }
 
-#[tokio::test]
-async fn math_evaluates_over_bound_argument_values() {
-    for (value, expected) in [(Variant::Int(7), 14), (s("7"), 14)] {
-        let stack = args(&[("count", value.clone())]);
+mod string_runner {
+    use super::*;
+    use rstest::rstest;
+
+    fn text_args() -> ArgStack {
+        args(&[
+            ("name", s("Alice")),
+            ("padded", s("  Alice  ")),
+            ("greeting", s("hello world")),
+            ("csv", s("a,b")),
+            ("sep", s("-")),
+            ("dot", s(".")),
+            ("x", s("X")),
+        ])
+    }
+
+    #[rstest]
+    #[case::format(
+        Box::new(CoreStringFormatRunner),
+        cfg(&[("template", s("Hi %name%"))]),
+        s("Hi Alice")
+    )]
+    #[case::concat_array_parts(
+        Box::new(CoreStringConcatRunner),
+        cfg(&[
+            ("parts", Variant::Array(vec![s("Hi"), s("%name%")])),
+            ("separator", s("%sep%")),
+        ]),
+        s("Hi-Alice")
+    )]
+    #[case::concat_text_parts(
+        Box::new(CoreStringConcatRunner),
+        cfg(&[("parts", s("Hi\n%name%")), ("separator", s(" "))]),
+        s("Hi Alice")
+    )]
+    #[case::uppercase(Box::new(CoreStringUppercaseRunner), cfg(&[("source", s("%name%"))]), s("ALICE"))]
+    #[case::lowercase(Box::new(CoreStringLowercaseRunner), cfg(&[("source", s("%name%"))]), s("alice"))]
+    #[case::titlecase(
+        Box::new(CoreStringTitlecaseRunner),
+        cfg(&[("source", s("%greeting%"))]),
+        s("Hello World")
+    )]
+    #[case::trim(Box::new(CoreStringTrimRunner), cfg(&[("source", s("%padded%"))]), s("Alice"))]
+    #[case::length(
+        Box::new(CoreStringLengthRunner),
+        cfg(&[("source", s("%name%"))]),
+        Variant::Int(5)
+    )]
+    #[case::substring(
+        Box::new(CoreStringSubstringRunner),
+        cfg(&[
+            ("source", s("%name%")),
+            ("start_index", Variant::Int(0)),
+            ("end_index", Variant::Int(2)),
+        ]),
+        s("Al")
+    )]
+    #[case::split(
+        Box::new(CoreStringSplitRunner),
+        cfg(&[("source", s("%csv%")), ("separator", s(","))]),
+        Variant::Array(vec![s("a"), s("b")])
+    )]
+    #[case::replace(
+        Box::new(CoreStringReplaceRunner),
+        cfg(&[
+            ("source", s("%name%.b")),
+            ("search", s("%dot%")),
+            ("replace_with", s("%x%")),
+            ("is_regex", Variant::Bool(false)),
+        ]),
+        s("AliceXb")
+    )]
+    #[case::regex_match(
+        Box::new(CoreStringRegexMatchRunner),
+        cfg(&[("source", s("%name%")), ("pattern", s("^Ali"))]),
+        Variant::Bool(true)
+    )]
+    #[tokio::test]
+    async fn resolves_variables_in_text_inputs(
+        #[case] runner: Box<dyn SubActionRunner>,
+        #[case] config: SubActionConfig,
+        #[case] expected: Variant,
+    ) {
+        assert_eq!(
+            output(runner.as_ref(), &config, &text_args()).await,
+            expected
+        );
+    }
+}
+
+mod regex_pattern {
+    use super::*;
+
+    fn regex_args() -> ArgStack {
+        args(&[
+            ("msg", s("a.b")),
+            ("any", s(".*")),
+            ("dot", s(".")),
+            ("x", s("X")),
+        ])
+    }
+
+    #[tokio::test]
+    async fn replace_search_matches_argument_text_literally() {
+        let regex_replace = cfg(&[
+            ("source", s("%msg%")),
+            ("search", s("%dot%")),
+            ("replace_with", s("%x%")),
+            ("is_regex", Variant::Bool(true)),
+        ]);
+
+        assert_eq!(
+            output(&CoreStringReplaceRunner, &regex_replace, &regex_args()).await,
+            s("a.b")
+        );
+    }
+
+    #[tokio::test]
+    async fn match_pattern_matches_argument_text_literally() {
+        let regex_match = cfg(&[("source", s("%msg%")), ("pattern", s("%any%"))]);
+
+        assert_eq!(
+            output(&CoreStringRegexMatchRunner, &regex_match, &regex_args()).await,
+            Variant::Bool(false)
+        );
+    }
+}
+
+mod math {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::integer(Variant::Int(7))]
+    #[case::numeric_text(s("7"))]
+    #[tokio::test]
+    async fn evaluates_over_bound_argument(#[case] value: Variant) {
+        let stack = args(&[("count", value)]);
+
         let got = output(
             &CoreMathEvaluateRunner::new(),
             &math_cfg("%count% * 2"),
             &stack,
         )
         .await;
-        assert_eq!(got, Variant::Int(expected), "count = {value:?}");
-    }
-}
 
-#[tokio::test]
-async fn math_with_undefined_variables_fails_naming_them() {
-    let stack = args(&[("known", Variant::Int(1))]);
-    let (outcome, out) = execute(
-        &CoreMathEvaluateRunner::new(),
-        &math_cfg("%known% + %missing% * %gone%"),
-        &stack,
-    )
-    .await;
-    let refusal = failure_message(&outcome);
-    assert_eq!(code_of(refusal), "core.expression_undefined_variables");
-    let named = verbatim_arg(refusal, "variables").unwrap();
-    assert!(named.contains("missing") && named.contains("gone") && !named.contains("known"));
-    assert!(out.is_none());
+        assert_eq!(got, Variant::Int(14));
+    }
+
+    #[tokio::test]
+    async fn undefined_variables_fail_naming_them() {
+        let stack = args(&[("known", Variant::Int(1))]);
+        let (outcome, out) = execute(
+            &CoreMathEvaluateRunner::new(),
+            &math_cfg("%known% + %missing% * %gone%"),
+            &stack,
+        )
+        .await;
+        let refusal = failure_message(&outcome);
+        assert_eq!(code_of(refusal), "core.expression_undefined_variables");
+        let named = verbatim_arg(refusal, "variables").unwrap();
+        assert!(named.contains("missing") && named.contains("gone") && !named.contains("known"));
+        assert!(out.is_none());
+    }
 }

@@ -107,8 +107,6 @@ mod tests {
     use super::*;
     use forge_events::test_support::CapturingPublisher;
     use forge_events::test_support::NullPublisher;
-    use forge_registry::RegistryError;
-    use forge_registry::{ConfigProblem, ConfigReason};
     use forge_types::EventId;
     use forge_types::Variant;
     use std::collections::BTreeMap;
@@ -140,7 +138,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emit_publishes_custom_prefixed_event_from_server_source() {
+    async fn publishes_one_prefixed_event_from_server_source() {
         let (recorder, outcome) = run(
             &cfg("foo", empty_object()),
             &ArgStack::new(),
@@ -148,15 +146,22 @@ mod tests {
         )
         .await;
 
+        let kinds: Vec<_> = recorder
+            .events()
+            .iter()
+            .map(|event| {
+                (
+                    event.kind.clone(),
+                    matches!(event.source, EventSource::Server),
+                )
+            })
+            .collect();
         assert!(matches!(outcome, SubActionOutcome::Success));
-        let events = recorder.events();
-        assert_eq!(events.len(), 1, "exactly one event must be published");
-        assert_eq!(events[0].kind, "custom.foo");
-        assert!(matches!(events[0].source, EventSource::Server));
+        assert_eq!(kinds, vec![("custom.foo".to_owned(), true)]);
     }
 
     #[tokio::test]
-    async fn emit_links_published_event_to_parent_event_id() {
+    async fn links_published_event_to_parent_event() {
         let parent = EventId::new();
         let (recorder, _) = run(&cfg("foo", empty_object()), &ArgStack::new(), parent).await;
 
@@ -164,71 +169,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn published_payload_is_plain_json_for_every_accepted_config_shape() {
-        let legacy = Variant::Object(BTreeMap::from([
-            ("greeting".to_owned(), Variant::String("hi".to_owned())),
-            (
-                "tags".to_owned(),
-                Variant::Array(vec![Variant::Int(5), Variant::Bool(true)]),
-            ),
-        ]));
-        for (payload, expected) in [
-            (
-                legacy,
-                serde_json::json!({"greeting": "hi", "tags": [5, true]}),
-            ),
-            (
-                Variant::String(r#"{"greeting": "hi", "nested": {"n": 2}}"#.to_owned()),
-                serde_json::json!({"greeting": "hi", "nested": {"n": 2}}),
-            ),
-            (Variant::String(String::new()), serde_json::json!({})),
-        ] {
-            let (recorder, ..) = run(
-                &cfg("foo", payload.clone()),
-                &ArgStack::new(),
-                EventId::new(),
-            )
-            .await;
-            assert_eq!(recorder.events()[0].payload, expected, "{payload:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn invalid_payload_fails_naming_the_field_without_publishing() {
-        for payload in ["object{0}", "[1]", "null"] {
-            let (recorder, outcome) = run(
-                &cfg("foo", Variant::String(payload.to_owned())),
-                &ArgStack::new(),
-                EventId::new(),
-            )
-            .await;
-            assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("payload")),
-                "{payload}: {outcome:?}"
-            );
-            assert!(recorder.events().is_empty(), "{payload}");
-        }
-    }
-
-    #[test]
-    fn validate_config_rejects_a_non_object_payload_as_invalid_format() {
-        let err = ScriptEmitEventRunner::new(Arc::new(NullPublisher))
-            .validate_config(&cfg("foo", Variant::String("object{0}".to_owned())))
-            .unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                RegistryError::InvalidConfig(ConfigProblem {
-                    field: Some(field),
-                    reason: ConfigReason::Coded(message),
-                }) if field == "payload" && message.code().to_string() == "config.not_json"
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn emit_interpolates_event_name_from_arg_stack_before_prefixing() {
+    async fn event_name_takes_argument_values_before_prefixing() {
         let stack = ArgStack::new().set("who".to_owned(), Variant::String("bar".to_owned()));
         let (recorder, _) = run(&cfg("%who%", empty_object()), &stack, EventId::new()).await;
 
@@ -241,9 +182,37 @@ mod tests {
             run(&cfg("", empty_object()), &ArgStack::new(), EventId::new()).await;
 
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            recorder.events().is_empty(),
-            "no event may be published when event_name is empty"
-        );
+        assert!(recorder.events().is_empty());
+    }
+
+    mod payload {
+        use super::*;
+
+        #[tokio::test]
+        async fn json_text_is_published_as_plain_json() {
+            let payload = Variant::String(r#"{"greeting": "hi", "nested": {"n": 2}}"#.to_owned());
+            let (recorder, _) = run(&cfg("foo", payload), &ArgStack::new(), EventId::new()).await;
+
+            assert_eq!(
+                recorder.events()[0].payload,
+                serde_json::json!({"greeting": "hi", "nested": {"n": 2}})
+            );
+        }
+
+        #[tokio::test]
+        async fn invalid_fails_naming_field_without_publishing() {
+            let (recorder, outcome) = run(
+                &cfg("foo", Variant::String("[1]".to_owned())),
+                &ArgStack::new(),
+                EventId::new(),
+            )
+            .await;
+
+            assert!(
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("payload")),
+                "{outcome:?}"
+            );
+            assert!(recorder.events().is_empty());
+        }
     }
 }

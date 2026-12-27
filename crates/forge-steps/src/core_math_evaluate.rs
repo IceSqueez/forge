@@ -200,6 +200,7 @@ mod tests {
     use forge_events::test_support::NullPublisher;
 
     use forge_types::EventId;
+    use rstest::rstest;
 
     fn cfg(expr: &str, into: &str, result_type: &str) -> SubActionConfig {
         let mut c = SubActionConfig::new();
@@ -220,33 +221,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluate_stores_numeric_result_under_named_var() {
+    async fn stores_numeric_result_under_named_var() {
         let (outcome, out) = run(&cfg("2 + 3", "total", "auto")).await;
         assert!(matches!(outcome, SubActionOutcome::Success));
         assert_eq!(out.unwrap().get("total"), Some(&Variant::Int(5)));
     }
 
+    #[rstest]
+    #[case::int_truncates_float("10.0 / 4.0", "int", Variant::Int(2))]
+    #[case::float_promotes_int("5", "float", Variant::Float(5.0))]
     #[tokio::test]
-    async fn evaluate_result_type_converts_the_value() {
-        for (label, config, result) in [
-            (
-                "evaluate_result_type_int_truncates_float_value",
-                &cfg("10.0 / 4.0", "x", "int"),
-                &Variant::Int(2),
-            ),
-            (
-                "evaluate_result_type_float_promotes_int_value",
-                &cfg("5", "x", "float"),
-                &Variant::Float(5.0),
-            ),
-        ] {
-            let (_, out) = run(config).await;
-            assert_eq!(out.unwrap().get("x"), Some(result), "{label}");
-        }
+    async fn result_type_converts_value(
+        #[case] expression: &str,
+        #[case] result_type: &str,
+        #[case] expected: Variant,
+    ) {
+        let (_, out) = run(&cfg(expression, "x", result_type)).await;
+        assert_eq!(out.unwrap().get("x"), Some(&expected));
     }
 
     #[tokio::test]
-    async fn evaluate_with_a_blank_output_var_fails_instead_of_writing_a_default_name() {
+    async fn blank_output_var_fails_without_binding() {
         let (outcome, out) = run(&cfg("1 + 1", "", "auto")).await;
         assert!(
             matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::is_field_problem(m, "into_var", "config.required")),
@@ -256,7 +251,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluate_failed_expression_yields_failed_and_no_stack() {
+    async fn failed_expression_fails_without_binding() {
         let (outcome, out) = run(&cfg("\"not a number\"", "x", "auto")).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
         assert!(out.is_none());
@@ -266,41 +261,33 @@ mod tests {
     const NEXT_FLOAT_BELOW_TWO_TO_THE_63: f64 = 9_223_372_036_854_774_784.0;
     const NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63: f64 = -9_223_372_036_854_777_856.0;
 
-    #[test]
-    fn int_coercion_keeps_every_float_that_fits_i64() {
-        for (float, expected) in [
-            (-TWO_TO_THE_63, i64::MIN),
-            (NEXT_FLOAT_BELOW_TWO_TO_THE_63, 9_223_372_036_854_774_784),
-            (-0.5, 0),
-        ] {
-            assert_eq!(
-                ResultType::Int.coerce(Variant::Float(float)).unwrap(),
-                Variant::Int(expected),
-                "{float}"
-            );
-        }
+    #[rstest]
+    #[case::minus_two_to_the_63(-TWO_TO_THE_63, i64::MIN)]
+    #[case::largest_float_below_two_to_the_63(
+        NEXT_FLOAT_BELOW_TWO_TO_THE_63,
+        9_223_372_036_854_774_784
+    )]
+    #[case::negative_fraction(-0.5, 0)]
+    fn int_coercion_keeps_float_fitting_i64(#[case] float: f64, #[case] expected: i64) {
+        assert_eq!(
+            ResultType::Int.coerce(Variant::Float(float)).unwrap(),
+            Variant::Int(expected)
+        );
     }
 
-    #[test]
-    fn int_coercion_refuses_a_float_that_does_not_fit_i64() {
-        for float in [
-            TWO_TO_THE_63,
-            NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63,
-            f64::NAN,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        ] {
-            let refusal = ResultType::Int.coerce(Variant::Float(float)).unwrap_err();
-            assert_eq!(
-                refusal.code(),
-                &step_messages::OUTPUT_NOT_CONVERTIBLE,
-                "{float}"
-            );
-        }
+    #[rstest]
+    #[case::two_to_the_63(TWO_TO_THE_63)]
+    #[case::next_float_below_minus_two_to_the_63(NEXT_FLOAT_BELOW_MINUS_TWO_TO_THE_63)]
+    #[case::nan(f64::NAN)]
+    #[case::infinity(f64::INFINITY)]
+    #[case::negative_infinity(f64::NEG_INFINITY)]
+    fn int_coercion_refuses_float_outside_i64(#[case] float: f64) {
+        let refusal = ResultType::Int.coerce(Variant::Float(float)).unwrap_err();
+        assert_eq!(refusal.code(), &step_messages::OUTPUT_NOT_CONVERTIBLE);
     }
 
     #[tokio::test]
-    async fn evaluate_result_type_int_fails_the_step_when_the_value_does_not_fit() {
+    async fn int_result_type_fails_step_when_value_does_not_fit() {
         let (outcome, out) = run(&cfg("1e300", "x", "int")).await;
 
         assert!(

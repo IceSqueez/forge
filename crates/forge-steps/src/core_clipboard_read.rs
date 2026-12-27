@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unavailable_clipboard_maps_to_failed_and_yields_no_stack() {
+    async fn unavailable_clipboard_fails_without_binding() {
         let port = Arc::new(RecordingClipboardPort::new().read_fails(MockErr::Unavailable));
         let (outcome, updated) = run(port, "my.var").await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn blank_into_var_fails_instead_of_writing_a_default_name() {
+    async fn blank_into_var_fails_without_binding() {
         let port = Arc::new(RecordingClipboardPort::new().reads("data"));
         let (outcome, updated) = run(port, "").await;
         assert!(

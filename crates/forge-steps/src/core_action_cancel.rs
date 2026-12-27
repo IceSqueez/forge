@@ -125,7 +125,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn valid_action_id_cancels_only_that_actions_signal_and_succeeds() {
+    async fn valid_id_cancels_only_that_actions_signal() {
         let registry = Arc::new(ActionCancelRegistry::new());
         let target = ActionId::new();
         let bystander = ActionId::new();
@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_action_id_cancels_every_registered_signal() {
+    async fn empty_id_cancels_every_registered_signal() {
         let registry = Arc::new(ActionCancelRegistry::new());
         let one = CancelSignal::new();
         let two = CancelSignal::new();
@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_template_that_fills_in_blank_fails_and_cancels_nothing() {
+    async fn blank_interpolated_id_fails_without_cancelling() {
         let registry = Arc::new(ActionCancelRegistry::new());
         let untouched = CancelSignal::new();
         registry.register(ActionId::new(), untouched.clone());
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unparseable_action_id_fails_and_cancels_nothing() {
+    async fn unparseable_id_fails_without_cancelling() {
         const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
         let registry = Arc::new(ActionCancelRegistry::new());
         let untouched = CancelSignal::new();
@@ -205,7 +205,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn known_format_action_id_with_nothing_running_succeeds_idempotently() {
+    async fn well_formed_id_with_nothing_running_succeeds() {
         let registry = Arc::new(ActionCancelRegistry::new());
         let outcome = run_with(
             registry,
@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn action_id_is_interpolated_and_trimmed_before_cancelling() {
+    async fn padded_reference_resolves_before_cancelling() {
         let registry = Arc::new(ActionCancelRegistry::new());
         let target = ActionId::new();
         let target_sig = CancelSignal::new();

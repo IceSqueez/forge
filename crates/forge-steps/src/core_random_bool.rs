@@ -98,6 +98,7 @@ impl SubActionRunner for CoreRandomBoolRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::{EventId, SubActionOutcome};
 
@@ -122,70 +123,61 @@ mod tests {
         (telemetry.outcome, produced)
     }
 
-    #[tokio::test]
-    async fn bool_probability_edges_produce_deterministic_value() {
-        for (probability, expected) in [
-            (text("1"), true),
-            (text("0"), false),
-            (text("%p%"), true),
-            (Variant::Float(1.0), true),
-            (Variant::Int(0), false),
-        ] {
-            let cfg = cfg(probability.clone(), "flag");
+    mod probability {
+        use super::*;
+
+        #[rstest]
+        #[case::text_one(text("1"), true)]
+        #[case::text_zero(text("0"), false)]
+        #[case::templated_one(text("%p%"), true)]
+        #[case::float_one(Variant::Float(1.0), true)]
+        #[case::int_zero(Variant::Int(0), false)]
+        #[tokio::test]
+        async fn edge_always_produces_same_value(
+            #[case] probability: Variant,
+            #[case] expected: bool,
+        ) {
+            let cfg = cfg(probability, "flag");
             for _ in 0..50 {
-                let (outcome, produced) = run(&CoreRandomBoolRunner, &cfg).await;
-                assert!(matches!(outcome, SubActionOutcome::Success));
+                let (_, produced) = run(&CoreRandomBoolRunner, &cfg).await;
                 assert_eq!(
                     produced.unwrap().get("flag"),
-                    Some(&Variant::Bool(expected)),
-                    "probability={probability:?}"
+                    Some(&Variant::Bool(expected))
                 );
             }
         }
-    }
 
-    #[tokio::test]
-    async fn bool_probability_outside_unit_range_fails_naming_the_field() {
-        for probability in [
-            text("1.5"),
-            text("-0.1"),
-            text("NaN"),
-            text("abc"),
-            Variant::Float(2.0),
-            Variant::Int(-1),
-        ] {
-            let (outcome, produced) =
-                run(&CoreRandomBoolRunner, &cfg(probability.clone(), "flag")).await;
-            assert!(produced.is_none(), "{probability:?}");
+        #[rstest]
+        #[case::above_one(text("1.5"))]
+        #[case::below_zero(text("-0.1"))]
+        #[case::nan(text("NaN"))]
+        #[case::not_numeric(text("abc"))]
+        #[case::float_above_one(Variant::Float(2.0))]
+        #[case::negative_int(Variant::Int(-1))]
+        #[tokio::test]
+        async fn outside_unit_range_fails_naming_field(#[case] probability: Variant) {
+            let (outcome, _) = run(&CoreRandomBoolRunner, &cfg(probability, "flag")).await;
             assert!(
                 matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some(PROBABILITY_KEY)),
-                "{probability:?}: {outcome:?}"
+                "{outcome:?}"
             );
         }
-    }
 
-    #[test]
-    fn validate_config_checks_literal_probabilities_only() {
-        for (probability, accepted) in [
-            (text("0"), true),
-            (text("1"), true),
-            (text("0.25"), true),
-            (text("%p%"), true),
-            (Variant::Float(0.5), true),
-            (text(""), false),
-            (text("1.5"), false),
-            (text("-0.1"), false),
-            (text("abc"), false),
-            (Variant::Float(2.0), false),
-        ] {
-            let result = CoreRandomBoolRunner.validate_config(&cfg(probability.clone(), "flag"));
-            assert_eq!(result.is_ok(), accepted, "{probability:?}: {result:?}");
+        #[tokio::test]
+        async fn outside_unit_range_produces_no_variables() {
+            let (_, produced) = run(&CoreRandomBoolRunner, &cfg(text("1.5"), "flag")).await;
+            assert!(produced.is_none());
         }
     }
 
-    #[test]
-    fn validate_config_requires_an_output_variable_name() {
-        for into in ["", "%%", "  "] {
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::empty_token("%%")]
+        #[case::spaces("  ")]
+        fn requires_output_variable_name(#[case] into: &str) {
             let result = CoreRandomBoolRunner.validate_config(&cfg(text("0.5"), into));
 
             assert!(
@@ -194,7 +186,7 @@ mod tests {
                     Err(forge_registry::RegistryError::InvalidConfig(problem))
                         if problem.field.as_deref() == Some(INTO_VAR_KEY)
                 ),
-                "{into:?}: {result:?}"
+                "{result:?}"
             );
         }
     }

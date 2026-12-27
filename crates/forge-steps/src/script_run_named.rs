@@ -294,6 +294,7 @@ mod tests {
     use forge_test_support::{failure_message, verbatim_arg};
     use forge_types::Variant;
     use forge_types::{EventId, ScriptContract, ScriptId};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     const SECRET: &str = "sk-live-0123456789";
@@ -375,94 +376,125 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn named_script_exec_and_error_carry_script_identity_and_clear_inline_flag() {
-        let NamedRun {
-            exec,
-            error,
-            script_id,
-            ..
-        } = run_named("throw \"boom\";").await;
+    mod events {
+        use super::*;
 
-        let expected_id = script_id.to_string();
-        for ev in [
-            exec.expect("named run must emit script.exec"),
-            error.expect("failing named run must emit script.error"),
-        ] {
+        async fn failing_run_event(kind: &str) -> (Event, ScriptId) {
+            let NamedRun {
+                exec,
+                error,
+                script_id,
+                ..
+            } = run_named("throw \"boom\";").await;
+            let event = match kind {
+                "exec" => exec.expect("named run must emit script.exec"),
+                _ => error.expect("failing named run must emit script.error"),
+            };
+            (event, script_id)
+        }
+
+        #[rstest]
+        #[case::exec("exec")]
+        #[case::error("error")]
+        #[tokio::test]
+        async fn carry_resolved_script_identity(#[case] kind: &str) {
+            let (event, script_id) = failing_run_event(kind).await;
             assert_eq!(
-                ev.payload["script_id"].as_str(),
-                Some(expected_id.as_str()),
-                "named {} must carry the resolved script_id",
-                ev.kind
+                (
+                    event.payload["script_id"].as_str(),
+                    event.payload["script_name"].as_str()
+                ),
+                (Some(script_id.to_string().as_str()), Some("greet"))
             );
-            assert_eq!(
-                ev.payload["script_name"].as_str(),
-                Some("greet"),
-                "named {} must carry the resolved script_name",
-                ev.kind
-            );
-            assert_eq!(
-                ev.payload["is_inline"].as_bool(),
-                Some(false),
-                "named {} must flag is_inline=false",
-                ev.kind
-            );
+        }
+
+        #[rstest]
+        #[case::exec("exec")]
+        #[case::error("error")]
+        #[tokio::test]
+        async fn clear_inline_flag(#[case] kind: &str) {
+            let (event, _) = failing_run_event(kind).await;
+            assert_eq!(event.payload["is_inline"].as_bool(), Some(false));
         }
     }
 
-    #[tokio::test]
-    async fn named_failure_text_and_error_event_omit_the_script_body() {
-        let NamedRun { outcome, error, .. } =
-            run_named(&format!("let token = \"{SECRET}\"; let x = 1 / 0;")).await;
+    mod failure {
+        use super::*;
 
-        let message = failure_message(&outcome);
-        let payload = error
-            .expect("failing named run must emit script.error")
-            .payload;
-        assert_eq!(message.code(), &step_messages::SCRIPT_FAILED);
-        assert_eq!(verbatim_arg(message, "name"), Some("greet"));
-        assert!(detail_of(message).is_some_and(|d| d.starts_with("runtime error:")));
-        assert!(
-            !serde_json::to_string(message).unwrap().contains(SECRET)
-                && !payload.to_string().contains(SECRET),
-            "{message:?} / {payload}"
-        );
+        async fn failing_run() -> NamedRun {
+            run_named(&format!("let token = \"{SECRET}\"; let x = 1 / 0;")).await
+        }
+
+        #[tokio::test]
+        async fn step_message_names_script_with_runtime_detail() {
+            let NamedRun { outcome, .. } = failing_run().await;
+            let message = failure_message(&outcome);
+            assert_eq!(
+                (message.code(), verbatim_arg(message, "name")),
+                (&step_messages::SCRIPT_FAILED, Some("greet"))
+            );
+            assert!(detail_of(message).is_some_and(|d| d.starts_with("runtime error:")));
+        }
+
+        #[tokio::test]
+        async fn step_message_omits_script_body() {
+            let NamedRun { outcome, .. } = failing_run().await;
+            let message = failure_message(&outcome);
+            assert!(
+                !serde_json::to_string(message).unwrap().contains(SECRET),
+                "{message:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn error_event_omits_script_body() {
+            let NamedRun { error, .. } = failing_run().await;
+            let payload = error
+                .expect("failing named run must emit script.error")
+                .payload;
+            assert!(!payload.to_string().contains(SECRET), "{payload}");
+        }
     }
 
-    #[tokio::test]
-    async fn a_named_script_returning_a_map_stores_it_in_the_target_variable() {
-        let NamedRun { outcome, stack, .. } =
-            run_named_into(r#"#{name: "ana", tags: [1, 2]}"#, "result").await;
+    mod return_value {
+        use super::*;
 
-        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
-        assert_eq!(
-            stack.and_then(|s| s.get("result").cloned()),
-            Some(Variant::Object(std::collections::BTreeMap::from([
-                ("name".to_owned(), Variant::String("ana".to_owned())),
-                (
-                    "tags".to_owned(),
-                    Variant::Array(vec![Variant::Int(1), Variant::Int(2)])
-                ),
-            ])))
-        );
-    }
+        #[tokio::test]
+        async fn map_is_stored_in_target_variable() {
+            let NamedRun { stack, .. } =
+                run_named_into(r#"#{name: "ana", tags: [1, 2]}"#, "result").await;
 
-    #[tokio::test]
-    async fn a_named_script_returning_nothing_succeeds_without_touching_variables() {
-        let NamedRun { outcome, stack, .. } = run_named_into("let x = 1;", "result").await;
+            assert_eq!(
+                stack.and_then(|s| s.get("result").cloned()),
+                Some(Variant::Object(std::collections::BTreeMap::from([
+                    ("name".to_owned(), Variant::String("ana".to_owned())),
+                    (
+                        "tags".to_owned(),
+                        Variant::Array(vec![Variant::Int(1), Variant::Int(2)])
+                    ),
+                ])))
+            );
+        }
 
-        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
-        assert!(stack.is_none());
-    }
+        #[tokio::test]
+        async fn nothing_succeeds_without_touching_variables() {
+            let NamedRun { outcome, stack, .. } = run_named_into("let x = 1;", "result").await;
 
-    #[tokio::test]
-    async fn a_named_script_returning_an_unstorable_value_fails_the_step() {
-        let NamedRun { outcome, stack, .. } = run_named_into("[1, ()]", "result").await;
+            assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+            assert!(stack.is_none());
+        }
 
-        let message = failure_message(&outcome);
-        assert_eq!(message.code(), &step_messages::SCRIPT_FAILED);
-        assert_eq!(verbatim_arg(message, "name"), Some("greet"));
-        assert!(stack.is_none());
+        #[tokio::test]
+        async fn unstorable_value_fails_step_naming_script() {
+            let NamedRun { outcome, stack, .. } = run_named_into("[1, ()]", "result").await;
+
+            let message = failure_message(&outcome);
+            assert_eq!(
+                (message.code(), verbatim_arg(message, "name")),
+                (&step_messages::SCRIPT_FAILED, Some("greet"))
+            );
+            assert!(stack.is_none());
+        }
     }
 
     struct NamedScript {
@@ -598,95 +630,87 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::live(None, true)]
+    #[case::test_run(Some(forge_types::RehearsalKind::TestRun), false)]
+    #[case::replay(Some(forge_types::RehearsalKind::Replay), false)]
     #[tokio::test]
-    async fn only_a_live_run_adds_to_a_named_scripts_run_stats() {
-        for (rehearsal, recorded) in [
-            (None, true),
-            (Some(forge_types::RehearsalKind::TestRun), false),
-            (Some(forge_types::RehearsalKind::Replay), false),
-        ] {
-            let script = NamedScript::saved("1").await;
+    async fn run_stats_count_only_live_runs(
+        #[case] rehearsal: Option<forge_types::RehearsalKind>,
+        #[case] recorded: bool,
+    ) {
+        let script = NamedScript::saved("1").await;
 
-            assert_eq!(
-                script.recorded_after_one_run_of(rehearsal).await,
-                recorded,
-                "{rehearsal:?}"
-            );
+        assert_eq!(script.recorded_after_one_run_of(rehearsal).await, recorded);
+    }
+
+    mod name_lookup {
+        use super::*;
+
+        enum Removal {
+            Disabled,
+            Deleted,
+            Archived,
+            Uncompilable,
+        }
+
+        #[tokio::test]
+        async fn script_saved_after_boot_runs_without_reload() {
+            let script = NamedScript::saved("41 + 1").await;
+
+            assert_eq!(script.output().await, Some(Variant::Int(42)));
+        }
+
+        #[tokio::test]
+        async fn edit_saved_after_first_run_is_what_runs_next() {
+            let script = NamedScript::saved("1").await;
+            script.output().await;
+
+            script
+                .stored_with(|record| record.body = "2".to_owned())
+                .await;
+
+            assert_eq!(script.output().await, Some(Variant::Int(2)));
+        }
+
+        #[rstest]
+        #[case::disabled(Removal::Disabled)]
+        #[case::deleted(Removal::Deleted)]
+        #[case::archived(Removal::Archived)]
+        #[case::uncompilable(Removal::Uncompilable)]
+        #[tokio::test]
+        async fn stops_resolving_after_script_leaves_reach(#[case] removal: Removal) {
+            let script = NamedScript::saved("1").await;
+            script.output().await;
+
+            match removal {
+                Removal::Disabled => script.stored_with(|record| record.enabled = false).await,
+                Removal::Deleted => script
+                    .backend
+                    .commit_changes(&[forge_storage::StoreChange::DeleteScript(script.record.id)])
+                    .await
+                    .unwrap(),
+                Removal::Archived => {
+                    script
+                        .backend
+                        .script_repo()
+                        .archive_script(script.record.id)
+                        .await
+                        .unwrap();
+                }
+                Removal::Uncompilable => {
+                    script
+                        .stored_with(|record| record.body = "let = ;".to_owned())
+                        .await
+                }
+            }
+
+            script.assert_gone().await;
         }
     }
 
     #[tokio::test]
-    async fn a_script_saved_after_boot_runs_by_name_without_a_reload() {
-        let script = NamedScript::saved("41 + 1").await;
-
-        assert_eq!(script.output().await, Some(Variant::Int(42)));
-    }
-
-    #[tokio::test]
-    async fn an_edit_saved_after_the_first_run_is_what_runs_next() {
-        let script = NamedScript::saved("1").await;
-        script.output().await;
-
-        script
-            .stored_with(|record| record.body = "2".to_owned())
-            .await;
-
-        assert_eq!(script.output().await, Some(Variant::Int(2)));
-    }
-
-    #[tokio::test]
-    async fn a_script_disabled_after_its_first_run_stops_resolving_by_name() {
-        let script = NamedScript::saved("1").await;
-        script.output().await;
-
-        script.stored_with(|record| record.enabled = false).await;
-
-        script.assert_gone().await;
-    }
-
-    #[tokio::test]
-    async fn a_script_deleted_after_its_first_run_stops_resolving_by_name() {
-        let script = NamedScript::saved("1").await;
-        script.output().await;
-
-        script
-            .backend
-            .commit_changes(&[forge_storage::StoreChange::DeleteScript(script.record.id)])
-            .await
-            .unwrap();
-
-        script.assert_gone().await;
-    }
-
-    #[tokio::test]
-    async fn a_script_archived_after_its_first_run_stops_resolving_by_name() {
-        let script = NamedScript::saved("1").await;
-        script.output().await;
-
-        script
-            .backend
-            .script_repo()
-            .archive_script(script.record.id)
-            .await
-            .unwrap();
-
-        script.assert_gone().await;
-    }
-
-    #[tokio::test]
-    async fn a_saved_body_that_does_not_compile_stops_resolving_by_name() {
-        let script = NamedScript::saved("1").await;
-        script.output().await;
-
-        script
-            .stored_with(|record| record.body = "let = ;".to_owned())
-            .await;
-
-        script.assert_gone().await;
-    }
-
-    #[tokio::test]
-    async fn unreadable_script_storage_fails_as_a_storage_error_not_as_a_missing_script() {
+    async fn unreadable_storage_fails_as_storage_error_not_missing_script() {
         let mut repo = forge_storage::MockScriptRepo::new();
         repo.expect_get_by_name().returning(|_| {
             Err(forge_storage::StorageError::Connection {

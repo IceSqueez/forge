@@ -484,121 +484,128 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn scope_broadcaster_id_wins_without_consulting_globals() {
-        let stack = ArgStack::new().set(
-            "broadcaster_id".to_owned(),
-            Variant::String("chan-42".to_owned()),
-        );
-        let globals = FakeGlobals {
-            broadcaster: Some(Variant::String("other".to_owned())),
-            forbid_get: true,
-        };
-        assert_eq!(
-            resolve_broadcaster_id(&stack, &globals).await.unwrap(),
-            "chan-42"
-        );
-    }
+    mod broadcaster_id {
+        use super::*;
 
-    #[tokio::test]
-    async fn absent_from_scope_falls_back_to_named_global() {
-        let globals = FakeGlobals {
-            broadcaster: Some(Variant::String("chan-from-global".to_owned())),
-            forbid_get: false,
-        };
-        assert_eq!(
-            resolve_broadcaster_id(&ArgStack::new(), &globals)
-                .await
-                .unwrap(),
-            "chan-from-global"
-        );
-    }
-
-    #[tokio::test]
-    async fn absent_everywhere_uses_local_namespace() {
-        let globals = FakeGlobals {
-            broadcaster: None,
-            forbid_get: false,
-        };
-        assert_eq!(
-            resolve_broadcaster_id(&ArgStack::new(), &globals)
-                .await
-                .unwrap(),
-            "local"
-        );
-    }
-
-    #[tokio::test]
-    async fn unreadable_globals_are_an_error_not_the_local_namespace() {
-        let resolved = resolve_broadcaster_id(&ArgStack::new(), &UnreadableGlobals).await;
-
-        assert!(
-            matches!(resolved, Err(StorageError::Connection { .. })),
-            "{resolved:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_empty_broadcaster_in_scope_uses_the_local_namespace() {
-        let stack =
-            ArgStack::new().set("broadcaster_id".to_owned(), Variant::String(String::new()));
-        let globals = FakeGlobals {
-            broadcaster: Some(Variant::String("unused".to_owned())),
-            forbid_get: true,
-        };
-
-        assert_eq!(
-            resolve_broadcaster_id(&stack, &globals).await.unwrap(),
-            "local"
-        );
-    }
-
-    fn login_stack(login: &str) -> ArgStack {
-        ArgStack::new().set("user_login".to_owned(), Variant::String(login.to_owned()))
-    }
-
-    #[test]
-    fn user_login_is_trimmed_stripped_of_at_and_lowercased() {
-        for (template, stack, expected) in [
-            ("%user_login%", login_stack("@Name "), "name"),
-            ("%user_login%", login_stack("  @ MiXeD"), "mixed"),
-            ("%user_login%", login_stack("viewer"), "viewer"),
-            ("  @Literal  ", ArgStack::new(), "literal"),
-        ] {
+        #[tokio::test]
+        async fn scope_value_wins_without_consulting_globals() {
+            let stack = ArgStack::new().set(
+                "broadcaster_id".to_owned(),
+                Variant::String("chan-42".to_owned()),
+            );
+            let globals = FakeGlobals {
+                broadcaster: Some(Variant::String("other".to_owned())),
+                forbid_get: true,
+            };
             assert_eq!(
-                resolve_user_login(template, &stack).as_deref(),
-                Ok(expected),
-                "{template:?}"
+                resolve_broadcaster_id(&stack, &globals).await.unwrap(),
+                "chan-42"
+            );
+        }
+
+        #[tokio::test]
+        async fn falls_back_to_named_global_when_absent_from_scope() {
+            let globals = FakeGlobals {
+                broadcaster: Some(Variant::String("chan-from-global".to_owned())),
+                forbid_get: false,
+            };
+            assert_eq!(
+                resolve_broadcaster_id(&ArgStack::new(), &globals)
+                    .await
+                    .unwrap(),
+                "chan-from-global"
+            );
+        }
+
+        #[tokio::test]
+        async fn uses_local_namespace_when_absent_everywhere() {
+            let globals = FakeGlobals {
+                broadcaster: None,
+                forbid_get: false,
+            };
+            assert_eq!(
+                resolve_broadcaster_id(&ArgStack::new(), &globals)
+                    .await
+                    .unwrap(),
+                "local"
+            );
+        }
+
+        #[tokio::test]
+        async fn unreadable_globals_fail_instead_of_using_local_namespace() {
+            let resolved = resolve_broadcaster_id(&ArgStack::new(), &UnreadableGlobals).await;
+
+            assert!(
+                matches!(resolved, Err(StorageError::Connection { .. })),
+                "{resolved:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn empty_scope_value_uses_local_namespace() {
+            let stack =
+                ArgStack::new().set("broadcaster_id".to_owned(), Variant::String(String::new()));
+            let globals = FakeGlobals {
+                broadcaster: Some(Variant::String("unused".to_owned())),
+                forbid_get: true,
+            };
+
+            assert_eq!(
+                resolve_broadcaster_id(&stack, &globals).await.unwrap(),
+                "local"
             );
         }
     }
 
-    #[test]
-    fn user_login_fails_naming_the_variable_when_it_is_not_in_scope() {
-        let reason = resolve_user_login("%user_login%", &ArgStack::new()).unwrap_err();
-        assert_eq!(reason.code(), &crate::step_messages::USER_LOGIN_UNSET);
-        assert_eq!(
-            reason.arg("variable"),
-            Some(&forge_types::MessageArg::Verbatim(
-                forge_types::VerbatimText::new("user_login")
-            ))
-        );
-    }
+    mod user_login {
+        use super::*;
+        use rstest::rstest;
 
-    #[test]
-    fn user_login_that_resolves_to_nothing_fails() {
-        for (template, stack) in [
-            ("", ArgStack::new()),
-            ("   ", ArgStack::new()),
-            ("@", ArgStack::new()),
-            ("%user_login%", login_stack("")),
-            ("%user_login%", login_stack("  @  ")),
-        ] {
-            let reason = resolve_user_login(template, &stack).unwrap_err();
+        fn login_stack(login: &str) -> ArgStack {
+            ArgStack::new().set("user_login".to_owned(), Variant::String(login.to_owned()))
+        }
+
+        #[rstest]
+        #[case::trailing_space_after_at("%user_login%", login_stack("@Name "), "name")]
+        #[case::padded_at_with_mixed_case("%user_login%", login_stack("  @ MiXeD"), "mixed")]
+        #[case::plain("%user_login%", login_stack("viewer"), "viewer")]
+        #[case::literal_template("  @Literal  ", ArgStack::new(), "literal")]
+        fn is_normalized_to_bare_lowercase_login(
+            #[case] template: &str,
+            #[case] stack: ArgStack,
+            #[case] expected: &str,
+        ) {
             assert_eq!(
-                reason.code(),
-                &crate::step_messages::USER_LOGIN_EMPTY,
-                "{template:?}"
+                resolve_user_login(template, &stack).as_deref(),
+                Ok(expected)
+            );
+        }
+
+        #[test]
+        fn fails_naming_variable_when_not_in_scope() {
+            let reason = resolve_user_login("%user_login%", &ArgStack::new()).unwrap_err();
+            assert_eq!(reason.code(), &crate::step_messages::USER_LOGIN_UNSET);
+            assert_eq!(
+                reason.arg("variable"),
+                Some(&forge_types::MessageArg::Verbatim(
+                    forge_types::VerbatimText::new("user_login")
+                ))
+            );
+        }
+
+        #[rstest]
+        #[case::empty_template("", ArgStack::new())]
+        #[case::blank_template("   ", ArgStack::new())]
+        #[case::bare_at("@", ArgStack::new())]
+        #[case::empty_value("%user_login%", login_stack(""))]
+        #[case::at_only_value("%user_login%", login_stack("  @  "))]
+        fn fails_as_empty_when_resolving_to_nothing(
+            #[case] template: &str,
+            #[case] stack: ArgStack,
+        ) {
+            assert_eq!(
+                resolve_user_login(template, &stack).unwrap_err().code(),
+                &crate::step_messages::USER_LOGIN_EMPTY
             );
         }
     }

@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn increment_missing_key_reports_failed() {
+    async fn missing_key_reports_failed() {
         let globals = Arc::new(MapGlobals::default());
         let stack = ArgStack::new();
         let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);

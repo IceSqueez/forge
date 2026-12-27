@@ -168,288 +168,305 @@ async fn run(
     runner.execute(config, &ctx).await.0.outcome
 }
 
-#[tokio::test]
-async fn runs_the_target_actions_sub_actions_as_the_child_chain() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let target = target_with_steps(&["core.log.write", "twitch.chat.send_message"]);
-    let id = target.id;
-    repo.seed(target);
+mod child_chain {
+    use super::*;
 
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+    #[tokio::test]
+    async fn runs_target_steps_in_order() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let target = target_with_steps(&["core.log.write", "twitch.chat.send_message"]);
+        let id = target.id;
+        repo.seed(target);
 
-    assert!(matches!(outcome, SubActionOutcome::Success));
-    assert_eq!(executor.call_count(), 1);
-    assert_eq!(
-        executor.recorded_step_kinds(),
-        vec!["core.log.write", "twitch.chat.send_message"],
-    );
-}
-
-#[tokio::test]
-async fn inherit_args_default_passes_the_parent_arg_stack_to_the_child() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let target = target_with_steps(&["core.log.write"]);
-    let id = target.id;
-    repo.seed(target);
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let parent = stack_with(&[("user", "alice")]);
-    run(&runner, &cfg(&id.to_string()), &parent, &executor).await;
-
-    assert_eq!(
-        executor.recorded_args().get("user"),
-        Some(&Variant::String("alice".to_owned())),
-        "inherited child stack must carry the parent arg",
-    );
-}
-
-#[tokio::test]
-async fn inherit_args_false_starts_the_child_with_a_fresh_stack() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let target = target_with_steps(&["core.log.write"]);
-    let id = target.id;
-    repo.seed(target);
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let parent = stack_with(&[("user", "alice")]);
-    run(
-        &runner,
-        &cfg_inherit(&id.to_string(), false),
-        &parent,
-        &executor,
-    )
-    .await;
-
-    assert!(
-        executor.recorded_args().is_empty(),
-        "a non-inheriting child must not see any parent arg, got {:?}",
-        executor.recorded_args(),
-    );
-}
-
-enum Expect {
-    Success,
-    FailedExact(&'static str),
-}
-
-#[tokio::test]
-async fn child_signal_maps_to_the_sub_action_outcome() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let target = target_with_steps(&["core.log.write"]);
-    let id = target.id;
-    repo.seed(target);
-    let runner = CoreActionRunRunner::new(repo);
-
-    let cases = [
-        (ChainSignal::Completed, Expect::Success),
-        (ChainSignal::Stop(Default::default()), Expect::Success),
-        (ChainSignal::Break, Expect::Success),
-        (ChainSignal::Continue, Expect::Success),
-        (
-            ChainSignal::Error(forge_types::VerbatimText::new("boom").into()),
-            Expect::FailedExact("boom"),
-        ),
-        (
-            ChainSignal::Aborted,
-            Expect::FailedExact("core.action_run_cancelled"),
-        ),
-    ];
-
-    for (signal, expect) in cases {
-        let executor = MockChainExecutor::with_signal(signal.clone());
-        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
-        match expect {
-            Expect::Success => assert!(
-                matches!(outcome, SubActionOutcome::Success),
-                "{signal:?} should map to Success, got {outcome:?}",
-            ),
-            Expect::FailedExact(msg) => assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if m.code_or_text() == msg),
-                "{signal:?} should map to Failed({msg:?}), got {outcome:?}",
-            ),
-        }
-    }
-}
-
-#[tokio::test]
-async fn depth_exceeded_error_maps_to_failed_with_nesting_message() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let target = target_with_steps(&["core.log.write"]);
-    let id = target.id;
-    repo.seed(target);
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::depth_exceeded();
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
-
-    assert_eq!(
-        code_of(failure_message(&outcome)),
-        "core.action_nesting_too_deep"
-    );
-}
-
-#[tokio::test]
-async fn unknown_action_id_fails_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let missing = ActionId::new();
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let outcome = run(
-        &runner,
-        &cfg(&missing.to_string()),
-        &ArgStack::new(),
-        &executor,
-    )
-    .await;
-
-    let refusal = failure_message(&outcome);
-    assert_eq!(code_of(refusal), "core.unknown_action");
-    assert_eq!(
-        verbatim_arg(refusal, "action"),
-        Some(missing.to_string().as_str())
-    );
-    assert_eq!(
-        executor.call_count(),
-        0,
-        "an unknown target must short-circuit before the child chain",
-    );
-}
-
-#[tokio::test]
-async fn a_disabled_target_fails_naming_it_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let mut target = target_with_steps(&["core.log.write"]);
-    target.enabled = false;
-    let id = target.id;
-    repo.seed(target);
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
-
-    let refusal = failure_message(&outcome);
-    assert_eq!(code_of(refusal), "core.action_run_disabled");
-    assert_eq!(verbatim_arg(refusal, "action"), Some("target"));
-    assert_eq!(executor.call_count(), 0);
-}
-
-#[tokio::test]
-async fn unparseable_action_id_fails_without_running_a_child_chain() {
-    const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
-    let repo = std::sync::Arc::new(MemoryActions::default());
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let outcome = run(&runner, &cfg(SENTINEL), &ArgStack::new(), &executor).await;
-
-    let SubActionOutcome::Failed(msg) = outcome else {
-        panic!("an unparseable action_id must fail, got {outcome:?}");
-    };
-    assert_eq!(
-        msg,
-        forge_registry::plain_field_problem("core.action.run", "action_id", "config.unknown_entry"),
-        "the failure must name the field without echoing the value"
-    );
-    assert_eq!(executor.call_count(), 0);
-}
-
-#[tokio::test]
-async fn repo_lookup_error_fails_without_running_a_child_chain() {
-    let repo = std::sync::Arc::new(MemoryActions::failing_get());
-    let id = ActionId::new();
-
-    let runner = CoreActionRunRunner::new(repo);
-    let executor = MockChainExecutor::completing();
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
-
-    let refusal = failure_message(&outcome);
-    assert_eq!(code_of(refusal), "core.storage_failed");
-    assert!(refusal.detail().is_some());
-    assert_eq!(executor.call_count(), 0);
-}
-
-#[test]
-fn validate_config_accepts_a_non_empty_action_id() {
-    let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
-    assert!(
-        runner
-            .validate_config(&cfg("01ARZ3NDEKTSV4RRFFQ69G5FAV"))
-            .is_ok()
-    );
-}
-
-#[test]
-fn validate_config_rejects_empty_or_missing_action_id() {
-    let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
-    assert!(runner.validate_config(&cfg("")).is_err());
-    assert!(runner.validate_config(&SubActionConfig::new()).is_err());
-}
-
-#[tokio::test]
-async fn random_pick_target_runs_exactly_one_of_its_steps() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
-    target.execution_mode = ExecutionMode::RandomPick;
-    let id = target.id;
-    repo.seed(target);
-    let runner = CoreActionRunRunner::new(repo);
-
-    for _ in 0..20 {
+        let runner = CoreActionRunRunner::new(repo);
         let executor = MockChainExecutor::completing();
         let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+
         assert!(matches!(outcome, SubActionOutcome::Success));
-        let kinds = executor.recorded_step_kinds();
+        assert_eq!(executor.call_count(), 1);
         assert_eq!(
-            kinds.len(),
-            1,
-            "a random pick must run one step, ran {kinds:?}"
+            executor.recorded_step_kinds(),
+            vec!["core.log.write", "twitch.chat.send_message"],
         );
-        assert!(["step.a", "step.b", "step.c"].contains(&kinds[0].as_str()));
+    }
+
+    #[tokio::test]
+    async fn runs_concurrent_target_steps_as_one_sequential_chain() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
+        target.concurrent = true;
+        let id = target.id;
+        repo.seed(target);
+        let runner = CoreActionRunRunner::new(repo);
+
+        let executor = MockChainExecutor::completing();
+        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+
+        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+        assert_eq!(
+            (executor.call_count(), executor.recorded_step_kinds()),
+            (
+                1,
+                vec![
+                    "step.a".to_owned(),
+                    "step.b".to_owned(),
+                    "step.c".to_owned()
+                ]
+            ),
+            "a concurrent target must still run its steps as one sequential chain"
+        );
+    }
+
+    #[tokio::test]
+    async fn runs_one_step_of_random_pick_target() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
+        target.execution_mode = ExecutionMode::RandomPick;
+        let id = target.id;
+        repo.seed(target);
+        let runner = CoreActionRunRunner::new(repo);
+
+        for _ in 0..20 {
+            let executor = MockChainExecutor::completing();
+            let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+            assert!(matches!(outcome, SubActionOutcome::Success));
+            let kinds = executor.recorded_step_kinds();
+            assert_eq!(
+                kinds.len(),
+                1,
+                "a random pick must run one step, ran {kinds:?}"
+            );
+            assert!(["step.a", "step.b", "step.c"].contains(&kinds[0].as_str()));
+        }
+    }
+
+    #[tokio::test]
+    async fn succeeds_for_random_pick_target_without_steps() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let mut target = target_with_steps(&[]);
+        target.execution_mode = ExecutionMode::RandomPick;
+        let id = target.id;
+        repo.seed(target);
+        let runner = CoreActionRunRunner::new(repo);
+
+        let executor = MockChainExecutor::completing();
+        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
     }
 }
 
-#[tokio::test]
-async fn random_pick_target_without_steps_succeeds_as_a_no_op() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let mut target = target_with_steps(&[]);
-    target.execution_mode = ExecutionMode::RandomPick;
-    let id = target.id;
-    repo.seed(target);
-    let runner = CoreActionRunRunner::new(repo);
+mod inherit_args {
+    use super::*;
 
-    let executor = MockChainExecutor::completing();
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
-    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+    #[tokio::test]
+    async fn passes_parent_args_by_default() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let target = target_with_steps(&["core.log.write"]);
+        let id = target.id;
+        repo.seed(target);
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+        let parent = stack_with(&[("user", "alice")]);
+        run(&runner, &cfg(&id.to_string()), &parent, &executor).await;
+
+        assert_eq!(
+            executor.recorded_args().get("user"),
+            Some(&Variant::String("alice".to_owned())),
+            "inherited child stack must carry the parent arg",
+        );
+    }
+
+    #[tokio::test]
+    async fn starts_child_with_fresh_stack_when_off() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let target = target_with_steps(&["core.log.write"]);
+        let id = target.id;
+        repo.seed(target);
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+        let parent = stack_with(&[("user", "alice")]);
+        run(
+            &runner,
+            &cfg_inherit(&id.to_string(), false),
+            &parent,
+            &executor,
+        )
+        .await;
+
+        assert!(
+            executor.recorded_args().is_empty(),
+            "a non-inheriting child must not see any parent arg, got {:?}",
+            executor.recorded_args(),
+        );
+    }
 }
 
-#[tokio::test]
-async fn concurrent_target_runs_all_its_steps_as_one_child_chain_in_order() {
-    let repo = std::sync::Arc::new(MemoryActions::default());
-    let mut target = target_with_steps(&["step.a", "step.b", "step.c"]);
-    target.concurrent = true;
-    let id = target.id;
-    repo.seed(target);
-    let runner = CoreActionRunRunner::new(repo);
+mod child_signal {
+    use super::*;
+    use rstest::rstest;
 
-    let executor = MockChainExecutor::completing();
-    let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+    async fn outcome_for(signal: ChainSignal) -> SubActionOutcome {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let target = target_with_steps(&["core.log.write"]);
+        let id = target.id;
+        repo.seed(target);
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::with_signal(signal);
+        run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await
+    }
 
-    assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
-    assert_eq!(
-        (executor.call_count(), executor.recorded_step_kinds()),
-        (
-            1,
-            vec![
-                "step.a".to_owned(),
-                "step.b".to_owned(),
-                "step.c".to_owned()
-            ]
-        ),
-        "a concurrent target must still run its steps as one sequential chain"
-    );
+    #[rstest]
+    #[case::completed(ChainSignal::Completed)]
+    #[case::stop(ChainSignal::Stop(Default::default()))]
+    #[case::break_loop(ChainSignal::Break)]
+    #[case::continue_loop(ChainSignal::Continue)]
+    #[tokio::test]
+    async fn maps_to_success(#[case] signal: ChainSignal) {
+        assert_eq!(outcome_for(signal).await, SubActionOutcome::Success);
+    }
+
+    #[rstest]
+    #[case::error(ChainSignal::Error(forge_types::VerbatimText::new("boom").into()), "boom")]
+    #[case::aborted(ChainSignal::Aborted, "core.action_run_cancelled")]
+    #[tokio::test]
+    async fn maps_to_failure(#[case] signal: ChainSignal, #[case] expected: &str) {
+        let outcome = outcome_for(signal).await;
+
+        assert!(
+            matches!(&outcome, SubActionOutcome::Failed(m) if m.code_or_text() == expected),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn depth_exceeded_fails_as_nesting_too_deep() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let target = target_with_steps(&["core.log.write"]);
+        let id = target.id;
+        repo.seed(target);
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::depth_exceeded();
+        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+
+        assert_eq!(
+            code_of(failure_message(&outcome)),
+            "core.action_nesting_too_deep"
+        );
+    }
+}
+
+mod refusal {
+    use super::*;
+
+    #[tokio::test]
+    async fn unknown_id_fails_naming_it_without_running_child() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let missing = ActionId::new();
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+        let outcome = run(
+            &runner,
+            &cfg(&missing.to_string()),
+            &ArgStack::new(),
+            &executor,
+        )
+        .await;
+
+        let refusal = failure_message(&outcome);
+        assert_eq!(code_of(refusal), "core.unknown_action");
+        assert_eq!(
+            verbatim_arg(refusal, "action"),
+            Some(missing.to_string().as_str())
+        );
+        assert_eq!(
+            executor.call_count(),
+            0,
+            "an unknown target must short-circuit before the child chain",
+        );
+    }
+
+    #[tokio::test]
+    async fn disabled_target_fails_naming_it_without_running_child() {
+        let repo = std::sync::Arc::new(MemoryActions::default());
+        let mut target = target_with_steps(&["core.log.write"]);
+        target.enabled = false;
+        let id = target.id;
+        repo.seed(target);
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+
+        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+
+        let refusal = failure_message(&outcome);
+        assert_eq!(code_of(refusal), "core.action_run_disabled");
+        assert_eq!(verbatim_arg(refusal, "action"), Some("target"));
+        assert_eq!(executor.call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn unparseable_id_fails_naming_field_without_running_child() {
+        const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
+        let repo = std::sync::Arc::new(MemoryActions::default());
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+        let outcome = run(&runner, &cfg(SENTINEL), &ArgStack::new(), &executor).await;
+
+        let SubActionOutcome::Failed(msg) = outcome else {
+            panic!("an unparseable action_id must fail, got {outcome:?}");
+        };
+        assert_eq!(
+            msg,
+            forge_registry::plain_field_problem(
+                "core.action.run",
+                "action_id",
+                "config.unknown_entry"
+            ),
+            "the failure must name the field without echoing the value"
+        );
+        assert_eq!(executor.call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn lookup_error_fails_as_storage_failure_without_running_child() {
+        let repo = std::sync::Arc::new(MemoryActions::failing_get());
+        let id = ActionId::new();
+
+        let runner = CoreActionRunRunner::new(repo);
+        let executor = MockChainExecutor::completing();
+        let outcome = run(&runner, &cfg(&id.to_string()), &ArgStack::new(), &executor).await;
+
+        let refusal = failure_message(&outcome);
+        assert_eq!(code_of(refusal), "core.storage_failed");
+        assert!(refusal.detail().is_some());
+        assert_eq!(executor.call_count(), 0);
+    }
+}
+
+mod validate_config {
+    use super::*;
+    use rstest::rstest;
+
+    #[test]
+    fn accepts_action_id() {
+        let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
+        assert!(
+            runner
+                .validate_config(&cfg("01ARZ3NDEKTSV4RRFFQ69G5FAV"))
+                .is_ok()
+        );
+    }
+
+    #[rstest]
+    #[case::empty(cfg(""))]
+    #[case::missing(SubActionConfig::new())]
+    fn rejects_absent_action_id(#[case] config: SubActionConfig) {
+        let runner = CoreActionRunRunner::new(std::sync::Arc::new(MemoryActions::default()));
+
+        assert!(runner.validate_config(&config).is_err());
+    }
 }

@@ -182,6 +182,7 @@ mod tests {
     use forge_registry::FormField;
     use forge_registry::RegistryError;
     use forge_types::Variant;
+    use rstest::rstest;
 
     fn gate_disabling(ids: &[&'static str]) -> IntegrationGate {
         let gate = IntegrationGate::new();
@@ -231,182 +232,6 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_message_that_fills_in_blank_fails_and_sends_nothing() {
-        let args = ArgStack::new().set("reply".to_owned(), Variant::String(" \t ".to_owned()));
-        for template in ["%reply%", "  %reply%  "] {
-            let publisher = CapturingPublisher::default();
-            let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
-            let mut cfg = SubActionConfig::new();
-            cfg.insert("message".to_owned(), Variant::String(template.to_owned()));
-
-            let (telemetry, _) = ChatSendMessageRunner.execute(&cfg, &ctx).await;
-
-            assert!(
-                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::is_field_problem(reason, CHAT_SEND_MESSAGE_KEY, "config.required")),
-                "{template:?}: {:?}",
-                telemetry.outcome
-            );
-            assert!(sent_requests(&publisher).is_empty(), "{template:?}");
-        }
-    }
-
-    #[test]
-    fn the_gated_integration_is_the_resolved_send_target() {
-        let args = ArgStack::new().set("platform".to_owned(), Variant::String("kick".to_owned()));
-        for (target, expected) in [
-            (Some("youtube"), Some("youtube")),
-            (Some("%platform%"), Some("kick")),
-            (Some("  kick \t"), Some("kick")),
-            (Some("Twitch"), Some("twitch")),
-            (Some("myspace"), None),
-            (None, Some("twitch")),
-            (Some(""), None),
-            (Some("   "), None),
-        ] {
-            let resolved =
-                ChatSendMessageRunner.targeted_integration(&config_with_target(target), &args);
-            assert_eq!(
-                resolved,
-                expected.map(IntegrationId::new),
-                "target {target:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_blank_target_broadcasts_without_a_target_key_while_any_chat_platform_is_enabled() {
-        for (target, disabled) in [
-            ("", &[][..]),
-            ("  \t", &[][..]),
-            ("", &["twitch", "youtube"][..]),
-            (" ", &["youtube", "kick", "obs"][..]),
-        ] {
-            let (outcome, sent) = run_gated(Some(target), gate_disabling(disabled)).await;
-
-            assert_eq!(
-                outcome,
-                SubActionOutcome::Success,
-                "{target:?} {disabled:?}"
-            );
-            assert_eq!(sent.len(), 1, "{target:?} {disabled:?}");
-            assert!(
-                sent[0].get("target").is_none(),
-                "{target:?} {disabled:?} published {}",
-                sent[0]
-            );
-            assert_eq!(sent[0]["message"].as_str(), Some("hi"));
-        }
-    }
-
-    #[tokio::test]
-    async fn a_blank_target_fails_unsent_when_every_chat_platform_is_disabled() {
-        let (outcome, sent) =
-            run_gated(Some("  "), gate_disabling(&["twitch", "youtube", "kick"])).await;
-
-        assert_eq!(
-            outcome,
-            SubActionOutcome::Failed(MessageRef::new(NO_CHAT_PLATFORM_ENABLED).into())
-        );
-        assert!(sent.is_empty(), "published {sent:?}");
-    }
-
-    #[tokio::test]
-    async fn a_target_is_published_normalized() {
-        for (label, target, published) in [
-            ("a_padded_target_is_published_trimmed", "  kick \t", "kick"),
-            (
-                "a_mixed_case_target_is_published_normalized",
-                "Twitch",
-                "twitch",
-            ),
-        ] {
-            let (outcome, sent) = run_gated(Some(target), IntegrationGate::new()).await;
-
-            assert_eq!(outcome, SubActionOutcome::Success, "{label}");
-            assert_eq!(sent.len(), 1, "{label}");
-            assert_eq!(sent[0]["target"].as_str(), Some(published), "{label}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_unknown_target_fails_with_the_valid_targets_and_publishes_nothing() {
-        let (outcome, sent) = run_gated(Some("myspace"), IntegrationGate::new()).await;
-
-        assert_eq!(
-            outcome,
-            SubActionOutcome::Failed(unknown_chat_target_message("myspace").into())
-        );
-        assert!(sent.is_empty(), "published {sent:?}");
-    }
-
-    #[tokio::test]
-    async fn a_mixed_case_platform_argument_is_published_normalized() {
-        let publisher = CapturingPublisher::default();
-        let args = ArgStack::new().set("platform".to_owned(), Variant::String("Kick".to_owned()));
-        let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
-
-        let (telemetry, _) = ChatSendMessageRunner
-            .execute(&config_with_target(Some("%platform%")), &ctx)
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let sent = sent_requests(&publisher);
-        assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0]["target"].as_str(), Some("kick"));
-    }
-
-    #[tokio::test]
-    async fn a_mixed_case_target_naming_a_disabled_platform_keeps_the_disabled_outcome() {
-        let publisher = CapturingPublisher::default();
-        let gate = gate_disabling(&["twitch"]);
-        let executor = gated_leaf_executor(gate.clone(), CancelSignal::new());
-        let args = ArgStack::new();
-        let config = config_with_target(Some("Twitch"));
-        let ctx = RunContext {
-            arg_stack: &args,
-            index: 0,
-            parent_event_id: EventId::new(),
-            publisher: &publisher,
-            executor: &executor,
-            cancel: CancelSignal::new(),
-            control: ControlCell::new(),
-            telemetry: TelemetrySink::new(),
-        };
-        let owner = ChatSendMessageRunner.targeted_integration(&config, &args);
-
-        let (telemetry, _) = forge_integration_lifecycle::run_gated_step(
-            &gate,
-            owner.as_ref(),
-            &ctx,
-            "twitch.chat.send_message",
-            ChatSendMessageRunner.execute(&config, &ctx),
-        )
-        .await;
-
-        assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::IntegrationDisabled(IntegrationId::from_static("twitch"))
-        );
-        assert!(sent_requests(&publisher).is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_blank_target_broadcasts_when_the_executor_knows_no_integration_availability() {
-        let publisher = CapturingPublisher::default();
-        let args = ArgStack::new();
-        let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
-
-        let (telemetry, _) = ChatSendMessageRunner
-            .execute(&config_with_target(Some("")), &ctx)
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let sent = sent_requests(&publisher);
-        assert_eq!(sent.len(), 1);
-        assert!(sent[0].get("target").is_none(), "published {}", sent[0]);
-    }
-
     fn config_with_sender(sender: Option<Variant>) -> SubActionConfig {
         let mut cfg = config_with_target(Some("twitch"));
         if let Some(sender) = sender {
@@ -427,80 +252,262 @@ mod tests {
         (telemetry.outcome, sent_requests(&publisher))
     }
 
-    fn invalid_senders() -> [Variant; 4] {
-        [
-            Variant::String("Bot".to_owned()),
-            Variant::String(String::new()),
-            Variant::String("bot_only".to_owned()),
-            Variant::Int(1),
-        ]
+    mod message {
+        use super::*;
+
+        #[rstest]
+        #[case::bare_reference("%reply%")]
+        #[case::padded_reference("  %reply%  ")]
+        #[tokio::test]
+        async fn fails_unsent_when_it_interpolates_to_blank(#[case] template: &str) {
+            let args = ArgStack::new().set("reply".to_owned(), Variant::String(" \t ".to_owned()));
+            let publisher = CapturingPublisher::default();
+            let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
+            let mut cfg = SubActionConfig::new();
+            cfg.insert("message".to_owned(), Variant::String(template.to_owned()));
+
+            let (telemetry, _) = ChatSendMessageRunner.execute(&cfg, &ctx).await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(reason) if forge_test_support::is_field_problem(reason, CHAT_SEND_MESSAGE_KEY, "config.required")),
+                "{:?}",
+                telemetry.outcome
+            );
+            assert!(sent_requests(&publisher).is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn the_request_carries_the_sender_only_when_it_is_not_default() {
-        for (sender, published) in [
-            (None, None),
-            (Some("default"), None),
-            (Some("streamer"), Some("streamer")),
-            (Some("bot"), Some("bot")),
-        ] {
+    mod targeted_integration {
+        use super::*;
+
+        #[rstest]
+        #[case::named_platform(Some("youtube"), Some("youtube"))]
+        #[case::argument_reference(Some("%platform%"), Some("kick"))]
+        #[case::padded_name(Some("  kick \t"), Some("kick"))]
+        #[case::mixed_case_name(Some("Twitch"), Some("twitch"))]
+        #[case::unknown_name(Some("myspace"), None)]
+        #[case::absent_target(None, Some("twitch"))]
+        #[case::empty_target(Some(""), None)]
+        #[case::whitespace_target(Some("   "), None)]
+        fn is_resolved_send_target(#[case] target: Option<&str>, #[case] expected: Option<&str>) {
+            let args =
+                ArgStack::new().set("platform".to_owned(), Variant::String("kick".to_owned()));
+
+            let resolved =
+                ChatSendMessageRunner.targeted_integration(&config_with_target(target), &args);
+
+            assert_eq!(resolved, expected.map(IntegrationId::new));
+        }
+    }
+
+    mod blank_target {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_with_all_enabled("", &[])]
+        #[case::whitespace_with_all_enabled("  \t", &[])]
+        #[case::empty_with_only_kick_enabled("", &["twitch", "youtube"])]
+        #[case::space_with_only_twitch_enabled(" ", &["youtube", "kick", "obs"])]
+        #[tokio::test]
+        async fn broadcasts_without_target_key_when_any_chat_platform_is_enabled(
+            #[case] target: &str,
+            #[case] disabled: &[&'static str],
+        ) {
+            let (outcome, sent) = run_gated(Some(target), gate_disabling(disabled)).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0].get("target").is_none(), "published {}", sent[0]);
+            assert_eq!(sent[0]["message"].as_str(), Some("hi"));
+        }
+
+        #[tokio::test]
+        async fn fails_unsent_when_every_chat_platform_is_disabled() {
+            let (outcome, sent) =
+                run_gated(Some("  "), gate_disabling(&["twitch", "youtube", "kick"])).await;
+
+            assert_eq!(
+                outcome,
+                SubActionOutcome::Failed(MessageRef::new(NO_CHAT_PLATFORM_ENABLED).into())
+            );
+            assert!(sent.is_empty(), "published {sent:?}");
+        }
+
+        #[tokio::test]
+        async fn broadcasts_when_executor_knows_no_integration_availability() {
+            let publisher = CapturingPublisher::default();
+            let args = ArgStack::new();
+            let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
+
+            let (telemetry, _) = ChatSendMessageRunner
+                .execute(&config_with_target(Some("")), &ctx)
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let sent = sent_requests(&publisher);
+            assert_eq!(sent.len(), 1);
+            assert!(sent[0].get("target").is_none(), "published {}", sent[0]);
+        }
+    }
+
+    mod target {
+        use super::*;
+
+        #[rstest]
+        #[case::padded("  kick \t", "kick")]
+        #[case::mixed_case("Twitch", "twitch")]
+        #[tokio::test]
+        async fn is_published_normalized(#[case] target: &str, #[case] published: &str) {
+            let (outcome, sent) = run_gated(Some(target), IntegrationGate::new()).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0]["target"].as_str(), Some(published));
+        }
+
+        #[tokio::test]
+        async fn mixed_case_argument_value_is_published_normalized() {
+            let publisher = CapturingPublisher::default();
+            let args =
+                ArgStack::new().set("platform".to_owned(), Variant::String("Kick".to_owned()));
+            let ctx = RunContext::leaf(&args, 0, EventId::new(), &publisher);
+
+            let (telemetry, _) = ChatSendMessageRunner
+                .execute(&config_with_target(Some("%platform%")), &ctx)
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let sent = sent_requests(&publisher);
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0]["target"].as_str(), Some("kick"));
+        }
+
+        #[tokio::test]
+        async fn unknown_fails_unsent_naming_valid_targets() {
+            let (outcome, sent) = run_gated(Some("myspace"), IntegrationGate::new()).await;
+
+            assert_eq!(
+                outcome,
+                SubActionOutcome::Failed(unknown_chat_target_message("myspace").into())
+            );
+            assert!(sent.is_empty(), "published {sent:?}");
+        }
+
+        #[tokio::test]
+        async fn mixed_case_name_of_disabled_platform_keeps_disabled_outcome() {
+            let publisher = CapturingPublisher::default();
+            let gate = gate_disabling(&["twitch"]);
+            let executor = gated_leaf_executor(gate.clone(), CancelSignal::new());
+            let args = ArgStack::new();
+            let config = config_with_target(Some("Twitch"));
+            let ctx = RunContext {
+                arg_stack: &args,
+                index: 0,
+                parent_event_id: EventId::new(),
+                publisher: &publisher,
+                executor: &executor,
+                cancel: CancelSignal::new(),
+                control: ControlCell::new(),
+                telemetry: TelemetrySink::new(),
+            };
+            let owner = ChatSendMessageRunner.targeted_integration(&config, &args);
+
+            let (telemetry, _) = forge_integration_lifecycle::run_gated_step(
+                &gate,
+                owner.as_ref(),
+                &ctx,
+                "twitch.chat.send_message",
+                ChatSendMessageRunner.execute(&config, &ctx),
+            )
+            .await;
+
+            assert_eq!(
+                telemetry.outcome,
+                SubActionOutcome::IntegrationDisabled(IntegrationId::from_static("twitch"))
+            );
+            assert!(sent_requests(&publisher).is_empty());
+        }
+    }
+
+    mod sender {
+        use super::*;
+
+        #[rstest]
+        #[case::absent(None, None)]
+        #[case::default_choice(Some("default"), None)]
+        #[case::streamer(Some("streamer"), Some("streamer"))]
+        #[case::bot(Some("bot"), Some("bot"))]
+        #[tokio::test]
+        async fn is_published_only_when_not_default(
+            #[case] sender: Option<&str>,
+            #[case] published: Option<&str>,
+        ) {
             let (outcome, sent) =
                 run_with_sender(sender.map(|s| Variant::String(s.to_owned()))).await;
 
-            assert_eq!(outcome, SubActionOutcome::Success, "{sender:?}");
-            assert_eq!(sent.len(), 1, "{sender:?}");
+            assert_eq!(outcome, SubActionOutcome::Success);
+            assert_eq!(sent.len(), 1);
             assert_eq!(
                 sent[0].get(SENDER_FIELD).and_then(|v| v.as_str()),
                 published,
-                "{sender:?} published {}",
+                "published {}",
                 sent[0]
             );
         }
-    }
 
-    #[test]
-    fn validation_accepts_every_sender_choice_offered_by_the_form() {
-        let offered = ChatSendMessageRunner
-            .config_fields()
-            .into_iter()
-            .find_map(|field| match field {
-                FormField::Select { key, options, .. } if key == SENDER_FIELD => Some(options),
-                _ => None,
-            })
-            .unwrap();
-        for option in offered {
-            let config = config_with_sender(Some(Variant::String((*option).to_owned())));
+        #[rstest]
+        #[case::capitalized(Variant::String("Bot".to_owned()))]
+        #[case::empty(Variant::String(String::new()))]
+        #[case::unknown_choice(Variant::String("bot_only".to_owned()))]
+        #[case::non_string(Variant::Int(1))]
+        #[tokio::test]
+        async fn unknown_fails_unsent(#[case] sender: Variant) {
+            let (outcome, sent) = run_with_sender(Some(sender)).await;
+
             assert!(
-                ChatSendMessageRunner.validate_config(&config).is_ok(),
-                "{option}"
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
             );
+            assert!(sent.is_empty(), "published {sent:?}");
         }
     }
 
-    #[test]
-    fn validation_rejects_an_unknown_sender_on_the_sender_field() {
-        for sender in invalid_senders() {
+    mod validate_config {
+        use super::*;
+
+        #[test]
+        fn accepts_every_sender_offered_by_form() {
+            let offered = ChatSendMessageRunner
+                .config_fields()
+                .into_iter()
+                .find_map(|field| match field {
+                    FormField::Select { key, options, .. } if key == SENDER_FIELD => Some(options),
+                    _ => None,
+                })
+                .unwrap();
+            for option in offered {
+                let config = config_with_sender(Some(Variant::String((*option).to_owned())));
+                assert!(
+                    ChatSendMessageRunner.validate_config(&config).is_ok(),
+                    "{option}"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::capitalized(Variant::String("Bot".to_owned()))]
+        #[case::empty(Variant::String(String::new()))]
+        #[case::unknown_choice(Variant::String("bot_only".to_owned()))]
+        #[case::non_string(Variant::Int(1))]
+        fn rejects_unknown_sender_on_sender_field(#[case] sender: Variant) {
             let err = ChatSendMessageRunner
-                .validate_config(&config_with_sender(Some(sender.clone())))
+                .validate_config(&config_with_sender(Some(sender)))
                 .unwrap_err();
 
             assert!(
                 matches!(&err, RegistryError::InvalidConfig(problem) if problem.field.as_deref() == Some(SENDER_FIELD)),
-                "{sender:?} got {err:?}"
+                "{err:?}"
             );
-        }
-    }
-
-    #[tokio::test]
-    async fn an_unknown_sender_fails_the_run_and_publishes_nothing() {
-        for sender in invalid_senders() {
-            let (outcome, sent) = run_with_sender(Some(sender.clone())).await;
-
-            assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)),
-                "{sender:?} got {outcome:?}"
-            );
-            assert!(sent.is_empty(), "{sender:?} published {sent:?}");
         }
     }
 }

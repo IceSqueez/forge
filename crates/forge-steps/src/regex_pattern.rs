@@ -31,13 +31,14 @@ fn one_line_summary(error: &regex::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn problem(key: &str, pattern: &str) -> ConfigProblem {
         compiled_pattern(key, pattern).unwrap_err()
     }
 
     #[test]
-    fn a_valid_pattern_compiles() {
+    fn valid_pattern_compiles() {
         assert!(
             compiled_pattern("search", r"^\w+$")
                 .unwrap()
@@ -45,22 +46,28 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_syntax_error_is_reduced_to_its_one_line_reason_on_the_given_field() {
-        assert_eq!(
-            problem("search", "(ab"),
-            ConfigProblem::field(
-                "search",
-                ConfigReason::Coded(step_messages::regex_invalid("unclosed group"))
-            )
-        );
-    }
+    mod syntax_error {
+        use super::*;
 
-    #[test]
-    fn a_syntax_error_detail_drops_the_parse_error_banner_and_the_echoed_pattern() {
-        for pattern in ["(ab", "[a-", "a{2,1}", "(?P<x"] {
+        #[test]
+        fn is_reduced_to_one_line_reason_on_given_field() {
+            assert_eq!(
+                problem("search", "(ab"),
+                ConfigProblem::field(
+                    "search",
+                    ConfigReason::Coded(step_messages::regex_invalid("unclosed group"))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::unclosed_group("(ab")]
+        #[case::unclosed_class("[a-")]
+        #[case::inverted_repetition("a{2,1}")]
+        #[case::unclosed_name("(?P<x")]
+        fn detail_drops_parse_banner_with_echoed_pattern(#[case] pattern: &str) {
             let ConfigReason::Coded(message) = problem("pattern", pattern).reason else {
-                panic!("{pattern:?}: not a coded problem");
+                panic!("not a coded problem");
             };
             let detail = message.detail().unwrap().as_str();
             assert!(
@@ -68,13 +75,13 @@ mod tests {
                     && !detail.contains("regex parse error")
                     && !detail.starts_with(SYNTAX_DETAIL_PREFIX)
                     && !detail.is_empty(),
-                "{pattern:?}: {detail:?}"
+                "{detail:?}"
             );
         }
     }
 
     #[test]
-    fn a_size_limit_error_keeps_its_own_message() {
+    fn size_limit_error_keeps_its_own_message() {
         let error = regex::Error::CompiledTooBig(10);
 
         assert_eq!(one_line_summary(&error), error.to_string());

@@ -53,37 +53,39 @@ pub(super) fn glob_matches(pattern: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn glob_matches_table() {
-        let cases = [
-            ("*", "anything.txt", true),
-            ("", "anything.txt", true),
-            ("file.txt", "file.txt", true),
-            ("file.txt", "other.txt", false),
-            ("File", "file", false),
-            ("abcdef", "abc", false),
-            ("*.txt", "file.txt", true),
-            ("*.txt", "file.md", false),
-            ("file.*", "file.txt", true),
-            ("file.*", "other.txt", false),
-            ("a*b", "axxxb", true),
-            ("a*b", "ab", true),
-            ("a*b", "a", false),
-            ("a*b", "axbq", false),
-            ("a*b*c", "axbyc", true),
-            ("a*b*c", "axyc", false),
-            ("*mid*", "xxmidyy", true),
-            ("*mid*", "xxxyy", false),
-            ("f?le", "f?le", true),
-            ("f?le", "file", false),
-        ];
-        for (pattern, name, expected) in cases {
-            assert_eq!(
-                glob_matches(pattern, name),
-                expected,
-                "glob_matches({pattern:?}, {name:?})"
-            );
+    mod glob {
+        use super::*;
+
+        #[rstest]
+        #[case::star("*", "anything.txt")]
+        #[case::empty_pattern("", "anything.txt")]
+        #[case::exact("file.txt", "file.txt")]
+        #[case::star_prefix("*.txt", "file.txt")]
+        #[case::star_suffix("file.*", "file.txt")]
+        #[case::star_between("a*b", "axxxb")]
+        #[case::star_matching_nothing("a*b", "ab")]
+        #[case::two_stars("a*b*c", "axbyc")]
+        #[case::star_on_both_sides("*mid*", "xxmidyy")]
+        #[case::question_mark_literal("f?le", "f?le")]
+        fn matches_name(#[case] pattern: &str, #[case] name: &str) {
+            assert!(glob_matches(pattern, name));
+        }
+
+        #[rstest]
+        #[case::different_name("file.txt", "other.txt")]
+        #[case::case_differs("File", "file")]
+        #[case::name_shorter_than_pattern("abcdef", "abc")]
+        #[case::other_extension("*.txt", "file.md")]
+        #[case::other_stem("file.*", "other.txt")]
+        #[case::missing_tail("a*b", "a")]
+        #[case::trailing_extra("a*b", "axbq")]
+        #[case::missing_middle("a*b*c", "axyc")]
+        #[case::missing_infix("*mid*", "xxxyy")]
+        #[case::question_mark_not_wildcard("f?le", "file")]
+        fn rejects_name(#[case] pattern: &str, #[case] name: &str) {
+            assert!(!glob_matches(pattern, name));
         }
     }
 }

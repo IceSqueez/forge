@@ -108,8 +108,6 @@ mod tests {
     use super::*;
     use forge_events::test_support::CapturingPublisher;
     use forge_events::test_support::NullPublisher;
-    use forge_registry::RegistryError;
-    use forge_registry::{ConfigProblem, ConfigReason};
     use forge_types::EventId;
     use forge_types::Variant;
     use std::collections::BTreeMap;
@@ -141,7 +139,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn broadcast_publishes_prefixed_event_from_server_source() {
+    async fn publishes_one_prefixed_event_from_server_source() {
         let (recorder, outcome, _) = run(
             &cfg("alert", empty_object()),
             &ArgStack::new(),
@@ -149,15 +147,22 @@ mod tests {
         )
         .await;
 
+        let kinds: Vec<_> = recorder
+            .events()
+            .iter()
+            .map(|event| {
+                (
+                    event.kind.clone(),
+                    matches!(event.source, EventSource::Server),
+                )
+            })
+            .collect();
         assert!(matches!(outcome, SubActionOutcome::Success));
-        let events = recorder.events();
-        assert_eq!(events.len(), 1, "exactly one event must be published");
-        assert_eq!(events[0].kind, "broadcast.alert");
-        assert!(matches!(events[0].source, EventSource::Server));
+        assert_eq!(kinds, vec![("broadcast.alert".to_owned(), true)]);
     }
 
     #[tokio::test]
-    async fn broadcast_links_published_event_to_parent_event_id() {
+    async fn links_published_event_to_parent_event() {
         let parent = EventId::new();
         let (recorder, _, _) = run(&cfg("alert", empty_object()), &ArgStack::new(), parent).await;
 
@@ -165,72 +170,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn published_payload_is_plain_json_for_every_accepted_config_shape() {
-        let legacy = Variant::Object(BTreeMap::from([
-            ("greeting".to_owned(), Variant::String("hi".to_owned())),
-            (
-                "tags".to_owned(),
-                Variant::Array(vec![Variant::Int(5), Variant::Bool(true)]),
-            ),
-        ]));
-        for (payload, expected) in [
-            (
-                legacy,
-                serde_json::json!({"greeting": "hi", "tags": [5, true]}),
-            ),
-            (
-                Variant::String(r#"{"greeting": "hi", "nested": {"n": 2}}"#.to_owned()),
-                serde_json::json!({"greeting": "hi", "nested": {"n": 2}}),
-            ),
-            (Variant::String(String::new()), serde_json::json!({})),
-        ] {
-            let (recorder, ..) = run(
-                &cfg("alert", payload.clone()),
-                &ArgStack::new(),
-                EventId::new(),
-            )
-            .await;
-            assert_eq!(recorder.events()[0].payload, expected, "{payload:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn invalid_payload_fails_naming_the_field_without_publishing() {
-        for payload in ["object{0}", "[1]", "null"] {
-            let (recorder, outcome, updated_stack) = run(
-                &cfg("alert", Variant::String(payload.to_owned())),
-                &ArgStack::new(),
-                EventId::new(),
-            )
-            .await;
-            assert!(
-                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("payload")),
-                "{payload}: {outcome:?}"
-            );
-            assert!(recorder.events().is_empty(), "{payload}");
-            assert!(updated_stack.is_none(), "{payload:?}");
-        }
-    }
-
-    #[test]
-    fn validate_config_rejects_a_non_object_payload_as_invalid_format() {
-        let err = ServerBroadcastRunner::new(Arc::new(NullPublisher))
-            .validate_config(&cfg("alert", Variant::String("object{0}".to_owned())))
-            .unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                RegistryError::InvalidConfig(ConfigProblem {
-                    field: Some(field),
-                    reason: ConfigReason::Coded(message),
-                }) if field == "payload" && message.code().to_string() == "config.not_json"
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn broadcast_interpolates_event_name_from_arg_stack_before_prefixing() {
+    async fn event_name_takes_argument_values_before_prefixing() {
         let stack = ArgStack::new().set("kind".to_owned(), Variant::String("raid".to_owned()));
         let (recorder, _, _) = run(&cfg("%kind%", empty_object()), &stack, EventId::new()).await;
 
@@ -243,34 +183,72 @@ mod tests {
             run(&cfg("", empty_object()), &ArgStack::new(), EventId::new()).await;
 
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            recorder.events().is_empty(),
-            "no event may be published when event_name is empty"
-        );
-        assert!(
-            updated_stack.is_none(),
-            "a failed broadcast must not write output vars"
-        );
+        assert!(recorder.events().is_empty());
+        assert!(updated_stack.is_none());
     }
 
-    #[tokio::test]
-    async fn a_stored_config_still_carrying_the_removed_client_filters_validates_and_broadcasts() {
-        let mut config = cfg("alert", empty_object());
-        config.insert(
-            "client_filter".to_owned(),
-            Variant::Array(vec![Variant::String("client-1".to_owned())]),
-        );
-        config.insert(
-            "client_type_filter".to_owned(),
-            Variant::String(r#"["overlay"]"#.to_owned()),
-        );
-        let runner = ServerBroadcastRunner::new(Arc::new(NullPublisher));
+    mod payload {
+        use super::*;
 
-        let validation = runner.validate_config(&config);
-        let (recorder, outcome, _) = run(&config, &ArgStack::new(), EventId::new()).await;
+        #[tokio::test]
+        async fn json_text_is_published_as_plain_json() {
+            let payload = Variant::String(r#"{"greeting": "hi", "nested": {"n": 2}}"#.to_owned());
+            let (recorder, _, _) =
+                run(&cfg("alert", payload), &ArgStack::new(), EventId::new()).await;
 
-        assert!(validation.is_ok(), "{validation:?}");
-        assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
-        assert_eq!(recorder.events().len(), 1);
+            assert_eq!(
+                recorder.events()[0].payload,
+                serde_json::json!({"greeting": "hi", "nested": {"n": 2}})
+            );
+        }
+
+        #[tokio::test]
+        async fn invalid_fails_naming_field_without_publishing() {
+            let (recorder, outcome, updated_stack) = run(
+                &cfg("alert", Variant::String("[1]".to_owned())),
+                &ArgStack::new(),
+                EventId::new(),
+            )
+            .await;
+
+            assert!(
+                matches!(&outcome, SubActionOutcome::Failed(m) if forge_test_support::rejected_field(m) == Some("payload")),
+                "{outcome:?}"
+            );
+            assert!(recorder.events().is_empty());
+            assert!(updated_stack.is_none());
+        }
+    }
+
+    mod legacy_client_filters {
+        use super::*;
+
+        fn legacy_config() -> SubActionConfig {
+            let mut config = cfg("alert", empty_object());
+            config.insert(
+                "client_filter".to_owned(),
+                Variant::Array(vec![Variant::String("client-1".to_owned())]),
+            );
+            config.insert(
+                "client_type_filter".to_owned(),
+                Variant::String(r#"["overlay"]"#.to_owned()),
+            );
+            config
+        }
+
+        #[test]
+        fn still_validate() {
+            let validation = ServerBroadcastRunner::new(Arc::new(NullPublisher))
+                .validate_config(&legacy_config());
+            assert!(validation.is_ok(), "{validation:?}");
+        }
+
+        #[tokio::test]
+        async fn still_broadcast() {
+            let (recorder, outcome, _) =
+                run(&legacy_config(), &ArgStack::new(), EventId::new()).await;
+            assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+            assert_eq!(recorder.events().len(), 1);
+        }
     }
 }

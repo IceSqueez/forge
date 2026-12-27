@@ -4,13 +4,34 @@ use forge_steps::{
     CoreFileDeleteRunner, CoreFileListRunner, CoreFileReadRunner, CoreFileWriteRunner,
 };
 use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
+use rstest::rstest;
+use std::path::PathBuf;
 
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Read,
+    Write,
+    List,
+    Delete,
+}
+
+fn runner(step: Step, root: PathBuf) -> Box<dyn SubActionRunner> {
+    match step {
+        Step::Read => Box::new(CoreFileReadRunner::new(root)),
+        Step::Write => Box::new(CoreFileWriteRunner::new(root)),
+        Step::List => Box::new(CoreFileListRunner::new(root)),
+        Step::Delete => Box::new(CoreFileDeleteRunner::new(root)),
+    }
+}
+
+#[rstest]
 #[tokio::test]
-async fn every_file_step_fails_when_the_files_folder_cannot_be_created() {
+async fn step_fails_as_io_failure_when_files_folder_cannot_be_created(
+    #[values(Step::Read, Step::Write, Step::List, Step::Delete)] step: Step,
+) {
     let base = tempfile::tempdir().unwrap();
     let not_a_directory = base.path().join("plain-file");
     std::fs::write(&not_a_directory, "occupied").unwrap();
-    let unusable = not_a_directory.join("assets");
     let mut config = SubActionConfig::new();
     config.insert("path".to_owned(), Variant::String("note.txt".to_owned()));
     config.insert("content".to_owned(), Variant::String("hello".to_owned()));
@@ -18,33 +39,14 @@ async fn every_file_step_fails_when_the_files_folder_cannot_be_created() {
     let stack = ArgStack::new();
     let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
 
-    let outcomes = [
-        CoreFileReadRunner::new(unusable.clone())
-            .execute(&config, &ctx)
-            .await
-            .0
-            .outcome,
-        CoreFileWriteRunner::new(unusable.clone())
-            .execute(&config, &ctx)
-            .await
-            .0
-            .outcome,
-        CoreFileListRunner::new(unusable.clone())
-            .execute(&config, &ctx)
-            .await
-            .0
-            .outcome,
-        CoreFileDeleteRunner::new(unusable.clone())
-            .execute(&config, &ctx)
-            .await
-            .0
-            .outcome,
-    ];
+    let outcome = runner(step, not_a_directory.join("assets"))
+        .execute(&config, &ctx)
+        .await
+        .0
+        .outcome;
 
-    for outcome in outcomes {
-        assert!(
-            matches!(&outcome, SubActionOutcome::Failed(reason) if reason.code_or_text() == "core.file_io_failed"),
-            "{outcome:?}"
-        );
-    }
+    assert!(
+        matches!(&outcome, SubActionOutcome::Failed(reason) if reason.code_or_text() == "core.file_io_failed"),
+        "{outcome:?}"
+    );
 }

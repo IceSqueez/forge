@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regex_match_sets_flag_and_full_match_plus_group_captures() {
+    async fn match_writes_true_with_full_match_followed_by_groups() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("2026-06".to_owned()));
         cfg.insert(
@@ -199,7 +199,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regex_match_no_match_sets_false_and_empty_captures() {
+    async fn no_match_writes_false_with_empty_captures() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("abc".to_owned()));
         cfg.insert("pattern".to_owned(), Variant::String(r"\d+".to_owned()));
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regex_match_invalid_pattern_fails_without_panic() {
+    async fn invalid_pattern_fails_without_variables() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("abc".to_owned()));
         cfg.insert("pattern".to_owned(), Variant::String("(".to_owned()));
@@ -232,26 +232,34 @@ mod tests {
         SubActionConfig::from([("pattern".to_owned(), Variant::String(value.to_owned()))])
     }
 
-    #[test]
-    fn validate_config_reports_an_unparsable_pattern_as_a_format_problem_on_the_pattern() {
-        assert!(matches!(
-            pattern_problem(&pattern("(ab")),
-            Some(forge_registry::ConfigProblem {
-                field: Some(field),
-                reason: ConfigReason::Coded(message),
-            }) if field == "pattern" && message.code() == &crate::step_messages::REGEX_INVALID
-        ));
-    }
+    mod validate_config {
+        use super::*;
 
-    #[test]
-    fn validate_config_requires_a_pattern_and_accepts_a_parsable_one() {
-        assert_eq!(
-            pattern_problem(&SubActionConfig::new()),
-            Some(forge_registry::ConfigProblem::field(
-                "pattern",
-                ConfigReason::Required
-            ))
-        );
-        assert_eq!(pattern_problem(&pattern("(ab)+")), None);
+        #[test]
+        fn reports_unparsable_pattern_as_coded_problem_on_pattern() {
+            assert!(matches!(
+                pattern_problem(&pattern("(ab")),
+                Some(forge_registry::ConfigProblem {
+                    field: Some(field),
+                    reason: ConfigReason::Coded(message),
+                }) if field == "pattern" && message.code() == &crate::step_messages::REGEX_INVALID
+            ));
+        }
+
+        #[test]
+        fn requires_pattern() {
+            assert_eq!(
+                pattern_problem(&SubActionConfig::new()),
+                Some(forge_registry::ConfigProblem::field(
+                    "pattern",
+                    ConfigReason::Required
+                ))
+            );
+        }
+
+        #[test]
+        fn accepts_parsable_pattern() {
+            assert_eq!(pattern_problem(&pattern("(ab)+")), None);
+        }
     }
 }

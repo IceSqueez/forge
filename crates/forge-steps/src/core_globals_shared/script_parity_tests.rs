@@ -8,6 +8,7 @@ use forge_registry::{RunContext, SubActionRunner};
 use forge_script::{Engine, EngineConfig, ForgeApi, ScriptError};
 use forge_storage::GlobalsRepo;
 use forge_types::{ArgStack, EventId, SubActionConfig, SubActionOutcome, Variant};
+use rstest::rstest;
 
 use crate::core_globals_delete::CoreGlobalsDeleteRunner;
 use crate::core_globals_increment::CoreGlobalsIncrementRunner;
@@ -121,29 +122,25 @@ fn prior_state() -> Vec<(&'static str, Variant)> {
     ]
 }
 
-fn mutations() -> [Mutation; 5] {
-    [
-        Mutation::Set {
-            key: "score",
-            raw: "42",
-            literal: "42",
-        },
-        Mutation::Set {
-            key: "fresh",
-            raw: "hello",
-            literal: r#""hello""#,
-        },
-        Mutation::Increment {
-            key: "hits",
-            delta: 3,
-        },
-        Mutation::Increment {
-            key: "hits",
-            delta: -12,
-        },
-        Mutation::Delete { key: "temp" },
-    ]
-}
+const SET_EXISTING: Mutation = Mutation::Set {
+    key: "score",
+    raw: "42",
+    literal: "42",
+};
+const SET_FRESH: Mutation = Mutation::Set {
+    key: "fresh",
+    raw: "hello",
+    literal: r#""hello""#,
+};
+const INCREMENT_UP: Mutation = Mutation::Increment {
+    key: "hits",
+    delta: 3,
+};
+const INCREMENT_BELOW_ZERO: Mutation = Mutation::Increment {
+    key: "hits",
+    delta: -12,
+};
+const DELETE: Mutation = Mutation::Delete { key: "temp" };
 
 async fn events_from_both_paths(mutation: Mutation, cause: EventId) -> (Vec<Event>, Vec<Event>) {
     let script_publisher = Arc::new(CapturingPublisher::default());
@@ -164,47 +161,72 @@ async fn events_from_both_paths(mutation: Mutation, cause: EventId) -> (Vec<Even
     (script_publisher.events(), runner_publisher.events())
 }
 
+#[rstest]
+#[case::set_existing(SET_EXISTING)]
+#[case::set_fresh(SET_FRESH)]
+#[case::increment_up(INCREMENT_UP)]
+#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::delete(DELETE)]
 #[tokio::test]
-async fn a_script_and_a_sub_action_publish_the_same_kind_and_payload() {
-    for mutation in mutations() {
-        let (script, runner) = events_from_both_paths(mutation, EventId::new()).await;
+async fn both_paths_publish_same_kind_and_payload(#[case] mutation: Mutation) {
+    let (script, runner) = events_from_both_paths(mutation, EventId::new()).await;
 
-        let shape = |events: &[Event]| -> Vec<(String, serde_json::Value)> {
-            events
-                .iter()
-                .map(|event| (event.kind.clone(), event.payload.clone()))
-                .collect()
-        };
-        assert_eq!(shape(&script).len(), 1, "{mutation:?}");
-        assert_eq!(shape(&script), shape(&runner), "{mutation:?}");
+    let shape = |events: &[Event]| -> Vec<(String, serde_json::Value)> {
+        events
+            .iter()
+            .map(|event| (event.kind.clone(), event.payload.clone()))
+            .collect()
+    };
+    assert_eq!(shape(&script).len(), 1);
+    assert_eq!(shape(&script), shape(&runner));
+}
+
+#[rstest]
+#[case::set_existing(SET_EXISTING)]
+#[case::set_fresh(SET_FRESH)]
+#[case::increment_up(INCREMENT_UP)]
+#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::delete(DELETE)]
+#[tokio::test]
+async fn script_path_publishes_rhai_source(#[case] mutation: Mutation) {
+    let (script, _) = events_from_both_paths(mutation, EventId::new()).await;
+
+    let sources: Vec<_> = script.iter().map(|e| e.source).collect();
+    assert_eq!(sources, [EventSource::Rhai]);
+}
+
+#[rstest]
+#[case::set_existing(SET_EXISTING)]
+#[case::set_fresh(SET_FRESH)]
+#[case::increment_up(INCREMENT_UP)]
+#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::delete(DELETE)]
+#[tokio::test]
+async fn sub_action_path_publishes_core_source(#[case] mutation: Mutation) {
+    let (_, runner) = events_from_both_paths(mutation, EventId::new()).await;
+
+    let sources: Vec<_> = runner.iter().map(|e| e.source).collect();
+    assert_eq!(sources, [EventSource::Core]);
+}
+
+#[rstest]
+#[case::set_existing(SET_EXISTING)]
+#[case::set_fresh(SET_FRESH)]
+#[case::increment_up(INCREMENT_UP)]
+#[case::increment_below_zero(INCREMENT_BELOW_ZERO)]
+#[case::delete(DELETE)]
+#[tokio::test]
+async fn both_paths_publish_triggering_event_as_cause(#[case] mutation: Mutation) {
+    let cause = EventId::new();
+    let (script, runner) = events_from_both_paths(mutation, cause).await;
+
+    for event in script.iter().chain(&runner) {
+        assert_eq!(event.caused_by, Some(cause));
     }
 }
 
 #[tokio::test]
-async fn a_script_mutation_is_sourced_rhai_and_a_sub_action_mutation_core() {
-    for mutation in mutations() {
-        let (script, runner) = events_from_both_paths(mutation, EventId::new()).await;
-
-        let sources = |events: &[Event]| events.iter().map(|e| e.source).collect::<Vec<_>>();
-        assert_eq!(sources(&script), [EventSource::Rhai], "{mutation:?}");
-        assert_eq!(sources(&runner), [EventSource::Core], "{mutation:?}");
-    }
-}
-
-#[tokio::test]
-async fn both_paths_publish_the_triggering_event_as_cause() {
-    for mutation in mutations() {
-        let cause = EventId::new();
-        let (script, runner) = events_from_both_paths(mutation, cause).await;
-
-        for event in script.iter().chain(&runner) {
-            assert_eq!(event.caused_by, Some(cause), "{mutation:?}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_script_deleting_a_missing_key_returns_false_and_publishes_nothing() {
+async fn script_delete_of_missing_key_returns_false_without_publishing() {
     let publisher = Arc::new(CapturingPublisher::default());
 
     let deleted = Mutation::Delete { key: "ghost" }
@@ -221,7 +243,7 @@ async fn a_script_deleting_a_missing_key_returns_false_and_publishes_nothing() {
 }
 
 #[tokio::test]
-async fn a_sub_action_deleting_a_missing_key_succeeds_and_publishes_nothing() {
+async fn sub_action_delete_of_missing_key_succeeds_without_publishing() {
     let publisher = CapturingPublisher::default();
 
     let outcome = Mutation::Delete { key: "ghost" }

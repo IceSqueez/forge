@@ -95,6 +95,7 @@ mod tests {
     use crate::test_support::MapGlobals;
     use forge_events::test_support::CapturingPublisher;
     use forge_test_support::failure_message;
+    use rstest::rstest;
 
     use forge_events::test_support::NullPublisher;
     use forge_types::EventId;
@@ -113,44 +114,41 @@ mod tests {
         runner.execute(config, &ctx).await.0.outcome
     }
 
+    #[rstest]
+    #[case::true_to_false(true, false)]
+    #[case::false_to_true(false, true)]
     #[tokio::test]
-    async fn toggle_flips_bool_in_both_directions() {
-        for (start, flipped) in [(true, false), (false, true)] {
-            let globals = Arc::new(MapGlobals::with([("flag", Variant::Bool(start))]));
-            let outcome = run(globals.clone(), &cfg("flag")).await;
-            assert!(matches!(outcome, SubActionOutcome::Success));
-            assert_eq!(
-                globals.snapshot("flag"),
-                Some(Variant::Bool(flipped)),
-                "{start} should flip to {flipped}"
-            );
-        }
+    async fn flips_bool(#[case] start: bool, #[case] flipped: bool) {
+        let globals = Arc::new(MapGlobals::with([("flag", Variant::Bool(start))]));
+
+        let outcome = run(globals.clone(), &cfg("flag")).await;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(globals.snapshot("flag"), Some(Variant::Bool(flipped)));
     }
 
     #[tokio::test]
-    async fn toggle_missing_key_reports_failed() {
+    async fn missing_key_reports_failed() {
         let globals = Arc::new(MapGlobals::default());
         let outcome = run(globals, &cfg("ghost")).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 
+    #[rstest]
+    #[case::persisted(true)]
+    #[case::session(false)]
     #[tokio::test]
-    async fn toggle_preserves_the_stored_persisted_flag() {
-        for flag in [true, false] {
-            let globals = Arc::new(MapGlobals::seeded([("flag", Variant::Bool(true), flag)]));
-            let outcome = run(globals.clone(), &cfg("flag")).await;
-            assert!(matches!(outcome, SubActionOutcome::Success));
-            assert_eq!(globals.snapshot("flag"), Some(Variant::Bool(false)));
-            assert_eq!(
-                globals.persisted_flag("flag"),
-                Some(flag),
-                "persisted flag must survive the toggle (was {flag})"
-            );
-        }
+    async fn keeps_stored_persisted_flag(#[case] flag: bool) {
+        let globals = Arc::new(MapGlobals::seeded([("flag", Variant::Bool(true), flag)]));
+
+        let outcome = run(globals.clone(), &cfg("flag")).await;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(globals.persisted_flag("flag"), Some(flag));
     }
 
     #[tokio::test]
-    async fn toggle_non_bool_global_reports_failed_naming_the_type() {
+    async fn non_bool_global_fails_naming_its_type() {
         let globals = Arc::new(MapGlobals::with([("flag", Variant::Int(7))]));
         let outcome = run(globals.clone(), &cfg("flag")).await;
         let reason = failure_message(&outcome);
@@ -161,32 +159,33 @@ mod tests {
                 forge_types::VariantKind::Int
             ))
         );
-        assert_eq!(
-            globals.snapshot("flag"),
-            Some(Variant::Int(7)),
-            "value must be untouched on failure"
-        );
+        assert_eq!(globals.snapshot("flag"), Some(Variant::Int(7)));
     }
 
+    #[rstest]
+    #[case::true_to_false(true, false)]
+    #[case::false_to_true(false, true)]
     #[tokio::test]
-    async fn toggle_runner_emits_global_toggled_with_both_bools() {
-        for (start, flipped) in [(true, false), (false, true)] {
-            let globals = Arc::new(MapGlobals::with([("flag", Variant::Bool(start))]));
-            let publisher = CapturingPublisher::default();
-            let parent = EventId::new();
-            let stack = ArgStack::new();
-            let ctx = RunContext::leaf(&stack, 0, parent, &publisher);
-            let runner = CoreGlobalsToggleRunner::new(globals);
-            let outcome = runner.execute(&cfg("flag"), &ctx).await.0.outcome;
+    async fn publishes_toggled_with_previous_and_new_value(
+        #[case] start: bool,
+        #[case] flipped: bool,
+    ) {
+        let globals = Arc::new(MapGlobals::with([("flag", Variant::Bool(start))]));
+        let publisher = CapturingPublisher::default();
+        let parent = EventId::new();
+        let stack = ArgStack::new();
+        let ctx = RunContext::leaf(&stack, 0, parent, &publisher);
+        let runner = CoreGlobalsToggleRunner::new(globals);
 
-            assert!(matches!(outcome, SubActionOutcome::Success));
-            let captured = publisher.events();
-            let ev = &captured[0];
-            assert_eq!(ev.kind, "global.toggled");
-            assert_eq!(ev.caused_by, Some(parent));
-            assert_eq!(ev.payload["key"], "flag");
-            assert_eq!(ev.payload["new_value"].as_bool(), Some(flipped));
-            assert_eq!(ev.payload["prev_value"].as_bool(), Some(start));
-        }
+        let outcome = runner.execute(&cfg("flag"), &ctx).await.0.outcome;
+
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        let captured = publisher.events();
+        let ev = &captured[0];
+        assert_eq!(ev.kind, "global.toggled");
+        assert_eq!(ev.caused_by, Some(parent));
+        assert_eq!(ev.payload["key"], "flag");
+        assert_eq!(ev.payload["new_value"].as_bool(), Some(flipped));
+        assert_eq!(ev.payload["prev_value"].as_bool(), Some(start));
     }
 }

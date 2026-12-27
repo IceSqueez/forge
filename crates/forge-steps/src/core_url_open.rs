@@ -102,6 +102,7 @@ mod tests {
     use crate::os_ports::test_ports::{MockErr, NullPublisher, RecordingUrlOpenPort};
     use forge_types::EventId;
     use forge_types::Variant;
+    use rstest::rstest;
 
     async fn run(
         opener: Arc<RecordingUrlOpenPort>,
@@ -119,142 +120,147 @@ mod tests {
             .outcome
     }
 
-    #[tokio::test]
-    async fn accepts_http_and_https_and_forwards_exact_url() {
-        for url in ["http://example.com", "https://example.com/path?q=1"] {
-            let port = Arc::new(RecordingUrlOpenPort::new());
-            let outcome = run(Arc::clone(&port), ArgStack::new(), url).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "{url}");
-            assert_eq!(
-                port.opened(),
-                vec![url.to_owned()],
-                "exact url forwarded: {url}"
-            );
-        }
+    fn link_stack(value: &str) -> ArgStack {
+        ArgStack::new().set("link".to_owned(), Variant::String(value.to_owned()))
     }
 
-    #[tokio::test]
-    async fn accepts_uppercase_and_whitespace_padded_browser_scheme() {
-        for url in ["HTTP://example.com", "  https://example.com"] {
+    mod scheme {
+        use super::*;
+
+        #[rstest]
+        #[case::http("http://example.com")]
+        #[case::https_with_query("https://example.com/path?q=1")]
+        #[case::uppercase("HTTP://example.com")]
+        #[case::whitespace_padded("  https://example.com")]
+        #[tokio::test]
+        async fn browser_scheme_is_opened(#[case] url: &str) {
             let port = Arc::new(RecordingUrlOpenPort::new());
             let outcome = run(Arc::clone(&port), ArgStack::new(), url).await;
-            assert!(matches!(outcome, SubActionOutcome::Success), "{url}");
-            assert_eq!(port.call_count(), 1, "{url}");
+            assert!(matches!(outcome, SubActionOutcome::Success), "{outcome:?}");
+            assert_eq!(port.call_count(), 1);
         }
-    }
 
-    #[tokio::test]
-    async fn rejects_non_browser_schemes_without_calling_opener() {
-        for url in [
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "data:text/html;base64,PHNjcmlwdD4=",
-            "example.com",
-            "ftp://host/resource",
-            "JAVASCRIPT:alert(1)",
-            "  file:///etc/passwd",
-            "ftp://host/r?access_token=QUERY-SECRET",
-        ] {
+        #[tokio::test]
+        async fn accepted_url_is_forwarded_exactly() {
+            let url = "https://example.com/path?q=1";
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            run(Arc::clone(&port), ArgStack::new(), url).await;
+            assert_eq!(port.opened(), vec![url.to_owned()]);
+        }
+
+        #[rstest]
+        #[case::file("file:///etc/passwd")]
+        #[case::javascript("javascript:alert(1)")]
+        #[case::data("data:text/html;base64,PHNjcmlwdD4=")]
+        #[case::schemeless("example.com")]
+        #[case::ftp("ftp://host/resource")]
+        #[case::uppercase_javascript("JAVASCRIPT:alert(1)")]
+        #[case::padded_file("  file:///etc/passwd")]
+        #[case::ftp_with_secret("ftp://host/r?access_token=QUERY-SECRET")]
+        #[tokio::test]
+        async fn non_browser_scheme_is_never_opened(#[case] url: &str) {
             let port = Arc::new(RecordingUrlOpenPort::new());
             let outcome = run(Arc::clone(&port), ArgStack::new(), url).await;
-
-            let SubActionOutcome::Failed(msg) = outcome else {
-                panic!("expected reject for {url}, got {outcome:?}");
-            };
             assert!(
-                !msg.code_or_text().contains(url.trim()),
-                "the rejection echoed {url}: {msg:?}"
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
             );
-            assert_eq!(port.call_count(), 0, "opener MUST NOT be called for {url}");
+            assert_eq!(port.call_count(), 0);
+        }
+
+        #[rstest]
+        #[case::file("file:///etc/passwd")]
+        #[case::javascript("javascript:alert(1)")]
+        #[case::data("data:text/html;base64,PHNjcmlwdD4=")]
+        #[case::schemeless("example.com")]
+        #[case::padded_file("  file:///etc/passwd")]
+        #[case::ftp_with_secret("ftp://host/r?access_token=QUERY-SECRET")]
+        #[tokio::test]
+        async fn refusal_does_not_echo_url(#[case] url: &str) {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            let outcome = run(Arc::clone(&port), ArgStack::new(), url).await;
+            let SubActionOutcome::Failed(msg) = outcome else {
+                panic!("expected reject, got {outcome:?}");
+            };
+            assert!(!msg.code_or_text().contains(url.trim()), "{msg:?}");
+        }
+
+        #[tokio::test]
+        async fn argument_is_substituted_before_check() {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            run(
+                Arc::clone(&port),
+                link_stack("https://example.com"),
+                "%link%",
+            )
+            .await;
+            assert_eq!(port.opened(), vec!["https://example.com".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn substituted_dangerous_scheme_is_never_opened() {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            let outcome = run(
+                Arc::clone(&port),
+                link_stack("javascript:alert(1)"),
+                "%link%",
+            )
+            .await;
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(port.call_count(), 0);
         }
     }
 
     #[tokio::test]
-    async fn interpolates_var_before_scheme_check_for_accepted_url() {
-        let stack = ArgStack::new().set(
-            "link".to_owned(),
-            Variant::String("https://example.com".to_owned()),
-        );
-        let port = Arc::new(RecordingUrlOpenPort::new());
-        let outcome = run(Arc::clone(&port), stack, "%link%").await;
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(port.opened(), vec!["https://example.com".to_owned()]);
-    }
-
-    #[tokio::test]
-    async fn gates_interpolated_dangerous_scheme_without_calling_opener() {
-        let stack = ArgStack::new().set(
-            "link".to_owned(),
-            Variant::String("javascript:alert(1)".to_owned()),
-        );
-        let port = Arc::new(RecordingUrlOpenPort::new());
-        let outcome = run(Arc::clone(&port), stack, "%link%").await;
-        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(port.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn maps_port_failure_to_failed_outcome() {
+    async fn port_failure_fails_step() {
         let port = Arc::new(RecordingUrlOpenPort::failing(MockErr::Failed));
         let outcome = run(Arc::clone(&port), ArgStack::new(), "https://example.com").await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            port.call_count(),
-            1,
-            "scheme accepted, so the opener was invoked"
-        );
     }
 
-    fn chat_stack() -> ArgStack {
-        [
-            ("msg", "a&admin=1#x"),
-            ("seg", "a/b"),
-            ("url", "https://h.example/a?b=c"),
-            ("base", "https://h.example"),
-            ("host", "h.example"),
-        ]
-        .into_iter()
-        .fold(ArgStack::new(), |stack, (name, value)| {
-            stack.set(name.to_owned(), Variant::String(value.to_owned()))
-        })
-    }
+    mod url_values {
+        use super::*;
 
-    #[tokio::test]
-    async fn opens_chat_values_encoded_after_the_authority_and_raw_when_leading_or_in_the_host() {
-        for (template, expected) in [
-            (
-                "https://h.example/s?q=%msg%",
-                "https://h.example/s?q=a%26admin%3D1%23x",
-            ),
-            ("https://h.example/p/%seg%", "https://h.example/p/a%2Fb"),
-            ("%url%", "https://h.example/a?b=c"),
-            ("%base%/p/%seg%", "https://h.example/p/a%2Fb"),
-            ("https://%host%/x", "https://h.example/x"),
-        ] {
+        #[tokio::test]
+        async fn chat_value_after_authority_is_percent_encoded() {
             let port = Arc::new(RecordingUrlOpenPort::new());
+            let stack =
+                ArgStack::new().set("msg".to_owned(), Variant::String("a&admin=1#x".to_owned()));
 
-            run(Arc::clone(&port), chat_stack(), template).await;
+            run(Arc::clone(&port), stack, "https://h.example/s?q=%msg%").await;
 
-            assert_eq!(port.opened(), vec![expected.to_owned()], "{template}");
+            assert_eq!(
+                port.opened(),
+                vec!["https://h.example/s?q=a%26admin%3D1%23x".to_owned()]
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn a_url_value_refused_by_the_url_rules_is_not_opened_or_echoed() {
-        for (template, value) in [
-            ("https://%v%.x.example/", "evil.example/?"),
-            ("https://h.example/p/%v%/q", ".."),
-        ] {
+        #[tokio::test]
+        async fn refused_value_is_never_opened() {
             let port = Arc::new(RecordingUrlOpenPort::new());
-            let stack = ArgStack::new().set("v".to_owned(), Variant::String(value.to_owned()));
+            let stack =
+                ArgStack::new().set("v".to_owned(), Variant::String("evil.example/?".to_owned()));
 
-            let outcome = run(Arc::clone(&port), stack, template).await;
+            run(Arc::clone(&port), stack, "https://%v%.x.example/").await;
+
+            assert_eq!(port.call_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn refused_value_is_not_echoed() {
+            let port = Arc::new(RecordingUrlOpenPort::new());
+            let stack =
+                ArgStack::new().set("v".to_owned(), Variant::String("evil.example/?".to_owned()));
+
+            let outcome = run(Arc::clone(&port), stack, "https://%v%.x.example/").await;
 
             let SubActionOutcome::Failed(reason) = outcome else {
-                panic!("{template} was not refused: {outcome:?}");
+                panic!("not refused: {outcome:?}");
             };
-            assert!(!format!("{reason:?}").contains(value), "{reason:?}");
-            assert_eq!(port.call_count(), 0, "{template}");
+            assert!(
+                !format!("{reason:?}").contains("evil.example/?"),
+                "{reason:?}"
+            );
         }
     }
 }

@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replace_literal_is_case_insensitive_when_flag_unset() {
+    async fn literal_ignores_case_when_flag_unset() {
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "source".to_owned(),
@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replace_literal_dollar_in_replacement_is_not_a_capture_reference() {
+    async fn literal_keeps_dollar_in_replacement_verbatim() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("price".to_owned()));
         cfg.insert("search".to_owned(), Variant::String("price".to_owned()));
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replace_regex_mode_expands_dollar_group_references() {
+    async fn regex_expands_dollar_group_references() {
         let mut cfg = SubActionConfig::new();
         cfg.insert(
             "source".to_owned(),
@@ -270,7 +270,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replace_regex_mode_applies_pattern_to_all_matches() {
+    async fn regex_replaces_every_match() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("a1b2".to_owned()));
         cfg.insert("search".to_owned(), Variant::String(r"\d".to_owned()));

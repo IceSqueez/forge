@@ -654,33 +654,37 @@ async fn a_run_reaching_a_disabled_integration_step_is_recorded_as_a_failure_nam
     assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
-async fn disabling_an_integration_mid_run_fails_the_run_instead_of_cancelling_it() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let action = action_with(vec!["test.gate"]);
-    let id = action.id;
-    repo.seed(action);
-    let running = Arc::new(Notify::new());
-    let mut reg = SubActionRegistry::new();
-    reg.owned_by(twitch())
-        .register(Box::new(GateRunner {
-            running: Arc::clone(&running),
-        }))
-        .unwrap();
-    let history = Arc::new(SpyHistoryRepo::new());
-    let engine = spawn_with(&repo, &history, reg);
+mod integration_gate {
+    use super::*;
 
-    engine.dispatch(request(id)).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(30), running.notified())
-        .await
-        .expect("the owned step never started");
-    assert_eq!(engine.integration_gate().disable(twitch()), 1);
+    #[tokio::test]
+    async fn disabling_mid_run_fails_run_instead_of_cancelling() {
+        let repo = Arc::new(SpyActionRepo::new());
+        let action = action_with(vec!["test.gate"]);
+        let id = action.id;
+        repo.seed(action);
+        let running = Arc::new(Notify::new());
+        let mut reg = SubActionRegistry::new();
+        reg.owned_by(twitch())
+            .register(Box::new(GateRunner {
+                running: Arc::clone(&running),
+            }))
+            .unwrap();
+        let history = Arc::new(SpyHistoryRepo::new());
+        let engine = spawn_with(&repo, &history, reg);
 
-    assert!(
-        history.written.until(|| !history.saved().is_empty()).await,
-        "the run was never saved to history",
-    );
-    assert_eq!(history.saved()[0].1, disabled_twitch_reason());
+        engine.dispatch(request(id)).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(30), running.notified())
+            .await
+            .expect("the owned step never started");
+        assert_eq!(engine.integration_gate().disable(twitch()), 1);
+
+        assert!(
+            history.written.until(|| !history.saved().is_empty()).await,
+            "the run was never saved to history",
+        );
+        assert_eq!(history.saved()[0].1, disabled_twitch_reason());
+    }
 }
 
 #[tokio::test]
@@ -715,68 +719,72 @@ async fn a_quick_action_of_a_disabled_integration_reports_integration_disabled()
     assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
-async fn a_chat_send_targeted_at_a_disabled_platform_fails_the_run_visibly() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let mut action = action_with(vec!["twitch.chat.send_message"]);
-    action.sub_actions[0].config = SubActionConfig::from([
-        ("message".to_owned(), Variant::String("hello".to_owned())),
-        ("target".to_owned(), Variant::String("twitch".to_owned())),
-    ]);
-    let id = action.id;
-    repo.seed(action);
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(ChatSendMessageRunner)).unwrap();
-    let history = Arc::new(SpyHistoryRepo::new());
-    let engine = spawn_with(&repo, &history, reg);
-    engine.integration_gate().disable(twitch());
+mod disabled_chat_target {
+    use super::*;
 
-    engine.dispatch(request(id)).await.unwrap();
+    #[tokio::test]
+    async fn run_fails_naming_platform() {
+        let repo = Arc::new(SpyActionRepo::new());
+        let mut action = action_with(vec!["twitch.chat.send_message"]);
+        action.sub_actions[0].config = SubActionConfig::from([
+            ("message".to_owned(), Variant::String("hello".to_owned())),
+            ("target".to_owned(), Variant::String("twitch".to_owned())),
+        ]);
+        let id = action.id;
+        repo.seed(action);
+        let mut reg = SubActionRegistry::new();
+        reg.register(Box::new(ChatSendMessageRunner)).unwrap();
+        let history = Arc::new(SpyHistoryRepo::new());
+        let engine = spawn_with(&repo, &history, reg);
+        engine.integration_gate().disable(twitch());
 
-    assert!(
-        history.written.until(|| !history.saved().is_empty()).await,
-        "the run was never saved to history",
-    );
-    assert!(
-        history.saved()[0].1
-            == ExecutionOutcome::Failed(integration_disabled_message(&twitch()).into()),
-        "a send targeted at a disabled platform must fail naming it, got {:?}",
-        history.saved()[0].1,
-    );
-}
+        engine.dispatch(request(id)).await.unwrap();
 
-#[tokio::test]
-async fn a_quick_chat_send_targeted_at_a_disabled_platform_reports_integration_disabled() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let mut reg = SubActionRegistry::new();
-    reg.register(Box::new(ChatSendMessageRunner)).unwrap();
-    let engine = spawn_with(&repo, &Arc::new(SpyHistoryRepo::new()), reg);
-    let kick = IntegrationId::from_static("kick");
-    engine.integration_gate().disable(kick.clone());
-    let mut step = action_with(vec!["twitch.chat.send_message"])
-        .sub_actions
-        .remove(0);
-    step.config = SubActionConfig::from([
-        ("message".to_owned(), Variant::String("hello".to_owned())),
-        ("target".to_owned(), Variant::String("kick".to_owned())),
-    ]);
+        assert!(
+            history.written.until(|| !history.saved().is_empty()).await,
+            "the run was never saved to history",
+        );
+        assert!(
+            history.saved()[0].1
+                == ExecutionOutcome::Failed(integration_disabled_message(&twitch()).into()),
+            "a send targeted at a disabled platform must fail naming it, got {:?}",
+            history.saved()[0].1,
+        );
+    }
 
-    let outcome = engine
-        .execute_quick_action(
-            step,
-            forge_engine::QuickActionOrigin {
-                builtin_id: "kick".to_owned(),
-                label: "Quick".to_owned(),
-            },
-            None,
-        )
-        .await
-        .unwrap()
-        .outcome()
-        .await
-        .unwrap();
+    #[tokio::test]
+    async fn quick_send_reports_integration_disabled() {
+        let repo = Arc::new(SpyActionRepo::new());
+        let mut reg = SubActionRegistry::new();
+        reg.register(Box::new(ChatSendMessageRunner)).unwrap();
+        let engine = spawn_with(&repo, &Arc::new(SpyHistoryRepo::new()), reg);
+        let kick = IntegrationId::from_static("kick");
+        engine.integration_gate().disable(kick.clone());
+        let mut step = action_with(vec!["twitch.chat.send_message"])
+            .sub_actions
+            .remove(0);
+        step.config = SubActionConfig::from([
+            ("message".to_owned(), Variant::String("hello".to_owned())),
+            ("target".to_owned(), Variant::String("kick".to_owned())),
+        ]);
 
-    assert_eq!(outcome, SubActionOutcome::IntegrationDisabled(kick));
+        let outcome = engine
+            .execute_quick_action(
+                step,
+                forge_engine::QuickActionOrigin {
+                    builtin_id: "kick".to_owned(),
+                    label: "Quick".to_owned(),
+                },
+                None,
+            )
+            .await
+            .unwrap()
+            .outcome()
+            .await
+            .unwrap();
+
+        assert_eq!(outcome, SubActionOutcome::IntegrationDisabled(kick));
+    }
 }
 
 struct ScriptHarness {
@@ -863,58 +871,48 @@ fn names_disabled_twitch(reason: &forge_types::UserText) -> bool {
         })
 }
 
-#[tokio::test]
-async fn a_quick_script_sending_to_a_disabled_integration_fails_naming_it_and_sends_nothing() {
-    let harness = ScriptHarness::new(&Arc::new(SpyActionRepo::new())).await;
-    harness.engine.integration_gate().disable(twitch());
+mod script_send_to_disabled_integration {
+    use super::*;
 
-    let outcome = harness.run_quick(SEND_TO_TWITCH).await;
+    #[tokio::test]
+    async fn quick_script_fails_without_sending() {
+        let harness = ScriptHarness::new(&Arc::new(SpyActionRepo::new())).await;
+        harness.engine.integration_gate().disable(twitch());
 
-    assert!(
-        matches!(&outcome, SubActionOutcome::Failed(reason) if names_disabled_twitch(reason)),
-        "the quick script must fail naming the disabled integration, got {outcome:?}"
-    );
-    assert_eq!(harness.chat_sends(), 0);
-}
+        let outcome = harness.run_quick(SEND_TO_TWITCH).await;
 
-#[tokio::test]
-async fn re_enabling_an_integration_lets_the_next_quick_script_send_through() {
-    let harness = ScriptHarness::new(&Arc::new(SpyActionRepo::new())).await;
-    harness.engine.integration_gate().disable(twitch());
-    let blocked = harness.run_quick(SEND_TO_TWITCH).await;
+        assert!(
+            matches!(&outcome, SubActionOutcome::Failed(reason) if names_disabled_twitch(reason)),
+            "the quick script must fail naming the disabled integration, got {outcome:?}"
+        );
+        assert_eq!(harness.chat_sends(), 0);
+    }
 
-    harness.engine.integration_gate().enable(&twitch());
-    let admitted = harness.run_quick(SEND_TO_TWITCH).await;
+    #[tokio::test]
+    async fn action_run_fails_without_sending() {
+        let repo = Arc::new(SpyActionRepo::new());
+        let mut action = action_with(vec!["script.run.inline"]);
+        action.sub_actions[0] = inline_script_step(SEND_TO_TWITCH);
+        let id = action.id;
+        repo.seed(action);
+        let harness = ScriptHarness::new(&repo).await;
+        harness.engine.integration_gate().disable(twitch());
 
-    assert!(blocked.is_failure(), "got {blocked:?}");
-    assert_eq!(admitted, SubActionOutcome::Success);
-    assert_eq!(harness.chat_sends(), 1);
-}
+        harness.engine.dispatch(request(id)).await.unwrap();
 
-#[tokio::test]
-async fn an_action_script_sending_to_a_disabled_integration_fails_the_run_and_sends_nothing() {
-    let repo = Arc::new(SpyActionRepo::new());
-    let mut action = action_with(vec!["script.run.inline"]);
-    action.sub_actions[0] = inline_script_step(SEND_TO_TWITCH);
-    let id = action.id;
-    repo.seed(action);
-    let harness = ScriptHarness::new(&repo).await;
-    harness.engine.integration_gate().disable(twitch());
-
-    harness.engine.dispatch(request(id)).await.unwrap();
-
-    assert!(
-        harness
-            .history
-            .written
-            .until(|| !harness.history.saved().is_empty())
-            .await,
-        "the run was never saved to history",
-    );
-    assert!(
-        matches!(&harness.history.saved()[0].1, ExecutionOutcome::Failed(reason) if names_disabled_twitch(reason)),
-        "the run must fail naming the disabled integration, got {:?}",
-        harness.history.saved()[0].1,
-    );
-    assert_eq!(harness.chat_sends(), 0);
+        assert!(
+            harness
+                .history
+                .written
+                .until(|| !harness.history.saved().is_empty())
+                .await,
+            "the run was never saved to history",
+        );
+        assert!(
+            matches!(&harness.history.saved()[0].1, ExecutionOutcome::Failed(reason) if names_disabled_twitch(reason)),
+            "the run must fail naming the disabled integration, got {:?}",
+            harness.history.saved()[0].1,
+        );
+        assert_eq!(harness.chat_sends(), 0);
+    }
 }

@@ -3830,6 +3830,7 @@ dependencies = [
  "rand 0.10.5",
  "regex",
  "reqwest",
+ "rstest",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

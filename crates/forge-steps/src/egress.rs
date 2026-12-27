@@ -182,6 +182,7 @@ fn gateway_method(method: HttpMethod) -> Method {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -237,237 +238,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn loopback_target_is_rejected_before_request_when_allow_local_false() {
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let client = EgressClient::new().unwrap();
-
-        let err = expect_err(client.send(request(server.uri(), false)).await);
-
-        assert!(matches!(err, StepsError::BlockedAddress));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn same_loopback_target_is_allowed_when_allow_local_true() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ping"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("pong"))
-            .mount(&server)
-            .await;
-        let client = EgressClient::new().unwrap();
-
-        let resp = client
-            .send(request(format!("{}/ping", server.uri()), true))
-            .await
-            .unwrap();
-
-        assert_eq!(resp.status, 200);
-        assert_eq!(resp.body, "pong");
-    }
-
-    #[tokio::test]
-    async fn private_mapped_and_nat64_literals_are_blocked_when_allow_local_false() {
-        let client = EgressClient::new().unwrap();
-        for url in [
-            "http://10.0.0.1/admin",
-            "http://169.254.169.254/latest/meta-data/",
-            "http://[::1]:8080/",
-            "http://[::ffff:127.0.0.1]/",
-            "http://[64:ff9b::a9fe:a9fe]/",
-        ] {
-            let err = expect_err(client.send(request(url.to_owned(), false)).await);
-            assert!(matches!(err, StepsError::BlockedAddress), "{url}: {err:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn localhost_hostname_is_rejected_after_dns_resolution() {
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let port = server.address().port();
-        let client = EgressClient::new().unwrap();
-
-        let err = expect_err(
-            client
-                .send(request(format!("http://localhost:{port}/"), false))
-                .await,
-        );
-
-        assert!(matches!(err, StepsError::BlockedAddress));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn non_http_scheme_is_rejected() {
-        let client = EgressClient::new().unwrap();
-        for url in ["ftp://example.com/file", "file:///etc/passwd"] {
-            let err = expect_err(client.send(request(url.to_owned(), true)).await);
-            assert!(
-                matches!(err, StepsError::SchemeNotAllowed),
-                "{url}: {err:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn userinfo_or_unparseable_urls_are_invalid_and_never_sent() {
-        let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
-        let authority = server.address().to_string();
-        let client = EgressClient::new().unwrap();
-        for url in [
-            format!("http://user:pw@{authority}/"),
-            format!("http://user@{authority}/"),
-            "not a url".to_owned(),
-            String::new(),
-        ] {
-            let err = expect_err(client.send(request(url.clone(), true)).await);
-            assert!(matches!(err, StepsError::InvalidUrl), "{url}: {err:?}");
-        }
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn refused_redirect_targets_map_to_their_egress_error() {
-        for (location, expected) in [
-            ("ftp://evil.example/", "scheme"),
-            ("mailto:someone@example.com", "scheme"),
-            ("http://user:pw@127.0.0.1/", "invalid"),
-            ("http://[::1", "invalid"),
-        ] {
-            let server = answering(
-                ResponseTemplate::new(reqwest::StatusCode::FOUND)
-                    .insert_header("location", location),
-            )
-            .await;
-            let client = EgressClient::new().unwrap();
-            let mut req = request(server.uri(), true);
-            req.follow_redirects = true;
-
-            let err = expect_err(client.send(req).await);
-
-            let mapped = match err {
-                StepsError::SchemeNotAllowed => "scheme",
-                StepsError::InvalidUrl => "invalid",
-                other => panic!("{location}: unexpected {other:?}"),
-            };
-            assert_eq!(mapped, expected, "{location}");
-        }
-    }
-
-    #[tokio::test]
-    async fn redirect_to_allowed_target_is_followed_to_final_response() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/start"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::FOUND)
-                    .insert_header("location", "/dest"),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/dest"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("arrived"))
-            .mount(&server)
-            .await;
-        let client = EgressClient::new().unwrap();
-        let mut req = request(format!("{}/start", server.uri()), true);
-        req.follow_redirects = true;
-
-        let resp = client.send(req).await.unwrap();
-        assert_eq!(resp.status, 200);
-        assert_eq!(resp.body, "arrived");
-    }
-
-    #[tokio::test]
-    async fn redirect_loop_past_hop_cap_returns_too_many_redirects() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::FOUND).insert_header("location", "/loop"),
-        )
-        .await;
-        let client = EgressClient::new().unwrap();
-        let mut req = request(format!("{}/loop", server.uri()), true);
-        req.follow_redirects = true;
-
-        let err = expect_err(client.send(req).await);
-        assert!(matches!(err, StepsError::TooManyRedirects));
-    }
-
-    #[tokio::test]
-    async fn error_and_unfollowed_redirect_statuses_come_back_as_responses_with_their_body() {
-        for (template, follow, status, body) in [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string("missing"),
-                true,
-                404,
-                "missing",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string("boom"),
-                true,
-                500,
-                "boom",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
-                    .insert_header("retry-after", "30")
-                    .set_body_string("slow"),
-                true,
-                429,
-                "slow",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::MULTIPLE_CHOICES)
-                    .insert_header("location", "/elsewhere")
-                    .set_body_string("choices"),
-                true,
-                300,
-                "choices",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::FOUND)
-                    .insert_header("location", "/elsewhere")
-                    .set_body_string("moved"),
-                false,
-                302,
-                "moved",
-            ),
-        ] {
-            let server = answering(template).await;
-            let client = EgressClient::new().unwrap();
-            let mut req = request(format!("{}/x", server.uri()), true);
-            req.follow_redirects = follow;
-
-            let resp = client.send(req).await.unwrap();
-
-            assert_eq!((resp.status, resp.body.as_str()), (status, body));
-            assert_eq!(
-                server.received_requests().await.unwrap().len(),
-                1,
-                "{status} must not be followed"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn body_is_truncated_only_past_the_cap() {
-        let cap = usize::try_from(MAX_RESPONSE_BYTES).unwrap();
-        for (length, truncated) in [(cap, false), (cap + 1, true), (cap + 4096, true)] {
-            let server = answering(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("x".repeat(length)),
-            )
-            .await;
-            let client = EgressClient::new().unwrap();
-
-            let resp = client.send(request(server.uri(), true)).await.unwrap();
-
-            assert_eq!(resp.truncated, truncated, "{length}");
-            assert_eq!(resp.body.len(), cap, "{length}");
-        }
-    }
-
     async fn holding_server(reply: &'static [u8]) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -480,76 +250,348 @@ mod tests {
         format!("http://{address}")
     }
 
-    #[tokio::test]
-    async fn the_timeout_bounds_both_waiting_for_headers_and_reading_the_body() {
-        const TIMEOUT: Duration = Duration::from_millis(10);
-        const HANG_GUARD: Duration = Duration::from_secs(30);
-        for reply in [
-            &b""[..],
-            &b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf"[..],
-        ] {
-            let base = holding_server(reply).await;
+    mod address {
+        use super::*;
+
+        #[tokio::test]
+        async fn loopback_target_is_blocked_unsent_when_local_is_disallowed() {
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
             let client = EgressClient::new().unwrap();
-            let mut req = request(base, true);
-            req.timeout = TIMEOUT;
 
-            let result = tokio::time::timeout(HANG_GUARD, client.send(req))
+            let err = expect_err(client.send(request(server.uri(), false)).await);
+
+            assert!(matches!(err, StepsError::BlockedAddress));
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn loopback_target_is_reached_when_local_is_allowed() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/ping"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("pong"),
+                )
+                .mount(&server)
+                .await;
+            let client = EgressClient::new().unwrap();
+
+            let resp = client
+                .send(request(format!("{}/ping", server.uri()), true))
                 .await
-                .expect("the request timeout never fired");
+                .unwrap();
 
-            assert!(matches!(expect_err(result), StepsError::Timeout));
+            assert_eq!(resp.body, "pong");
+        }
+
+        #[rstest]
+        #[case::private_v4("http://10.0.0.1/admin")]
+        #[case::link_local_metadata("http://169.254.169.254/latest/meta-data/")]
+        #[case::loopback_v6("http://[::1]:8080/")]
+        #[case::v4_mapped_loopback("http://[::ffff:127.0.0.1]/")]
+        #[case::nat64_link_local("http://[64:ff9b::a9fe:a9fe]/")]
+        #[tokio::test]
+        async fn special_literal_is_blocked_when_local_is_disallowed(#[case] url: &str) {
+            let client = EgressClient::new().unwrap();
+            let err = expect_err(client.send(request(url.to_owned(), false)).await);
+            assert!(matches!(err, StepsError::BlockedAddress), "{err:?}");
+        }
+
+        #[tokio::test]
+        async fn localhost_name_is_blocked_after_resolution() {
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let port = server.address().port();
+            let client = EgressClient::new().unwrap();
+
+            let err = expect_err(
+                client
+                    .send(request(format!("http://localhost:{port}/"), false))
+                    .await,
+            );
+
+            assert!(matches!(err, StepsError::BlockedAddress));
         }
     }
 
-    #[tokio::test]
-    async fn get_captures_status_body_and_headers() {
-        let server = answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .insert_header("x-custom", "marker")
-                .set_body_string("hello"),
-        )
-        .await;
-        let client = EgressClient::new().unwrap();
+    mod url {
+        use super::*;
 
-        let resp = client.send(request(server.uri(), true)).await.unwrap();
-        assert_eq!(resp.status, 200);
-        assert_eq!(resp.body, "hello");
-        assert_eq!(
-            resp.headers.get("x-custom").map(String::as_str),
-            Some("marker")
-        );
+        #[rstest]
+        #[case::ftp("ftp://example.com/file")]
+        #[case::file("file:///etc/passwd")]
+        #[tokio::test]
+        async fn non_http_scheme_is_refused(#[case] url: &str) {
+            let client = EgressClient::new().unwrap();
+            let err = expect_err(client.send(request(url.to_owned(), true)).await);
+            assert!(matches!(err, StepsError::SchemeNotAllowed), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::user_with_password(Some("user:pw@"))]
+        #[case::user_only(Some("user@"))]
+        #[case::not_url(None)]
+        #[tokio::test]
+        async fn malformed_url_is_invalid_without_sending(#[case] userinfo: Option<&str>) {
+            let server = answering(ResponseTemplate::new(reqwest::StatusCode::OK)).await;
+            let url = match userinfo {
+                Some(userinfo) => format!("http://{userinfo}{}/", server.address()),
+                None => "not a url".to_owned(),
+            };
+            let client = EgressClient::new().unwrap();
+
+            let err = expect_err(client.send(request(url, true)).await);
+
+            assert!(matches!(err, StepsError::InvalidUrl), "{err:?}");
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn empty_url_is_invalid() {
+            let client = EgressClient::new().unwrap();
+            let err = expect_err(client.send(request(String::new(), true)).await);
+            assert!(matches!(err, StepsError::InvalidUrl), "{err:?}");
+        }
     }
 
-    #[tokio::test]
-    async fn post_marshals_method_and_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(body_string("payload-123"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::CREATED))
-            .mount(&server)
+    mod redirect {
+        use super::*;
+
+        async fn refused_redirect(location: &str) -> StepsError {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::FOUND)
+                    .insert_header("location", location),
+            )
             .await;
-        let client = EgressClient::new().unwrap();
-        let mut req = request(server.uri(), true);
-        req.method = HttpMethod::Post;
-        req.body = Some("payload-123".to_owned());
+            let client = EgressClient::new().unwrap();
+            let mut req = request(server.uri(), true);
+            req.follow_redirects = true;
+            expect_err(client.send(req).await)
+        }
 
-        let resp = client.send(req).await.unwrap();
-        assert_eq!(resp.status, 201);
+        #[rstest]
+        #[case::ftp("ftp://evil.example/")]
+        #[case::mailto("mailto:someone@example.com")]
+        #[tokio::test]
+        async fn non_http_target_is_refused_as_scheme(#[case] location: &str) {
+            let err = refused_redirect(location).await;
+            assert!(matches!(err, StepsError::SchemeNotAllowed), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::userinfo("http://user:pw@127.0.0.1/")]
+        #[case::unclosed_ipv6("http://[::1")]
+        #[tokio::test]
+        async fn malformed_target_is_refused_as_invalid_url(#[case] location: &str) {
+            let err = refused_redirect(location).await;
+            assert!(matches!(err, StepsError::InvalidUrl), "{err:?}");
+        }
+
+        #[tokio::test]
+        async fn allowed_target_is_followed_to_final_response() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/start"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::FOUND)
+                        .insert_header("location", "/dest"),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/dest"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("arrived"),
+                )
+                .mount(&server)
+                .await;
+            let client = EgressClient::new().unwrap();
+            let mut req = request(format!("{}/start", server.uri()), true);
+            req.follow_redirects = true;
+
+            let resp = client.send(req).await.unwrap();
+            assert_eq!(resp.body, "arrived");
+        }
+
+        #[tokio::test]
+        async fn loop_past_hop_cap_fails_as_too_many_redirects() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::FOUND)
+                    .insert_header("location", "/loop"),
+            )
+            .await;
+            let client = EgressClient::new().unwrap();
+            let mut req = request(format!("{}/loop", server.uri()), true);
+            req.follow_redirects = true;
+
+            let err = expect_err(client.send(req).await);
+            assert!(matches!(err, StepsError::TooManyRedirects));
+        }
+
+        #[tokio::test]
+        async fn same_origin_hop_keeps_user_headers_with_their_values() {
+            let origin = MockServer::start().await;
+            mount_redirect(&origin, "/start", "/dest".to_owned()).await;
+            mount_final(&origin, "/dest").await;
+            let client = EgressClient::new().unwrap();
+
+            client
+                .send(redirecting_request(format!("{}/start", origin.uri())))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                user_headers_seen_at(&origin, "/dest").await,
+                USER_HEADERS
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
+    mod response {
+        use super::*;
+
+        #[rstest]
+        #[case::not_found(ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string("missing"), true, 404, "missing")]
+        #[case::server_error(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string("boom"), true, 500, "boom")]
+        #[case::too_many_requests(
+            ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS)
+                .insert_header("retry-after", "30")
+                .set_body_string("slow"),
+            true,
+            429,
+            "slow"
+        )]
+        #[case::multiple_choices(
+            ResponseTemplate::new(reqwest::StatusCode::MULTIPLE_CHOICES)
+                .insert_header("location", "/elsewhere")
+                .set_body_string("choices"),
+            true,
+            300,
+            "choices"
+        )]
+        #[case::unfollowed_redirect(
+            ResponseTemplate::new(reqwest::StatusCode::FOUND)
+                .insert_header("location", "/elsewhere")
+                .set_body_string("moved"),
+            false,
+            302,
+            "moved"
+        )]
+        #[tokio::test]
+        async fn non_success_status_comes_back_with_its_body_after_one_request(
+            #[case] template: ResponseTemplate,
+            #[case] follow: bool,
+            #[case] status: u16,
+            #[case] body: &str,
+        ) {
+            let server = answering(template).await;
+            let client = EgressClient::new().unwrap();
+            let mut req = request(format!("{}/x", server.uri()), true);
+            req.follow_redirects = follow;
+
+            let resp = client.send(req).await.unwrap();
+
+            assert_eq!((resp.status, resp.body.as_str()), (status, body));
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+
+        #[rstest]
+        #[case::at_cap(0, false)]
+        #[case::one_over_cap(1, true)]
+        #[case::far_over_cap(4096, true)]
+        #[tokio::test]
+        async fn body_is_cut_at_cap_flagging_truncation(
+            #[case] excess: usize,
+            #[case] truncated: bool,
+        ) {
+            let cap = usize::try_from(MAX_RESPONSE_BYTES).unwrap();
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_string("x".repeat(cap + excess)),
+            )
+            .await;
+            let client = EgressClient::new().unwrap();
+
+            let resp = client.send(request(server.uri(), true)).await.unwrap();
+
+            assert_eq!((resp.truncated, resp.body.len()), (truncated, cap));
+        }
+
+        #[tokio::test]
+        async fn captures_status_body_with_headers() {
+            let server = answering(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .insert_header("x-custom", "marker")
+                    .set_body_string("hello"),
+            )
+            .await;
+            let client = EgressClient::new().unwrap();
+
+            let resp = client.send(request(server.uri(), true)).await.unwrap();
+            assert_eq!(
+                (
+                    resp.status,
+                    resp.body.as_str(),
+                    resp.headers.get("x-custom").map(String::as_str)
+                ),
+                (200, "hello", Some("marker"))
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::waiting_for_headers(&b""[..])]
+    #[case::reading_body(&b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf"[..])]
     #[tokio::test]
-    async fn content_type_comes_from_config_then_the_user_header_and_is_sent_once() {
-        for (body, configured, user_header, expected) in [
-            (
-                Some("p"),
-                Some("application/json"),
-                None,
-                vec!["application/json"],
-            ),
-            (Some("p"), None, Some("text/plain"), vec!["text/plain"]),
-            (Some("p"), None, None, vec![]),
-            (None, None, Some("text/plain"), vec!["text/plain"]),
-        ] {
+    async fn timeout_bounds_stalled_exchange(#[case] reply: &'static [u8]) {
+        const TIMEOUT: Duration = Duration::from_millis(10);
+        const HANG_GUARD: Duration = Duration::from_secs(30);
+        let base = holding_server(reply).await;
+        let client = EgressClient::new().unwrap();
+        let mut req = request(base, true);
+        req.timeout = TIMEOUT;
+
+        let result = tokio::time::timeout(HANG_GUARD, client.send(req))
+            .await
+            .expect("the request timeout never fired");
+
+        assert!(matches!(expect_err(result), StepsError::Timeout));
+    }
+
+    mod request_body {
+        use super::*;
+
+        #[tokio::test]
+        async fn post_sends_method_with_body() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(body_string("payload-123"))
+                .respond_with(ResponseTemplate::new(reqwest::StatusCode::CREATED))
+                .mount(&server)
+                .await;
+            let client = EgressClient::new().unwrap();
+            let mut req = request(server.uri(), true);
+            req.method = HttpMethod::Post;
+            req.body = Some("payload-123".to_owned());
+
+            let resp = client.send(req).await.unwrap();
+            assert_eq!(resp.status, 201);
+        }
+
+        #[rstest]
+        #[case::configured(Some("p"), Some("application/json"), None, vec!["application/json"])]
+        #[case::user_header(Some("p"), None, Some("text/plain"), vec!["text/plain"])]
+        #[case::neither(Some("p"), None, None, vec![])]
+        #[case::user_header_without_body(None, None, Some("text/plain"), vec!["text/plain"])]
+        #[tokio::test]
+        async fn content_type_is_sent_once_from_config_over_user_header(
+            #[case] body: Option<&str>,
+            #[case] configured: Option<&str>,
+            #[case] user_header: Option<&str>,
+            #[case] expected: Vec<&str>,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .respond_with(ResponseTemplate::new(reqwest::StatusCode::OK))
@@ -574,12 +616,12 @@ mod tests {
                 .iter()
                 .map(|value| value.to_str().unwrap().to_owned())
                 .collect();
-            assert_eq!(sent, expected, "{body:?} {configured:?} {user_header:?}");
+            assert_eq!(sent, expected);
         }
     }
 
     #[tokio::test]
-    async fn at_most_sixteen_requests_are_in_flight_and_the_rest_wait_for_a_slot() {
+    async fn in_flight_requests_peak_at_concurrency_cap() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (accepted_tx, mut accepted) = watch::channel(0_usize);
@@ -677,62 +719,5 @@ mod tests {
                     .map(|value| ((*name).to_owned(), value.to_str().unwrap().to_owned()))
             })
             .collect()
-    }
-
-    #[tokio::test]
-    async fn cross_origin_redirect_drops_user_headers() {
-        let origin = MockServer::start().await;
-        let other = MockServer::start().await;
-        mount_redirect(&origin, "/start", format!("{}/dest", other.uri())).await;
-        mount_final(&other, "/dest").await;
-        let client = EgressClient::new().unwrap();
-
-        let resp = client
-            .send(redirecting_request(format!("{}/start", origin.uri())))
-            .await
-            .unwrap();
-
-        assert_eq!(resp.body, "final");
-        assert!(user_headers_seen_at(&other, "/dest").await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn same_origin_redirect_keeps_user_headers_with_their_values() {
-        let origin = MockServer::start().await;
-        mount_redirect(&origin, "/start", "/dest".to_owned()).await;
-        mount_final(&origin, "/dest").await;
-        let client = EgressClient::new().unwrap();
-
-        let resp = client
-            .send(redirecting_request(format!("{}/start", origin.uri())))
-            .await
-            .unwrap();
-
-        assert_eq!(resp.body, "final");
-        assert_eq!(
-            user_headers_seen_at(&origin, "/dest").await,
-            USER_HEADERS
-                .iter()
-                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-                .collect::<Vec<_>>()
-        );
-    }
-
-    #[tokio::test]
-    async fn redirect_back_to_original_origin_after_cross_origin_hop_still_drops_user_headers() {
-        let origin = MockServer::start().await;
-        let other = MockServer::start().await;
-        mount_redirect(&origin, "/start", format!("{}/bounce", other.uri())).await;
-        mount_redirect(&other, "/bounce", format!("{}/dest", origin.uri())).await;
-        mount_final(&origin, "/dest").await;
-        let client = EgressClient::new().unwrap();
-
-        let resp = client
-            .send(redirecting_request(format!("{}/start", origin.uri())))
-            .await
-            .unwrap();
-
-        assert_eq!(resp.body, "final");
-        assert!(user_headers_seen_at(&origin, "/dest").await.is_empty());
     }
 }

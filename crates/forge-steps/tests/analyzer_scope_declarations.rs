@@ -163,55 +163,6 @@ fn text(value: &str) -> Variant {
     Variant::String(value.to_owned())
 }
 
-#[test]
-fn every_variable_a_core_step_writes_is_in_scope_for_the_steps_after_it() {
-    for (producer, written) in [
-        (
-            step("core.logic.loop", &[]),
-            vec!["loop.iterations_completed", "loop.exit_reason"],
-        ),
-        (
-            step("core.logic.wait_until", &[]),
-            vec!["wait.elapsed_ms", "wait.timed_out"],
-        ),
-        (
-            step("core.time.now", &[]),
-            vec!["time.formatted", "time.unix_seconds"],
-        ),
-        (step("core.file.write", &[]), vec!["file.bytes_written"]),
-        (
-            step("core.args.set", &[("name", text("greeting"))]),
-            vec!["greeting"],
-        ),
-        (
-            step("core.math.evaluate", &[("into_var", text("total"))]),
-            vec!["total"],
-        ),
-    ] {
-        let kind_id = producer.kind_id.clone();
-        let health = health_of(vec![producer, consuming(&written)]);
-        assert_eq!(health[1], StepHealth::default(), "{kind_id}");
-    }
-}
-
-#[test]
-fn a_loop_body_sees_the_index_and_item_the_loop_sets_each_iteration() {
-    let body = Variant::Array(vec![Variant::Object(SubActionConfig::from([
-        ("kind_id".to_owned(), text("chat.send")),
-        (
-            "config".to_owned(),
-            Variant::Object(SubActionConfig::from([(
-                "message".to_owned(),
-                text("%loop.index%%loop.item%"),
-            )])),
-        ),
-    ]))]);
-
-    let health = health_of(vec![step("core.logic.loop", &[("body", body)])]);
-
-    assert_eq!(health, vec![StepHealth::default()]);
-}
-
 fn configured(runner: &dyn SubActionRunner, overrides: &[(&str, Variant)]) -> SubActionStep {
     let mut config = runner.default_config();
     for (key, value) in overrides {
@@ -227,106 +178,146 @@ fn hour_of(name: &str) -> SubActionStep {
     step("chat.send", &[("message", text(&format!("%{name}:HH%")))])
 }
 
-#[test]
-fn a_date_format_on_a_formatted_time_text_warns_while_a_captured_time_does_not() {
-    for (producer, expected, case) in [
-        (
-            configured(&CoreTimeFormatRunner, &[("into_var", text("shown"))]),
-            StepHealth {
-                findings: vec![Finding::DateFormatOnNonDatetime("shown".to_owned())],
-            },
-            "the text a format step writes",
-        ),
-        (
-            configured(&CoreTimeNowRunner, &[("into_var", text("shown"))]),
-            StepHealth::default(),
-            "the datetime a current-time step captures",
-        ),
-        (
-            configured(&CoreTimeParseRunner, &[("into_var", text("shown"))]),
-            StepHealth::default(),
-            "the datetime a parse step reads",
-        ),
-    ] {
-        let health = health_of(vec![producer, hour_of("shown")]);
-        assert_eq!(health[1], expected, "{case}");
+mod variable_scope {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::loop_outputs(
+        step("core.logic.loop", &[]),
+        &["loop.iterations_completed", "loop.exit_reason"]
+    )]
+    #[case::wait_until_outputs(
+        step("core.logic.wait_until", &[]),
+        &["wait.elapsed_ms", "wait.timed_out"]
+    )]
+    #[case::time_now_outputs(
+        step("core.time.now", &[]),
+        &["time.formatted", "time.unix_seconds"]
+    )]
+    #[case::file_write_outputs(step("core.file.write", &[]), &["file.bytes_written"])]
+    #[case::args_set_name(step("core.args.set", &[("name", text("greeting"))]), &["greeting"])]
+    #[case::math_into_var(step("core.math.evaluate", &[("into_var", text("total"))]), &["total"])]
+    fn written_variable_in_scope_for_later_steps(
+        #[case] producer: SubActionStep,
+        #[case] written: &[&str],
+    ) {
+        let health = health_of(vec![producer, consuming(written)]);
+
+        assert_eq!(health[1], StepHealth::default());
+    }
+
+    #[test]
+    fn loop_body_sees_index_with_item() {
+        let body = Variant::Array(vec![Variant::Object(SubActionConfig::from([
+            ("kind_id".to_owned(), text("chat.send")),
+            (
+                "config".to_owned(),
+                Variant::Object(SubActionConfig::from([(
+                    "message".to_owned(),
+                    text("%loop.index%%loop.item%"),
+                )])),
+            ),
+        ]))]);
+
+        let health = health_of(vec![step("core.logic.loop", &[("body", body)])]);
+
+        assert_eq!(health, vec![StepHealth::default()]);
     }
 }
 
-#[test]
-fn a_time_step_with_an_unusable_pattern_reports_invalid_step_config() {
-    for (runner, overrides, case) in [
-        (
-            &CoreTimeFormatRunner as &dyn SubActionRunner,
-            vec![("format_string", text("qq"))],
-            "a format step with an invalid pattern",
-        ),
-        (
-            &CoreTimeParseRunner,
-            vec![("format", text("qq"))],
-            "a parse step with an invalid pattern",
-        ),
-        (
-            &CoreTimeNowRunner,
-            vec![
-                ("format", text("custom")),
-                ("custom_format_string", text("qq")),
-            ],
-            "a custom current-time step with an invalid pattern",
-        ),
-    ] {
+mod date_format {
+    use super::*;
+    use rstest::rstest;
+
+    #[test]
+    fn warns_on_formatted_time_text() {
+        let producer = configured(&CoreTimeFormatRunner, &[("into_var", text("shown"))]);
+
+        let health = health_of(vec![producer, hour_of("shown")]);
+
+        assert_eq!(
+            health[1],
+            StepHealth {
+                findings: vec![Finding::DateFormatOnNonDatetime("shown".to_owned())],
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::time_now(&CoreTimeNowRunner)]
+    #[case::time_parse(&CoreTimeParseRunner)]
+    fn raises_no_finding_on_captured_datetime(#[case] runner: &dyn SubActionRunner) {
+        let producer = configured(runner, &[("into_var", text("shown"))]);
+
+        let health = health_of(vec![producer, hour_of("shown")]);
+
+        assert_eq!(health[1], StepHealth::default());
+    }
+}
+
+mod time_pattern {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::format_step(&CoreTimeFormatRunner, vec![("format_string", text("qq"))])]
+    #[case::parse_step(&CoreTimeParseRunner, vec![("format", text("qq"))])]
+    #[case::custom_now_step(
+        &CoreTimeNowRunner,
+        vec![("format", text("custom")), ("custom_format_string", text("qq"))]
+    )]
+    fn unusable_reports_invalid_step_config(
+        #[case] runner: &dyn SubActionRunner,
+        #[case] overrides: Vec<(&str, Variant)>,
+    ) {
         let placed = configured(runner, &overrides);
         let message = runner
             .validate_config(&placed.config)
             .expect_err("the fixture config is invalid")
             .into_config_problem();
+
         assert_eq!(
             health_of(vec![placed]),
             vec![StepHealth {
                 findings: vec![Finding::InvalidStepConfig(message)],
-            }],
-            "{case}"
+            }]
         );
     }
-}
 
-#[test]
-fn a_usable_or_unused_time_pattern_raises_no_step_finding() {
-    for (runner, overrides, case) in [
-        (
-            &CoreTimeFormatRunner as &dyn SubActionRunner,
-            vec![
-                ("source", text("2024-01-15T00:00:00Z")),
-                ("format_string", text("dd.MM.yyyy HH:mm")),
-            ],
-            "a format step with a valid pattern",
-        ),
-        (
-            &CoreTimeParseRunner,
-            vec![("format", text("yyyy-MM-dd"))],
-            "a parse step with a valid pattern",
-        ),
-        (
-            &CoreTimeNowRunner,
-            vec![
-                ("format", text("custom")),
-                ("custom_format_string", text("HH:mm")),
-            ],
-            "a custom current-time step with a valid pattern",
-        ),
-        (
-            &CoreTimeNowRunner,
-            vec![
-                ("format", text("iso8601")),
-                ("custom_format_string", text("qq")),
-            ],
-            "a non-custom current-time step keeping a stale invalid pattern",
-        ),
-    ] {
+    #[rstest]
+    #[case::valid_format_step(
+        &CoreTimeFormatRunner,
+        vec![
+            ("source", text("2024-01-15T00:00:00Z")),
+            ("format_string", text("dd.MM.yyyy HH:mm")),
+        ]
+    )]
+    #[case::valid_parse_step(&CoreTimeParseRunner, vec![("format", text("yyyy-MM-dd"))])]
+    #[case::valid_custom_now_step(
+        &CoreTimeNowRunner,
+        vec![("format", text("custom")), ("custom_format_string", text("HH:mm"))]
+    )]
+    fn usable_raises_no_finding(
+        #[case] runner: &dyn SubActionRunner,
+        #[case] overrides: Vec<(&str, Variant)>,
+    ) {
         assert_eq!(
             health_of(vec![configured(runner, &overrides)]),
-            vec![StepHealth::default()],
-            "{case}"
+            vec![StepHealth::default()]
+        );
+    }
+
+    #[test]
+    fn stale_custom_pattern_of_non_custom_now_step_raises_no_finding() {
+        let overrides = [
+            ("format", text("iso8601")),
+            ("custom_format_string", text("qq")),
+        ];
+
+        assert_eq!(
+            health_of(vec![configured(&CoreTimeNowRunner, &overrides)]),
+            vec![StepHealth::default()]
         );
     }
 }

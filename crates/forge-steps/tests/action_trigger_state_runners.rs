@@ -279,264 +279,204 @@ async fn run(runner: &dyn SubActionRunner, config: &SubActionConfig) -> SubActio
     runner.execute(config, &ctx).await.0.outcome
 }
 
-#[tokio::test]
-async fn action_enable_and_disable_force_the_persisted_flag() {
-    type Build = fn(Arc<MemoryActions>) -> Box<dyn SubActionRunner>;
-    let rows: [(Build, bool, bool); 2] = [
-        (|r| Box::new(CoreActionStateRunner::enable(r)), false, true),
-        (|r| Box::new(CoreActionStateRunner::disable(r)), true, false),
-    ];
-    for (build, start, expected) in rows {
+#[derive(Clone, Copy)]
+enum Op {
+    Enable,
+    Disable,
+    Toggle,
+}
+
+fn action_runner(op: Op, repo: &Arc<MemoryActions>) -> Box<dyn SubActionRunner> {
+    let repo = as_action_repo(repo);
+    match op {
+        Op::Enable => Box::new(CoreActionStateRunner::enable(repo)),
+        Op::Disable => Box::new(CoreActionStateRunner::disable(repo)),
+        Op::Toggle => Box::new(CoreActionStateRunner::toggle(repo)),
+    }
+}
+
+fn trigger_runner(op: Op, repo: &Arc<MockTriggerInstanceRepo>) -> Box<dyn SubActionRunner> {
+    let repo = as_trigger_repo(repo);
+    match op {
+        Op::Enable => Box::new(CoreTriggerStateRunner::enable(repo)),
+        Op::Disable => Box::new(CoreTriggerStateRunner::disable(repo)),
+        Op::Toggle => Box::new(CoreTriggerStateRunner::toggle(repo)),
+    }
+}
+
+mod action_state {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::enable_forces_on(Op::Enable, false, true)]
+    #[case::disable_forces_off(Op::Disable, true, false)]
+    #[case::toggle_flips_on_to_off(Op::Toggle, true, false)]
+    #[case::toggle_flips_off_to_on(Op::Toggle, false, true)]
+    #[tokio::test]
+    async fn sets_persisted_flag(#[case] op: Op, #[case] start: bool, #[case] expected: bool) {
         let repo = Arc::new(MemoryActions::default());
         let action = make_action(start);
         let id = action.id;
         repo.seed(action);
 
-        let runner = build(Arc::clone(&repo));
-        let outcome = run(&*runner, &action_cfg(&id.to_string())).await;
+        let outcome = run(&*action_runner(op, &repo), &action_cfg(&id.to_string())).await;
 
         assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(
-            repo.enabled_of(id),
-            Some(expected),
-            "start={start} should be forced to {expected}"
-        );
+        assert_eq!(repo.enabled_of(id), Some(expected));
     }
-}
 
-#[tokio::test]
-async fn action_toggle_flips_the_persisted_flag_in_both_directions() {
-    for (start, flipped) in [(true, false), (false, true)] {
+    #[rstest]
+    #[case::enable(Op::Enable)]
+    #[case::disable(Op::Disable)]
+    #[case::toggle(Op::Toggle)]
+    #[tokio::test]
+    async fn unknown_id_fails_without_writing(#[case] op: Op) {
         let repo = Arc::new(MemoryActions::default());
-        let action = make_action(start);
-        let id = action.id;
-        repo.seed(action);
 
-        let runner = CoreActionStateRunner::toggle(as_action_repo(&repo));
-        let outcome = run(&runner, &action_cfg(&id.to_string())).await;
-
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(
-            repo.enabled_of(id),
-            Some(flipped),
-            "start={start} should flip to {flipped}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn trigger_enable_and_disable_force_the_persisted_flag() {
-    type Build = fn(Arc<MockTriggerInstanceRepo>) -> Box<dyn SubActionRunner>;
-    let rows: [(Build, bool, bool); 2] = [
-        (|r| Box::new(CoreTriggerStateRunner::enable(r)), false, true),
-        (
-            |r| Box::new(CoreTriggerStateRunner::disable(r)),
-            true,
-            false,
-        ),
-    ];
-    for (build, start, expected) in rows {
-        let repo = Arc::new(MockTriggerInstanceRepo::new());
-        let instance = make_instance(start);
-        let id = instance.id;
-        repo.seed(instance);
-
-        let runner = build(Arc::clone(&repo));
-        let outcome = run(&*runner, &trigger_cfg(&id.to_string())).await;
-
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(
-            repo.enabled_of(id),
-            Some(expected),
-            "start={start} should be forced to {expected}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn trigger_toggle_flips_the_persisted_flag_in_both_directions() {
-    for (start, flipped) in [(true, false), (false, true)] {
-        let repo = Arc::new(MockTriggerInstanceRepo::new());
-        let instance = make_instance(start);
-        let id = instance.id;
-        repo.seed(instance);
-
-        let runner = CoreTriggerStateRunner::toggle(as_trigger_repo(&repo));
-        let outcome = run(&runner, &trigger_cfg(&id.to_string())).await;
-
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(
-            repo.enabled_of(id),
-            Some(flipped),
-            "start={start} should flip to {flipped}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn action_runners_fail_and_persist_nothing_for_unknown_id() {
-    type Build = fn(Arc<MemoryActions>) -> Box<dyn SubActionRunner>;
-    let builds: [Build; 3] = [
-        |r| Box::new(CoreActionStateRunner::enable(r)),
-        |r| Box::new(CoreActionStateRunner::disable(r)),
-        |r| Box::new(CoreActionStateRunner::toggle(r)),
-    ];
-    for build in builds {
-        let repo = Arc::new(MemoryActions::default());
-        let missing = ActionId::new();
-
-        let runner = build(Arc::clone(&repo));
-        let outcome = run(&*runner, &action_cfg(&missing.to_string())).await;
+        let outcome = run(
+            &*action_runner(op, &repo),
+            &action_cfg(&ActionId::new().to_string()),
+        )
+        .await;
 
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            repo.write_count(),
-            0,
-            "an unknown action must short-circuit before persisting"
-        );
+        assert_eq!(repo.write_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn failed_save_fails_step() {
+        let repo = Arc::new(MemoryActions::failing());
+        let action = make_action(false);
+        let id = action.id;
+        repo.seed(action);
+
+        let outcome = run(
+            &*action_runner(Op::Enable, &repo),
+            &action_cfg(&id.to_string()),
+        )
+        .await;
+
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 }
 
-#[tokio::test]
-async fn trigger_toggle_fails_and_persists_nothing_for_unknown_id() {
-    let repo = Arc::new(MockTriggerInstanceRepo::new());
-    let missing = TriggerInstanceId::new();
+mod trigger_state {
+    use super::*;
+    use rstest::rstest;
 
-    let runner = CoreTriggerStateRunner::toggle(as_trigger_repo(&repo));
-    let outcome = run(&runner, &trigger_cfg(&missing.to_string())).await;
+    #[rstest]
+    #[case::enable_forces_on(Op::Enable, false, true)]
+    #[case::disable_forces_off(Op::Disable, true, false)]
+    #[case::toggle_flips_on_to_off(Op::Toggle, true, false)]
+    #[case::toggle_flips_off_to_on(Op::Toggle, false, true)]
+    #[tokio::test]
+    async fn sets_persisted_flag(#[case] op: Op, #[case] start: bool, #[case] expected: bool) {
+        let repo = Arc::new(MockTriggerInstanceRepo::new());
+        let instance = make_instance(start);
+        let id = instance.id;
+        repo.seed(instance);
 
-    assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-    assert_eq!(
-        repo.write_count(),
-        0,
-        "toggle must not write when the instance is unknown"
-    );
-}
+        let outcome = run(&*trigger_runner(op, &repo), &trigger_cfg(&id.to_string())).await;
 
-#[tokio::test]
-async fn trigger_enable_and_disable_on_unknown_id_fail_without_materializing_it() {
-    type Build = fn(Arc<MockTriggerInstanceRepo>) -> Box<dyn SubActionRunner>;
-    let builds: [Build; 2] = [
-        |r| Box::new(CoreTriggerStateRunner::enable(r)),
-        |r| Box::new(CoreTriggerStateRunner::disable(r)),
-    ];
-    for build in builds {
+        assert!(matches!(outcome, SubActionOutcome::Success));
+        assert_eq!(repo.enabled_of(id), Some(expected));
+    }
+
+    #[tokio::test]
+    async fn toggle_of_unknown_id_fails_without_writing() {
+        let repo = Arc::new(MockTriggerInstanceRepo::new());
+
+        let outcome = run(
+            &*trigger_runner(Op::Toggle, &repo),
+            &trigger_cfg(&TriggerInstanceId::new().to_string()),
+        )
+        .await;
+
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        assert_eq!(repo.write_count(), 0);
+    }
+
+    #[rstest]
+    #[case::enable(Op::Enable)]
+    #[case::disable(Op::Disable)]
+    #[tokio::test]
+    async fn forcing_unknown_id_fails_without_materializing_it(#[case] op: Op) {
         let repo = Arc::new(MockTriggerInstanceRepo::new());
         let missing = TriggerInstanceId::new();
 
-        let runner = build(Arc::clone(&repo));
-        let outcome = run(&*runner, &trigger_cfg(&missing.to_string())).await;
+        let outcome = run(
+            &*trigger_runner(op, &repo),
+            &trigger_cfg(&missing.to_string()),
+        )
+        .await;
 
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            repo.enabled_of(missing).is_none(),
-            "the absent instance must not be materialized"
-        );
+        assert!(repo.enabled_of(missing).is_none());
+    }
+
+    #[tokio::test]
+    async fn failed_write_fails_step() {
+        let repo = Arc::new(MockTriggerInstanceRepo::failing());
+        let instance = make_instance(false);
+        let id = instance.id;
+        repo.seed(instance);
+
+        let outcome = run(
+            &*trigger_runner(Op::Enable, &repo),
+            &trigger_cfg(&id.to_string()),
+        )
+        .await;
+
+        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
     }
 }
 
-type ParseFailureCase = (
-    Box<dyn SubActionRunner>,
-    SubActionConfig,
-    Box<dyn Fn() -> usize>,
-);
+mod unparseable_id {
+    use super::*;
+    use rstest::rstest;
 
-fn action_case(
-    build: fn(Arc<dyn ActionRepo>) -> Box<dyn SubActionRunner>,
-    id: &str,
-) -> ParseFailureCase {
-    let repo = Arc::new(MemoryActions::default());
-    let runner = build(as_action_repo(&repo));
-    (runner, action_cfg(id), Box::new(move || repo.write_count()))
-}
-
-fn trigger_case(
-    build: fn(Arc<dyn TriggerInstanceRepo>) -> Box<dyn SubActionRunner>,
-    id: &str,
-) -> ParseFailureCase {
-    let repo = Arc::new(MockTriggerInstanceRepo::new());
-    let runner = build(as_trigger_repo(&repo));
-    (
-        runner,
-        trigger_cfg(id),
-        Box::new(move || repo.write_count()),
-    )
-}
-
-#[tokio::test]
-async fn unparseable_id_fails_with_shape_only_text_and_persists_nothing() {
     const SENTINEL: &str = "not-a-ulid-a-viewer-typed-this";
 
-    let cases: [(&str, &str, ParseFailureCase); 6] = [
-        (
-            "core.action.enable",
-            "action_id",
-            action_case(|r| Box::new(CoreActionStateRunner::enable(r)), SENTINEL),
-        ),
-        (
-            "core.action.disable",
-            "action_id",
-            action_case(|r| Box::new(CoreActionStateRunner::disable(r)), SENTINEL),
-        ),
-        (
-            "core.action.toggle",
-            "action_id",
-            action_case(|r| Box::new(CoreActionStateRunner::toggle(r)), SENTINEL),
-        ),
-        (
-            "core.trigger.enable",
-            "trigger_instance_id",
-            trigger_case(|r| Box::new(CoreTriggerStateRunner::enable(r)), SENTINEL),
-        ),
-        (
-            "core.trigger.disable",
-            "trigger_instance_id",
-            trigger_case(|r| Box::new(CoreTriggerStateRunner::disable(r)), SENTINEL),
-        ),
-        (
-            "core.trigger.toggle",
-            "trigger_instance_id",
-            trigger_case(|r| Box::new(CoreTriggerStateRunner::toggle(r)), SENTINEL),
-        ),
-    ];
+    #[rstest]
+    #[case::action_enable("core.action.enable", Op::Enable)]
+    #[case::action_disable("core.action.disable", Op::Disable)]
+    #[case::action_toggle("core.action.toggle", Op::Toggle)]
+    #[tokio::test]
+    async fn action_step_fails_naming_field_without_writing(#[case] kind: &str, #[case] op: Op) {
+        let repo = Arc::new(MemoryActions::default());
 
-    for (kind, expected_field, (runner, config, writes)) in cases {
-        let outcome = run(&*runner, &config).await;
+        let outcome = run(&*action_runner(op, &repo), &action_cfg(SENTINEL)).await;
 
-        let SubActionOutcome::Failed(msg) = outcome else {
-            panic!("{kind} accepted an unparseable id: {outcome:?}");
-        };
         assert_eq!(
-            msg,
-            forge_registry::plain_field_problem(kind, expected_field, "config.unknown_entry"),
-            "{kind} must name the field without echoing the value"
+            outcome,
+            SubActionOutcome::Failed(forge_registry::plain_field_problem(
+                kind,
+                "action_id",
+                "config.unknown_entry"
+            ))
         );
-        assert_eq!(writes(), 0, "{kind} persisted after a parse failure");
+        assert_eq!(repo.write_count(), 0);
     }
-}
 
-#[tokio::test]
-async fn action_enable_reports_failed_when_save_errors() {
-    let repo = Arc::new(MemoryActions::failing());
-    let action = make_action(false);
-    let id = action.id;
-    repo.seed(action);
+    #[rstest]
+    #[case::trigger_enable("core.trigger.enable", Op::Enable)]
+    #[case::trigger_disable("core.trigger.disable", Op::Disable)]
+    #[case::trigger_toggle("core.trigger.toggle", Op::Toggle)]
+    #[tokio::test]
+    async fn trigger_step_fails_naming_field_without_writing(#[case] kind: &str, #[case] op: Op) {
+        let repo = Arc::new(MockTriggerInstanceRepo::new());
 
-    let runner = CoreActionStateRunner::enable(as_action_repo(&repo));
-    let outcome = run(&runner, &action_cfg(&id.to_string())).await;
+        let outcome = run(&*trigger_runner(op, &repo), &trigger_cfg(SENTINEL)).await;
 
-    assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-}
-
-#[tokio::test]
-async fn trigger_enable_reports_failed_when_set_enabled_errors() {
-    let repo = Arc::new(MockTriggerInstanceRepo::failing());
-    let instance = make_instance(false);
-    let id = instance.id;
-    repo.seed(instance);
-
-    let runner = CoreTriggerStateRunner::enable(as_trigger_repo(&repo));
-    let outcome = run(&runner, &trigger_cfg(&id.to_string())).await;
-
-    assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        assert_eq!(
+            outcome,
+            SubActionOutcome::Failed(forge_registry::plain_field_problem(
+                kind,
+                "trigger_instance_id",
+                "config.unknown_entry"
+            ))
+        );
+        assert_eq!(repo.write_count(), 0);
+    }
 }

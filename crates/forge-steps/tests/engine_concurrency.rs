@@ -558,7 +558,7 @@ async fn a_queue_slot_stays_taken_until_its_execution_ends() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn shutdown_during_a_long_wait_records_the_run_as_cancelled_without_the_next_step() {
+async fn shutdown_during_long_wait_records_run_as_cancelled_without_next_step() {
     let queue_id = QueueId::new();
     let waiting = long_wait_then_instant(queue_id);
     let mut rig = rig(vec![queue(queue_id, 1)], &[&waiting]).await;
@@ -728,7 +728,7 @@ async fn a_quick_action_reports_how_its_step_ended() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_quick_action_still_in_the_intake_at_shutdown_reports_no_outcome() {
+async fn quick_action_in_intake_at_shutdown_reports_no_outcome() {
     let rig = rig(Vec::new(), &[]).await;
 
     rig.engine.clone().shutdown();
@@ -903,7 +903,7 @@ async fn a_lookup_failure_for_an_action_outside_the_catalog_is_saved_as_a_storag
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_queued_run_that_cannot_reach_a_stopped_engine_is_skipped_and_frees_its_slot() {
+async fn queued_run_unable_to_reach_stopped_engine_is_skipped_freeing_its_slot() {
     let queue_id = QueueId::new();
     let action = single(queue_id, INSTANT_KIND_ID);
     let rig = rig(vec![queue(queue_id, 1)], &[&action]).await;
@@ -964,7 +964,7 @@ fn step_trace(events: &[Event]) -> Vec<(&str, i64)> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_alongside_run_starts_while_the_only_slot_is_busy() {
+async fn alongside_run_starts_while_only_slot_is_busy() {
     let queue_id = QueueId::new();
     let slow = single(queue_id, SLOW_KIND_ID);
     let beside = concurrent(single(queue_id, INSTANT_KIND_ID));
@@ -1219,7 +1219,7 @@ async fn clearing_without_keeping_current_cancels_a_running_alongside_run() {
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
 #[tokio::test(start_paused = true)]
-async fn stop_returns_only_after_the_running_action_and_its_queue_tasks_have_ended() {
+async fn stop_returns_after_running_action_with_its_queue_tasks_ended() {
     let queue_id = QueueId::new();
     let waiting = long_wait_then_instant(queue_id);
     let mut rig = rig(vec![queue(queue_id, 1)], &[&waiting]).await;
@@ -1242,7 +1242,7 @@ async fn stop_returns_only_after_the_running_action_and_its_queue_tasks_have_end
 }
 
 #[tokio::test(start_paused = true)]
-async fn stop_with_nothing_running_ends_the_engine_and_every_queue_worker() {
+async fn stop_with_nothing_running_ends_engine_with_every_queue_worker() {
     let queue_id = QueueId::new();
     let rig = rig(vec![queue(queue_id, 1), queue(QueueId::new(), 2)], &[]).await;
 
@@ -1258,7 +1258,7 @@ async fn stop_with_nothing_running_ends_the_engine_and_every_queue_worker() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn stop_ends_a_running_quick_action_before_returning() {
+async fn stop_ends_running_quick_action_before_returning() {
     let rig = rig(Vec::new(), &[]).await;
     let pending = quick(&rig.engine, UNTIL_CANCELLED_KIND_ID).await;
     rig.until_cancelled_running.notified().await;
@@ -1270,7 +1270,7 @@ async fn stop_ends_a_running_quick_action_before_returning() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_run_that_ignores_the_cancel_is_dropped_when_the_grace_runs_out() {
+async fn run_ignoring_cancel_is_dropped_when_grace_runs_out() {
     let queue_id = QueueId::new();
     let stuck = single(queue_id, SLOW_KIND_ID);
     let rig = rig(vec![queue(queue_id, 1)], &[&stuck]).await;
@@ -1312,7 +1312,7 @@ async fn saved_run_of(rig: &mut Rig, trigger: EventId) -> ExecutionContext {
 }
 
 #[tokio::test(start_paused = true)]
-async fn cancelling_a_watched_run_ends_only_that_run_of_the_action() {
+async fn cancelling_watched_run_ends_only_that_run_of_action() {
     let queue_id = QueueId::new();
     let waiting = long_wait_then_instant(queue_id);
     let mut rig = rig(vec![queue(queue_id, 2)], &[&waiting]).await;
@@ -1338,7 +1338,7 @@ async fn cancelling_a_watched_run_ends_only_that_run_of_the_action() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_cancelled_watched_run_is_saved_to_history_as_cancelled() {
+async fn cancelled_watched_run_is_saved_to_history_as_cancelled() {
     let queue_id = QueueId::new();
     let waiting = long_wait_then_instant(queue_id);
     let mut rig = rig(vec![queue(queue_id, 1)], &[&waiting]).await;
@@ -1455,26 +1455,20 @@ async fn watched_unstartable(case: Unstartable) -> RunEnd {
     end
 }
 
+#[rstest::rstest]
+#[case::paused_queue(Unstartable::PausedQueue)]
+#[case::missing_queue(Unstartable::MissingQueue)]
+#[case::disabled_action(Unstartable::DisabledAction)]
+#[case::missing_action(Unstartable::MissingAction)]
+#[case::overflow(Unstartable::Overflow)]
+#[case::cleared_while_pending(Unstartable::ClearedWhilePending)]
 #[tokio::test(start_paused = true)]
-async fn a_watched_run_that_never_starts_reports_not_started() {
-    for case in [
-        Unstartable::PausedQueue,
-        Unstartable::MissingQueue,
-        Unstartable::DisabledAction,
-        Unstartable::MissingAction,
-        Unstartable::Overflow,
-        Unstartable::ClearedWhilePending,
-    ] {
-        assert_eq!(
-            watched_unstartable(case).await,
-            RunEnd::NotStarted,
-            "{case:?}"
-        );
-    }
+async fn watched_run_that_never_starts_reports_not_started(#[case] case: Unstartable) {
+    assert_eq!(watched_unstartable(case).await, RunEnd::NotStarted);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_watched_run_reports_the_outcome_its_steps_reached() {
+async fn watched_run_reports_outcome_its_steps_reached() {
     let queue_id = QueueId::new();
     let passing = single(queue_id, INSTANT_KIND_ID);
     let failing = single(queue_id, FAILING_KIND_ID);

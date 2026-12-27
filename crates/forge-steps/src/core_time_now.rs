@@ -234,6 +234,7 @@ impl SubActionRunner for CoreTimeNowRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_registry::RegistryError;
     use forge_types::{EventId, SubActionOutcome};
@@ -256,49 +257,6 @@ mod tests {
         c
     }
 
-    #[tokio::test]
-    async fn now_default_format_writes_canonical_text_and_unix_seconds_of_the_captured_instant() {
-        let (outcome, out) = run(&cfg("iso8601", "", "captured")).await;
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        let out = out.unwrap();
-        let dt = *out.get("captured").and_then(|v| v.as_datetime()).unwrap();
-        let formatted = out.get("time.formatted").and_then(|v| v.as_str()).unwrap();
-        let unix = out
-            .get("time.unix_seconds")
-            .and_then(|v| v.as_int())
-            .unwrap();
-        assert_eq!(formatted, datetime_to_text(&dt));
-        assert_eq!(unix, dt.unix_timestamp());
-    }
-
-    #[tokio::test]
-    async fn now_unix_seconds_is_within_wall_clock_window() {
-        let before = OffsetDateTime::now_utc().unix_timestamp();
-        let (_, out) = run(&cfg("iso8601", "", "now")).await;
-        let after = OffsetDateTime::now_utc().unix_timestamp();
-        let unix = out
-            .unwrap()
-            .get("time.unix_seconds")
-            .and_then(|v| v.as_int())
-            .unwrap();
-        assert!(
-            unix >= before && unix <= after,
-            "unix {unix} not in [{before}, {after}]"
-        );
-    }
-
-    #[tokio::test]
-    async fn now_unix_seconds_format_writes_integer_seconds_string() {
-        let (_, out) = run(&cfg("unix_seconds", "", "now")).await;
-        let out = out.unwrap();
-        let formatted = out.get("time.formatted").and_then(|v| v.as_str()).unwrap();
-        let unix = out
-            .get("time.unix_seconds")
-            .and_then(|v| v.as_int())
-            .unwrap();
-        assert_eq!(formatted, unix.to_string());
-    }
-
     fn custom_cfg(pattern: &str, utc: Option<bool>) -> SubActionConfig {
         let mut c = cfg("custom", pattern, "now");
         if let Some(utc) = utc {
@@ -307,72 +265,128 @@ mod tests {
         c
     }
 
-    #[tokio::test]
-    async fn now_custom_pattern_with_utc_on_renders_the_captured_instant_in_utc() {
-        let pattern = "yyyy-MM-dd HH:mm:ss.SSSSSSSSS xxx";
-        let (outcome, out) = run(&custom_cfg(pattern, Some(true))).await;
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        let out = out.unwrap();
-        let captured = *out.get("now").and_then(|v| v.as_datetime()).unwrap();
-        let expected = forge_types::DatePattern::parse(pattern).unwrap().format(
-            captured,
-            forge_types::PatternZone::Utc,
-            forge_types::NamesLanguage::En,
-        );
-        assert_eq!(
-            out.get("time.formatted").and_then(|v| v.as_str()),
-            Some(expected.as_str())
-        );
+    fn unix_seconds(out: &ArgStack) -> i64 {
+        out.get("time.unix_seconds")
+            .and_then(|v| v.as_int())
+            .unwrap()
     }
 
-    #[tokio::test]
-    async fn now_custom_rejected_patterns_fail_the_run_naming_the_cause() {
-        for (pattern, code, named) in [
-            ("yyyy qqq", crate::step_messages::TIME_PATTERN_INVALID, None),
-            (
-                "",
-                crate::step_messages::TIME_PATTERN_INVALID,
-                Some("empty"),
-            ),
-        ] {
-            let (outcome, out) = run(&custom_cfg(pattern, None)).await;
-            let SubActionOutcome::Failed(reason) = &outcome else {
-                panic!("{pattern:?}: {outcome:?}");
-            };
-            let problem = forge_test_support::nested_problem(reason).expect("a field problem");
-            assert_eq!(problem.code(), &code, "{pattern:?}");
-            if let Some(named) = named {
-                assert!(
-                    forge_test_support::detail_of(problem)
-                        .is_some_and(|detail| detail.contains(named)),
-                    "{pattern:?}: {outcome:?}"
-                );
-            }
-            assert!(out.is_none(), "{pattern:?}");
+    mod default_format {
+        use super::*;
+
+        #[tokio::test]
+        async fn writes_canonical_text_of_captured_instant() {
+            let out = run(&cfg("iso8601", "", "captured")).await.1.unwrap();
+            let dt = *out.get("captured").and_then(|v| v.as_datetime()).unwrap();
+            assert_eq!(
+                out.get("time.formatted").and_then(|v| v.as_str()),
+                Some(datetime_to_text(&dt).as_str())
+            );
         }
-    }
 
-    #[test]
-    fn validate_rejects_custom_patterns_that_cannot_render() {
-        for pattern in ["yyyy qqq", ""] {
+        #[tokio::test]
+        async fn writes_unix_seconds_of_captured_instant() {
+            let out = run(&cfg("iso8601", "", "captured")).await.1.unwrap();
+            let dt = *out.get("captured").and_then(|v| v.as_datetime()).unwrap();
+            assert_eq!(unix_seconds(&out), dt.unix_timestamp());
+        }
+
+        #[tokio::test]
+        async fn captures_current_wall_clock_second() {
+            let before = OffsetDateTime::now_utc().unix_timestamp();
+            let out = run(&cfg("iso8601", "", "now")).await.1.unwrap();
+            let after = OffsetDateTime::now_utc().unix_timestamp();
+            let unix = unix_seconds(&out);
             assert!(
-                matches!(
-                    CoreTimeNowRunner.validate_config(&custom_cfg(pattern, None)),
-                    Err(RegistryError::InvalidConfig(_))
-                ),
-                "{pattern:?}"
+                (before..=after).contains(&unix),
+                "unix {unix} not in [{before}, {after}]"
             );
         }
     }
 
-    #[test]
-    fn validate_ignores_the_custom_pattern_when_the_mode_is_not_custom() {
-        for format in ["iso8601", "unix_seconds", "unix_millis"] {
+    #[tokio::test]
+    async fn unix_seconds_format_writes_integer_seconds_text() {
+        let out = run(&cfg("unix_seconds", "", "now")).await.1.unwrap();
+        assert_eq!(
+            out.get("time.formatted").and_then(|v| v.as_str()),
+            Some(unix_seconds(&out).to_string().as_str())
+        );
+    }
+
+    mod custom_pattern {
+        use super::*;
+
+        #[tokio::test]
+        async fn renders_captured_instant_in_utc_when_utc_is_on() {
+            let pattern = "yyyy-MM-dd HH:mm:ss.SSSSSSSSS xxx";
+            let out = run(&custom_cfg(pattern, Some(true))).await.1.unwrap();
+            let captured = *out.get("now").and_then(|v| v.as_datetime()).unwrap();
+            let expected = forge_types::DatePattern::parse(pattern).unwrap().format(
+                captured,
+                forge_types::PatternZone::Utc,
+                forge_types::NamesLanguage::En,
+            );
+            assert_eq!(
+                out.get("time.formatted").and_then(|v| v.as_str()),
+                Some(expected.as_str())
+            );
+        }
+
+        fn failure_problem(outcome: &SubActionOutcome) -> forge_types::MessageRef {
+            let SubActionOutcome::Failed(reason) = outcome else {
+                panic!("expected a failed outcome, got {outcome:?}");
+            };
+            forge_test_support::nested_problem(reason)
+                .cloned()
+                .expect("a field problem")
+        }
+
+        #[rstest]
+        #[case::unknown_letter("yyyy qqq")]
+        #[case::empty("")]
+        #[tokio::test]
+        async fn unrenderable_fails_with_invalid_pattern_code(#[case] pattern: &str) {
+            let (outcome, out) = run(&custom_cfg(pattern, None)).await;
+            assert_eq!(
+                failure_problem(&outcome).code(),
+                &crate::step_messages::TIME_PATTERN_INVALID
+            );
+            assert!(out.is_none());
+        }
+
+        #[tokio::test]
+        async fn empty_failure_detail_names_emptiness() {
+            let (outcome, _) = run(&custom_cfg("", None)).await;
+            assert!(
+                forge_test_support::detail_of(&failure_problem(&outcome))
+                    .is_some_and(|detail| detail.contains("empty")),
+                "{outcome:?}"
+            );
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::unknown_letter("yyyy qqq")]
+        #[case::empty("")]
+        fn refuses_unrenderable_custom_pattern(#[case] pattern: &str) {
+            assert!(matches!(
+                CoreTimeNowRunner.validate_config(&custom_cfg(pattern, None)),
+                Err(RegistryError::InvalidConfig(_))
+            ));
+        }
+
+        #[rstest]
+        #[case::iso8601("iso8601")]
+        #[case::unix_seconds("unix_seconds")]
+        #[case::unix_millis("unix_millis")]
+        fn ignores_custom_pattern_outside_custom_mode(#[case] format: &str) {
             assert!(
                 CoreTimeNowRunner
                     .validate_config(&cfg(format, "yyyy qqq", "now"))
-                    .is_ok(),
-                "{format}"
+                    .is_ok()
             );
         }
     }

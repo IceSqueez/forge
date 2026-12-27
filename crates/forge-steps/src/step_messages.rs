@@ -476,9 +476,10 @@ pub(crate) fn script_panicked(cause: impl Display) -> MessageRef {
 mod tests {
     use super::*;
     use forge_test_support::assert_localizes_exactly;
+    use rstest::rstest;
 
     #[test]
-    fn the_step_catalog_localizes_exactly_its_constructors_with_their_variables() {
+    fn catalog_localizes_exactly_its_constructors_with_their_variables() {
         let runtime_error = ScriptError::Runtime {
             reason: "c".to_owned(),
         };
@@ -548,46 +549,43 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_script_input_failure_reports_the_engine_input_message_instead_of_a_script_failure() {
+    #[rstest]
+    #[case::named(|error: &ScriptError| script_failed("s", error))]
+    #[case::inline(inline_script_failed)]
+    fn script_input_failure_reports_engine_input_message(
+        #[case] failure: fn(&ScriptError) -> MessageRef,
+    ) {
         let missing = ScriptError::MissingInput {
             name: "n".to_owned(),
         };
         let engine = forge_engine::script_input_failure(&missing).unwrap();
 
-        assert_eq!(
-            (
-                script_failed("s", &missing).code(),
-                inline_script_failed(&missing).code()
-            ),
-            (engine.code(), engine.code())
-        );
+        assert_eq!(failure(&missing).code(), engine.code());
+    }
+
+    #[rstest]
+    #[case::array_value_kind(global_not_array, "int", MessageArg::ValueKind(VariantKind::Int))]
+    #[case::bool_value_kind(global_not_bool, "int", MessageArg::ValueKind(VariantKind::Int))]
+    #[case::array_other_text(
+        global_not_array,
+        "someday",
+        MessageArg::Verbatim(VerbatimText::new("someday"))
+    )]
+    #[case::bool_other_text(
+        global_not_bool,
+        "someday",
+        MessageArg::Verbatim(VerbatimText::new("someday"))
+    )]
+    fn stored_contract_kind_reads_as_value_kind_else_verbatim(
+        #[case] message: fn(&str) -> MessageRef,
+        #[case] actual: &str,
+        #[case] expected: MessageArg,
+    ) {
+        assert_eq!(message(actual).arg(ACTUAL_ARG), Some(&expected));
     }
 
     #[test]
-    fn a_stored_contract_kind_is_a_value_kind_and_any_other_text_stays_verbatim() {
-        for (actual, expected) in [
-            ("int", MessageArg::ValueKind(VariantKind::Int)),
-            (
-                "someday",
-                MessageArg::Verbatim(VerbatimText::new("someday")),
-            ),
-        ] {
-            assert_eq!(
-                global_not_array(actual).arg(ACTUAL_ARG),
-                Some(&expected),
-                "{actual}"
-            );
-            assert_eq!(
-                global_not_bool(actual).arg(ACTUAL_ARG),
-                Some(&expected),
-                "{actual}"
-            );
-        }
-    }
-
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
+    fn upstream_cause_text_is_carried_as_detail_never_as_argument() {
         let failure = script_failed(
             "greet",
             &ScriptError::Runtime {

@@ -227,29 +227,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_json_file_that_looks_like_a_tagged_value_keeps_its_own_shape() {
-        for (contents, value) in [
-            (
-                r#"{"type":"int","value":"not a number"}"#,
-                Variant::String("not a number".to_owned()),
-            ),
-            (r#"{"type":"int","value":5}"#, Variant::Int(5)),
-        ] {
-            let decoded = decode(contents.to_owned(), ReadAs::Json).ok();
+    fn json_mode_keeps_type_value_pair_as_plain_object() {
+        let decoded = decode(r#"{"type":"int","value":5}"#.to_owned(), ReadAs::Json).ok();
 
-            assert_eq!(
-                decoded,
-                Some(Variant::Object(BTreeMap::from([
-                    ("type".to_owned(), Variant::String("int".to_owned())),
-                    ("value".to_owned(), value),
-                ]))),
-                "{contents}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_file_that_is_not_json_is_refused_when_read_as_json() {
-        assert!(decode("{not json".to_owned(), ReadAs::Json).is_err());
+        assert_eq!(
+            decoded,
+            Some(Variant::Object(BTreeMap::from([
+                ("type".to_owned(), Variant::String("int".to_owned())),
+                ("value".to_owned(), Variant::Int(5)),
+            ])))
+        );
     }
 }

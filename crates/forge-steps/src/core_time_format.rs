@@ -156,9 +156,9 @@ impl SubActionRunner for CoreTimeFormatRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use crate::os_ports::test_ports::utc;
-    use forge_registry::ConfigReason;
     use forge_registry::RegistryError;
     use forge_types::{EventId, SubActionOutcome};
     use time::Month;
@@ -202,87 +202,70 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::year("yyyy", "2024")]
+    #[case::dotted_date("dd.MM.yyyy", "15.01.2024")]
+    #[case::clock_24h("HH:mm:ss", "12:34:56")]
+    #[case::clock_12h("h:mm", "12:34")]
+    #[case::offset("yyyy-MM-dd'T'HH:mmxxx", "2024-01-15T12:34+00:00")]
     #[tokio::test]
-    async fn format_renders_each_numeric_pattern_in_utc_when_utc_is_on() {
+    async fn renders_pattern_in_utc_when_utc_is_on(#[case] fmt: &str, #[case] expected: &str) {
         let dt = utc(2024, Month::January, 15, 12, 34, 56)
             .to_offset(time::UtcOffset::from_hms(2, 0, 0).unwrap());
-        for (fmt, expected) in [
-            ("yyyy", "2024"),
-            ("dd.MM.yyyy", "15.01.2024"),
-            ("HH:mm:ss", "12:34:56"),
-            ("h:mm", "12:34"),
-            ("yyyy-MM-dd'T'HH:mmxxx", "2024-01-15T12:34+00:00"),
-        ] {
-            assert_eq!(
-                formatted(&utc_cfg(Variant::Datetime(dt), fmt)).await,
-                expected,
-                "fmt {fmt}"
-            );
-        }
+        assert_eq!(
+            formatted(&utc_cfg(Variant::Datetime(dt), fmt)).await,
+            expected
+        );
     }
 
     #[test]
-    fn validate_reports_invalid_patterns_as_format_problems_on_the_pattern_key() {
-        let fmt = "yyyy qqq";
+    fn validate_config_refuses_invalid_pattern_on_pattern_key() {
         let source = Variant::Datetime(utc(2024, Month::January, 15, 0, 0, 0));
-        let result = CoreTimeFormatRunner.validate_config(&cfg(source, fmt));
+        let result = CoreTimeFormatRunner.validate_config(&cfg(source, "yyyy qqq"));
         assert!(
             matches!(
                 &result,
                 Err(RegistryError::InvalidConfig(forge_registry::ConfigProblem {
                     field: Some(field),
-                    reason: ConfigReason::Coded(message),
+                    ..
                 })) if field == FORMAT_PATTERN_KEY
-                    && message.code() == &crate::step_messages::TIME_PATTERN_INVALID
-                    && message.arg("pattern")
-                        == Some(&forge_types::MessageArg::Verbatim(
-                            forge_types::VerbatimText::new(fmt)
-                        ))
             ),
-            "{fmt}: {result:?}"
+            "{result:?}"
         );
     }
 
     #[tokio::test]
-    async fn format_with_invalid_pattern_yields_failed() {
+    async fn invalid_pattern_fails_with_invalid_pattern_code() {
         let dt = utc(2024, Month::January, 15, 0, 0, 0);
         let (outcome, out) = run(&cfg(Variant::Datetime(dt), "yyyy qqq")).await;
-        let problem = pattern_problem(&outcome);
-        assert_eq!(problem.code(), &crate::step_messages::TIME_PATTERN_INVALID);
         assert_eq!(
-            forge_test_support::verbatim_arg(&problem, "pattern"),
-            Some("yyyy qqq")
+            pattern_problem(&outcome).code(),
+            &crate::step_messages::TIME_PATTERN_INVALID
         );
         assert!(out.is_none());
     }
 
     #[tokio::test]
-    async fn format_with_unparseable_source_string_yields_failed() {
+    async fn unparseable_source_text_fails_without_variables() {
         let (outcome, out) = run(&cfg(Variant::String("not a datetime".to_owned()), "yyyy")).await;
         assert!(matches!(outcome, SubActionOutcome::Failed(_)));
         assert!(out.is_none());
     }
 
     #[tokio::test]
-    async fn format_reads_a_datetime_variable_named_in_the_source() {
+    async fn reads_datetime_variable_named_in_source() {
         let dt = utc(2026, Month::October, 4, 12, 0, 0);
         let stack = ArgStack::new().set("when".to_owned(), Variant::Datetime(dt));
         let ctx = RunContext::leaf(&stack, 0, EventId::new(), &NullPublisher);
         let config = utc_cfg(Variant::String("%when%".to_owned()), "dd.MM.yyyy HH:mm");
 
-        let (telemetry, out) = CoreTimeFormatRunner.execute(&config, &ctx).await;
+        let (_, out) = CoreTimeFormatRunner.execute(&config, &ctx).await;
 
-        let formatted = out
-            .as_ref()
-            .and_then(|stack| stack.get("time.formatted"))
-            .and_then(Variant::as_str)
-            .map(str::to_owned);
         assert_eq!(
-            (telemetry.outcome, formatted),
-            (
-                SubActionOutcome::Success,
-                Some("04.10.2026 12:00".to_owned())
-            )
+            out.as_ref()
+                .and_then(|stack| stack.get("time.formatted"))
+                .and_then(Variant::as_str),
+            Some("04.10.2026 12:00")
         );
     }
 }

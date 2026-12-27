@@ -148,6 +148,7 @@ impl SubActionRunner for CoreStringTrimRunner {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::EventId;
 
@@ -156,18 +157,19 @@ mod tests {
         CoreStringTrimRunner.execute(cfg, &ctx).await.1
     }
 
+    #[rstest]
+    #[case::both("both", "hi")]
+    #[case::left("left", "hi  ")]
+    #[case::right("right", "  hi")]
     #[tokio::test]
-    async fn trim_mode_selects_which_sides_are_stripped() {
-        for (mode, expected) in [("both", "hi"), ("left", "hi  "), ("right", "  hi")] {
-            let mut cfg = SubActionConfig::new();
-            cfg.insert("source".to_owned(), Variant::String("  hi  ".to_owned()));
-            cfg.insert("mode".to_owned(), Variant::String(mode.to_owned()));
-            let out = run(&cfg, &ArgStack::new()).await.unwrap();
-            assert_eq!(
-                out.get("string.result").and_then(|v| v.as_str()),
-                Some(expected),
-                "mode {mode}"
-            );
-        }
+    async fn mode_selects_stripped_sides(#[case] mode: &str, #[case] expected: &str) {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert("source".to_owned(), Variant::String("  hi  ".to_owned()));
+        cfg.insert("mode".to_owned(), Variant::String(mode.to_owned()));
+        let out = run(&cfg, &ArgStack::new()).await.unwrap();
+        assert_eq!(
+            out.get("string.result").and_then(|v| v.as_str()),
+            Some(expected)
+        );
     }
 }

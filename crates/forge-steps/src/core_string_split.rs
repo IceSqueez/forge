@@ -170,6 +170,7 @@ fn split_chars(source: &str, max_parts: usize) -> Vec<&str> {
 mod tests {
     use super::*;
     use forge_events::test_support::NullPublisher;
+    use rstest::rstest;
 
     use forge_types::EventId;
 
@@ -186,25 +187,15 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::capped_keeps_remainder_in_final_part(2, vec!["a", "b,c,d"])]
+    #[case::zero_means_unlimited(0, vec!["a", "b", "c", "d"])]
     #[tokio::test]
-    async fn split_max_parts_caps_the_count_or_leaves_it_unlimited() {
-        for (label, max_parts, expected) in [
-            (
-                "split_max_parts_caps_count_keeping_remainder_in_final_part",
-                2,
-                vec!["a", "b,c,d"],
-            ),
-            (
-                "split_max_parts_zero_means_unlimited",
-                0,
-                vec!["a", "b", "c", "d"],
-            ),
-        ] {
-            let mut cfg = SubActionConfig::new();
-            cfg.insert("source".to_owned(), Variant::String("a,b,c,d".to_owned()));
-            cfg.insert("max_parts".to_owned(), Variant::Int(max_parts));
-            assert_eq!(split_parts(&cfg).await, expected, "{label}");
-        }
+    async fn max_parts_limits_part_count(#[case] max_parts: i64, #[case] expected: Vec<&str>) {
+        let mut cfg = SubActionConfig::new();
+        cfg.insert("source".to_owned(), Variant::String("a,b,c,d".to_owned()));
+        cfg.insert("max_parts".to_owned(), Variant::Int(max_parts));
+        assert_eq!(split_parts(&cfg).await, expected);
     }
 
     fn empty_separator_cfg(source: &str, max_parts: i64) -> SubActionConfig {
@@ -215,40 +206,41 @@ mod tests {
         cfg
     }
 
-    #[tokio::test]
-    async fn split_empty_separator_yields_one_part_per_char() {
-        for (source, expected) in [("Hi", vec!["H", "i"]), ("При", vec!["П", "р", "и"])] {
-            assert_eq!(
-                split_parts(&empty_separator_cfg(source, 0)).await,
-                expected,
-                "{source}"
-            );
-        }
-    }
+    mod empty_separator {
+        use super::*;
 
-    #[tokio::test]
-    async fn split_empty_separator_honours_max_parts_keeping_remainder_in_final_part() {
-        for (max_parts, expected) in [
-            (1, vec!["abc"]),
-            (2, vec!["a", "bc"]),
-            (3, vec!["a", "b", "c"]),
-            (4, vec!["a", "b", "c"]),
-        ] {
+        #[rstest]
+        #[case::ascii("Hi", vec!["H", "i"])]
+        #[case::cyrillic("При", vec!["П", "р", "и"])]
+        #[tokio::test]
+        async fn yields_one_part_per_char(#[case] source: &str, #[case] expected: Vec<&str>) {
+            assert_eq!(split_parts(&empty_separator_cfg(source, 0)).await, expected);
+        }
+
+        #[rstest]
+        #[case::one(1, vec!["abc"])]
+        #[case::two(2, vec!["a", "bc"])]
+        #[case::exactly_char_count(3, vec!["a", "b", "c"])]
+        #[case::above_char_count(4, vec!["a", "b", "c"])]
+        #[tokio::test]
+        async fn max_parts_keeps_remainder_in_final_part(
+            #[case] max_parts: i64,
+            #[case] expected: Vec<&str>,
+        ) {
             assert_eq!(
                 split_parts(&empty_separator_cfg("abc", max_parts)).await,
-                expected,
-                "max_parts {max_parts}"
+                expected
             );
+        }
+
+        #[tokio::test]
+        async fn empty_source_yields_no_parts() {
+            assert!(split_parts(&empty_separator_cfg("", 2)).await.is_empty());
         }
     }
 
     #[tokio::test]
-    async fn split_empty_separator_on_empty_source_yields_no_parts() {
-        assert!(split_parts(&empty_separator_cfg("", 2)).await.is_empty());
-    }
-
-    #[tokio::test]
-    async fn split_interpolates_the_separator() {
+    async fn separator_takes_argument_values() {
         let mut cfg = SubActionConfig::new();
         cfg.insert("source".to_owned(), Variant::String("a;b;c".to_owned()));
         cfg.insert("separator".to_owned(), Variant::String("%sep%".to_owned()));

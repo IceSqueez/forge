@@ -74,37 +74,45 @@ async fn month_name(engine: &Arc<ChainEngine>) -> String {
         .to_owned()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn two_engines_in_different_languages_run_in_parallel_without_a_leak() {
-    let english = engine(DateNamesHandle::new(NamesLanguage::En));
-    let ukrainian = engine(DateNamesHandle::new(NamesLanguage::Uk));
+mod names_language {
+    use super::*;
+    use rstest::rstest;
 
-    let english_run = tokio::spawn(async move {
-        for _ in 0..ROUNDS {
-            assert_eq!(month_name(&english).await, "October");
-        }
-    });
-    let ukrainian_run = tokio::spawn(async move {
-        for _ in 0..ROUNDS {
-            assert_eq!(month_name(&ukrainian).await, "жовтня");
-        }
-    });
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn parallel_engines_keep_their_own_language() {
+        let english = engine(DateNamesHandle::new(NamesLanguage::En));
+        let ukrainian = engine(DateNamesHandle::new(NamesLanguage::Uk));
 
-    english_run.await.unwrap();
-    ukrainian_run.await.unwrap();
-}
+        let english_run = tokio::spawn(async move {
+            for _ in 0..ROUNDS {
+                assert_eq!(month_name(&english).await, "October");
+            }
+        });
+        let ukrainian_run = tokio::spawn(async move {
+            for _ in 0..ROUNDS {
+                assert_eq!(month_name(&ukrainian).await, "жовтня");
+            }
+        });
 
-#[tokio::test]
-async fn a_language_switched_through_the_handle_reaches_the_next_run() {
-    let date_names = DateNamesHandle::new(NamesLanguage::En);
-    let engine = engine(date_names.clone());
+        english_run.await.unwrap();
+        ukrainian_run.await.unwrap();
+    }
 
-    for (language, expected) in [
-        (NamesLanguage::Uk, "жовтня"),
-        (NamesLanguage::En, "October"),
-        (NamesLanguage::Uk, "жовтня"),
-    ] {
-        date_names.set_language(language);
-        assert_eq!(month_name(&engine).await, expected, "{language:?}");
+    #[rstest]
+    #[case::english_to_ukrainian(NamesLanguage::En, NamesLanguage::Uk, "жовтня")]
+    #[case::ukrainian_to_english(NamesLanguage::Uk, NamesLanguage::En, "October")]
+    #[tokio::test]
+    async fn switch_reaches_next_run(
+        #[case] start: NamesLanguage,
+        #[case] switched: NamesLanguage,
+        #[case] expected: &str,
+    ) {
+        let date_names = DateNamesHandle::new(start);
+        let engine = engine(date_names.clone());
+        month_name(&engine).await;
+
+        date_names.set_language(switched);
+
+        assert_eq!(month_name(&engine).await, expected);
     }
 }

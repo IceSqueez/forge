@@ -171,7 +171,7 @@ mod tests {
     const TIMER_GRANULARITY: Duration = Duration::from_millis(2);
 
     #[tokio::test(start_paused = true)]
-    async fn a_run_cancelled_mid_poll_sleep_ends_at_the_moment_of_the_cancel() {
+    async fn cancel_mid_poll_sleep_ends_wait_at_cancel_moment() {
         let runner = CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables {
             condition_wall_time_ms: 30_000,
             ..EngineTunables::default()
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_condition_that_errors_fails_the_step_instead_of_polling_to_the_timeout() {
+    async fn erroring_condition_fails_step_without_polling_to_timeout() {
         let runner =
             CoreLogicWaitUntilRunner::new(Arc::new(ConditionGate::new(&EngineTunables::default())));
         let mut cfg = SubActionConfig::new();

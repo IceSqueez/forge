@@ -29,7 +29,6 @@ tracing = { workspace = true }
 ulid = { workspace = true }
 
 [features]
-test-support = []
 
 [dev-dependencies]
 forge-registry = { path = "../forge-registry", features = ["test-support"] }

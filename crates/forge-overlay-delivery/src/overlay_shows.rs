@@ -178,14 +178,6 @@ impl ShowSequencer {
         Ok(ShowTicket(ticket))
     }
 
-    #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn depth(&self, id: &OverlayId) -> usize {
-        self.lanes
-            .lock_recover()
-            .get(id)
-            .map_or(0, |lane| lane.pending.len())
-    }
-
     pub(crate) fn drop_pending(&self, id: &OverlayId, end: ShowEnd) -> usize {
         let dropped: Vec<Pending> = {
             let mut lanes = self.lanes.lock_recover();

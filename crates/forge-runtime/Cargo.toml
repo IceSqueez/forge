@@ -44,7 +44,7 @@ forge-audience-state = { path = "../forge-audience-state" }
 regex = { workspace = true }
 serde_json = { workspace = true }
 forge-engine = { path = "../forge-engine", features = ["test-support"] }
-forge-overlay-delivery = { path = "../forge-overlay-delivery", features = ["test-support"] }
+forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-script = { path = "../forge-script", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

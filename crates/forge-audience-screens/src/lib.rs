@@ -21,7 +21,7 @@ mod platform_erasure;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
-pub use chat::{ChatServices, ChatView};
+pub use chat::{BotSenderChoice, ChatServices, ChatView};
 pub use chat_feed::{ChatFeed, ChatMessage};
 pub use chat_feed_bridge::ChatFeedBridge;
 pub use event_categories::EventCategories;

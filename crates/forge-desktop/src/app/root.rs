@@ -26,6 +26,7 @@ use crate::app::runtime_status::RuntimeStatus;
 use crate::app::shell::AppShell;
 use crate::app::titlebar::TitleBar;
 use crate::app::topics::Topics;
+use forge_audience_screens::BotSenderChoice;
 use forge_audience_screens::ChatFeedBridge;
 use forge_audience_screens::EventCategories;
 use forge_audience_screens::EventLog;
@@ -49,6 +50,7 @@ use forge_maintenance::{GithubArtifactDownloader, UpdateFlow};
 use forge_overlay_designer::OverlayBuildFailure;
 use forge_speak_queue::{SpeakError, SpeakEventStream};
 use forge_storage::DEFAULT_CHAT_HISTORY_DISPLAY_LIMIT;
+use forge_types::PlatformId;
 use forge_ui_base::AwakeState;
 use forge_ui_base::PresenceGate;
 use forge_ui_base::RepoFailure;
@@ -331,6 +333,16 @@ fn install_shell(
             handles.rt_handle.clone(),
         )
     });
+    let bot_sender = cx.new(|cx| {
+        BotSenderChoice::new(
+            PlatformId::Twitch,
+            handles
+                .integrations
+                .pre_connection
+                .account_roles(&PlatformId::Twitch.integration_id()),
+            cx,
+        )
+    });
     let window_facts = read_window_facts(window, cx);
     let topics = Topics::new(
         chat_feed,
@@ -345,6 +357,7 @@ fn install_shell(
         integration_lifecycle,
         update_flow.clone(),
         problem_report.clone(),
+        bot_sender,
     );
     let shell = cx.new(|cx| {
         AppShell::new(

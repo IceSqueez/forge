@@ -14,6 +14,12 @@ const fn max_message_chars(platform: PlatformId) -> usize {
     chat_limits(platform).max_message_chars
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PlatformSender {
+    pub(crate) platform: PlatformId,
+    pub(crate) preference: SenderPreference,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PlatformReach {
     pub(crate) enabled: Vec<PlatformId>,
@@ -112,7 +118,7 @@ pub(crate) fn plan_send(
 }
 
 impl SendPlan {
-    pub(crate) fn request_events(&self, twitch_sender: Option<SenderPreference>) -> Vec<Event> {
+    pub(crate) fn request_events(&self, sender: Option<PlatformSender>) -> Vec<Event> {
         let targets: Vec<Option<&'static str>> = match &self.route {
             SendRoute::Broadcast => vec![None],
             SendRoute::Targeted(platforms) => platforms
@@ -120,17 +126,17 @@ impl SendPlan {
                 .map(|platform| Some(platform.as_str()))
                 .collect(),
         };
-        let twitch = PlatformId::Twitch.as_str();
         targets
             .into_iter()
             .map(|target| {
-                let reaches_twitch = target.is_none_or(|target| target == twitch);
                 ChatSendRequest {
                     message: self.message.clone(),
                     target: target.map(str::to_owned),
-                    sender: twitch_sender
-                        .filter(|_| reaches_twitch)
-                        .map(|sender| sender.as_str().to_owned()),
+                    sender: sender
+                        .filter(|sender| {
+                            target.is_none_or(|target| target == sender.platform.as_str())
+                        })
+                        .map(|sender| sender.preference.as_str().to_owned()),
                     origin: SendOrigin::Operator,
                     ..ChatSendRequest::default()
                 }

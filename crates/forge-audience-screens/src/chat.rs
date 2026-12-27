@@ -2,6 +2,7 @@ mod ban_labels;
 mod banned_panel;
 mod banned_tab;
 mod bot_sender;
+mod bot_sender_choice;
 mod composer;
 mod drawer_pane;
 mod duration_choice;
@@ -28,6 +29,7 @@ mod viewer_tts;
 mod visible_rows;
 mod whisper;
 
+pub use self::bot_sender_choice::BotSenderChoice;
 use self::moderation::{ChatModeration, ChatModerationEvent};
 use self::restrictions::ViewerRestrictions;
 pub use self::state::ChatServices;

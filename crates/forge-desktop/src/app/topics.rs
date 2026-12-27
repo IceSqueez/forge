@@ -1,5 +1,6 @@
 use gpui::Entity;
 
+use forge_audience_screens::BotSenderChoice;
 use forge_audience_screens::ChatFeed;
 use forge_audience_screens::EventLog;
 use forge_audience_screens::EventLoss;
@@ -26,6 +27,7 @@ pub(crate) struct Topics {
     pub(crate) integration_lifecycle: Entity<IntegrationLifecycle>,
     pub(crate) update_flow: Entity<UpdateFlow>,
     pub(crate) problem_report: Entity<ProblemReport>,
+    pub(crate) bot_sender: Entity<BotSenderChoice>,
 }
 
 impl Topics {
@@ -46,6 +48,7 @@ impl Topics {
         integration_lifecycle: Entity<IntegrationLifecycle>,
         update_flow: Entity<UpdateFlow>,
         problem_report: Entity<ProblemReport>,
+        bot_sender: Entity<BotSenderChoice>,
     ) -> Self {
         Self {
             chat_feed,
@@ -60,6 +63,7 @@ impl Topics {
             integration_lifecycle,
             update_flow,
             problem_report,
+            bot_sender,
         }
     }
 }

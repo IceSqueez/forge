@@ -1,8 +1,8 @@
+use super::bot_sender_choice::BotSenderChoice;
 use super::viewer_drawer::ViewerDrawer;
 use super::{ChatView, PlatformFilter};
 use forge_integration_lifecycle::LifecycleState;
 use forge_integration_presence::IntegrationLifecycle;
-use forge_platform_core::IntegrationAccountRoles;
 use forge_types::PlatformId;
 use gpui::{App, Context, Entity};
 use std::sync::Arc;
@@ -51,16 +51,9 @@ impl ChatView {
     }
 
     #[must_use]
-    pub fn with_account_roles(
-        self,
-        roles: Option<Arc<dyn IntegrationAccountRoles>>,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        if let Some(roles) = roles {
-            self.composer.update(cx, |composer, cx| {
-                composer.set_account_roles(roles.as_ref(), cx)
-            });
-        }
+    pub fn with_bot_sender(self, choice: Entity<BotSenderChoice>, cx: &mut Context<Self>) -> Self {
+        self.composer
+            .update(cx, |composer, cx| composer.set_bot_sender(choice, cx));
         self
     }
 

@@ -150,10 +150,10 @@ mod tests {
             .update(|window, cx| forge_titlebar_shown(window, cx))
     }
 
+    #[cfg(target_os = "linux")]
     mod server_decorated_window {
         use super::*;
 
-        #[cfg(target_os = "linux")]
         #[gpui::test]
         fn forge_titlebar_follows_live_choice(cx: &mut gpui::TestAppContext) {
             let shown = (
@@ -164,7 +164,6 @@ mod tests {
             assert_eq!(shown, (false, true));
         }
 
-        #[cfg(target_os = "linux")]
         #[gpui::test]
         fn never_draws_forge_window_controls(cx: &mut gpui::TestAppContext) {
             cx.update(|cx| cx.set_global(TitlebarChoice::launched(true)));

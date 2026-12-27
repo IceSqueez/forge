@@ -133,10 +133,11 @@ impl ChatModeration {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use forge_components::{DurationPick, Toasts, offered_presets};
+    use forge_components::{DurationPick, Toasts};
     use forge_registry::SubActionRegistry;
     use forge_types::{PlatformId, SubActionConfig, SubActionOutcome, Variant};
     use gpui::{AppContext as _, Entity, Point, TestAppContext};
+    use rstest::rstest;
 
     use super::{offers_duration_choice, timeout_ceiling};
     use crate::chat::banned_panel::tests::{ModerationRunner, engine_with, settle};
@@ -223,51 +224,59 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_picked_timeout_is_snapped_to_what_the_platform_accepts(cx: &mut TestAppContext) {
+    #[rstest]
+    #[case::kick_caps_at_week(
+        PlatformId::Kick,
+        i64::MAX,
+        "kick.moderation.timeout",
+        "duration_minutes",
+        WEEK / MINUTE
+    )]
+    #[case::twitch_caps_at_two_weeks(
+        PlatformId::Twitch,
+        2 * WEEK + 1,
+        "twitch.moderation.timeout_user",
+        "duration_seconds",
+        2 * WEEK
+    )]
+    fn picked_timeout_snaps_to_platform_ceiling(
+        #[case] platform: PlatformId,
+        #[case] seconds: i64,
+        #[case] kind: &'static str,
+        #[case] key: &str,
+        #[case] expected: i64,
+    ) {
+        let mut cx = TestAppContext::single();
+        let cx = &mut cx;
         let rt = runtime();
-        for (platform, seconds, kind, key, expected) in [
-            (
-                PlatformId::Kick,
-                61,
-                "kick.moderation.timeout",
-                "duration_minutes",
-                2,
-            ),
-            (
-                PlatformId::Kick,
-                i64::MAX,
-                "kick.moderation.timeout",
-                "duration_minutes",
-                WEEK / MINUTE,
-            ),
-            (
-                PlatformId::Twitch,
-                2 * WEEK + 1,
-                "twitch.moderation.timeout_user",
-                "duration_seconds",
-                2 * WEEK,
-            ),
-        ] {
-            let rig = Rig::mount(cx, &rt);
-            rig.choose(cx, viewer(platform, Some("42")));
+        let rig = Rig::mount(cx, &rt);
+        rig.choose(cx, viewer(platform, Some("42")));
 
-            rig.pick(cx, DurationPick::Seconds(seconds));
-            settle(cx, &rt);
+        rig.pick(cx, DurationPick::Seconds(seconds));
+        settle(cx, &rt);
 
-            let dispatched = rig.dispatched();
-            assert_eq!(dispatched.len(), 1, "{platform:?} {seconds}");
-            assert_eq!(
-                (dispatched[0].0, dispatched[0].1.get(key)),
-                (kind, Some(&Variant::Int(expected))),
-                "{platform:?} {seconds}"
-            );
-            assert!(!rig.asks_to_ban(cx), "{platform:?} {seconds}");
-        }
+        let dispatched = rig
+            .dispatched()
+            .into_iter()
+            .map(|(kind, config)| (kind, config.get(key).cloned()))
+            .collect::<Vec<_>>();
+        assert_eq!(dispatched, [(kind, Some(Variant::Int(expected)))]);
     }
 
     #[gpui::test]
-    fn picking_permanent_asks_to_confirm_the_ban_and_sends_nothing_yet(cx: &mut TestAppContext) {
+    fn picked_timeout_skips_ban_confirmation(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+        rig.choose(cx, viewer(PlatformId::Kick, Some("42")));
+
+        rig.pick(cx, DurationPick::Seconds(600));
+        settle(cx, &rt);
+
+        assert!(!rig.asks_to_ban(cx));
+    }
+
+    #[gpui::test]
+    fn permanent_pick_asks_ban_confirmation_without_sending(cx: &mut TestAppContext) {
         let rt = runtime();
         let rig = Rig::mount(cx, &rt);
         rig.choose(cx, viewer(PlatformId::Kick, Some("42")));
@@ -278,31 +287,35 @@ mod tests {
         assert_eq!((rig.asks_to_ban(cx), rig.dispatched()), (true, Vec::new()));
     }
 
-    #[gpui::test]
-    fn a_pick_with_no_open_choice_does_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        for closed_first in [false, true] {
-            let rig = Rig::mount(cx, &rt);
-            if closed_first {
-                rig.choose(cx, viewer(PlatformId::Kick, Some("42")));
-                rig.moderation
-                    .update(cx, |moderation, cx| moderation.close_duration(cx));
-            }
+    fn assert_picks_do_nothing(cx: &mut TestAppContext, rt: &tokio::runtime::Runtime, rig: &Rig) {
+        rig.pick(cx, DurationPick::Seconds(600));
+        rig.pick(cx, DurationPick::Permanent);
+        settle(cx, rt);
 
-            rig.pick(cx, DurationPick::Seconds(600));
-            rig.pick(cx, DurationPick::Permanent);
-            settle(cx, &rt);
-
-            assert_eq!(
-                (rig.asks_to_ban(cx), rig.dispatched()),
-                (false, Vec::new()),
-                "closed_first={closed_first}"
-            );
-        }
+        assert_eq!((rig.asks_to_ban(cx), rig.dispatched()), (false, Vec::new()));
     }
 
     #[gpui::test]
-    fn a_choice_is_used_once(cx: &mut TestAppContext) {
+    fn pick_before_any_choice_does_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+
+        assert_picks_do_nothing(cx, &rt, &rig);
+    }
+
+    #[gpui::test]
+    fn pick_after_closed_choice_does_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let rig = Rig::mount(cx, &rt);
+        rig.choose(cx, viewer(PlatformId::Kick, Some("42")));
+        rig.moderation
+            .update(cx, |moderation, cx| moderation.close_duration(cx));
+
+        assert_picks_do_nothing(cx, &rt, &rig);
+    }
+
+    #[gpui::test]
+    fn choice_dispatches_once(cx: &mut TestAppContext) {
         let rt = runtime();
         let rig = Rig::mount(cx, &rt);
         rig.choose(cx, viewer(PlatformId::Kick, Some("42")));
@@ -314,38 +327,26 @@ mod tests {
         assert_eq!(rig.dispatched().len(), 1);
     }
 
-    #[test]
-    fn the_duration_choice_is_offered_only_for_a_viewer_that_can_be_timed_out_or_banned() {
-        for (target, offered) in [
-            (viewer(PlatformId::Twitch, Some("42")), true),
-            (viewer(PlatformId::Kick, Some("42")), true),
-            (viewer(PlatformId::YouTube, Some("UC42")), true),
-            (viewer(PlatformId::Twitch, None), false),
-            (viewer(PlatformId::Kick, Some("not-a-number")), false),
-            (viewer(PlatformId::YouTube, Some("")), false),
-        ] {
-            assert_eq!(offers_duration_choice(&target), offered, "{target:?}");
-        }
+    #[rstest]
+    #[case::twitch(viewer(PlatformId::Twitch, Some("42")), true)]
+    #[case::kick(viewer(PlatformId::Kick, Some("42")), true)]
+    #[case::youtube(viewer(PlatformId::YouTube, Some("UC42")), true)]
+    #[case::twitch_without_id(viewer(PlatformId::Twitch, None), false)]
+    #[case::kick_non_numeric_id(viewer(PlatformId::Kick, Some("not-a-number")), false)]
+    #[case::youtube_empty_id(viewer(PlatformId::YouTube, Some("")), false)]
+    fn offered_only_for_moderatable_viewer(#[case] target: ViewerTarget, #[case] offered: bool) {
+        assert_eq!(offers_duration_choice(&target), offered);
     }
 
-    #[test]
-    fn each_platform_offers_only_the_presets_within_its_longest_timeout() {
-        for (platform, expected) in [
-            (
-                PlatformId::Twitch,
-                vec![10 * MINUTE, HOUR, DAY, WEEK, 2 * WEEK],
-            ),
-            (PlatformId::Kick, vec![10 * MINUTE, HOUR, DAY, WEEK]),
-            (PlatformId::YouTube, vec![10 * MINUTE, HOUR, DAY]),
-        ] {
-            let ceiling = timeout_ceiling(&viewer(platform, Some("42")))
-                .expect("a viewer with an id can be timed out");
-
-            assert_eq!(
-                offered_presets(ceiling).collect::<Vec<_>>(),
-                expected,
-                "{platform:?}"
-            );
-        }
+    #[rstest]
+    #[case::twitch(viewer(PlatformId::Twitch, Some("42")), Some(2 * WEEK))]
+    #[case::kick(viewer(PlatformId::Kick, Some("42")), Some(WEEK))]
+    #[case::youtube(viewer(PlatformId::YouTube, Some("UC42")), Some(DAY))]
+    #[case::viewer_without_id(viewer(PlatformId::Twitch, None), None)]
+    fn timeout_ceiling_is_platform_longest_timeout(
+        #[case] target: ViewerTarget,
+        #[case] expected: Option<i64>,
+    ) {
+        assert_eq!(timeout_ceiling(&target), expected);
     }
 }

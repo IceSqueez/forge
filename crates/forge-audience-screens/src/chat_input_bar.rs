@@ -609,6 +609,7 @@ mod tests {
     use crate::test_support::install_presentation;
     use forge_components::FORGE_DEFAULT;
     use forge_integration_presence::PlatformMark;
+    use rstest::rstest;
 
     const TWITCH: &str = "twitch";
     const YOUTUBE: &str = "youtube";
@@ -649,78 +650,92 @@ mod tests {
             .unwrap()
     }
 
-    #[gpui::test]
-    fn effective_targets_yield_the_on_target_ids_in_strip_order(cx: &mut gpui::TestAppContext) {
-        for (targets, expected) in [
-            (strip(true, false, true), ids(&[TWITCH, KICK])),
-            (strip(false, true, false), ids(&[YOUTUBE])),
-            (strip(false, false, false), ids(&[])),
-        ] {
-            let effective = with_bar(cx, targets.clone(), |bar, _window, _cx| {
+    mod effective_targets {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch_and_kick(strip(true, false, true), ids(&[TWITCH, KICK]))]
+        #[case::youtube_only(strip(false, true, false), ids(&[YOUTUBE]))]
+        #[case::none(strip(false, false, false), ids(&[]))]
+        fn yield_selected_ids_in_strip_order(
+            #[case] targets: Vec<(SendTarget, bool)>,
+            #[case] expected: Vec<SharedString>,
+        ) {
+            let mut cx = gpui::TestAppContext::single();
+
+            let effective = with_bar(&mut cx, targets, |bar, _window, _cx| {
                 bar.effective_targets()
             });
-            assert_eq!(effective, expected, "effective_targets for {targets:?}");
+
+            assert_eq!(effective, expected);
+        }
+
+        #[gpui::test]
+        fn drop_unavailable_target(cx: &mut gpui::TestAppContext) {
+            let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
+                bar.set_available_targets(&ids(&[TWITCH, KICK]), cx);
+                bar.effective_targets()
+            });
+
+            assert_eq!(effective, ids(&[TWITCH, KICK]));
+        }
+
+        #[gpui::test]
+        fn regain_selected_target_coming_back(cx: &mut gpui::TestAppContext) {
+            let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
+                bar.set_available_targets(&ids(&[TWITCH]), cx);
+                bar.set_available_targets(&ids(&[TWITCH, YOUTUBE]), cx);
+                bar.effective_targets()
+            });
+
+            assert_eq!(effective, ids(&[TWITCH, YOUTUBE]));
+        }
+    }
+
+    mod toggle_target {
+        use super::*;
+
+        #[rstest]
+        #[case::once_deselects(1, ids(&[TWITCH, KICK]))]
+        #[case::twice_restores(2, ids(&[TWITCH, YOUTUBE, KICK]))]
+        fn flips_selection(#[case] toggles: usize, #[case] expected: Vec<SharedString>) {
+            let mut cx = gpui::TestAppContext::single();
+
+            let effective = with_bar(&mut cx, strip(true, true, true), |bar, _window, cx| {
+                for _ in 0..toggles {
+                    bar.toggle_target(1, cx);
+                }
+                bar.effective_targets()
+            });
+
+            assert_eq!(effective, expected);
+        }
+
+        #[gpui::test]
+        fn index_past_strip_changes_nothing(cx: &mut gpui::TestAppContext) {
+            let effective = with_bar(cx, strip(true, false, true), |bar, _window, cx| {
+                bar.toggle_target(3, cx);
+                bar.effective_targets()
+            });
+
+            assert_eq!(effective, ids(&[TWITCH, KICK]));
+        }
+
+        #[gpui::test]
+        fn unavailable_target_keeps_selection_for_its_return(cx: &mut gpui::TestAppContext) {
+            let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
+                bar.set_available_targets(&ids(&[TWITCH, KICK]), cx);
+                bar.toggle_target(1, cx);
+                bar.set_available_targets(&ids(&[TWITCH, YOUTUBE, KICK]), cx);
+                bar.effective_targets()
+            });
+
+            assert_eq!(effective, ids(&[TWITCH, YOUTUBE, KICK]));
         }
     }
 
     #[gpui::test]
-    fn toggling_a_target_flips_its_selection_and_round_trips(cx: &mut gpui::TestAppContext) {
-        let (after_off, after_on) = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
-            bar.toggle_target(1, cx);
-            let off = bar.effective_targets();
-            bar.toggle_target(1, cx);
-            (off, bar.effective_targets())
-        });
-        assert_eq!(after_off, ids(&[TWITCH, KICK]));
-        assert_eq!(after_on, ids(&[TWITCH, YOUTUBE, KICK]));
-    }
-
-    #[gpui::test]
-    fn toggling_an_index_past_the_strip_changes_nothing(cx: &mut gpui::TestAppContext) {
-        let effective = with_bar(cx, strip(true, false, true), |bar, _window, cx| {
-            bar.toggle_target(3, cx);
-            bar.effective_targets()
-        });
-        assert_eq!(effective, ids(&[TWITCH, KICK]));
-    }
-
-    #[gpui::test]
-    fn unavailable_targets_drop_out_of_the_effective_targets(cx: &mut gpui::TestAppContext) {
-        let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
-            bar.set_available_targets(&ids(&[TWITCH, KICK]), cx);
-            bar.effective_targets()
-        });
-
-        assert_eq!(effective, ids(&[TWITCH, KICK]));
-    }
-
-    #[gpui::test]
-    fn a_selected_target_coming_back_rejoins_the_effective_targets(cx: &mut gpui::TestAppContext) {
-        let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
-            bar.set_available_targets(&ids(&[TWITCH]), cx);
-            bar.set_available_targets(&ids(&[TWITCH, YOUTUBE]), cx);
-            bar.effective_targets()
-        });
-
-        assert_eq!(effective, ids(&[TWITCH, YOUTUBE]));
-    }
-
-    #[gpui::test]
-    fn toggling_an_unavailable_target_leaves_its_selection_for_when_it_returns(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let effective = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
-            bar.set_available_targets(&ids(&[TWITCH, KICK]), cx);
-            bar.toggle_target(1, cx);
-            bar.set_available_targets(&ids(&[TWITCH, YOUTUBE, KICK]), cx);
-            bar.effective_targets()
-        });
-
-        assert_eq!(effective, ids(&[TWITCH, YOUTUBE, KICK]));
-    }
-
-    #[gpui::test]
-    fn send_carries_only_the_available_selected_targets(cx: &mut gpui::TestAppContext) {
+    fn send_carries_available_selected_targets(cx: &mut gpui::TestAppContext) {
         install_presentation(cx);
         let window = cx.add_window(|_window, cx| {
             InputBar::new("placeholder", cx).with_targets(strip(true, true, true))
@@ -744,22 +759,22 @@ mod tests {
         assert_eq!(*sent.borrow(), vec![ids(&[YOUTUBE])]);
     }
 
-    #[gpui::test]
-    fn char_count_counts_characters_of_the_trimmed_text(cx: &mut gpui::TestAppContext) {
-        for (text, expected) in [
-            ("  hello  ", 5),
-            ("привіт", 6),
-            ("👋 hi", 4),
-            (" \t ", 0),
-            ("", 0),
-        ] {
-            let count = with_bar(cx, strip(true, true, true), |bar, _window, cx| {
-                bar.field
-                    .update(cx, |field, cx| field.set_content(text, cx));
-                bar.char_count(cx)
-            });
-            assert_eq!(count, expected, "text {text:?}");
-        }
+    #[rstest]
+    #[case::padded("  hello  ", 5)]
+    #[case::cyrillic("привіт", 6)]
+    #[case::emoji("👋 hi", 4)]
+    #[case::whitespace(" \t ", 0)]
+    #[case::empty("", 0)]
+    fn char_count_counts_characters_of_trimmed_text(#[case] text: &str, #[case] expected: usize) {
+        let mut cx = gpui::TestAppContext::single();
+
+        let count = with_bar(&mut cx, strip(true, true, true), |bar, _window, cx| {
+            bar.field
+                .update(cx, |field, cx| field.set_content(text, cx));
+            bar.char_count(cx)
+        });
+
+        assert_eq!(count, expected);
     }
 
     fn me_bot(selected: usize) -> Option<InputBarSwitch> {
@@ -801,31 +816,33 @@ mod tests {
         (emitted, state)
     }
 
-    #[gpui::test]
-    fn picking_another_switch_option_selects_it_and_reports_its_index(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (emitted, state) = pick_on_switch(cx, me_bot(0), &[1, 0]);
+    mod switch {
+        use super::*;
 
-        assert_eq!(emitted, vec![1, 0]);
-        assert_eq!(state, me_bot(0));
-    }
+        #[gpui::test]
+        fn pick_selects_option_reporting_its_index(cx: &mut gpui::TestAppContext) {
+            let (emitted, state) = pick_on_switch(cx, me_bot(0), &[1, 0]);
 
-    #[gpui::test]
-    fn picking_the_selected_option_or_one_past_the_end_reports_nothing(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (emitted, state) = pick_on_switch(cx, me_bot(1), &[1, 2, usize::MAX]);
+            assert_eq!((emitted, state), (vec![1, 0], me_bot(0)));
+        }
 
-        assert!(emitted.is_empty(), "{emitted:?}");
-        assert_eq!(state, me_bot(1));
-    }
+        #[rstest]
+        #[case::already_selected(1)]
+        #[case::past_end(2)]
+        #[case::max_index(usize::MAX)]
+        fn pick_reports_nothing(#[case] pick: usize) {
+            let mut cx = gpui::TestAppContext::single();
 
-    #[gpui::test]
-    fn picking_without_a_switch_reports_nothing(cx: &mut gpui::TestAppContext) {
-        let (emitted, state) = pick_on_switch(cx, None, &[0, 1]);
+            let (emitted, state) = pick_on_switch(&mut cx, me_bot(1), &[pick]);
 
-        assert!(emitted.is_empty());
-        assert_eq!(state, None);
+            assert_eq!((emitted, state), (Vec::new(), me_bot(1)));
+        }
+
+        #[gpui::test]
+        fn pick_without_switch_reports_nothing(cx: &mut gpui::TestAppContext) {
+            let (emitted, state) = pick_on_switch(cx, None, &[0, 1]);
+
+            assert_eq!((emitted, state), (Vec::new(), None));
+        }
     }
 }

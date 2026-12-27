@@ -10,35 +10,45 @@ pub fn erased_platform(event: &Event) -> Option<PlatformId> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    mod erased_platform {
+        use rstest::rstest;
+        use serde_json::json;
 
-    use super::*;
+        use crate::platform_erasure::*;
 
-    #[test]
-    fn only_a_core_announcement_names_an_erased_platform() {
-        let erased = |source| {
+        fn erased_by(source: EventSource) -> Event {
             PlatformDataErased {
                 platform_id: PlatformId::Kick,
             }
             .into_event(source, None)
-        };
-        for (label, event, expected) in [
-            ("core", erased(EventSource::Core), Some(PlatformId::Kick)),
-            ("twitch", erased(EventSource::Twitch), None),
-            ("rhai", erased(EventSource::Rhai), None),
-            ("http", erased(EventSource::Http), None),
-            ("server", erased(EventSource::Server), None),
-            (
-                "unreadable payload",
-                Event::new(
-                    EventSource::Core,
-                    PlatformDataErased::KIND,
-                    json!({ "platform_id": "myspace" }),
-                ),
-                None,
-            ),
-        ] {
-            assert_eq!(erased_platform(&event), expected, "{label}");
+        }
+
+        #[test]
+        fn named_by_core_announcement() {
+            assert_eq!(
+                erased_platform(&erased_by(EventSource::Core)),
+                Some(PlatformId::Kick)
+            );
+        }
+
+        #[rstest]
+        #[case::twitch(EventSource::Twitch)]
+        #[case::rhai(EventSource::Rhai)]
+        #[case::http(EventSource::Http)]
+        #[case::server(EventSource::Server)]
+        fn ignored_from_non_core_source(#[case] source: EventSource) {
+            assert_eq!(erased_platform(&erased_by(source)), None);
+        }
+
+        #[test]
+        fn ignored_when_payload_is_unreadable() {
+            let event = Event::new(
+                EventSource::Core,
+                PlatformDataErased::KIND,
+                json!({ "platform_id": "myspace" }),
+            );
+
+            assert_eq!(erased_platform(&event), None);
         }
     }
 }

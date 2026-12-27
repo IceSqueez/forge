@@ -479,6 +479,7 @@ mod tests {
     };
     use forge_types::{PlatformId, WallClock};
     use gpui::{AppContext, Entity, TestAppContext};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use forge_bus::EventBus;
@@ -559,82 +560,105 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_timeout_turns_clear_on_the_first_countdown_tick_past_its_end_and_the_tick_stops(
-        cx: &mut TestAppContext,
-    ) {
+    fn countdown_state(cx: &mut TestAppContext, past_end: bool) -> (Option<Restriction>, bool) {
         let clock = Arc::new(SteppedClock(Mutex::new(start())));
         let restrictions = mount(cx, &clock);
         let end = start() + Duration::from_secs(90);
         restrict(cx, &restrictions, BanDuration::Until(end));
 
         tick(cx);
-        let before_end = state(cx, &restrictions);
-        clock.set(end);
-        tick(cx);
+        if past_end {
+            clock.set(end);
+            tick(cx);
+        }
+        state(cx, &restrictions)
+    }
+
+    mod countdown {
+        use super::*;
+
+        #[gpui::test]
+        fn keeps_timeout_ticking_before_end(cx: &mut TestAppContext) {
+            let end = start() + Duration::from_secs(90);
+
+            assert_eq!(
+                countdown_state(cx, false),
+                (
+                    Some(Restriction::Restricted {
+                        duration: BanDuration::Until(end),
+                        unban: UnbanAbility::Allowed,
+                    }),
+                    true,
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn clears_timeout_on_first_tick_past_end(cx: &mut TestAppContext) {
+            assert_eq!(countdown_state(cx, true).0, Some(Restriction::Clear));
+        }
+
+        #[gpui::test]
+        fn stops_once_timeout_cleared(cx: &mut TestAppContext) {
+            assert!(!countdown_state(cx, true).1);
+        }
+
+        #[gpui::test]
+        fn permanent_ban_starts_none(cx: &mut TestAppContext) {
+            let clock = Arc::new(SteppedClock(Mutex::new(start())));
+            let restrictions = mount(cx, &clock);
+
+            restrict(cx, &restrictions, BanDuration::Permanent);
+
+            assert!(!state(cx, &restrictions).1);
+        }
+    }
+
+    #[rstest]
+    #[case::by_viewer_id(AuthorKey::by_viewer_id(PlatformId::Twitch, "42"), true)]
+    #[case::by_name(AuthorKey::by_name(PlatformId::Twitch, "42"), false)]
+    fn badge_shown_only_for_author_known_by_viewer_id(
+        #[case] author: AuthorKey,
+        #[case] shown: bool,
+    ) {
+        let mut cx = TestAppContext::single();
+        let cx = &mut cx;
+        let clock = Arc::new(SteppedClock(Mutex::new(start())));
+        let restrictions = mount(cx, &clock);
+        restrict(cx, &restrictions, BanDuration::Permanent);
 
         assert_eq!(
-            before_end,
-            (
-                Some(Restriction::Restricted {
-                    duration: BanDuration::Until(end),
-                    unban: UnbanAbility::Allowed,
-                }),
-                true,
-            )
+            restrictions.read_with(cx, |restrictions, _| restrictions
+                .badge_of(&author)
+                .is_some()),
+            shown
         );
-        assert_eq!(state(cx, &restrictions), (Some(Restriction::Clear), false));
     }
 
-    #[gpui::test]
-    fn a_badge_is_looked_up_only_for_an_author_known_by_viewer_id(cx: &mut TestAppContext) {
+    #[rstest]
+    #[case::with_id(Some("42"), true)]
+    #[case::without_id(None, false)]
+    fn lift_offered_only_for_viewer_known_by_viewer_id(
+        #[case] viewer_id: Option<&str>,
+        #[case] offered: bool,
+    ) {
+        let mut cx = TestAppContext::single();
+        let cx = &mut cx;
         let clock = Arc::new(SteppedClock(Mutex::new(start())));
         let restrictions = mount(cx, &clock);
         restrict(cx, &restrictions, BanDuration::Permanent);
-
-        let shown = restrictions.read_with(cx, |restrictions, _| {
-            (
-                restrictions
-                    .badge_of(&AuthorKey::by_viewer_id(PlatformId::Twitch, "42"))
-                    .is_some(),
-                restrictions
-                    .badge_of(&AuthorKey::by_name(PlatformId::Twitch, "42"))
-                    .is_some(),
-            )
-        });
-
-        assert_eq!(shown, (true, false));
-    }
-
-    #[gpui::test]
-    fn a_lift_is_offered_only_for_a_viewer_known_by_viewer_id(cx: &mut TestAppContext) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
-        restrict(cx, &restrictions, BanDuration::Permanent);
-        let viewer = |viewer_id: Option<&str>| ViewerTarget {
+        let viewer = ViewerTarget {
             platform: PlatformId::Twitch,
             name: "42".to_owned(),
             viewer_id: viewer_id.map(str::to_owned),
         };
 
-        let offered = restrictions.read_with(cx, |restrictions, _| {
-            (
-                restrictions.lift_of(&viewer(Some("42"))).is_some(),
-                restrictions.lift_of(&viewer(None)).is_some(),
-            )
-        });
-
-        assert_eq!(offered, (true, false));
-    }
-
-    #[gpui::test]
-    fn a_permanent_ban_starts_no_countdown(cx: &mut TestAppContext) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
-
-        restrict(cx, &restrictions, BanDuration::Permanent);
-
-        assert!(!state(cx, &restrictions).1);
+        assert_eq!(
+            restrictions.read_with(cx, |restrictions, _| restrictions
+                .lift_of(&viewer)
+                .is_some()),
+            offered
+        );
     }
 
     fn target(platform: PlatformId, viewer_id: Option<&str>) -> ViewerTarget {
@@ -662,110 +686,64 @@ mod tests {
         AuthorKey::by_viewer_id(PlatformId::Twitch, viewer_id)
     }
 
-    #[gpui::test]
-    fn an_issued_restriction_is_recorded_at_once_without_queuing_a_read(cx: &mut TestAppContext) {
-        let length = Duration::from_secs(600);
-        for (issued, expected) in [
-            (IssuedRestriction::Ban, BanDuration::Permanent),
-            (
-                IssuedRestriction::Timeout(length),
-                BanDuration::Until(start() + length),
-            ),
-        ] {
+    mod record_issued {
+        use super::*;
+
+        fn recorded(cx: &mut TestAppContext, issued: IssuedRestriction) -> Restrictions {
             let clock = Arc::new(SteppedClock(Mutex::new(start())));
             let restrictions = mount(cx, &clock);
 
             restrictions.update(cx, |restrictions, cx| {
                 restrictions.record_issued(&target(PlatformId::Twitch, Some("42")), issued, cx)
             });
+            restrictions
+        }
+
+        type Restrictions = Entity<ViewerRestrictions>;
+
+        #[rstest]
+        #[case::ban(IssuedRestriction::Ban, BanDuration::Permanent)]
+        #[case::timeout(
+            IssuedRestriction::Timeout(Duration::from_secs(600)),
+            BanDuration::Until(start() + Duration::from_secs(600))
+        )]
+        fn records_restriction_at_once(
+            #[case] issued: IssuedRestriction,
+            #[case] expected: BanDuration,
+        ) {
+            let mut cx = TestAppContext::single();
+            let restrictions = recorded(&mut cx, issued);
 
             assert_eq!(
-                (
-                    state(cx, &restrictions).0,
-                    queued(cx, &restrictions, PlatformId::Twitch)
-                ),
-                (
-                    Some(Restriction::Restricted {
-                        duration: expected,
-                        unban: UnbanAbility::Allowed,
-                    }),
-                    None
-                ),
-                "{issued:?}"
+                state(&mut cx, &restrictions).0,
+                Some(Restriction::Restricted {
+                    duration: expected,
+                    unban: UnbanAbility::Allowed,
+                })
             );
         }
-    }
 
-    #[gpui::test]
-    fn an_issued_restriction_for_a_viewer_without_an_id_records_nothing(cx: &mut TestAppContext) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
+        #[gpui::test]
+        fn queues_no_read(cx: &mut TestAppContext) {
+            let restrictions = recorded(cx, IssuedRestriction::Ban);
 
-        restrictions.update(cx, |restrictions, cx| {
-            restrictions.record_issued(
-                &target(PlatformId::Twitch, None),
-                IssuedRestriction::Ban,
-                cx,
-            )
-        });
+            assert_eq!(queued(cx, &restrictions, PlatformId::Twitch), None);
+        }
 
-        assert_eq!(state(cx, &restrictions).0, None);
-    }
-
-    #[gpui::test]
-    fn opening_another_card_drops_the_previous_off_screen_viewer_from_the_queue(
-        cx: &mut TestAppContext,
-    ) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
-
-        restrictions.update(cx, |restrictions, cx| {
-            restrictions.open_card(&twitch_viewer("a"), cx);
-            restrictions.open_card(&twitch_viewer("b"), cx);
-        });
-
-        assert_eq!(
-            queued(cx, &restrictions, PlatformId::Twitch),
-            Some(vec!["b".to_owned()])
-        );
-    }
-
-    #[gpui::test]
-    fn selecting_an_author_known_only_by_name_drops_the_previous_card_viewer(
-        cx: &mut TestAppContext,
-    ) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
-
-        restrictions.update(cx, |restrictions, cx| {
-            restrictions.open_card(&twitch_viewer("a"), cx);
-            restrictions.open_card(&AuthorKey::by_name(PlatformId::Twitch, "a"), cx);
-        });
-
-        assert_eq!(queued(cx, &restrictions, PlatformId::Twitch), None);
-    }
-
-    #[gpui::test]
-    fn a_queued_viewer_scrolled_off_the_list_stays_queued_only_while_its_card_is_open(
-        cx: &mut TestAppContext,
-    ) {
-        for card_open in [true, false] {
+        #[gpui::test]
+        fn ignores_viewer_without_id(cx: &mut TestAppContext) {
             let clock = Arc::new(SteppedClock(Mutex::new(start())));
             let restrictions = mount(cx, &clock);
 
             restrictions.update(cx, |restrictions, cx| {
-                restrictions.book.want(PlatformId::Twitch, ["a"]);
-                if card_open {
-                    restrictions.open_card(&twitch_viewer("a"), cx);
-                }
-                restrictions.show_rows(&[], cx);
+                restrictions.record_issued(
+                    &target(PlatformId::Twitch, None),
+                    IssuedRestriction::Ban,
+                    cx,
+                )
             });
 
-            assert_eq!(
-                queued(cx, &restrictions, PlatformId::Twitch).is_some(),
-                card_open,
-                "card open: {card_open}"
-            );
+            assert_eq!(state(cx, &restrictions).0, None);
         }
     }
 
@@ -888,56 +866,7 @@ mod tests {
         raw.iter().map(|id| (*id).to_owned()).collect()
     }
 
-    #[gpui::test]
-    fn only_viewers_in_view_whose_status_is_unknown_are_read(cx: &mut TestAppContext) {
-        let linked = Linked::mount(cx, LifecycleState::Running);
-
-        linked.show(cx, &[twitch_viewer("a"), twitch_viewer("b")]);
-        linked.show(
-            cx,
-            &[twitch_viewer("a"), twitch_viewer("b"), twitch_viewer("c")],
-        );
-
-        assert_eq!(linked.twitch.asked(), [ids(&["a", "b"]), ids(&["c"])]);
-    }
-
-    #[gpui::test]
-    fn viewers_in_view_on_a_platform_that_is_not_running_are_not_read(cx: &mut TestAppContext) {
-        let linked = Linked::mount(cx, LifecycleState::Disabled);
-
-        linked.show(cx, &[AuthorKey::by_viewer_id(PlatformId::Kick, "a")]);
-
-        assert!(linked.kick.asked().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_new_feed_message_reads_no_status(cx: &mut TestAppContext) {
-        let linked = Linked::mount(cx, LifecycleState::Running);
-
-        linked.feed.update(cx, |feed, cx| {
-            feed.push(ChatMessage {
-                author_id: Some("a".into()),
-                ..message(0, false)
-            });
-            cx.notify();
-        });
-        settle_runtime_work(cx, &linked.rt);
-
-        assert!(linked.twitch.asked().is_empty());
-    }
-
-    #[gpui::test]
-    fn opening_a_card_reads_the_viewer_every_time_even_when_known(cx: &mut TestAppContext) {
-        let linked = Linked::mount(cx, LifecycleState::Running);
-
-        linked.open_card(cx, &twitch_viewer("a"));
-        linked.open_card(cx, &twitch_viewer("a"));
-
-        assert_eq!(linked.twitch.asked(), [ids(&["a"]), ids(&["a"])]);
-    }
-
-    #[gpui::test]
-    fn a_reconnect_forgets_what_was_known_and_rereads_the_viewers_in_view(cx: &mut TestAppContext) {
+    fn reconnected(cx: &mut TestAppContext) -> Linked {
         let linked = Linked::mount(cx, LifecycleState::Running);
         linked.show(cx, &[twitch_viewer("a")]);
         linked.restrictions.update(cx, |restrictions, cx| {
@@ -968,55 +897,189 @@ mod tests {
             );
             settle_runtime_work(cx, &linked.rt);
         }
-
-        assert_eq!(linked.twitch_restriction(cx, "z"), None);
-        assert_eq!(linked.twitch.asked(), [ids(&["a"]), ids(&["a"])]);
-        assert_eq!(
-            linked.twitch_restriction(cx, "a"),
-            Some(Restriction::Restricted {
-                duration: BanDuration::Permanent,
-                unban: UnbanAbility::Allowed,
-            })
-        );
+        linked
     }
-    #[gpui::test]
-    fn a_transport_failure_rereads_the_parked_viewers_once_the_wait_has_elapsed(
-        cx: &mut TestAppContext,
-    ) {
-        let clock = Arc::new(SteppedClock(Mutex::new(start())));
-        let restrictions = mount(cx, &clock);
-        restrictions.update(cx, |restrictions, cx| {
-            restrictions.show_rows(&[twitch_viewer("42")], cx);
-            restrictions.book.want(PlatformId::Twitch, ["42"]);
-            let ticket = restrictions
-                .book
-                .take_batch(PlatformId::Twitch)
-                .expect("a read starts");
-            restrictions.apply_read(
-                PlatformId::Twitch,
-                &ticket,
-                RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport),
-                cx,
+
+    mod reconnect {
+        use super::*;
+
+        #[gpui::test]
+        fn forgets_known_restrictions(cx: &mut TestAppContext) {
+            let linked = reconnected(cx);
+
+            assert_eq!(linked.twitch_restriction(cx, "z"), None);
+        }
+
+        #[gpui::test]
+        fn rereads_viewers_in_view(cx: &mut TestAppContext) {
+            let linked = reconnected(cx);
+
+            assert_eq!(linked.twitch.asked(), [ids(&["a"]), ids(&["a"])]);
+        }
+
+        #[gpui::test]
+        fn records_reread_status(cx: &mut TestAppContext) {
+            let linked = reconnected(cx);
+
+            assert_eq!(
+                linked.twitch_restriction(cx, "a"),
+                Some(Restriction::Restricted {
+                    duration: BanDuration::Permanent,
+                    unban: UnbanAbility::Allowed,
+                })
             );
-        });
-        let wait = Duration::from_secs(15);
+        }
+    }
 
-        cx.executor().advance_clock(wait - Duration::from_secs(1));
-        cx.run_until_parked();
-        let early = restrictions.update(cx, |restrictions, _| {
-            restrictions.book.take_batch(PlatformId::Twitch)
-        });
-        clock.set(start() + wait);
-        cx.executor().advance_clock(Duration::from_secs(1));
-        cx.run_until_parked();
-        let due = restrictions.update(cx, |restrictions, _| {
-            restrictions
-                .book
-                .take_batch(PlatformId::Twitch)
-                .map(|ticket| ticket.viewer_ids)
-        });
+    mod queue {
+        use super::*;
 
-        assert!(early.is_none());
-        assert_eq!(due, Some(vec!["42".to_owned()]));
+        #[gpui::test]
+        fn new_card_drops_previous_off_screen_viewer(cx: &mut TestAppContext) {
+            let clock = Arc::new(SteppedClock(Mutex::new(start())));
+            let restrictions = mount(cx, &clock);
+
+            restrictions.update(cx, |restrictions, cx| {
+                restrictions.open_card(&twitch_viewer("a"), cx);
+                restrictions.open_card(&twitch_viewer("b"), cx);
+            });
+
+            assert_eq!(
+                queued(cx, &restrictions, PlatformId::Twitch),
+                Some(vec!["b".to_owned()])
+            );
+        }
+
+        #[gpui::test]
+        fn name_only_card_drops_previous_viewer(cx: &mut TestAppContext) {
+            let clock = Arc::new(SteppedClock(Mutex::new(start())));
+            let restrictions = mount(cx, &clock);
+
+            restrictions.update(cx, |restrictions, cx| {
+                restrictions.open_card(&twitch_viewer("a"), cx);
+                restrictions.open_card(&AuthorKey::by_name(PlatformId::Twitch, "a"), cx);
+            });
+
+            assert_eq!(queued(cx, &restrictions, PlatformId::Twitch), None);
+        }
+
+        #[rstest]
+        #[case::card_open(true)]
+        #[case::card_closed(false)]
+        fn off_screen_viewer_stays_only_while_card_open(#[case] card_open: bool) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let clock = Arc::new(SteppedClock(Mutex::new(start())));
+            let restrictions = mount(cx, &clock);
+
+            restrictions.update(cx, |restrictions, cx| {
+                restrictions.book.want(PlatformId::Twitch, ["a"]);
+                if card_open {
+                    restrictions.open_card(&twitch_viewer("a"), cx);
+                }
+                restrictions.show_rows(&[], cx);
+            });
+
+            assert_eq!(
+                queued(cx, &restrictions, PlatformId::Twitch).is_some(),
+                card_open
+            );
+        }
+    }
+
+    mod status_read {
+        use super::*;
+
+        #[gpui::test]
+        fn covers_only_unknown_viewers_in_view(cx: &mut TestAppContext) {
+            let linked = Linked::mount(cx, LifecycleState::Running);
+
+            linked.show(cx, &[twitch_viewer("a"), twitch_viewer("b")]);
+            linked.show(
+                cx,
+                &[twitch_viewer("a"), twitch_viewer("b"), twitch_viewer("c")],
+            );
+
+            assert_eq!(linked.twitch.asked(), [ids(&["a", "b"]), ids(&["c"])]);
+        }
+
+        #[gpui::test]
+        fn skips_platform_not_running(cx: &mut TestAppContext) {
+            let linked = Linked::mount(cx, LifecycleState::Disabled);
+
+            linked.show(cx, &[AuthorKey::by_viewer_id(PlatformId::Kick, "a")]);
+
+            assert!(linked.kick.asked().is_empty());
+        }
+
+        #[gpui::test]
+        fn skipped_for_new_feed_message(cx: &mut TestAppContext) {
+            let linked = Linked::mount(cx, LifecycleState::Running);
+
+            linked.feed.update(cx, |feed, cx| {
+                feed.push(ChatMessage {
+                    author_id: Some("a".into()),
+                    ..message(0, false)
+                });
+                cx.notify();
+            });
+            settle_runtime_work(cx, &linked.rt);
+
+            assert!(linked.twitch.asked().is_empty());
+        }
+
+        #[gpui::test]
+        fn repeats_on_every_card_open(cx: &mut TestAppContext) {
+            let linked = Linked::mount(cx, LifecycleState::Running);
+
+            linked.open_card(cx, &twitch_viewer("a"));
+            linked.open_card(cx, &twitch_viewer("a"));
+
+            assert_eq!(linked.twitch.asked(), [ids(&["a"]), ids(&["a"])]);
+        }
+
+        #[rstest]
+        #[case::before_wait(false, None)]
+        #[case::after_wait(true, Some(vec!["42".to_owned()]))]
+        fn repeats_for_parked_viewers_once_transport_wait_elapsed(
+            #[case] wait_elapsed: bool,
+            #[case] expected: Option<Vec<String>>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let clock = Arc::new(SteppedClock(Mutex::new(start())));
+            let restrictions = mount(cx, &clock);
+            restrictions.update(cx, |restrictions, cx| {
+                restrictions.show_rows(&[twitch_viewer("42")], cx);
+                restrictions.book.want(PlatformId::Twitch, ["42"]);
+                let ticket = restrictions
+                    .book
+                    .take_batch(PlatformId::Twitch)
+                    .expect("read starts");
+                restrictions.apply_read(
+                    PlatformId::Twitch,
+                    &ticket,
+                    RestrictionStatusOutcome::Unavailable(BanListUnavailable::Transport),
+                    cx,
+                );
+            });
+            let wait = Duration::from_secs(15);
+
+            cx.executor().advance_clock(wait - Duration::from_secs(1));
+            cx.run_until_parked();
+            if wait_elapsed {
+                clock.set(start() + wait);
+                cx.executor().advance_clock(Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+            let due = restrictions.update(cx, |restrictions, _| {
+                restrictions
+                    .book
+                    .take_batch(PlatformId::Twitch)
+                    .map(|ticket| ticket.viewer_ids)
+            });
+
+            assert_eq!(due, expected);
+        }
     }
 }

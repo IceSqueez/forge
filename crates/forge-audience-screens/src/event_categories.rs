@@ -145,6 +145,7 @@ mod tests {
     use forge_events::{Event, EventSource};
     use forge_registry::{EventRole, TriggerCategory, TriggerRegistry};
     use forge_types::IntegrationId;
+    use rstest::rstest;
 
     use super::EventCategories;
     use crate::test_support::{Declares, StubTrigger};
@@ -170,9 +171,8 @@ mod tests {
             .categories
     }
 
-    #[test]
-    fn the_longest_matching_prefix_decides_the_category() {
-        let registry = categories(&[
+    fn cheer_and_moderation() -> EventCategories {
+        categories(&[
             (
                 "moderation",
                 None,
@@ -180,146 +180,158 @@ mod tests {
                 TriggerCategory::Moderation,
             ),
             ("cheer", None, "twitch.channel.cheer", TriggerCategory::Bits),
-        ]);
+        ])
+    }
 
-        for (kind, expected) in [
-            ("twitch.channel.cheer", vec![TriggerCategory::Bits]),
-            ("twitch.channel.cheer.combo", vec![TriggerCategory::Bits]),
-            ("twitch.channel.ban", vec![TriggerCategory::Moderation]),
-            ("twitch.channel.cheers", vec![TriggerCategory::Moderation]),
-            ("youtube.chat.message", Vec::new()),
-        ] {
-            assert_eq!(of(&registry, EventSource::Twitch, kind), expected, "{kind}");
+    mod categories_of {
+        use super::*;
+
+        #[rstest]
+        #[case::exact("twitch.channel.cheer", vec![TriggerCategory::Bits])]
+        #[case::deeper("twitch.channel.cheer.combo", vec![TriggerCategory::Bits])]
+        #[case::shorter_prefix("twitch.channel.ban", vec![TriggerCategory::Moderation])]
+        #[case::non_boundary("twitch.channel.cheers", vec![TriggerCategory::Moderation])]
+        #[case::no_match("youtube.chat.message", Vec::new())]
+        fn longest_matching_prefix_decides(
+            #[case] kind: &str,
+            #[case] expected: Vec<TriggerCategory>,
+        ) {
+            assert_eq!(
+                of(&cheer_and_moderation(), EventSource::Twitch, kind),
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::own_source(EventSource::Kick, vec![TriggerCategory::Chat])]
+        #[case::other_source(EventSource::Twitch, Vec::new())]
+        fn source_filtered_prefix_applies_to_own_source_only(
+            #[case] source: EventSource,
+            #[case] expected: Vec<TriggerCategory>,
+        ) {
+            let registry = categories(&[(
+                "kick-chat",
+                Some(EventSource::Kick),
+                "chat.message",
+                TriggerCategory::Chat,
+            )]);
+
+            assert_eq!(of(&registry, source, "chat.message"), expected);
+        }
+
+        #[test]
+        fn foreign_source_longer_prefix_does_not_shadow_shorter_match() {
+            let registry = categories(&[
+                (
+                    "scene-switch",
+                    Some(EventSource::Obs),
+                    "obs.scene.changed",
+                    TriggerCategory::Integration,
+                ),
+                ("scene-any", None, "obs.scene", TriggerCategory::Streams),
+            ]);
+
+            assert_eq!(
+                of(&registry, EventSource::Core, "obs.scene.changed"),
+                vec![TriggerCategory::Streams]
+            );
+        }
+
+        #[test]
+        fn shared_prefix_lists_each_distinct_category_once() {
+            let registry = categories(&[
+                (
+                    "gift-sub",
+                    None,
+                    "kick.subscription.gifted",
+                    TriggerCategory::Subscriptions,
+                ),
+                (
+                    "gift-hype",
+                    None,
+                    "kick.subscription.gifted",
+                    TriggerCategory::Hype,
+                ),
+                (
+                    "gift-sub-again",
+                    None,
+                    "kick.subscription.gifted",
+                    TriggerCategory::Subscriptions,
+                ),
+            ]);
+
+            let mut found = of(&registry, EventSource::Kick, "kick.subscription.gifted");
+            found.sort_by_key(|category| format!("{category:?}"));
+
+            assert_eq!(
+                found,
+                vec![TriggerCategory::Hype, TriggerCategory::Subscriptions]
+            );
+        }
+
+        #[test]
+        fn descriptor_without_kind_prefix_categorises_nothing() {
+            let mut registry = TriggerRegistry::new();
+            registry
+                .register(Box::new(StubTrigger::new(
+                    "anything",
+                    "anything",
+                    TriggerCategory::Core,
+                    Declares::Nothing,
+                )))
+                .unwrap();
+            let categories = EventCategories::from_registry(&registry);
+
+            assert!(of(&categories, EventSource::Core, "core.started").is_empty());
         }
     }
 
-    #[test]
-    fn a_source_filtered_prefix_applies_only_to_its_own_source() {
-        let registry = categories(&[(
-            "kick-chat",
-            Some(EventSource::Kick),
-            "chat.message",
-            TriggerCategory::Chat,
-        )]);
+    mod owners {
+        use super::*;
 
-        assert_eq!(
-            (
-                of(&registry, EventSource::Kick, "chat.message"),
-                of(&registry, EventSource::Twitch, "chat.message"),
-            ),
-            (vec![TriggerCategory::Chat], Vec::new())
-        );
-    }
+        #[rstest]
+        #[case::integration_grouped("obs.scene.changed", vec![IntegrationId::from_static("obs")])]
+        #[case::functional("obs.stream.started", Vec::new())]
+        fn reported_only_for_integration_grouped_kind(
+            #[case] kind: &str,
+            #[case] expected: Vec<IntegrationId>,
+        ) {
+            let mut registry = TriggerRegistry::new();
+            let mut owned = registry.owned_by(IntegrationId::from_static("obs"));
+            owned
+                .register(Box::new(
+                    StubTrigger::new(
+                        "grouped",
+                        "grouped",
+                        TriggerCategory::Integration,
+                        Declares::Nothing,
+                    )
+                    .listening_to(None, "obs.scene"),
+                ))
+                .unwrap();
+            owned
+                .register(Box::new(
+                    StubTrigger::new(
+                        "functional",
+                        "functional",
+                        TriggerCategory::Streams,
+                        Declares::Nothing,
+                    )
+                    .listening_to(None, "obs.stream"),
+                ))
+                .unwrap();
+            let categories = EventCategories::from_registry(&registry);
 
-    #[test]
-    fn a_longer_prefix_for_another_source_does_not_shadow_a_matching_shorter_one() {
-        let registry = categories(&[
-            (
-                "scene-switch",
-                Some(EventSource::Obs),
-                "obs.scene.changed",
-                TriggerCategory::Integration,
-            ),
-            ("scene-any", None, "obs.scene", TriggerCategory::Streams),
-        ]);
+            let owners = categories
+                .of(&Event::new(
+                    EventSource::Core,
+                    kind,
+                    serde_json::Value::Null,
+                ))
+                .owners;
 
-        assert_eq!(
-            of(&registry, EventSource::Core, "obs.scene.changed"),
-            vec![TriggerCategory::Streams]
-        );
-    }
-
-    #[test]
-    fn descriptors_sharing_a_prefix_contribute_each_distinct_category_once() {
-        let registry = categories(&[
-            (
-                "gift-sub",
-                None,
-                "kick.subscription.gifted",
-                TriggerCategory::Subscriptions,
-            ),
-            (
-                "gift-hype",
-                None,
-                "kick.subscription.gifted",
-                TriggerCategory::Hype,
-            ),
-            (
-                "gift-sub-again",
-                None,
-                "kick.subscription.gifted",
-                TriggerCategory::Subscriptions,
-            ),
-        ]);
-
-        let found = of(&registry, EventSource::Kick, "kick.subscription.gifted");
-
-        assert_eq!(found.len(), 2, "{found:?}");
-        assert!(
-            found.contains(&TriggerCategory::Subscriptions)
-                && found.contains(&TriggerCategory::Hype),
-            "{found:?}"
-        );
-    }
-
-    #[test]
-    fn only_integration_grouped_kinds_report_their_owner() {
-        let mut registry = TriggerRegistry::new();
-        let mut owned = registry.owned_by(IntegrationId::from_static("obs"));
-        owned
-            .register(Box::new(
-                StubTrigger::new(
-                    "grouped",
-                    "grouped",
-                    TriggerCategory::Integration,
-                    Declares::Nothing,
-                )
-                .listening_to(None, "obs.scene"),
-            ))
-            .unwrap();
-        owned
-            .register(Box::new(
-                StubTrigger::new(
-                    "functional",
-                    "functional",
-                    TriggerCategory::Streams,
-                    Declares::Nothing,
-                )
-                .listening_to(None, "obs.stream"),
-            ))
-            .unwrap();
-        let categories = EventCategories::from_registry(&registry);
-        let classes_of = |kind: &str| {
-            categories.of(&Event::new(
-                EventSource::Core,
-                kind,
-                serde_json::Value::Null,
-            ))
-        };
-
-        assert_eq!(
-            (
-                classes_of("obs.scene.changed").owners,
-                classes_of("obs.stream.started").owners,
-            ),
-            (vec![IntegrationId::from_static("obs")], Vec::new())
-        );
-    }
-
-    #[test]
-    fn descriptors_without_a_kind_prefix_categorise_nothing() {
-        let mut registry = TriggerRegistry::new();
-        registry
-            .register(Box::new(StubTrigger::new(
-                "anything",
-                "anything",
-                TriggerCategory::Core,
-                Declares::Nothing,
-            )))
-            .unwrap();
-        let categories = EventCategories::from_registry(&registry);
-
-        assert!(of(&categories, EventSource::Core, "core.started").is_empty());
+            assert_eq!(owners, expected);
+        }
     }
 
     fn roled(entries: &[(&str, Option<EventSource>, &str, Option<EventRole>)]) -> EventCategories {
@@ -340,34 +352,40 @@ mod tests {
         categories.role_of(&Event::new(source, kind, serde_json::Value::Null))
     }
 
-    #[test]
-    fn a_role_applies_only_to_events_from_its_declared_source() {
-        let categories = roled(&[(
-            "kick-ban",
-            Some(EventSource::Kick),
-            "kick.moderation.banned",
-            Some(EventRole::RestrictionChange),
-        )]);
+    mod role {
+        use super::*;
 
-        assert_eq!(
-            (
-                role_of(&categories, EventSource::Kick, "kick.moderation.banned"),
-                role_of(&categories, EventSource::Twitch, "kick.moderation.banned"),
-            ),
-            (Some(EventRole::RestrictionChange), None)
-        );
-    }
+        #[rstest]
+        #[case::declared_source(EventSource::Kick, Some(EventRole::RestrictionChange))]
+        #[case::other_source(EventSource::Twitch, None)]
+        fn applies_only_to_declared_source(
+            #[case] source: EventSource,
+            #[case] expected: Option<EventRole>,
+        ) {
+            let categories = roled(&[(
+                "kick-ban",
+                Some(EventSource::Kick),
+                "kick.moderation.banned",
+                Some(EventRole::RestrictionChange),
+            )]);
 
-    #[test]
-    fn a_longer_prefix_without_a_role_does_not_hide_the_role_of_a_shorter_one() {
-        let categories = roled(&[
-            ("chat", None, "twitch.chat", Some(EventRole::ChatMessage)),
-            ("chat-extra", None, "twitch.chat.message", None),
-        ]);
+            assert_eq!(
+                role_of(&categories, source, "kick.moderation.banned"),
+                expected
+            );
+        }
 
-        assert_eq!(
-            role_of(&categories, EventSource::Twitch, "twitch.chat.message"),
-            Some(EventRole::ChatMessage)
-        );
+        #[test]
+        fn roleless_longer_prefix_keeps_shorter_prefix_role() {
+            let categories = roled(&[
+                ("chat", None, "twitch.chat", Some(EventRole::ChatMessage)),
+                ("chat-extra", None, "twitch.chat.message", None),
+            ]);
+
+            assert_eq!(
+                role_of(&categories, EventSource::Twitch, "twitch.chat.message"),
+                Some(EventRole::ChatMessage)
+            );
+        }
     }
 }

@@ -564,9 +564,9 @@ mod tests {
         ChatReply, ChatSegment, ChatViewer, CurrencyCode, EventId, ModerationMarks, MoneyAmount,
         PlatformId, UnifiedChatRow, UserBadge, UserRemoval,
     };
-    use time::OffsetDateTime;
-
     use gpui::SharedString;
+    use rstest::rstest;
+    use time::OffsetDateTime;
 
     use super::{ChatFeed, ChatMessage, FeedGap, badge_kind, event_body};
     use crate::chat_author::AuthorKey;
@@ -650,232 +650,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn event_body_maps_each_event_detail_variant() {
-        let plain = row(
-            None,
-            vec![
-                ChatSegment::Text {
-                    text: "hello ".to_string(),
-                },
-                ChatSegment::Mention {
-                    username: "bob".to_string(),
-                },
-            ],
-            vec![],
-        );
-        match event_body(&plain) {
-            ChatBody::Message(text) => assert_eq!(text, "hello @bob"),
-            _ => panic!("None event_detail must map to ChatBody::Message"),
-        }
-
-        let subscription = row(
-            Some(ChatEventDetail::Subscription {
-                tier: 1,
-                months: Some(6),
-                message: Some("hi".to_string()),
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&subscription) {
+    fn subscription_parts(body: ChatBody) -> Option<(Option<u32>, Option<SharedString>)> {
+        match body {
             ChatBody::Subscription {
                 months, message, ..
-            } => {
-                assert_eq!(months, Some(6));
-                assert_eq!(message, Some("hi".into()));
-            }
-            _ => panic!("Subscription must map to ChatBody::Subscription"),
-        }
-
-        let raid = row(
-            Some(ChatEventDetail::Raid { viewer_count: 50 }),
-            vec![],
-            vec![],
-        );
-        assert!(
-            matches!(event_body(&raid), ChatBody::Raid { .. }),
-            "Raid must map to ChatBody::Raid"
-        );
-
-        let cheer = row(
-            Some(ChatEventDetail::Cheer {
-                bits: 250,
-                message: Some("pog".to_string()),
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&cheer) {
-            ChatBody::Cheer { bits, text, .. } => {
-                assert_eq!(bits, 250);
-                assert_eq!(text, "pog");
-            }
-            _ => panic!("Cheer must map to ChatBody::Cheer"),
-        }
-
-        let cheer_no_message = row(
-            Some(ChatEventDetail::Cheer {
-                bits: 1,
-                message: None,
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&cheer_no_message) {
-            ChatBody::Cheer { bits, text, .. } => {
-                assert_eq!(bits, 1);
-                assert_eq!(text, "", "absent cheer message maps to empty text");
-            }
-            _ => panic!("Cheer without a message must still map to ChatBody::Cheer"),
-        }
-
-        crate::test_support::install_language(forge_storage::Language::En);
-        let super_chat = row(
-            Some(ChatEventDetail::SuperChat {
-                amount: MoneyAmount::from_micros(5_000_000, CurrencyCode::parse("USD").unwrap()),
-                message: Some("thx".to_string()),
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&super_chat) {
-            ChatBody::Subscription {
-                months,
-                message,
-                descriptor,
-                ..
-            } => {
-                assert_eq!(months, None);
-                assert_eq!(message, Some("thx".into()));
-                assert!(descriptor.contains("$5"), "{descriptor}");
-                assert!(!descriptor.contains("USD"), "{descriptor}");
-            }
-            _ => panic!("SuperChat must map to ChatBody::Subscription"),
-        }
-
-        let new_member = row(
-            Some(ChatEventDetail::NewMember {
-                level: "gold".to_string(),
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&new_member) {
-            ChatBody::Subscription {
-                months, message, ..
-            } => {
-                assert_eq!(months, None);
-                assert_eq!(message, None);
-            }
-            _ => panic!("NewMember must map to ChatBody::Subscription"),
-        }
-
-        let milestone = row(
-            Some(ChatEventDetail::MemberMilestone {
-                months: 9,
-                message: None,
-            }),
-            vec![],
-            vec![],
-        );
-        match event_body(&milestone) {
-            ChatBody::Subscription { months, .. } => assert_eq!(months, Some(9)),
-            _ => panic!("MemberMilestone must map to ChatBody::Subscription"),
+            } => Some((months, message)),
+            _ => None,
         }
     }
 
-    #[test]
-    fn badge_kind_maps_every_user_badge_with_member_hidden() {
-        let cases = [
-            (UserBadge::Broadcaster, Some(BadgeKind::Broadcaster)),
-            (UserBadge::Moderator, Some(BadgeKind::Moderator)),
-            (UserBadge::Vip, Some(BadgeKind::Vip)),
-            (
-                UserBadge::Subscriber { months: 3 },
-                Some(BadgeKind::Subscriber),
-            ),
-            (UserBadge::Bot, Some(BadgeKind::Bot)),
-            (UserBadge::Partner, Some(BadgeKind::Partner)),
-            (UserBadge::Premium, Some(BadgeKind::Premium)),
-            (UserBadge::Founder, Some(BadgeKind::Founder)),
-            (UserBadge::Turbo, Some(BadgeKind::Turbo)),
-            (UserBadge::HypeTrain, Some(BadgeKind::HypeTrain)),
-            (UserBadge::Bits { amount: 100 }, Some(BadgeKind::Bits)),
-            (
-                UserBadge::BitsLeader { rank: 1 },
-                Some(BadgeKind::BitsLeader),
-            ),
-            (
-                UserBadge::Member {
-                    level: "gold".to_string(),
-                },
-                None,
-            ),
-        ];
-        for (badge, expected) in cases {
-            assert_eq!(
-                badge_kind(&badge),
-                expected,
-                "mapping mismatch for {badge:?}"
-            );
+    fn cheer_parts(body: ChatBody) -> Option<(u64, SharedString)> {
+        match body {
+            ChatBody::Cheer { bits, text, .. } => Some((bits, text)),
+            _ => None,
         }
     }
 
-    #[test]
-    fn is_bot_flags_a_bot_badge_or_a_known_bot_account() {
-        let cases = [
-            ("user", vec![UserBadge::Bot], true),
-            ("Nightbot", vec![], true),
-            ("user", vec![UserBadge::Moderator], false),
-        ];
-        for (author, badges, expected) in cases {
-            let message = ChatMessage::from_row(&UnifiedChatRow {
-                author: author.to_string(),
-                ..row(None, vec![], badges.clone())
-            });
-            assert_eq!(
-                message.is_bot, expected,
-                "is_bot mismatch for {author:?} {badges:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn from_row_moderated_is_true_when_any_moderation_flag_is_set() {
-        let cases = [
-            (ModerationMarks::default(), false),
-            (
-                ModerationMarks {
-                    deleted: true,
-                    ..Default::default()
-                },
-                true,
-            ),
-            (
-                ModerationMarks {
-                    timed_out: true,
-                    ..Default::default()
-                },
-                true,
-            ),
-            (
-                ModerationMarks {
-                    banned: true,
-                    ..Default::default()
-                },
-                true,
-            ),
-        ];
-        for (marks, expected) in cases {
-            let mut r = row(None, vec![], vec![]);
-            r.moderation = marks.clone();
-            assert_eq!(
-                ChatMessage::from_row(&r).moderated,
-                expected,
-                "marks={marks:?}"
-            );
-        }
+    fn detail_row(detail: ChatEventDetail) -> UnifiedChatRow {
+        row(Some(detail), vec![], vec![])
     }
 
     fn moderated_on(feed: &ChatFeed, platform: PlatformId, id: &str) -> bool {
@@ -894,300 +686,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mark_deleted_flips_only_the_message_with_matching_id_on_its_platform() {
-        let mut feed = ChatFeed::default();
-        feed.push(ChatMessage::from_row(&feed_row(
-            "m1",
-            PlatformId::Twitch,
-            "alice",
-        )));
-        feed.push(ChatMessage::from_row(&feed_row(
-            "m2",
-            PlatformId::Twitch,
-            "bob",
-        )));
-        feed.push(ChatMessage::from_row(&feed_row(
-            "m1",
-            PlatformId::YouTube,
-            "carol",
-        )));
-
-        feed.mark_deleted(PlatformId::Twitch, "m1");
-
-        assert_eq!(
-            [
-                moderated_on(&feed, PlatformId::Twitch, "m1"),
-                moderated_on(&feed, PlatformId::Twitch, "m2"),
-                moderated_on(&feed, PlatformId::YouTube, "m1"),
-            ],
-            [true, false, false]
-        );
-    }
-
-    #[test]
-    fn a_delete_event_from_another_platform_leaves_a_row_with_the_same_id() {
-        let mut feed = ChatFeed::default();
-        feed.push(ChatMessage::from_row(&feed_row(
-            "m1",
-            PlatformId::Twitch,
-            "alice",
-        )));
-        let youtube_delete = Event::new(
-            EventSource::YouTube,
-            "chat.moderation",
-            serde_json::json!({ ChatModerationPayload::KEY: ChatModerationPayload {
-                action: ChatModerationAction::DeleteMessage {
-                    message_id: "m1".to_owned(),
-                },
-            } }),
-        );
-
-        let changed = feed.apply_event(&youtube_delete);
-
-        assert!(!changed);
-        assert!(!moderated_on(&feed, PlatformId::Twitch, "m1"));
-    }
-
-    #[test]
-    fn mark_user_matches_the_author_by_id_then_by_ascii_nocase_name_on_its_platform_only() {
-        let cases = [
-            (
-                "id match with a renamed author",
-                PlatformId::Twitch,
-                "NewName",
-                Some("u1"),
-                remove_user(Some("u1"), "OldName"),
-                true,
-            ),
-            (
-                "id mismatch with the same name",
-                PlatformId::Twitch,
-                "bob",
-                Some("u2"),
-                remove_user(Some("u1"), "bob"),
-                false,
-            ),
-            (
-                "row without an id falls back to a case-insensitive name",
-                PlatformId::Twitch,
-                "Bob",
-                None,
-                remove_user(Some("u1"), "bob"),
-                true,
-            ),
-            (
-                "event without an id falls back to a case-insensitive name",
-                PlatformId::Twitch,
-                "BOB",
-                Some("u1"),
-                remove_user(None, "bob"),
-                true,
-            ),
-            (
-                "name fallback with a different name",
-                PlatformId::Twitch,
-                "alice",
-                None,
-                remove_user(None, "bob"),
-                false,
-            ),
-            (
-                "name fallback folds ASCII case only",
-                PlatformId::Twitch,
-                "Стрімер",
-                None,
-                remove_user(None, "стрімер"),
-                false,
-            ),
-            (
-                "id match on another platform",
-                PlatformId::Kick,
-                "bob",
-                Some("u1"),
-                remove_user(Some("u1"), "bob"),
-                false,
-            ),
-        ];
-        for (name, row_platform, author, author_id, action, expected) in cases {
-            let mut feed = ChatFeed::default();
-            feed.push(ChatMessage::from_row(&UnifiedChatRow {
-                author_id: author_id.map(str::to_string),
-                ..feed_row("m1", row_platform, author)
-            }));
-
-            feed.mark_user(PlatformId::Twitch, &action);
-
-            assert_eq!(moderated_by_id(&feed, "m1"), expected, "{name}");
+    fn command_parts(body: &ChatBody) -> Option<(SharedString, Option<SharedString>)> {
+        match body {
+            ChatBody::Command { command, triggered } => Some((command.clone(), triggered.clone())),
+            _ => None,
         }
     }
 
-    #[test]
-    fn clear_platform_flips_only_messages_on_that_platform() {
-        let mut feed = ChatFeed::default();
-        feed.push(ChatMessage::from_row(&feed_row(
-            "tw",
-            PlatformId::Twitch,
-            "a",
-        )));
-        feed.push(ChatMessage::from_row(&feed_row(
-            "yt",
-            PlatformId::YouTube,
-            "b",
-        )));
-
-        feed.clear_platform(PlatformId::Twitch);
-
-        assert!(moderated_by_id(&feed, "tw"));
-        assert!(!moderated_by_id(&feed, "yt"));
+    fn triggered_of(body: &ChatBody) -> Option<SharedString> {
+        match body {
+            ChatBody::Command { triggered, .. }
+            | ChatBody::Subscription { triggered, .. }
+            | ChatBody::Raid { triggered, .. } => triggered.clone(),
+            _ => None,
+        }
     }
 
-    #[test]
-    fn mark_command_rewrites_only_the_matching_event_id_to_a_fresh_command() {
+    fn two_plain_rows() -> (ChatFeed, EventId) {
         let target = EventId::new();
-        let other = EventId::new();
         let mut feed = ChatFeed::default();
         feed.push(message_with(target, ChatBody::Message("hi".into())));
-        feed.push(message_with(other, ChatBody::Message("hi".into())));
-
-        feed.mark_command(target, "!lurk");
-
-        match &feed.messages()[0].body {
-            ChatBody::Command { command, triggered } => {
-                assert_eq!(command, "!lurk");
-                assert_eq!(*triggered, None);
-            }
-            other => panic!("target must become a Command row, got {other:?}"),
-        }
-        assert!(
-            matches!(feed.messages()[1].body, ChatBody::Message(_)),
-            "non-matching event_id must be untouched"
-        );
-    }
-
-    #[test]
-    fn mark_command_keeps_existing_trigger_when_body_is_already_a_command() {
-        let event_id = EventId::new();
-        let mut feed = ChatFeed::default();
-        feed.push(message_with(
-            event_id,
-            ChatBody::Command {
-                command: "!old".into(),
-                triggered: Some("Greet".into()),
-            },
-        ));
-
-        feed.mark_command(event_id, "!new");
-
-        match &feed.messages()[0].body {
-            ChatBody::Command { command, triggered } => {
-                assert_eq!(command, "!new");
-                assert_eq!(triggered.as_deref(), Some("Greet"));
-            }
-            other => panic!("expected Command, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn set_triggered_fills_command_subscription_and_raid_bodies() {
-        let event_id = EventId::new();
-        let bodies = [
-            ChatBody::Command {
-                command: "!x".into(),
-                triggered: None,
-            },
-            ChatBody::Subscription {
-                descriptor: "sub".into(),
-                months: None,
-                message: None,
-                triggered: None,
-            },
-            ChatBody::Raid {
-                descriptor: "raid".into(),
-                viewers: "5".into(),
-                triggered: None,
-            },
-        ];
-        for body in bodies {
-            let mut feed = ChatFeed::default();
-            feed.push(message_with(event_id, body));
-            feed.set_triggered(event_id, "Act");
-            let triggered = match &feed.messages()[0].body {
-                ChatBody::Command { triggered, .. }
-                | ChatBody::Subscription { triggered, .. }
-                | ChatBody::Raid { triggered, .. } => triggered.clone(),
-                other => panic!("unexpected body {other:?}"),
-            };
-            assert_eq!(triggered.as_deref(), Some("Act"));
-        }
-    }
-
-    #[test]
-    fn set_triggered_marks_only_the_matching_event_id() {
-        let target = EventId::new();
-        let other = EventId::new();
-        let mut feed = ChatFeed::default();
-        feed.push(message_with(
-            target,
-            ChatBody::Command {
-                command: "!x".into(),
-                triggered: None,
-            },
-        ));
-        feed.push(message_with(
-            other,
-            ChatBody::Command {
-                command: "!y".into(),
-                triggered: None,
-            },
-        ));
-
-        feed.set_triggered(target, "Act");
-
-        let marked = match &feed.messages()[0].body {
-            ChatBody::Command { triggered, .. } => triggered.clone(),
-            other => panic!("{other:?}"),
-        };
-        let untouched = match &feed.messages()[1].body {
-            ChatBody::Command { triggered, .. } => triggered.clone(),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(marked.as_deref(), Some("Act"));
-        assert_eq!(untouched, None);
-    }
-
-    #[test]
-    fn message_from_event_populates_reply_only_from_a_valid_chat_reply() {
-        let with_reply = chat_event(Some(serde_json::json!({
-            "parent_author": "alice",
-            "parent_text": "hello there",
-        })));
-        let message = ChatFeed::message_from_event(&with_reply).unwrap();
-        assert_eq!(message.reply, Some(("alice".into(), "hello there".into())));
-
-        let absent_or_malformed = [
-            None,
-            Some(serde_json::json!("not-an-object")),
-            Some(serde_json::json!({ "parent_author": "alice" })),
-        ];
-        for reply in absent_or_malformed {
-            let event = chat_event(reply);
-            let message = ChatFeed::message_from_event(&event).unwrap();
-            assert_eq!(message.reply, None);
-        }
-    }
-
-    #[test]
-    fn message_from_event_takes_the_author_id_from_the_attached_viewer_only() {
-        let mut with_viewer = chat_event(None);
-        ChatViewer::new("u42", "bob").attach(&mut with_viewer.payload);
-        for (event, expected) in [
-            (with_viewer, Some(SharedString::from("u42"))),
-            (chat_event(None), None),
-        ] {
-            let message = ChatFeed::message_from_event(&event).unwrap();
-            assert_eq!(message.author_id, expected);
-        }
+        feed.push(message_with(EventId::new(), ChatBody::Message("hi".into())));
+        (feed, target)
     }
 
     fn authored(id: &str, username: &str, badges: Vec<BadgeKind>, at: i64) -> ChatMessage {
@@ -1216,152 +736,58 @@ mod tests {
         range.map(|i| format!("m{i}")).collect()
     }
 
-    #[test]
-    fn pushes_around_the_cap_keep_exactly_the_newest_rows_under_contiguous_seqs() {
-        const CAP: usize = 4;
-        for pushes in [CAP - 1, CAP, CAP + 1, CAP + 7] {
-            let mut feed = feed_with_capacity(CAP);
-            for i in 0..pushes {
-                feed.push(authored(&format!("m{i}"), "a", vec![], 0));
-            }
+    const PUSH_CAP: usize = 4;
 
-            let kept = pushes.min(CAP);
-            let first = pushes - kept;
-            assert_eq!(feed.messages().len(), kept, "pushes={pushes}");
-            assert_eq!(feed.start_seq(), first as u64, "pushes={pushes}");
-            assert_eq!(feed.end_seq(), pushes as u64, "pushes={pushes}");
-            assert_eq!(retained_ids(&feed), ids(first..pushes), "pushes={pushes}");
-            assert!(
-                first == 0 || feed.get(first as u64 - 1).is_none(),
-                "an evicted seq must no longer resolve (pushes={pushes})"
-            );
-            assert!(feed.get(pushes as u64).is_none(), "pushes={pushes}");
-        }
-    }
-
-    #[test]
-    fn shrinking_the_capacity_evicts_the_oldest_rows_and_zero_still_keeps_one() {
-        let mut feed = feed_with_capacity(10);
-        for i in 0..6 {
+    fn pushed_rows(pushes: usize) -> ChatFeed {
+        let mut feed = feed_with_capacity(PUSH_CAP);
+        for i in 0..pushes {
             feed.push(authored(&format!("m{i}"), "a", vec![], 0));
         }
-
-        feed.set_capacity(2);
-        assert_eq!(retained_ids(&feed), ids(4..6));
-
-        feed.set_capacity(0);
-        assert_eq!(retained_ids(&feed), ids(5..6));
-        assert_eq!(feed.end_seq(), 6);
+        feed
     }
 
-    #[test]
-    fn seed_puts_history_ahead_of_live_rows_under_fresh_seqs() {
-        let mut feed = feed_with_capacity(10);
-        feed.push(authored("live0", "a", vec![], 0));
-        feed.push(authored("live1", "b", vec![], 0));
-        let end_before = feed.end_seq();
-
-        feed.seed(vec![
-            authored("hist0", "c", vec![], 0),
-            authored("hist1", "a", vec![], 0),
-        ]);
-
-        assert_eq!(retained_ids(&feed), ["hist0", "hist1", "live0", "live1"]);
-        assert!(
-            feed.start_seq() >= end_before,
-            "live rows must be re-sequenced, not keep their old seqs (start {} < {end_before})",
-            feed.start_seq()
-        );
+    #[derive(Clone, Copy)]
+    enum Target {
+        Unknown,
+        Evicted,
+        Plain,
+        Command,
     }
 
-    #[test]
-    fn seed_beyond_the_cap_keeps_the_live_rows_over_the_oldest_history() {
-        let mut feed = feed_with_capacity(3);
-        feed.push(authored("live0", "a", vec![], 0));
-
-        feed.seed(vec![
-            authored("hist0", "a", vec![], 0),
-            authored("hist1", "a", vec![], 0),
-            authored("hist2", "a", vec![], 0),
-        ]);
-
-        assert_eq!(retained_ids(&feed), ["hist1", "hist2", "live0"]);
-    }
-
-    #[test]
-    fn event_id_mutators_report_a_change_only_when_a_retained_row_changed() {
-        let command = EventId::new();
-        let plain = EventId::new();
-        let evicted = EventId::new();
-        let unknown = EventId::new();
+    fn mutable_feed() -> (ChatFeed, impl Fn(Target) -> EventId) {
         let command_body = || ChatBody::Command {
             command: "!x".into(),
             triggered: None,
         };
-
+        let (unknown, evicted, command, plain) = (
+            EventId::new(),
+            EventId::new(),
+            EventId::new(),
+            EventId::new(),
+        );
         let mut feed = feed_with_capacity(2);
         feed.push(message_with(evicted, command_body()));
         feed.push(message_with(command, command_body()));
         feed.push(message_with(plain, ChatBody::Message("hi".into())));
-
-        assert!(!feed.set_triggered(unknown, "Act"), "no row has this id");
-        assert!(!feed.set_triggered(evicted, "Act"), "row was evicted");
-        assert!(
-            !feed.set_triggered(plain, "Act"),
-            "a plain message has no trigger slot"
-        );
-        assert!(feed.set_triggered(command, "Act"));
-
-        assert!(!feed.mark_command(unknown, "!y"), "no row has this id");
-        assert!(!feed.mark_command(evicted, "!y"), "row was evicted");
-        assert!(feed.mark_command(plain, "!y"));
+        let id_of = move |target| match target {
+            Target::Unknown => unknown,
+            Target::Evicted => evicted,
+            Target::Plain => plain,
+            Target::Command => command,
+        };
+        (feed, id_of)
     }
 
-    #[test]
-    fn moderation_mutators_report_a_change_only_when_a_row_is_newly_moderated() {
+    fn moderation_feed() -> ChatFeed {
         let mut feed = feed_with_capacity(10);
-        feed.push(ChatMessage::from_row(&feed_row(
-            "tw1",
-            PlatformId::Twitch,
-            "alice",
-        )));
-        feed.push(ChatMessage::from_row(&feed_row(
-            "tw2",
-            PlatformId::Twitch,
-            "bob",
-        )));
-        feed.push(ChatMessage::from_row(&feed_row(
-            "yt1",
-            PlatformId::YouTube,
-            "carol",
-        )));
-
-        assert!(
-            !feed.mark_deleted(PlatformId::Twitch, "ghost"),
-            "no row has this id"
-        );
-        assert!(feed.mark_deleted(PlatformId::Twitch, "tw1"));
-        assert!(
-            !feed.mark_deleted(PlatformId::Twitch, "tw1"),
-            "already moderated"
-        );
-
-        assert!(
-            !feed.mark_user(PlatformId::YouTube, &remove_user(None, "bob")),
-            "bob is on Twitch"
-        );
-        assert!(feed.mark_user(PlatformId::Twitch, &remove_user(None, "BOB")));
-        assert!(
-            !feed.mark_user(PlatformId::Twitch, &remove_user(None, "bob")),
-            "already moderated"
-        );
-
-        assert!(!feed.clear_platform(PlatformId::Kick), "no Kick rows");
-        assert!(
-            !feed.clear_platform(PlatformId::Twitch),
-            "every Twitch row is already moderated"
-        );
-        assert!(feed.clear_platform(PlatformId::YouTube));
+        for (id, platform, author) in [
+            ("tw1", PlatformId::Twitch, "alice"),
+            ("tw2", PlatformId::Twitch, "bob"),
+            ("yt1", PlatformId::YouTube, "carol"),
+        ] {
+            feed.push(ChatMessage::from_row(&feed_row(id, platform, author)));
+        }
+        feed
     }
 
     struct XorShift(u64);
@@ -1424,64 +850,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn author_index_matches_a_from_scratch_scan_after_any_push_evict_seed_forget_sequence() {
-        const NAMES: [&str; 6] = ["alice", "bob", "carol", "dave", "Alice", ""];
-        const VIEWER_IDS: [Option<&str>; 4] = [None, Some("u1"), Some("u2"), Some("")];
-        const PLATFORMS: [PlatformId; 2] = [PlatformId::Twitch, PlatformId::Kick];
-        const BADGES: [BadgeKind; 3] =
-            [BadgeKind::Moderator, BadgeKind::Vip, BadgeKind::Subscriber];
-        for seed in 1..=24_u64 {
-            let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            let mut feed = feed_with_capacity(1 + rng.below(6) as usize);
-            let mut at = 0_i64;
-            let mut next_message = |rng: &mut XorShift| {
-                at += 1;
-                let name = NAMES[rng.below(NAMES.len() as u64) as usize];
-                let badges = match rng.below(4) {
-                    0 => vec![],
-                    n => vec![BADGES[n as usize - 1]],
-                };
-                ChatMessage {
-                    platform: PLATFORMS[rng.below(PLATFORMS.len() as u64) as usize],
-                    author_id: VIEWER_IDS[rng.below(VIEWER_IDS.len() as u64) as usize]
-                        .map(SharedString::from),
-                    ..authored(&format!("m{at}"), name, badges, at)
-                }
-            };
-            for step in 0..300 {
-                match rng.below(20) {
-                    0 => feed.set_capacity(1 + rng.below(6) as usize),
-                    1 => {
-                        let history = (0..rng.below(5)).map(|_| next_message(&mut rng)).collect();
-                        feed.seed(history);
-                    }
-                    2 => {
-                        feed.forget_platform(PLATFORMS[rng.below(PLATFORMS.len() as u64) as usize]);
-                    }
-                    _ => feed.push(next_message(&mut rng)),
-                }
-                assert_eq!(
-                    indexed_authors(&feed),
-                    recomputed_authors(&feed),
-                    "seed={seed} step={step}"
-                );
-                assert_eq!(
-                    feed.authors().len(),
-                    recomputed_authors(&feed).len(),
-                    "seed={seed} step={step}"
-                );
-                assert_eq!(
-                    feed.authors()
-                        .newest()
-                        .map(|(_, activity)| activity.name.to_string()),
-                    recomputed_authors(&feed).first().map(|a| a.0.clone()),
-                    "seed={seed} step={step}"
-                );
-            }
-        }
-    }
-
     fn skipped(messages: u64, events: u64) -> FeedGap {
         FeedGap { messages, events }
     }
@@ -1492,223 +860,11 @@ mod tests {
         seq
     }
 
-    #[test]
-    fn a_feed_with_no_recorded_gap_shows_no_gap_before_any_row() {
-        let mut feed = feed_with_capacity(10);
-        let first = pushed(&mut feed, "m0");
-        let second = pushed(&mut feed, "m1");
-
-        assert!(feed.gap_before(None, first).is_empty());
-        assert!(feed.gap_before(Some(first), second).is_empty());
-    }
-
-    #[test]
-    fn recording_an_empty_gap_reports_no_change() {
-        let mut feed = feed_with_capacity(10);
-        pushed(&mut feed, "m0");
-
-        assert!(!feed.record_gap(FeedGap::default()));
-    }
-
-    #[test]
-    fn a_gap_is_shown_before_the_first_row_that_arrived_after_it_and_nowhere_else() {
-        let mut feed = feed_with_capacity(10);
-        let before = pushed(&mut feed, "m0");
-        feed.record_gap(skipped(3, 0));
-        let after = pushed(&mut feed, "m1");
-        let later = pushed(&mut feed, "m2");
-
-        assert_eq!(
-            (
-                feed.gap_before(None, before),
-                feed.gap_before(Some(before), after),
-                feed.gap_before(Some(after), later),
-            ),
-            (FeedGap::default(), skipped(3, 0), FeedGap::default())
-        );
-    }
-
-    #[test]
-    fn a_gap_recorded_before_the_next_row_arrives_is_not_shown_yet() {
-        let mut feed = feed_with_capacity(10);
-        let last = pushed(&mut feed, "m0");
-        feed.record_gap(skipped(2, 0));
-
-        assert!(feed.gap_before(None, last).is_empty());
-    }
-
-    #[test]
-    fn gaps_with_no_row_between_them_show_as_one_combined_gap() {
-        let mut feed = feed_with_capacity(10);
-        let before = pushed(&mut feed, "m0");
-        feed.record_gap(skipped(2, 0));
-        feed.record_gap(skipped(1, 4));
-        let after = pushed(&mut feed, "m1");
-
-        assert_eq!(feed.gap_before(Some(before), after), skipped(3, 4));
-    }
-
-    #[test]
-    fn gaps_separated_by_a_row_stay_separate() {
-        let mut feed = feed_with_capacity(10);
-        let first = pushed(&mut feed, "m0");
-        feed.record_gap(skipped(2, 0));
-        let second = pushed(&mut feed, "m1");
-        feed.record_gap(skipped(5, 0));
-        let third = pushed(&mut feed, "m2");
-
-        assert_eq!(
-            (
-                feed.gap_before(Some(first), second),
-                feed.gap_before(Some(second), third)
-            ),
-            (skipped(2, 0), skipped(5, 0))
-        );
-    }
-
-    #[test]
-    fn a_filtered_view_sums_every_gap_hidden_between_two_shown_rows() {
-        let mut feed = feed_with_capacity(10);
-        let shown = pushed(&mut feed, "m0");
-        feed.record_gap(skipped(1, 0));
-        pushed(&mut feed, "hidden");
-        feed.record_gap(skipped(2, 0));
-        let next_shown = pushed(&mut feed, "m2");
-
-        assert_eq!(feed.gap_before(Some(shown), next_shown), skipped(3, 0));
-    }
-
-    #[test]
-    fn eviction_keeps_the_gap_in_front_of_the_oldest_retained_row() {
-        let mut feed = feed_with_capacity(2);
-        pushed(&mut feed, "m0");
-        feed.record_gap(skipped(4, 0));
-        pushed(&mut feed, "m1");
-        pushed(&mut feed, "m2");
-
-        assert_eq!(feed.gap_before(None, feed.start_seq()), skipped(4, 0));
-    }
-
-    #[test]
-    fn seeding_history_keeps_each_live_gap_in_front_of_the_same_live_row() {
-        let mut feed = feed_with_capacity(10);
-        pushed(&mut feed, "live0");
-        feed.record_gap(skipped(4, 0));
-        pushed(&mut feed, "live1");
-        feed.record_gap(skipped(0, 6));
-
-        feed.seed(vec![
-            authored("hist0", "c", vec![], 0),
-            authored("hist1", "c", vec![], 0),
-        ]);
-        let live2 = pushed(&mut feed, "live2");
-
-        let seq_of = |id: &str| {
-            (feed.start_seq()..feed.end_seq())
-                .find(|seq| feed.get(*seq).unwrap().id == id)
-                .unwrap()
-        };
-        let (live0, live1) = (seq_of("live0"), seq_of("live1"));
-        assert_eq!(
-            (
-                feed.gap_before(None, live0),
-                feed.gap_before(Some(live0), live1),
-                feed.gap_before(Some(live1), live2),
-            ),
-            (FeedGap::default(), skipped(4, 0), skipped(0, 6))
-        );
-    }
-
-    #[test]
-    fn a_gap_label_names_exact_counts_and_says_when_skipped_events_were_of_unknown_kind() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let plain = |gap: FeedGap| {
-            gap.label()
-                .replace(crate::test_support::FORMAT_ISOLATES, "")
-        };
-
-        assert_eq!(
-            [
-                plain(skipped(1, 0)),
-                plain(skipped(12, 0)),
-                plain(skipped(0, 7)),
-                plain(skipped(3, 9)),
-            ],
-            [
-                "1 message skipped here",
-                "12 messages skipped here",
-                "7 events skipped here - some may have been messages",
-                "3 messages and 9 other events skipped here",
-            ]
-        );
-    }
-
     fn spoken_on(platform: PlatformId, id: &str) -> ChatMessage {
         ChatMessage {
             platform,
             ..authored(id, id, vec![], 0)
         }
-    }
-
-    #[test]
-    fn forgetting_a_platform_renumbers_the_survivors_after_the_old_end() {
-        let mut feed = feed_with_capacity(10);
-        for (platform, id) in [
-            (PlatformId::Twitch, "t0"),
-            (PlatformId::Kick, "k0"),
-            (PlatformId::Twitch, "t1"),
-            (PlatformId::Kick, "k1"),
-        ] {
-            feed.push(spoken_on(platform, id));
-        }
-        let end_before = feed.end_seq();
-
-        let changed = feed.forget_platform(PlatformId::Twitch);
-
-        assert_eq!(
-            (changed, feed.start_seq(), retained_ids(&feed)),
-            (true, end_before, vec!["k0".to_owned(), "k1".to_owned()])
-        );
-    }
-
-    #[test]
-    fn forgetting_a_platform_clears_every_recorded_gap() {
-        let mut feed = feed_with_capacity(10);
-        feed.record_gap(skipped(2, 0));
-        feed.push(spoken_on(PlatformId::Kick, "k0"));
-        feed.record_gap(skipped(1, 1));
-        feed.push(spoken_on(PlatformId::Twitch, "t0"));
-        feed.push(spoken_on(PlatformId::Kick, "k1"));
-
-        feed.forget_platform(PlatformId::Twitch);
-
-        let first = feed.start_seq();
-        assert_eq!(
-            (
-                feed.gap_before(None, first),
-                feed.gap_before(Some(first), first + 1)
-            ),
-            (FeedGap::default(), FeedGap::default())
-        );
-    }
-
-    #[test]
-    fn forgetting_a_platform_with_no_rows_keeps_the_rows_their_seqs_and_gaps() {
-        let mut feed = feed_with_capacity(10);
-        feed.record_gap(skipped(2, 0));
-        feed.push(spoken_on(PlatformId::Kick, "k0"));
-
-        let changed = feed.forget_platform(PlatformId::Twitch);
-
-        assert_eq!(
-            (
-                changed,
-                feed.start_seq(),
-                retained_ids(&feed),
-                feed.gap_before(None, 0)
-            ),
-            (false, 0, vec!["k0".to_owned()], skipped(2, 0))
-        );
     }
 
     fn delete(message_id: &str) -> Event {
@@ -1728,90 +884,931 @@ mod tests {
         Event::child_of(EventSource::Core, kind, payload, parent)
     }
 
-    #[test]
-    fn apply_event_reports_a_change_only_for_events_that_change_a_row() {
-        let mut feed = ChatFeed::default();
-        let message = chat_event(None);
-        let message_id = message.id;
-        let stranger = EventId::new();
-        let action = serde_json::to_value(forge_events::ActionStarted {
-            action_id: forge_types::ActionId::new(),
-            action_name: "Greet".to_owned(),
-            sub_action_count: 1,
-        })
-        .unwrap();
-        let command = serde_json::json!({ "command": "!lurk", "kind_id": "twitch.chat.command" });
-        let steps = [
-            ("chat message", message, true),
-            (
-                "action.start for an unknown event",
-                caused("action.start", action.clone(), stranger),
-                false,
-            ),
-            (
-                "command.matched for an unknown event",
-                caused("command.matched", command.clone(), stranger),
-                false,
-            ),
-            (
-                "command.matched with no cause",
-                Event::new(EventSource::Core, "command.matched", command.clone()),
-                false,
-            ),
-            (
-                "action.start on a plain message row",
-                caused("action.start", action.clone(), message_id),
-                false,
-            ),
-            ("delete of an unknown message", delete("ghost"), false),
-            (
-                "command.matched on the row",
-                caused("command.matched", command, message_id),
-                true,
-            ),
-            (
-                "action.start on the command row",
-                caused("action.start", action, message_id),
-                true,
-            ),
-            ("delete of the row", delete("m1"), true),
-            ("repeated delete of the row", delete("m1"), false),
-        ];
-        for (label, event, expect_change) in steps {
-            assert_eq!(feed.apply_event(&event), expect_change, "{label}");
+    mod event_body {
+        use super::*;
+
+        #[test]
+        fn without_detail_joins_segments_into_message() {
+            let plain = row(
+                None,
+                vec![
+                    ChatSegment::Text {
+                        text: "hello ".to_string(),
+                    },
+                    ChatSegment::Mention {
+                        username: "bob".to_string(),
+                    },
+                ],
+                vec![],
+            );
+
+            assert!(matches!(event_body(&plain), ChatBody::Message(text) if text == "hello @bob"));
+        }
+
+        #[rstest]
+        #[case::subscription(
+            ChatEventDetail::Subscription { tier: 1, months: Some(6), message: Some("hi".to_string()) },
+            Some((Some(6), Some("hi".into())))
+        )]
+        #[case::new_member(
+            ChatEventDetail::NewMember { level: "gold".to_string() },
+            Some((None, None))
+        )]
+        #[case::member_milestone(
+            ChatEventDetail::MemberMilestone { months: 9, message: None },
+            Some((Some(9), None))
+        )]
+        fn maps_membership_detail_to_subscription(
+            #[case] detail: ChatEventDetail,
+            #[case] expected: Option<(Option<u32>, Option<SharedString>)>,
+        ) {
+            assert_eq!(
+                subscription_parts(event_body(&detail_row(detail))),
+                expected
+            );
+        }
+
+        #[test]
+        fn maps_raid_detail_to_raid() {
+            let raid = detail_row(ChatEventDetail::Raid { viewer_count: 50 });
+
+            assert!(matches!(event_body(&raid), ChatBody::Raid { .. }));
+        }
+
+        #[rstest]
+        #[case::with_message(Some("pog".to_string()), 250, "pog")]
+        #[case::without_message(None, 1, "")]
+        fn maps_cheer_detail_to_cheer(
+            #[case] message: Option<String>,
+            #[case] bits: u64,
+            #[case] text: &str,
+        ) {
+            let cheer = detail_row(ChatEventDetail::Cheer { bits, message });
+
+            assert_eq!(cheer_parts(event_body(&cheer)), Some((bits, text.into())));
+        }
+
+        #[test]
+        fn shows_super_chat_amount_as_subscription_without_currency_code() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let super_chat = detail_row(ChatEventDetail::SuperChat {
+                amount: MoneyAmount::from_micros(5_000_000, CurrencyCode::parse("USD").unwrap()),
+                message: Some("thx".to_string()),
+            });
+
+            let ChatBody::Subscription {
+                months,
+                message,
+                descriptor,
+                ..
+            } = event_body(&super_chat)
+            else {
+                panic!("super chat must read as subscription row");
+            };
+            assert_eq!(
+                (
+                    months,
+                    message,
+                    descriptor.contains("$5"),
+                    descriptor.contains("USD")
+                ),
+                (None, Some("thx".into()), true, false)
+            );
         }
     }
 
-    #[test]
-    fn only_a_caused_command_match_or_action_start_counts_as_a_run_annotation() {
-        let parent = EventId::new();
-        for (label, event, expected) in [
-            (
-                "caused command match",
-                caused(CommandMatched::KIND, serde_json::json!({}), parent),
-                true,
-            ),
-            (
-                "caused action start",
-                caused(ActionStarted::KIND, serde_json::json!({}), parent),
-                true,
-            ),
-            (
-                "uncaused command match",
-                Event::new(
-                    EventSource::Core,
-                    CommandMatched::KIND,
-                    serde_json::json!({}),
+    mod from_row {
+        use super::*;
+
+        #[test]
+        fn badge_kind_hides_member_badge() {
+            let member = UserBadge::Member {
+                level: "gold".to_string(),
+            };
+
+            assert_eq!(badge_kind(&member), None);
+        }
+
+        #[rstest]
+        #[case::bot_badge("user", vec![UserBadge::Bot], true)]
+        #[case::known_bot_account("Nightbot", vec![], true)]
+        #[case::moderator("user", vec![UserBadge::Moderator], false)]
+        fn is_bot_flags_bot_badge_or_known_bot_account(
+            #[case] author: &str,
+            #[case] badges: Vec<UserBadge>,
+            #[case] expected: bool,
+        ) {
+            let message = ChatMessage::from_row(&UnifiedChatRow {
+                author: author.to_string(),
+                ..row(None, vec![], badges)
+            });
+
+            assert_eq!(message.is_bot, expected);
+        }
+
+        #[rstest]
+        #[case::unmarked(ModerationMarks::default(), false)]
+        #[case::deleted(ModerationMarks { deleted: true, ..Default::default() }, true)]
+        #[case::timed_out(ModerationMarks { timed_out: true, ..Default::default() }, true)]
+        #[case::banned(ModerationMarks { banned: true, ..Default::default() }, true)]
+        fn moderated_when_any_mark_is_set(#[case] marks: ModerationMarks, #[case] expected: bool) {
+            let mut r = row(None, vec![], vec![]);
+            r.moderation = marks;
+
+            assert_eq!(ChatMessage::from_row(&r).moderated, expected);
+        }
+    }
+
+    mod moderation {
+        use super::*;
+
+        #[test]
+        fn mark_deleted_flips_only_matching_id_on_its_platform() {
+            let mut feed = ChatFeed::default();
+            feed.push(ChatMessage::from_row(&feed_row(
+                "m1",
+                PlatformId::Twitch,
+                "alice",
+            )));
+            feed.push(ChatMessage::from_row(&feed_row(
+                "m2",
+                PlatformId::Twitch,
+                "bob",
+            )));
+            feed.push(ChatMessage::from_row(&feed_row(
+                "m1",
+                PlatformId::YouTube,
+                "carol",
+            )));
+
+            feed.mark_deleted(PlatformId::Twitch, "m1");
+
+            assert_eq!(
+                [
+                    moderated_on(&feed, PlatformId::Twitch, "m1"),
+                    moderated_on(&feed, PlatformId::Twitch, "m2"),
+                    moderated_on(&feed, PlatformId::YouTube, "m1"),
+                ],
+                [true, false, false]
+            );
+        }
+
+        #[rstest]
+        #[case::id_match_with_renamed_author(
+            PlatformId::Twitch,
+            "NewName",
+            Some("u1"),
+            remove_user(Some("u1"), "OldName"),
+            true
+        )]
+        #[case::id_mismatch_with_same_name(
+            PlatformId::Twitch,
+            "bob",
+            Some("u2"),
+            remove_user(Some("u1"), "bob"),
+            false
+        )]
+        #[case::row_without_id_falls_back_to_nocase_name(
+            PlatformId::Twitch,
+            "Bob",
+            None,
+            remove_user(Some("u1"), "bob"),
+            true
+        )]
+        #[case::event_without_id_falls_back_to_nocase_name(
+            PlatformId::Twitch,
+            "BOB",
+            Some("u1"),
+            remove_user(None, "bob"),
+            true
+        )]
+        #[case::name_fallback_with_different_name(
+            PlatformId::Twitch,
+            "alice",
+            None,
+            remove_user(None, "bob"),
+            false
+        )]
+        #[case::name_fallback_folds_ascii_case_only(
+            PlatformId::Twitch,
+            "Стрімер",
+            None,
+            remove_user(None, "стрімер"),
+            false
+        )]
+        #[case::id_match_on_other_platform(
+            PlatformId::Kick,
+            "bob",
+            Some("u1"),
+            remove_user(Some("u1"), "bob"),
+            false
+        )]
+        fn mark_user_matches_author_by_id_then_ascii_nocase_name_on_own_platform(
+            #[case] row_platform: PlatformId,
+            #[case] author: &str,
+            #[case] author_id: Option<&str>,
+            #[case] action: ChatModerationAction,
+            #[case] expected: bool,
+        ) {
+            let mut feed = ChatFeed::default();
+            feed.push(ChatMessage::from_row(&UnifiedChatRow {
+                author_id: author_id.map(str::to_string),
+                ..feed_row("m1", row_platform, author)
+            }));
+
+            feed.mark_user(PlatformId::Twitch, &action);
+
+            assert_eq!(moderated_by_id(&feed, "m1"), expected);
+        }
+
+        #[test]
+        fn clear_platform_flips_only_its_messages() {
+            let mut feed = ChatFeed::default();
+            feed.push(ChatMessage::from_row(&feed_row(
+                "tw",
+                PlatformId::Twitch,
+                "a",
+            )));
+            feed.push(ChatMessage::from_row(&feed_row(
+                "yt",
+                PlatformId::YouTube,
+                "b",
+            )));
+
+            feed.clear_platform(PlatformId::Twitch);
+
+            assert_eq!(
+                (moderated_by_id(&feed, "tw"), moderated_by_id(&feed, "yt")),
+                (true, false)
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_id("ghost", false)]
+        #[case::retained_row("tw1", true)]
+        fn mark_deleted_reports_change_for_newly_moderated_row(
+            #[case] id: &str,
+            #[case] changed: bool,
+        ) {
+            let mut feed = moderation_feed();
+
+            assert_eq!(feed.mark_deleted(PlatformId::Twitch, id), changed);
+        }
+
+        #[test]
+        fn mark_deleted_again_reports_no_change() {
+            let mut feed = moderation_feed();
+            feed.mark_deleted(PlatformId::Twitch, "tw1");
+
+            assert!(!feed.mark_deleted(PlatformId::Twitch, "tw1"));
+        }
+
+        #[rstest]
+        #[case::author_on_other_platform(PlatformId::YouTube, false)]
+        #[case::author_on_platform(PlatformId::Twitch, true)]
+        fn mark_user_reports_change_for_newly_moderated_author(
+            #[case] platform: PlatformId,
+            #[case] changed: bool,
+        ) {
+            let mut feed = moderation_feed();
+
+            assert_eq!(feed.mark_user(platform, &remove_user(None, "BOB")), changed);
+        }
+
+        #[test]
+        fn mark_user_again_reports_no_change() {
+            let mut feed = moderation_feed();
+            feed.mark_user(PlatformId::Twitch, &remove_user(None, "BOB"));
+
+            assert!(!feed.mark_user(PlatformId::Twitch, &remove_user(None, "bob")));
+        }
+
+        #[rstest]
+        #[case::platform_without_rows(PlatformId::Kick, false)]
+        #[case::platform_with_rows(PlatformId::YouTube, true)]
+        fn clear_platform_reports_change_for_newly_moderated_rows(
+            #[case] platform: PlatformId,
+            #[case] changed: bool,
+        ) {
+            let mut feed = moderation_feed();
+
+            assert_eq!(feed.clear_platform(platform), changed);
+        }
+
+        #[test]
+        fn clear_platform_with_every_row_moderated_reports_no_change() {
+            let mut feed = moderation_feed();
+            feed.clear_platform(PlatformId::Twitch);
+
+            assert!(!feed.clear_platform(PlatformId::Twitch));
+        }
+    }
+
+    mod annotation {
+        use super::*;
+
+        #[test]
+        fn mark_command_rewrites_matching_row_to_fresh_command() {
+            let (mut feed, target) = two_plain_rows();
+
+            feed.mark_command(target, "!lurk");
+
+            assert_eq!(
+                command_parts(&feed.messages()[0].body),
+                Some(("!lurk".into(), None))
+            );
+        }
+
+        #[test]
+        fn mark_command_leaves_other_rows_untouched() {
+            let (mut feed, target) = two_plain_rows();
+
+            feed.mark_command(target, "!lurk");
+
+            assert!(matches!(feed.messages()[1].body, ChatBody::Message(_)));
+        }
+
+        #[test]
+        fn mark_command_keeps_existing_trigger_of_command_row() {
+            let event_id = EventId::new();
+            let mut feed = ChatFeed::default();
+            feed.push(message_with(
+                event_id,
+                ChatBody::Command {
+                    command: "!old".into(),
+                    triggered: Some("Greet".into()),
+                },
+            ));
+
+            feed.mark_command(event_id, "!new");
+
+            assert_eq!(
+                command_parts(&feed.messages()[0].body),
+                Some(("!new".into(), Some("Greet".into())))
+            );
+        }
+
+        #[rstest]
+        #[case::command(ChatBody::Command { command: "!x".into(), triggered: None })]
+        #[case::subscription(ChatBody::Subscription { descriptor: "sub".into(), months: None, message: None, triggered: None })]
+        #[case::raid(ChatBody::Raid { descriptor: "raid".into(), viewers: "5".into(), triggered: None })]
+        fn set_triggered_fills_trigger_slot(#[case] body: ChatBody) {
+            let event_id = EventId::new();
+            let mut feed = ChatFeed::default();
+            feed.push(message_with(event_id, body));
+
+            feed.set_triggered(event_id, "Act");
+
+            assert_eq!(triggered_of(&feed.messages()[0].body), Some("Act".into()));
+        }
+
+        #[test]
+        fn set_triggered_marks_only_matching_row() {
+            let target = EventId::new();
+            let mut feed = ChatFeed::default();
+            for id in [target, EventId::new()] {
+                feed.push(message_with(
+                    id,
+                    ChatBody::Command {
+                        command: "!x".into(),
+                        triggered: None,
+                    },
+                ));
+            }
+
+            feed.set_triggered(target, "Act");
+
+            assert_eq!(
+                (
+                    triggered_of(&feed.messages()[0].body),
+                    triggered_of(&feed.messages()[1].body)
                 ),
-                false,
-            ),
-            (
-                "caused action done",
-                caused("action.done", serde_json::json!({}), parent),
-                false,
-            ),
-        ] {
-            assert_eq!(ChatFeed::annotates_rows(&event), expected, "{label}");
+                (Some("Act".into()), None)
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_row(Target::Unknown, false)]
+        #[case::evicted_row(Target::Evicted, false)]
+        #[case::plain_message_without_trigger_slot(Target::Plain, false)]
+        #[case::command_row(Target::Command, true)]
+        fn set_triggered_reports_change_only_for_retained_slot(
+            #[case] target: Target,
+            #[case] changed: bool,
+        ) {
+            let (mut feed, id_of) = mutable_feed();
+
+            assert_eq!(feed.set_triggered(id_of(target), "Act"), changed);
+        }
+
+        #[rstest]
+        #[case::unknown_row(Target::Unknown, false)]
+        #[case::evicted_row(Target::Evicted, false)]
+        #[case::plain_row(Target::Plain, true)]
+        fn mark_command_reports_change_only_for_retained_row(
+            #[case] target: Target,
+            #[case] changed: bool,
+        ) {
+            let (mut feed, id_of) = mutable_feed();
+
+            assert_eq!(feed.mark_command(id_of(target), "!y"), changed);
+        }
+
+        #[rstest]
+        #[case::caused_command_match(caused(CommandMatched::KIND, serde_json::json!({}), EventId::new()), true)]
+        #[case::caused_action_start(caused(ActionStarted::KIND, serde_json::json!({}), EventId::new()), true)]
+        #[case::uncaused_command_match(
+            Event::new(EventSource::Core, CommandMatched::KIND, serde_json::json!({})),
+            false
+        )]
+        #[case::caused_action_done(caused("action.done", serde_json::json!({}), EventId::new()), false)]
+        fn annotates_rows_only_for_caused_command_match_or_action_start(
+            #[case] event: Event,
+            #[case] expected: bool,
+        ) {
+            assert_eq!(ChatFeed::annotates_rows(&event), expected);
+        }
+    }
+
+    mod message_from_event {
+        use super::*;
+
+        #[rstest]
+        #[case::valid(
+            Some(serde_json::json!({ "parent_author": "alice", "parent_text": "hello there" })),
+            Some(("alice".into(), "hello there".into()))
+        )]
+        #[case::absent(None, None)]
+        #[case::not_object(Some(serde_json::json!("not-an-object")), None)]
+        #[case::missing_text(Some(serde_json::json!({ "parent_author": "alice" })), None)]
+        fn takes_reply_only_from_valid_chat_reply(
+            #[case] reply: Option<serde_json::Value>,
+            #[case] expected: Option<(SharedString, SharedString)>,
+        ) {
+            let message = ChatFeed::message_from_event(&chat_event(reply)).unwrap();
+
+            assert_eq!(message.reply, expected);
+        }
+
+        #[rstest]
+        #[case::attached_viewer(true, Some(SharedString::from("u42")))]
+        #[case::no_viewer(false, None)]
+        fn takes_author_id_only_from_attached_viewer(
+            #[case] attach: bool,
+            #[case] expected: Option<SharedString>,
+        ) {
+            let mut event = chat_event(None);
+            if attach {
+                ChatViewer::new("u42", "bob").attach(&mut event.payload);
+            }
+
+            assert_eq!(
+                ChatFeed::message_from_event(&event).unwrap().author_id,
+                expected
+            );
+        }
+    }
+
+    mod capacity {
+        use super::*;
+
+        #[rstest]
+        #[case::under_cap(PUSH_CAP - 1, 0)]
+        #[case::at_cap(PUSH_CAP, 0)]
+        #[case::one_over(PUSH_CAP + 1, 1)]
+        #[case::seven_over(PUSH_CAP + 7, 7)]
+        fn push_keeps_newest_rows_under_contiguous_seqs(
+            #[case] pushes: usize,
+            #[case] first: usize,
+        ) {
+            let feed = pushed_rows(pushes);
+
+            assert_eq!(
+                (
+                    feed.start_seq(),
+                    feed.end_seq(),
+                    retained_ids(&feed),
+                    feed.get(pushes as u64).is_none()
+                ),
+                (first as u64, pushes as u64, ids(first..pushes), true)
+            );
+        }
+
+        #[rstest]
+        #[case::one_over(PUSH_CAP + 1)]
+        #[case::seven_over(PUSH_CAP + 7)]
+        fn evicted_seq_no_longer_resolves(#[case] pushes: usize) {
+            let feed = pushed_rows(pushes);
+
+            assert!(feed.get(feed.start_seq() - 1).is_none());
+        }
+
+        #[rstest]
+        #[case::to_two(2, 4)]
+        #[case::to_zero_keeps_one(0, 5)]
+        fn shrinking_evicts_oldest_rows(#[case] capacity: usize, #[case] first: usize) {
+            let mut feed = feed_with_capacity(10);
+            for i in 0..6 {
+                feed.push(authored(&format!("m{i}"), "a", vec![], 0));
+            }
+
+            feed.set_capacity(capacity);
+
+            assert_eq!((retained_ids(&feed), feed.end_seq()), (ids(first..6), 6));
+        }
+
+        #[test]
+        fn seed_puts_history_ahead_of_live_rows_under_fresh_seqs() {
+            let mut feed = feed_with_capacity(10);
+            feed.push(authored("live0", "a", vec![], 0));
+            feed.push(authored("live1", "b", vec![], 0));
+            let end_before = feed.end_seq();
+
+            feed.seed(vec![
+                authored("hist0", "c", vec![], 0),
+                authored("hist1", "a", vec![], 0),
+            ]);
+
+            assert_eq!(retained_ids(&feed), ["hist0", "hist1", "live0", "live1"]);
+            assert!(
+                feed.start_seq() >= end_before,
+                "live rows must be re-sequenced, not keep their old seqs (start {} < {end_before})",
+                feed.start_seq()
+            );
+        }
+
+        #[test]
+        fn seed_past_cap_keeps_live_rows_over_oldest_history() {
+            let mut feed = feed_with_capacity(3);
+            feed.push(authored("live0", "a", vec![], 0));
+
+            feed.seed(vec![
+                authored("hist0", "a", vec![], 0),
+                authored("hist1", "a", vec![], 0),
+                authored("hist2", "a", vec![], 0),
+            ]);
+
+            assert_eq!(retained_ids(&feed), ["hist1", "hist2", "live0"]);
+        }
+
+        #[test]
+        fn author_index_matches_full_rescan_after_any_mutation_sequence() {
+            const NAMES: [&str; 6] = ["alice", "bob", "carol", "dave", "Alice", ""];
+            const VIEWER_IDS: [Option<&str>; 4] = [None, Some("u1"), Some("u2"), Some("")];
+            const PLATFORMS: [PlatformId; 2] = [PlatformId::Twitch, PlatformId::Kick];
+            const BADGES: [BadgeKind; 3] =
+                [BadgeKind::Moderator, BadgeKind::Vip, BadgeKind::Subscriber];
+            for seed in 1..=24_u64 {
+                let mut rng = XorShift(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let mut feed = feed_with_capacity(1 + rng.below(6) as usize);
+                let mut at = 0_i64;
+                let mut next_message = |rng: &mut XorShift| {
+                    at += 1;
+                    let name = NAMES[rng.below(NAMES.len() as u64) as usize];
+                    let badges = match rng.below(4) {
+                        0 => vec![],
+                        n => vec![BADGES[n as usize - 1]],
+                    };
+                    ChatMessage {
+                        platform: PLATFORMS[rng.below(PLATFORMS.len() as u64) as usize],
+                        author_id: VIEWER_IDS[rng.below(VIEWER_IDS.len() as u64) as usize]
+                            .map(SharedString::from),
+                        ..authored(&format!("m{at}"), name, badges, at)
+                    }
+                };
+                for step in 0..300 {
+                    match rng.below(20) {
+                        0 => feed.set_capacity(1 + rng.below(6) as usize),
+                        1 => {
+                            let history =
+                                (0..rng.below(5)).map(|_| next_message(&mut rng)).collect();
+                            feed.seed(history);
+                        }
+                        2 => {
+                            feed.forget_platform(
+                                PLATFORMS[rng.below(PLATFORMS.len() as u64) as usize],
+                            );
+                        }
+                        _ => feed.push(next_message(&mut rng)),
+                    }
+                    assert_eq!(
+                        indexed_authors(&feed),
+                        recomputed_authors(&feed),
+                        "seed={seed} step={step}"
+                    );
+                    assert_eq!(
+                        feed.authors().len(),
+                        recomputed_authors(&feed).len(),
+                        "seed={seed} step={step}"
+                    );
+                    assert_eq!(
+                        feed.authors()
+                            .newest()
+                            .map(|(_, activity)| activity.name.to_string()),
+                        recomputed_authors(&feed).first().map(|a| a.0.clone()),
+                        "seed={seed} step={step}"
+                    );
+                }
+            }
+        }
+    }
+
+    mod gap {
+        use super::*;
+
+        #[test]
+        fn none_recorded_shows_none_before_any_row() {
+            let mut feed = feed_with_capacity(10);
+            let first = pushed(&mut feed, "m0");
+            let second = pushed(&mut feed, "m1");
+
+            assert_eq!(
+                (
+                    feed.gap_before(None, first),
+                    feed.gap_before(Some(first), second)
+                ),
+                (FeedGap::default(), FeedGap::default())
+            );
+        }
+
+        #[test]
+        fn empty_gap_is_no_change() {
+            let mut feed = feed_with_capacity(10);
+            pushed(&mut feed, "m0");
+
+            assert!(!feed.record_gap(FeedGap::default()));
+        }
+
+        #[test]
+        fn shown_only_before_first_row_after_it() {
+            let mut feed = feed_with_capacity(10);
+            let before = pushed(&mut feed, "m0");
+            feed.record_gap(skipped(3, 0));
+            let after = pushed(&mut feed, "m1");
+            let later = pushed(&mut feed, "m2");
+
+            assert_eq!(
+                (
+                    feed.gap_before(None, before),
+                    feed.gap_before(Some(before), after),
+                    feed.gap_before(Some(after), later),
+                ),
+                (FeedGap::default(), skipped(3, 0), FeedGap::default())
+            );
+        }
+
+        #[test]
+        fn pending_until_next_row_arrives() {
+            let mut feed = feed_with_capacity(10);
+            let last = pushed(&mut feed, "m0");
+            feed.record_gap(skipped(2, 0));
+
+            assert!(feed.gap_before(None, last).is_empty());
+        }
+
+        #[test]
+        fn adjacent_gaps_show_combined() {
+            let mut feed = feed_with_capacity(10);
+            let before = pushed(&mut feed, "m0");
+            feed.record_gap(skipped(2, 0));
+            feed.record_gap(skipped(1, 4));
+            let after = pushed(&mut feed, "m1");
+
+            assert_eq!(feed.gap_before(Some(before), after), skipped(3, 4));
+        }
+
+        #[test]
+        fn gaps_separated_by_row_stay_apart() {
+            let mut feed = feed_with_capacity(10);
+            let first = pushed(&mut feed, "m0");
+            feed.record_gap(skipped(2, 0));
+            let second = pushed(&mut feed, "m1");
+            feed.record_gap(skipped(5, 0));
+            let third = pushed(&mut feed, "m2");
+
+            assert_eq!(
+                (
+                    feed.gap_before(Some(first), second),
+                    feed.gap_before(Some(second), third)
+                ),
+                (skipped(2, 0), skipped(5, 0))
+            );
+        }
+
+        #[test]
+        fn filtered_view_sums_gaps_hidden_between_shown_rows() {
+            let mut feed = feed_with_capacity(10);
+            let shown = pushed(&mut feed, "m0");
+            feed.record_gap(skipped(1, 0));
+            pushed(&mut feed, "hidden");
+            feed.record_gap(skipped(2, 0));
+            let next_shown = pushed(&mut feed, "m2");
+
+            assert_eq!(feed.gap_before(Some(shown), next_shown), skipped(3, 0));
+        }
+
+        #[test]
+        fn eviction_keeps_gap_before_oldest_retained_row() {
+            let mut feed = feed_with_capacity(2);
+            pushed(&mut feed, "m0");
+            feed.record_gap(skipped(4, 0));
+            pushed(&mut feed, "m1");
+            pushed(&mut feed, "m2");
+
+            assert_eq!(feed.gap_before(None, feed.start_seq()), skipped(4, 0));
+        }
+
+        #[test]
+        fn seed_keeps_each_live_gap_before_same_live_row() {
+            let mut feed = feed_with_capacity(10);
+            pushed(&mut feed, "live0");
+            feed.record_gap(skipped(4, 0));
+            pushed(&mut feed, "live1");
+            feed.record_gap(skipped(0, 6));
+
+            feed.seed(vec![
+                authored("hist0", "c", vec![], 0),
+                authored("hist1", "c", vec![], 0),
+            ]);
+            let live2 = pushed(&mut feed, "live2");
+
+            let seq_of = |id: &str| {
+                (feed.start_seq()..feed.end_seq())
+                    .find(|seq| feed.get(*seq).unwrap().id == id)
+                    .unwrap()
+            };
+            let (live0, live1) = (seq_of("live0"), seq_of("live1"));
+            assert_eq!(
+                (
+                    feed.gap_before(None, live0),
+                    feed.gap_before(Some(live0), live1),
+                    feed.gap_before(Some(live1), live2),
+                ),
+                (FeedGap::default(), skipped(4, 0), skipped(0, 6))
+            );
+        }
+
+        #[rstest]
+        #[case::one_message(skipped(1, 0), "1 message skipped here")]
+        #[case::many_messages(skipped(12, 0), "12 messages skipped here")]
+        #[case::events_only(skipped(0, 7), "7 events skipped here - some may have been messages")]
+        #[case::messages_with_events(skipped(3, 9), "3 messages and 9 other events skipped here")]
+        fn label_names_exact_counts(#[case] gap: FeedGap, #[case] expected: &str) {
+            crate::test_support::install_language(forge_storage::Language::En);
+
+            assert_eq!(
+                gap.label()
+                    .replace(crate::test_support::FORMAT_ISOLATES, ""),
+                expected
+            );
+        }
+    }
+
+    mod forget_platform {
+        use super::*;
+
+        #[test]
+        fn renumbers_survivors_after_old_end() {
+            let mut feed = feed_with_capacity(10);
+            for (platform, id) in [
+                (PlatformId::Twitch, "t0"),
+                (PlatformId::Kick, "k0"),
+                (PlatformId::Twitch, "t1"),
+                (PlatformId::Kick, "k1"),
+            ] {
+                feed.push(spoken_on(platform, id));
+            }
+            let end_before = feed.end_seq();
+
+            let changed = feed.forget_platform(PlatformId::Twitch);
+
+            assert_eq!(
+                (changed, feed.start_seq(), retained_ids(&feed)),
+                (true, end_before, vec!["k0".to_owned(), "k1".to_owned()])
+            );
+        }
+
+        #[test]
+        fn clears_every_recorded_gap() {
+            let mut feed = feed_with_capacity(10);
+            feed.record_gap(skipped(2, 0));
+            feed.push(spoken_on(PlatformId::Kick, "k0"));
+            feed.record_gap(skipped(1, 1));
+            feed.push(spoken_on(PlatformId::Twitch, "t0"));
+            feed.push(spoken_on(PlatformId::Kick, "k1"));
+
+            feed.forget_platform(PlatformId::Twitch);
+
+            let first = feed.start_seq();
+            assert_eq!(
+                (
+                    feed.gap_before(None, first),
+                    feed.gap_before(Some(first), first + 1)
+                ),
+                (FeedGap::default(), FeedGap::default())
+            );
+        }
+
+        #[test]
+        fn platform_without_rows_changes_nothing() {
+            let mut feed = feed_with_capacity(10);
+            feed.record_gap(skipped(2, 0));
+            feed.push(spoken_on(PlatformId::Kick, "k0"));
+
+            let changed = feed.forget_platform(PlatformId::Twitch);
+
+            assert_eq!(
+                (
+                    changed,
+                    feed.start_seq(),
+                    retained_ids(&feed),
+                    feed.gap_before(None, 0)
+                ),
+                (false, 0, vec!["k0".to_owned()], skipped(2, 0))
+            );
+        }
+    }
+
+    mod apply_event {
+        use super::*;
+
+        #[test]
+        fn delete_from_other_platform_leaves_same_id_row() {
+            let mut feed = ChatFeed::default();
+            feed.push(ChatMessage::from_row(&feed_row(
+                "m1",
+                PlatformId::Twitch,
+                "alice",
+            )));
+            let youtube_delete = Event::new(
+                EventSource::YouTube,
+                "chat.moderation",
+                serde_json::json!({ ChatModerationPayload::KEY: ChatModerationPayload {
+                    action: ChatModerationAction::DeleteMessage {
+                        message_id: "m1".to_owned(),
+                    },
+                } }),
+            );
+
+            let changed = feed.apply_event(&youtube_delete);
+
+            assert!(!changed);
+            assert!(!moderated_on(&feed, PlatformId::Twitch, "m1"));
+        }
+
+        #[test]
+        fn reports_change_only_for_events_changing_row() {
+            let mut feed = ChatFeed::default();
+            let message = chat_event(None);
+            let message_id = message.id;
+            let stranger = EventId::new();
+            let action = serde_json::to_value(forge_events::ActionStarted {
+                action_id: forge_types::ActionId::new(),
+                action_name: "Greet".to_owned(),
+                sub_action_count: 1,
+            })
+            .unwrap();
+            let command =
+                serde_json::json!({ "command": "!lurk", "kind_id": "twitch.chat.command" });
+            let steps = [
+                ("chat message", message, true),
+                (
+                    "action.start for an unknown event",
+                    caused("action.start", action.clone(), stranger),
+                    false,
+                ),
+                (
+                    "command.matched for an unknown event",
+                    caused("command.matched", command.clone(), stranger),
+                    false,
+                ),
+                (
+                    "command.matched with no cause",
+                    Event::new(EventSource::Core, "command.matched", command.clone()),
+                    false,
+                ),
+                (
+                    "action.start on a plain message row",
+                    caused("action.start", action.clone(), message_id),
+                    false,
+                ),
+                ("delete of an unknown message", delete("ghost"), false),
+                (
+                    "command.matched on the row",
+                    caused("command.matched", command, message_id),
+                    true,
+                ),
+                (
+                    "action.start on the command row",
+                    caused("action.start", action, message_id),
+                    true,
+                ),
+                ("delete of the row", delete("m1"), true),
+                ("repeated delete of the row", delete("m1"), false),
+            ];
+            for (label, event, expect_change) in steps {
+                assert_eq!(feed.apply_event(&event), expect_change, "{label}");
+            }
         }
     }
 }

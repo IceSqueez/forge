@@ -239,6 +239,7 @@ mod tests {
         EventId, ModerationMarks, PlatformId,
     };
     use gpui::{AppContext as _, TestAppContext};
+    use rstest::rstest;
 
     use super::*;
 
@@ -335,159 +336,6 @@ mod tests {
         shapes(inbox.take())
     }
 
-    #[test]
-    fn an_inbox_filled_exactly_to_capacity_drops_nothing() {
-        let pushed = (0..CAP).map(|i| message(&format!("m{i}"))).collect();
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![msg("m0"), msg("m1"), msg("m2"), msg("m3")]
-        );
-    }
-
-    #[test]
-    fn overflow_drops_the_oldest_messages_into_one_leading_gap_with_the_exact_count() {
-        for over in [1_usize, 3, 9] {
-            let pushed = (0..CAP + over).map(|i| message(&format!("m{i}"))).collect();
-
-            let mut expected = vec![Shape::Gap(over as u64, 0)];
-            expected.extend((over..CAP + over).map(|i| msg(&format!("m{i}"))));
-            assert_eq!(inbox_after(pushed), expected, "over={over}");
-        }
-    }
-
-    #[test]
-    fn overflow_evicts_messages_behind_an_older_annotation_and_keeps_the_annotation() {
-        let mut pushed = vec![annotation("m0")];
-        pushed.extend((0..=CAP).map(|i| message(&format!("m{i}"))));
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![
-                Shape::Note,
-                Shape::Gap(2, 0),
-                msg("m2"),
-                msg("m3"),
-                msg("m4")
-            ]
-        );
-    }
-
-    #[test]
-    fn an_annotation_is_evicted_only_when_no_message_is_left_and_counts_as_a_skipped_event() {
-        let pushed = (0..=CAP).map(|i| annotation(&format!("m{i}"))).collect();
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![
-                Shape::Gap(0, 1),
-                Shape::Note,
-                Shape::Note,
-                Shape::Note,
-                Shape::Note
-            ]
-        );
-    }
-
-    #[test]
-    fn overflow_evicts_an_ordinary_annotation_before_an_erasure_queued_ahead_of_it() {
-        let mut pushed = vec![erasure(PlatformId::Twitch)];
-        pushed.extend((0..CAP).map(|i| annotation(&format!("m{i}"))));
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![
-                Shape::Erased,
-                Shape::Gap(0, 1),
-                Shape::Note,
-                Shape::Note,
-                Shape::Note
-            ]
-        );
-    }
-
-    #[test]
-    fn an_inbox_overfilled_with_erasures_keeps_every_one_of_them() {
-        let pushed = (0..CAP + 2).map(|_| erasure(PlatformId::Kick)).collect();
-
-        assert_eq!(
-            inbox_after(pushed),
-            (0..CAP + 2).map(|_| Shape::Erased).collect::<Vec<_>>()
-        );
-    }
-
-    #[test]
-    fn an_evicted_message_between_two_gaps_merges_them_into_one() {
-        let mut pushed = vec![annotation("x"), gap(0, 2), message("m0"), gap(0, 3)];
-        pushed.extend((1..CAP).map(|i| message(&format!("m{i}"))));
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![
-                Shape::Note,
-                Shape::Gap(1, 5),
-                msg("m1"),
-                msg("m2"),
-                msg("m3")
-            ]
-        );
-    }
-
-    #[test]
-    fn eviction_folds_into_a_skip_gap_that_sits_behind_the_evicted_message() {
-        let mut pushed = vec![message("m0"), gap(0, 5)];
-        pushed.extend((1..=CAP).map(|i| message(&format!("m{i}"))));
-
-        assert_eq!(
-            inbox_after(pushed),
-            vec![Shape::Gap(1, 5), msg("m1"), msg("m2"), msg("m3"), msg("m4")]
-        );
-    }
-
-    #[test]
-    fn back_to_back_skip_gaps_merge_but_a_message_between_them_keeps_them_apart() {
-        assert_eq!(
-            inbox_after(vec![gap(0, 2), gap(0, 3), message("m0"), gap(0, 4)]),
-            vec![Shape::Gap(0, 5), msg("m0"), Shape::Gap(0, 4)]
-        );
-    }
-
-    #[test]
-    fn an_empty_gap_is_never_queued() {
-        assert_eq!(
-            inbox_after(vec![message("m0"), gap(0, 0), message("m1")]),
-            vec![msg("m0"), msg("m1")]
-        );
-    }
-
-    #[test]
-    fn gaps_do_not_count_against_capacity() {
-        let mut pushed = Vec::new();
-        for i in 0..CAP {
-            pushed.push(gap(0, 1));
-            pushed.push(message(&format!("m{i}")));
-        }
-
-        assert_eq!(inbox_after(pushed).len(), 2 * CAP);
-    }
-
-    #[test]
-    fn take_frees_the_whole_capacity_for_the_next_batch() {
-        let mut inbox = FeedInbox::new(CAP);
-        for i in 0..CAP {
-            inbox.push(message(&format!("a{i}")));
-        }
-        inbox.take();
-        for i in 0..CAP {
-            inbox.push(message(&format!("b{i}")));
-        }
-
-        assert_eq!(
-            shapes(inbox.take()),
-            vec![msg("b0"), msg("b1"), msg("b2"), msg("b3")]
-        );
-    }
-
     fn channel() -> Arc<FeedChannel> {
         Arc::new(FeedChannel {
             inbox: Mutex::new(FeedInbox::new(INBOX_CAPACITY)),
@@ -509,65 +357,6 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn forward_keeps_chat_rows_and_their_annotations_in_order_and_drops_the_rest() {
-        let bus = small_bus(64);
-        let subscription = bus.subscribe_observer(UI_CHAT_FEED);
-        let parent = EventId::new();
-        bus.publish(chat_event("m0"));
-        bus.publish(Event::new(
-            EventSource::Core,
-            "timer.tick",
-            serde_json::json!({}),
-        ));
-        bus.publish(Event::child_of(
-            EventSource::Core,
-            "command.matched",
-            serde_json::json!({ "command": "!lurk" }),
-            parent,
-        ));
-        bus.publish(Event::new(
-            EventSource::Core,
-            "command.matched",
-            serde_json::json!({ "command": "!lurk" }),
-        ));
-        bus.publish(delete_event("m0"));
-        bus.publish(chat_event("m1"));
-        drop(bus);
-        let channel = channel();
-
-        forward(subscription, Arc::clone(&channel)).await;
-
-        assert_eq!(
-            shapes(channel.take()),
-            vec![msg("m0"), Shape::Note, Shape::Note, msg("m1")]
-        );
-    }
-
-    #[tokio::test]
-    async fn forward_turns_observer_lag_into_an_event_gap_ahead_of_the_surviving_rows() {
-        const OBSERVER_CAP: usize = 2;
-        const PUBLISHED: usize = 5;
-        let bus = small_bus(OBSERVER_CAP);
-        let subscription = bus.subscribe_observer(UI_CHAT_FEED);
-        for i in 0..PUBLISHED {
-            bus.publish(chat_event(&format!("m{i}")));
-        }
-        drop(bus);
-        let channel = channel();
-
-        forward(subscription, Arc::clone(&channel)).await;
-
-        assert_eq!(
-            shapes(channel.take()),
-            vec![
-                Shape::Gap(0, (PUBLISHED - OBSERVER_CAP) as u64),
-                msg("m3"),
-                msg("m4")
-            ]
-        );
-    }
-
     fn started_bridge(
         cx: &mut TestAppContext,
         items: Vec<FeedItem>,
@@ -581,66 +370,6 @@ mod tests {
         ChatFeedBridge { channel }.start(&mut cx.to_async(), feed.clone(), loss.clone());
         cx.run_until_parked();
         (feed, loss)
-    }
-
-    #[gpui::test]
-    fn the_bridge_places_a_queued_gap_between_the_rows_it_arrived_between(cx: &mut TestAppContext) {
-        let (feed, _) = started_bridge(cx, vec![message("m0"), gap(2, 1), message("m1")]);
-
-        feed.read_with(cx, |feed, _| {
-            let first = feed.start_seq();
-            assert_eq!(
-                (
-                    feed.messages().len(),
-                    feed.gap_before(None, first),
-                    feed.gap_before(Some(first), first + 1),
-                ),
-                (
-                    2,
-                    FeedGap::default(),
-                    FeedGap {
-                        messages: 2,
-                        events: 1
-                    }
-                )
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_deletion_queued_ahead_of_a_flood_still_marks_its_row_on_screen(cx: &mut TestAppContext) {
-        let channel = Arc::new(FeedChannel {
-            inbox: Mutex::new(FeedInbox::new(CAP)),
-            wake: Notify::new(),
-        });
-        channel.push(annotation("m0"));
-        for i in 1..=2 * CAP {
-            channel.push(message(&format!("m{i}")));
-        }
-        let feed = cx.new(|_| {
-            let mut feed = ChatFeed::default();
-            feed.apply_event(&chat_event("m0"));
-            feed
-        });
-
-        ChatFeedBridge { channel }.start(
-            &mut cx.to_async(),
-            feed.clone(),
-            cx.new(|_| EventLoss::new()),
-        );
-        cx.run_until_parked();
-
-        feed.read_with(cx, |feed, _| {
-            let first = feed.get(feed.start_seq()).unwrap();
-            assert_eq!((first.id.as_ref(), first.moderated), ("m0", true));
-        });
-    }
-
-    #[gpui::test]
-    fn the_bridge_adds_only_display_dropped_messages_to_the_loss_total(cx: &mut TestAppContext) {
-        let (_, loss) = started_bridge(cx, vec![gap(3, 0), message("m0"), gap(0, 7)]);
-
-        assert_eq!(loss.read_with(cx, |loss, _| loss.total()), 3);
     }
 
     fn feed_repaints_after(cx: &mut TestAppContext, item: FeedItem) -> usize {
@@ -662,54 +391,343 @@ mod tests {
         notified.get()
     }
 
-    #[gpui::test]
-    fn the_bridge_announces_an_erasure_after_dropping_the_rows_and_before_the_repaint(
-        cx: &mut TestAppContext,
-    ) {
-        let channel = channel();
-        channel.push(erasure(PlatformId::Twitch));
-        let feed = cx.new(|_| {
-            let mut feed = ChatFeed::default();
-            feed.apply_event(&chat_event("m0"));
-            feed
-        });
-        let seen: Rc<std::cell::RefCell<Vec<(&str, usize)>>> = Rc::default();
-        let (_erased, _observer) = cx.update(|cx| {
-            let on_erased = Rc::clone(&seen);
-            let on_notify = Rc::clone(&seen);
-            (
-                cx.subscribe(&feed, move |feed, erased: &PlatformDataErased, cx| {
-                    assert_eq!(erased.platform_id, PlatformId::Twitch);
-                    on_erased
-                        .borrow_mut()
-                        .push(("erased", feed.read(cx).messages().len()));
-                }),
-                cx.observe(&feed, move |feed, cx| {
-                    on_notify
-                        .borrow_mut()
-                        .push(("repaint", feed.read(cx).messages().len()));
-                }),
-            )
-        });
+    mod inbox {
+        use super::*;
 
-        ChatFeedBridge { channel }.start(
-            &mut cx.to_async(),
-            feed.clone(),
-            cx.new(|_| EventLoss::new()),
-        );
-        cx.run_until_parked();
+        #[test]
+        fn at_capacity_drops_nothing() {
+            let pushed = (0..CAP).map(|i| message(&format!("m{i}"))).collect();
 
-        assert_eq!(*seen.borrow(), vec![("erased", 0), ("repaint", 0)]);
+            assert_eq!(
+                inbox_after(pushed),
+                vec![msg("m0"), msg("m1"), msg("m2"), msg("m3")]
+            );
+        }
+
+        #[rstest]
+        #[case::one(1)]
+        #[case::three(3)]
+        #[case::nine(9)]
+        fn overflow_drops_oldest_messages_into_one_counted_leading_gap(#[case] over: usize) {
+            let pushed = (0..CAP + over).map(|i| message(&format!("m{i}"))).collect();
+
+            let mut expected = vec![Shape::Gap(over as u64, 0)];
+            expected.extend((over..CAP + over).map(|i| msg(&format!("m{i}"))));
+            assert_eq!(inbox_after(pushed), expected);
+        }
+
+        #[test]
+        fn overflow_evicts_messages_behind_older_annotation_keeping_it() {
+            let mut pushed = vec![annotation("m0")];
+            pushed.extend((0..=CAP).map(|i| message(&format!("m{i}"))));
+
+            assert_eq!(
+                inbox_after(pushed),
+                vec![
+                    Shape::Note,
+                    Shape::Gap(2, 0),
+                    msg("m2"),
+                    msg("m3"),
+                    msg("m4")
+                ]
+            );
+        }
+
+        #[test]
+        fn annotation_evicted_into_skipped_event_only_without_messages() {
+            let pushed = (0..=CAP).map(|i| annotation(&format!("m{i}"))).collect();
+
+            assert_eq!(
+                inbox_after(pushed),
+                vec![
+                    Shape::Gap(0, 1),
+                    Shape::Note,
+                    Shape::Note,
+                    Shape::Note,
+                    Shape::Note
+                ]
+            );
+        }
+
+        #[test]
+        fn overflow_spares_erasure_queued_ahead() {
+            let mut pushed = vec![erasure(PlatformId::Twitch)];
+            pushed.extend((0..CAP).map(|i| annotation(&format!("m{i}"))));
+
+            assert_eq!(
+                inbox_after(pushed),
+                vec![
+                    Shape::Erased,
+                    Shape::Gap(0, 1),
+                    Shape::Note,
+                    Shape::Note,
+                    Shape::Note
+                ]
+            );
+        }
+
+        #[test]
+        fn overflow_keeps_every_erasure() {
+            let pushed = (0..CAP + 2).map(|_| erasure(PlatformId::Kick)).collect();
+
+            assert_eq!(
+                inbox_after(pushed),
+                (0..CAP + 2).map(|_| Shape::Erased).collect::<Vec<_>>()
+            );
+        }
+
+        #[test]
+        fn evicted_message_between_gaps_merges_them() {
+            let mut pushed = vec![annotation("x"), gap(0, 2), message("m0"), gap(0, 3)];
+            pushed.extend((1..CAP).map(|i| message(&format!("m{i}"))));
+
+            assert_eq!(
+                inbox_after(pushed),
+                vec![
+                    Shape::Note,
+                    Shape::Gap(1, 5),
+                    msg("m1"),
+                    msg("m2"),
+                    msg("m3")
+                ]
+            );
+        }
+
+        #[test]
+        fn eviction_folds_into_following_skip_gap() {
+            let mut pushed = vec![message("m0"), gap(0, 5)];
+            pushed.extend((1..=CAP).map(|i| message(&format!("m{i}"))));
+
+            assert_eq!(
+                inbox_after(pushed),
+                vec![Shape::Gap(1, 5), msg("m1"), msg("m2"), msg("m3"), msg("m4")]
+            );
+        }
+
+        #[rstest]
+        #[case::adjacent_merge(vec![gap(0, 2), gap(0, 3)], vec![Shape::Gap(0, 5)])]
+        #[case::separated_by_message(
+            vec![gap(0, 2), message("m0"), gap(0, 4)],
+            vec![Shape::Gap(0, 2), msg("m0"), Shape::Gap(0, 4)]
+        )]
+        fn skip_gaps_merge_only_when_adjacent(
+            #[case] pushed: Vec<FeedItem>,
+            #[case] expected: Vec<Shape>,
+        ) {
+            assert_eq!(inbox_after(pushed), expected);
+        }
+
+        #[test]
+        fn empty_gap_is_never_queued() {
+            assert_eq!(
+                inbox_after(vec![message("m0"), gap(0, 0), message("m1")]),
+                vec![msg("m0"), msg("m1")]
+            );
+        }
+
+        #[test]
+        fn gaps_do_not_count_against_capacity() {
+            let mut pushed = Vec::new();
+            for i in 0..CAP {
+                pushed.push(gap(0, 1));
+                pushed.push(message(&format!("m{i}")));
+            }
+
+            assert_eq!(inbox_after(pushed).len(), 2 * CAP);
+        }
+
+        #[test]
+        fn take_frees_whole_capacity_for_next_batch() {
+            let mut inbox = FeedInbox::new(CAP);
+            for i in 0..CAP {
+                inbox.push(message(&format!("a{i}")));
+            }
+            inbox.take();
+            for i in 0..CAP {
+                inbox.push(message(&format!("b{i}")));
+            }
+
+            assert_eq!(
+                shapes(inbox.take()),
+                vec![msg("b0"), msg("b1"), msg("b2"), msg("b3")]
+            );
+        }
     }
 
-    #[gpui::test]
-    fn a_batch_repaints_the_feed_only_when_it_changed_a_row(cx: &mut TestAppContext) {
-        assert_eq!(
-            (
-                feed_repaints_after(cx, annotation("ghost")),
-                feed_repaints_after(cx, message("m0")),
-            ),
-            (0, 1)
-        );
+    mod forward {
+        use super::*;
+
+        #[tokio::test]
+        async fn passes_only_chat_rows_with_annotations_in_order() {
+            let bus = small_bus(64);
+            let subscription = bus.subscribe_observer(UI_CHAT_FEED);
+            let parent = EventId::new();
+            bus.publish(chat_event("m0"));
+            bus.publish(Event::new(
+                EventSource::Core,
+                "timer.tick",
+                serde_json::json!({}),
+            ));
+            bus.publish(Event::child_of(
+                EventSource::Core,
+                "command.matched",
+                serde_json::json!({ "command": "!lurk" }),
+                parent,
+            ));
+            bus.publish(Event::new(
+                EventSource::Core,
+                "command.matched",
+                serde_json::json!({ "command": "!lurk" }),
+            ));
+            bus.publish(delete_event("m0"));
+            bus.publish(chat_event("m1"));
+            drop(bus);
+            let channel = channel();
+
+            forward(subscription, Arc::clone(&channel)).await;
+
+            assert_eq!(
+                shapes(channel.take()),
+                vec![msg("m0"), Shape::Note, Shape::Note, msg("m1")]
+            );
+        }
+
+        #[tokio::test]
+        async fn turns_observer_lag_into_leading_event_gap() {
+            const OBSERVER_CAP: usize = 2;
+            const PUBLISHED: usize = 5;
+            let bus = small_bus(OBSERVER_CAP);
+            let subscription = bus.subscribe_observer(UI_CHAT_FEED);
+            for i in 0..PUBLISHED {
+                bus.publish(chat_event(&format!("m{i}")));
+            }
+            drop(bus);
+            let channel = channel();
+
+            forward(subscription, Arc::clone(&channel)).await;
+
+            assert_eq!(
+                shapes(channel.take()),
+                vec![
+                    Shape::Gap(0, (PUBLISHED - OBSERVER_CAP) as u64),
+                    msg("m3"),
+                    msg("m4")
+                ]
+            );
+        }
+    }
+
+    mod bridge {
+        use super::*;
+
+        #[gpui::test]
+        fn places_queued_gap_between_its_rows(cx: &mut TestAppContext) {
+            let (feed, _) = started_bridge(cx, vec![message("m0"), gap(2, 1), message("m1")]);
+
+            feed.read_with(cx, |feed, _| {
+                let first = feed.start_seq();
+                assert_eq!(
+                    (
+                        feed.messages().len(),
+                        feed.gap_before(None, first),
+                        feed.gap_before(Some(first), first + 1),
+                    ),
+                    (
+                        2,
+                        FeedGap::default(),
+                        FeedGap {
+                            messages: 2,
+                            events: 1
+                        }
+                    )
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn deletion_queued_ahead_of_flood_marks_its_row(cx: &mut TestAppContext) {
+            let channel = Arc::new(FeedChannel {
+                inbox: Mutex::new(FeedInbox::new(CAP)),
+                wake: Notify::new(),
+            });
+            channel.push(annotation("m0"));
+            for i in 1..=2 * CAP {
+                channel.push(message(&format!("m{i}")));
+            }
+            let feed = cx.new(|_| {
+                let mut feed = ChatFeed::default();
+                feed.apply_event(&chat_event("m0"));
+                feed
+            });
+
+            ChatFeedBridge { channel }.start(
+                &mut cx.to_async(),
+                feed.clone(),
+                cx.new(|_| EventLoss::new()),
+            );
+            cx.run_until_parked();
+
+            feed.read_with(cx, |feed, _| {
+                let first = feed.get(feed.start_seq()).unwrap();
+                assert_eq!((first.id.as_ref(), first.moderated), ("m0", true));
+            });
+        }
+
+        #[gpui::test]
+        fn adds_only_display_drops_to_loss_total(cx: &mut TestAppContext) {
+            let (_, loss) = started_bridge(cx, vec![gap(3, 0), message("m0"), gap(0, 7)]);
+
+            assert_eq!(loss.read_with(cx, |loss, _| loss.total()), 3);
+        }
+
+        #[gpui::test]
+        fn announces_erasure_after_dropping_rows_before_repaint(cx: &mut TestAppContext) {
+            let channel = channel();
+            channel.push(erasure(PlatformId::Twitch));
+            let feed = cx.new(|_| {
+                let mut feed = ChatFeed::default();
+                feed.apply_event(&chat_event("m0"));
+                feed
+            });
+            let seen: Rc<std::cell::RefCell<Vec<(&str, usize)>>> = Rc::default();
+            let (_erased, _observer) = cx.update(|cx| {
+                let on_erased = Rc::clone(&seen);
+                let on_notify = Rc::clone(&seen);
+                (
+                    cx.subscribe(&feed, move |feed, erased: &PlatformDataErased, cx| {
+                        assert_eq!(erased.platform_id, PlatformId::Twitch);
+                        on_erased
+                            .borrow_mut()
+                            .push(("erased", feed.read(cx).messages().len()));
+                    }),
+                    cx.observe(&feed, move |feed, cx| {
+                        on_notify
+                            .borrow_mut()
+                            .push(("repaint", feed.read(cx).messages().len()));
+                    }),
+                )
+            });
+
+            ChatFeedBridge { channel }.start(
+                &mut cx.to_async(),
+                feed.clone(),
+                cx.new(|_| EventLoss::new()),
+            );
+            cx.run_until_parked();
+
+            assert_eq!(*seen.borrow(), vec![("erased", 0), ("repaint", 0)]);
+        }
+
+        #[rstest]
+        #[case::unmatched_annotation(annotation("ghost"), 0)]
+        #[case::new_message(message("m0"), 1)]
+        fn batch_repaints_feed_only_when_row_changed(
+            #[case] item: FeedItem,
+            #[case] repaints: usize,
+        ) {
+            let mut cx = TestAppContext::single();
+
+            assert_eq!(feed_repaints_after(&mut cx, item), repaints);
+        }
     }
 }

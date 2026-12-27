@@ -472,53 +472,55 @@ mod tests {
         log
     }
 
-    #[gpui::test]
-    fn after_a_click_outside_the_arrows_walk_the_cards_and_enter_opens_one(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (view, vcx) = home(cx, &rt);
-        let log = navigation_log(vcx, &view);
+    mod keyboard {
+        use super::*;
 
-        click_outside_the_list(vcx);
-        vcx.simulate_keystrokes("down down enter");
+        #[gpui::test]
+        fn arrows_then_enter_open_card(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, vcx) = home(cx, &rt);
+            let log = navigation_log(vcx, &view);
 
-        assert_eq!(*log.borrow(), [Screen::Actions(None)]);
-    }
+            click_outside_the_list(vcx);
+            vcx.simulate_keystrokes("down down enter");
 
-    #[gpui::test]
-    fn the_row_after_the_cards_is_the_first_connection(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (view, vcx) = home(cx, &rt);
-        let log = navigation_log(vcx, &view);
-        let first = view.read_with(vcx, |view, cx| view.cursor_rows(cx)[3].target());
+            assert_eq!(*log.borrow(), [Screen::Actions(None)]);
+        }
 
-        click_outside_the_list(vcx);
-        vcx.simulate_keystrokes("down down down down enter");
+        #[gpui::test]
+        fn row_after_cards_is_first_connection(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, vcx) = home(cx, &rt);
+            let log = navigation_log(vcx, &view);
+            let first = view.read_with(vcx, |view, cx| view.cursor_rows(cx)[3].target());
 
-        assert_eq!(*log.borrow(), [first]);
-    }
+            click_outside_the_list(vcx);
+            vcx.simulate_keystrokes("down down down down enter");
 
-    #[gpui::test]
-    fn a_recent_event_row_opens_the_event_feed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (view, vcx) = home(cx, &rt);
-        let log = navigation_log(vcx, &view);
-        let stats = view.read_with(vcx, |view, _| view.stats.clone());
-        stats.update(vcx, |stats, cx| {
-            let event = Event::new(
-                EventSource::Twitch,
-                "twitch.channel.follow",
-                serde_json::Value::Null,
-            );
-            stats.record_event(&event);
-            cx.notify();
-        });
-        settle_focus(vcx);
+            assert_eq!(*log.borrow(), [first]);
+        }
 
-        click_outside_the_list(vcx);
-        vcx.simulate_keystrokes("up enter");
+        #[gpui::test]
+        fn recent_event_row_opens_event_feed(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, vcx) = home(cx, &rt);
+            let log = navigation_log(vcx, &view);
+            let stats = view.read_with(vcx, |view, _| view.stats.clone());
+            stats.update(vcx, |stats, cx| {
+                let event = Event::new(
+                    EventSource::Twitch,
+                    "twitch.channel.follow",
+                    serde_json::Value::Null,
+                );
+                stats.record_event(&event);
+                cx.notify();
+            });
+            settle_focus(vcx);
 
-        assert_eq!(*log.borrow(), [Screen::EventFeed]);
+            click_outside_the_list(vcx);
+            vcx.simulate_keystrokes("up enter");
+
+            assert_eq!(*log.borrow(), [Screen::EventFeed]);
+        }
     }
 }

@@ -191,6 +191,7 @@ mod tests {
     use forge_storage::StorageError;
     use forge_types::PlatformId;
     use gpui::{Entity, TestAppContext, VisualTestContext};
+    use rstest::rstest;
 
     use crate::chat::ChatView;
     use crate::chat::tests::mount_in_window;
@@ -264,127 +265,142 @@ mod tests {
         vcx.simulate_keystrokes("enter");
     }
 
-    #[gpui::test]
-    fn set_tts_voice_saves_the_stored_alias_back_under_the_viewer_key(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let saved = Arc::new(Mutex::new(Vec::new()));
-        let mut repo = finding(Some(stored_alias()));
-        let sink = Arc::clone(&saved);
-        repo.expect_upsert().returning(move |alias| {
-            sink.lock().expect("saved").push(alias.clone());
-            Ok(alias.clone())
-        });
-        let (view, vcx) = mount_in_window(cx, &rt, repo);
-
-        open_voice_form(vcx, &rt, &view);
-        press_enter(vcx);
-        settle_until(vcx, &rt, |_| !saved.lock().expect("saved").is_empty());
-
-        let saved = saved
-            .lock()
-            .expect("saved")
-            .iter()
-            .map(alias_shape)
-            .collect::<Vec<_>>();
-        let unnamed = VoiceAlias {
-            viewer_name: String::new(),
-            ..stored_alias()
-        };
-        assert_eq!(saved, [alias_shape(&unnamed)]);
+    #[derive(Debug, Clone, Copy)]
+    enum DrawerTtsAction {
+        OpenVoiceForm,
+        Block,
     }
 
-    #[gpui::test]
-    fn a_saved_voice_closes_the_form_with_a_success_toast(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut repo = finding(None);
-        repo.expect_upsert().returning(|alias| Ok(alias.clone()));
-        let (view, vcx) = mount_in_window(cx, &rt, repo);
+    mod voice_form {
+        use super::*;
 
-        open_voice_form(vcx, &rt, &view);
-        press_enter(vcx);
-        settle_until(vcx, &rt, |vcx| !form_open(vcx, &view));
-
-        assert_eq!(
-            toasts(vcx),
-            [(ToastKind::Success, tr!("chat_drawer_tts_voice_saved"))]
-        );
-    }
-
-    #[gpui::test]
-    fn a_voice_another_alias_holds_shows_the_taken_error_and_keeps_the_form_usable(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let mut repo = finding(None);
-        let counter = Arc::clone(&attempts);
-        repo.expect_upsert().returning(move |_| {
-            counter.fetch_add(1, Ordering::SeqCst);
-            Err(StorageError::AliasViewerTaken)
-        });
-        let (view, vcx) = mount_in_window(cx, &rt, repo);
-
-        open_voice_form(vcx, &rt, &view);
-        for _ in 0..2 {
-            let before = attempts.load(Ordering::SeqCst);
-            press_enter(vcx);
-            settle_until(vcx, &rt, |vcx| {
-                attempts.load(Ordering::SeqCst) > before && toasts(vcx).len() > before
+        #[gpui::test]
+        fn saves_stored_alias_under_viewer_key(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let saved = Arc::new(Mutex::new(Vec::new()));
+            let mut repo = finding(Some(stored_alias()));
+            let sink = Arc::clone(&saved);
+            repo.expect_upsert().returning(move |alias| {
+                sink.lock().expect("saved").push(alias.clone());
+                Ok(alias.clone())
             });
+            let (view, vcx) = mount_in_window(cx, &rt, repo);
+
+            open_voice_form(vcx, &rt, &view);
+            press_enter(vcx);
+            settle_until(vcx, &rt, |_| !saved.lock().expect("saved").is_empty());
+
+            let saved = saved
+                .lock()
+                .expect("saved")
+                .iter()
+                .map(alias_shape)
+                .collect::<Vec<_>>();
+            let unnamed = VoiceAlias {
+                viewer_name: String::new(),
+                ..stored_alias()
+            };
+            assert_eq!(saved, [alias_shape(&unnamed)]);
         }
 
-        let taken = (ToastKind::Error, tr!("tts_aliases_viewer_taken"));
-        assert_eq!(
-            (form_open(vcx, &view), toasts(vcx)),
-            (true, vec![taken.clone(), taken])
-        );
-    }
+        #[gpui::test]
+        fn save_closes_form_with_success_toast(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut repo = finding(None);
+            repo.expect_upsert().returning(|alias| Ok(alias.clone()));
+            let (view, vcx) = mount_in_window(cx, &rt, repo);
 
-    #[gpui::test]
-    fn a_failed_alias_lookup_reports_an_error_instead_of_opening_the_form(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut repo = MockVoiceAliasRepo::new();
-        repo.expect_find_by_alias_key().returning(|_| {
-            Err(StorageError::Connection {
-                reason: "closed".to_owned(),
-            })
-        });
-        let (view, vcx) = mount_in_window(cx, &rt, repo);
+            open_voice_form(vcx, &rt, &view);
+            press_enter(vcx);
+            settle_until(vcx, &rt, |vcx| !form_open(vcx, &view));
 
-        vcx.update(|window, cx| {
-            view.update(cx, |view, cx| {
-                view.drawer.update(cx, |drawer, cx| {
-                    drawer.open_tts_voice(id_keyed_viewer(), window, cx)
+            assert_eq!(
+                toasts(vcx),
+                [(ToastKind::Success, tr!("chat_drawer_tts_voice_saved"))]
+            );
+        }
+
+        #[gpui::test]
+        fn taken_voice_error_leaves_form_retryable(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let attempts = Arc::new(AtomicUsize::new(0));
+            let mut repo = finding(None);
+            let counter = Arc::clone(&attempts);
+            repo.expect_upsert().returning(move |_| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Err(StorageError::AliasViewerTaken)
+            });
+            let (view, vcx) = mount_in_window(cx, &rt, repo);
+
+            open_voice_form(vcx, &rt, &view);
+            for _ in 0..2 {
+                let before = attempts.load(Ordering::SeqCst);
+                press_enter(vcx);
+                settle_until(vcx, &rt, |vcx| {
+                    attempts.load(Ordering::SeqCst) > before && toasts(vcx).len() > before
+                });
+            }
+
+            let taken = (ToastKind::Error, tr!("tts_aliases_viewer_taken"));
+            assert_eq!(
+                (form_open(vcx, &view), toasts(vcx)),
+                (true, vec![taken.clone(), taken])
+            );
+        }
+
+        #[gpui::test]
+        fn failed_lookup_toasts_error_instead_of_opening(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut repo = MockVoiceAliasRepo::new();
+            repo.expect_find_by_alias_key().returning(|_| {
+                Err(StorageError::Connection {
+                    reason: "closed".to_owned(),
                 })
-            })
-        });
-        settle_until(vcx, &rt, |vcx| !toasts(vcx).is_empty());
+            });
+            let (view, vcx) = mount_in_window(cx, &rt, repo);
 
-        assert_eq!(
-            (
-                form_open(vcx, &view),
-                toasts(vcx)
-                    .into_iter()
-                    .map(|(kind, _)| kind)
-                    .collect::<Vec<_>>()
-            ),
-            (false, vec![ToastKind::Error])
-        );
+            vcx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    view.drawer.update(cx, |drawer, cx| {
+                        drawer.open_tts_voice(id_keyed_viewer(), window, cx)
+                    })
+                })
+            });
+            settle_until(vcx, &rt, |vcx| !toasts(vcx).is_empty());
+
+            assert_eq!(
+                (
+                    form_open(vcx, &view),
+                    toasts(vcx)
+                        .into_iter()
+                        .map(|(kind, _)| kind)
+                        .collect::<Vec<_>>()
+                ),
+                (false, vec![ToastKind::Error])
+            );
+        }
     }
 
-    #[gpui::test]
-    fn blocking_from_the_drawer_toasts_whether_the_block_was_stored(cx: &mut TestAppContext) {
-        let failure = || StorageError::Connection {
-            reason: "closed".to_owned(),
-        };
-        for (lookup_fails, expected) in [(false, ToastKind::Success), (true, ToastKind::Error)] {
+    mod block {
+        use super::*;
+
+        #[rstest]
+        #[case::stored(false, ToastKind::Success)]
+        #[case::lookup_failed(true, ToastKind::Error)]
+        fn toasts_whether_block_was_stored(
+            #[case] lookup_fails: bool,
+            #[case] expected: ToastKind,
+        ) {
+            let mut cx = TestAppContext::single();
             let rt = runtime();
             let mut repo = MockVoiceAliasRepo::new();
             repo.expect_find_by_alias_key()
                 .withf(|key| key == VIEWER_KEY)
                 .returning(move |_| {
                     if lookup_fails {
-                        Err(failure())
+                        Err(StorageError::Connection {
+                            reason: "closed".to_owned(),
+                        })
                     } else {
                         Ok(None)
                     }
@@ -392,7 +408,7 @@ mod tests {
             repo.expect_upsert()
                 .withf(|alias| alias.alias_key == VIEWER_KEY && alias.state == AliasState::Blocked)
                 .returning(|alias| Ok(alias.clone()));
-            let (view, vcx) = mount_in_window(cx, &rt, repo);
+            let (view, vcx) = mount_in_window(&mut cx, &rt, repo);
 
             vcx.update(|_window, cx| {
                 view.update(cx, |view, cx| {
@@ -408,50 +424,57 @@ mod tests {
                     .into_iter()
                     .map(|(kind, _)| kind)
                     .collect::<Vec<_>>(),
-                [expected],
-                "lookup fails = {lookup_fails}"
+                [expected]
             );
         }
     }
 
-    #[gpui::test]
-    fn a_viewer_known_only_by_name_can_neither_get_a_voice_nor_be_blocked(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let repo_calls = Arc::new(AtomicUsize::new(0));
-        let mut repo = MockVoiceAliasRepo::new();
-        let finds = Arc::clone(&repo_calls);
-        repo.expect_find_by_alias_key().returning(move |_| {
-            finds.fetch_add(1, Ordering::SeqCst);
-            Ok(None)
-        });
-        let upserts = Arc::clone(&repo_calls);
-        repo.expect_upsert().returning(move |alias| {
-            upserts.fetch_add(1, Ordering::SeqCst);
-            Ok(alias.clone())
-        });
-        let (view, vcx) = mount_in_window(cx, &rt, repo);
-        let name_only =
-            ViewerTarget::new(&AuthorKey::by_name(PlatformId::Twitch, "alice"), "alice");
-        let background_tasks = alive_tasks(&rt);
+    mod name_only_viewer {
+        use super::*;
 
-        vcx.update(|window, cx| {
-            view.update(cx, |view, cx| {
-                view.drawer.update(cx, |drawer, cx| {
-                    drawer.open_tts_voice(name_only.clone(), window, cx)
-                });
-                view.drawer
-                    .update(cx, |drawer, cx| drawer.block_tts_viewer(name_only, cx));
-            })
-        });
-        settle_until_tasks_drain_to(vcx, &rt, background_tasks);
+        #[rstest]
+        #[case::voice_form(DrawerTtsAction::OpenVoiceForm)]
+        #[case::block(DrawerTtsAction::Block)]
+        fn touches_no_alias(#[case] action: DrawerTtsAction) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let repo_calls = Arc::new(AtomicUsize::new(0));
+            let mut repo = MockVoiceAliasRepo::new();
+            let finds = Arc::clone(&repo_calls);
+            repo.expect_find_by_alias_key().returning(move |_| {
+                finds.fetch_add(1, Ordering::SeqCst);
+                Ok(None)
+            });
+            let upserts = Arc::clone(&repo_calls);
+            repo.expect_upsert().returning(move |alias| {
+                upserts.fetch_add(1, Ordering::SeqCst);
+                Ok(alias.clone())
+            });
+            let (view, vcx) = mount_in_window(&mut cx, &rt, repo);
+            let name_only =
+                ViewerTarget::new(&AuthorKey::by_name(PlatformId::Twitch, "alice"), "alice");
+            let background_tasks = alive_tasks(&rt);
 
-        assert_eq!(
-            (
-                repo_calls.load(Ordering::SeqCst),
-                form_open(vcx, &view),
-                toasts(vcx)
-            ),
-            (0, false, Vec::new())
-        );
+            vcx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    view.drawer.update(cx, |drawer, cx| match action {
+                        DrawerTtsAction::OpenVoiceForm => {
+                            drawer.open_tts_voice(name_only, window, cx)
+                        }
+                        DrawerTtsAction::Block => drawer.block_tts_viewer(name_only, cx),
+                    })
+                })
+            });
+            settle_until_tasks_drain_to(vcx, &rt, background_tasks);
+
+            assert_eq!(
+                (
+                    repo_calls.load(Ordering::SeqCst),
+                    form_open(vcx, &view),
+                    toasts(vcx)
+                ),
+                (0, false, Vec::new())
+            );
+        }
     }
 }

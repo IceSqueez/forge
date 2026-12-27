@@ -244,6 +244,7 @@ mod tests {
     };
     use forge_types::{IntegrationId, PlatformId};
     use gpui::{AppContext as _, Entity, Task, TestAppContext};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::{follow_display, follow_request};
@@ -502,290 +503,282 @@ mod tests {
         })
     }
 
-    #[test]
-    fn follow_request_targets_the_platform_builtin_with_the_bare_viewer_id() {
-        let cases = [
-            (PlatformId::Twitch, "42", "twitch"),
-            (PlatformId::YouTube, "UCabc", "youtube"),
-        ];
-        for (platform, id, builtin) in cases {
+    mod follow_request {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch, "42", "twitch")]
+        #[case::youtube(PlatformId::YouTube, "UCabc", "youtube")]
+        fn targets_platform_builtin_with_bare_viewer_id(
+            #[case] platform: PlatformId,
+            #[case] id: &str,
+            #[case] builtin: &str,
+        ) {
             let request = follow_request(&AuthorKey::by_viewer_id(platform, id)).unwrap();
-            assert_eq!(request.builtin, IntegrationId::new(builtin));
-            assert_eq!(request.viewer_id.as_ref(), id);
+
+            assert_eq!(
+                (request.builtin, request.viewer_id.to_string()),
+                (IntegrationId::new(builtin), id.to_owned())
+            );
+        }
+
+        #[rstest]
+        #[case::kick(AuthorKey::by_viewer_id(PlatformId::Kick, "9"))]
+        #[case::twitch_name_only(AuthorKey::by_name(PlatformId::Twitch, "ann"))]
+        #[case::youtube_name_only(AuthorKey::by_name(PlatformId::YouTube, "ann"))]
+        fn skipped_for_unfollowable_author(#[case] key: AuthorKey) {
+            assert!(follow_request(&key).is_none());
         }
     }
 
-    #[test]
-    fn follow_request_is_skipped_for_kick_and_name_only_authors() {
-        let skipped = [
-            AuthorKey::by_viewer_id(PlatformId::Kick, "9"),
-            AuthorKey::by_name(PlatformId::Twitch, "ann"),
-            AuthorKey::by_name(PlatformId::YouTube, "ann"),
-        ];
-        for key in skipped {
-            assert!(follow_request(&key).is_none(), "{key:?}");
-        }
-    }
+    mod follow_display {
+        use super::*;
 
-    #[test]
-    fn follow_display_renders_each_status_with_its_tone() {
-        let p = FORGE_DEFAULT;
-        let followed = fmt_display(DateShape::Date, since());
-        let cases = [
-            (
-                Some(FollowStatus::FollowedSince(since())),
-                followed,
-                p.text_primary,
-            ),
-            (
-                Some(FollowStatus::NotFollowing),
-                tr!("chat_follow_not_following"),
-                p.text_muted,
-            ),
-            (
-                Some(FollowStatus::Hidden),
-                tr!("chat_follow_hidden"),
-                p.text_muted,
-            ),
-            (
-                Some(FollowStatus::Unavailable),
-                DASH.to_owned(),
-                p.text_faint,
-            ),
-            (None, DASH.to_owned(), p.text_faint),
-        ];
-        for (status, text, color) in cases {
-            let (shown, tone) = follow_display(PlatformId::Twitch, None, status, &p).unwrap();
-            assert_eq!(shown.as_ref(), text, "{status:?}");
-            assert_eq!(tone, color, "{status:?}");
-        }
-    }
-
-    #[test]
-    fn follow_display_shows_infinity_for_the_broadcaster_whatever_the_status() {
-        let p = FORGE_DEFAULT;
-        for status in [
-            None,
+        #[rstest]
+        #[case::followed_since(
+            Some(FollowStatus::FollowedSince(since())),
+            fmt_display(DateShape::Date, since()),
+            FORGE_DEFAULT.text_primary
+        )]
+        #[case::not_following(
             Some(FollowStatus::NotFollowing),
+            tr!("chat_follow_not_following"),
+            FORGE_DEFAULT.text_muted
+        )]
+        #[case::hidden(
             Some(FollowStatus::Hidden),
-        ] {
+            tr!("chat_follow_hidden"),
+            FORGE_DEFAULT.text_muted
+        )]
+        #[case::unavailable(
+            Some(FollowStatus::Unavailable),
+            DASH.to_owned(),
+            FORGE_DEFAULT.text_faint
+        )]
+        #[case::unknown(None, DASH.to_owned(), FORGE_DEFAULT.text_faint)]
+        fn renders_status_text_in_its_tone(
+            #[case] status: Option<FollowStatus>,
+            #[case] text: String,
+            #[case] color: gpui::Rgba,
+        ) {
+            let (shown, tone) =
+                follow_display(PlatformId::Twitch, None, status, &FORGE_DEFAULT).unwrap();
+
+            assert_eq!((shown.to_string(), tone), (text, color));
+        }
+
+        #[rstest]
+        #[case::unknown(None)]
+        #[case::not_following(Some(FollowStatus::NotFollowing))]
+        #[case::hidden(Some(FollowStatus::Hidden))]
+        fn shows_infinity_for_broadcaster(#[case] status: Option<FollowStatus>) {
             let (shown, tone) = follow_display(
                 PlatformId::YouTube,
                 Some(BadgeKind::Broadcaster),
                 status,
-                &p,
+                &FORGE_DEFAULT,
             )
             .unwrap();
-            assert_eq!(shown.as_ref(), "\u{221e}");
-            assert_eq!(tone, p.text_primary);
-        }
-    }
 
-    #[test]
-    fn follow_display_hides_the_tile_on_kick_even_for_the_broadcaster() {
-        let p = FORGE_DEFAULT;
-        for role in [None, Some(BadgeKind::Broadcaster)] {
+            assert_eq!(
+                (shown.to_string(), tone),
+                ("\u{221e}".to_owned(), FORGE_DEFAULT.text_primary)
+            );
+        }
+
+        #[rstest]
+        #[case::viewer(None)]
+        #[case::broadcaster(Some(BadgeKind::Broadcaster))]
+        fn hidden_on_kick(#[case] role: Option<BadgeKind>) {
             let status = Some(FollowStatus::FollowedSince(since()));
-            assert!(follow_display(PlatformId::Kick, role, status, &p).is_none());
+
+            assert!(follow_display(PlatformId::Kick, role, status, &FORGE_DEFAULT).is_none());
         }
     }
 
-    #[gpui::test]
-    fn opening_a_viewer_resolves_once_with_the_bare_id_and_shows_the_answer(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::FollowedSince(since()), None);
-        let key = rig.post(cx, line_from(1, VIEWER_ID));
+    mod resolve {
+        use super::*;
 
-        rig.open(cx, &key);
-        rig.finish_resolve(cx, &rt);
+        #[gpui::test]
+        fn opening_viewer_asks_once_with_bare_id(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::FollowedSince(since()), None);
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
 
-        assert_eq!(
-            (rig.lookup.asked(), rig.shown(cx, &key)),
-            (
-                vec![VIEWER_ID.to_owned()],
+            rig.open(cx, &key);
+            rig.finish_resolve(cx, &rt);
+
+            assert_eq!(rig.lookup.asked(), [VIEWER_ID]);
+        }
+
+        #[gpui::test]
+        fn opening_viewer_shows_answer(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::FollowedSince(since()), None);
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
+
+            rig.open(cx, &key);
+            rig.finish_resolve(cx, &rt);
+
+            assert_eq!(
+                rig.shown(cx, &key),
                 Some(FollowStatus::FollowedSince(since()))
-            )
-        );
+            );
+        }
+
+        #[gpui::test]
+        fn pointing_at_viewer_asks_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+
+            rig.point_at(cx, &twitch_viewer());
+            rig.finish_resolve(cx, &rt);
+
+            assert_eq!(rig.lookup.asked(), [VIEWER_ID]);
+        }
+
+        #[gpui::test]
+        fn opening_whisper_asks_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let knowledge = Knowledge::spawn(&rt);
+            let lookup = RecordingLookup::answering(FollowStatus::NotFollowing);
+            let (view, vcx) = mount_in_window(cx, &rt, MockVoiceAliasRepo::new());
+            let registry = registry_with(&lookup);
+            let handle = knowledge.handle.clone();
+            view.update(vcx, |view, cx| {
+                view.drawer.update(cx, |drawer, cx| {
+                    drawer.set_follow_knowledge(registry, handle, cx)
+                })
+            });
+
+            view.update_in(vcx, |view, window, cx| {
+                view.drawer.update(cx, |drawer, cx| {
+                    drawer.open_whisper(twitch_viewer(), window, cx)
+                })
+            });
+            pump_until(&rt, || !lookup.asked().is_empty());
+
+            assert_eq!(lookup.asked(), [VIEWER_ID]);
+        }
+
+        #[gpui::test]
+        fn skips_broadcaster(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            let mut line = line_from(1, VIEWER_ID);
+            line.badges = vec![BadgeKind::Broadcaster];
+            let key = rig.post(cx, line);
+
+            rig.open(cx, &key);
+
+            assert!(!rig.resolve_started(cx));
+        }
+
+        #[gpui::test]
+        fn skips_platform_not_running(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let lifecycle = twitch_lifecycle(
+                cx,
+                LifecycleState::Failed(crate::test_support::start_failure("down")),
+            );
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, Some(lifecycle));
+
+            rig.open(cx, &twitch_viewer());
+
+            assert!(!rig.resolve_started(cx));
+        }
+
+        #[gpui::test]
+        fn waits_for_platform_running(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let lifecycle = twitch_lifecycle(cx, LifecycleState::Starting);
+            let rig =
+                Following::mount(cx, &rt, FollowStatus::NotFollowing, Some(lifecycle.clone()));
+            rig.open(cx, &twitch_viewer());
+            assert!(!rig.resolve_started(cx));
+
+            switch_lifecycle(
+                cx,
+                &lifecycle,
+                chat_states(&[(PlatformId::Twitch.integration_id(), LifecycleState::Running)]),
+            );
+            rig.settle_asked(cx, &rt);
+
+            assert_eq!(rig.lookup.asked(), [VIEWER_ID]);
+        }
+
+        #[gpui::test]
+        fn unavailable_answer_shows_no_status(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::Unavailable, None);
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
+
+            rig.open(cx, &key);
+            rig.finish_resolve(cx, &rt);
+
+            assert_eq!(
+                (rig.lookup.asked(), rig.shown(cx, &key)),
+                (vec![VIEWER_ID.to_owned()], None)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn pointing_at_a_viewer_resolves_it_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+    mod stored_status {
+        use super::*;
 
-        rig.point_at(cx, &twitch_viewer());
-        rig.finish_resolve(cx, &rt);
+        #[gpui::test]
+        fn fresh_status_shown_on_open(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            rig.knowledge
+                .store(&rt, &twitch_viewer(), KnownFollow::Hidden);
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
 
-        assert_eq!(rig.lookup.asked(), [VIEWER_ID]);
-    }
+            rig.open(cx, &key);
+            rig.finish_resolve(cx, &rt);
 
-    #[gpui::test]
-    fn opening_a_whisper_resolves_the_viewer_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let knowledge = Knowledge::spawn(&rt);
-        let lookup = RecordingLookup::answering(FollowStatus::NotFollowing);
-        let (view, vcx) = mount_in_window(cx, &rt, MockVoiceAliasRepo::new());
-        let registry = registry_with(&lookup);
-        let handle = knowledge.handle.clone();
-        view.update(vcx, |view, cx| {
-            view.drawer.update(cx, |drawer, cx| {
-                drawer.set_follow_knowledge(registry, handle, cx)
-            })
-        });
+            assert_eq!(rig.shown(cx, &key), Some(FollowStatus::Hidden));
+        }
 
-        view.update_in(vcx, |view, window, cx| {
-            view.drawer.update(cx, |drawer, cx| {
-                drawer.open_whisper(twitch_viewer(), window, cx)
-            })
-        });
-        pump_until(&rt, || !lookup.asked().is_empty());
+        #[gpui::test]
+        fn passive_newest_author_card_shows_it_without_resolving(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            rig.knowledge
+                .store(&rt, &twitch_viewer(), KnownFollow::FollowingSince(since()));
 
-        assert_eq!(lookup.asked(), [VIEWER_ID]);
-    }
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
+            rig.settle_shown(cx, &rt, &key, FollowStatus::FollowedSince(since()));
 
-    #[gpui::test]
-    fn youtube_viewers_are_resolved_with_their_channel_id(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            assert!(!rig.resolve_started(cx));
+        }
 
-        rig.point_at(cx, &AuthorKey::by_viewer_id(PlatformId::YouTube, "UCabc"));
-        rig.finish_resolve(cx, &rt);
+        #[gpui::test]
+        fn store_change_updates_displayed_card(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            let key = rig.post(cx, line_from(1, VIEWER_ID));
+            rig.finish_peek(cx, &rt);
+            assert_eq!(rig.shown(cx, &key), None);
 
-        assert_eq!(rig.lookup.asked(), ["UCabc"]);
-    }
+            rig.knowledge
+                .record(&rt, &key, FollowStatus::FollowedSince(since()));
 
-    #[gpui::test]
-    fn a_fresh_stored_status_is_shown_without_a_lookup(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-        rig.knowledge
-            .store(&rt, &twitch_viewer(), KnownFollow::Hidden);
-        let key = rig.post(cx, line_from(1, VIEWER_ID));
+            rig.settle_shown(cx, &rt, &key, FollowStatus::FollowedSince(since()));
+        }
 
-        rig.open(cx, &key);
-        rig.finish_resolve(cx, &rt);
+        #[gpui::test]
+        fn late_peek_for_previous_viewer_is_discarded(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
+            rig.knowledge
+                .store(&rt, &twitch_viewer(), KnownFollow::FollowingSince(since()));
+            rig.post(cx, line_from(1, VIEWER_ID));
 
-        assert_eq!(
-            (rig.lookup.asked(), rig.shown(cx, &key)),
-            (Vec::<String>::new(), Some(FollowStatus::Hidden))
-        );
-    }
+            let name_only = rig.post(cx, message(2, false));
+            rig.finish_peek(cx, &rt);
 
-    #[gpui::test]
-    fn the_passive_newest_author_card_shows_a_stored_status_without_resolving(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-        rig.knowledge
-            .store(&rt, &twitch_viewer(), KnownFollow::FollowingSince(since()));
-
-        let key = rig.post(cx, line_from(1, VIEWER_ID));
-        rig.settle_shown(cx, &rt, &key, FollowStatus::FollowedSince(since()));
-
-        assert!(!rig.resolve_started(cx));
-    }
-
-    #[gpui::test]
-    fn a_store_change_updates_the_displayed_card_without_reopening(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-        let key = rig.post(cx, line_from(1, VIEWER_ID));
-        rig.finish_peek(cx, &rt);
-        assert_eq!(rig.shown(cx, &key), None);
-
-        rig.knowledge
-            .record(&rt, &key, FollowStatus::FollowedSince(since()));
-
-        rig.settle_shown(cx, &rt, &key, FollowStatus::FollowedSince(since()));
-    }
-
-    #[gpui::test]
-    fn the_broadcaster_is_never_resolved(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-        let mut line = line_from(1, VIEWER_ID);
-        line.badges = vec![BadgeKind::Broadcaster];
-        let key = rig.post(cx, line);
-
-        rig.open(cx, &key);
-
-        assert!(!rig.resolve_started(cx));
-    }
-
-    #[gpui::test]
-    fn viewers_without_a_followable_id_are_never_resolved(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-
-        rig.open(cx, &AuthorKey::by_viewer_id(PlatformId::Kick, "9"));
-        rig.open(cx, &AuthorKey::by_name(PlatformId::Twitch, "ann"));
-
-        assert!(!rig.resolve_started(cx));
-    }
-
-    #[gpui::test]
-    fn a_platform_that_is_not_running_is_not_resolved(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let lifecycle = twitch_lifecycle(
-            cx,
-            LifecycleState::Failed(crate::test_support::start_failure("down")),
-        );
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, Some(lifecycle));
-
-        rig.open(cx, &twitch_viewer());
-
-        assert!(!rig.resolve_started(cx));
-    }
-
-    #[gpui::test]
-    fn a_selected_viewer_is_resolved_once_its_platform_starts_running(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let lifecycle = twitch_lifecycle(cx, LifecycleState::Starting);
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, Some(lifecycle.clone()));
-        rig.open(cx, &twitch_viewer());
-        assert!(!rig.resolve_started(cx));
-
-        switch_lifecycle(
-            cx,
-            &lifecycle,
-            chat_states(&[(PlatformId::Twitch.integration_id(), LifecycleState::Running)]),
-        );
-        rig.settle_asked(cx, &rt);
-
-        assert_eq!(rig.lookup.asked(), [VIEWER_ID]);
-    }
-
-    #[gpui::test]
-    fn an_unavailable_lookup_leaves_the_card_without_a_status(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::Unavailable, None);
-        let key = rig.post(cx, line_from(1, VIEWER_ID));
-
-        rig.open(cx, &key);
-        rig.finish_resolve(cx, &rt);
-
-        assert_eq!(
-            (rig.lookup.asked(), rig.shown(cx, &key)),
-            (vec![VIEWER_ID.to_owned()], None)
-        );
-    }
-
-    #[gpui::test]
-    fn switching_the_displayed_viewer_discards_a_late_peek_for_the_old_one(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let rig = Following::mount(cx, &rt, FollowStatus::NotFollowing, None);
-        rig.knowledge
-            .store(&rt, &twitch_viewer(), KnownFollow::FollowingSince(since()));
-        rig.post(cx, line_from(1, VIEWER_ID));
-
-        let name_only = rig.post(cx, message(2, false));
-        rig.finish_peek(cx, &rt);
-
-        assert_eq!(rig.shown(cx, &name_only), None);
+            assert_eq!(rig.shown(cx, &name_only), None);
+        }
     }
 }

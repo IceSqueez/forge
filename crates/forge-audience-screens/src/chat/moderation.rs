@@ -358,80 +358,88 @@ mod tests {
             .expect("a banned viewer can be lifted")
     }
 
-    #[gpui::test]
-    fn a_successful_unban_reports_the_viewer_lifted_not_moderated(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Rig::mount(cx, &rt);
+    mod viewer_action {
+        use super::*;
 
-        rig.moderation.update(cx, |moderation, cx| {
-            moderation.run_viewer_action(
-                &viewer(),
-                ViewerAction::Unban,
-                |_| (ToastKind::Success, String::new()),
+        #[gpui::test]
+        fn unban_success_reports_viewer_lifted(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Rig::mount(cx, &rt);
+
+            rig.moderation.update(cx, |moderation, cx| {
+                moderation.run_viewer_action(
+                    &viewer(),
+                    ViewerAction::Unban,
+                    |_| (ToastKind::Success, String::new()),
+                    cx,
+                )
+            });
+            settle(cx, &rt);
+
+            assert_eq!(*rig.settled.borrow(), [Settled::Lifted(viewer())]);
+        }
+
+        #[gpui::test]
+        fn timeout_success_reports_viewer_moderated_for_its_length(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Rig::mount(cx, &rt);
+
+            rig.moderation.update(cx, |moderation, cx| {
+                moderation.run_viewer_action(
+                    &viewer(),
+                    ViewerAction::Timeout { seconds: 600 },
+                    |_| (ToastKind::Success, String::new()),
+                    cx,
+                )
+            });
+            settle(cx, &rt);
+
+            assert_eq!(
+                *rig.settled.borrow(),
+                [Settled::Moderated(
+                    viewer(),
+                    IssuedRestriction::Timeout(std::time::Duration::from_secs(600))
+                )]
+            );
+        }
+    }
+
+    mod lift {
+        use super::*;
+
+        #[gpui::test]
+        fn allowed_ban_sends_unban(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Rig::mount(cx, &rt);
+            let lift = banned_lift(cx, &rt, UnbanAbility::Allowed);
+
+            rig.moderation.update(cx, |moderation, cx| {
+                moderation.lift_viewer(&viewer(), lift, cx)
+            });
+            settle(cx, &rt);
+
+            assert_eq!(rig.unbans.lock().unwrap().len(), 1);
+        }
+
+        #[gpui::test]
+        fn refused_ban_sends_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let rig = Rig::mount(cx, &rt);
+            let lift = banned_lift(
                 cx,
-            )
-        });
-        settle(cx, &rt);
+                &rt,
+                UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+            );
 
-        assert_eq!(*rig.settled.borrow(), [Settled::Lifted(viewer())]);
-    }
+            rig.moderation.update(cx, |moderation, cx| {
+                moderation.lift_viewer(&viewer(), lift, cx)
+            });
+            settle(cx, &rt);
 
-    #[gpui::test]
-    fn a_successful_timeout_reports_the_viewer_moderated_for_its_length(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Rig::mount(cx, &rt);
-
-        rig.moderation.update(cx, |moderation, cx| {
-            moderation.run_viewer_action(
-                &viewer(),
-                ViewerAction::Timeout { seconds: 600 },
-                |_| (ToastKind::Success, String::new()),
-                cx,
-            )
-        });
-        settle(cx, &rt);
-
-        assert_eq!(
-            *rig.settled.borrow(),
-            [Settled::Moderated(
-                viewer(),
-                IssuedRestriction::Timeout(std::time::Duration::from_secs(600))
-            )]
-        );
-    }
-
-    #[gpui::test]
-    fn lifting_an_allowed_ban_sends_the_unban(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Rig::mount(cx, &rt);
-        let lift = banned_lift(cx, &rt, UnbanAbility::Allowed);
-
-        rig.moderation.update(cx, |moderation, cx| {
-            moderation.lift_viewer(&viewer(), lift, cx)
-        });
-        settle(cx, &rt);
-
-        assert_eq!(rig.unbans.lock().unwrap().len(), 1);
-    }
-
-    #[gpui::test]
-    fn lifting_a_refused_ban_sends_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let rig = Rig::mount(cx, &rt);
-        let lift = banned_lift(
-            cx,
-            &rt,
-            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-        );
-
-        rig.moderation.update(cx, |moderation, cx| {
-            moderation.lift_viewer(&viewer(), lift, cx)
-        });
-        settle(cx, &rt);
-
-        assert_eq!(
-            (rig.unbans.lock().unwrap().len(), rig.settled.borrow().len()),
-            (0, 0)
-        );
+            assert_eq!(
+                (rig.unbans.lock().unwrap().len(), rig.settled.borrow().len()),
+                (0, 0)
+            );
+        }
     }
 }

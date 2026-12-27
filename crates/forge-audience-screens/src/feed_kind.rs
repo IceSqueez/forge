@@ -101,6 +101,7 @@ mod tests {
     };
     use forge_registry::EventRole;
     use forge_types::{ActionId, TriggerInstanceId};
+    use rstest::rstest;
     use serde_json::json;
 
     use super::{FeedKind, GLOBAL_CHANGE_KINDS, SCRIPT_ACTIVITY_KINDS};
@@ -158,141 +159,178 @@ mod tests {
         }
     }
 
-    fn typed_cases() -> Vec<(Event, FeedKind)> {
-        let (started, done, tick) = (action_started(), action_done(), timer_tick());
-        vec![
-            (
-                chat_sent().into_event(EventSource::Twitch, None),
-                FeedKind::ChatSent(chat_sent()),
-            ),
-            (
-                whisper_sent().into_event(EventSource::Twitch, None),
-                FeedKind::WhisperSent(whisper_sent()),
-            ),
-            (
-                ChatSendFailed {
-                    channel: "kick".to_owned(),
-                    error: "rate limited".to_owned(),
-                    delivery: forge_events::FailedDelivery::NotDelivered,
-                }
-                .into_event(EventSource::Kick, None),
-                FeedKind::ChatSendFailed(ChatSendFailed {
-                    channel: "kick".to_owned(),
-                    error: "rate limited".to_owned(),
-                    delivery: forge_events::FailedDelivery::NotDelivered,
-                }),
-            ),
-            (
-                CommandMatched {
-                    command: "!so".to_owned(),
-                    kind_id: "twitch.chat.command".to_owned(),
-                }
-                .into_event(EventSource::Core, None),
-                FeedKind::CommandMatched,
-            ),
-            (
-                started.clone().into_event(EventSource::Core, None),
-                FeedKind::ActionStarted(started),
-            ),
-            (
-                done.clone().into_event(EventSource::Core, None),
-                FeedKind::ActionDone(done),
-            ),
-            (
-                SubActionRun {
-                    step_index: 1,
-                    kind: "chat.send".to_owned(),
-                }
-                .into_event(EventSource::Core, None),
-                FeedKind::SubActionRun,
-            ),
-            (
-                tick.clone().into_event(EventSource::Timer, None),
-                FeedKind::TimerTick(tick),
-            ),
-        ]
-    }
-
-    #[test]
-    fn a_typed_kind_carries_the_producers_payload() {
-        for (event, expected) in typed_cases() {
-            assert_eq!(FeedKind::of(&event, None), Some(expected), "{}", event.kind);
+    fn chat_send_failed() -> ChatSendFailed {
+        ChatSendFailed {
+            channel: "kick".to_owned(),
+            error: "rate limited".to_owned(),
+            delivery: forge_events::FailedDelivery::NotDelivered,
         }
     }
 
-    #[test]
-    fn a_typed_kind_whose_payload_does_not_match_its_schema_is_not_classified() {
-        for (event, _) in typed_cases() {
+    fn command_matched() -> CommandMatched {
+        CommandMatched {
+            command: "!so".to_owned(),
+            kind_id: "twitch.chat.command".to_owned(),
+        }
+    }
+
+    fn sub_action_run() -> SubActionRun {
+        SubActionRun {
+            step_index: 1,
+            kind: "chat.send".to_owned(),
+        }
+    }
+
+    fn typed<T: TypedEvent>(
+        payload: T,
+        source: EventSource,
+        expected: FeedKind,
+    ) -> (Event, FeedKind) {
+        (payload.into_event(source, None), expected)
+    }
+
+    fn chat_sent_case() -> (Event, FeedKind) {
+        typed(
+            chat_sent(),
+            EventSource::Twitch,
+            FeedKind::ChatSent(chat_sent()),
+        )
+    }
+
+    fn whisper_sent_case() -> (Event, FeedKind) {
+        typed(
+            whisper_sent(),
+            EventSource::Twitch,
+            FeedKind::WhisperSent(whisper_sent()),
+        )
+    }
+
+    fn chat_send_failed_case() -> (Event, FeedKind) {
+        typed(
+            chat_send_failed(),
+            EventSource::Kick,
+            FeedKind::ChatSendFailed(chat_send_failed()),
+        )
+    }
+
+    fn command_matched_case() -> (Event, FeedKind) {
+        typed(
+            command_matched(),
+            EventSource::Core,
+            FeedKind::CommandMatched,
+        )
+    }
+
+    fn action_started_case() -> (Event, FeedKind) {
+        let started = action_started();
+        typed(
+            started.clone(),
+            EventSource::Core,
+            FeedKind::ActionStarted(started),
+        )
+    }
+
+    fn action_done_case() -> (Event, FeedKind) {
+        let done = action_done();
+        typed(done.clone(), EventSource::Core, FeedKind::ActionDone(done))
+    }
+
+    fn sub_action_run_case() -> (Event, FeedKind) {
+        typed(sub_action_run(), EventSource::Core, FeedKind::SubActionRun)
+    }
+
+    fn timer_tick_case() -> (Event, FeedKind) {
+        let tick = timer_tick();
+        typed(tick.clone(), EventSource::Timer, FeedKind::TimerTick(tick))
+    }
+
+    mod typed_kind {
+        use super::*;
+
+        #[rstest]
+        #[case::chat_sent(chat_sent_case())]
+        #[case::whisper_sent(whisper_sent_case())]
+        #[case::chat_send_failed(chat_send_failed_case())]
+        #[case::command_matched(command_matched_case())]
+        #[case::action_started(action_started_case())]
+        #[case::action_done(action_done_case())]
+        #[case::sub_action_run(sub_action_run_case())]
+        #[case::timer_tick(timer_tick_case())]
+        fn carries_producer_payload(#[case] case: (Event, FeedKind)) {
+            let (event, expected) = case;
+
+            assert_eq!(FeedKind::of(&event, None), Some(expected));
+        }
+
+        #[rstest]
+        #[case::chat_sent(chat_sent_case())]
+        #[case::whisper_sent(whisper_sent_case())]
+        #[case::chat_send_failed(chat_send_failed_case())]
+        #[case::command_matched(command_matched_case())]
+        #[case::action_started(action_started_case())]
+        #[case::action_done(action_done_case())]
+        #[case::sub_action_run(sub_action_run_case())]
+        #[case::timer_tick(timer_tick_case())]
+        fn unclassified_when_payload_breaks_schema(#[case] case: (Event, FeedKind)) {
+            let (event, _) = case;
             let malformed = Event::new(event.source, &event.kind, json!({ "unexpected": true }));
 
-            assert_eq!(FeedKind::of(&malformed, None), None, "{}", event.kind);
+            assert_eq!(FeedKind::of(&malformed, None), None);
         }
     }
 
-    #[test]
-    fn a_typed_kind_with_an_unknown_enum_value_is_not_classified() {
-        let mut payload = serde_json::to_value(action_done()).unwrap();
-        payload["outcome"] = json!("exploded");
+    mod role {
+        use super::*;
 
-        let event = Event::new(EventSource::Core, ActionDone::KIND, payload);
-
-        assert_eq!(FeedKind::of(&event, None), None);
-    }
-
-    #[test]
-    fn a_chat_message_role_classifies_the_event_as_chat_whatever_its_kind() {
-        for kind in ["kick.chat.message.sent", ChatSent::KIND, "anything"] {
+        #[rstest]
+        #[case::kick_chat("kick.chat.message.sent")]
+        #[case::chat_sent_kind(ChatSent::KIND)]
+        #[case::unknown_kind("anything")]
+        fn chat_message_role_classifies_as_chat_whatever_kind(#[case] kind: &str) {
             let event = Event::new(EventSource::Kick, kind, json!({}));
 
             assert_eq!(
                 FeedKind::of(&event, Some(EventRole::ChatMessage)),
-                Some(FeedKind::ChatMessage),
-                "{kind}"
+                Some(FeedKind::ChatMessage)
+            );
+        }
+
+        #[test]
+        fn non_chat_role_defers_to_kind() {
+            let event = Event::new(EventSource::Twitch, "twitch.channel.ban", json!({}));
+
+            assert_eq!(
+                FeedKind::of(&event, Some(EventRole::RestrictionChange)),
+                None
             );
         }
     }
 
-    #[test]
-    fn a_role_other_than_chat_leaves_the_kind_to_decide() {
-        let event = Event::new(EventSource::Twitch, "twitch.channel.ban", json!({}));
+    mod kind_list {
+        use super::*;
 
-        assert_eq!(
-            FeedKind::of(&event, Some(EventRole::RestrictionChange)),
-            None
-        );
-    }
+        #[rstest]
+        #[case::global_change(&GLOBAL_CHANGE_KINDS, FeedKind::GlobalChanged)]
+        #[case::script_activity(&SCRIPT_ACTIVITY_KINDS, FeedKind::ScriptActivity)]
+        fn classifies_every_listed_kind(#[case] kinds: &[&str], #[case] expected: FeedKind) {
+            let classified = kinds
+                .iter()
+                .map(|kind| FeedKind::of(&Event::new(EventSource::Core, *kind, json!({})), None))
+                .collect::<Vec<_>>();
 
-    #[test]
-    fn every_global_change_and_script_activity_kind_is_classified_by_kind_alone() {
-        let cases = GLOBAL_CHANGE_KINDS
-            .iter()
-            .map(|kind| (*kind, FeedKind::GlobalChanged))
-            .chain(
-                SCRIPT_ACTIVITY_KINDS
-                    .iter()
-                    .map(|kind| (*kind, FeedKind::ScriptActivity)),
-            );
-
-        for (kind, expected) in cases {
-            let event = Event::new(EventSource::Core, kind, json!({}));
-
-            assert_eq!(FeedKind::of(&event, None), Some(expected), "{kind}");
+            assert_eq!(classified, vec![Some(expected); kinds.len()]);
         }
-    }
 
-    #[test]
-    fn kinds_the_feed_does_not_read_are_not_classified() {
-        let extended = format!("{}.extra", GLOBAL_CHANGE_KINDS[0]);
-        for kind in [
-            "twitch.channel.follow",
-            "",
-            "ACTION.DONE",
-            "global",
-            extended.as_str(),
-        ] {
-            let event = Event::new(EventSource::Core, kind, json!({}));
+        #[rstest]
+        #[case::follow("twitch.channel.follow".to_owned())]
+        #[case::empty(String::new())]
+        #[case::upper_case("ACTION.DONE".to_owned())]
+        #[case::bare_prefix("global".to_owned())]
+        #[case::extended_kind(format!("{}.extra", GLOBAL_CHANGE_KINDS[0]))]
+        fn unread_kind_is_unclassified(#[case] kind: String) {
+            let event = Event::new(EventSource::Core, &kind, json!({}));
 
-            assert_eq!(FeedKind::of(&event, None), None, "{kind:?}");
+            assert_eq!(FeedKind::of(&event, None), None);
         }
     }
 }

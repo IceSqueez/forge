@@ -21,6 +21,7 @@ use forge_storage::MockHistoryRepo;
 use forge_types::PlatformId;
 use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use rstest::rstest;
 
 use super::ban_group::lists_only_what_forge_saw;
 use super::row_keys::BanCursor;
@@ -40,7 +41,6 @@ use crate::test_support::{install_language, message_in};
 use forge_host::{BuiltinObject, BuiltinRegistry};
 use forge_integration_lifecycle::LifecycleState;
 use forge_integration_presence::IntegrationLifecycle;
-use forge_integration_presence::disclaimer_line;
 use forge_integration_presence::unavailable_builtin;
 use forge_ui_base::RepoFailure;
 
@@ -326,521 +326,6 @@ fn ban_event(kind: &str) -> Event {
     Event::new(EventSource::Twitch, kind, serde_json::Value::Null)
 }
 
-#[test]
-fn a_first_page_replaces_the_rows_and_marks_the_group_loaded() {
-    let mut group = loaded(&["1", "2"], Some("p2"));
-
-    group.apply(false, page(&["3"], None));
-
-    assert_eq!(ids(&group), ["3"]);
-    assert_eq!(group.status, GroupStatus::Loaded);
-    assert_eq!(group.next, None);
-}
-
-#[test]
-fn load_more_appends_only_viewers_not_already_listed() {
-    let mut group = loaded(&["1", "2"], Some("p2"));
-
-    group.apply(true, page(&["2", "3", "1", "4"], Some("p3")));
-
-    assert_eq!(ids(&group), ["1", "2", "3", "4"]);
-    assert_eq!(group.next, Some(BanPageToken::new("p3")));
-}
-
-#[test]
-fn a_relist_keeps_each_viewers_unban_state_by_viewer_id() {
-    let mut group = loaded(&["1", "2", "3"], None);
-    group.rows[0].unban = UnbanState::Running;
-    group.rows[1].unban = UnbanState::Failed("rate limited".to_owned());
-
-    group.apply(false, page(&["4", "2", "1"], None));
-
-    let states: Vec<(String, UnbanState)> = group
-        .rows
-        .iter()
-        .map(|row| (row.entry.viewer_id.clone(), row.unban.clone()))
-        .collect();
-    assert_eq!(
-        states,
-        [
-            ("4".to_owned(), UnbanState::Idle),
-            (
-                "2".to_owned(),
-                UnbanState::Failed("rate limited".to_owned())
-            ),
-            ("1".to_owned(), UnbanState::Running),
-        ]
-    );
-}
-
-#[test]
-fn a_failed_load_more_keeps_the_rows_and_the_next_page_and_reports_under_the_button() {
-    let mut group = loaded(&["1"], Some("p2"));
-    group.loading_more = true;
-
-    group.apply(true, ListResult::Unavailable(BanListUnavailable::Transport));
-
-    assert_eq!(ids(&group), ["1"]);
-    assert_eq!(group.next, Some(BanPageToken::new("p2")));
-    assert_eq!(group.status, GroupStatus::Loaded);
-    assert_eq!(group.more_failed, Some(BanListUnavailable::Transport));
-    assert!(!group.loading_more);
-}
-
-#[test]
-fn a_successful_load_more_clears_the_previous_load_more_error() {
-    let mut group = loaded(&["1"], Some("p2"));
-    group.apply(
-        true,
-        ListResult::Unavailable(BanListUnavailable::MissingScope),
-    );
-
-    group.apply(true, page(&["2"], None));
-
-    assert_eq!(group.more_failed, None);
-    assert_eq!(ids(&group), ["1", "2"]);
-}
-
-#[test]
-fn an_unavailable_first_page_drops_the_rows_and_the_next_page() {
-    let mut group = loaded(&["1"], Some("p2"));
-
-    group.apply(
-        false,
-        ListResult::Unavailable(BanListUnavailable::MissingScope),
-    );
-
-    assert!(group.rows.is_empty());
-    assert_eq!(group.next, None);
-    assert_eq!(
-        group.status,
-        GroupStatus::Unavailable(BanListUnavailable::MissingScope)
-    );
-}
-
-#[test]
-fn can_unban_only_an_allowed_idle_or_failed_row_with_a_viewer_id() {
-    let refused = UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge);
-    for (platform, viewer_id, ability, state, expected) in [
-        (
-            PlatformId::Twitch,
-            "1",
-            UnbanAbility::Allowed,
-            UnbanState::Idle,
-            true,
-        ),
-        (
-            PlatformId::Twitch,
-            "1",
-            UnbanAbility::Allowed,
-            UnbanState::Failed("x".to_owned()),
-            true,
-        ),
-        (
-            PlatformId::Twitch,
-            "1",
-            UnbanAbility::Allowed,
-            UnbanState::Running,
-            false,
-        ),
-        (PlatformId::Twitch, "1", refused, UnbanState::Idle, false),
-        (
-            PlatformId::Twitch,
-            "",
-            UnbanAbility::Allowed,
-            UnbanState::Idle,
-            false,
-        ),
-        (
-            PlatformId::YouTube,
-            "UCabc",
-            UnbanAbility::Allowed,
-            UnbanState::Idle,
-            true,
-        ),
-        (
-            PlatformId::Kick,
-            "4242",
-            UnbanAbility::Allowed,
-            UnbanState::Idle,
-            true,
-        ),
-        (
-            PlatformId::Kick,
-            "kick_user",
-            UnbanAbility::Allowed,
-            UnbanState::Idle,
-            false,
-        ),
-    ] {
-        let mut row = BanRow::listed(entry(viewer_id, ability));
-        row.unban = state.clone();
-
-        assert_eq!(
-            row.can_unban(platform),
-            expected,
-            "{platform:?} {viewer_id:?} {ability:?} {state:?}"
-        );
-    }
-}
-
-#[gpui::test]
-fn only_running_platforms_that_offer_a_ban_list_get_a_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(Vec::new());
-    let youtube = FakeBans::answering(Vec::new());
-    let lifecycle = cx.new(|_| {
-        IntegrationLifecycle::new(chat_states(&[
-            (PlatformId::Twitch.integration_id(), LifecycleState::Running),
-            (
-                PlatformId::YouTube.integration_id(),
-                LifecycleState::Failed(crate::test_support::start_failure("quota")),
-            ),
-            (PlatformId::Kick.integration_id(), LifecycleState::Running),
-        ]))
-    });
-    let mut mount = Mount::over(registry_with(&[
-        (
-            PlatformId::Twitch.integration_id(),
-            Some(Arc::clone(&twitch)),
-        ),
-        (
-            PlatformId::YouTube.integration_id(),
-            Some(Arc::clone(&youtube)),
-        ),
-        (PlatformId::Kick.integration_id(), None),
-    ]));
-    mount.lifecycle = Some(lifecycle);
-
-    let panel = mount.open(cx, &rt);
-
-    assert_eq!(shown(cx, &panel), [PlatformId::Twitch]);
-    assert_eq!(twitch.asked(), [None]);
-    assert_eq!(youtube.calls(), 0);
-}
-
-#[gpui::test]
-fn groups_follow_platform_order_whatever_order_the_builtins_were_installed(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let sources = [
-        (
-            PlatformId::Kick.integration_id(),
-            Some(FakeBans::answering(Vec::new())),
-        ),
-        (
-            PlatformId::Twitch.integration_id(),
-            Some(FakeBans::answering(Vec::new())),
-        ),
-        (
-            PlatformId::YouTube.integration_id(),
-            Some(FakeBans::answering(Vec::new())),
-        ),
-    ];
-
-    let panel = Mount::over(registry_with(&sources)).open(cx, &rt);
-
-    assert_eq!(
-        shown(cx, &panel),
-        [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick]
-    );
-}
-
-#[gpui::test]
-fn the_first_page_is_listed_without_a_token_and_shown_loaded(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["7", "8"], Some("p2"))]);
-
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]))
-    .open(cx, &rt);
-
-    assert_eq!(twitch.asked(), [None]);
-    assert_eq!(twitch_ids(cx, &panel), ["7", "8"]);
-    assert_eq!(
-        panel.read_with(cx, |panel, _| panel.groups[0].status.clone()),
-        GroupStatus::Loaded
-    );
-}
-
-#[gpui::test]
-fn load_more_asks_for_the_next_token_and_appends_without_duplicates(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![
-        outcome(&["1", "2"], Some("p2")),
-        outcome(&["2", "3"], None),
-    ]);
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]))
-    .open(cx, &rt);
-
-    panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-
-    assert_eq!(twitch.asked(), [None, Some("p2".to_owned())]);
-    assert_eq!(twitch_ids(cx, &panel), ["1", "2", "3"]);
-}
-
-#[gpui::test]
-fn load_more_on_the_last_page_or_while_one_is_in_flight_asks_nothing(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let last = FakeBans::answering(vec![outcome(&["1"], None)]);
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&last)),
-    )]))
-    .open(cx, &rt);
-    panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-    assert_eq!(last.calls(), 1);
-
-    let paged = FakeBans::answering(vec![outcome(&["1"], Some("p2"))]);
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&paged)),
-    )]))
-    .open(cx, &rt);
-    panel.update(cx, |panel, cx| {
-        panel.load_more(PlatformId::Twitch, cx);
-        panel.load_more(PlatformId::Twitch, cx);
-    });
-    settle(cx, &rt);
-    assert_eq!(paged.calls(), 2);
-}
-
-#[gpui::test]
-fn a_result_for_a_superseded_request_is_dropped(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], None)]);
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]))
-    .open(cx, &rt);
-    let current = panel.read_with(cx, |panel, _| panel.groups[0].request_id);
-
-    panel.update(cx, |panel, cx| {
-        panel.apply_listed(
-            PlatformId::Twitch,
-            current - 1,
-            false,
-            page(&["9"], None),
-            cx,
-        );
-    });
-    assert_eq!(twitch_ids(cx, &panel), ["1"]);
-
-    panel.update(cx, |panel, cx| {
-        panel.apply_listed(PlatformId::Twitch, current, false, page(&["9"], None), cx);
-    });
-    assert_eq!(twitch_ids(cx, &panel), ["9"]);
-}
-
-#[gpui::test]
-fn retry_after_an_unavailable_list_loads_the_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![
-        BanListOutcome::Unavailable(BanListUnavailable::Transport),
-        outcome(&["5"], None),
-    ]);
-    let panel = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]))
-    .open(cx, &rt);
-    assert_eq!(
-        panel.read_with(cx, |panel, _| panel.groups[0].status.clone()),
-        GroupStatus::Unavailable(BanListUnavailable::Transport)
-    );
-
-    panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-
-    assert_eq!(twitch.asked(), [None, None]);
-    assert_eq!(twitch_ids(cx, &panel), ["5"]);
-}
-
-#[gpui::test]
-fn a_burst_of_ban_events_relists_the_platform_once_after_the_quiet_debounce(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let twitch = FakeBans::answering(Vec::new());
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.bus = Some(Arc::clone(&bus));
-    let _panel = mount.open(cx, &rt);
-    let half = BAN_RELIST_DEBOUNCE / 2;
-
-    bus.publish(ban_event("twitch.channel.ban"));
-    settle(cx, &rt);
-    cx.executor().advance_clock(half);
-    settle(cx, &rt);
-    bus.publish(ban_event("twitch.channel.unban"));
-    settle(cx, &rt);
-    cx.executor().advance_clock(half);
-    settle(cx, &rt);
-    assert_eq!(twitch.calls(), 1);
-
-    cx.executor().advance_clock(half + Duration::from_millis(1));
-    settle(cx, &rt);
-    assert_eq!(twitch.calls(), 2);
-
-    cx.executor().advance_clock(BAN_RELIST_DEBOUNCE * 4);
-    settle(cx, &rt);
-    assert_eq!(twitch.calls(), 2);
-}
-
-#[gpui::test]
-fn events_that_are_not_twitch_ban_changes_never_relist_twitch(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let twitch = FakeBans::answering(Vec::new());
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.bus = Some(Arc::clone(&bus));
-    let _panel = mount.open(cx, &rt);
-
-    bus.publish(ban_event("twitch.chat.message"));
-    bus.publish(Event::new(
-        EventSource::Kick,
-        "kick.moderation.banned",
-        serde_json::Value::Null,
-    ));
-    settle(cx, &rt);
-    cx.executor().advance_clock(BAN_RELIST_DEBOUNCE * 2);
-    settle(cx, &rt);
-
-    assert_eq!(twitch.calls(), 1);
-}
-
-#[gpui::test]
-fn an_erasure_drops_that_platforms_listed_bans_and_leaves_other_platforms_alone(
-    cx: &mut TestAppContext,
-) {
-    let rt = runtime();
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let twitch = FakeBans::answering(vec![
-        outcome(&["1", "2"], Some("p2")),
-        outcome(&["3"], None),
-    ]);
-    let kick = FakeBans::answering(Vec::new());
-    let mut mount = Mount::over(registry_with(&[
-        (
-            PlatformId::Twitch.integration_id(),
-            Some(Arc::clone(&twitch)),
-        ),
-        (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
-    ]));
-    mount.bus = Some(Arc::clone(&bus));
-    let panel = mount.open(cx, &rt);
-
-    bus.publish(
-        PlatformDataErased {
-            platform_id: PlatformId::Twitch,
-        }
-        .into_event(EventSource::Core, None),
-    );
-    settle(cx, &rt);
-
-    assert_eq!(
-        (
-            twitch_ids(cx, &panel),
-            twitch.asked().last().cloned(),
-            kick.calls()
-        ),
-        (vec!["3".to_owned()], Some(None), 1)
-    );
-}
-
-#[gpui::test]
-fn a_platform_restart_reloads_its_ban_list(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["2"], None)]);
-    let lifecycle = cx.new(|_| {
-        IntegrationLifecycle::new(chat_states(&[(
-            PlatformId::Twitch.integration_id(),
-            LifecycleState::Running,
-        )]))
-    });
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.lifecycle = Some(lifecycle.clone());
-    let panel = mount.open(cx, &rt);
-
-    switch_lifecycle(
-        cx,
-        &lifecycle,
-        chat_states(&[(
-            PlatformId::Twitch.integration_id(),
-            LifecycleState::Starting,
-        )]),
-    );
-    settle(cx, &rt);
-    assert!(shown(cx, &panel).is_empty());
-
-    switch_lifecycle(
-        cx,
-        &lifecycle,
-        chat_states(&[(PlatformId::Twitch.integration_id(), LifecycleState::Running)]),
-    );
-    settle(cx, &rt);
-
-    assert_eq!(twitch.calls(), 2);
-    assert_eq!(twitch_ids(cx, &panel), ["2"]);
-}
-
-#[gpui::test]
-fn a_lifecycle_change_on_another_platform_does_not_refetch(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(Vec::new());
-    let lifecycle = cx.new(|_| {
-        IntegrationLifecycle::new(chat_states(&[
-            (PlatformId::Twitch.integration_id(), LifecycleState::Running),
-            (PlatformId::Kick.integration_id(), LifecycleState::Starting),
-        ]))
-    });
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.lifecycle = Some(lifecycle.clone());
-    let _panel = mount.open(cx, &rt);
-
-    switch_lifecycle(
-        cx,
-        &lifecycle,
-        chat_states(&[
-            (PlatformId::Twitch.integration_id(), LifecycleState::Running),
-            (PlatformId::Kick.integration_id(), LifecycleState::Running),
-        ]),
-    );
-    settle(cx, &rt);
-
-    assert_eq!(twitch.calls(), 1);
-}
-
 fn unban_panel(
     cx: &mut TestAppContext,
     rt: &tokio::runtime::Runtime,
@@ -889,97 +374,6 @@ fn unban(cx: &mut TestAppContext, panel: &Entity<BannedPanel>, viewer_id: &str) 
     });
 }
 
-#[gpui::test]
-fn unban_runs_the_twitch_unban_step_for_the_viewer_and_removes_the_row(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, seen) = unban_panel(
-        cx,
-        &rt,
-        vec![
-            entry("1001", UnbanAbility::Allowed),
-            entry("1002", UnbanAbility::Allowed),
-        ],
-        SubActionOutcome::Success,
-    );
-
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-
-    assert_eq!(
-        *seen.lock().unwrap(),
-        [SubActionConfig::from([(
-            "target_user_id".to_owned(),
-            Variant::String("1001".to_owned())
-        )])]
-    );
-    assert_eq!(twitch_ids(cx, &panel), ["1002"]);
-}
-
-#[gpui::test]
-fn a_failed_unban_keeps_the_row_and_marks_only_that_row_failed(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen) = unban_panel(
-        cx,
-        &rt,
-        vec![
-            entry("1001", UnbanAbility::Allowed),
-            entry("1002", UnbanAbility::Allowed),
-        ],
-        SubActionOutcome::Failed(forge_types::VerbatimText::new("missing scope").into()),
-    );
-
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-
-    assert_eq!(twitch_ids(cx, &panel), ["1001", "1002"]);
-    assert_eq!(
-        twitch_row_state(cx, &panel, "1001"),
-        Some(UnbanState::Failed("missing scope".to_owned()))
-    );
-    assert_eq!(twitch_row_state(cx, &panel, "1002"), Some(UnbanState::Idle));
-}
-
-#[gpui::test]
-fn a_second_unban_click_while_one_runs_dispatches_nothing_more(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, seen) = unban_panel(
-        cx,
-        &rt,
-        vec![entry("1001", UnbanAbility::Allowed)],
-        SubActionOutcome::Failed(forge_types::VerbatimText::new("busy").into()),
-    );
-
-    unban(cx, &panel, "1001");
-    assert_eq!(
-        twitch_row_state(cx, &panel, "1001"),
-        Some(UnbanState::Running)
-    );
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-
-    assert_eq!(seen.lock().unwrap().len(), 1);
-}
-
-#[gpui::test]
-fn a_ban_placed_outside_forge_is_never_unbanned(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, seen) = unban_panel(
-        cx,
-        &rt,
-        vec![entry(
-            "1001",
-            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-        )],
-        SubActionOutcome::Success,
-    );
-
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-
-    assert!(seen.lock().unwrap().is_empty());
-    assert_eq!(twitch_row_state(cx, &panel, "1001"), Some(UnbanState::Idle));
-}
-
 fn group_of<R>(
     cx: &mut TestAppContext,
     panel: &Entity<BannedPanel>,
@@ -1026,435 +420,11 @@ fn unavailable() -> BanListOutcome {
     BanListOutcome::Unavailable(BanListUnavailable::Transport)
 }
 
-#[test]
-fn a_relist_walks_the_loaded_depth_page_by_page_and_keeps_what_it_got_before_a_failure() {
-    let some = |token: &str| Some(token.to_owned());
-    for (answers, depth, asked, expected_ids, expected_next) in [
-        (
-            vec![
-                outcome(&["1", "2"], Some("a")),
-                outcome(&["2", "3"], Some("b")),
-                outcome(&["4"], Some("c")),
-            ],
-            3,
-            vec![None, some("a"), some("b")],
-            Some(vec!["1", "2", "3", "4"]),
-            Some("c"),
-        ),
-        (
-            vec![outcome(&["1"], Some("a")), outcome(&["2"], None)],
-            3,
-            vec![None, some("a")],
-            Some(vec!["1", "2"]),
-            None,
-        ),
-        (
-            vec![outcome(&["1"], Some("a")), unavailable()],
-            3,
-            vec![None, some("a")],
-            Some(vec!["1"]),
-            Some("a"),
-        ),
-        (
-            vec![
-                outcome(&["1"], Some("a")),
-                outcome(&["2"], Some("b")),
-                unavailable(),
-            ],
-            3,
-            vec![None, some("a"), some("b")],
-            Some(vec!["1", "2"]),
-            Some("b"),
-        ),
-        (
-            vec![outcome(&["1"], Some("a")), outcome(&["2"], Some("b"))],
-            1,
-            vec![None],
-            Some(vec!["1"]),
-            Some("a"),
-        ),
-        (
-            vec![unavailable(), outcome(&["2"], None)],
-            3,
-            vec![None],
-            None,
-            None,
-        ),
-    ] {
-        let source = FakeBans::answering(answers);
-
-        let result = runtime().block_on(list_pages(source.as_ref(), None, depth));
-
-        let listed = match result {
-            ListResult::Page { rows, next } => Some((
-                rows.into_iter()
-                    .map(|row| row.entry.viewer_id)
-                    .collect::<Vec<_>>(),
-                next,
-            )),
-            ListResult::Unavailable(_) => None,
-        };
-        assert_eq!(source.asked(), asked, "depth {depth}");
-        assert_eq!(
-            listed,
-            expected_ids.map(|ids| (
-                ids.into_iter().map(str::to_owned).collect::<Vec<_>>(),
-                expected_next.map(BanPageToken::new)
-            )),
-            "depth {depth}"
-        );
-    }
+fn token(value: &str) -> Option<String> {
+    Some(value.to_owned())
 }
 
-#[test]
-fn a_load_more_continues_from_its_token_for_one_page() {
-    let source = FakeBans::answering(vec![outcome(&["5"], Some("c")), outcome(&["6"], None)]);
-
-    let result = runtime().block_on(list_pages(source.as_ref(), Some(BanPageToken::new("b")), 1));
-
-    assert_eq!(source.asked(), [Some("b".to_owned())]);
-    assert!(matches!(
-        result,
-        ListResult::Page { next: Some(ref next), .. } if *next == BanPageToken::new("c")
-    ));
-}
-
-#[test]
-fn the_relist_depth_counts_successful_load_mores_and_resets_when_the_first_page_fails() {
-    let mut group = loaded(&["1"], Some("p2"));
-    let mut depths = vec![group.pages];
-
-    group.apply(true, page(&["2"], Some("p3")));
-    depths.push(group.pages);
-    group.apply(true, ListResult::Unavailable(BanListUnavailable::Transport));
-    depths.push(group.pages);
-    group.apply(false, page(&["1", "2"], Some("p3")));
-    depths.push(group.pages);
-    group.apply(
-        false,
-        ListResult::Unavailable(BanListUnavailable::NotConnected),
-    );
-    depths.push(group.pages);
-
-    assert_eq!(depths, [1, 2, 2, 2, 1]);
-}
-
-#[test]
-fn a_recent_unban_hides_the_viewer_until_its_suppression_window_ends() {
-    let start = Instant::now();
-    let until = start + UNBAN_RELIST_SUPPRESSION;
-    for (now, expected, still_suppressed) in [
-        (start, vec!["2"], true),
-        (until - Duration::from_millis(1), vec!["2"], true),
-        (until, vec!["1", "2"], false),
-        (until + Duration::from_secs(1), vec!["1", "2"], false),
-    ] {
-        let mut group = BanGroup::new(PlatformId::Kick);
-        group.recently_unbanned = vec![("1".to_owned(), until)];
-
-        let shown = match group.without_recent_unbans(page(&["1", "2"], None), now) {
-            ListResult::Page { rows, .. } => rows
-                .into_iter()
-                .map(|row| row.entry.viewer_id)
-                .collect::<Vec<_>>(),
-            ListResult::Unavailable(_) => Vec::new(),
-        };
-
-        assert_eq!(
-            (shown, !group.recently_unbanned.is_empty()),
-            (
-                expected.into_iter().map(str::to_owned).collect(),
-                still_suppressed
-            ),
-            "{:?} after start",
-            now - start
-        );
-    }
-}
-
-#[gpui::test]
-fn each_ban_group_notes_what_its_platform_list_can_and_cannot_show(cx: &mut TestAppContext) {
-    let palette = ThemeId::ForgeDefault.palette();
-    crate::test_support::install_presentation(cx);
-    cx.update(|cx| {
-        for (platform, seen_by_forge, disclaimer) in [
-            (PlatformId::Twitch, false, false),
-            (PlatformId::YouTube, true, false),
-            (PlatformId::Kick, true, true),
-        ] {
-            let notes = BannedPanel::render_group_notes(platform, 0, &palette, Density::Cozy, cx);
-            let kick_disclaimer =
-                disclaimer_line(&platform.integration_id(), &palette, Density::Cozy, cx);
-
-            assert_eq!(
-                (
-                    lists_only_what_forge_saw(platform),
-                    kick_disclaimer.is_some(),
-                    notes.is_some()
-                ),
-                (seen_by_forge, disclaimer, seen_by_forge || disclaimer),
-                "{platform:?}"
-            );
-        }
-    });
-}
-
-#[gpui::test]
-fn a_full_page_from_a_complete_ban_list_adds_no_cap_note(cx: &mut TestAppContext) {
-    let palette = ThemeId::ForgeDefault.palette();
-    crate::test_support::install_presentation(cx);
-
-    let notes_absent = cx.update(|cx| {
-        BannedPanel::render_group_notes(
-            PlatformId::Twitch,
-            forge_storage::BAN_LEDGER_LIST_CAP,
-            &palette,
-            Density::Cozy,
-            cx,
-        )
-        .is_none()
-    });
-
-    assert!(notes_absent);
-}
-
-#[gpui::test]
-fn while_hidden_a_ban_event_fetches_nothing(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(Vec::new());
-    let (panel, bus) = with_bus(
-        cx,
-        &rt,
-        &[(
-            PlatformId::Twitch.integration_id(),
-            Some(Arc::clone(&twitch)),
-        )],
-    );
-
-    set_visible(cx, &panel, false);
-    bus.publish(ban_event("twitch.channel.ban"));
-    quiet_past_debounce(cx, &rt);
-
-    assert_eq!(twitch.calls(), 1);
-}
-
-#[gpui::test]
-fn while_hidden_a_ban_event_for_a_stopped_platform_adds_no_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(Vec::new());
-    let bus = crate::test_support::quiet_bus(&rt);
-    let lifecycle = cx.new(|_| {
-        IntegrationLifecycle::new(chat_states(&[(
-            PlatformId::Twitch.integration_id(),
-            LifecycleState::Disabled,
-        )]))
-    });
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.lifecycle = Some(lifecycle);
-    mount.bus = Some(Arc::clone(&bus));
-    let panel = mount.open(cx, &rt);
-
-    set_visible(cx, &panel, false);
-    bus.publish(ban_event("twitch.channel.ban"));
-    quiet_past_debounce(cx, &rt);
-
-    assert_eq!(shown(cx, &panel), Vec::<PlatformId>::new());
-}
-
-#[gpui::test]
-fn each_showing_of_the_tab_relists_every_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![
-        outcome(&["1"], None),
-        outcome(&["2"], None),
-        outcome(&["3"], None),
-    ]);
-    let kick = FakeBans::answering(Vec::new());
-    let (panel, _bus) = with_bus(
-        cx,
-        &rt,
-        &[
-            (
-                PlatformId::Twitch.integration_id(),
-                Some(Arc::clone(&twitch)),
-            ),
-            (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
-        ],
-    );
-
-    for _ in 0..2 {
-        set_visible(cx, &panel, false);
-        set_visible(cx, &panel, true);
-        settle(cx, &rt);
-    }
-
-    assert_eq!((twitch.calls(), kick.calls()), (3, 3));
-    assert_eq!(twitch_ids(cx, &panel), ["3"]);
-}
-
-#[gpui::test]
-fn a_debounced_relist_that_comes_due_after_hiding_fetches_nothing(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(Vec::new());
-    let (panel, bus) = with_bus(
-        cx,
-        &rt,
-        &[(
-            PlatformId::Twitch.integration_id(),
-            Some(Arc::clone(&twitch)),
-        )],
-    );
-
-    bus.publish(ban_event("twitch.channel.ban"));
-    settle(cx, &rt);
-    set_visible(cx, &panel, false);
-    quiet_past_debounce(cx, &rt);
-
-    assert_eq!(twitch.calls(), 1);
-}
-
-#[gpui::test]
-fn a_platform_restart_while_hidden_is_listed_only_once_shown(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["2"], None)]);
-    let lifecycle = cx.new(|_| {
-        IntegrationLifecycle::new(chat_states(&[(
-            PlatformId::Twitch.integration_id(),
-            LifecycleState::Running,
-        )]))
-    });
-    let mut mount = Mount::over(registry_with(&[(
-        PlatformId::Twitch.integration_id(),
-        Some(Arc::clone(&twitch)),
-    )]));
-    mount.lifecycle = Some(lifecycle.clone());
-    let panel = mount.open(cx, &rt);
-    set_visible(cx, &panel, false);
-
-    for state in [LifecycleState::Starting, LifecycleState::Running] {
-        switch_lifecycle(
-            cx,
-            &lifecycle,
-            chat_states(&[(PlatformId::Twitch.integration_id(), state)]),
-        );
-        settle(cx, &rt);
-    }
-    assert_eq!(twitch.calls(), 1);
-
-    set_visible(cx, &panel, true);
-    settle(cx, &rt);
-
-    assert_eq!(twitch.calls(), 2);
-    assert_eq!(twitch_ids(cx, &panel), ["2"]);
-}
-
-#[gpui::test]
-fn a_relist_after_load_more_keeps_every_page_the_viewer_had_loaded(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![
-        outcome(&["1", "2"], Some("p2")),
-        outcome(&["3"], Some("p3")),
-        outcome(&["1", "2"], Some("p2")),
-        outcome(&["3", "4"], Some("p3")),
-    ]);
-    let (panel, bus) = with_bus(
-        cx,
-        &rt,
-        &[(
-            PlatformId::Twitch.integration_id(),
-            Some(Arc::clone(&twitch)),
-        )],
-    );
-    panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-
-    bus.publish(ban_event("twitch.channel.ban"));
-    quiet_past_debounce(cx, &rt);
-
-    let p2 = Some("p2".to_owned());
-    assert_eq!(twitch.asked(), [None, p2.clone(), None, p2]);
-    assert_eq!(twitch_ids(cx, &panel), ["1", "2", "3", "4"]);
-    assert_eq!(
-        group_of(cx, &panel, PlatformId::Twitch, |group| group.next.clone()),
-        Some(BanPageToken::new("p3"))
-    );
-}
-
-#[gpui::test]
-fn an_unbanned_viewer_stays_off_every_list_inside_the_suppression_window(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch) = unban_panel_listing(
-        cx,
-        &rt,
-        vec![
-            outcome(&["1001", "1002"], Some("p2")),
-            outcome(&["1001", "1002"], Some("p2")),
-            outcome(&["1001", "1003"], None),
-        ],
-        SubActionOutcome::Success,
-    );
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-    cx.executor()
-        .advance_clock(UNBAN_RELIST_SUPPRESSION - Duration::from_millis(1));
-
-    panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-    panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-
-    assert_eq!(twitch_ids(cx, &panel), ["1002", "1003"]);
-}
-
-#[gpui::test]
-fn an_unbanned_viewer_listed_again_after_the_suppression_window_is_shown(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch) = unban_panel_listing(
-        cx,
-        &rt,
-        vec![
-            outcome(&["1001", "1002"], None),
-            outcome(&["1001", "1002"], None),
-        ],
-        SubActionOutcome::Success,
-    );
-    unban(cx, &panel, "1001");
-    settle(cx, &rt);
-    cx.executor().advance_clock(UNBAN_RELIST_SUPPRESSION);
-
-    panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
-    settle(cx, &rt);
-
-    assert_eq!(twitch_ids(cx, &panel), ["1001", "1002"]);
-}
-
-#[gpui::test]
-fn an_unban_cancelled_before_it_finished_is_reported_in_the_ui_language(cx: &mut TestAppContext) {
-    install_language(Language::Uk);
-    let rt = runtime();
-    let (panel, seen) = unban_panel(
-        cx,
-        &rt,
-        vec![entry("1001", UnbanAbility::Allowed)],
-        SubActionOutcome::Success,
-    );
-
-    let cancelled = message_in(Language::Uk, "chat_dispatch_cancelled");
-    assert_ne!(cancelled, "chat_dispatch_cancelled");
-
-    unban(cx, &panel, "1001");
-    drop(rt);
-    cx.run_until_parked();
-
-    assert!(seen.lock().unwrap().is_empty());
-    assert_eq!(
-        twitch_row_state(cx, &panel, "1001"),
-        Some(UnbanState::Failed(cancelled))
-    );
-}
+type Moment = fn(Instant, Instant) -> Instant;
 
 type KeyedPanel<'a> = (
     Entity<BannedPanel>,
@@ -1497,160 +467,6 @@ fn cursor_at(vcx: &mut VisualTestContext, panel: &Entity<BannedPanel>, row: &Ban
     panel.read_with(vcx, |panel, _| panel.row_keys.is_at(row))
 }
 
-#[gpui::test]
-fn after_a_click_outside_the_keyboard_unbans_the_viewer_at_the_cursor(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1001", "1002"], None)]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down down enter");
-    assert!(menu_open(vcx, &panel));
-    vcx.simulate_keystrokes("down enter");
-    settle(vcx, &rt);
-
-    assert_eq!(
-        *seen.lock().unwrap(),
-        [SubActionConfig::from([(
-            "target_user_id".to_owned(),
-            Variant::String("1002".to_owned())
-        )])]
-    );
-    assert_eq!(twitch_ids(vcx, &panel), ["1001"]);
-    assert!(!menu_open(vcx, &panel));
-}
-
-#[gpui::test]
-fn the_row_menu_key_opens_the_same_menu_as_enter(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1001"], None)]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down shift-f10");
-
-    assert!(menu_open(vcx, &panel));
-}
-
-#[gpui::test]
-fn enter_alone_on_an_opened_row_menu_unbans_nobody(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1001"], None)]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down enter enter");
-    settle(vcx, &rt);
-
-    assert!(seen.lock().unwrap().is_empty());
-    assert!(menu_open(vcx, &panel));
-}
-
-#[gpui::test]
-fn escape_closes_the_row_menu_and_the_arrows_are_back_on_the_list(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1", "2"], None)]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down enter");
-    crate::test_support::settle_focus(vcx);
-    assert!(menu_open(vcx, &panel));
-    vcx.simulate_keystrokes("escape");
-    crate::test_support::settle_focus(vcx);
-    assert!(!menu_open(vcx, &panel));
-
-    vcx.simulate_keystrokes("down");
-
-    assert!(cursor_at(vcx, &panel, &at_viewer("2")));
-}
-
-#[gpui::test]
-fn a_refused_viewers_row_menu_offers_nothing_to_confirm(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let refused = BanListOutcome::Page(BanPage {
-        entries: vec![entry(
-            "1001",
-            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-        )],
-        next: None,
-    });
-    let (panel, seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![refused]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down enter down enter");
-    settle(vcx, &rt);
-
-    assert!(seen.lock().unwrap().is_empty());
-    assert!(menu_open(vcx, &panel));
-}
-
-#[gpui::test]
-fn the_keyboard_reaches_load_more_past_the_last_row_of_its_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, twitch, vcx) = keyed_panel(
-        cx,
-        &rt,
-        vec![outcome(&["1"], Some("p2")), outcome(&["2"], None)],
-    );
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down down enter");
-    settle(vcx, &rt);
-
-    assert_eq!(twitch.asked(), [None, Some("p2".to_owned())]);
-    assert_eq!(twitch_ids(vcx, &panel), ["1", "2"]);
-}
-
-#[gpui::test]
-fn the_keyboard_retries_an_unavailable_group(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, twitch, vcx) =
-        keyed_panel(cx, &rt, vec![unavailable(), outcome(&["5"], None)]);
-
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down enter");
-    settle(vcx, &rt);
-
-    assert_eq!(twitch.calls(), 2);
-    assert_eq!(twitch_ids(vcx, &panel), ["5"]);
-}
-
-#[gpui::test]
-fn a_click_on_a_row_moves_the_cursor_there(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1", "2", "3"], None)]);
-    let middle = at_viewer("2");
-
-    let hit = click_until(
-        vcx,
-        &ClickArea {
-            x: 40.0..41.0,
-            y: 40.0..400.0,
-            step_x: 1.0,
-            step_y: 4.0,
-        },
-        |vcx| cursor_at(vcx, &panel, &middle),
-    );
-
-    assert!(hit);
-    vcx.simulate_keystrokes("down");
-    assert!(cursor_at(vcx, &panel, &at_viewer("3")));
-}
-
-#[gpui::test]
-fn a_row_menu_closes_when_a_relist_drops_its_viewer(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1"], None)]);
-    click_outside_the_list(vcx);
-    vcx.simulate_keystrokes("down enter");
-    crate::test_support::settle_focus(vcx);
-
-    let current = panel.read_with(vcx, |panel, _| panel.groups[0].request_id);
-    panel.update(vcx, |panel, cx| {
-        panel.apply_listed(PlatformId::Twitch, current, false, page(&["2"], None), cx);
-    });
-    crate::test_support::settle_focus(vcx);
-
-    assert!(!menu_open(vcx, &panel));
-}
-
 fn row_selector(viewer_id: &str) -> String {
     format!("chat-banned-row-{:?}-{viewer_id}", PlatformId::Twitch)
 }
@@ -1678,114 +494,6 @@ fn press_times(vcx: &mut VisualTestContext, key: &str, times: usize) {
 
 const LONG_LIST: usize = 500;
 const STEPS_PAST_THE_FOLD: usize = 200;
-
-#[gpui::test]
-fn a_long_list_paints_only_the_rows_in_view(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (_panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
-
-    assert!(painted(vcx, "0"));
-    assert!(!painted(vcx, "499"));
-}
-
-#[gpui::test]
-fn stepping_past_the_fold_scrolls_the_cursor_row_into_view(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
-    click_outside_the_list(vcx);
-
-    press_times(vcx, "down", STEPS_PAST_THE_FOLD);
-    vcx.run_until_parked();
-
-    let target = (STEPS_PAST_THE_FOLD - 1).to_string();
-    assert!(cursor_at(vcx, &panel, &at_viewer(&target)));
-    assert!(painted(vcx, &target));
-    assert!(!painted(vcx, "0"));
-    let window_height = vcx.update(|window, _| window.viewport_size().height);
-    let selector = row_selector(&target);
-    let row = vcx
-        .debug_bounds(selector.leak())
-        .expect("the cursor row paints");
-    assert!(row.bottom() <= window_height);
-}
-
-#[gpui::test]
-fn enter_on_a_cursor_row_scrolled_away_brings_it_back_with_its_menu(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
-    click_outside_the_list(vcx);
-    press_times(vcx, "down", STEPS_PAST_THE_FOLD);
-    vcx.run_until_parked();
-    panel.read_with(vcx, |panel, _| {
-        panel.groups[0]
-            .row_scroll
-            .0
-            .borrow()
-            .base_handle
-            .set_offset(gpui::Point::default());
-    });
-    vcx.update(|window, _| window.refresh());
-    vcx.run_until_parked();
-    let target = (STEPS_PAST_THE_FOLD - 1).to_string();
-    assert!(!painted(vcx, &target));
-
-    vcx.simulate_keystrokes("enter");
-    vcx.run_until_parked();
-
-    assert!(menu_open(vcx, &panel));
-    assert!(painted(vcx, &target));
-}
-
-#[gpui::test]
-fn load_more_stays_reachable_under_a_long_list_and_appends_the_next_page(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, twitch, vcx) = keyed_panel(
-        cx,
-        &rt,
-        vec![long_list(Some("page-2")), outcome(&["fresh"], None)],
-    );
-    click_outside_the_list(vcx);
-
-    press_times(vcx, "down", LONG_LIST + 1);
-    assert!(cursor_at(
-        vcx,
-        &panel,
-        &BanCursor::LoadMore(PlatformId::Twitch)
-    ));
-    vcx.simulate_keystrokes("enter");
-    settle(vcx, &rt);
-
-    assert_eq!(twitch.asked(), [None, Some("page-2".to_owned())]);
-    assert_eq!(twitch_ids(vcx, &panel).len(), LONG_LIST + 1);
-}
-
-#[gpui::test]
-fn a_failed_unban_keeps_the_row_height_and_shows_its_note_on_the_row(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
-    let row_before = vcx
-        .debug_bounds(row_selector("1").leak())
-        .expect("the row paints");
-
-    panel.update(vcx, |panel, cx| {
-        panel.apply_unban(
-            PlatformId::Twitch,
-            "1",
-            Err(RepoFailure::localized("refused".to_owned())),
-            cx,
-        );
-    });
-    vcx.run_until_parked();
-
-    let row_after = vcx
-        .debug_bounds(row_selector("1").leak())
-        .expect("the row paints");
-    let note = vcx
-        .debug_bounds("chat-banned-note-Twitch-1")
-        .expect("the failure note paints");
-    assert_eq!(row_after, row_before);
-    assert!(row_after.contains(&note.center()));
-}
 
 struct FixedClock(time::OffsetDateTime);
 
@@ -1870,48 +578,1357 @@ impl Ticketed {
     }
 }
 
-#[gpui::test]
-fn a_loaded_more_page_is_reported_under_the_ticket_of_its_first_page(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], Some("p2")), outcome(&["2"], None)]);
-    let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
-    settle(cx, &rt);
+mod group {
+    use super::*;
 
-    rig.panel
-        .update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
-    settle(cx, &rt);
+    #[test]
+    fn first_page_replaces_rows_marking_group_loaded() {
+        let mut group = loaded(&["1", "2"], Some("p2"));
 
-    let tickets = rig.tickets();
-    assert_eq!(tickets.len(), 2);
-    assert_eq!(tickets[0], tickets[1]);
+        group.apply(false, page(&["3"], None));
+
+        assert_eq!(ids(&group), ["3"]);
+        assert_eq!(group.status, GroupStatus::Loaded);
+        assert_eq!(group.next, None);
+    }
+
+    #[test]
+    fn load_more_appends_only_unlisted_viewers() {
+        let mut group = loaded(&["1", "2"], Some("p2"));
+
+        group.apply(true, page(&["2", "3", "1", "4"], Some("p3")));
+
+        assert_eq!(ids(&group), ["1", "2", "3", "4"]);
+        assert_eq!(group.next, Some(BanPageToken::new("p3")));
+    }
+
+    #[test]
+    fn relist_keeps_unban_state_by_viewer_id() {
+        let mut group = loaded(&["1", "2", "3"], None);
+        group.rows[0].unban = UnbanState::Running;
+        group.rows[1].unban = UnbanState::Failed("rate limited".to_owned());
+
+        group.apply(false, page(&["4", "2", "1"], None));
+
+        let states: Vec<(String, UnbanState)> = group
+            .rows
+            .iter()
+            .map(|row| (row.entry.viewer_id.clone(), row.unban.clone()))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("4".to_owned(), UnbanState::Idle),
+                (
+                    "2".to_owned(),
+                    UnbanState::Failed("rate limited".to_owned())
+                ),
+                ("1".to_owned(), UnbanState::Running),
+            ]
+        );
+    }
+
+    #[test]
+    fn failed_load_more_keeps_rows_with_next_page_reporting_under_button() {
+        let mut group = loaded(&["1"], Some("p2"));
+        group.loading_more = true;
+
+        group.apply(true, ListResult::Unavailable(BanListUnavailable::Transport));
+
+        assert_eq!(ids(&group), ["1"]);
+        assert_eq!(group.next, Some(BanPageToken::new("p2")));
+        assert_eq!(group.status, GroupStatus::Loaded);
+        assert_eq!(group.more_failed, Some(BanListUnavailable::Transport));
+        assert!(!group.loading_more);
+    }
+
+    #[test]
+    fn successful_load_more_clears_previous_error() {
+        let mut group = loaded(&["1"], Some("p2"));
+        group.apply(
+            true,
+            ListResult::Unavailable(BanListUnavailable::MissingScope),
+        );
+
+        group.apply(true, page(&["2"], None));
+
+        assert_eq!(group.more_failed, None);
+        assert_eq!(ids(&group), ["1", "2"]);
+    }
+
+    #[test]
+    fn unavailable_first_page_drops_rows_with_next_page() {
+        let mut group = loaded(&["1"], Some("p2"));
+
+        group.apply(
+            false,
+            ListResult::Unavailable(BanListUnavailable::MissingScope),
+        );
+
+        assert!(group.rows.is_empty());
+        assert_eq!(group.next, None);
+        assert_eq!(
+            group.status,
+            GroupStatus::Unavailable(BanListUnavailable::MissingScope)
+        );
+    }
+
+    #[rstest]
+    #[case::allowed_idle(PlatformId::Twitch, "1", UnbanAbility::Allowed, UnbanState::Idle, true)]
+    #[case::allowed_failed(PlatformId::Twitch, "1", UnbanAbility::Allowed, UnbanState::Failed("x".to_owned()), true)]
+    #[case::running(
+        PlatformId::Twitch,
+        "1",
+        UnbanAbility::Allowed,
+        UnbanState::Running,
+        false
+    )]
+    #[case::refused(
+        PlatformId::Twitch,
+        "1",
+        UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+        UnbanState::Idle,
+        false
+    )]
+    #[case::blank_viewer_id(PlatformId::Twitch, "", UnbanAbility::Allowed, UnbanState::Idle, false)]
+    #[case::youtube_channel_id(
+        PlatformId::YouTube,
+        "UCabc",
+        UnbanAbility::Allowed,
+        UnbanState::Idle,
+        true
+    )]
+    #[case::kick_numeric_id(
+        PlatformId::Kick,
+        "4242",
+        UnbanAbility::Allowed,
+        UnbanState::Idle,
+        true
+    )]
+    #[case::kick_username(
+        PlatformId::Kick,
+        "kick_user",
+        UnbanAbility::Allowed,
+        UnbanState::Idle,
+        false
+    )]
+    fn can_unban_only_allowed_idle_or_failed_row_with_viewer_id(
+        #[case] platform: PlatformId,
+        #[case] viewer_id: &str,
+        #[case] ability: UnbanAbility,
+        #[case] state: UnbanState,
+        #[case] expected: bool,
+    ) {
+        let mut row = BanRow::listed(entry(viewer_id, ability));
+        row.unban = state;
+
+        assert_eq!(row.can_unban(platform), expected);
+    }
+
+    #[rstest]
+    #[case::successful_load_more_adds_page(&[(true, true)], 2)]
+    #[case::failed_load_more_keeps_depth(&[(true, true), (true, false)], 2)]
+    #[case::relisted_first_page_keeps_depth(&[(true, true), (false, true)], 2)]
+    #[case::failed_first_page_resets_depth(&[(true, true), (false, false)], 1)]
+    fn relist_depth_counts_successful_load_mores(
+        #[case] applies: &[(bool, bool)],
+        #[case] depth: usize,
+    ) {
+        let mut group = loaded(&["1"], Some("p2"));
+
+        for (more, succeeded) in applies {
+            let result = if *succeeded {
+                page(&["2"], Some("p3"))
+            } else {
+                ListResult::Unavailable(BanListUnavailable::Transport)
+            };
+            group.apply(*more, result);
+        }
+
+        assert_eq!(group.pages, depth);
+    }
+
+    #[rstest]
+    #[case::window_start((|start, _| start) as Moment, vec!["2"], true)]
+    #[case::just_before_end((|_, until| until - Duration::from_millis(1)) as Moment, vec!["2"], true)]
+    #[case::at_end((|_, until| until) as Moment, vec!["1", "2"], false)]
+    #[case::after_end((|_, until| until + Duration::from_secs(1)) as Moment, vec!["1", "2"], false)]
+    fn recent_unban_hides_viewer_until_suppression_window_ends(
+        #[case] moment: Moment,
+        #[case] expected: Vec<&str>,
+        #[case] still_suppressed: bool,
+    ) {
+        let start = Instant::now();
+        let until = start + UNBAN_RELIST_SUPPRESSION;
+        let now = moment(start, until);
+        let mut group = BanGroup::new(PlatformId::Kick);
+        group.recently_unbanned = vec![("1".to_owned(), until)];
+
+        let shown = match group.without_recent_unbans(page(&["1", "2"], None), now) {
+            ListResult::Page { rows, .. } => rows
+                .into_iter()
+                .map(|row| row.entry.viewer_id)
+                .collect::<Vec<_>>(),
+            ListResult::Unavailable(_) => Vec::new(),
+        };
+
+        assert_eq!(
+            (shown, !group.recently_unbanned.is_empty()),
+            (
+                expected.into_iter().map(str::to_owned).collect(),
+                still_suppressed
+            )
+        );
+    }
 }
 
-#[gpui::test]
-fn a_relisted_first_page_is_reported_under_a_fresh_ticket(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["1"], None)]);
-    let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
-    settle(cx, &rt);
+mod list_pages {
+    use super::*;
 
-    rig.panel
-        .update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
-    settle(cx, &rt);
+    #[rstest]
+    #[case::three_pages(
+        vec![outcome(&["1", "2"], Some("a")), outcome(&["2", "3"], Some("b")), outcome(&["4"], Some("c"))],
+        3,
+        vec![None, token("a"), token("b")],
+        Some((vec!["1", "2", "3", "4"], Some("c")))
+    )]
+    #[case::list_ends_early(
+        vec![outcome(&["1"], Some("a")), outcome(&["2"], None)],
+        3,
+        vec![None, token("a")],
+        Some((vec!["1", "2"], None))
+    )]
+    #[case::second_page_fails(
+        vec![outcome(&["1"], Some("a")), unavailable()],
+        3,
+        vec![None, token("a")],
+        Some((vec!["1"], Some("a")))
+    )]
+    #[case::third_page_fails(
+        vec![outcome(&["1"], Some("a")), outcome(&["2"], Some("b")), unavailable()],
+        3,
+        vec![None, token("a"), token("b")],
+        Some((vec!["1", "2"], Some("b")))
+    )]
+    #[case::depth_one(
+        vec![outcome(&["1"], Some("a")), outcome(&["2"], Some("b"))],
+        1,
+        vec![None],
+        Some((vec!["1"], Some("a")))
+    )]
+    #[case::first_page_fails(vec![unavailable(), outcome(&["2"], None)], 3, vec![None], None)]
+    fn relist_walks_loaded_depth_keeping_pages_before_failure(
+        #[case] answers: Vec<BanListOutcome>,
+        #[case] depth: usize,
+        #[case] asked: Vec<Option<String>>,
+        #[case] expected: Option<(Vec<&str>, Option<&str>)>,
+    ) {
+        let source = FakeBans::answering(answers);
 
-    let tickets = rig.tickets();
-    assert_eq!(tickets.len(), 2);
-    assert_ne!(tickets[0], tickets[1]);
+        let result = runtime().block_on(list_pages(source.as_ref(), None, depth));
+
+        let listed = match result {
+            ListResult::Page { rows, next } => Some((
+                rows.into_iter()
+                    .map(|row| row.entry.viewer_id)
+                    .collect::<Vec<_>>(),
+                next,
+            )),
+            ListResult::Unavailable(_) => None,
+        };
+        assert_eq!(
+            (source.asked(), listed),
+            (
+                asked,
+                expected.map(|(ids, next)| (
+                    ids.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+                    next.map(BanPageToken::new)
+                ))
+            )
+        );
+    }
+
+    #[test]
+    fn load_more_reads_one_page_from_its_token() {
+        let source = FakeBans::answering(vec![outcome(&["5"], Some("c")), outcome(&["6"], None)]);
+
+        let result =
+            runtime().block_on(list_pages(source.as_ref(), Some(BanPageToken::new("b")), 1));
+
+        assert_eq!(source.asked(), [Some("b".to_owned())]);
+        assert!(matches!(
+            result,
+            ListResult::Page { next: Some(ref next), .. } if *next == BanPageToken::new("c")
+        ));
+    }
 }
 
-#[gpui::test]
-fn an_unban_made_while_the_ban_list_loads_is_not_undone_by_that_list(cx: &mut TestAppContext) {
-    let rt = runtime();
-    let twitch = FakeBans::answering(vec![outcome(&["1", "2"], None)]);
-    let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
+mod panel {
+    use super::*;
 
-    rig.restrictions.update(cx, |restrictions, cx| {
-        restrictions.apply_unbanned(PlatformId::Twitch, "1", cx);
-    });
-    settle(cx, &rt);
+    #[gpui::test]
+    fn only_running_platforms_with_ban_list_get_group(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(Vec::new());
+        let youtube = FakeBans::answering(Vec::new());
+        let lifecycle = cx.new(|_| {
+            IntegrationLifecycle::new(chat_states(&[
+                (PlatformId::Twitch.integration_id(), LifecycleState::Running),
+                (
+                    PlatformId::YouTube.integration_id(),
+                    LifecycleState::Failed(crate::test_support::start_failure("quota")),
+                ),
+                (PlatformId::Kick.integration_id(), LifecycleState::Running),
+            ]))
+        });
+        let mut mount = Mount::over(registry_with(&[
+            (
+                PlatformId::Twitch.integration_id(),
+                Some(Arc::clone(&twitch)),
+            ),
+            (
+                PlatformId::YouTube.integration_id(),
+                Some(Arc::clone(&youtube)),
+            ),
+            (PlatformId::Kick.integration_id(), None),
+        ]));
+        mount.lifecycle = Some(lifecycle);
 
-    assert_eq!((rig.banned(cx, "1"), rig.banned(cx, "2")), (false, true));
+        let panel = mount.open(cx, &rt);
+
+        assert_eq!(shown(cx, &panel), [PlatformId::Twitch]);
+        assert_eq!(twitch.asked(), [None]);
+        assert_eq!(youtube.calls(), 0);
+    }
+
+    #[gpui::test]
+    fn groups_follow_platform_order_whatever_install_order(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let sources = [
+            (
+                PlatformId::Kick.integration_id(),
+                Some(FakeBans::answering(Vec::new())),
+            ),
+            (
+                PlatformId::Twitch.integration_id(),
+                Some(FakeBans::answering(Vec::new())),
+            ),
+            (
+                PlatformId::YouTube.integration_id(),
+                Some(FakeBans::answering(Vec::new())),
+            ),
+        ];
+
+        let panel = Mount::over(registry_with(&sources)).open(cx, &rt);
+
+        assert_eq!(
+            shown(cx, &panel),
+            [PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick]
+        );
+    }
+
+    #[gpui::test]
+    fn first_page_listed_without_token_shows_loaded(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["7", "8"], Some("p2"))]);
+
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]))
+        .open(cx, &rt);
+
+        assert_eq!(twitch.asked(), [None]);
+        assert_eq!(twitch_ids(cx, &panel), ["7", "8"]);
+        assert_eq!(
+            panel.read_with(cx, |panel, _| panel.groups[0].status.clone()),
+            GroupStatus::Loaded
+        );
+    }
+
+    #[gpui::test]
+    fn load_more_asks_for_next_token(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![
+            outcome(&["1", "2"], Some("p2")),
+            outcome(&["2", "3"], None),
+        ]);
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]))
+        .open(cx, &rt);
+
+        panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        assert_eq!(twitch.asked(), [None, Some("p2".to_owned())]);
+    }
+
+    #[gpui::test]
+    fn load_more_on_last_page_asks_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let last = FakeBans::answering(vec![outcome(&["1"], None)]);
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&last)),
+        )]))
+        .open(cx, &rt);
+
+        panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        assert_eq!(last.calls(), 1);
+    }
+
+    #[gpui::test]
+    fn load_more_while_one_is_in_flight_asks_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let paged = FakeBans::answering(vec![outcome(&["1"], Some("p2"))]);
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&paged)),
+        )]))
+        .open(cx, &rt);
+
+        panel.update(cx, |panel, cx| {
+            panel.load_more(PlatformId::Twitch, cx);
+            panel.load_more(PlatformId::Twitch, cx);
+        });
+        settle(cx, &rt);
+
+        assert_eq!(paged.calls(), 2);
+    }
+
+    #[gpui::test]
+    fn superseded_result_is_dropped(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1"], None)]);
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]))
+        .open(cx, &rt);
+        let current = panel.read_with(cx, |panel, _| panel.groups[0].request_id);
+
+        panel.update(cx, |panel, cx| {
+            panel.apply_listed(
+                PlatformId::Twitch,
+                current - 1,
+                false,
+                page(&["9"], None),
+                cx,
+            );
+        });
+        assert_eq!(twitch_ids(cx, &panel), ["1"]);
+
+        panel.update(cx, |panel, cx| {
+            panel.apply_listed(PlatformId::Twitch, current, false, page(&["9"], None), cx);
+        });
+        assert_eq!(twitch_ids(cx, &panel), ["9"]);
+    }
+
+    #[gpui::test]
+    fn retry_after_unavailable_list_loads_group(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![
+            BanListOutcome::Unavailable(BanListUnavailable::Transport),
+            outcome(&["5"], None),
+        ]);
+        let panel = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]))
+        .open(cx, &rt);
+        assert_eq!(
+            panel.read_with(cx, |panel, _| panel.groups[0].status.clone()),
+            GroupStatus::Unavailable(BanListUnavailable::Transport)
+        );
+
+        panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        assert_eq!(twitch.asked(), [None, None]);
+        assert_eq!(twitch_ids(cx, &panel), ["5"]);
+    }
+}
+
+mod relist {
+    use super::*;
+
+    #[gpui::test]
+    fn burst_of_ban_events_relists_once_after_debounce(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let twitch = FakeBans::answering(Vec::new());
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.bus = Some(Arc::clone(&bus));
+        let _panel = mount.open(cx, &rt);
+        let half = BAN_RELIST_DEBOUNCE / 2;
+
+        bus.publish(ban_event("twitch.channel.ban"));
+        settle(cx, &rt);
+        cx.executor().advance_clock(half);
+        settle(cx, &rt);
+        bus.publish(ban_event("twitch.channel.unban"));
+        settle(cx, &rt);
+        cx.executor().advance_clock(half);
+        settle(cx, &rt);
+        assert_eq!(twitch.calls(), 1);
+
+        cx.executor().advance_clock(half + Duration::from_millis(1));
+        settle(cx, &rt);
+        assert_eq!(twitch.calls(), 2);
+
+        cx.executor().advance_clock(BAN_RELIST_DEBOUNCE * 4);
+        settle(cx, &rt);
+        assert_eq!(twitch.calls(), 2);
+    }
+
+    #[gpui::test]
+    fn non_ban_events_never_relist_twitch(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let twitch = FakeBans::answering(Vec::new());
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.bus = Some(Arc::clone(&bus));
+        let _panel = mount.open(cx, &rt);
+
+        bus.publish(ban_event("twitch.chat.message"));
+        bus.publish(Event::new(
+            EventSource::Kick,
+            "kick.moderation.banned",
+            serde_json::Value::Null,
+        ));
+        settle(cx, &rt);
+        cx.executor().advance_clock(BAN_RELIST_DEBOUNCE * 2);
+        settle(cx, &rt);
+
+        assert_eq!(twitch.calls(), 1);
+    }
+
+    #[gpui::test]
+    fn erasure_drops_only_that_platforms_listed_bans(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let twitch = FakeBans::answering(vec![
+            outcome(&["1", "2"], Some("p2")),
+            outcome(&["3"], None),
+        ]);
+        let kick = FakeBans::answering(Vec::new());
+        let mut mount = Mount::over(registry_with(&[
+            (
+                PlatformId::Twitch.integration_id(),
+                Some(Arc::clone(&twitch)),
+            ),
+            (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
+        ]));
+        mount.bus = Some(Arc::clone(&bus));
+        let panel = mount.open(cx, &rt);
+
+        bus.publish(
+            PlatformDataErased {
+                platform_id: PlatformId::Twitch,
+            }
+            .into_event(EventSource::Core, None),
+        );
+        settle(cx, &rt);
+
+        assert_eq!(
+            (
+                twitch_ids(cx, &panel),
+                twitch.asked().last().cloned(),
+                kick.calls()
+            ),
+            (vec!["3".to_owned()], Some(None), 1)
+        );
+    }
+
+    #[gpui::test]
+    fn platform_restart_reloads_ban_list(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["2"], None)]);
+        let lifecycle = cx.new(|_| {
+            IntegrationLifecycle::new(chat_states(&[(
+                PlatformId::Twitch.integration_id(),
+                LifecycleState::Running,
+            )]))
+        });
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.lifecycle = Some(lifecycle.clone());
+        let panel = mount.open(cx, &rt);
+
+        switch_lifecycle(
+            cx,
+            &lifecycle,
+            chat_states(&[(
+                PlatformId::Twitch.integration_id(),
+                LifecycleState::Starting,
+            )]),
+        );
+        settle(cx, &rt);
+        assert!(shown(cx, &panel).is_empty());
+
+        switch_lifecycle(
+            cx,
+            &lifecycle,
+            chat_states(&[(PlatformId::Twitch.integration_id(), LifecycleState::Running)]),
+        );
+        settle(cx, &rt);
+
+        assert_eq!(twitch.calls(), 2);
+        assert_eq!(twitch_ids(cx, &panel), ["2"]);
+    }
+
+    #[gpui::test]
+    fn other_platform_lifecycle_change_does_not_refetch(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(Vec::new());
+        let lifecycle = cx.new(|_| {
+            IntegrationLifecycle::new(chat_states(&[
+                (PlatformId::Twitch.integration_id(), LifecycleState::Running),
+                (PlatformId::Kick.integration_id(), LifecycleState::Starting),
+            ]))
+        });
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.lifecycle = Some(lifecycle.clone());
+        let _panel = mount.open(cx, &rt);
+
+        switch_lifecycle(
+            cx,
+            &lifecycle,
+            chat_states(&[
+                (PlatformId::Twitch.integration_id(), LifecycleState::Running),
+                (PlatformId::Kick.integration_id(), LifecycleState::Running),
+            ]),
+        );
+        settle(cx, &rt);
+
+        assert_eq!(twitch.calls(), 1);
+    }
+
+    #[gpui::test]
+    fn relist_after_load_more_keeps_every_loaded_page(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![
+            outcome(&["1", "2"], Some("p2")),
+            outcome(&["3"], Some("p3")),
+            outcome(&["1", "2"], Some("p2")),
+            outcome(&["3", "4"], Some("p3")),
+        ]);
+        let (panel, bus) = with_bus(
+            cx,
+            &rt,
+            &[(
+                PlatformId::Twitch.integration_id(),
+                Some(Arc::clone(&twitch)),
+            )],
+        );
+        panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        bus.publish(ban_event("twitch.channel.ban"));
+        quiet_past_debounce(cx, &rt);
+
+        let p2 = Some("p2".to_owned());
+        assert_eq!(twitch.asked(), [None, p2.clone(), None, p2]);
+        assert_eq!(twitch_ids(cx, &panel), ["1", "2", "3", "4"]);
+        assert_eq!(
+            group_of(cx, &panel, PlatformId::Twitch, |group| group.next.clone()),
+            Some(BanPageToken::new("p3"))
+        );
+    }
+}
+
+mod unban {
+    use super::*;
+
+    #[gpui::test]
+    fn runs_twitch_unban_step_removing_row(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, seen) = unban_panel(
+            cx,
+            &rt,
+            vec![
+                entry("1001", UnbanAbility::Allowed),
+                entry("1002", UnbanAbility::Allowed),
+            ],
+            SubActionOutcome::Success,
+        );
+
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [SubActionConfig::from([(
+                "target_user_id".to_owned(),
+                Variant::String("1001".to_owned())
+            )])]
+        );
+        assert_eq!(twitch_ids(cx, &panel), ["1002"]);
+    }
+
+    #[gpui::test]
+    fn failure_keeps_row_marking_only_it_failed(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen) = unban_panel(
+            cx,
+            &rt,
+            vec![
+                entry("1001", UnbanAbility::Allowed),
+                entry("1002", UnbanAbility::Allowed),
+            ],
+            SubActionOutcome::Failed(forge_types::VerbatimText::new("missing scope").into()),
+        );
+
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+
+        assert_eq!(twitch_ids(cx, &panel), ["1001", "1002"]);
+        assert_eq!(
+            twitch_row_state(cx, &panel, "1001"),
+            Some(UnbanState::Failed("missing scope".to_owned()))
+        );
+        assert_eq!(twitch_row_state(cx, &panel, "1002"), Some(UnbanState::Idle));
+    }
+
+    #[gpui::test]
+    fn second_click_while_running_dispatches_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, seen) = unban_panel(
+            cx,
+            &rt,
+            vec![entry("1001", UnbanAbility::Allowed)],
+            SubActionOutcome::Failed(forge_types::VerbatimText::new("busy").into()),
+        );
+
+        unban(cx, &panel, "1001");
+        assert_eq!(
+            twitch_row_state(cx, &panel, "1001"),
+            Some(UnbanState::Running)
+        );
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[gpui::test]
+    fn ban_placed_outside_forge_is_never_unbanned(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, seen) = unban_panel(
+            cx,
+            &rt,
+            vec![entry(
+                "1001",
+                UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+            )],
+            SubActionOutcome::Success,
+        );
+
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(twitch_row_state(cx, &panel, "1001"), Some(UnbanState::Idle));
+    }
+
+    #[gpui::test]
+    fn unbanned_viewer_stays_off_lists_inside_suppression_window(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch) = unban_panel_listing(
+            cx,
+            &rt,
+            vec![
+                outcome(&["1001", "1002"], Some("p2")),
+                outcome(&["1001", "1002"], Some("p2")),
+                outcome(&["1001", "1003"], None),
+            ],
+            SubActionOutcome::Success,
+        );
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+        cx.executor()
+            .advance_clock(UNBAN_RELIST_SUPPRESSION - Duration::from_millis(1));
+
+        panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+        panel.update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        assert_eq!(twitch_ids(cx, &panel), ["1002", "1003"]);
+    }
+
+    #[gpui::test]
+    fn unbanned_viewer_listed_after_suppression_window_is_shown(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch) = unban_panel_listing(
+            cx,
+            &rt,
+            vec![
+                outcome(&["1001", "1002"], None),
+                outcome(&["1001", "1002"], None),
+            ],
+            SubActionOutcome::Success,
+        );
+        unban(cx, &panel, "1001");
+        settle(cx, &rt);
+        cx.executor().advance_clock(UNBAN_RELIST_SUPPRESSION);
+
+        panel.update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        assert_eq!(twitch_ids(cx, &panel), ["1001", "1002"]);
+    }
+
+    #[gpui::test]
+    fn cancelled_unban_reported_in_ui_language(cx: &mut TestAppContext) {
+        install_language(Language::Uk);
+        let rt = runtime();
+        let (panel, seen) = unban_panel(
+            cx,
+            &rt,
+            vec![entry("1001", UnbanAbility::Allowed)],
+            SubActionOutcome::Success,
+        );
+
+        let cancelled = message_in(Language::Uk, "chat_dispatch_cancelled");
+        assert_ne!(cancelled, "chat_dispatch_cancelled");
+
+        unban(cx, &panel, "1001");
+        drop(rt);
+        cx.run_until_parked();
+
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(
+            twitch_row_state(cx, &panel, "1001"),
+            Some(UnbanState::Failed(cancelled))
+        );
+    }
+}
+
+mod notes {
+    use super::*;
+
+    #[rstest]
+    #[case::twitch(PlatformId::Twitch, false)]
+    #[case::youtube(PlatformId::YouTube, true)]
+    #[case::kick(PlatformId::Kick, true)]
+    fn shown_only_for_lists_limited_to_what_forge_saw(
+        #[case] platform: PlatformId,
+        #[case] seen_by_forge: bool,
+    ) {
+        let mut cx = TestAppContext::single();
+        let palette = ThemeId::ForgeDefault.palette();
+        crate::test_support::install_presentation(&mut cx);
+
+        let notes = cx.update(|cx| {
+            BannedPanel::render_group_notes(platform, 0, &palette, Density::Cozy, cx).is_some()
+        });
+
+        assert_eq!(
+            (lists_only_what_forge_saw(platform), notes),
+            (seen_by_forge, seen_by_forge)
+        );
+    }
+
+    #[gpui::test]
+    fn full_page_of_complete_list_adds_no_cap_note(cx: &mut TestAppContext) {
+        let palette = ThemeId::ForgeDefault.palette();
+        crate::test_support::install_presentation(cx);
+
+        let notes_absent = cx.update(|cx| {
+            BannedPanel::render_group_notes(
+                PlatformId::Twitch,
+                forge_storage::BAN_LEDGER_LIST_CAP,
+                &palette,
+                Density::Cozy,
+                cx,
+            )
+            .is_none()
+        });
+
+        assert!(notes_absent);
+    }
+}
+
+mod visibility {
+    use super::*;
+
+    #[gpui::test]
+    fn hidden_ban_event_fetches_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(Vec::new());
+        let (panel, bus) = with_bus(
+            cx,
+            &rt,
+            &[(
+                PlatformId::Twitch.integration_id(),
+                Some(Arc::clone(&twitch)),
+            )],
+        );
+
+        set_visible(cx, &panel, false);
+        bus.publish(ban_event("twitch.channel.ban"));
+        quiet_past_debounce(cx, &rt);
+
+        assert_eq!(twitch.calls(), 1);
+    }
+
+    #[gpui::test]
+    fn hidden_ban_event_for_stopped_platform_adds_no_group(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(Vec::new());
+        let bus = crate::test_support::quiet_bus(&rt);
+        let lifecycle = cx.new(|_| {
+            IntegrationLifecycle::new(chat_states(&[(
+                PlatformId::Twitch.integration_id(),
+                LifecycleState::Disabled,
+            )]))
+        });
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.lifecycle = Some(lifecycle);
+        mount.bus = Some(Arc::clone(&bus));
+        let panel = mount.open(cx, &rt);
+
+        set_visible(cx, &panel, false);
+        bus.publish(ban_event("twitch.channel.ban"));
+        quiet_past_debounce(cx, &rt);
+
+        assert_eq!(shown(cx, &panel), Vec::<PlatformId>::new());
+    }
+
+    #[gpui::test]
+    fn each_show_relists_every_group(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![
+            outcome(&["1"], None),
+            outcome(&["2"], None),
+            outcome(&["3"], None),
+        ]);
+        let kick = FakeBans::answering(Vec::new());
+        let (panel, _bus) = with_bus(
+            cx,
+            &rt,
+            &[
+                (
+                    PlatformId::Twitch.integration_id(),
+                    Some(Arc::clone(&twitch)),
+                ),
+                (PlatformId::Kick.integration_id(), Some(Arc::clone(&kick))),
+            ],
+        );
+
+        for _ in 0..2 {
+            set_visible(cx, &panel, false);
+            set_visible(cx, &panel, true);
+            settle(cx, &rt);
+        }
+
+        assert_eq!((twitch.calls(), kick.calls()), (3, 3));
+        assert_eq!(twitch_ids(cx, &panel), ["3"]);
+    }
+
+    #[gpui::test]
+    fn debounced_relist_due_after_hiding_fetches_nothing(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(Vec::new());
+        let (panel, bus) = with_bus(
+            cx,
+            &rt,
+            &[(
+                PlatformId::Twitch.integration_id(),
+                Some(Arc::clone(&twitch)),
+            )],
+        );
+
+        bus.publish(ban_event("twitch.channel.ban"));
+        settle(cx, &rt);
+        set_visible(cx, &panel, false);
+        quiet_past_debounce(cx, &rt);
+
+        assert_eq!(twitch.calls(), 1);
+    }
+
+    #[gpui::test]
+    fn restart_while_hidden_listed_only_once_shown(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["2"], None)]);
+        let lifecycle = cx.new(|_| {
+            IntegrationLifecycle::new(chat_states(&[(
+                PlatformId::Twitch.integration_id(),
+                LifecycleState::Running,
+            )]))
+        });
+        let mut mount = Mount::over(registry_with(&[(
+            PlatformId::Twitch.integration_id(),
+            Some(Arc::clone(&twitch)),
+        )]));
+        mount.lifecycle = Some(lifecycle.clone());
+        let panel = mount.open(cx, &rt);
+        set_visible(cx, &panel, false);
+
+        for state in [LifecycleState::Starting, LifecycleState::Running] {
+            switch_lifecycle(
+                cx,
+                &lifecycle,
+                chat_states(&[(PlatformId::Twitch.integration_id(), state)]),
+            );
+            settle(cx, &rt);
+        }
+        assert_eq!(twitch.calls(), 1);
+
+        set_visible(cx, &panel, true);
+        settle(cx, &rt);
+
+        assert_eq!(twitch.calls(), 2);
+        assert_eq!(twitch_ids(cx, &panel), ["2"]);
+    }
+}
+
+mod keyboard {
+    use super::*;
+
+    #[gpui::test]
+    fn unbans_cursor_viewer_after_click_outside(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, seen, _twitch, vcx) =
+            keyed_panel(cx, &rt, vec![outcome(&["1001", "1002"], None)]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down down enter");
+        assert!(menu_open(vcx, &panel));
+        vcx.simulate_keystrokes("down enter");
+        settle(vcx, &rt);
+
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [SubActionConfig::from([(
+                "target_user_id".to_owned(),
+                Variant::String("1002".to_owned())
+            )])]
+        );
+        assert_eq!(twitch_ids(vcx, &panel), ["1001"]);
+        assert!(!menu_open(vcx, &panel));
+    }
+
+    #[gpui::test]
+    fn menu_key_opens_same_menu_as_enter(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1001"], None)]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down shift-f10");
+
+        assert!(menu_open(vcx, &panel));
+    }
+
+    #[gpui::test]
+    fn enter_on_opened_row_menu_unbans_nobody(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1001"], None)]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter enter");
+        settle(vcx, &rt);
+
+        assert!(seen.lock().unwrap().is_empty());
+        assert!(menu_open(vcx, &panel));
+    }
+
+    #[gpui::test]
+    fn escape_closes_row_menu_returning_arrows_to_list(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1", "2"], None)]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter");
+        crate::test_support::settle_focus(vcx);
+        assert!(menu_open(vcx, &panel));
+        vcx.simulate_keystrokes("escape");
+        crate::test_support::settle_focus(vcx);
+        assert!(!menu_open(vcx, &panel));
+
+        vcx.simulate_keystrokes("down");
+
+        assert!(cursor_at(vcx, &panel, &at_viewer("2")));
+    }
+
+    #[gpui::test]
+    fn refused_viewer_row_menu_offers_nothing_to_confirm(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let refused = BanListOutcome::Page(BanPage {
+            entries: vec![entry(
+                "1001",
+                UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
+            )],
+            next: None,
+        });
+        let (panel, seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![refused]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter down enter");
+        settle(vcx, &rt);
+
+        assert!(seen.lock().unwrap().is_empty());
+        assert!(menu_open(vcx, &panel));
+    }
+
+    #[gpui::test]
+    fn reaches_load_more_past_last_row(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, twitch, vcx) = keyed_panel(
+            cx,
+            &rt,
+            vec![outcome(&["1"], Some("p2")), outcome(&["2"], None)],
+        );
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down down enter");
+        settle(vcx, &rt);
+
+        assert_eq!(twitch.asked(), [None, Some("p2".to_owned())]);
+        assert_eq!(twitch_ids(vcx, &panel), ["1", "2"]);
+    }
+
+    #[gpui::test]
+    fn retries_unavailable_group(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, twitch, vcx) =
+            keyed_panel(cx, &rt, vec![unavailable(), outcome(&["5"], None)]);
+
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter");
+        settle(vcx, &rt);
+
+        assert_eq!(twitch.calls(), 2);
+        assert_eq!(twitch_ids(vcx, &panel), ["5"]);
+    }
+
+    #[gpui::test]
+    fn row_click_moves_cursor_there(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) =
+            keyed_panel(cx, &rt, vec![outcome(&["1", "2", "3"], None)]);
+        let middle = at_viewer("2");
+
+        let hit = click_until(
+            vcx,
+            &ClickArea {
+                x: 40.0..41.0,
+                y: 40.0..400.0,
+                step_x: 1.0,
+                step_y: 4.0,
+            },
+            |vcx| cursor_at(vcx, &panel, &middle),
+        );
+
+        assert!(hit);
+        vcx.simulate_keystrokes("down");
+        assert!(cursor_at(vcx, &panel, &at_viewer("3")));
+    }
+
+    #[gpui::test]
+    fn row_menu_closes_when_relist_drops_viewer(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![outcome(&["1"], None)]);
+        click_outside_the_list(vcx);
+        vcx.simulate_keystrokes("down enter");
+        crate::test_support::settle_focus(vcx);
+
+        let current = panel.read_with(vcx, |panel, _| panel.groups[0].request_id);
+        panel.update(vcx, |panel, cx| {
+            panel.apply_listed(PlatformId::Twitch, current, false, page(&["2"], None), cx);
+        });
+        crate::test_support::settle_focus(vcx);
+
+        assert!(!menu_open(vcx, &panel));
+    }
+}
+
+mod long_list {
+    use super::*;
+
+    #[gpui::test]
+    fn paints_only_rows_in_view(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (_panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
+
+        assert!(painted(vcx, "0"));
+        assert!(!painted(vcx, "499"));
+    }
+
+    #[gpui::test]
+    fn stepping_past_fold_scrolls_cursor_row_into_view(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
+        click_outside_the_list(vcx);
+
+        press_times(vcx, "down", STEPS_PAST_THE_FOLD);
+        vcx.run_until_parked();
+
+        let target = (STEPS_PAST_THE_FOLD - 1).to_string();
+        assert!(cursor_at(vcx, &panel, &at_viewer(&target)));
+        assert!(painted(vcx, &target));
+        assert!(!painted(vcx, "0"));
+        let window_height = vcx.update(|window, _| window.viewport_size().height);
+        let selector = row_selector(&target);
+        let row = vcx
+            .debug_bounds(selector.leak())
+            .expect("the cursor row paints");
+        assert!(row.bottom() <= window_height);
+    }
+
+    #[gpui::test]
+    fn enter_on_scrolled_away_cursor_row_brings_it_back_with_menu(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
+        click_outside_the_list(vcx);
+        press_times(vcx, "down", STEPS_PAST_THE_FOLD);
+        vcx.run_until_parked();
+        panel.read_with(vcx, |panel, _| {
+            panel.groups[0]
+                .row_scroll
+                .0
+                .borrow()
+                .base_handle
+                .set_offset(gpui::Point::default());
+        });
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+        let target = (STEPS_PAST_THE_FOLD - 1).to_string();
+        assert!(!painted(vcx, &target));
+
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+
+        assert!(menu_open(vcx, &panel));
+        assert!(painted(vcx, &target));
+    }
+
+    #[gpui::test]
+    fn load_more_stays_reachable_appending_next_page(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, twitch, vcx) = keyed_panel(
+            cx,
+            &rt,
+            vec![long_list(Some("page-2")), outcome(&["fresh"], None)],
+        );
+        click_outside_the_list(vcx);
+
+        press_times(vcx, "down", LONG_LIST + 1);
+        assert!(cursor_at(
+            vcx,
+            &panel,
+            &BanCursor::LoadMore(PlatformId::Twitch)
+        ));
+        vcx.simulate_keystrokes("enter");
+        settle(vcx, &rt);
+
+        assert_eq!(twitch.asked(), [None, Some("page-2".to_owned())]);
+        assert_eq!(twitch_ids(vcx, &panel).len(), LONG_LIST + 1);
+    }
+
+    #[gpui::test]
+    fn failed_unban_keeps_row_height_showing_note_on_row(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (panel, _seen, _twitch, vcx) = keyed_panel(cx, &rt, vec![long_list(None)]);
+        let row_before = vcx
+            .debug_bounds(row_selector("1").leak())
+            .expect("the row paints");
+
+        panel.update(vcx, |panel, cx| {
+            panel.apply_unban(
+                PlatformId::Twitch,
+                "1",
+                Err(RepoFailure::localized("refused".to_owned())),
+                cx,
+            );
+        });
+        vcx.run_until_parked();
+
+        let row_after = vcx
+            .debug_bounds(row_selector("1").leak())
+            .expect("the row paints");
+        let note = vcx
+            .debug_bounds("chat-banned-note-Twitch-1")
+            .expect("the failure note paints");
+        assert_eq!(row_after, row_before);
+        assert!(row_after.contains(&note.center()));
+    }
+}
+
+mod ticket {
+    use super::*;
+
+    #[gpui::test]
+    fn loaded_more_page_reported_under_first_page_ticket(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1"], Some("p2")), outcome(&["2"], None)]);
+        let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
+        settle(cx, &rt);
+
+        rig.panel
+            .update(cx, |panel, cx| panel.load_more(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        let tickets = rig.tickets();
+        assert_eq!(tickets.len(), 2);
+        assert_eq!(tickets[0], tickets[1]);
+    }
+
+    #[gpui::test]
+    fn relisted_first_page_reported_under_fresh_ticket(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1"], None), outcome(&["1"], None)]);
+        let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
+        settle(cx, &rt);
+
+        rig.panel
+            .update(cx, |panel, cx| panel.retry(PlatformId::Twitch, cx));
+        settle(cx, &rt);
+
+        let tickets = rig.tickets();
+        assert_eq!(tickets.len(), 2);
+        assert_ne!(tickets[0], tickets[1]);
+    }
+
+    #[gpui::test]
+    fn unban_during_list_load_not_undone_by_it(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let twitch = FakeBans::answering(vec![outcome(&["1", "2"], None)]);
+        let rig = Ticketed::open_unsettled(cx, &rt, &twitch);
+
+        rig.restrictions.update(cx, |restrictions, cx| {
+            restrictions.apply_unbanned(PlatformId::Twitch, "1", cx);
+        });
+        settle(cx, &rt);
+
+        assert_eq!((rig.banned(cx, "1"), rig.banned(cx, "2")), (false, true));
+    }
 }

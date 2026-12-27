@@ -90,6 +90,7 @@ mod tests {
     use forge_platform_core::{BanDuration, UnbanAbility};
     use forge_storage::Language;
     use forge_types::PlatformId;
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::{RestrictionBadge, RestrictionTone};
@@ -111,81 +112,96 @@ mod tests {
         text.replace(['\u{2068}', '\u{2069}'], "")
     }
 
-    fn badge_for(duration: BanDuration) -> RestrictionBadge {
-        RestrictionBadge::of(PlatformId::Twitch, restricted(duration), now())
-            .expect("a running restriction shows a badge")
+    fn badge_for(platform: PlatformId, duration: BanDuration) -> RestrictionBadge {
+        RestrictionBadge::of(platform, restricted(duration), now())
+            .expect("running restriction shows badge")
     }
 
-    #[test]
-    fn a_timeout_shows_the_time_left_rounded_up_to_a_whole_minute() {
-        install_language(Language::En);
-        for (left, expected) in [
-            (Duration::from_secs(8 * 60 + 1), "9 min"),
-            (Duration::from_millis(500), "1 min"),
-        ] {
-            let badge = badge_for(BanDuration::Until(now() + left));
+    mod timeout {
+        use super::*;
+
+        #[rstest]
+        #[case::eight_minutes_one_second(Duration::from_secs(8 * 60 + 1), "9 min")]
+        #[case::half_second(Duration::from_millis(500), "1 min")]
+        fn label_shows_time_left_in_whole_minutes(#[case] left: Duration, #[case] expected: &str) {
+            install_language(Language::En);
+
+            let badge = badge_for(PlatformId::Twitch, BanDuration::Until(now() + left));
+
+            assert_eq!(plain(&badge.label), expected);
+        }
+
+        #[test]
+        fn reads_as_timed_out() {
+            install_language(Language::En);
+
+            let badge = badge_for(
+                PlatformId::Twitch,
+                BanDuration::Until(now() + Duration::from_secs(60)),
+            );
+
+            assert_eq!(badge.tone, RestrictionTone::TimedOut);
+        }
+
+        #[test]
+        fn tooltip_names_end_moment() {
+            install_language(Language::En);
+            let end = now() + Duration::from_secs(3 * 3600);
+
+            let badge = badge_for(PlatformId::Twitch, BanDuration::Until(end));
+
+            assert!(
+                plain(&badge.detail).contains(&plain(&fmt_display(DateShape::DateTime, end))),
+                "{}",
+                badge.detail
+            );
+        }
+    }
+
+    mod permanent_ban {
+        use super::*;
+
+        #[test]
+        fn reads_as_banned() {
+            install_language(Language::En);
+
+            let badge = badge_for(PlatformId::Twitch, BanDuration::Permanent);
 
             assert_eq!(
                 (badge.tone, plain(&badge.label)),
-                (RestrictionTone::TimedOut, expected.to_owned()),
-                "{left:?}"
+                (RestrictionTone::Banned, "Banned".to_owned())
+            );
+        }
+
+        #[rstest]
+        #[case::twitch(PlatformId::Twitch, "chat_restriction_banned_permanently")]
+        #[case::kick(PlatformId::Kick, "chat_restriction_banned_permanently")]
+        #[case::youtube_as_recorded(
+            PlatformId::YouTube,
+            "chat_restriction_banned_permanently_as_recorded"
+        )]
+        fn detail_per_platform(#[case] platform: PlatformId, #[case] detail: &str) {
+            install_language(Language::En);
+
+            let badge = badge_for(platform, BanDuration::Permanent);
+
+            assert_eq!(
+                plain(&badge.detail),
+                plain(&message_in(Language::En, detail))
             );
         }
     }
 
-    #[test]
-    fn a_timeout_tooltip_names_the_moment_it_ends() {
+    #[rstest]
+    #[case::clear(Restriction::Clear)]
+    #[case::timeout_ending_now(restricted(BanDuration::Until(now())))]
+    #[case::timeout_ended(restricted(BanDuration::Until(now() - Duration::from_secs(1))))]
+    fn no_badge_without_running_restriction(#[case] restriction: Restriction) {
         install_language(Language::En);
-        let end = now() + Duration::from_secs(3 * 3600);
 
-        let badge = badge_for(BanDuration::Until(end));
-
-        assert!(
-            plain(&badge.detail).contains(&plain(&fmt_display(DateShape::DateTime, end))),
-            "{}",
-            badge.detail
+        assert_eq!(
+            RestrictionBadge::of(PlatformId::Twitch, restriction, now()),
+            None
         );
-    }
-
-    #[test]
-    fn no_badge_shows_for_a_clear_viewer_or_a_timeout_that_has_ended() {
-        install_language(Language::En);
-        for restriction in [
-            Restriction::Clear,
-            restricted(BanDuration::Until(now())),
-            restricted(BanDuration::Until(now() - Duration::from_secs(1))),
-        ] {
-            assert_eq!(
-                RestrictionBadge::of(PlatformId::Twitch, restriction, now()),
-                None,
-                "{restriction:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_permanent_ban_reads_banned_and_only_youtube_says_it_is_as_recorded_by_forge() {
-        install_language(Language::En);
-        for (platform, detail) in [
-            (PlatformId::Twitch, "chat_restriction_banned_permanently"),
-            (PlatformId::Kick, "chat_restriction_banned_permanently"),
-            (
-                PlatformId::YouTube,
-                "chat_restriction_banned_permanently_as_recorded",
-            ),
-        ] {
-            let badge = RestrictionBadge::of(platform, restricted(BanDuration::Permanent), now())
-                .expect("a permanent ban shows a badge");
-
-            assert_eq!(
-                (badge.tone, plain(&badge.label), plain(&badge.detail)),
-                (
-                    RestrictionTone::Banned,
-                    "Banned".to_owned(),
-                    plain(&message_in(Language::En, detail)),
-                ),
-                "{platform:?}"
-            );
-        }
     }
 }

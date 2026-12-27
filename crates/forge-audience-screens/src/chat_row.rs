@@ -651,26 +651,33 @@ impl RenderOnce for ChatRowView {
 }
 
 #[cfg(test)]
-mod reply_snippet_tests {
-    use super::{REPLY_SNIPPET_MAX, reply_snippet};
+mod tests {
+    mod reply_snippet {
+        use rstest::rstest;
 
-    #[test]
-    fn a_reply_snippet_is_one_trimmed_line() {
-        for (text, expected) in [
-            ("  first\r\nsecond\n", "first  second"),
-            ("", ""),
-            (" \r\n ", ""),
-        ] {
-            assert_eq!(reply_snippet(text), expected, "{text:?}");
+        use crate::chat_row::{REPLY_SNIPPET_MAX, reply_snippet};
+
+        #[rstest]
+        #[case::multi_line("  first\r\nsecond\n", "first  second")]
+        #[case::empty("", "")]
+        #[case::whitespace_only(" \r\n ", "")]
+        fn joins_lines_into_one_trimmed_line(#[case] text: &str, #[case] expected: &str) {
+            assert_eq!(reply_snippet(text), expected);
         }
-    }
 
-    #[test]
-    fn a_reply_snippet_is_cut_on_characters_with_an_ellipsis_only_past_the_limit() {
-        let at_limit = "я".repeat(REPLY_SNIPPET_MAX);
-        let past_limit = "я".repeat(REPLY_SNIPPET_MAX + 1);
+        #[test]
+        fn keeps_text_at_limit_whole() {
+            let at_limit = "я".repeat(REPLY_SNIPPET_MAX);
 
-        assert_eq!(reply_snippet(&at_limit), at_limit);
-        assert_eq!(reply_snippet(&past_limit), format!("{at_limit}\u{2026}"));
+            assert_eq!(reply_snippet(&at_limit), at_limit);
+        }
+
+        #[test]
+        fn cuts_text_past_limit_on_characters_with_ellipsis() {
+            let at_limit = "я".repeat(REPLY_SNIPPET_MAX);
+            let past_limit = "я".repeat(REPLY_SNIPPET_MAX + 1);
+
+            assert_eq!(reply_snippet(&past_limit), format!("{at_limit}\u{2026}"));
+        }
     }
 }

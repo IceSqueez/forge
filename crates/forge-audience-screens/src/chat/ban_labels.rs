@@ -86,6 +86,7 @@ mod tests {
     use forge_platform_core::{BanDuration, BanListUnavailable};
     use forge_storage::Language;
     use forge_types::PlatformId;
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::{
@@ -102,131 +103,142 @@ mod tests {
         Event::new(source, kind, serde_json::Value::Null)
     }
 
-    #[test]
-    fn changed_platforms_lists_each_platform_once_in_first_seen_order() {
-        let batch = [
-            event(EventSource::Kick, "kick.moderation.banned"),
-            event(EventSource::Twitch, "twitch.chat.message"),
-            event(EventSource::Twitch, "twitch.channel.ban"),
-            event(EventSource::Kick, "kick.moderation.banned"),
-            event(EventSource::Twitch, "twitch.channel.unban"),
-        ];
+    mod changed_platforms {
+        use super::*;
 
-        assert_eq!(
-            changed_platforms(&batch, &platform_event_catalog()),
-            [PlatformId::Kick, PlatformId::Twitch]
-        );
-    }
+        #[test]
+        fn lists_each_platform_once_in_first_seen_order() {
+            let batch = [
+                event(EventSource::Kick, "kick.moderation.banned"),
+                event(EventSource::Twitch, "twitch.chat.message"),
+                event(EventSource::Twitch, "twitch.channel.ban"),
+                event(EventSource::Kick, "kick.moderation.banned"),
+                event(EventSource::Twitch, "twitch.channel.unban"),
+            ];
 
-    #[test]
-    fn changed_platforms_is_empty_for_a_batch_without_ban_changes() {
-        let batch = [
-            event(EventSource::Twitch, "twitch.chat.message"),
-            event(EventSource::Obs, "obs.scene.changed"),
-        ];
+            assert_eq!(
+                changed_platforms(&batch, &platform_event_catalog()),
+                [PlatformId::Kick, PlatformId::Twitch]
+            );
+        }
 
-        assert!(changed_platforms(&batch, &platform_event_catalog()).is_empty());
-    }
+        #[test]
+        fn empty_without_ban_changes() {
+            let batch = [
+                event(EventSource::Twitch, "twitch.chat.message"),
+                event(EventSource::Obs, "obs.scene.changed"),
+            ];
 
-    #[test]
-    fn unavailable_label_separates_reconnect_advice_from_transient_failures() {
-        install_language(Language::En);
-        for (reason, expected) in [
-            (BanListUnavailable::NotConnected, "Not connected"),
-            (
-                BanListUnavailable::MissingScope,
-                "Missing permission - reconnect to grant it",
-            ),
-            (
-                BanListUnavailable::Transport,
-                "Could not load bans - try again later",
-            ),
-        ] {
-            assert_eq!(unavailable_label(reason), expected, "{reason:?}");
+            assert!(changed_platforms(&batch, &platform_event_catalog()).is_empty());
         }
     }
 
-    #[test]
-    fn expiry_label_is_permanent_for_a_ban_without_an_end() {
+    #[rstest]
+    #[case::not_connected(BanListUnavailable::NotConnected, "Not connected")]
+    #[case::missing_scope(
+        BanListUnavailable::MissingScope,
+        "Missing permission - reconnect to grant it"
+    )]
+    #[case::transport(BanListUnavailable::Transport, "Could not load bans - try again later")]
+    fn unavailable_label_names_reason(#[case] reason: BanListUnavailable, #[case] expected: &str) {
         install_language(Language::En);
 
-        assert_eq!(expiry_label(BanDuration::Permanent), "Permanent");
+        assert_eq!(unavailable_label(reason), expected);
     }
 
-    #[test]
-    fn expiry_label_shows_the_end_as_a_display_date_time() {
-        install_language(Language::En);
-        let ends = OffsetDateTime::from_unix_timestamp(MAR_15_2026_2330_UTC).unwrap();
+    mod expiry_label {
+        use super::*;
 
-        let label = expiry_label(BanDuration::Until(ends));
+        #[test]
+        fn permanent_without_end() {
+            install_language(Language::En);
 
-        assert!(label.starts_with("until"), "{label:?}");
-        assert!(
-            label.contains(&fmt_display(DateShape::DateTime, ends)),
-            "{label:?}"
-        );
-    }
+            assert_eq!(expiry_label(BanDuration::Permanent), "Permanent");
+        }
 
-    #[test]
-    fn optional_label_trims_the_value_and_falls_back_to_a_dash_when_blank() {
-        for (value, expected) in [
-            (None, DASH),
-            (Some(""), DASH),
-            (Some("   "), DASH),
-            (Some("\t\n"), DASH),
-            (Some(" spam links "), "spam links"),
-            (
-                Some("\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}"),
-                "\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}",
-            ),
-        ] {
-            assert_eq!(optional_label(value), expected, "{value:?}");
+        #[test]
+        fn shows_end_as_display_date_time() {
+            install_language(Language::En);
+            let ends = OffsetDateTime::from_unix_timestamp(MAR_15_2026_2330_UTC).unwrap();
+
+            let label = expiry_label(BanDuration::Until(ends));
+
+            assert!(
+                label.starts_with("until")
+                    && label.contains(&fmt_display(DateShape::DateTime, ends)),
+                "{label:?}"
+            );
         }
     }
 
-    #[test]
-    fn a_transient_status_failure_raises_no_notice() {
-        assert_eq!(
-            status_unavailable_notice(PlatformId::Twitch, BanListUnavailable::Transport),
-            None
-        );
+    #[rstest]
+    #[case::none(None, DASH)]
+    #[case::empty(Some(""), DASH)]
+    #[case::spaces(Some("   "), DASH)]
+    #[case::tab_newline(Some("\t\n"), DASH)]
+    #[case::padded_trimmed(Some(" spam links "), "spam links")]
+    #[case::cyrillic_emoji_kept(
+        Some("\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}"),
+        "\u{0441}\u{043f}\u{0430}\u{043c} \u{1f6ab}"
+    )]
+    fn optional_label_trims_or_falls_back_to_dash(
+        #[case] value: Option<&str>,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(optional_label(value), expected);
     }
 
-    #[test]
-    fn each_persistent_status_failure_names_the_platform_in_its_own_words() {
-        install_language(Language::En);
-        let notices: Vec<Option<String>> = [
-            BanListUnavailable::NotConnected,
-            BanListUnavailable::MissingScope,
-        ]
-        .map(|reason| status_unavailable_notice(PlatformId::Kick, reason))
-        .into();
+    mod status_notice {
+        use super::*;
 
-        let unique: std::collections::HashSet<_> = notices.iter().collect();
-        assert_eq!(unique.len(), 2);
-        for notice in notices {
-            let notice = notice.expect("a persistent failure is announced");
+        #[test]
+        fn none_for_transient_failure() {
+            assert_eq!(
+                status_unavailable_notice(PlatformId::Twitch, BanListUnavailable::Transport),
+                None
+            );
+        }
+
+        #[test]
+        fn differs_per_persistent_failure() {
+            install_language(Language::En);
+
+            assert_ne!(
+                status_unavailable_notice(PlatformId::Kick, BanListUnavailable::NotConnected),
+                status_unavailable_notice(PlatformId::Kick, BanListUnavailable::MissingScope)
+            );
+        }
+
+        #[rstest]
+        #[case::not_connected(BanListUnavailable::NotConnected)]
+        #[case::missing_scope(BanListUnavailable::MissingScope)]
+        fn names_platform(#[case] reason: BanListUnavailable) {
+            install_language(Language::En);
+
+            let notice = status_unavailable_notice(PlatformId::Kick, reason)
+                .expect("persistent failure is announced");
+
             assert!(notice.contains("Kick"), "{notice:?}");
         }
-    }
 
-    #[test]
-    fn status_notices_exist_in_both_shipped_languages() {
-        let in_language = |language| {
-            install_language(language);
-            status_unavailable_notice(PlatformId::Kick, BanListUnavailable::MissingScope)
-                .expect("announced")
-        };
+        #[test]
+        fn translated_to_ukrainian() {
+            let in_language = |language| {
+                install_language(language);
+                status_unavailable_notice(PlatformId::Kick, BanListUnavailable::MissingScope)
+                    .expect("announced")
+            };
 
-        let english = in_language(Language::En);
-        let ukrainian = in_language(Language::Uk);
-        install_language(Language::En);
+            let english = in_language(Language::En);
+            let ukrainian = in_language(Language::Uk);
+            install_language(Language::En);
 
-        assert_ne!(english, ukrainian);
-        assert!(ukrainian.contains("Kick"), "{ukrainian:?}");
-        assert!(
-            !ukrainian.contains("chat_restriction_status"),
-            "{ukrainian:?}"
-        );
+            assert!(
+                ukrainian != english
+                    && ukrainian.contains("Kick")
+                    && !ukrainian.contains("chat_restriction_status"),
+                "{ukrainian:?}"
+            );
+        }
     }
 }

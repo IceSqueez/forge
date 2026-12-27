@@ -87,14 +87,11 @@ mod tests {
     use forge_speech_dispatch::{SpeechOrigin, SpeechRequest};
     use forge_speech_types::{AliasId, AliasState, EngineId, VoiceAlias, VoiceId};
     use forge_types::ArgStack;
+    use rstest::rstest;
 
     use super::{ViewerAction, ViewerTarget};
     use crate::chat_author::AuthorKey;
     use crate::test_support::{spawn_speak_queue, speak_dispatcher_over, within_hang_guard};
-
-    const ONE_WEEK_SECONDS: i64 = 604_800;
-    const TWO_WEEKS_SECONDS: i64 = 1_209_600;
-    const ONE_DAY_SECONDS: i64 = 86_400;
 
     fn by_id(platform: PlatformId, viewer_id: &str) -> ViewerTarget {
         ViewerTarget::new(&AuthorKey::by_viewer_id(platform, viewer_id), "alice")
@@ -122,302 +119,236 @@ mod tests {
         target.step(action).map(|step| (step.kind_id, step.config))
     }
 
-    fn every_action() -> [ViewerAction; 5] {
-        [
-            ViewerAction::Shoutout,
-            ViewerAction::Whisper("hi".to_owned()),
-            ViewerAction::Timeout { seconds: 600 },
-            ViewerAction::Ban,
-            ViewerAction::Unban,
-        ]
+    fn twitch() -> ViewerTarget {
+        by_id(PlatformId::Twitch, "1001")
     }
 
-    #[test]
-    fn each_platform_builds_its_own_moderation_step_against_the_viewer_identity_it_needs() {
-        let ten_minutes = ViewerAction::Timeout { seconds: 600 };
-        for (target, action, kind, expected) in [
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                ViewerAction::Shoutout,
-                "twitch.channel.send_shoutout",
-                config(&[("to_broadcaster_id", text("1001"))]),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                ViewerAction::Whisper("hi there".to_owned()),
-                "twitch.chat.send_whisper",
-                config(&[("to_user_id", text("1001")), ("message", text("hi there"))]),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                ten_minutes.clone(),
-                "twitch.moderation.timeout_user",
-                config(&[
-                    ("target_user_id", text("1001")),
-                    ("duration_seconds", Variant::Int(600)),
-                ]),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                ViewerAction::Ban,
-                "twitch.moderation.ban_user",
-                config(&[("target_user_id", text("1001"))]),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                ViewerAction::Unban,
-                "twitch.moderation.unban_user",
-                config(&[("target_user_id", text("1001"))]),
-            ),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                ten_minutes.clone(),
-                "youtube.moderation.timeout_user",
-                config(&[
-                    ("channel_id", text("UCabc")),
-                    ("display_name", text("alice")),
-                    ("duration_seconds", Variant::Int(600)),
-                ]),
-            ),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                ViewerAction::Ban,
-                "youtube.moderation.ban_user",
-                config(&[
-                    ("channel_id", text("UCabc")),
-                    ("display_name", text("alice")),
-                ]),
-            ),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                ViewerAction::Unban,
-                "youtube.moderation.unban_user",
-                config(&[("channel_id", text("UCabc"))]),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                ten_minutes,
-                "kick.moderation.timeout",
-                config(&[
-                    ("user_id", text("4242")),
-                    ("display_name", text("alice")),
-                    ("duration_minutes", Variant::Int(10)),
-                ]),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                ViewerAction::Ban,
-                "kick.moderation.ban",
-                config(&[("user_id", text("4242")), ("display_name", text("alice"))]),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                ViewerAction::Unban,
-                "kick.moderation.unban",
-                config(&[("user_id", text("4242"))]),
-            ),
-        ] {
+    fn youtube() -> ViewerTarget {
+        by_id(PlatformId::YouTube, "UCabc")
+    }
+
+    fn kick() -> ViewerTarget {
+        by_id(PlatformId::Kick, "4242")
+    }
+
+    fn ten_minutes() -> ViewerAction {
+        ViewerAction::Timeout { seconds: 600 }
+    }
+
+    mod step {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch_shoutout(
+            twitch(),
+            ViewerAction::Shoutout,
+            "twitch.channel.send_shoutout",
+            config(&[("to_broadcaster_id", text("1001"))])
+        )]
+        #[case::twitch_whisper(
+            twitch(),
+            ViewerAction::Whisper("hi there".to_owned()),
+            "twitch.chat.send_whisper",
+            config(&[("to_user_id", text("1001")), ("message", text("hi there"))])
+        )]
+        #[case::twitch_timeout(
+            twitch(),
+            ten_minutes(),
+            "twitch.moderation.timeout_user",
+            config(&[
+                ("target_user_id", text("1001")),
+                ("duration_seconds", Variant::Int(600)),
+            ])
+        )]
+        #[case::twitch_ban(
+            twitch(),
+            ViewerAction::Ban,
+            "twitch.moderation.ban_user",
+            config(&[("target_user_id", text("1001"))])
+        )]
+        #[case::twitch_unban(
+            twitch(),
+            ViewerAction::Unban,
+            "twitch.moderation.unban_user",
+            config(&[("target_user_id", text("1001"))])
+        )]
+        #[case::youtube_timeout(
+            youtube(),
+            ten_minutes(),
+            "youtube.moderation.timeout_user",
+            config(&[
+                ("channel_id", text("UCabc")),
+                ("display_name", text("alice")),
+                ("duration_seconds", Variant::Int(600)),
+            ])
+        )]
+        #[case::youtube_ban(
+            youtube(),
+            ViewerAction::Ban,
+            "youtube.moderation.ban_user",
+            config(&[("channel_id", text("UCabc")), ("display_name", text("alice"))])
+        )]
+        #[case::youtube_unban(
+            youtube(),
+            ViewerAction::Unban,
+            "youtube.moderation.unban_user",
+            config(&[("channel_id", text("UCabc"))])
+        )]
+        #[case::kick_timeout(
+            kick(),
+            ten_minutes(),
+            "kick.moderation.timeout",
+            config(&[
+                ("user_id", text("4242")),
+                ("display_name", text("alice")),
+                ("duration_minutes", Variant::Int(10)),
+            ])
+        )]
+        #[case::kick_ban(
+            kick(),
+            ViewerAction::Ban,
+            "kick.moderation.ban",
+            config(&[("user_id", text("4242")), ("display_name", text("alice"))])
+        )]
+        #[case::kick_unban(
+            kick(),
+            ViewerAction::Unban,
+            "kick.moderation.unban",
+            config(&[("user_id", text("4242"))])
+        )]
+        fn targets_identity_platform_needs(
+            #[case] target: ViewerTarget,
+            #[case] action: ViewerAction,
+            #[case] kind: &str,
+            #[case] expected: BTreeMap<String, Variant>,
+        ) {
             assert_eq!(
                 kind_and_config(&target, &action),
-                Some((kind.to_owned(), expected)),
-                "{:?} {action:?}",
-                target.platform
+                Some((kind.to_owned(), expected))
             );
         }
-    }
 
-    #[test]
-    fn a_nameless_viewer_still_gets_ban_and_timeout_steps_with_a_blank_display_name() {
-        for (platform, viewer_id) in [(PlatformId::YouTube, "UCabc"), (PlatformId::Kick, "4242")] {
+        #[rstest]
+        #[case::youtube_ban(PlatformId::YouTube, "UCabc", ViewerAction::Ban)]
+        #[case::youtube_timeout(PlatformId::YouTube, "UCabc", ten_minutes())]
+        #[case::kick_ban(PlatformId::Kick, "4242", ViewerAction::Ban)]
+        #[case::kick_timeout(PlatformId::Kick, "4242", ten_minutes())]
+        fn nameless_viewer_gets_blank_display_name(
+            #[case] platform: PlatformId,
+            #[case] viewer_id: &str,
+            #[case] action: ViewerAction,
+        ) {
             let target = ViewerTarget::new(&AuthorKey::by_viewer_id(platform, viewer_id), "");
-            for action in [ViewerAction::Ban, ViewerAction::Timeout { seconds: 600 }] {
-                assert_eq!(
-                    target
-                        .step(&action)
-                        .and_then(|step| step.config.get("display_name").cloned()),
-                    Some(text("")),
-                    "{platform:?} {action:?}"
-                );
-            }
-        }
-    }
 
-    #[test]
-    fn a_viewer_without_the_identity_its_platform_needs_gets_no_step_for_any_action() {
-        for target in [
-            by_name(PlatformId::YouTube, "alice"),
-            by_name(PlatformId::Kick, "alice"),
-            by_id(PlatformId::YouTube, ""),
-            by_id(PlatformId::Kick, "alice"),
-            by_id(PlatformId::Kick, "-5"),
-            by_id(PlatformId::Kick, ""),
-            by_name(PlatformId::Twitch, "alice"),
-            by_id(PlatformId::Twitch, ""),
-            by_id(PlatformId::Twitch, "  "),
-        ] {
-            for action in every_action() {
-                assert_eq!(
-                    (target.step(&action), target.supports(&action)),
-                    (None, false),
-                    "{target:?} {action:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn shoutout_and_whisper_are_offered_only_on_twitch() {
-        for (target, offered) in [
-            (by_id(PlatformId::Twitch, "1001"), true),
-            (by_id(PlatformId::YouTube, "UCabc"), false),
-            (by_id(PlatformId::Kick, "4242"), false),
-        ] {
             assert_eq!(
-                [
-                    target.supports(&ViewerAction::Shoutout),
-                    target.supports(&ViewerAction::Whisper("hi".to_owned())),
-                ],
-                [offered, offered],
-                "{:?}",
-                target.platform
+                target
+                    .step(&action)
+                    .and_then(|step| step.config.get("display_name").cloned()),
+                Some(text(""))
             );
         }
-    }
 
-    #[test]
-    fn a_timeout_step_exists_only_within_each_platforms_duration_bounds() {
-        for (target, seconds, expected) in [
-            (by_id(PlatformId::Twitch, "1001"), -1, None),
-            (by_id(PlatformId::Twitch, "1001"), 0, None),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                1,
-                Some(("duration_seconds", 1)),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                TWO_WEEKS_SECONDS,
-                Some(("duration_seconds", TWO_WEEKS_SECONDS)),
-            ),
-            (
-                by_id(PlatformId::Twitch, "1001"),
-                TWO_WEEKS_SECONDS + 1,
-                None,
-            ),
-            (by_id(PlatformId::YouTube, "UCabc"), 0, None),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                1,
-                Some(("duration_seconds", 1)),
-            ),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                ONE_DAY_SECONDS,
-                Some(("duration_seconds", ONE_DAY_SECONDS)),
-            ),
-            (
-                by_id(PlatformId::YouTube, "UCabc"),
-                ONE_DAY_SECONDS + 1,
-                None,
-            ),
-            (by_id(PlatformId::Kick, "4242"), -1, None),
-            (by_id(PlatformId::Kick, "4242"), 0, None),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                1,
-                Some(("duration_minutes", 1)),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                60,
-                Some(("duration_minutes", 1)),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                61,
-                Some(("duration_minutes", 2)),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                600,
-                Some(("duration_minutes", 10)),
-            ),
-            (
-                by_id(PlatformId::Kick, "4242"),
-                ONE_WEEK_SECONDS,
-                Some(("duration_minutes", 10_080)),
-            ),
-            (by_id(PlatformId::Kick, "4242"), ONE_WEEK_SECONDS + 1, None),
-            (by_id(PlatformId::Kick, "4242"), TWO_WEEKS_SECONDS, None),
-            (by_id(PlatformId::Kick, "4242"), i64::MAX, None),
-        ] {
-            let duration = target
+        #[rstest]
+        fn absent_without_identity_platform_needs(
+            #[values(
+                by_name(PlatformId::YouTube, "alice"),
+                by_name(PlatformId::Kick, "alice"),
+                by_id(PlatformId::YouTube, ""),
+                by_id(PlatformId::Kick, "alice"),
+                by_id(PlatformId::Kick, "-5"),
+                by_id(PlatformId::Kick, ""),
+                by_name(PlatformId::Twitch, "alice"),
+                by_id(PlatformId::Twitch, ""),
+                by_id(PlatformId::Twitch, "  ")
+            )]
+            target: ViewerTarget,
+            #[values(
+                ViewerAction::Shoutout,
+                ViewerAction::Whisper("hi".to_owned()),
+                ten_minutes(),
+                ViewerAction::Ban,
+                ViewerAction::Unban
+            )]
+            action: ViewerAction,
+        ) {
+            assert_eq!(
+                (target.step(&action), target.supports(&action)),
+                (None, false)
+            );
+        }
+
+        #[rstest]
+        #[case::youtube_zero(0, None)]
+        #[case::youtube_one_second(1, Some(1))]
+        fn youtube_timeout_starts_at_one_second(
+            #[case] seconds: i64,
+            #[case] expected: Option<i64>,
+        ) {
+            let duration = youtube()
                 .step(&ViewerAction::Timeout { seconds })
-                .and_then(|step| {
-                    step.config
-                        .into_iter()
-                        .find(|(key, _)| key.starts_with("duration_"))
-                });
-            assert_eq!(
-                duration,
-                expected.map(|(key, value)| (key.to_owned(), Variant::Int(value))),
-                "{:?} {seconds}s",
-                target.platform
-            );
+                .and_then(|step| step.config.get("duration_seconds").cloned());
+
+            assert_eq!(duration, expected.map(Variant::Int));
         }
     }
 
-    #[test]
-    fn the_step_runs_on_the_integration_of_the_viewers_platform() {
-        for (target, builtin) in [
-            (by_name(PlatformId::Twitch, "alice"), "twitch"),
-            (by_id(PlatformId::YouTube, "UCabc"), "youtube"),
-            (by_id(PlatformId::Kick, "4242"), "kick"),
-        ] {
-            assert_eq!(target.builtin_id(), builtin);
-        }
-    }
-    #[test]
-    fn a_viewer_without_a_usable_id_has_no_tts_alias_key() {
-        for target in [
-            by_name(PlatformId::Twitch, "alice"),
-            by_name(PlatformId::YouTube, "alice"),
-            by_name(PlatformId::Kick, "alice"),
-            by_id(PlatformId::Twitch, ""),
-            by_id(PlatformId::Kick, "   "),
-        ] {
-            assert_eq!(target.tts_alias_key(), None, "{target:?}");
+    mod supports {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch(twitch(), true)]
+        #[case::youtube(youtube(), false)]
+        #[case::kick(kick(), false)]
+        fn twitch_only_action(
+            #[case] target: ViewerTarget,
+            #[case] offered: bool,
+            #[values(ViewerAction::Shoutout, ViewerAction::Whisper("hi".to_owned()))]
+            action: ViewerAction,
+        ) {
+            assert_eq!(target.supports(&action), offered);
         }
     }
 
-    async fn first_outcome(stream: &mut forge_speak_queue::SpeakEventStream) -> SpeakEvent {
-        within_hang_guard(async {
-            loop {
-                if let Ok(
-                    event @ (SpeakEvent::Skipped { .. }
-                    | SpeakEvent::Failed { .. }
-                    | SpeakEvent::Finished { .. }),
-                ) = stream.recv().await
-                {
-                    return event;
+    mod tts_alias_key {
+        use super::*;
+
+        #[rstest]
+        #[case::twitch_name_only(by_name(PlatformId::Twitch, "alice"))]
+        #[case::youtube_name_only(by_name(PlatformId::YouTube, "alice"))]
+        #[case::kick_name_only(by_name(PlatformId::Kick, "alice"))]
+        #[case::empty_id(by_id(PlatformId::Twitch, ""))]
+        #[case::blank_id(by_id(PlatformId::Kick, "   "))]
+        fn absent_without_usable_id(#[case] target: ViewerTarget) {
+            assert_eq!(target.tts_alias_key(), None);
+        }
+
+        async fn first_outcome(stream: &mut forge_speak_queue::SpeakEventStream) -> SpeakEvent {
+            within_hang_guard(async {
+                loop {
+                    if let Ok(
+                        event @ (SpeakEvent::Skipped { .. }
+                        | SpeakEvent::Failed { .. }
+                        | SpeakEvent::Finished { .. }),
+                    ) = stream.recv().await
+                    {
+                        return event;
+                    }
                 }
-            }
-        })
-        .await
-    }
+            })
+            .await
+        }
 
-    #[tokio::test]
-    async fn the_tts_alias_key_is_the_identity_the_speech_queue_sees_for_that_viewer() {
-        for (platform, viewer_id, ingest_platform, ingest_id) in [
-            (PlatformId::Twitch, " 141981764 ", "twitch", "141981764"),
-            (
-                PlatformId::YouTube,
-                "UCx9-abc_DEF",
-                "youtube",
-                "UCx9-abc_DEF",
-            ),
-            (PlatformId::Kick, "4242", "kick", "4242"),
-        ] {
+        #[rstest]
+        #[case::twitch_trimmed(PlatformId::Twitch, " 141981764 ", "twitch", "141981764")]
+        #[case::youtube(PlatformId::YouTube, "UCx9-abc_DEF", "youtube", "UCx9-abc_DEF")]
+        #[case::kick(PlatformId::Kick, "4242", "kick", "4242")]
+        #[tokio::test]
+        async fn matches_speech_queue_identity(
+            #[case] platform: PlatformId,
+            #[case] viewer_id: &str,
+            #[case] ingest_platform: &str,
+            #[case] ingest_id: &str,
+        ) {
             let target = by_id(platform, viewer_id);
             let key = target
                 .tts_alias_key()

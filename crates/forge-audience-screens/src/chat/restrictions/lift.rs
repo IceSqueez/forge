@@ -74,6 +74,7 @@ mod tests {
     use std::time::Duration;
 
     use forge_platform_core::{BanDuration, UnbanAbility, UnbanRefusal};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::{LiftKind, RestrictionLift};
@@ -87,61 +88,54 @@ mod tests {
         Restriction::Restricted { duration, unban }
     }
 
-    #[test]
-    fn a_running_timeout_lifts_by_removing_it_and_a_permanent_ban_by_unbanning() {
-        let refused = UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge);
-        let later = BanDuration::Until(now() + Duration::from_secs(60));
-        for (restriction, expected) in [
-            (
-                restricted(later, UnbanAbility::Allowed),
-                (LiftKind::RemoveTimeout, None),
-            ),
-            (
-                restricted(BanDuration::Permanent, UnbanAbility::Allowed),
-                (LiftKind::Unban, None),
-            ),
-            (
-                restricted(BanDuration::Permanent, refused),
-                (LiftKind::Unban, Some(UnbanRefusal::BannedOutsideForge)),
-            ),
-        ] {
-            let lift = RestrictionLift::of(restriction, now()).expect("a lift is offered");
-
-            assert_eq!((lift.kind, lift.refusal), expected, "{restriction:?}");
-        }
+    fn refused() -> UnbanAbility {
+        UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge)
     }
 
-    #[test]
-    fn nothing_is_offered_to_lift_for_a_clear_viewer_or_a_timeout_that_has_ended() {
-        for restriction in [
-            Restriction::Clear,
-            restricted(BanDuration::Until(now()), UnbanAbility::Allowed),
-            restricted(
-                BanDuration::Until(now() - Duration::from_secs(1)),
-                UnbanAbility::Allowed,
-            ),
-        ] {
-            assert_eq!(
-                RestrictionLift::of(restriction, now()),
-                None,
-                "{restriction:?}"
-            );
-        }
+    #[rstest]
+    #[case::running_timeout(
+        restricted(BanDuration::Until(now() + Duration::from_secs(60)), UnbanAbility::Allowed),
+        LiftKind::RemoveTimeout
+    )]
+    #[case::permanent_ban(
+        restricted(BanDuration::Permanent, UnbanAbility::Allowed),
+        LiftKind::Unban
+    )]
+    #[case::refused_permanent_ban(restricted(BanDuration::Permanent, refused()), LiftKind::Unban)]
+    fn offers_lift_kind(#[case] restriction: Restriction, #[case] expected: LiftKind) {
+        let lift = RestrictionLift::of(restriction, now()).expect("lift is offered");
+
+        assert_eq!(lift.kind, expected);
     }
 
-    #[test]
-    fn only_a_refused_lift_carries_a_note_saying_why() {
-        let notes = [
-            UnbanAbility::Allowed,
-            UnbanAbility::Refused(UnbanRefusal::BannedOutsideForge),
-        ]
-        .map(|unban| {
-            RestrictionLift::of(restricted(BanDuration::Permanent, unban), now())
-                .expect("a lift is offered")
-                .refusal_note()
-                .is_some()
-        });
+    #[rstest]
+    #[case::clear(Restriction::Clear)]
+    #[case::timeout_ending_now(restricted(BanDuration::Until(now()), UnbanAbility::Allowed))]
+    #[case::timeout_ended(restricted(
+        BanDuration::Until(now() - Duration::from_secs(1)),
+        UnbanAbility::Allowed
+    ))]
+    fn offers_nothing_without_running_restriction(#[case] restriction: Restriction) {
+        assert_eq!(RestrictionLift::of(restriction, now()), None);
+    }
 
-        assert_eq!(notes, [false, true]);
+    #[rstest]
+    #[case::allowed(UnbanAbility::Allowed, None)]
+    #[case::refused(refused(), Some(UnbanRefusal::BannedOutsideForge))]
+    fn carries_refusal_of_ban(#[case] unban: UnbanAbility, #[case] expected: Option<UnbanRefusal>) {
+        let lift = RestrictionLift::of(restricted(BanDuration::Permanent, unban), now())
+            .expect("lift is offered");
+
+        assert_eq!(lift.refusal, expected);
+    }
+
+    #[rstest]
+    #[case::allowed(UnbanAbility::Allowed, false)]
+    #[case::refused(refused(), true)]
+    fn refusal_note_shown_only_when_refused(#[case] unban: UnbanAbility, #[case] noted: bool) {
+        let lift = RestrictionLift::of(restricted(BanDuration::Permanent, unban), now())
+            .expect("lift is offered");
+
+        assert_eq!(lift.refusal_note().is_some(), noted);
     }
 }

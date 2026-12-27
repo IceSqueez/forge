@@ -150,6 +150,7 @@ mod tests {
     use forge_bus::{EVENT_TRAIL, UNNAMED_OBSERVER};
     use forge_host::test_support::event_relay_consumer;
     use forge_overlay_delivery::{LATEST_OVERLAYS, LATEST_VALUES};
+    use rstest::rstest;
 
     use super::{EventLoss, UI_CHAT_DISPLAY, UI_CHAT_FEED, UI_EVENTS, breakdown, consumer_label};
 
@@ -179,24 +180,8 @@ mod tests {
         loss.rows().iter().map(|row| row.consumer).collect()
     }
 
-    #[test]
-    fn consumers_that_lost_nothing_leave_the_no_events_lost_state() {
-        let mut loss = EventLoss::new();
-        loss.apply_report(vec![
-            lost(EVENT_LOG, DeliveryTier::Critical, LossCount::default()),
-            lost(UI_EVENTS, DeliveryTier::Observer, LossCount::default()),
-        ]);
-
-        assert_eq!(
-            (loss.rows().len(), loss.total(), loss.priority_dropped()),
-            (0, 0, 0)
-        );
-    }
-
-    #[test]
-    fn totals_sum_every_consumer_and_the_chat_display_but_priority_counts_only_the_lanes() {
-        let mut loss = EventLoss::new();
-        loss.apply_report(vec![
+    fn mixed_report() -> Vec<ConsumerLoss> {
+        vec![
             lost(
                 TRIGGER_EVALUATOR,
                 DeliveryTier::Critical,
@@ -209,143 +194,189 @@ mod tests {
             ),
             lost(EVENT_LOG, DeliveryTier::Critical, priority(5)),
             lost(UI_EVENTS, DeliveryTier::Observer, skipped(7)),
-        ]);
-        loss.record_display_dropped(4);
-
-        assert_eq!((loss.total(), loss.priority_dropped()), (22, 7));
+        ]
     }
 
-    #[test]
-    fn rows_put_priority_losses_first_then_larger_totals_then_names() {
-        let mut loss = EventLoss::new();
-        loss.apply_report(vec![
-            lost(UI_EVENTS, DeliveryTier::Observer, skipped(50)),
-            lost(VIEWER_TRACKER, DeliveryTier::Critical, skipped(3)),
-            lost(EVENT_LOG, DeliveryTier::Critical, priority(1)),
-            lost(TRIGGER_EVALUATOR, DeliveryTier::Critical, priority(4)),
-            lost(RUN_HISTORY, DeliveryTier::Critical, skipped(3)),
-        ]);
+    mod report {
+        use super::*;
 
-        assert_eq!(
-            row_names(&loss),
-            [
-                TRIGGER_EVALUATOR,
-                EVENT_LOG,
-                UI_EVENTS,
-                RUN_HISTORY,
-                VIEWER_TRACKER
-            ]
-        );
-    }
+        #[test]
+        fn zero_losses_add_no_rows() {
+            let mut loss = EventLoss::new();
+            loss.apply_report(vec![
+                lost(EVENT_LOG, DeliveryTier::Critical, LossCount::default()),
+                lost(UI_EVENTS, DeliveryTier::Observer, LossCount::default()),
+            ]);
 
-    #[test]
-    fn dropped_chat_messages_show_as_their_own_display_row_that_accumulates() {
-        let mut loss = EventLoss::new();
-        loss.record_display_dropped(2);
-        loss.record_display_dropped(3);
+            assert_eq!(
+                (loss.rows().len(), loss.total(), loss.priority_dropped()),
+                (0, 0, 0)
+            );
+        }
 
-        let rows = loss.rows();
-        assert_eq!(
-            rows,
-            [lost(UI_CHAT_DISPLAY, DeliveryTier::Observer, skipped(5))]
-        );
-    }
+        #[test]
+        fn total_sums_every_consumer_with_display_drops() {
+            let mut loss = EventLoss::new();
+            loss.apply_report(mixed_report());
+            loss.record_display_dropped(4);
 
-    #[test]
-    fn recording_zero_dropped_messages_reports_no_change_and_adds_no_row() {
-        let mut loss = EventLoss::new();
+            assert_eq!(loss.total(), 22);
+        }
 
-        assert_eq!(
-            (loss.record_display_dropped(0), loss.rows().len()),
-            (false, 0)
-        );
-    }
+        #[test]
+        fn priority_dropped_counts_only_priority_lane() {
+            let mut loss = EventLoss::new();
+            loss.apply_report(mixed_report());
+            loss.record_display_dropped(4);
 
-    #[test]
-    fn an_identical_report_reports_no_change_and_a_different_one_does() {
-        let report = || vec![lost(EVENT_LOG, DeliveryTier::Critical, priority(1))];
-        let mut loss = EventLoss::new();
-        loss.apply_report(report());
+            assert_eq!(loss.priority_dropped(), 7);
+        }
 
-        let same = loss.apply_report(report());
-        let grown = loss.apply_report(vec![lost(EVENT_LOG, DeliveryTier::Critical, priority(2))]);
+        #[test]
+        fn rows_order_priority_first_then_larger_total_then_name() {
+            let mut loss = EventLoss::new();
+            loss.apply_report(vec![
+                lost(UI_EVENTS, DeliveryTier::Observer, skipped(50)),
+                lost(VIEWER_TRACKER, DeliveryTier::Critical, skipped(3)),
+                lost(EVENT_LOG, DeliveryTier::Critical, priority(1)),
+                lost(TRIGGER_EVALUATOR, DeliveryTier::Critical, priority(4)),
+                lost(RUN_HISTORY, DeliveryTier::Critical, skipped(3)),
+            ]);
 
-        assert_eq!((same, grown), (false, true));
-    }
+            assert_eq!(
+                row_names(&loss),
+                [
+                    TRIGGER_EVALUATOR,
+                    EVENT_LOG,
+                    UI_EVENTS,
+                    RUN_HISTORY,
+                    VIEWER_TRACKER
+                ]
+            );
+        }
 
-    #[test]
-    fn a_new_runtime_report_never_clears_dropped_chat_messages() {
-        let mut loss = EventLoss::new();
-        loss.record_display_dropped(3);
-        loss.apply_report(vec![lost(EVENT_LOG, DeliveryTier::Critical, priority(1))]);
+        #[rstest]
+        #[case::identical(priority(1), false)]
+        #[case::grown(priority(2), true)]
+        fn reports_change_only_when_losses_differ(#[case] next: LossCount, #[case] changed: bool) {
+            let mut loss = EventLoss::new();
+            loss.apply_report(vec![lost(EVENT_LOG, DeliveryTier::Critical, priority(1))]);
 
-        loss.apply_report(Vec::new());
+            assert_eq!(
+                loss.apply_report(vec![lost(EVENT_LOG, DeliveryTier::Critical, next)]),
+                changed
+            );
+        }
 
-        assert_eq!(loss.total(), 3);
-    }
+        #[test]
+        fn new_report_keeps_display_drops() {
+            let mut loss = EventLoss::new();
+            loss.record_display_dropped(3);
+            loss.apply_report(vec![lost(EVENT_LOG, DeliveryTier::Critical, priority(1))]);
 
-    #[test]
-    fn breakdown_lists_only_the_nonzero_kinds_in_lane_order() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let plain =
-            |count: LossCount| breakdown(&count).replace(crate::test_support::FORMAT_ISOLATES, "");
+            loss.apply_report(Vec::new());
 
-        assert_eq!(
-            [
-                plain(LossCount {
-                    priority_dropped: 1,
-                    bulk_dropped: 0,
-                    skipped: 4,
-                    unwritten: 2,
-                }),
-                plain(LossCount {
-                    priority_dropped: 0,
-                    bulk_dropped: 6,
-                    skipped: 0,
-                    unwritten: 0,
-                }),
-            ],
-            [
-                "1 priority dropped · 4 skipped · 2 not saved",
-                "6 bulk dropped",
-            ]
-        );
-    }
-
-    #[test]
-    fn every_known_consumer_has_a_translated_label_in_each_language() {
-        let known = [
-            TRIGGER_EVALUATOR,
-            EVENT_LOG,
-            CHAT_HISTORY,
-            FOLLOW_KNOWLEDGE,
-            VIEWER_TRACKER,
-            LATEST_VALUES,
-            LATEST_OVERLAYS,
-            RUN_HISTORY,
-            EVENT_TRAIL,
-            UNNAMED_OBSERVER,
-            UI_EVENTS,
-            UI_CHAT_FEED,
-            UI_CHAT_DISPLAY,
-            event_relay_consumer(forge_types::PlatformId::Twitch),
-            event_relay_consumer(forge_types::PlatformId::YouTube),
-            event_relay_consumer(forge_types::PlatformId::Kick),
-        ];
-        for language in [forge_storage::Language::En, forge_storage::Language::Uk] {
-            crate::test_support::install_language(language);
-            for consumer in known {
-                let label = consumer_label(consumer);
-                assert!(
-                    label != consumer.replace('_', " ") && !label.starts_with("event_loss_"),
-                    "{consumer} in {language:?} is labelled {label:?}"
-                );
-            }
+            assert_eq!(loss.total(), 3);
         }
     }
 
-    #[test]
-    fn an_unknown_consumer_is_labelled_by_its_name_with_spaces() {
-        assert_eq!(consumer_label("custom_script_sink"), "custom script sink");
+    mod display_drops {
+        use super::*;
+
+        #[test]
+        fn accumulate_into_own_row() {
+            let mut loss = EventLoss::new();
+            loss.record_display_dropped(2);
+            loss.record_display_dropped(3);
+
+            assert_eq!(
+                loss.rows(),
+                [lost(UI_CHAT_DISPLAY, DeliveryTier::Observer, skipped(5))]
+            );
+        }
+
+        #[test]
+        fn zero_is_no_change_without_row() {
+            let mut loss = EventLoss::new();
+
+            assert_eq!(
+                (loss.record_display_dropped(0), loss.rows().len()),
+                (false, 0)
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::mixed_kinds(
+        LossCount {
+            priority_dropped: 1,
+            bulk_dropped: 0,
+            skipped: 4,
+            unwritten: 2,
+        },
+        "1 priority dropped · 4 skipped · 2 not saved"
+    )]
+    #[case::bulk_only(
+        LossCount {
+            priority_dropped: 0,
+            bulk_dropped: 6,
+            skipped: 0,
+            unwritten: 0,
+        },
+        "6 bulk dropped"
+    )]
+    fn breakdown_lists_nonzero_kinds_in_lane_order(
+        #[case] count: LossCount,
+        #[case] expected: &str,
+    ) {
+        crate::test_support::install_language(forge_storage::Language::En);
+
+        assert_eq!(
+            breakdown(&count).replace(crate::test_support::FORMAT_ISOLATES, ""),
+            expected
+        );
+    }
+
+    mod consumer_label {
+        use super::*;
+
+        #[rstest]
+        fn translates_known_consumer(
+            #[values(forge_storage::Language::En, forge_storage::Language::Uk)]
+            language: forge_storage::Language,
+            #[values(
+                TRIGGER_EVALUATOR,
+                EVENT_LOG,
+                CHAT_HISTORY,
+                FOLLOW_KNOWLEDGE,
+                VIEWER_TRACKER,
+                LATEST_VALUES,
+                LATEST_OVERLAYS,
+                RUN_HISTORY,
+                EVENT_TRAIL,
+                UNNAMED_OBSERVER,
+                UI_EVENTS,
+                UI_CHAT_FEED,
+                UI_CHAT_DISPLAY,
+                event_relay_consumer(forge_types::PlatformId::Twitch),
+                event_relay_consumer(forge_types::PlatformId::YouTube),
+                event_relay_consumer(forge_types::PlatformId::Kick)
+            )]
+            consumer: &str,
+        ) {
+            crate::test_support::install_language(language);
+
+            let label = consumer_label(consumer);
+
+            assert!(
+                label != consumer.replace('_', " ") && !label.starts_with("event_loss_"),
+                "{label:?}"
+            );
+        }
+
+        #[test]
+        fn unknown_consumer_reads_as_spaced_name() {
+            assert_eq!(consumer_label("custom_script_sink"), "custom script sink");
+        }
     }
 }

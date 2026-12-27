@@ -288,380 +288,397 @@ mod tests {
         Event::child_of(EventSource::Twitch, kind, payload, request)
     }
 
-    #[test]
-    fn route_broadcasts_only_when_nothing_or_everything_reachable_is_chosen() {
-        let all = reach(&[T, Y, K], &[T, Y, K]);
-        let youtube_down = reach(&[T, Y, K], &[T, K]);
-        for (reach, effective, expected) in [
-            (&all, vec![], SendRoute::Broadcast),
-            (&all, vec![T], SendRoute::Targeted(vec![T])),
-            (&all, vec![T, Y, K], SendRoute::Broadcast),
-            (&all, vec![T, K], SendRoute::Targeted(vec![T, K])),
-            (&youtube_down, vec![T, Y], SendRoute::Targeted(vec![T])),
-            (&youtube_down, vec![T, Y, K], SendRoute::Broadcast),
-            (&youtube_down, vec![T, K], SendRoute::Broadcast),
-        ] {
+    fn all_up() -> PlatformReach {
+        reach(&[T, Y, K], &[T, Y, K])
+    }
+
+    fn youtube_down() -> PlatformReach {
+        reach(&[T, Y, K], &[T, K])
+    }
+
+    fn twitch_sent(request: EventId) -> Event {
+        answer(
+            ChatSent::KIND,
+            serde_json::json!({ "channel": "twitch", "message": "hi" }),
+            request,
+        )
+    }
+
+    mod reach {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_chosen(all_up(), vec![], SendRoute::Broadcast)]
+        #[case::one_chosen(all_up(), vec![T], SendRoute::Targeted(vec![T]))]
+        #[case::all_chosen(all_up(), vec![T, Y, K], SendRoute::Broadcast)]
+        #[case::two_chosen(all_up(), vec![T, K], SendRoute::Targeted(vec![T, K]))]
+        #[case::chosen_with_disconnected(youtube_down(), vec![T, Y], SendRoute::Targeted(vec![T]))]
+        #[case::all_with_disconnected(youtube_down(), vec![T, Y, K], SendRoute::Broadcast)]
+        #[case::every_reachable_chosen(youtube_down(), vec![T, K], SendRoute::Broadcast)]
+        fn route_broadcasts_only_for_nothing_or_everything_reachable(
+            #[case] reach: PlatformReach,
+            #[case] effective: Vec<PlatformId>,
+            #[case] expected: SendRoute,
+        ) {
+            assert_eq!(reach.route(&effective), expected);
+        }
+
+        #[rstest]
+        #[case::broadcast_skips_disconnected(SendRoute::Broadcast, vec![T, K])]
+        #[case::targeted(SendRoute::Targeted(vec![T]), vec![T])]
+        fn recipients_follow_route(#[case] route: SendRoute, #[case] expected: Vec<PlatformId>) {
+            assert_eq!(youtube_down().recipients(&route), expected);
+        }
+
+        #[test]
+        fn char_limit_ignores_disconnected_platform() {
             assert_eq!(
-                reach.route(&effective),
-                expected,
-                "route for {effective:?} under {reach:?}"
+                reach(&[T, Y], &[T]).char_limit(&[]),
+                Some(max_message_chars(T))
             );
         }
     }
 
-    #[test]
-    fn broadcast_recipients_exclude_enabled_platforms_that_are_not_connected() {
-        let reach = reach(&[T, Y, K], &[T, K]);
+    mod plan_send {
+        use super::*;
 
-        assert_eq!(reach.recipients(&SendRoute::Broadcast), vec![T, K]);
-        assert_eq!(reach.recipients(&SendRoute::Targeted(vec![T])), vec![T]);
-    }
-
-    #[test]
-    fn plan_send_routes_around_disconnected_platforms() {
-        for (label, input, expected) in [
-            (
-                "plan_send_broadcast_skips_a_failed_platform",
-                &[][..],
-                SendRoute::Broadcast,
-            ),
-            (
-                "plan_send_filters_a_targeted_disconnected_platform_out_of_the_recipients",
-                &[T, Y][..],
-                SendRoute::Targeted(vec![T]),
-            ),
-        ] {
+        #[rstest]
+        #[case::broadcast_skips_failed(&[], SendRoute::Broadcast)]
+        #[case::targeted_filters_disconnected(&[T, Y], SendRoute::Targeted(vec![T]))]
+        fn routes_around_disconnected_platform(
+            #[case] input: &[PlatformId],
+            #[case] expected: SendRoute,
+        ) {
             let plan = plan_send("hi", input, &reach(&[T, Y], &[T])).unwrap();
 
-            assert_eq!(plan.route, expected, "{label}");
-            assert_eq!(plan.recipients, vec![T], "{label}");
+            assert_eq!((plan.route, plan.recipients), (expected, vec![T]));
         }
-    }
 
-    #[test]
-    fn plan_send_refuses_when_no_recipient_is_connected() {
-        for (label, target, disconnected, refusal) in [
-            (
-                "plan_send_refuses_a_target_that_is_only_a_disconnected_platform",
-                Y,
-                &[T, Y][..],
-                SendRefusal::NoPlatformConnected,
-            ),
-            (
-                "plan_send_reports_no_platform_enabled_ahead_of_no_platform_connected",
-                T,
-                &[][..],
-                SendRefusal::NoPlatformEnabled,
-            ),
-            (
-                "plan_send_refuses_when_every_enabled_platform_is_disconnected",
-                T,
-                &[T, K][..],
-                SendRefusal::NoPlatformConnected,
-            ),
-        ] {
+        #[rstest]
+        #[case::target_only_disconnected(Y, &[T, Y], SendRefusal::NoPlatformConnected)]
+        #[case::none_enabled_reported_first(T, &[], SendRefusal::NoPlatformEnabled)]
+        #[case::every_enabled_disconnected(T, &[T, K], SendRefusal::NoPlatformConnected)]
+        fn refuses_without_connected_recipient(
+            #[case] target: PlatformId,
+            #[case] enabled: &[PlatformId],
+            #[case] refusal: SendRefusal,
+        ) {
             assert_eq!(
-                plan_send("hi", &[target], &reach(disconnected, &[])),
-                Err(refusal),
-                "{label}"
+                plan_send("hi", &[target], &reach(enabled, &[])),
+                Err(refusal)
             );
         }
-    }
 
-    #[test]
-    fn plan_send_refuses_blank_text_before_checking_platforms() {
-        for text in ["", "   ", "\t\r\n "] {
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::control_whitespace("\t\r\n ")]
+        fn refuses_blank_text_before_checking_platforms(#[case] text: &str) {
             assert_eq!(
                 plan_send(text, &[T], &reach(&[], &[])),
-                Err(SendRefusal::Blank),
-                "text {text:?}"
+                Err(SendRefusal::Blank)
             );
         }
-    }
 
-    #[test]
-    fn plan_send_accepts_text_at_the_limit_and_refuses_one_char_over() {
-        let limit = max_message_chars(T);
-        let twitch_only = reach(&[T], &[T]);
-        for (text, expected) in [
-            ("a".repeat(limit), Ok(limit)),
-            ("ж".repeat(limit), Ok(limit)),
-            (format!("  {}\n", "a".repeat(limit)), Ok(limit)),
-            (
-                "a".repeat(limit + 1),
+        #[rstest]
+        #[case::ascii("a")]
+        #[case::cyrillic("ж")]
+        fn accepts_text_at_limit(#[case] glyph: &str) {
+            let limit = max_message_chars(T);
+
+            let sent = plan_send(&glyph.repeat(limit), &[T], &reach(&[T], &[T]))
+                .map(|plan| plan.message.chars().count());
+
+            assert_eq!(sent, Ok(limit));
+        }
+
+        #[test]
+        fn counts_limit_after_trimming() {
+            let limit = max_message_chars(T);
+            let padded = format!("  {}\n", "a".repeat(limit));
+
+            let sent = plan_send(&padded, &[T], &reach(&[T], &[T]))
+                .map(|plan| plan.message.chars().count());
+
+            assert_eq!(sent, Ok(limit));
+        }
+
+        #[test]
+        fn refuses_text_one_char_over_limit() {
+            let limit = max_message_chars(T);
+
+            assert_eq!(
+                plan_send(&"a".repeat(limit + 1), &[T], &reach(&[T], &[T])),
                 Err(SendRefusal::TooLong {
                     count: limit + 1,
                     limit,
-                }),
-            ),
-        ] {
-            let outcome =
-                plan_send(&text, &[T], &twitch_only).map(|plan| plan.message.chars().count());
-            assert_eq!(outcome, expected, "text of {} chars", text.chars().count());
+                })
+            );
         }
-    }
 
-    #[test]
-    fn plan_send_limit_is_the_tightest_among_the_connected_recipients() {
-        let youtube = max_message_chars(Y);
-        let text = "a".repeat(youtube + 1);
+        #[test]
+        fn broadcast_limit_is_tightest_connected_recipient() {
+            let youtube = max_message_chars(Y);
 
-        assert_eq!(
-            plan_send(&text, &[], &reach(&[T, Y], &[T, Y])),
-            Err(SendRefusal::TooLong {
-                count: youtube + 1,
-                limit: youtube,
-            })
-        );
-        assert!(plan_send(&text, &[T], &reach(&[T, Y, K], &[T, Y, K])).is_ok());
-    }
-
-    #[test]
-    fn a_disconnected_platform_does_not_clamp_the_broadcast_limit() {
-        let text = "a".repeat(max_message_chars(Y) + 1);
-        let youtube_down = reach(&[T, Y], &[T]);
-
-        assert!(plan_send(&text, &[], &youtube_down).is_ok());
-        assert_eq!(youtube_down.char_limit(&[]), Some(max_message_chars(T)));
-    }
-
-    #[test]
-    fn plan_send_carries_the_trimmed_message_and_its_route() {
-        let plan = plan_send("  hello there \n", &[K], &reach(&[T, K], &[T, K])).unwrap();
-
-        assert_eq!(
-            plan,
-            SendPlan {
-                message: "hello there".to_owned(),
-                route: SendRoute::Targeted(vec![K]),
-                recipients: vec![K],
-            }
-        );
-    }
-
-    #[test]
-    fn broadcast_plan_publishes_one_untargeted_operator_request() {
-        let plan = SendPlan {
-            message: "hi all".to_owned(),
-            route: SendRoute::Broadcast,
-            recipients: vec![T, K],
-        };
-
-        let events = plan.request_events(None);
-
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].source, EventSource::Core);
-        assert_eq!(events[0].kind, ChatSendRequest::KIND);
-        assert_eq!(
-            events[0].payload,
-            serde_json::json!({ "message": "hi all", "origin": "operator" })
-        );
-    }
-
-    #[test]
-    fn targeted_plan_publishes_one_operator_request_per_platform_by_wire_id() {
-        let plan = SendPlan {
-            message: "hi".to_owned(),
-            route: SendRoute::Targeted(vec![Y, K]),
-            recipients: vec![Y, K],
-        };
-
-        let events = plan.request_events(None);
-
-        let shapes: Vec<_> = events
-            .iter()
-            .map(|event| (event.source, event.kind.as_str(), event.payload.clone()))
-            .collect();
-        assert_eq!(
-            shapes,
-            vec![
-                (
-                    EventSource::Core,
-                    ChatSendRequest::KIND,
-                    serde_json::json!({ "target": "youtube", "message": "hi", "origin": "operator" })
-                ),
-                (
-                    EventSource::Core,
-                    ChatSendRequest::KIND,
-                    serde_json::json!({ "target": "kick", "message": "hi", "origin": "operator" })
-                ),
-            ]
-        );
-        assert_ne!(events[0].id, events[1].id);
-    }
-
-    #[test]
-    fn delivery_response_maps_only_answers_to_our_requests_from_chat_platforms() {
-        let ours = EventId::new();
-        let foreign = EventId::new();
-        let requests = [ours];
-        let cases = [
-            (
-                Event::new(
-                    EventSource::Twitch,
-                    ChatSent::KIND,
-                    serde_json::json!({ "channel": "twitch", "message": "hi" }),
-                ),
-                None,
-            ),
-            (
-                answer(
-                    ChatSent::KIND,
-                    serde_json::json!({ "channel": "twitch", "message": "hi" }),
-                    foreign,
-                ),
-                None,
-            ),
-            (
-                answer(
-                    ChatSent::KIND,
-                    serde_json::json!({ "channel": "twitch", "message": "hi" }),
-                    ours,
-                ),
-                Some((T, DeliveryResult::Delivered)),
-            ),
-            (
-                answer(
-                    ChatSendFailed::KIND,
-                    serde_json::json!({ "channel": "kick", "error": "slow mode", "delivery": "not_delivered" }),
-                    ours,
-                ),
-                Some((K, DeliveryResult::NotDelivered("slow mode".to_owned()))),
-            ),
-            (
-                answer(
-                    ChatSendFailed::KIND,
-                    serde_json::json!({ "channel": "youtube" }),
-                    ours,
-                ),
-                None,
-            ),
-            (
-                answer(
-                    ChatSent::KIND,
-                    serde_json::json!({ "channel": "obs", "message": "hi" }),
-                    ours,
-                ),
-                None,
-            ),
-            (
-                answer(
-                    ChatSent::KIND,
-                    serde_json::json!({ "channel": "myspace", "message": "hi" }),
-                    ours,
-                ),
-                None,
-            ),
-            (answer(ChatSent::KIND, serde_json::json!({}), ours), None),
-            (
-                answer(
-                    "chat.whisper.sent",
-                    serde_json::json!({ "channel": "twitch", "message": "hi" }),
-                    ours,
-                ),
-                None,
-            ),
-        ];
-
-        for (event, expected) in cases {
             assert_eq!(
-                delivery_response(&event, &requests),
-                expected,
-                "{} {}",
-                event.kind,
-                event.payload
+                plan_send(&"a".repeat(youtube + 1), &[], &reach(&[T, Y], &[T, Y])),
+                Err(SendRefusal::TooLong {
+                    count: youtube + 1,
+                    limit: youtube,
+                })
+            );
+        }
+
+        #[test]
+        fn targeted_limit_ignores_unchosen_recipient() {
+            let text = "a".repeat(max_message_chars(Y) + 1);
+
+            assert!(plan_send(&text, &[T], &all_up()).is_ok());
+        }
+
+        #[test]
+        fn broadcast_limit_ignores_disconnected_platform() {
+            let text = "a".repeat(max_message_chars(Y) + 1);
+
+            assert!(plan_send(&text, &[], &reach(&[T, Y], &[T])).is_ok());
+        }
+
+        #[test]
+        fn carries_trimmed_message_with_route() {
+            let plan = plan_send("  hello there \n", &[K], &reach(&[T, K], &[T, K])).unwrap();
+
+            assert_eq!(
+                plan,
+                SendPlan {
+                    message: "hello there".to_owned(),
+                    route: SendRoute::Targeted(vec![K]),
+                    recipients: vec![K],
+                }
             );
         }
     }
 
-    #[test]
-    fn a_failure_takes_its_delivery_class_from_the_delivery_field_not_the_cause_text() {
-        let request = EventId::new();
-        for (error, delivery, expected) in [
-            (
-                "timed out waiting for confirmation",
-                "not_delivered",
-                DeliveryResult::NotDelivered("timed out waiting for confirmation".to_owned()),
+    mod request_events {
+        use super::*;
+
+        #[test]
+        fn broadcast_is_one_untargeted_operator_request() {
+            let plan = SendPlan {
+                message: "hi all".to_owned(),
+                route: SendRoute::Broadcast,
+                recipients: vec![T, K],
+            };
+
+            let shapes: Vec<_> = plan
+                .request_events(None)
+                .iter()
+                .map(|event| (event.source, event.kind.clone(), event.payload.clone()))
+                .collect();
+
+            assert_eq!(
+                shapes,
+                vec![(
+                    EventSource::Core,
+                    ChatSendRequest::KIND.to_owned(),
+                    serde_json::json!({ "message": "hi all", "origin": "operator" })
+                )]
+            );
+        }
+
+        fn targeted_events() -> Vec<Event> {
+            SendPlan {
+                message: "hi".to_owned(),
+                route: SendRoute::Targeted(vec![Y, K]),
+                recipients: vec![Y, K],
+            }
+            .request_events(None)
+        }
+
+        #[test]
+        fn targeted_is_one_operator_request_per_platform_by_wire_id() {
+            let shapes: Vec<_> = targeted_events()
+                .iter()
+                .map(|event| (event.source, event.kind.clone(), event.payload.clone()))
+                .collect();
+
+            assert_eq!(
+                shapes,
+                vec![
+                    (
+                        EventSource::Core,
+                        ChatSendRequest::KIND.to_owned(),
+                        serde_json::json!({ "target": "youtube", "message": "hi", "origin": "operator" })
+                    ),
+                    (
+                        EventSource::Core,
+                        ChatSendRequest::KIND.to_owned(),
+                        serde_json::json!({ "target": "kick", "message": "hi", "origin": "operator" })
+                    ),
+                ]
+            );
+        }
+
+        #[test]
+        fn targeted_requests_get_distinct_ids() {
+            let events = targeted_events();
+
+            assert_ne!(events[0].id, events[1].id);
+        }
+    }
+
+    mod delivery_response {
+        use super::*;
+
+        fn ours() -> EventId {
+            "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+                .parse()
+                .expect("valid event id")
+        }
+
+        #[rstest]
+        #[case::sent(twitch_sent(ours()), Some((T, DeliveryResult::Delivered)))]
+        #[case::failed(
+            answer(
+                ChatSendFailed::KIND,
+                serde_json::json!({ "channel": "kick", "error": "slow mode", "delivery": "not_delivered" }),
+                ours(),
             ),
-            (
-                "banned from chat",
-                "unconfirmed",
-                DeliveryResult::Unconfirmed,
+            Some((K, DeliveryResult::NotDelivered("slow mode".to_owned())))
+        )]
+        #[case::uncaused(
+            Event::new(
+                EventSource::Twitch,
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "twitch", "message": "hi" }),
             ),
-        ] {
+            None
+        )]
+        #[case::foreign_request(twitch_sent(EventId::new()), None)]
+        #[case::failed_without_error(
+            answer(ChatSendFailed::KIND, serde_json::json!({ "channel": "youtube" }), ours()),
+            None
+        )]
+        #[case::non_chat_channel(
+            answer(ChatSent::KIND, serde_json::json!({ "channel": "obs", "message": "hi" }), ours()),
+            None
+        )]
+        #[case::unknown_channel(
+            answer(
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "myspace", "message": "hi" }),
+                ours(),
+            ),
+            None
+        )]
+        #[case::empty_payload(answer(ChatSent::KIND, serde_json::json!({}), ours()), None)]
+        #[case::whisper_kind(
+            answer(
+                "chat.whisper.sent",
+                serde_json::json!({ "channel": "twitch", "message": "hi" }),
+                ours(),
+            ),
+            None
+        )]
+        fn maps_only_answers_to_own_requests_from_chat_platforms(
+            #[case] event: Event,
+            #[case] expected: Option<(PlatformId, DeliveryResult)>,
+        ) {
+            assert_eq!(delivery_response(&event, &[ours()]), expected);
+        }
+
+        #[rstest]
+        #[case::not_delivered(
+            "timed out waiting for confirmation",
+            "not_delivered",
+            DeliveryResult::NotDelivered("timed out waiting for confirmation".to_owned())
+        )]
+        #[case::unconfirmed("banned from chat", "unconfirmed", DeliveryResult::Unconfirmed)]
+        fn failure_class_comes_from_delivery_field_not_cause_text(
+            #[case] error: &str,
+            #[case] delivery: &str,
+            #[case] expected: DeliveryResult,
+        ) {
             let event = answer(
                 ChatSendFailed::KIND,
                 serde_json::json!({ "channel": "kick", "error": error, "delivery": delivery }),
-                request,
+                ours(),
             );
 
-            assert_eq!(
-                delivery_response(&event, &[request]),
-                Some((K, expected)),
-                "{error:?} marked {delivery}"
-            );
+            assert_eq!(delivery_response(&event, &[ours()]), Some((K, expected)));
         }
     }
 
-    #[test]
-    fn record_keeps_the_first_answer_per_recipient() {
-        let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
+    mod report {
+        use super::*;
 
-        let first = report.record(T, DeliveryResult::NotDelivered("boom".to_owned()));
-        let second = report.record(T, DeliveryResult::Delivered);
+        #[test]
+        fn record_keeps_first_answer_per_recipient() {
+            let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
 
-        assert_eq!((first, second), (true, false));
-        assert_eq!(
-            report.results,
-            vec![(T, DeliveryResult::NotDelivered("boom".to_owned()))]
-        );
-    }
+            let first = report.record(T, DeliveryResult::NotDelivered("boom".to_owned()));
+            let second = report.record(T, DeliveryResult::Delivered);
 
-    #[test]
-    fn record_ignores_platforms_that_were_not_recipients() {
-        let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
+            assert_eq!(
+                (first, second, report.results),
+                (
+                    true,
+                    false,
+                    vec![(T, DeliveryResult::NotDelivered("boom".to_owned()))]
+                )
+            );
+        }
 
-        assert!(!report.record(K, DeliveryResult::Delivered));
-        assert_eq!(report.results, vec![(T, DeliveryResult::NoResponse)]);
-    }
+        #[test]
+        fn record_ignores_non_recipient() {
+            let mut report = SendReport::unanswered("hi".to_owned(), &[T]);
 
-    #[test]
-    fn a_report_settles_only_once_every_recipient_answered() {
-        let mut report = SendReport::unanswered("hi".to_owned(), &[T, K]);
-        let mut settled = vec![report.is_settled()];
+            let recorded = report.record(K, DeliveryResult::Delivered);
 
-        report.record(T, DeliveryResult::Delivered);
-        settled.push(report.is_settled());
-        report.record(K, DeliveryResult::NotDelivered("x".to_owned()));
-        settled.push(report.is_settled());
+            assert_eq!(
+                (recorded, report.results),
+                (false, vec![(T, DeliveryResult::NoResponse)])
+            );
+        }
 
-        assert_eq!(settled, vec![false, false, true]);
-    }
+        #[test]
+        fn settles_only_once_every_recipient_answered() {
+            let mut report = SendReport::unanswered("hi".to_owned(), &[T, K]);
+            let mut settled = vec![report.is_settled()];
 
-    #[test]
-    fn problems_list_every_recipient_that_did_not_deliver() {
-        let mut report = SendReport::unanswered("hi".to_owned(), &[T, Y, K]);
-        report.record(T, DeliveryResult::Delivered);
-        report.record(K, DeliveryResult::NotDelivered("banned".to_owned()));
+            report.record(T, DeliveryResult::Delivered);
+            settled.push(report.is_settled());
+            report.record(K, DeliveryResult::NotDelivered("x".to_owned()));
+            settled.push(report.is_settled());
 
-        let problems: Vec<_> = report.problems().cloned().collect();
+            assert_eq!(settled, vec![false, false, true]);
+        }
 
-        assert!(report.any_delivered());
-        assert_eq!(
-            problems,
-            vec![
-                (Y, DeliveryResult::NoResponse),
-                (K, DeliveryResult::NotDelivered("banned".to_owned())),
-            ]
-        );
-    }
+        #[test]
+        fn problems_list_every_undelivered_recipient() {
+            let mut report = SendReport::unanswered("hi".to_owned(), &[T, Y, K]);
+            report.record(T, DeliveryResult::Delivered);
+            report.record(K, DeliveryResult::NotDelivered("banned".to_owned()));
 
-    #[test]
-    fn any_delivered_is_false_when_nothing_landed() {
-        let mut report = SendReport::unanswered("hi".to_owned(), &[T, K]);
-        report.record(T, DeliveryResult::NotDelivered("x".to_owned()));
+            let problems: Vec<_> = report.problems().cloned().collect();
 
-        assert!(!report.any_delivered());
+            assert_eq!(
+                problems,
+                vec![
+                    (Y, DeliveryResult::NoResponse),
+                    (K, DeliveryResult::NotDelivered("banned".to_owned())),
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::one_landed(DeliveryResult::Delivered, true)]
+        #[case::nothing_landed(DeliveryResult::NotDelivered("x".to_owned()), false)]
+        fn any_delivered_follows_answers(#[case] twitch: DeliveryResult, #[case] expected: bool) {
+            let mut report = SendReport::unanswered("hi".to_owned(), &[T, K]);
+            report.record(T, twitch);
+
+            assert_eq!(report.any_delivered(), expected);
+        }
     }
 
     fn bus() -> Arc<EventBus> {
@@ -671,66 +688,70 @@ mod tests {
         )
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn collect_delivery_returns_as_soon_as_every_recipient_answered() {
-        let bus = bus();
-        let request = EventId::new();
-        let subscription = bus.subscribe();
-        bus.publish(answer(
-            ChatSent::KIND,
-            serde_json::json!({ "channel": "twitch", "message": "hi" }),
-            request,
-        ));
-        bus.publish(answer(
-            ChatSendFailed::KIND,
-            serde_json::json!({ "channel": "kick", "error": "x" }),
-            request,
-        ));
-        let started = tokio::time::Instant::now();
+    mod collect_delivery {
+        use super::*;
 
-        let report = collect_delivery(
-            subscription,
-            vec![request],
-            SendReport::unanswered("hi".to_owned(), &[T, K]),
-            LONG_WAIT,
-        )
-        .await;
+        #[tokio::test(start_paused = true)]
+        async fn collect_delivery_returns_as_soon_as_every_recipient_answered() {
+            let bus = bus();
+            let request = EventId::new();
+            let subscription = bus.subscribe();
+            bus.publish(answer(
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "twitch", "message": "hi" }),
+                request,
+            ));
+            bus.publish(answer(
+                ChatSendFailed::KIND,
+                serde_json::json!({ "channel": "kick", "error": "x" }),
+                request,
+            ));
+            let started = tokio::time::Instant::now();
 
-        assert!(report.is_settled());
-        assert!(started.elapsed() < LONG_WAIT);
-    }
+            let report = collect_delivery(
+                subscription,
+                vec![request],
+                SendReport::unanswered("hi".to_owned(), &[T, K]),
+                LONG_WAIT,
+            )
+            .await;
 
-    #[tokio::test(start_paused = true)]
-    async fn collect_delivery_marks_silent_recipients_as_no_response_at_the_deadline() {
-        let bus = bus();
-        let request = EventId::new();
-        let subscription = bus.subscribe();
-        bus.publish(answer(
-            ChatSent::KIND,
-            serde_json::json!({ "channel": "twitch", "message": "hi" }),
-            request,
-        ));
-        bus.publish(answer(
-            ChatSent::KIND,
-            serde_json::json!({ "channel": "kick", "message": "hi" }),
-            EventId::new(),
-        ));
+            assert!(report.is_settled());
+            assert!(started.elapsed() < LONG_WAIT);
+        }
 
-        let report = collect_delivery(
-            subscription,
-            vec![request],
-            SendReport::unanswered("hi".to_owned(), &[T, K]),
-            Duration::from_millis(50),
-        )
-        .await;
+        #[tokio::test(start_paused = true)]
+        async fn collect_delivery_marks_silent_recipients_as_no_response_at_the_deadline() {
+            let bus = bus();
+            let request = EventId::new();
+            let subscription = bus.subscribe();
+            bus.publish(answer(
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "twitch", "message": "hi" }),
+                request,
+            ));
+            bus.publish(answer(
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "kick", "message": "hi" }),
+                EventId::new(),
+            ));
 
-        assert_eq!(
-            report.results,
-            vec![
-                (T, DeliveryResult::Delivered),
-                (K, DeliveryResult::NoResponse)
-            ]
-        );
+            let report = collect_delivery(
+                subscription,
+                vec![request],
+                SendReport::unanswered("hi".to_owned(), &[T, K]),
+                Duration::from_millis(50),
+            )
+            .await;
+
+            assert_eq!(
+                report.results,
+                vec![
+                    (T, DeliveryResult::Delivered),
+                    (K, DeliveryResult::NoResponse)
+                ]
+            );
+        }
     }
 
     fn plan(route: SendRoute) -> SendPlan {

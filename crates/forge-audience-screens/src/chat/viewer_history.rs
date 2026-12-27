@@ -506,7 +506,6 @@ impl Render for ViewerHistory {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -519,6 +518,7 @@ mod tests {
     };
     use forge_types::{ChatSegment, EventId, ModerationMarks, PlatformId, UnifiedChatRow};
     use gpui::{AppContext as _, Entity, TestAppContext};
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::{
@@ -710,153 +710,27 @@ mod tests {
             .collect()
     }
 
-    #[gpui::test]
-    fn a_viewer_with_an_id_shows_stored_and_live_lines_newest_first_without_duplicates(
+    fn failing_first_page(
         cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let repo = repo_serving(vec![(
-            ANN,
-            vec![stored("m3", 30, ANN), stored("m1", 10, ANN)],
-        )]);
-        let live = vec![
-            line("m1", 10, ANN),
-            line("b9", 40, BOB),
-            line("m5", 50, ANN),
-        ];
-        let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, live);
-
-        settle(cx, &rt);
-
-        assert_eq!(loaded_ids(cx, &history), ["m5", "m3", "m1"]);
-    }
-
-    #[gpui::test]
-    fn a_viewer_known_only_by_name_shows_their_live_lines_without_a_storage_query(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let by_name: Author = (PlatformId::Twitch, None, "ann");
-        let (_feed, history) = mount_history(
-            cx,
-            &rt,
-            key_of(by_name),
-            MockChatHistoryRepo::new(),
-            vec![line("n1", 10, by_name), line("m1", 20, ANN)],
-        );
-
-        settle(cx, &rt);
-
-        assert_eq!(loaded_ids(cx, &history), ["n1"]);
-    }
-
-    #[gpui::test]
-    fn a_failed_load_shows_the_failed_state(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut repo = MockChatHistoryRepo::new();
-        repo.expect_author_page().returning(|_, _, _| {
-            Err(StorageError::Connection {
-                reason: "closed".into(),
-            })
-        });
-        let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, vec![line("m1", 10, ANN)]);
-
-        settle(cx, &rt);
-
-        assert!(matches!(state(cx, &history), HistoryState::Failed));
-    }
-
-    #[gpui::test]
-    fn retrying_a_failed_first_page_asks_storage_again(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counted = std::sync::Arc::clone(&asked);
+        rt: &tokio::runtime::Runtime,
+    ) -> (Entity<ViewerHistory>, Arc<AtomicUsize>) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&asked);
         let mut repo = MockChatHistoryRepo::new();
         repo.expect_author_page().returning(move |_, _, _| {
-            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            counted.fetch_add(1, Ordering::SeqCst);
             Err(StorageError::Connection {
                 reason: "closed".into(),
             })
         });
-        let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, vec![line("m1", 10, ANN)]);
-        settle(cx, &rt);
-
-        history.update(cx, |history, cx| history.retry_first_page(cx));
-        assert!(matches!(state(cx, &history), HistoryState::Loading));
-        settle(cx, &rt);
-
-        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert!(matches!(state(cx, &history), HistoryState::Failed));
+        let (_feed, history) = mount_history(cx, rt, key_of(ANN), repo, vec![line("m1", 10, ANN)]);
+        settle(cx, rt);
+        (history, asked)
     }
 
-    #[gpui::test]
-    fn lines_the_viewer_sends_while_open_are_added_once_newest_first(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let repo = repo_serving(vec![(ANN, vec![])]);
-        let (feed, history) = mount_history(cx, &rt, key_of(ANN), repo, vec![line("", 10, ANN)]);
-        settle(cx, &rt);
-
-        feed_and_absorb(cx, &feed, &history, |feed| {
-            feed.push(line("m2", 20, ANN));
-            feed.push(line("b3", 30, BOB));
-        });
-
-        assert_eq!(loaded_ids(cx, &history), ["m2", ""]);
-    }
-
-    #[gpui::test]
-    fn a_line_moderated_in_the_feed_while_open_dims_in_the_history(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let repo = repo_serving(vec![(ANN, vec![])]);
-        let (feed, history) = mount_history(
-            cx,
-            &rt,
-            key_of(ANN),
-            repo,
-            vec![line("m1", 10, ANN), line("m2", 20, ANN)],
-        );
-        settle(cx, &rt);
-
-        feed_and_absorb(cx, &feed, &history, |feed| {
-            feed.mark_deleted(ANN.0, "m1");
-        });
-
-        assert_eq!(loaded_moderated_ids(cx, &history), ["m1"]);
-    }
-
-    #[gpui::test]
-    fn a_stored_line_already_moderated_in_the_feed_loads_dimmed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let repo = repo_serving(vec![(
-            ANN,
-            vec![stored("m2", 20, ANN), stored("m1", 10, ANN)],
-        )]);
-        let mut moderated = line("m1", 10, ANN);
-        moderated.moderated = true;
-        let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, vec![moderated]);
-
-        settle(cx, &rt);
-
-        assert_eq!(loaded_moderated_ids(cx, &history), ["m1"]);
-    }
-
-    #[test]
-    fn moderated_ids_by_collects_only_the_viewers_moderated_lines_that_carry_an_id() {
-        let moderated = |mut message: ChatMessage| {
-            message.moderated = true;
-            message
-        };
-        let feed = feed_of(vec![
-            moderated(line("m1", 1, ANN)),
-            line("m2", 2, ANN),
-            moderated(line("b1", 3, BOB)),
-            moderated(line("", 4, ANN)),
-            moderated(line("y1", 5, (PlatformId::YouTube, Some("42"), "ann"))),
-        ]);
-
-        let found = moderated_ids_by(&feed, &key_of(ANN));
-
-        assert_eq!(found, HashSet::from(["m1".into()]));
+    fn moderated(mut message: ChatMessage) -> ChatMessage {
+        message.moderated = true;
+        message
     }
 
     fn chatter(ix: usize, viewer_id: &str) -> ChatMessage {
@@ -906,191 +780,8 @@ mod tests {
         });
     }
 
-    #[gpui::test]
-    fn opening_the_history_shows_a_dialog_for_that_viewer(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (repo, _queries) = counting_repo();
-        let (feed, view) = mount_with_chat_history(cx, &rt, repo);
-        push_each(cx, &feed, vec![chatter(0, "10"), chatter(1, "11")]);
-
-        open_history_for(cx, &view, "10");
-        settle(cx, &rt);
-
-        assert_eq!(dialog_viewer(cx, &view), Some(viewer("10")));
-    }
-
-    #[gpui::test]
-    fn opening_the_history_queries_storage_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (repo, queries) = counting_repo();
-        let (feed, view) = mount_with_chat_history(cx, &rt, repo);
-        push_each(cx, &feed, vec![chatter(0, "10")]);
-
-        open_history_for(cx, &view, "10");
-        settle(cx, &rt);
-
-        assert_eq!(queries.load(Ordering::SeqCst), 1);
-    }
-
-    #[gpui::test]
-    fn no_storage_query_happens_while_the_history_dialog_is_closed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (repo, queries) = counting_repo();
-        let (feed, view) = mount_with_chat_history(cx, &rt, repo);
-
-        push_each(cx, &feed, vec![chatter(0, "10"), chatter(1, "11")]);
-        view.update(cx, |view, cx| {
-            view.drawer
-                .update(cx, |drawer, cx| drawer.open_viewer(viewer("10"), cx))
-        });
-        view.update(cx, |view, cx| {
-            view.drawer
-                .update(cx, |drawer, cx| drawer.open_viewer(viewer("11"), cx))
-        });
-        push_each(cx, &feed, vec![chatter(2, "12")]);
-        settle(cx, &rt);
-
-        assert_eq!(
-            (queries.load(Ordering::SeqCst), dialog_viewer(cx, &view)),
-            (0, None)
-        );
-    }
-
-    #[gpui::test]
-    fn dismissing_the_history_dialog_closes_it_and_drops_the_history(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (repo, _queries) = counting_repo();
-        let (feed, view) = mount_with_chat_history(cx, &rt, repo);
-        push_each(cx, &feed, vec![chatter(0, "10")]);
-        open_history_for(cx, &view, "10");
-        settle(cx, &rt);
-        let dialog = open_dialog(cx, &view).unwrap();
-        let released = dialog.downgrade();
-
-        dialog.update(cx, |history, cx| history.dismiss(cx));
-        drop(dialog);
-        cx.run_until_parked();
-
-        assert_eq!(
-            (
-                open_dialog(cx, &view).is_none(),
-                released.upgrade().is_none()
-            ),
-            (true, true)
-        );
-    }
-
-    #[gpui::test]
-    fn the_open_history_stays_on_its_viewer_when_the_card_shows_someone_else(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (repo, queries) = counting_repo();
-        let (feed, view) = mount_with_chat_history(cx, &rt, repo);
-        push_each(cx, &feed, vec![chatter(0, "10")]);
-        open_history_for(cx, &view, "10");
-        settle(cx, &rt);
-
-        view.update(cx, |view, cx| {
-            view.drawer
-                .update(cx, |drawer, cx| drawer.open_viewer(viewer("11"), cx))
-        });
-        push_each(cx, &feed, vec![chatter(1, "11")]);
-        settle(cx, &rt);
-
-        assert_eq!(
-            (dialog_viewer(cx, &view), queries.load(Ordering::SeqCst)),
-            (Some(viewer("10")), 1)
-        );
-    }
-
     fn rows(unsaved: usize, total: usize) -> ListedRows {
         ListedRows { unsaved, total }
-    }
-
-    #[test]
-    fn row_change_splices_only_newest_unsaved_lines_onto_a_listed_history() {
-        let cases = [
-            (
-                "nothing listed yet",
-                rows(0, 0),
-                rows(0, 0),
-                RowChange::Same,
-            ),
-            ("unchanged", rows(1, 5), rows(1, 5), RowChange::Same),
-            (
-                "new live lines",
-                rows(0, 5),
-                rows(2, 7),
-                RowChange::NewestAdded(2),
-            ),
-            ("first fill", rows(0, 0), rows(2, 2), RowChange::Rebuilt),
-            (
-                "lines flushed into storage",
-                rows(2, 7),
-                rows(0, 7),
-                RowChange::Rebuilt,
-            ),
-            (
-                "count settled lower",
-                rows(0, 130),
-                rows(0, 100),
-                RowChange::Rebuilt,
-            ),
-            (
-                "stored count grew",
-                rows(0, 5),
-                rows(1, 7),
-                RowChange::Rebuilt,
-            ),
-            (
-                "unsaved line dropped",
-                rows(1, 5),
-                rows(0, 6),
-                RowChange::Rebuilt,
-            ),
-        ];
-        for (name, before, after, expected) in cases {
-            assert_eq!(row_change(before, after), expected, "{name}");
-        }
-    }
-
-    #[test]
-    fn history_rows_run_from_the_newest_unsaved_line_into_the_stored_rows() {
-        let unsaved = [line("u1", 30, ANN), line("u2", 40, ANN)];
-        let stored = [line("s2", 20, ANN), line("s1", 10, ANN)];
-        let cases: [(&[ChatMessage], &[&str]); 2] =
-            [(&unsaved, &["u2", "u1", "s2", "s1"]), (&[], &["s2", "s1"])];
-        for (unsaved, expected) in cases {
-            let listed: Vec<String> = (0..expected.len() + 1)
-                .map_while(|ix| history_row(ix, unsaved, &stored))
-                .map(|message| message.id.to_string())
-                .collect();
-            assert_eq!(listed, expected);
-        }
-    }
-
-    #[test]
-    fn settled_tally_matches_the_loaded_rows_only_once_storage_has_no_older_page() {
-        let tally = ChatAuthorTally {
-            messages: 130,
-            newest_at: Some(OffsetDateTime::from_unix_timestamp(10).unwrap()),
-        };
-        for (loaded, exhausted, expected) in [
-            (100, true, 100),
-            (130, true, 130),
-            (100, false, 130),
-            (0, true, 0),
-        ] {
-            assert_eq!(
-                settled_tally(tally, loaded, exhausted),
-                ChatAuthorTally {
-                    messages: expected,
-                    ..tally
-                },
-                "loaded={loaded} exhausted={exhausted}"
-            );
-        }
     }
 
     struct PagedStore {
@@ -1220,134 +911,42 @@ mod tests {
         (tile_count(cx, view), shown(cx, history).len() as u64)
     }
 
-    #[gpui::test]
-    fn the_tile_matches_the_rows_the_dialog_scrolls_through_past_one_page_ignoring_events(
+    fn grown_store_with_open_history(
         cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let store = PagedStore {
-            rows: stored_newest_first(130),
-            kept: Arc::new(AtomicUsize::new(130)),
-        };
-        let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
-        push_each(
-            cx,
-            &feed,
-            vec![line("s0", 1_000, ANN), event_by("cheer", 2_000, ANN)],
-        );
-        run_viewer_refresh(cx, &rt, &view);
-        let history = open_ann_history(cx, &rt, &view);
-
-        scroll_to_the_end(cx, &rt, &history);
-
-        assert_eq!(tile_and_dialog_rows(cx, &view, &history), (130, 130));
-    }
-
-    #[gpui::test]
-    fn the_tile_matches_the_dialog_rows_with_unsaved_live_lines_newer_than_storage(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let store = PagedStore {
-            rows: stored_newest_first(2),
-            kept: Arc::new(AtomicUsize::new(2)),
-        };
-        let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
-        push_each(
-            cx,
-            &feed,
-            vec![
-                line("s0", 1_000, ANN),
-                line("live1", 2_000, ANN),
-                event_by("sub", 2_500, ANN),
-                line("live2", 3_000, ANN),
-            ],
-        );
-        run_viewer_refresh(cx, &rt, &view);
-        let history = open_ann_history(cx, &rt, &view);
-
-        scroll_to_the_end(cx, &rt, &history);
-
-        assert_eq!(tile_and_dialog_rows(cx, &view, &history), (4, 4));
-    }
-
-    #[gpui::test]
-    fn the_tile_settles_to_the_dialog_rows_when_retention_prunes_rows_mid_scroll(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let kept = Arc::new(AtomicUsize::new(130));
-        let store = PagedStore {
-            rows: stored_newest_first(130),
-            kept: Arc::clone(&kept),
-        };
-        let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
-        push_each(
-            cx,
-            &feed,
-            vec![line("s0", 1_000, ANN), line("live", 2_000, ANN)],
-        );
-        run_viewer_refresh(cx, &rt, &view);
-        let history = open_ann_history(cx, &rt, &view);
-
-        kept.store(HISTORY_PAGE_SIZE, Ordering::SeqCst);
-        scroll_to_the_end(cx, &rt, &history);
-
-        assert_eq!(
-            tile_and_dialog_rows(cx, &view, &history),
-            (HISTORY_PAGE_SIZE as u64 + 1, HISTORY_PAGE_SIZE as u64 + 1)
-        );
-    }
-
-    #[gpui::test]
-    fn the_tile_holds_its_count_while_the_dialog_is_open_and_follows_storage_after_close(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
+        rt: &tokio::runtime::Runtime,
+    ) -> (Entity<ChatView>, Entity<ViewerHistory>) {
         let kept = Arc::new(AtomicUsize::new(5));
         let store = PagedStore {
             rows: stored_newest_first(9),
             kept: Arc::clone(&kept),
         };
-        let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
+        let (feed, view) = mount_with_chat_history(cx, rt, store.into_repo());
         push_each(cx, &feed, vec![line("s0", 1_000, ANN)]);
-        run_viewer_refresh(cx, &rt, &view);
-        let history = open_ann_history(cx, &rt, &view);
-
+        run_viewer_refresh(cx, rt, &view);
+        let history = open_ann_history(cx, rt, &view);
         kept.store(9, Ordering::SeqCst);
-        run_viewer_refresh(cx, &rt, &view);
-        let while_open = tile_and_dialog_rows(cx, &view, &history);
-        history.update(cx, |history, cx| history.dismiss(cx));
-        drop(history);
-        run_viewer_refresh(cx, &rt, &view);
-
-        assert_eq!((while_open, tile_count(cx, &view)), ((5, 5), 9));
+        run_viewer_refresh(cx, rt, &view);
+        (view, history)
     }
 
-    #[gpui::test]
-    fn the_tile_stays_put_on_a_quiet_feed_and_follows_storage_once_the_feed_moves(
+    fn grown_store_on_quiet_feed(
         cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
+        rt: &tokio::runtime::Runtime,
+    ) -> Entity<ChatView> {
         let kept = Arc::new(AtomicUsize::new(5));
         let store = PagedStore {
             rows: stored_newest_first(9),
             kept: Arc::clone(&kept),
         };
-        let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
+        let (feed, view) = mount_with_chat_history(cx, rt, store.into_repo());
         push_each(cx, &feed, vec![line("s0", 1_000, ANN)]);
-        run_viewer_refresh(cx, &rt, &view);
+        run_viewer_refresh(cx, rt, &view);
         cx.executor().advance_clock(VIEWER_REFRESH);
-        settle(cx, &rt);
-
+        settle(cx, rt);
         kept.store(9, Ordering::SeqCst);
         cx.executor().advance_clock(VIEWER_REFRESH * 3);
-        settle(cx, &rt);
-        let quiet = tile_count(cx, &view);
-
-        run_viewer_refresh(cx, &rt, &view);
-
-        assert_eq!((quiet, tile_count(cx, &view)), (5, 9));
+        settle(cx, rt);
+        view
     }
 
     struct FlakyOlderPages {
@@ -1409,77 +1008,15 @@ mod tests {
             .count()
     }
 
-    #[gpui::test]
-    fn a_failed_older_page_keeps_the_loaded_rows_and_settles_the_tile_to_them(
+    fn retried_older_page(
         cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-
-        let (view, history, _flaky) = open_with_a_failing_older_page(cx, &rt);
-
-        let (older_failed, state) =
-            history.read_with(cx, |history, _| (history.older_failed, history.state));
-        assert_eq!(
-            (
-                state,
-                older_failed,
-                tile_and_dialog_rows(cx, &view, &history)
-            ),
-            (
-                HistoryState::Loaded,
-                true,
-                (HISTORY_PAGE_SIZE as u64, HISTORY_PAGE_SIZE as u64)
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_older_page_is_not_requested_again_until_retried(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (_view, history, flaky) = open_with_a_failing_older_page(cx, &rt);
-        let failed_requests = older_requests(&flaky);
-
-        for _ in 0..3 {
-            history.update(cx, |history, cx| {
-                history.on_scrolled(history.listed.total, cx);
-            });
-            settle(cx, &rt);
-        }
-
-        let wants_more = history.read_with(cx, |history, _| history.wants_more());
-        assert_eq!(
-            (failed_requests, older_requests(&flaky), wants_more),
-            (1, 1, false)
-        );
-    }
-
-    #[gpui::test]
-    fn retrying_a_failed_older_page_asks_the_same_cursor_and_restores_the_full_tally(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (view, history, flaky) = open_with_a_failing_older_page(cx, &rt);
+        rt: &tokio::runtime::Runtime,
+    ) -> (Entity<ChatView>, Entity<ViewerHistory>, FlakyOlderPages) {
+        let (view, history, flaky) = open_with_a_failing_older_page(cx, rt);
         flaky.fail_older.store(false, Ordering::SeqCst);
-
         history.update(cx, |history, cx| history.retry_older(cx));
-        settle(cx, &rt);
-
-        let asked = flaky.asked.lock().unwrap().clone();
-        let older_failed = history.read_with(cx, |history, _| history.older_failed);
-        assert_eq!(
-            (
-                asked[asked.len() - 2],
-                asked[asked.len() - 1],
-                older_failed,
-                tile_and_dialog_rows(cx, &view, &history)
-            ),
-            (
-                Some(ChatHistoryCursor(HISTORY_PAGE_SIZE as i64)),
-                Some(ChatHistoryCursor(HISTORY_PAGE_SIZE as i64)),
-                false,
-                (HISTORY_PAGE_SIZE as u64 + 30, HISTORY_PAGE_SIZE as u64 + 30)
-            )
-        );
+        settle(cx, rt);
+        (view, history, flaky)
     }
 
     fn erase_platform(cx: &mut TestAppContext, view: &Entity<ChatView>, platform_id: PlatformId) {
@@ -1512,29 +1049,536 @@ mod tests {
         view
     }
 
-    #[gpui::test]
-    fn erasing_the_viewers_platform_closes_their_card_and_history_dialog(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = open_card_and_history(cx, &rt);
+    mod load {
+        use super::*;
 
-        erase_platform(cx, &view, PlatformId::Twitch);
+        #[gpui::test]
+        fn merges_stored_with_live_lines_newest_first_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let repo = repo_serving(vec![(
+                ANN,
+                vec![stored("m3", 30, ANN), stored("m1", 10, ANN)],
+            )]);
+            let live = vec![
+                line("m1", 10, ANN),
+                line("b9", 40, BOB),
+                line("m5", 50, ANN),
+            ];
+            let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, live);
 
-        assert_eq!(
-            (selected(cx, &view), dialog_viewer(cx, &view)),
-            (None, None)
-        );
+            settle(cx, &rt);
+
+            assert_eq!(loaded_ids(cx, &history), ["m5", "m3", "m1"]);
+        }
+
+        #[gpui::test]
+        fn name_only_viewer_shows_live_lines_without_storage_query(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let by_name: Author = (PlatformId::Twitch, None, "ann");
+            let (_feed, history) = mount_history(
+                cx,
+                &rt,
+                key_of(by_name),
+                MockChatHistoryRepo::new(),
+                vec![line("n1", 10, by_name), line("m1", 20, ANN)],
+            );
+
+            settle(cx, &rt);
+
+            assert_eq!(loaded_ids(cx, &history), ["n1"]);
+        }
+
+        #[gpui::test]
+        fn failure_shows_failed_state(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let mut repo = MockChatHistoryRepo::new();
+            repo.expect_author_page().returning(|_, _, _| {
+                Err(StorageError::Connection {
+                    reason: "closed".into(),
+                })
+            });
+            let (_feed, history) =
+                mount_history(cx, &rt, key_of(ANN), repo, vec![line("m1", 10, ANN)]);
+
+            settle(cx, &rt);
+
+            assert!(matches!(state(cx, &history), HistoryState::Failed));
+        }
+
+        #[gpui::test]
+        fn retry_shows_loading(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (history, _asked) = failing_first_page(cx, &rt);
+
+            history.update(cx, |history, cx| history.retry_first_page(cx));
+
+            assert!(matches!(state(cx, &history), HistoryState::Loading));
+        }
+
+        #[gpui::test]
+        fn retry_asks_storage_again(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (history, asked) = failing_first_page(cx, &rt);
+
+            history.update(cx, |history, cx| history.retry_first_page(cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                (
+                    asked.load(Ordering::SeqCst),
+                    matches!(state(cx, &history), HistoryState::Failed)
+                ),
+                (2, true)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn erasing_another_platform_keeps_the_viewers_card_and_history_dialog(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = open_card_and_history(cx, &rt);
+    mod live {
+        use super::*;
 
-        erase_platform(cx, &view, PlatformId::Kick);
+        #[gpui::test]
+        fn new_lines_added_once_newest_first(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let repo = repo_serving(vec![(ANN, vec![])]);
+            let (feed, history) =
+                mount_history(cx, &rt, key_of(ANN), repo, vec![line("", 10, ANN)]);
+            settle(cx, &rt);
 
-        assert_eq!(
-            (selected(cx, &view), dialog_viewer(cx, &view)),
-            (Some(viewer("10")), Some(viewer("10")))
-        );
+            feed_and_absorb(cx, &feed, &history, |feed| {
+                feed.push(line("m2", 20, ANN));
+                feed.push(line("b3", 30, BOB));
+            });
+
+            assert_eq!(loaded_ids(cx, &history), ["m2", ""]);
+        }
+
+        #[gpui::test]
+        fn moderated_line_dims_while_open(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let repo = repo_serving(vec![(ANN, vec![])]);
+            let (feed, history) = mount_history(
+                cx,
+                &rt,
+                key_of(ANN),
+                repo,
+                vec![line("m1", 10, ANN), line("m2", 20, ANN)],
+            );
+            settle(cx, &rt);
+
+            feed_and_absorb(cx, &feed, &history, |feed| {
+                feed.mark_deleted(ANN.0, "m1");
+            });
+
+            assert_eq!(loaded_moderated_ids(cx, &history), ["m1"]);
+        }
+
+        #[gpui::test]
+        fn stored_line_moderated_in_feed_loads_dimmed(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let repo = repo_serving(vec![(
+                ANN,
+                vec![stored("m2", 20, ANN), stored("m1", 10, ANN)],
+            )]);
+            let mut moderated = line("m1", 10, ANN);
+            moderated.moderated = true;
+            let (_feed, history) = mount_history(cx, &rt, key_of(ANN), repo, vec![moderated]);
+
+            settle(cx, &rt);
+
+            assert_eq!(loaded_moderated_ids(cx, &history), ["m1"]);
+        }
+
+        #[rstest]
+        #[case::moderated_line_with_id(moderated(line("m1", 1, ANN)), true)]
+        #[case::not_moderated(line("m2", 2, ANN), false)]
+        #[case::other_viewer(moderated(line("b1", 3, BOB)), false)]
+        #[case::without_id(moderated(line("", 4, ANN)), false)]
+        #[case::other_platform(moderated(line("y1", 5, (PlatformId::YouTube, Some("42"), "ann"))), false)]
+        fn moderated_ids_keep_only_viewers_moderated_lines_with_id(
+            #[case] message: ChatMessage,
+            #[case] kept: bool,
+        ) {
+            let id = message.id.clone();
+            let feed = feed_of(vec![message]);
+
+            let found = moderated_ids_by(&feed, &key_of(ANN));
+
+            assert_eq!(found.contains(&id), kept);
+        }
+    }
+
+    mod dialog {
+        use super::*;
+
+        #[gpui::test]
+        fn opens_for_viewer(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (repo, _queries) = counting_repo();
+            let (feed, view) = mount_with_chat_history(cx, &rt, repo);
+            push_each(cx, &feed, vec![chatter(0, "10"), chatter(1, "11")]);
+
+            open_history_for(cx, &view, "10");
+            settle(cx, &rt);
+
+            assert_eq!(dialog_viewer(cx, &view), Some(viewer("10")));
+        }
+
+        #[gpui::test]
+        fn open_queries_storage_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (repo, queries) = counting_repo();
+            let (feed, view) = mount_with_chat_history(cx, &rt, repo);
+            push_each(cx, &feed, vec![chatter(0, "10")]);
+
+            open_history_for(cx, &view, "10");
+            settle(cx, &rt);
+
+            assert_eq!(queries.load(Ordering::SeqCst), 1);
+        }
+
+        #[gpui::test]
+        fn closed_dialog_queries_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (repo, queries) = counting_repo();
+            let (feed, view) = mount_with_chat_history(cx, &rt, repo);
+
+            push_each(cx, &feed, vec![chatter(0, "10"), chatter(1, "11")]);
+            view.update(cx, |view, cx| {
+                view.drawer
+                    .update(cx, |drawer, cx| drawer.open_viewer(viewer("10"), cx))
+            });
+            view.update(cx, |view, cx| {
+                view.drawer
+                    .update(cx, |drawer, cx| drawer.open_viewer(viewer("11"), cx))
+            });
+            push_each(cx, &feed, vec![chatter(2, "12")]);
+            settle(cx, &rt);
+
+            assert_eq!(
+                (queries.load(Ordering::SeqCst), dialog_viewer(cx, &view)),
+                (0, None)
+            );
+        }
+
+        #[gpui::test]
+        fn dismiss_releases_history(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (repo, _queries) = counting_repo();
+            let (feed, view) = mount_with_chat_history(cx, &rt, repo);
+            push_each(cx, &feed, vec![chatter(0, "10")]);
+            open_history_for(cx, &view, "10");
+            settle(cx, &rt);
+            let dialog = open_dialog(cx, &view).unwrap();
+            let released = dialog.downgrade();
+
+            dialog.update(cx, |history, cx| history.dismiss(cx));
+            drop(dialog);
+            cx.run_until_parked();
+
+            assert_eq!(
+                (
+                    open_dialog(cx, &view).is_none(),
+                    released.upgrade().is_none()
+                ),
+                (true, true)
+            );
+        }
+
+        #[gpui::test]
+        fn stays_on_viewer_when_card_shows_someone_else(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (repo, queries) = counting_repo();
+            let (feed, view) = mount_with_chat_history(cx, &rt, repo);
+            push_each(cx, &feed, vec![chatter(0, "10")]);
+            open_history_for(cx, &view, "10");
+            settle(cx, &rt);
+
+            view.update(cx, |view, cx| {
+                view.drawer
+                    .update(cx, |drawer, cx| drawer.open_viewer(viewer("11"), cx))
+            });
+            push_each(cx, &feed, vec![chatter(1, "11")]);
+            settle(cx, &rt);
+
+            assert_eq!(
+                (dialog_viewer(cx, &view), queries.load(Ordering::SeqCst)),
+                (Some(viewer("10")), 1)
+            );
+        }
+
+        #[rstest]
+        #[case::own_platform_closes(PlatformId::Twitch, None)]
+        #[case::other_platform_keeps(PlatformId::Kick, Some(viewer("10")))]
+        fn erasure_decides_card_with_dialog(
+            #[case] erased: PlatformId,
+            #[case] expected: Option<AuthorKey>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let rt = runtime();
+            let view = open_card_and_history(cx, &rt);
+
+            erase_platform(cx, &view, erased);
+
+            assert_eq!(
+                (selected(cx, &view), dialog_viewer(cx, &view)),
+                (expected.clone(), expected)
+            );
+        }
+    }
+
+    mod rows {
+        use super::*;
+
+        #[rstest]
+        #[case::nothing_listed_yet(rows(0, 0), rows(0, 0), RowChange::Same)]
+        #[case::unchanged(rows(1, 5), rows(1, 5), RowChange::Same)]
+        #[case::new_live_lines(rows(0, 5), rows(2, 7), RowChange::NewestAdded(2))]
+        #[case::first_fill(rows(0, 0), rows(2, 2), RowChange::Rebuilt)]
+        #[case::lines_flushed_into_storage(rows(2, 7), rows(0, 7), RowChange::Rebuilt)]
+        #[case::count_settled_lower(rows(0, 130), rows(0, 100), RowChange::Rebuilt)]
+        #[case::stored_count_grew(rows(0, 5), rows(1, 7), RowChange::Rebuilt)]
+        #[case::unsaved_line_dropped(rows(1, 5), rows(0, 6), RowChange::Rebuilt)]
+        fn row_change_splices_only_newest_unsaved_lines(
+            #[case] before: ListedRows,
+            #[case] after: ListedRows,
+            #[case] expected: RowChange,
+        ) {
+            assert_eq!(row_change(before, after), expected);
+        }
+
+        #[rstest]
+        #[case::with_unsaved(&["u1", "u2"], &["u2", "u1", "s2", "s1"])]
+        #[case::stored_only(&[], &["s2", "s1"])]
+        fn run_from_newest_unsaved_into_stored(
+            #[case] unsaved_ids: &[&str],
+            #[case] expected: &[&str],
+        ) {
+            let unsaved: Vec<ChatMessage> = unsaved_ids
+                .iter()
+                .zip([30, 40])
+                .map(|(id, at)| line(id, at, ANN))
+                .collect();
+            let stored = [line("s2", 20, ANN), line("s1", 10, ANN)];
+
+            let listed: Vec<String> = (0..expected.len() + 1)
+                .map_while(|ix| history_row(ix, &unsaved, &stored))
+                .map(|message| message.id.to_string())
+                .collect();
+
+            assert_eq!(listed, expected);
+        }
+
+        #[rstest]
+        #[case::exhausted_short(100, true, 100)]
+        #[case::exhausted_full(130, true, 130)]
+        #[case::more_pages_left(100, false, 130)]
+        #[case::exhausted_empty(0, true, 0)]
+        fn settled_tally_matches_loaded_rows_only_once_storage_is_exhausted(
+            #[case] loaded: usize,
+            #[case] exhausted: bool,
+            #[case] expected: u64,
+        ) {
+            let tally = ChatAuthorTally {
+                messages: 130,
+                newest_at: Some(OffsetDateTime::from_unix_timestamp(10).unwrap()),
+            };
+
+            assert_eq!(
+                settled_tally(tally, loaded, exhausted),
+                ChatAuthorTally {
+                    messages: expected,
+                    ..tally
+                }
+            );
+        }
+    }
+
+    mod tile {
+        use super::*;
+
+        #[gpui::test]
+        fn matches_dialog_rows_past_one_page_ignoring_events(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let store = PagedStore {
+                rows: stored_newest_first(130),
+                kept: Arc::new(AtomicUsize::new(130)),
+            };
+            let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
+            push_each(
+                cx,
+                &feed,
+                vec![line("s0", 1_000, ANN), event_by("cheer", 2_000, ANN)],
+            );
+            run_viewer_refresh(cx, &rt, &view);
+            let history = open_ann_history(cx, &rt, &view);
+
+            scroll_to_the_end(cx, &rt, &history);
+
+            assert_eq!(tile_and_dialog_rows(cx, &view, &history), (130, 130));
+        }
+
+        #[gpui::test]
+        fn matches_dialog_rows_with_unsaved_live_lines(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let store = PagedStore {
+                rows: stored_newest_first(2),
+                kept: Arc::new(AtomicUsize::new(2)),
+            };
+            let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
+            push_each(
+                cx,
+                &feed,
+                vec![
+                    line("s0", 1_000, ANN),
+                    line("live1", 2_000, ANN),
+                    event_by("sub", 2_500, ANN),
+                    line("live2", 3_000, ANN),
+                ],
+            );
+            run_viewer_refresh(cx, &rt, &view);
+            let history = open_ann_history(cx, &rt, &view);
+
+            scroll_to_the_end(cx, &rt, &history);
+
+            assert_eq!(tile_and_dialog_rows(cx, &view, &history), (4, 4));
+        }
+
+        #[gpui::test]
+        fn settles_to_dialog_rows_after_mid_scroll_prune(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let kept = Arc::new(AtomicUsize::new(130));
+            let store = PagedStore {
+                rows: stored_newest_first(130),
+                kept: Arc::clone(&kept),
+            };
+            let (feed, view) = mount_with_chat_history(cx, &rt, store.into_repo());
+            push_each(
+                cx,
+                &feed,
+                vec![line("s0", 1_000, ANN), line("live", 2_000, ANN)],
+            );
+            run_viewer_refresh(cx, &rt, &view);
+            let history = open_ann_history(cx, &rt, &view);
+
+            kept.store(HISTORY_PAGE_SIZE, Ordering::SeqCst);
+            scroll_to_the_end(cx, &rt, &history);
+
+            assert_eq!(
+                tile_and_dialog_rows(cx, &view, &history),
+                (HISTORY_PAGE_SIZE as u64 + 1, HISTORY_PAGE_SIZE as u64 + 1)
+            );
+        }
+
+        #[gpui::test]
+        fn holds_count_while_dialog_is_open(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, history) = grown_store_with_open_history(cx, &rt);
+
+            assert_eq!(tile_and_dialog_rows(cx, &view, &history), (5, 5));
+        }
+
+        #[gpui::test]
+        fn follows_storage_after_dialog_closes(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, history) = grown_store_with_open_history(cx, &rt);
+
+            history.update(cx, |history, cx| history.dismiss(cx));
+            drop(history);
+            run_viewer_refresh(cx, &rt, &view);
+
+            assert_eq!(tile_count(cx, &view), 9);
+        }
+
+        #[gpui::test]
+        fn stays_put_on_quiet_feed(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = grown_store_on_quiet_feed(cx, &rt);
+
+            assert_eq!(tile_count(cx, &view), 5);
+        }
+
+        #[gpui::test]
+        fn follows_storage_once_feed_moves(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = grown_store_on_quiet_feed(cx, &rt);
+
+            run_viewer_refresh(cx, &rt, &view);
+
+            assert_eq!(tile_count(cx, &view), 9);
+        }
+    }
+
+    mod older_page {
+        use super::*;
+
+        #[gpui::test]
+        fn failure_keeps_loaded_rows_settling_tile_to_them(cx: &mut TestAppContext) {
+            let rt = runtime();
+
+            let (view, history, _flaky) = open_with_a_failing_older_page(cx, &rt);
+
+            let (older_failed, state) =
+                history.read_with(cx, |history, _| (history.older_failed, history.state));
+            assert_eq!(
+                (
+                    state,
+                    older_failed,
+                    tile_and_dialog_rows(cx, &view, &history)
+                ),
+                (
+                    HistoryState::Loaded,
+                    true,
+                    (HISTORY_PAGE_SIZE as u64, HISTORY_PAGE_SIZE as u64)
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn failure_not_requested_again_until_retried(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (_view, history, flaky) = open_with_a_failing_older_page(cx, &rt);
+            let failed_requests = older_requests(&flaky);
+
+            for _ in 0..3 {
+                history.update(cx, |history, cx| {
+                    history.on_scrolled(history.listed.total, cx);
+                });
+                settle(cx, &rt);
+            }
+
+            let wants_more = history.read_with(cx, |history, _| history.wants_more());
+            assert_eq!(
+                (failed_requests, older_requests(&flaky), wants_more),
+                (1, 1, false)
+            );
+        }
+
+        #[gpui::test]
+        fn retry_asks_same_cursor(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (_view, _history, flaky) = retried_older_page(cx, &rt);
+
+            let asked = flaky.asked.lock().unwrap().clone();
+            assert_eq!(
+                asked[asked.len() - 2..],
+                [Some(ChatHistoryCursor(HISTORY_PAGE_SIZE as i64)); 2]
+            );
+        }
+
+        #[gpui::test]
+        fn retry_restores_full_tally(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, history, _flaky) = retried_older_page(cx, &rt);
+
+            let older_failed = history.read_with(cx, |history, _| history.older_failed);
+            assert_eq!(
+                (older_failed, tile_and_dialog_rows(cx, &view, &history)),
+                (
+                    false,
+                    (HISTORY_PAGE_SIZE as u64 + 30, HISTORY_PAGE_SIZE as u64 + 30)
+                )
+            );
+        }
     }
 }

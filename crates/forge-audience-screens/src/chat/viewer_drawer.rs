@@ -400,40 +400,44 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn windows_noted_within_one_frame_ask_for_one_report_of_the_latest() {
-        let mut window = ListWindow::default();
+    mod list_window {
+        use super::*;
 
-        let first = window.note(rows(&["a"]));
-        let second = window.note(rows(&["b"]));
+        #[test]
+        fn coalesces_notes_within_frame_into_latest_report() {
+            let mut window = ListWindow::default();
 
-        assert_eq!((first, second), (true, false));
-        assert_eq!(window.take_changed(), Some(rows(&["b"]).as_slice()));
-    }
+            let first = window.note(rows(&["a"]));
+            let second = window.note(rows(&["b"]));
 
-    #[test]
-    fn a_window_equal_to_the_last_report_is_not_reported_again() {
-        let mut window = ListWindow::default();
-        window.note(rows(&["a"]));
-        window.take_changed();
+            assert_eq!((first, second), (true, false));
+            assert_eq!(window.take_changed(), Some(rows(&["b"]).as_slice()));
+        }
 
-        let asks = window.note(rows(&["a"]));
+        #[test]
+        fn skips_window_equal_to_last_report() {
+            let mut window = ListWindow::default();
+            window.note(rows(&["a"]));
+            window.take_changed();
 
-        assert!(asks);
-        assert_eq!(window.take_changed(), None);
-    }
+            let asks = window.note(rows(&["a"]));
 
-    #[test]
-    fn an_emptied_list_is_reported_once() {
-        let mut window = ListWindow::default();
-        window.note(rows(&["a"]));
-        window.take_changed();
+            assert!(asks);
+            assert_eq!(window.take_changed(), None);
+        }
 
-        window.note(Vec::new());
-        let emptied = window.take_changed().map(<[AuthorKey]>::to_vec);
-        window.note(Vec::new());
+        #[test]
+        fn reports_emptied_list_once() {
+            let mut window = ListWindow::default();
+            window.note(rows(&["a"]));
+            window.take_changed();
 
-        assert_eq!(emptied, Some(Vec::new()));
-        assert_eq!(window.take_changed(), None);
+            window.note(Vec::new());
+            let emptied = window.take_changed().map(<[AuthorKey]>::to_vec);
+            window.note(Vec::new());
+
+            assert_eq!(emptied, Some(Vec::new()));
+            assert_eq!(window.take_changed(), None);
+        }
     }
 }

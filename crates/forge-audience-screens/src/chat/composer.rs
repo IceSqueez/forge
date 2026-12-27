@@ -317,6 +317,7 @@ mod tests {
     use forge_events::{Event, EventSource};
     use forge_types::{IntegrationId, PlatformId};
     use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+    use rstest::rstest;
 
     use super::super::send_plan::PlatformReach;
     use super::{BotSenderChoice, ChatComposer};
@@ -410,53 +411,6 @@ mod tests {
         bus
     }
 
-    #[gpui::test]
-    fn sending_without_a_bus_toasts_unavailable_and_stays_idle(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-
-        send(&composer, vcx, "hello");
-
-        assert_eq!(error_toasts(vcx), vec![tr!("chat_send_unavailable")]);
-        assert!(!vcx.update(|_window, cx| composer.read(cx).is_sending()));
-    }
-
-    #[gpui::test]
-    fn refused_sends_toast_the_reason_except_for_blank_text(cx: &mut TestAppContext) {
-        for (connected, text, expected) in [
-            (
-                vec![],
-                "hello",
-                vec![tr!("chat_send_no_platform_connected")],
-            ),
-            (vec![PlatformId::Twitch.integration_id()], "   ", vec![]),
-        ] {
-            let rt = runtime();
-            let (composer, vcx) = mount(cx, &rt, &connected);
-
-            send(&composer, vcx, text);
-
-            assert_eq!(
-                error_toasts(vcx),
-                expected,
-                "text {text:?} with {connected:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_second_send_while_one_is_in_flight_is_ignored(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        connected_bus(&composer, vcx);
-
-        send(&composer, vcx, "first");
-        send(&composer, vcx, "second");
-
-        let in_flight = vcx.update(|_window, cx| composer.read(cx).in_flight.clone());
-        assert_eq!(in_flight.as_deref(), Some("first"));
-    }
-
     fn notices(vcx: &mut VisualTestContext) -> Vec<(ToastKind, String)> {
         vcx.update(|_window, cx| {
             cx.global::<Toasts>()
@@ -484,242 +438,18 @@ mod tests {
         DeliveryResult::NotDelivered(reason.to_owned())
     }
 
-    #[gpui::test]
-    fn the_field_clears_only_when_some_platform_confirmed_delivery(cx: &mut TestAppContext) {
-        use DeliveryResult::{Delivered, NoResponse, Unconfirmed};
-        const T: PlatformId = PlatformId::Twitch;
-        const K: PlatformId = PlatformId::Kick;
-        for (results, cleared) in [
-            (vec![(T, Delivered)], true),
-            (vec![(T, not_delivered("banned"))], false),
-            (vec![(T, Unconfirmed)], false),
-            (vec![(T, NoResponse)], false),
-            (vec![(T, Delivered), (K, not_delivered("banned"))], true),
-            (vec![(T, Unconfirmed), (K, Delivered)], true),
-            (vec![(T, Unconfirmed), (K, not_delivered("banned"))], false),
-            (vec![(T, NoResponse), (K, Unconfirmed)], false),
-        ] {
-            let rt = runtime();
-            let (composer, vcx) = mount(cx, &rt, &[T.integration_id(), K.integration_id()]);
-            type_text(&composer, vcx, "hello");
-
-            apply(&composer, vcx, report(results.clone()));
-
-            let expected = if cleared { "" } else { "hello" };
-            assert_eq!(field(&composer, vcx), expected, "{results:?}");
-        }
-    }
-
-    #[gpui::test]
-    fn a_delivered_report_clears_the_field_only_while_it_still_holds_the_sent_text(
-        cx: &mut TestAppContext,
-    ) {
-        for (typed, expected) in [("hello ", ""), ("hello again", "hello again")] {
-            let rt = runtime();
-            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-            type_text(&composer, vcx, typed);
-
-            apply(
-                &composer,
-                vcx,
-                report(vec![(PlatformId::Twitch, DeliveryResult::Delivered)]),
-            );
-
-            assert_eq!(field(&composer, vcx), expected, "typed {typed:?}");
-        }
-    }
-
-    #[gpui::test]
-    fn each_undelivered_platform_gets_the_notice_of_its_delivery_class(cx: &mut TestAppContext) {
-        let kick = platform_display_name(PlatformId::Kick);
-        let unconfirmed = (
+    fn kick_unconfirmed() -> (ToastKind, String) {
+        (
             ToastKind::Warn,
-            tr!("chat_send_unconfirmed", platform = kick),
-        );
-        for (result, expected) in [
-            (
-                not_delivered("banned"),
-                (
-                    ToastKind::Error,
-                    tr!(
-                        "chat_send_not_delivered",
-                        platform = kick,
-                        error = "banned".to_owned()
-                    ),
-                ),
+            tr!(
+                "chat_send_unconfirmed",
+                platform = platform_display_name(PlatformId::Kick)
             ),
-            (DeliveryResult::Unconfirmed, unconfirmed.clone()),
-            (DeliveryResult::NoResponse, unconfirmed.clone()),
-        ] {
-            let rt = runtime();
-            let (composer, vcx) = mount(
-                cx,
-                &rt,
-                &[
-                    PlatformId::Twitch.integration_id(),
-                    PlatformId::Kick.integration_id(),
-                ],
-            );
-
-            apply(
-                &composer,
-                vcx,
-                report(vec![
-                    (PlatformId::Twitch, DeliveryResult::Delivered),
-                    (PlatformId::Kick, result.clone()),
-                ]),
-            );
-
-            assert_eq!(notices(vcx), vec![expected], "{result:?}");
-        }
+        )
     }
 
-    #[gpui::test]
-    fn a_failure_marked_unconfirmed_warns_whatever_its_cause_text_says(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        let mut observer = bus.subscribe();
-        type_text(&composer, vcx, "hello");
-
-        send(&composer, vcx, "hello");
-        pump(&rt);
-        let request = observer
-            .try_recv()
-            .unwrap()
-            .expect("a send request on the bus");
-        bus.publish(
-            ChatSendFailed {
-                channel: "twitch".to_owned(),
-                error: "rejected: banned from chat".to_owned(),
-                delivery: FailedDelivery::Unconfirmed,
-            }
-            .into_event(EventSource::Twitch, Some(request.id)),
-        );
-        pump(&rt);
-        vcx.run_until_parked();
-
-        assert_eq!(
-            (notices(vcx), field(&composer, vcx)),
-            (
-                vec![(
-                    ToastKind::Warn,
-                    tr!(
-                        "chat_send_unconfirmed",
-                        platform = platform_display_name(PlatformId::Twitch)
-                    )
-                )],
-                "hello".to_owned()
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_send_the_platform_confirms_clears_the_field(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        let mut observer = bus.subscribe();
-        type_text(&composer, vcx, "hello");
-
-        send(&composer, vcx, "hello");
-        pump(&rt);
-        let request = observer
-            .try_recv()
-            .unwrap()
-            .expect("a send request on the bus");
-        assert_eq!(request.kind, ChatSendRequest::KIND);
-        bus.publish(Event::child_of(
-            EventSource::Twitch,
-            ChatSent::KIND,
-            serde_json::json!({ "channel": "twitch", "message": "hello" }),
-            request.id,
-        ));
-        pump(&rt);
-        vcx.run_until_parked();
-
-        assert_eq!(field(&composer, vcx), "");
-        assert!(!vcx.update(|_window, cx| composer.read(cx).is_sending()));
-    }
-
-    #[gpui::test]
-    fn reach_counts_only_running_integrations_as_connected(cx: &mut TestAppContext) {
-        let twitch = PlatformId::Twitch.integration_id();
-        let youtube = PlatformId::YouTube.integration_id();
-        let kick = PlatformId::Kick.integration_id();
-        let rt = runtime();
-        let (composer, vcx) = mount(
-            cx,
-            &rt,
-            &[
-                PlatformId::Twitch.integration_id(),
-                PlatformId::YouTube.integration_id(),
-                PlatformId::Kick.integration_id(),
-            ],
-        );
-        let states: LifecycleStates = [
-            (twitch, LifecycleState::Running),
-            (
-                youtube,
-                LifecycleState::Failed(crate::test_support::start_failure("boom")),
-            ),
-            (kick, LifecycleState::Starting),
-        ]
-        .into_iter()
-        .collect();
-        let lifecycle = vcx.update(|_window, cx| cx.new(|_| IntegrationLifecycle::new(states)));
-
-        vcx.update(|_window, cx| {
-            composer.update(cx, |composer, cx| composer.set_lifecycle(lifecycle, cx));
-        });
-
-        let reach = vcx
-            .update(|_window, cx| composer.update(cx, |composer, cx| composer.current_reach(cx)));
-        assert_eq!(
-            reach,
-            PlatformReach {
-                enabled: vec![PlatformId::Twitch, PlatformId::YouTube, PlatformId::Kick],
-                connected: vec![PlatformId::Twitch],
-            }
-        );
-    }
-
-    #[gpui::test]
-    fn reach_has_no_connected_platform_while_every_enabled_one_is_starting_or_failed(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (composer, vcx) = mount(
-            cx,
-            &rt,
-            &[
-                PlatformId::Twitch.integration_id(),
-                PlatformId::YouTube.integration_id(),
-            ],
-        );
-        let states: LifecycleStates = [
-            (
-                PlatformId::Twitch.integration_id(),
-                LifecycleState::Starting,
-            ),
-            (
-                PlatformId::YouTube.integration_id(),
-                LifecycleState::Failed(crate::test_support::start_failure("boom")),
-            ),
-        ]
-        .into_iter()
-        .collect();
-        let lifecycle = vcx.update(|_window, cx| cx.new(|_| IntegrationLifecycle::new(states)));
-
-        vcx.update(|_window, cx| {
-            composer.update(cx, |composer, cx| composer.set_lifecycle(lifecycle, cx));
-        });
-
-        let reach = vcx
-            .update(|_window, cx| composer.update(cx, |composer, cx| composer.current_reach(cx)));
-        assert_eq!(reach.enabled, vec![PlatformId::Twitch, PlatformId::YouTube]);
-        assert!(reach.connected.is_empty());
-    }
+    const T: PlatformId = PlatformId::Twitch;
+    const K: PlatformId = PlatformId::Kick;
 
     const BOT_ROLE: &str = "bot";
 
@@ -814,62 +544,21 @@ mod tests {
             .map(str::to_owned)
     }
 
-    #[gpui::test]
-    fn sends_carry_no_sender_while_no_bot_is_connected(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        attach_bot(&composer, vcx, None);
-
-        assert_eq!(sent_sender(&composer, vcx, &rt, &bus), None);
-    }
-
-    #[gpui::test]
-    fn sends_go_as_the_streamer_until_the_bot_is_picked(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        attach_bot(&composer, vcx, Some("forgebot"));
-
-        assert_eq!(
-            sent_sender(&composer, vcx, &rt, &bus).as_deref(),
-            Some("streamer")
-        );
-    }
-
-    #[gpui::test]
-    fn picking_bot_on_the_switch_sends_as_the_bot_only(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        attach_bot(&composer, vcx, Some("forgebot"));
-
-        pick_switch(&composer, vcx, 1);
-
-        assert_eq!(
-            sent_sender(&composer, vcx, &rt, &bus).as_deref(),
-            Some("bot")
-        );
-    }
-
-    #[gpui::test]
-    fn a_bot_reconnect_after_a_disconnect_starts_back_at_me(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+    fn bot_dropped_after_pick<'a>(
+        cx: &'a mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+    ) -> (
+        Entity<ChatComposer>,
+        &'a mut VisualTestContext,
+        Arc<EventBus>,
+        Arc<ScriptedAccountRoles>,
+    ) {
+        let (composer, vcx) = mount(cx, rt, &[PlatformId::Twitch.integration_id()]);
         let bus = connected_bus(&composer, vcx);
         let presence = attach_bot(&composer, vcx, Some("forgebot"));
         pick_switch(&composer, vcx, 1);
-
         set_bot(&presence, vcx, None);
-        let while_gone = sent_sender(&composer, vcx, &rt, &bus);
-        release(&composer, vcx);
-        set_bot(&presence, vcx, Some("forgebot"));
-        let after_return = sent_sender(&composer, vcx, &rt, &bus);
-
-        assert_eq!(
-            (while_gone, after_return.as_deref()),
-            (None, Some("streamer"))
-        );
+        (composer, vcx, bus, presence)
     }
 
     fn set_connected(
@@ -898,107 +587,422 @@ mod tests {
         vcx.run_until_parked();
     }
 
-    fn release(composer: &Entity<ChatComposer>, vcx: &mut VisualTestContext) {
-        vcx.update(|_window, cx| composer.update(cx, |composer, _| composer.in_flight = None));
+    mod send {
+        use super::*;
+
+        #[gpui::test]
+        fn without_bus_toasts_unavailable_staying_idle(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+
+            send(&composer, vcx, "hello");
+
+            assert_eq!(error_toasts(vcx), vec![tr!("chat_send_unavailable")]);
+            assert!(!vcx.update(|_window, cx| composer.read(cx).is_sending()));
+        }
+
+        #[rstest]
+        #[case::no_platform_connected(vec![], "hello", vec![tr!("chat_send_no_platform_connected")])]
+        #[case::blank_text_silent(vec![PlatformId::Twitch.integration_id()], "   ", vec![])]
+        fn refusal_toasts_reason(
+            #[case] connected: Vec<IntegrationId>,
+            #[case] text: &str,
+            #[case] expected: Vec<String>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let (composer, vcx) = mount(&mut cx, &rt, &connected);
+
+            send(&composer, vcx, text);
+
+            assert_eq!(error_toasts(vcx), expected);
+        }
+
+        #[gpui::test]
+        fn second_while_in_flight_is_ignored(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            connected_bus(&composer, vcx);
+
+            send(&composer, vcx, "first");
+            send(&composer, vcx, "second");
+
+            let in_flight = vcx.update(|_window, cx| composer.read(cx).in_flight.clone());
+            assert_eq!(in_flight.as_deref(), Some("first"));
+        }
     }
 
-    #[gpui::test]
-    fn a_connected_bot_adds_no_sender_while_twitch_is_not_reachable(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::YouTube.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        attach_bot(&composer, vcx, Some("forgebot"));
-        pick_switch(&composer, vcx, 1);
+    mod report {
+        use super::*;
 
-        assert_eq!(sent_sender(&composer, vcx, &rt, &bus), None);
+        #[rstest]
+        #[case::delivered(vec![(T, DeliveryResult::Delivered)], true)]
+        #[case::not_delivered(vec![(T, not_delivered("banned"))], false)]
+        #[case::unconfirmed(vec![(T, DeliveryResult::Unconfirmed)], false)]
+        #[case::no_response(vec![(T, DeliveryResult::NoResponse)], false)]
+        #[case::delivered_beside_refused(
+            vec![(T, DeliveryResult::Delivered), (K, not_delivered("banned"))],
+            true
+        )]
+        #[case::unconfirmed_beside_delivered(
+            vec![(T, DeliveryResult::Unconfirmed), (K, DeliveryResult::Delivered)],
+            true
+        )]
+        #[case::unconfirmed_beside_refused(
+            vec![(T, DeliveryResult::Unconfirmed), (K, not_delivered("banned"))],
+            false
+        )]
+        #[case::no_response_beside_unconfirmed(
+            vec![(T, DeliveryResult::NoResponse), (K, DeliveryResult::Unconfirmed)],
+            false
+        )]
+        fn field_clears_only_after_confirmed_delivery(
+            #[case] results: Vec<(PlatformId, DeliveryResult)>,
+            #[case] cleared: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let (composer, vcx) = mount(&mut cx, &rt, &[T.integration_id(), K.integration_id()]);
+            type_text(&composer, vcx, "hello");
+
+            apply(&composer, vcx, report(results));
+
+            assert_eq!(field(&composer, vcx), if cleared { "" } else { "hello" });
+        }
+
+        #[rstest]
+        #[case::same_text_trimmed("hello ", "")]
+        #[case::edited_text_kept("hello again", "hello again")]
+        fn delivered_clears_field_only_while_it_holds_sent_text(
+            #[case] typed: &str,
+            #[case] expected: &str,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let (composer, vcx) = mount(&mut cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            type_text(&composer, vcx, typed);
+
+            apply(
+                &composer,
+                vcx,
+                report(vec![(PlatformId::Twitch, DeliveryResult::Delivered)]),
+            );
+
+            assert_eq!(field(&composer, vcx), expected);
+        }
+
+        #[rstest]
+        #[case::not_delivered(
+            not_delivered("banned"),
+            (
+                ToastKind::Error,
+                tr!(
+                    "chat_send_not_delivered",
+                    platform = platform_display_name(PlatformId::Kick),
+                    error = "banned".to_owned()
+                ),
+            )
+        )]
+        #[case::unconfirmed(DeliveryResult::Unconfirmed, kick_unconfirmed())]
+        #[case::no_response(DeliveryResult::NoResponse, kick_unconfirmed())]
+        fn undelivered_platform_gets_notice_of_its_delivery_class(
+            #[case] result: DeliveryResult,
+            #[case] expected: (ToastKind, String),
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let (composer, vcx) = mount(
+                &mut cx,
+                &rt,
+                &[
+                    PlatformId::Twitch.integration_id(),
+                    PlatformId::Kick.integration_id(),
+                ],
+            );
+
+            apply(
+                &composer,
+                vcx,
+                report(vec![
+                    (PlatformId::Twitch, DeliveryResult::Delivered),
+                    (PlatformId::Kick, result),
+                ]),
+            );
+
+            assert_eq!(notices(vcx), vec![expected]);
+        }
     }
 
-    #[gpui::test]
-    fn the_sender_follows_twitch_dropping_out_and_coming_back(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(
-            cx,
-            &rt,
-            &[
-                PlatformId::Twitch.integration_id(),
-                PlatformId::YouTube.integration_id(),
+    mod bus {
+        use super::*;
+
+        #[gpui::test]
+        fn unconfirmed_failure_warns_keeping_field(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let bus = connected_bus(&composer, vcx);
+            let mut observer = bus.subscribe();
+            type_text(&composer, vcx, "hello");
+
+            send(&composer, vcx, "hello");
+            pump(&rt);
+            let request = observer
+                .try_recv()
+                .unwrap()
+                .expect("a send request on the bus");
+            bus.publish(
+                ChatSendFailed {
+                    channel: "twitch".to_owned(),
+                    error: "rejected: banned from chat".to_owned(),
+                    delivery: FailedDelivery::Unconfirmed,
+                }
+                .into_event(EventSource::Twitch, Some(request.id)),
+            );
+            pump(&rt);
+            vcx.run_until_parked();
+
+            assert_eq!(
+                (notices(vcx), field(&composer, vcx)),
+                (
+                    vec![(
+                        ToastKind::Warn,
+                        tr!(
+                            "chat_send_unconfirmed",
+                            platform = platform_display_name(PlatformId::Twitch)
+                        )
+                    )],
+                    "hello".to_owned()
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn confirmed_send_clears_field(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let bus = connected_bus(&composer, vcx);
+            let mut observer = bus.subscribe();
+            type_text(&composer, vcx, "hello");
+
+            send(&composer, vcx, "hello");
+            pump(&rt);
+            let request = observer
+                .try_recv()
+                .unwrap()
+                .expect("a send request on the bus");
+            assert_eq!(request.kind, ChatSendRequest::KIND);
+            bus.publish(Event::child_of(
+                EventSource::Twitch,
+                ChatSent::KIND,
+                serde_json::json!({ "channel": "twitch", "message": "hello" }),
+                request.id,
+            ));
+            pump(&rt);
+            vcx.run_until_parked();
+
+            assert_eq!(field(&composer, vcx), "");
+            assert!(!vcx.update(|_window, cx| composer.read(cx).is_sending()));
+        }
+    }
+
+    mod reach {
+        use super::*;
+
+        #[rstest]
+        #[case::mixed_states(
+            vec![
+                (PlatformId::Twitch, LifecycleState::Running),
+                (
+                    PlatformId::YouTube,
+                    LifecycleState::Failed(crate::test_support::start_failure("boom")),
+                ),
+                (PlatformId::Kick, LifecycleState::Starting),
             ],
-        );
-        let bus = connected_bus(&composer, vcx);
-        attach_bot(&composer, vcx, Some("forgebot"));
-        pick_switch(&composer, vcx, 1);
-
-        set_connected(&composer, vcx, &[PlatformId::YouTube.integration_id()]);
-        let while_out = sent_sender(&composer, vcx, &rt, &bus);
-        release(&composer, vcx);
-        set_connected(
-            &composer,
-            vcx,
-            &[
-                PlatformId::Twitch.integration_id(),
-                PlatformId::YouTube.integration_id(),
+            vec![PlatformId::Twitch]
+        )]
+        #[case::none_running(
+            vec![
+                (PlatformId::Twitch, LifecycleState::Starting),
+                (
+                    PlatformId::YouTube,
+                    LifecycleState::Failed(crate::test_support::start_failure("boom")),
+                ),
             ],
-        );
-        let back = sent_sender(&composer, vcx, &rt, &bus);
+            vec![]
+        )]
+        fn counts_only_running_integrations_as_connected(
+            #[case] platforms: Vec<(PlatformId, LifecycleState)>,
+            #[case] connected: Vec<PlatformId>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let enabled = platforms
+                .iter()
+                .map(|(platform, _)| platform.integration_id())
+                .collect::<Vec<_>>();
+            let (composer, vcx) = mount(&mut cx, &rt, &enabled);
+            let states: LifecycleStates = platforms
+                .iter()
+                .map(|(platform, state)| (platform.integration_id(), state.clone()))
+                .collect();
+            let lifecycle = vcx.update(|_window, cx| cx.new(|_| IntegrationLifecycle::new(states)));
 
-        assert_eq!((while_out, back.as_deref()), (None, Some("bot")));
-    }
-
-    #[gpui::test]
-    fn sender_follows_bot_signing_in_after_attach(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let bus = connected_bus(&composer, vcx);
-        let roles = attach_bot(&composer, vcx, None);
-
-        set_bot(&roles, vcx, Some("forgebot"));
-
-        assert_eq!(
-            sent_sender(&composer, vcx, &rt, &bus).as_deref(),
-            Some("streamer")
-        );
-    }
-
-    #[gpui::test]
-    fn bot_picked_in_previous_composer_is_sent_by_rebuilt_composer(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (first, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let roles = bot_roles(Some(SenderRole::Bot), bot_state(Some("forgebot")));
-        let choice = attach_roles(&first, vcx, &roles);
-        pick_switch(&first, vcx, 1);
-
-        let rebuilt = rebuilt_composer(&first, vcx, &rt, choice);
-        let bus = connected_bus(&rebuilt, vcx);
-
-        assert_eq!(
-            sent_sender(&rebuilt, vcx, &rt, &bus).as_deref(),
-            Some("bot")
-        );
-    }
-
-    #[gpui::test]
-    fn switch_offers_bot_when_bot_signs_in_after_attach(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
-        let roles = bot_roles(Some(SenderRole::Bot), bot_state(None));
-        let choice = attach_roles(&composer, vcx, &roles);
-        set_bot(&roles, vcx, Some("forgebot"));
-        let composer_strip = ClickArea {
-            x: 0.0..1920.0,
-            y: 0.0..120.0,
-            step_x: 12.0,
-            step_y: 10.0,
-        };
-
-        let picked = click_until(vcx, &composer_strip, |vcx| {
             vcx.update(|_window, cx| {
-                choice
-                    .read(cx)
-                    .current()
-                    .is_some_and(|sender| sender.preference == SenderPreference::BotOnly)
-            })
-        });
+                composer.update(cx, |composer, cx| composer.set_lifecycle(lifecycle, cx));
+            });
 
-        assert!(picked, "no click on the composer picked the bot");
+            let reach = vcx.update(|_window, cx| {
+                composer.update(cx, |composer, cx| composer.current_reach(cx))
+            });
+            assert_eq!(
+                reach,
+                PlatformReach {
+                    enabled: platforms.iter().map(|(platform, _)| *platform).collect(),
+                    connected,
+                }
+            );
+        }
+    }
+
+    mod sender {
+        use super::*;
+
+        #[rstest]
+        #[case::no_bot(None, false, None)]
+        #[case::bot_unpicked(Some("forgebot"), false, Some("streamer"))]
+        #[case::bot_picked(Some("forgebot"), true, Some("bot"))]
+        fn follows_bot_choice(
+            #[case] bot_login: Option<&str>,
+            #[case] pick_bot: bool,
+            #[case] expected: Option<&str>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let (composer, vcx) = mount(&mut cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let bus = connected_bus(&composer, vcx);
+            attach_bot(&composer, vcx, bot_login);
+            if pick_bot {
+                pick_switch(&composer, vcx, 1);
+            }
+
+            assert_eq!(sent_sender(&composer, vcx, &rt, &bus).as_deref(), expected);
+        }
+
+        #[gpui::test]
+        fn absent_while_picked_bot_is_gone(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx, bus, _presence) = bot_dropped_after_pick(cx, &rt);
+
+            assert_eq!(sent_sender(&composer, vcx, &rt, &bus), None);
+        }
+
+        #[gpui::test]
+        fn bot_reconnect_after_disconnect_starts_back_at_streamer(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx, bus, presence) = bot_dropped_after_pick(cx, &rt);
+
+            set_bot(&presence, vcx, Some("forgebot"));
+
+            assert_eq!(
+                sent_sender(&composer, vcx, &rt, &bus).as_deref(),
+                Some("streamer")
+            );
+        }
+
+        #[gpui::test]
+        fn absent_while_twitch_unreachable(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::YouTube.integration_id()]);
+            let bus = connected_bus(&composer, vcx);
+            attach_bot(&composer, vcx, Some("forgebot"));
+            pick_switch(&composer, vcx, 1);
+
+            assert_eq!(sent_sender(&composer, vcx, &rt, &bus), None);
+        }
+
+        #[rstest]
+        #[case::dropped_out(false, None)]
+        #[case::back(true, Some("bot"))]
+        fn follows_twitch_reach(#[case] twitch_back: bool, #[case] expected: Option<&str>) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let both = [
+                PlatformId::Twitch.integration_id(),
+                PlatformId::YouTube.integration_id(),
+            ];
+            let (composer, vcx) = mount(&mut cx, &rt, &both);
+            let bus = connected_bus(&composer, vcx);
+            attach_bot(&composer, vcx, Some("forgebot"));
+            pick_switch(&composer, vcx, 1);
+
+            set_connected(&composer, vcx, &[PlatformId::YouTube.integration_id()]);
+            if twitch_back {
+                set_connected(&composer, vcx, &both);
+            }
+
+            assert_eq!(sent_sender(&composer, vcx, &rt, &bus).as_deref(), expected);
+        }
+
+        #[gpui::test]
+        fn streamer_after_bot_signs_in_post_attach(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let bus = connected_bus(&composer, vcx);
+            let roles = attach_bot(&composer, vcx, None);
+
+            set_bot(&roles, vcx, Some("forgebot"));
+
+            assert_eq!(
+                sent_sender(&composer, vcx, &rt, &bus).as_deref(),
+                Some("streamer")
+            );
+        }
+
+        #[gpui::test]
+        fn bot_picked_in_previous_composer_kept_by_rebuilt_one(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (first, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let roles = bot_roles(Some(SenderRole::Bot), bot_state(Some("forgebot")));
+            let choice = attach_roles(&first, vcx, &roles);
+            pick_switch(&first, vcx, 1);
+
+            let rebuilt = rebuilt_composer(&first, vcx, &rt, choice);
+            let bus = connected_bus(&rebuilt, vcx);
+
+            assert_eq!(
+                sent_sender(&rebuilt, vcx, &rt, &bus).as_deref(),
+                Some("bot")
+            );
+        }
+    }
+
+    mod switch {
+        use super::*;
+
+        #[gpui::test]
+        fn offers_bot_when_bot_signs_in_after_attach(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+            let roles = bot_roles(Some(SenderRole::Bot), bot_state(None));
+            let choice = attach_roles(&composer, vcx, &roles);
+            set_bot(&roles, vcx, Some("forgebot"));
+            let composer_strip = ClickArea {
+                x: 0.0..1920.0,
+                y: 0.0..120.0,
+                step_x: 12.0,
+                step_y: 10.0,
+            };
+
+            let picked = click_until(vcx, &composer_strip, |vcx| {
+                vcx.update(|_window, cx| {
+                    choice
+                        .read(cx)
+                        .current()
+                        .is_some_and(|sender| sender.preference == SenderPreference::BotOnly)
+                })
+            });
+
+            assert!(picked, "no click on the composer picked the bot");
+        }
     }
 }

@@ -140,6 +140,7 @@ mod tests {
     use crate::chat_row::ChatBody;
     use forge_storage::{ChatAuthorKey, ChatAuthorTally};
     use forge_types::{EventId, PlatformId};
+    use rstest::rstest;
     use time::{Duration, OffsetDateTime};
 
     use super::{ViewerMessages, stored_author};
@@ -231,134 +232,30 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn stored_author_asks_by_viewer_id_on_the_viewers_platform_and_skips_name_only_keys() {
-        let cases = [
-            (
-                AuthorKey::by_viewer_id(PlatformId::Twitch, "42"),
-                Some((PlatformId::Twitch, "42")),
-            ),
-            (
-                AuthorKey::by_viewer_id(PlatformId::YouTube, "UCx"),
-                Some((PlatformId::YouTube, "UCx")),
-            ),
-            (
-                AuthorKey::by_viewer_id(PlatformId::Kick, "9"),
-                Some((PlatformId::Kick, "9")),
-            ),
-            (AuthorKey::by_name(PlatformId::Kick, "ann"), None),
-        ];
-        for (key, expected) in cases {
-            let expected = expected.map(|(source, id)| ChatAuthorKey {
-                source,
-                author_id: id.to_owned(),
-            });
-            assert_eq!(stored_author(&key), expected, "{key:?}");
-        }
+    #[rstest]
+    #[case::twitch(AuthorKey::by_viewer_id(PlatformId::Twitch, "42"), Some((PlatformId::Twitch, "42")))]
+    #[case::youtube(AuthorKey::by_viewer_id(PlatformId::YouTube, "UCx"), Some((PlatformId::YouTube, "UCx")))]
+    #[case::kick(AuthorKey::by_viewer_id(PlatformId::Kick, "9"), Some((PlatformId::Kick, "9")))]
+    #[case::name_only_skipped(AuthorKey::by_name(PlatformId::Kick, "ann"), None)]
+    fn stored_author_asks_by_viewer_id_on_viewer_platform(
+        #[case] key: AuthorKey,
+        #[case] expected: Option<(PlatformId, &str)>,
+    ) {
+        let expected = expected.map(|(source, id)| ChatAuthorKey {
+            source,
+            author_id: id.to_owned(),
+        });
+
+        assert_eq!(stored_author(&key), expected);
     }
 
-    #[test]
-    fn count_adds_only_feed_lines_newer_than_the_newest_stored_row_to_the_stored_tally() {
-        let feed = feed_of(vec![
-            line("m1", 10, ANN),
-            line("m2", 20, ANN),
-            line("m3", 30, ANN),
-            line("m4", 40, ANN),
-        ]);
-        let mut ledger = absorbed(&feed);
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(20)))]);
-
-        assert_eq!(
-            (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
-            (7, vec!["m3".to_owned(), "m4".to_owned()])
-        );
-    }
-
-    #[test]
-    fn a_feed_line_is_unsaved_only_from_one_millisecond_after_the_newest_stored_row() {
-        let newest = Some(0);
-        for (offset_nanos, expected) in [
-            (-1_000_000, 1),
-            (0, 1),
-            (999_999, 1),
-            (1_000_000, 2),
-            (1_000_001, 2),
-        ] {
-            let at = base() + Duration::nanoseconds(offset_nanos);
-            let feed = feed_of(vec![line_at("m1", at, ANN)]);
-            let mut ledger = absorbed(&feed);
-
-            refresh(&mut ledger, &feed, vec![(ANN, tally(1, newest))]);
-
-            assert_eq!(
-                ledger.count(&key_of(ANN)),
-                expected,
-                "{offset_nanos} ns after the newest stored row"
-            );
-        }
-    }
-
-    #[test]
-    fn a_viewer_without_stored_rows_counts_every_feed_line() {
-        let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
-        for (name, tallies) in [
-            ("no tally", vec![]),
-            ("empty tally", vec![(ANN, tally(0, None))]),
-        ] {
-            let mut ledger = absorbed(&feed);
-
-            refresh(&mut ledger, &feed, tallies);
-
-            assert_eq!(ledger.count(&key_of(ANN)), 2, "{name}");
-        }
-    }
-
-    #[test]
-    fn count_skips_events_other_viewers_and_the_same_id_on_another_platform() {
+    fn event_line() -> ChatMessage {
         let mut event = line("e1", 20, ANN);
         event.is_event = true;
-        let feed = feed_of(vec![
-            line("m1", 10, ANN),
-            event,
-            line("b1", 30, BOB),
-            line("y1", 40, (PlatformId::YouTube, Some("42"), "ann")),
-        ]);
-
-        let ledger = absorbed(&feed);
-
-        assert_eq!(ledger.count(&key_of(ANN)), 1);
+        event
     }
 
-    #[test]
-    fn a_repeated_message_id_counts_once_but_lines_without_an_id_always_count() {
-        let feed = feed_of(vec![
-            line("m1", 10, ANN),
-            line("m1", 10, ANN),
-            line("", 20, ANN),
-            line("", 20, ANN),
-        ]);
-
-        let ledger = absorbed(&feed);
-
-        assert_eq!(ledger.count(&key_of(ANN)), 3);
-    }
-
-    #[test]
-    fn a_viewer_known_only_by_name_keeps_counting_feed_lines_through_a_refresh() {
-        let feed = feed_of(vec![
-            line("n1", 10, ANN_BY_NAME),
-            line("n2", 20, ANN_BY_NAME),
-        ]);
-        let mut ledger = absorbed(&feed);
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(30)))]);
-
-        assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 2);
-    }
-
-    #[test]
-    fn absorb_counts_each_feed_line_once_and_reports_only_real_changes() {
+    fn absorb_steps() -> Vec<(bool, u64)> {
         let mut feed = feed_of(vec![line("m1", 10, ANN)]);
         let mut ledger = ViewerMessages::default();
         let mut steps = Vec::new();
@@ -369,54 +266,10 @@ mod tests {
         steps.push((ledger.absorb(&feed), ledger.count(&key_of(ANN))));
         feed.push(line("m2", 30, ANN));
         steps.push((ledger.absorb(&feed), ledger.count(&key_of(ANN))));
-
-        assert_eq!(steps, [(true, 1), (false, 1), (true, 1), (true, 2)]);
+        steps
     }
 
-    #[test]
-    fn a_line_evicted_from_the_feed_stays_counted() {
-        let mut feed = ChatFeed::default();
-        feed.set_capacity(2);
-        let mut ledger = ViewerMessages::default();
-
-        for (ix, at) in [10, 20, 30].into_iter().enumerate() {
-            feed.push(line(&format!("m{ix}"), at, ANN));
-            ledger.absorb(&feed);
-        }
-
-        assert_eq!(ledger.count(&key_of(ANN)), 3);
-    }
-
-    #[test]
-    fn a_refresh_after_unsaved_lines_are_flushed_does_not_count_them_twice() {
-        let feed = feed_of(vec![
-            line("m1", 10, ANN),
-            line("m2", 20, ANN),
-            line("m3", 30, ANN),
-            line("m4", 40, ANN),
-        ]);
-        let mut ledger = absorbed(&feed);
-        refresh(&mut ledger, &feed, vec![(ANN, tally(2, Some(20)))]);
-        let before_flush = ledger.count(&key_of(ANN));
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(4, Some(40)))]);
-
-        assert_eq!((before_flush, ledger.count(&key_of(ANN))), (4, 4));
-    }
-
-    #[test]
-    fn a_retention_prune_lowers_the_count_to_what_storage_still_holds() {
-        let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
-        let mut ledger = absorbed(&feed);
-        refresh(&mut ledger, &feed, vec![(ANN, tally(250, Some(20)))]);
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(100, Some(20)))]);
-
-        assert_eq!(ledger.count(&key_of(ANN)), 100);
-    }
-
-    #[test]
-    fn a_held_viewer_keeps_its_count_through_a_refresh_while_others_follow_storage() {
+    fn ann_held_then_refreshed() -> ViewerMessages {
         let feed = feed_of(vec![
             line("m1", 10, ANN),
             line("m2", 20, ANN),
@@ -429,103 +282,12 @@ mod tests {
             vec![(ANN, tally(5, Some(10))), (BOB, tally(3, Some(10)))],
         );
         ledger.hold(key_of(ANN));
-
         refresh(
             &mut ledger,
             &feed,
             vec![(ANN, tally(9, Some(20))), (BOB, tally(8, Some(10)))],
         );
-
-        assert_eq!(
-            (ledger.count(&key_of(ANN)), ledger.count(&key_of(BOB))),
-            (6, 8)
-        );
-    }
-
-    #[test]
-    fn a_held_viewer_without_a_stored_tally_stays_feed_only_through_a_refresh() {
-        let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
-        let mut ledger = absorbed(&feed);
-        ledger.hold(key_of(ANN));
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(20)))]);
-
-        assert_eq!(ledger.count(&key_of(ANN)), 2);
-    }
-
-    #[test]
-    fn a_held_viewer_still_counts_lines_sent_while_held() {
-        let mut feed = feed_of(vec![line("m1", 10, ANN)]);
-        let mut ledger = absorbed(&feed);
-        refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(10)))]);
-        ledger.hold(key_of(ANN));
-
-        feed.push(line("m2", 20, ANN));
-        ledger.absorb(&feed);
-        refresh(&mut ledger, &feed, vec![(ANN, tally(6, Some(20)))]);
-
-        assert_eq!(
-            (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
-            (6, vec!["m2".to_owned()])
-        );
-    }
-
-    #[test]
-    fn releasing_the_hold_lets_the_next_refresh_move_the_count() {
-        let feed = feed_of(vec![line("m1", 10, ANN)]);
-        let mut ledger = absorbed(&feed);
-        refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(10)))]);
-        ledger.hold(key_of(ANN));
-        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(10)))]);
-
-        ledger.release();
-        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(10)))]);
-
-        assert_eq!(ledger.count(&key_of(ANN)), 9);
-    }
-
-    #[test]
-    fn adopting_a_page_tally_while_held_recounts_only_feed_lines_newer_than_it() {
-        let feed = feed_of(vec![
-            line("m1", 10, ANN),
-            line("m2", 20, ANN),
-            line("m3", 30, ANN),
-        ]);
-        let mut ledger = absorbed(&feed);
-        ledger.hold(key_of(ANN));
-
-        ledger.adopt(&key_of(ANN), tally(5, Some(20)), &feed);
-
-        assert_eq!(
-            (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
-            (6, vec!["m3".to_owned()])
-        );
-    }
-
-    #[test]
-    fn adopting_one_viewers_page_leaves_other_viewers_counts_alone() {
-        let feed = feed_of(vec![line("m1", 10, ANN), line("b1", 10, BOB)]);
-        let mut ledger = absorbed(&feed);
-        refresh(&mut ledger, &feed, vec![(BOB, tally(4, Some(10)))]);
-
-        ledger.adopt(&key_of(ANN), tally(5, Some(10)), &feed);
-
-        assert_eq!(ledger.count(&key_of(BOB)), 4);
-    }
-
-    #[test]
-    fn a_held_viewer_keeps_the_adopted_page_tally_through_a_refresh() {
-        let feed = feed_of(vec![line("m1", 10, ANN)]);
-        let mut ledger = absorbed(&feed);
-        ledger.hold(key_of(ANN));
-        ledger.adopt(&key_of(ANN), tally(130, Some(10)), &feed);
-
-        refresh(&mut ledger, &feed, vec![(ANN, tally(100, Some(10)))]);
-
-        assert_eq!(
-            ledger.stored_tally(&key_of(ANN)),
-            Some(tally(130, Some(10)))
-        );
+        ledger
     }
 
     fn erase(ledger: &mut ViewerMessages, feed: &mut ChatFeed, platform: PlatformId) -> bool {
@@ -533,51 +295,317 @@ mod tests {
         ledger.forget_platform(platform, feed)
     }
 
-    #[test]
-    fn erasing_a_platform_zeroes_its_viewers_and_keeps_other_platforms_counting() {
+    fn twitch_erased() -> (bool, ViewerMessages) {
         let mut feed = feed_of(vec![line("m1", 10, ANN), line("k1", 10, ANN_BY_NAME)]);
         let mut ledger = absorbed(&feed);
-
         let changed = erase(&mut ledger, &mut feed, PlatformId::Twitch);
-
-        assert_eq!(
-            (
-                changed,
-                ledger.count(&key_of(ANN)),
-                ledger.count(&key_of(ANN_BY_NAME))
-            ),
-            (true, 0, 1)
-        );
+        (changed, ledger)
     }
 
-    #[test]
-    fn a_line_renumbered_by_an_erasure_is_not_counted_again() {
-        let mut feed = feed_of(vec![line("", 10, ANN_BY_NAME), line("", 20, ANN)]);
-        let mut ledger = absorbed(&feed);
-        erase(&mut ledger, &mut feed, PlatformId::Twitch);
+    mod count {
+        use super::*;
 
-        ledger.absorb(&feed);
+        #[test]
+        fn adds_feed_lines_newer_than_newest_stored_row_to_tally() {
+            let feed = feed_of(vec![
+                line("m1", 10, ANN),
+                line("m2", 20, ANN),
+                line("m3", 30, ANN),
+                line("m4", 40, ANN),
+            ]);
+            let mut ledger = absorbed(&feed);
 
-        assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 1);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(20)))]);
+
+            assert_eq!(
+                (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
+                (7, vec!["m3".to_owned(), "m4".to_owned()])
+            );
+        }
+
+        #[rstest]
+        #[case::before(-1_000_000, 1)]
+        #[case::equal(0, 1)]
+        #[case::sub_millisecond(999_999, 1)]
+        #[case::one_millisecond(1_000_000, 2)]
+        #[case::past_millisecond(1_000_001, 2)]
+        fn line_unsaved_only_from_one_millisecond_after_newest_stored_row(
+            #[case] offset_nanos: i64,
+            #[case] expected: u64,
+        ) {
+            let at = base() + Duration::nanoseconds(offset_nanos);
+            let feed = feed_of(vec![line_at("m1", at, ANN)]);
+            let mut ledger = absorbed(&feed);
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(1, Some(0)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN)), expected);
+        }
+
+        #[rstest]
+        #[case::no_tally(vec![])]
+        #[case::empty_tally(vec![(ANN, tally(0, None))])]
+        fn viewer_without_stored_rows_counts_every_feed_line(
+            #[case] tallies: Vec<(Author, ChatAuthorTally)>,
+        ) {
+            let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
+            let mut ledger = absorbed(&feed);
+
+            refresh(&mut ledger, &feed, tallies);
+
+            assert_eq!(ledger.count(&key_of(ANN)), 2);
+        }
+
+        #[rstest]
+        #[case::event_line(event_line())]
+        #[case::other_viewer(line("b1", 30, BOB))]
+        #[case::same_id_other_platform(line("y1", 40, (PlatformId::YouTube, Some("42"), "ann")))]
+        fn skips_foreign_line(#[case] foreign: ChatMessage) {
+            let feed = feed_of(vec![line("m1", 10, ANN), foreign]);
+
+            assert_eq!(absorbed(&feed).count(&key_of(ANN)), 1);
+        }
+
+        #[rstest]
+        #[case::repeated_id("m1", 1)]
+        #[case::without_id("", 2)]
+        fn dedups_only_lines_with_id(#[case] id: &str, #[case] expected: u64) {
+            let feed = feed_of(vec![line(id, 10, ANN), line(id, 10, ANN)]);
+
+            assert_eq!(absorbed(&feed).count(&key_of(ANN)), expected);
+        }
     }
 
-    #[test]
-    fn erasing_the_held_viewers_platform_releases_the_hold() {
-        let mut feed = feed_of(vec![line("m1", 10, ANN)]);
-        let mut ledger = absorbed(&feed);
-        ledger.hold(key_of(ANN));
-        erase(&mut ledger, &mut feed, PlatformId::Twitch);
+    mod absorb {
+        use super::*;
 
-        refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(20)))]);
+        #[test]
+        fn counts_each_feed_line_once() {
+            let counts: Vec<u64> = absorb_steps().into_iter().map(|(_, count)| count).collect();
 
-        assert_eq!(ledger.count(&key_of(ANN)), 9);
+            assert_eq!(counts, [1, 1, 1, 2]);
+        }
+
+        #[test]
+        fn reports_change_only_for_new_lines() {
+            let changes: Vec<bool> = absorb_steps()
+                .into_iter()
+                .map(|(changed, _)| changed)
+                .collect();
+
+            assert_eq!(changes, [true, false, true, true]);
+        }
+
+        #[test]
+        fn evicted_line_stays_counted() {
+            let mut feed = ChatFeed::default();
+            feed.set_capacity(2);
+            let mut ledger = ViewerMessages::default();
+
+            for (ix, at) in [10, 20, 30].into_iter().enumerate() {
+                feed.push(line(&format!("m{ix}"), at, ANN));
+                ledger.absorb(&feed);
+            }
+
+            assert_eq!(ledger.count(&key_of(ANN)), 3);
+        }
     }
 
-    #[test]
-    fn erasing_a_platform_nobody_counted_on_reports_no_change() {
-        let mut feed = feed_of(vec![line("k1", 10, ANN_BY_NAME)]);
-        let mut ledger = absorbed(&feed);
+    mod refresh {
+        use super::*;
 
-        assert!(!erase(&mut ledger, &mut feed, PlatformId::YouTube));
+        #[test]
+        fn name_only_viewer_keeps_feed_count() {
+            let feed = feed_of(vec![
+                line("n1", 10, ANN_BY_NAME),
+                line("n2", 20, ANN_BY_NAME),
+            ]);
+            let mut ledger = absorbed(&feed);
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(30)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 2);
+        }
+
+        #[test]
+        fn flushed_lines_not_counted_twice() {
+            let feed = feed_of(vec![
+                line("m1", 10, ANN),
+                line("m2", 20, ANN),
+                line("m3", 30, ANN),
+                line("m4", 40, ANN),
+            ]);
+            let mut ledger = absorbed(&feed);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(2, Some(20)))]);
+            let before_flush = ledger.count(&key_of(ANN));
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(4, Some(40)))]);
+
+            assert_eq!((before_flush, ledger.count(&key_of(ANN))), (4, 4));
+        }
+
+        #[test]
+        fn retention_prune_lowers_count_to_stored() {
+            let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
+            let mut ledger = absorbed(&feed);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(250, Some(20)))]);
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(100, Some(20)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN)), 100);
+        }
+    }
+
+    mod hold {
+        use super::*;
+
+        #[test]
+        fn keeps_held_count_through_refresh() {
+            assert_eq!(ann_held_then_refreshed().count(&key_of(ANN)), 6);
+        }
+
+        #[test]
+        fn others_follow_storage() {
+            assert_eq!(ann_held_then_refreshed().count(&key_of(BOB)), 8);
+        }
+
+        #[test]
+        fn without_stored_tally_stays_feed_only() {
+            let feed = feed_of(vec![line("m1", 10, ANN), line("m2", 20, ANN)]);
+            let mut ledger = absorbed(&feed);
+            ledger.hold(key_of(ANN));
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(20)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN)), 2);
+        }
+
+        #[test]
+        fn counts_lines_sent_while_held() {
+            let mut feed = feed_of(vec![line("m1", 10, ANN)]);
+            let mut ledger = absorbed(&feed);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(10)))]);
+            ledger.hold(key_of(ANN));
+
+            feed.push(line("m2", 20, ANN));
+            ledger.absorb(&feed);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(6, Some(20)))]);
+
+            assert_eq!(
+                (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
+                (6, vec!["m2".to_owned()])
+            );
+        }
+
+        #[test]
+        fn release_lets_next_refresh_move_count() {
+            let feed = feed_of(vec![line("m1", 10, ANN)]);
+            let mut ledger = absorbed(&feed);
+            refresh(&mut ledger, &feed, vec![(ANN, tally(5, Some(10)))]);
+            ledger.hold(key_of(ANN));
+            refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(10)))]);
+
+            ledger.release();
+            refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(10)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN)), 9);
+        }
+
+        #[test]
+        fn keeps_adopted_tally_through_refresh() {
+            let feed = feed_of(vec![line("m1", 10, ANN)]);
+            let mut ledger = absorbed(&feed);
+            ledger.hold(key_of(ANN));
+            ledger.adopt(&key_of(ANN), tally(130, Some(10)), &feed);
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(100, Some(10)))]);
+
+            assert_eq!(
+                ledger.stored_tally(&key_of(ANN)),
+                Some(tally(130, Some(10)))
+            );
+        }
+    }
+
+    mod adopt {
+        use super::*;
+
+        #[test]
+        fn recounts_feed_lines_newer_than_page() {
+            let feed = feed_of(vec![
+                line("m1", 10, ANN),
+                line("m2", 20, ANN),
+                line("m3", 30, ANN),
+            ]);
+            let mut ledger = absorbed(&feed);
+            ledger.hold(key_of(ANN));
+
+            ledger.adopt(&key_of(ANN), tally(5, Some(20)), &feed);
+
+            assert_eq!(
+                (ledger.count(&key_of(ANN)), unsaved_ids(&ledger, ANN)),
+                (6, vec!["m3".to_owned()])
+            );
+        }
+
+        #[test]
+        fn leaves_other_viewers_alone() {
+            let feed = feed_of(vec![line("m1", 10, ANN), line("b1", 10, BOB)]);
+            let mut ledger = absorbed(&feed);
+            refresh(&mut ledger, &feed, vec![(BOB, tally(4, Some(10)))]);
+
+            ledger.adopt(&key_of(ANN), tally(5, Some(10)), &feed);
+
+            assert_eq!(ledger.count(&key_of(BOB)), 4);
+        }
+    }
+
+    mod erase {
+        use super::*;
+
+        #[test]
+        fn zeroes_platform_viewers() {
+            let (changed, ledger) = twitch_erased();
+
+            assert_eq!((changed, ledger.count(&key_of(ANN))), (true, 0));
+        }
+
+        #[test]
+        fn keeps_other_platforms_counting() {
+            let (_, ledger) = twitch_erased();
+
+            assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 1);
+        }
+
+        #[test]
+        fn renumbered_line_not_recounted() {
+            let mut feed = feed_of(vec![line("", 10, ANN_BY_NAME), line("", 20, ANN)]);
+            let mut ledger = absorbed(&feed);
+            erase(&mut ledger, &mut feed, PlatformId::Twitch);
+
+            ledger.absorb(&feed);
+
+            assert_eq!(ledger.count(&key_of(ANN_BY_NAME)), 1);
+        }
+
+        #[test]
+        fn releases_hold_on_platform() {
+            let mut feed = feed_of(vec![line("m1", 10, ANN)]);
+            let mut ledger = absorbed(&feed);
+            ledger.hold(key_of(ANN));
+            erase(&mut ledger, &mut feed, PlatformId::Twitch);
+
+            refresh(&mut ledger, &feed, vec![(ANN, tally(9, Some(20)))]);
+
+            assert_eq!(ledger.count(&key_of(ANN)), 9);
+        }
+
+        #[test]
+        fn uncounted_platform_is_no_change() {
+            let mut feed = feed_of(vec![line("k1", 10, ANN_BY_NAME)]);
+            let mut ledger = absorbed(&feed);
+
+            assert!(!erase(&mut ledger, &mut feed, PlatformId::YouTube));
+        }
     }
 }

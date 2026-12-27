@@ -18,8 +18,8 @@ use crate::error::EmotesError;
 use crate::provider::{EmoteSource, PRECEDENCE, ProviderEmote};
 use crate::{better_ttv, franker_face_z, seven_tv};
 
-pub const REFRESH_INTERVAL: Duration = Duration::from_secs(30 * 60);
-pub const FAILED_SOURCE_RETRY: Duration = Duration::from_secs(5 * 60);
+const REFRESH_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const FAILED_SOURCE_RETRY: Duration = Duration::from_secs(5 * 60);
 const NO_HINT_WAIT: Duration = Duration::from_secs(30);
 const CALLS_PER_WINDOW: u32 = 4;
 const CALL_WINDOW: Duration = Duration::from_secs(60);
@@ -141,16 +141,36 @@ fn is_twitch_user_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_digit())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmoteRefreshCadence {
+    pub full_refresh: Duration,
+    pub failed_source_retry: Duration,
+}
+
+impl Default for EmoteRefreshCadence {
+    fn default() -> Self {
+        Self {
+            full_refresh: REFRESH_INTERVAL,
+            failed_source_retry: FAILED_SOURCE_RETRY,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ChannelEmotes {
     providers: Arc<Providers>,
+    cadence: EmoteRefreshCadence,
     shown: Arc<RwLock<Option<Arc<EmoteCatalog>>>>,
 }
 
 impl ChannelEmotes {
-    pub fn new(endpoints: &PlatformEndpoints) -> Result<Self, EmotesError> {
+    pub fn new(
+        endpoints: &PlatformEndpoints,
+        cadence: EmoteRefreshCadence,
+    ) -> Result<Self, EmotesError> {
         Ok(Self {
             providers: Arc::new(Providers::new(endpoints)?),
+            cadence,
             shown: Arc::default(),
         })
     }
@@ -176,12 +196,13 @@ impl ChannelEmotes {
                 );
                 return;
             }
+            let cadence = emotes.cadence;
             let mut layers: HashMap<EmoteSource, Vec<ProviderEmote>> = HashMap::new();
             let mut next_full = Instant::now();
             loop {
                 let full = Instant::now() >= next_full;
                 if full {
-                    next_full = Instant::now() + REFRESH_INTERVAL;
+                    next_full = Instant::now() + cadence.full_refresh;
                 }
                 for source in PRECEDENCE {
                     if !full && layers.contains_key(&source) {
@@ -200,7 +221,7 @@ impl ChannelEmotes {
                 let until_full = next_full.saturating_duration_since(Instant::now());
                 let missing = PRECEDENCE.iter().any(|source| !layers.contains_key(source));
                 let wait = if missing {
-                    FAILED_SOURCE_RETRY.min(until_full)
+                    cadence.failed_source_retry.min(until_full)
                 } else {
                     until_full
                 };

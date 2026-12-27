@@ -90,9 +90,10 @@ pub(crate) fn wire_twitch(
     books
         .avatars
         .register(PlatformId::Twitch, assembly.viewer_avatars());
-    let channel_emotes = forge_emotes::ChannelEmotes::new(endpoints)
-        .inspect_err(|error| tracing::warn!(%error, "third-party emotes unavailable"))
-        .ok();
+    let channel_emotes =
+        forge_emotes::ChannelEmotes::new(endpoints, forge_emotes::EmoteRefreshCadence::default())
+            .inspect_err(|error| tracing::warn!(%error, "third-party emotes unavailable"))
+            .ok();
     if let Some(channel_emotes) = &channel_emotes {
         books
             .emotes

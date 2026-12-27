@@ -480,21 +480,6 @@ impl BusAdapter {
             .collect()
     }
 
-    #[cfg(test)]
-    pub(crate) async fn preview_tabs(&self) -> HashSet<ClientId> {
-        self.registry
-            .read()
-            .await
-            .iter()
-            .filter(|c| {
-                c.overlay
-                    .as_ref()
-                    .is_some_and(|o| o.class == OverlayClientClass::PreviewTab)
-            })
-            .map(|c| c.id)
-            .collect()
-    }
-
     pub(crate) async fn unregister_client(&self, id: ClientId) {
         self.registry.write().await.retain(|c| c.id != id);
     }

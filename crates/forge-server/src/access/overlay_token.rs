@@ -33,14 +33,6 @@ impl OverlayTokenState {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test(token: String, required: bool) -> Self {
-        Self {
-            token: ArcSwap::from_pointee(Secret::new(token)),
-            required: AtomicBool::new(required),
-        }
-    }
-
     pub(crate) fn verify(&self, candidate: &str) -> bool {
         let current = self.token.load();
         bool::from(current.expose().as_bytes().ct_eq(candidate.as_bytes()))
@@ -143,9 +135,15 @@ mod tests {
     mod verify {
         use super::*;
 
-        #[test]
-        fn admits_exact_token() {
-            let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
+        async fn holding_secret_value() -> OverlayTokenState {
+            let creds =
+                MemoryCredentials::holding(SERVER_OVERLAY_TOKEN_CREDENTIAL_ID, "fgo_secretvalue");
+            OverlayTokenState::load(&creds).await.expect("load")
+        }
+
+        #[tokio::test]
+        async fn admits_exact_token() {
+            let state = holding_secret_value().await;
 
             assert!(state.verify("fgo_secretvalue"));
         }
@@ -158,8 +156,9 @@ mod tests {
         #[case::uppercase("FGO_SECRETVALUE")]
         #[case::trailing_space("fgo_secretvalue ")]
         #[case::one_char_off("fgo_secretvaluf")]
-        fn refuses_near_miss(#[case] candidate: &str) {
-            let state = OverlayTokenState::for_test("fgo_secretvalue".to_owned(), true);
+        #[tokio::test]
+        async fn refuses_near_miss(#[case] candidate: &str) {
+            let state = holding_secret_value().await;
 
             assert!(!state.verify(candidate));
         }

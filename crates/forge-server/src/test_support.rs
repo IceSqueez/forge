@@ -156,6 +156,7 @@ pub(crate) mod fixtures {
     };
     use forge_storage::{MockOverlayRepo, OverlayRepo};
     pub(crate) use forge_test_support::log_capture;
+    use futures_util::FutureExt as _;
 
     use crate::ServerTiming;
     use crate::access::auth::AuthState;
@@ -170,7 +171,7 @@ pub(crate) mod fixtures {
 
     const TEST_BIND_ADDR: &str = "127.0.0.1:9515";
     const TEST_PEER_ADDR: &str = "127.0.0.1:0";
-    const TEST_BEARER_TOKEN: &str = "test-token";
+    const TEST_BEARER_TOKEN: &str = "fg_test-token";
 
     pub(crate) struct TestDataProvider {
         pub(crate) action_repo: Arc<MockActionRepo>,
@@ -408,6 +409,15 @@ pub(crate) mod fixtures {
         Arc::new(MemoryCredentials::default())
     }
 
+    pub(crate) fn auth_holding(auth_required_for_reads: bool, token: &str) -> Arc<AuthState> {
+        let auth = AuthState::load(auth_required_for_reads, &*bearer_creds(token))
+            .now_or_never()
+            .expect("in-memory credentials answer without suspending")
+            .expect("auth load");
+        auth.overlay_token().set_required(false);
+        auth
+    }
+
     pub(crate) fn mem_settings() -> Arc<MemorySettings> {
         Arc::new(MemorySettings::new())
     }
@@ -517,7 +527,7 @@ pub(crate) mod fixtures {
                 globals: dp.globals_repo(),
                 user_globals: dp.user_globals_repo(),
                 overlays: dp.overlay_repo(),
-                auth_state: AuthState::for_test(auth_required_for_reads, TEST_BEARER_TOKEN),
+                auth_state: auth_holding(auth_required_for_reads, TEST_BEARER_TOKEN),
                 credentials: test_creds(),
                 server_info: ServerInfo::serving(BTreeSet::new()),
                 action_engine,

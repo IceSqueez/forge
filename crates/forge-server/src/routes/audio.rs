@@ -114,13 +114,14 @@ mod tests {
 
     use super::*;
     use crate::ServerHandle;
-    use crate::access::auth::AuthState;
     use crate::access::origin::build_allowed_origins;
     use crate::files::audio_clips::{
         ClipMediaType, ClipOffer, ClipOutcome, ClipOutcomeHandle, ClipTicket,
     };
     use crate::lifecycle::server::{AppState, serve_on_with_shutdown};
-    use crate::test_support::fixtures::{app_state, log_capture, mem_settings, test_creds};
+    use crate::test_support::fixtures::{
+        app_state, auth_holding, log_capture, mem_settings, test_creds,
+    };
     use forge_storage::test_support::MemorySettings;
 
     const OWNER: &str = "audio-player";
@@ -268,7 +269,7 @@ mod tests {
             bind_addr: addr,
             allowed_origins: Arc::new(build_allowed_origins(addr, &[])),
             ..app_state(
-                AuthState::for_test(auth_required_for_reads, BEARER_TOKEN),
+                auth_holding(auth_required_for_reads, BEARER_TOKEN),
                 test_creds(),
             )
         };

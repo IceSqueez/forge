@@ -578,7 +578,7 @@ mod tests {
                 WsEnvelope {
                     id: Some("a".into()),
                     inner: WsRequest::Auth {
-                        token: Some(Secret::new("test-token")),
+                        token: Some(Secret::new("fg_test-token")),
                         overlay_credential: None,
                         preview_connection: false,
                     },
@@ -1617,7 +1617,7 @@ mod tests {
             let req = WsEnvelope {
                 id: Some("a1".into()),
                 inner: WsRequest::Auth {
-                    token: Some(Secret::new("test-token")),
+                    token: Some(Secret::new("fg_test-token")),
                     overlay_credential: None,
                     preview_connection: false,
                 },
@@ -1666,7 +1666,7 @@ mod tests {
         }
 
         #[rstest]
-        #[case::both(Some("test-token"), Some(OVERLAY_PAGE_CREDENTIAL))]
+        #[case::both(Some("fg_test-token"), Some(OVERLAY_PAGE_CREDENTIAL))]
         #[case::neither(None, None)]
         #[tokio::test]
         async fn refuses_credential_mix(
@@ -1906,12 +1906,12 @@ mod tests {
                     .await,
                 expected
             );
+            ctx.services
+                .bus_adapter
+                .attach_session(ctx.session.client.id, Arc::clone(&ctx.session.client))
+                .await;
             assert_eq!(
-                ctx.services
-                    .bus_adapter
-                    .preview_tabs()
-                    .await
-                    .contains(&ctx.session.client.id),
+                ctx.services.bus_adapter.client_rows().await.is_empty(),
                 preview_connection
             );
         }

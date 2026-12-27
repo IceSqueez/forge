@@ -126,18 +126,6 @@ impl AuthState {
             None => overlay_session || !self.reads_required(),
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn for_test(auth_required_for_reads: bool, token: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self::with_tokens(
-            token.into(),
-            OverlayTokenState::for_test(
-                crate::access::overlay_token::generate_overlay_token(),
-                false,
-            ),
-            auth_required_for_reads,
-        ))
-    }
 }
 
 const MASKED_TAIL_LEN: usize = 4;
@@ -260,7 +248,9 @@ mod tests {
             #[case] overlay: bool,
             #[case] admitted: bool,
         ) {
-            let auth = AuthState::for_test(false, FIRST_TOKEN);
+            let auth = AuthState::load(false, &*bearer_creds(FIRST_TOKEN))
+                .await
+                .expect("load");
             let rotated = auth.token_generation();
             let mut creds = MockCredentialsRepo::new();
             creds.expect_store().returning(|_, _| Ok(()));

@@ -33,11 +33,6 @@ impl RateWindow {
         }
         self.total
     }
-
-    #[cfg(test)]
-    pub(crate) fn retained(&self) -> usize {
-        self.samples.len()
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -81,7 +76,7 @@ mod tests {
 
         window.total_at(start + SPAN + STEP);
 
-        assert_eq!(window.retained(), 1);
+        assert_eq!(window.total_at(start), 7);
     }
 
     #[test]

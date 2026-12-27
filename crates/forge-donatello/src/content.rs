@@ -67,7 +67,6 @@ fn account_card(status: &PollStatus) -> DetailSection {
                 value_is_identifier: true,
             },
         ],
-        health_bar: None,
     }
 }
 
@@ -89,7 +88,6 @@ fn action_banner(status: &PollStatus) -> Option<DetailSection> {
             .map_or(PollFailure::MissingToken.message(), PollFailure::message)
             .into(),
         body: body.into(),
-        cta: None,
     })
 }
 

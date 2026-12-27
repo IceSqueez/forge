@@ -291,7 +291,6 @@ pub(crate) fn catalog_sections(catalog: &ObsCatalog, actionable: bool) -> Vec<De
         row_spacing: RowSpacing::Relaxed,
         refreshable: true,
         items: scene_items.into(),
-        footer: None,
     };
 
     let right = ContentList {
@@ -304,7 +303,6 @@ pub(crate) fn catalog_sections(catalog: &ObsCatalog, actionable: bool) -> Vec<De
         row_spacing: RowSpacing::Standard,
         refreshable: false,
         items: source_items.into(),
-        footer: None,
     };
 
     let lists = DetailSection::TwoColumnLists {

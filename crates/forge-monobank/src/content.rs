@@ -67,7 +67,6 @@ fn jar_card(status: &PollStatus) -> DetailSection {
                 ),
             ),
         ],
-        health_bar: None,
     }
 }
 
@@ -76,7 +75,6 @@ fn token_scope_notice() -> DetailSection {
         level: BannerLevel::Info,
         title: messages::LABEL_TOKEN_ACCESS_TITLE.into(),
         body: messages::LABEL_TOKEN_ACCESS_BODY.into(),
-        cta: None,
     }
 }
 
@@ -98,7 +96,6 @@ fn action_banner(status: &PollStatus) -> Option<DetailSection> {
             .map_or(PollFailure::MissingToken.message(), PollFailure::message)
             .into(),
         body: body.into(),
-        cta: None,
     })
 }
 

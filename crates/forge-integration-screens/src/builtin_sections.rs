@@ -8,15 +8,14 @@ use forge_components::FONT_SECTION_LABEL;
 use forge_components::TINT_FILL_ALPHA;
 use forge_components::design_px;
 use forge_components::{
-    ActivePresentation, BORDER_THIN, Density, FONT_LG, FONT_SM, FONT_XS, FONT_XXS, ForgePalette,
-    Icon, KeyActivated, Radius, Spacing, card_shell, divider, grow_cell, icon, radius, scaled,
-    spacing, status_dot, tr, with_alpha,
+    ActivePresentation, BORDER_THIN, Density, FONT_SM, FONT_XS, FONT_XXS, ForgePalette, Icon,
+    KeyActivated, Radius, Spacing, card_shell, divider, grow_cell, icon, radius, scaled, spacing,
+    status_dot, tr, with_alpha,
 };
 use forge_platform_core::RowSpacing;
 use forge_platform_core::{
-    ActiveRow, BannerLevel, ContentList, ContentListItem, DetailSection, HealthBar, HealthLevel,
-    HealthMetric, HealthValue, InfoField, KeyValueRow, ListFooter, RowAction, SectionIcon,
-    StatColumn, SubscriptionRow, SubscriptionStatus, Tone, TrailingToken,
+    BannerLevel, ContentList, ContentListItem, DetailSection, HealthMetric, HealthValue, InfoField,
+    SectionIcon, SubscriptionRow, SubscriptionStatus, Tone, TrailingToken,
 };
 use forge_types::SubActionStep;
 
@@ -25,7 +24,7 @@ use forge_components::OverflowRevealingFocus;
 use forge_ui_base::user_text_string;
 use gpui::{
     AbsoluteLength, AnyElement, App, ClickEvent, Div, FontWeight, ListSizingBehavior, Pixels, Rems,
-    Rgba, SharedString, Window, div, prelude::*, px, relative, svg, uniform_list,
+    Rgba, SharedString, Window, div, prelude::*, px, svg, uniform_list,
 };
 use std::rc::Rc;
 
@@ -37,12 +36,10 @@ pub(crate) use health::*;
 pub(crate) use panels::*;
 use rows::*;
 
-const METER_RADIUS: Rems = design_rems(5.0);
 const PILL_RADIUS: Rems = design_rems(8.0);
 const LIVE_DOT: Rems = design_rems(5.0);
 const ROW_DOT: Rems = design_rems(7.0);
 const SUBSCRIPTION_DOT: Rems = design_rems(6.0);
-const METER_H: Rems = design_rems(6.0);
 const ACCENT_EDGE_W: Rems = design_rems(2.0);
 const HEALTH_VALUE_HINT_GAP: Pixels = px(2.0);
 const STATUS_BADGE_GAP: Pixels = px(5.0);
@@ -51,7 +48,6 @@ const PANEL_SPLIT_GAP: Pixels = px(12.0);
 const SCROLL_PANEL_PAD: Pixels = px(14.0);
 const BADGE_PAD_V: Rems = design_rems(0.0);
 const CHIP_PAD_V: Pixels = px(7.0);
-const LIST_ROW_PAD_V: Pixels = px(8.0);
 const HEALTH_TILE_PAD_H: Pixels = px(12.0);
 const PANEL_ROW_PAD_H: Pixels = px(14.0);
 
@@ -173,42 +169,10 @@ fn dispatch_section(
         DetailSection::TwoColumnLists { left, right } => {
             render_two_column_lists(left, right, hooks, palette, density, cx)
         }
-        DetailSection::KeyValueList {
-            title,
-            icon,
-            icon_tint,
-            items,
-        } => render_key_value_list(
-            &user_text_string(title),
-            PanelIcon::of(icon, icon_tint),
-            items,
-            palette,
-            density,
-            cx,
-        ),
-        DetailSection::ActiveItemList {
-            title,
-            icon,
-            icon_tint,
-            items,
-        } => render_active_item_list(
-            &user_text_string(title),
-            PanelIcon::of(icon, icon_tint),
-            items,
-            palette,
-            density,
-            cx,
-        ),
-        DetailSection::WarningBanner {
-            level,
-            title,
-            body,
-            cta,
-        } => render_warning_banner(
+        DetailSection::WarningBanner { level, title, body } => render_warning_banner(
             level,
             &user_text_string(title),
             &user_text_string(body),
-            cta.as_ref().map(user_text_string).as_deref(),
             palette,
             density,
             cx,
@@ -218,13 +182,11 @@ fn dispatch_section(
             icon,
             icon_tint,
             items,
-            footer,
             banner,
         } => render_subscription_list(
             &user_text_string(title),
             PanelIcon::of(icon, icon_tint),
             items,
-            footer.as_ref(),
             banner.as_ref().map(user_text_string).as_deref(),
             density,
             cx,
@@ -234,12 +196,10 @@ fn dispatch_section(
             icon,
             icon_tint,
             scopes,
-            footer,
         } => render_scopes_list(
             &user_text_string(title),
             PanelIcon::of(icon, icon_tint),
             scopes,
-            footer.as_ref(),
             palette,
             density,
             cx,
@@ -251,25 +211,10 @@ fn dispatch_section(
             title,
             live,
             fields,
-            health_bar,
         } => render_info_card(
             &user_text_string(title),
             *live,
             fields,
-            health_bar.as_ref(),
-            palette,
-            density,
-            cx,
-        ),
-        DetailSection::StatsGrid {
-            title,
-            icon,
-            icon_tint,
-            columns,
-        } => render_stats_grid(
-            &user_text_string(title),
-            PanelIcon::of(icon, icon_tint),
-            columns,
             palette,
             density,
             cx,
@@ -319,62 +264,10 @@ fn render_two_column_lists(
         .into_any_element()
 }
 
-fn render_key_value_list(
-    title: &str,
-    icon: PanelIcon<'_>,
-    items: &[KeyValueRow],
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let mut rows = div().w_full().flex().flex_col();
-    for item in items {
-        rows = rows.child(key_value_row_elem(item, palette, density, cx));
-    }
-    card_shell(palette)
-        .child(panel_header_row(icon, title, None, None, None, density, cx))
-        .child(divider(palette))
-        .child(rows)
-        .into_any_element()
-}
-
-fn render_active_item_list(
-    title: &str,
-    icon: PanelIcon<'_>,
-    items: &[ActiveRow],
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let count = if items.is_empty() {
-        None
-    } else {
-        Some(items.len().to_string())
-    };
-    let mut rows = div().w_full().flex().flex_col();
-    for item in items {
-        rows = rows.child(active_item_row_elem(item, palette, density, cx));
-    }
-    card_shell(palette)
-        .child(panel_header_row(
-            icon,
-            title,
-            None,
-            count.as_deref(),
-            None,
-            density,
-            cx,
-        ))
-        .child(divider(palette))
-        .child(rows)
-        .into_any_element()
-}
-
 fn render_warning_banner(
     level: &BannerLevel,
     title: &str,
     banner_body: &str,
-    cta: Option<&str>,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
@@ -383,10 +276,9 @@ fn render_warning_banner(
     let glyph = match level {
         BannerLevel::Warning => "\u{26A0}",
         BannerLevel::Info => "\u{2139}",
-        BannerLevel::Error => "\u{2715}",
     };
 
-    let mut text_col = div()
+    let text_col = div()
         .flex_1()
         .flex()
         .flex_col()
@@ -398,15 +290,6 @@ fn render_warning_banner(
             palette.text_muted,
             cx,
         ));
-    if let Some(cta_label) = cta {
-        text_col = text_col.child(body(
-            format!("{cta_label} \u{2192}"),
-            FONT_SM,
-            palette.brand,
-            cx,
-        ));
-    }
-
     div()
         .w_full()
         .flex()
@@ -427,7 +310,6 @@ fn render_subscription_list(
     title: &str,
     icon: PanelIcon<'_>,
     items: &Arc<[SubscriptionRow]>,
-    footer: Option<&ListFooter>,
     banner: Option<&str>,
     density: Density,
     cx: &App,
@@ -484,11 +366,7 @@ fn render_subscription_list(
     if let Some(message) = banner {
         card = card.child(subscription_banner(message, palette, density, cx));
     }
-    card = card.child(list_region);
-    if let Some(f) = footer {
-        card = card.child(list_footer_bar(f, palette, density, cx));
-    }
-    card.into_any_element()
+    card.child(list_region).into_any_element()
 }
 
 fn subscription_banner(
@@ -523,7 +401,6 @@ fn render_scopes_list(
     title: &str,
     icon_token: PanelIcon<'_>,
     scopes: &Arc<[String]>,
-    footer: Option<&ListFooter>,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
@@ -561,7 +438,7 @@ fn render_scopes_list(
         }
         rows.into_any_element()
     };
-    let mut card = card_shell(palette)
+    card_shell(palette)
         .max_h(design_rems(SCROLL_PANEL_MAX_H))
         .child(panel_header_row(
             icon_token,
@@ -573,11 +450,8 @@ fn render_scopes_list(
             cx,
         ))
         .child(divider(palette))
-        .child(list_region);
-    if let Some(f) = footer {
-        card = card.child(list_footer_bar(f, palette, density, cx));
-    }
-    card.into_any_element()
+        .child(list_region)
+        .into_any_element()
 }
 
 fn render_two_column(
@@ -608,7 +482,6 @@ fn render_info_card(
     title: &str,
     live: bool,
     fields: &[InfoField],
-    health_bar: Option<&HealthBar>,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
@@ -622,14 +495,11 @@ fn render_info_card(
         fields_grid = fields_grid.child(row);
     }
 
-    let mut content_col = div()
+    let content_col = div()
         .flex()
         .flex_col()
         .gap(spacing(Spacing::Md, density))
         .child(fields_grid);
-    if let Some(bar) = health_bar {
-        content_col = content_col.child(health_bar_section(bar, palette, density, cx));
-    }
 
     let content_padded = div()
         .w_full()
@@ -641,29 +511,6 @@ fn render_info_card(
         .child(info_card_header(title, live, palette, density, cx))
         .child(divider(palette))
         .child(content_padded)
-        .into_any_element()
-}
-
-fn render_stats_grid(
-    title: &str,
-    icon: PanelIcon<'_>,
-    columns: &[StatColumn],
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let mut stats_row = div().w_full().flex();
-    for (i, col) in columns.iter().enumerate() {
-        if i > 0 {
-            stats_row =
-                stats_row.child(div().flex_none().w(BORDER_THIN).bg(palette.border_regular));
-        }
-        stats_row = stats_row.child(stat_column_cell(col, palette, density, cx));
-    }
-    card_shell(palette)
-        .child(panel_header_row(icon, title, None, None, None, density, cx))
-        .child(divider(palette))
-        .child(stats_row)
         .into_any_element()
 }
 
@@ -817,9 +664,6 @@ fn content_list_panel(
     if slack > 0.0 {
         card = card.child(div().w_full().flex_none().h(design_rems(slack)));
     }
-    if let Some(f) = &list.footer {
-        card = card.child(list_footer_bar(f, palette, density, cx));
-    }
     card.into_any_element()
 }
 
@@ -856,41 +700,6 @@ fn info_field_cell(
         .into_any_element()
 }
 
-fn stat_column_cell(
-    col: &StatColumn,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    div()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .gap(spacing(Spacing::Xs, density))
-        .py(spacing(Spacing::Sm, density))
-        .px(spacing(Spacing::Md, density))
-        .child(mono(
-            user_text_string(&col.label).to_uppercase(),
-            FONT_XS,
-            palette.text_muted,
-            cx,
-        ))
-        .child(mono(
-            user_text_string(&col.value),
-            FONT_LG,
-            palette.text_primary,
-            cx,
-        ))
-        .child(mono(
-            user_text_string(&col.subtitle),
-            FONT_XS,
-            palette.success,
-            cx,
-        ))
-        .into_any_element()
-}
-
 fn token_color_value(color: &Tone, palette: &ForgePalette) -> Rgba {
     match color {
         Tone::Positive => palette.success,
@@ -917,16 +726,6 @@ fn banner_level_color(level: &BannerLevel, palette: &ForgePalette) -> Rgba {
     match level {
         BannerLevel::Warning => palette.warning,
         BannerLevel::Info => palette.info,
-        BannerLevel::Error => palette.danger,
-    }
-}
-
-fn health_level_color(level: &HealthLevel, palette: &ForgePalette) -> Rgba {
-    match level {
-        HealthLevel::Good => palette.success,
-        HealthLevel::Ok => palette.warning,
-        HealthLevel::Bad => palette.danger,
-        HealthLevel::NoData => palette.disabled,
     }
 }
 

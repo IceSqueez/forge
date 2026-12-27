@@ -443,7 +443,6 @@ impl BuiltinContent for KickIntegrationBundle {
             level: BannerLevel::Warning,
             title: labels::HYBRID_CHAT_TRANSPORT.into(),
             body: KICK_COMMUNITY_NOTE.into(),
-            cta: None,
         }]
     }
 

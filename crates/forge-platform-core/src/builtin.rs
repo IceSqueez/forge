@@ -155,12 +155,6 @@ pub enum TrailingToken {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RowAction {
-    Play,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct ContentListItem {
@@ -199,22 +193,6 @@ pub struct ContentList {
     #[serde(default)]
     pub refreshable: bool,
     pub items: Arc<[ContentListItem]>,
-    pub footer: Option<ListFooter>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeyValueRow {
-    pub icon: SectionIcon,
-    pub name: UserText,
-    pub tag: Option<UserText>,
-    pub action: Option<RowAction>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ActiveRow {
-    pub name: String,
-    pub active: bool,
-    pub mode_label: Option<UserText>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,7 +200,6 @@ pub struct ActiveRow {
 pub enum BannerLevel {
     Warning,
     Info,
-    Error,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,39 +235,10 @@ pub struct HeroBadge {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListFooter {
-    pub cta_label: Option<UserText>,
-    pub trailing_label: Option<UserText>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InfoField {
     pub label: UserText,
     pub value: UserText,
     pub value_is_identifier: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HealthLevel {
-    Good,
-    Ok,
-    Bad,
-    NoData,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HealthBar {
-    pub fraction: f32,
-    pub label: UserText,
-    pub level: HealthLevel,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StatColumn {
-    pub label: UserText,
-    pub value: UserText,
-    pub subtitle: UserText,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -300,25 +248,10 @@ pub enum DetailSection {
         left: Box<ContentList>,
         right: Box<ContentList>,
     },
-    KeyValueList {
-        title: UserText,
-        icon: SectionIcon,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        icon_tint: Option<Tone>,
-        items: Vec<KeyValueRow>,
-    },
-    ActiveItemList {
-        title: UserText,
-        icon: SectionIcon,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        icon_tint: Option<Tone>,
-        items: Vec<ActiveRow>,
-    },
     WarningBanner {
         level: BannerLevel,
         title: UserText,
         body: UserText,
-        cta: Option<UserText>,
     },
     SubscriptionList {
         title: UserText,
@@ -326,7 +259,6 @@ pub enum DetailSection {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         icon_tint: Option<Tone>,
         items: Arc<[SubscriptionRow]>,
-        footer: Option<ListFooter>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         banner: Option<UserText>,
     },
@@ -336,20 +268,11 @@ pub enum DetailSection {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         icon_tint: Option<Tone>,
         scopes: Arc<[String]>,
-        footer: Option<ListFooter>,
     },
     InfoCard {
         title: UserText,
         live: bool,
         fields: Vec<InfoField>,
-        health_bar: Option<HealthBar>,
-    },
-    StatsGrid {
-        title: UserText,
-        icon: SectionIcon,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        icon_tint: Option<Tone>,
-        columns: Vec<StatColumn>,
     },
     TwoColumn {
         left: Box<DetailSection>,

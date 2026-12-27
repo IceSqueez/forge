@@ -44,7 +44,6 @@ integration_sign_out_age_out_hint = { $days ->
 }
 integration_sign_out_erase_hint = Signing out revokes forge's access to { $name } and deletes the chat messages, viewers, bans and events stored for it. This cannot be undone. Live events from { $name } stop arriving.
 integration_disconnect_title = Disconnect integration
-integration_settings_coming_soon = Settings coming soon
 integration_control_failed = Control command failed
 integration_sign_out_failed = Could not sign out of { $name }: the saved credentials could not be removed
 integration_sign_out_still_connected = Signed out of { $name }, but its live connection could not be closed. Restart forge if it stays connected.
@@ -127,8 +126,6 @@ widget_header_action_reconnect = Reconnect
 widget_header_action_refresh_token = Refresh token
 widget_header_action_disconnect = Disconnect
 widget_header_action_settings = Settings
-widget_builtin_stream_health = STREAM HEALTH
-widget_builtin_active_badge = ACTIVE
 widget_builtin_live_badge = LIVE
 widget_builtin_active_count = { $count } active
 widget_builtin_event_count =

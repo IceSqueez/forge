@@ -1,49 +1,5 @@
 use super::*;
 
-pub(super) fn health_bar_section(
-    bar: &HealthBar,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let level_color = health_level_color(&bar.level, palette);
-    let fraction = bar.fraction.clamp(0.0, 1.0);
-
-    let track = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .h(METER_H)
-        .rounded(METER_RADIUS)
-        .bg(palette.shell)
-        .child(
-            div()
-                .h(METER_H)
-                .w(relative(fraction))
-                .rounded(METER_RADIUS)
-                .bg(level_color),
-        );
-
-    let bar_row = div()
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(spacing(Spacing::Sm, density))
-        .child(track)
-        .child(mono(user_text_string(&bar.label), FONT_XS, level_color, cx));
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(spacing(Spacing::Xs, density))
-        .child(mono(
-            tr!("widget_builtin_stream_health"),
-            FONT_XS,
-            palette.text_muted,
-            cx,
-        ))
-        .child(bar_row)
-        .into_any_element()
-}
 pub(crate) fn health_grid(
     metrics: &[HealthMetric; 4],
     loading: bool,

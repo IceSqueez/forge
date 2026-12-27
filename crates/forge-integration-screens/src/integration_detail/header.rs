@@ -180,7 +180,13 @@ impl IntegrationDetail {
                 .map_or_else(|| tr!("widget_header_capability_limited"), user_text_string);
             right = right.child(pill(label.to_uppercase(), palette.warning, palette));
         }
-        for (i, action) in self.shown.header_actions.iter().enumerate() {
+        let offers_settings = self.has_setup();
+        let actions = self
+            .shown
+            .header_actions
+            .iter()
+            .filter(|action| **action != HeaderAction::Settings || offers_settings);
+        for (i, action) in actions.enumerate() {
             right = right.child(self.action_button(i, action.clone(), palette, cx));
         }
 

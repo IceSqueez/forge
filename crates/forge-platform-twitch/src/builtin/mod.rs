@@ -746,7 +746,6 @@ impl BuiltinContent for TwitchIntegrationBundle {
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
-            footer: None,
         };
 
         let records = self.tracker.snapshot();
@@ -790,7 +789,6 @@ impl BuiltinContent for TwitchIntegrationBundle {
             icon: SectionIcon::new("rss"),
             icon_tint: Some(Tone::ThemeBrand),
             items: sub_items.into(),
-            footer: None,
             banner: dropped_kind.map(|kind| {
                 MessageRef::new(labels::SUBSCRIPTION_DROPPED)
                     .with_arg("kind", kind)

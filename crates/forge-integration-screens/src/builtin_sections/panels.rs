@@ -122,38 +122,3 @@ pub(super) fn info_card_header(
     }
     row.into_any_element()
 }
-
-pub(super) fn list_footer_bar(
-    footer: &ListFooter,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
-    let mut row = div()
-        .w_full()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(spacing(Spacing::Sm, density))
-        .py(scaled(LIST_ROW_PAD_V, density))
-        .px(scaled(PANEL_ROW_PAD_H, density))
-        .border_t(BORDER_THIN)
-        .border_color(palette.border_regular)
-        .bg(palette.shell);
-
-    let lead = div().flex_1().min_w(px(0.0));
-    if let Some(cta) = &footer.cta_label {
-        row = row.child(lead.child(body(user_text_string(cta), FONT_XS, palette.brand, cx)));
-    } else {
-        row = row.child(lead);
-    }
-    if let Some(trail) = &footer.trailing_label {
-        row = row.child(mono(
-            user_text_string(trail),
-            FONT_XS,
-            palette.text_faint,
-            cx,
-        ));
-    }
-    row.into_any_element()
-}

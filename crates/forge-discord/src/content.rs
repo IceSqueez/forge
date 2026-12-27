@@ -159,7 +159,6 @@ impl BuiltinContent for DiscordClient {
                 row_spacing: RowSpacing::Standard,
                 refreshable: false,
                 items: webhook_items.into(),
-                footer: None,
             }),
             right: Box::new(ContentList {
                 title: labels::RECENT_POSTS.into(),
@@ -171,7 +170,6 @@ impl BuiltinContent for DiscordClient {
                 row_spacing: RowSpacing::Standard,
                 refreshable: false,
                 items: post_items.into(),
-                footer: None,
             }),
         }]
     }

@@ -25,10 +25,7 @@ impl IntegrationDetail {
             HeaderAction::Disconnect => self.request_disconnect(cx),
             HeaderAction::Reconnect => self.dispatch_control(ControlVerb::Reconnect, cx),
             HeaderAction::RefreshToken => self.dispatch_control(ControlVerb::RefreshToken, cx),
-            HeaderAction::Settings if self.has_setup() => self.open_setup_settings(window, cx),
-            HeaderAction::Settings => {
-                cx.push_toast(ToastKind::Info, tr!("integration_settings_coming_soon"));
-            }
+            HeaderAction::Settings => self.open_setup_settings(window, cx),
         }
     }
 

@@ -45,7 +45,6 @@ integration_sign_out_age_out_hint = { $days ->
 }
 integration_sign_out_erase_hint = Вихід відкликає доступ forge до { $name } і видаляє збережені для нього повідомлення чату, глядачів, бани та події. Це незворотно. Живі події від { $name } перестануть надходити.
 integration_disconnect_title = Відключити інтеграцію
-integration_settings_coming_soon = Налаштування зʼявляться згодом
 integration_control_failed = Команда керування не виконалася
 integration_sign_out_failed = Не вдалося вийти з { $name }: збережені облікові дані не вдалося видалити
 integration_sign_out_still_connected = Вихід із { $name } виконано, але поточне підключення не вдалося закрити. Перезапустіть forge, якщо воно залишиться активним.
@@ -122,8 +121,6 @@ widget_header_action_reconnect = Підключитися
 widget_header_action_refresh_token = Оновити токен
 widget_header_action_disconnect = Відключитися
 widget_header_action_settings = Налаштування
-widget_builtin_stream_health = ЯКІСТЬ СТРІМУ
-widget_builtin_active_badge = АКТИВНО
 widget_builtin_live_badge = НАЖИВО
 widget_builtin_active_count = { $count } активних
 widget_builtin_event_count =

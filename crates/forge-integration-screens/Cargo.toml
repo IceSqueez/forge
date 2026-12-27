@@ -43,6 +43,7 @@ forge-integration-lifecycle = { path = "../forge-integration-lifecycle", feature
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
 forge-net = { path = "../forge-net" }
 forge-obs = { path = "../forge-obs" }
+forge-platform-core = { path = "../forge-platform-core", features = ["test-support"] }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }

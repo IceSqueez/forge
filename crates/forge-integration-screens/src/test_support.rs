@@ -25,9 +25,9 @@ mod fixtures {
 
     pub(crate) use forge_bus::NullEventLogRepo;
     pub(crate) use forge_host::test_support::{
-        SettingWrite, StubActions, StubHistory, alive_tasks, default_twitch_bot, idle_supervisor,
-        paused_runtime, pump, pump_until, runtime, sandboxed_provider, stub_action_engine,
-        test_backend, test_backend_with_actions_and_triggers,
+        SettingWrite, StubActions, StubHistory, alive_tasks, idle_supervisor, paused_runtime, pump,
+        pump_until, runtime, sandboxed_provider, stub_action_engine, test_backend,
+        test_backend_with_actions_and_triggers,
     };
     pub(crate) use forge_integration_lifecycle::test_support::start_failure;
     pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};

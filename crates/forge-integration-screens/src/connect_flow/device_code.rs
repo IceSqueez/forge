@@ -483,20 +483,23 @@ impl ConnectFlow {
 mod tests {
     use super::*;
 
+    #[rstest::rstest]
+    #[case::cancelled(DeviceAuthEnd::Cancelled, DeviceWaitError::Cancelled)]
+    #[case::denied(DeviceAuthEnd::Denied, DeviceWaitError::Denied)]
+    #[case::expired(DeviceAuthEnd::Expired, DeviceWaitError::Expired)]
+    #[case::refused(DeviceAuthEnd::Refused, DeviceWaitError::Refused)]
+    fn ended_device_flow_maps_to_its_own_wait_failure(
+        #[case] end: DeviceAuthEnd,
+        #[case] expected: DeviceWaitError,
+    ) {
+        assert_eq!(
+            std::mem::discriminant(&wait_failure(PlatformError::DeviceAuthEnded(end))),
+            std::mem::discriminant(&expected)
+        );
+    }
+
     #[test]
-    fn each_ended_device_flow_maps_to_its_own_wait_failure() {
-        assert!(matches!(
-            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled)),
-            DeviceWaitError::Cancelled
-        ));
-        assert!(matches!(
-            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied)),
-            DeviceWaitError::Denied
-        ));
-        assert!(matches!(
-            wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired)),
-            DeviceWaitError::Expired
-        ));
+    fn other_platform_error_maps_to_other_wait_failure() {
         assert!(matches!(
             wait_failure(PlatformError::Auth {
                 reason: "refused".into(),
@@ -524,7 +527,7 @@ mod tests {
         }
     }
 
-    use crate::connect_flow::{ConnectFlowLaunch, ConnectSignIn};
+    use crate::connect_flow::{ConnectFlowEvent, ConnectFlowLaunch, ConnectSignIn};
 
     use forge_types::PlatformId;
     use gpui::Entity;
@@ -535,6 +538,10 @@ mod tests {
     }
 
     fn mounted_flow(cx: &mut gpui::TestAppContext) -> Mounted {
+        mounted_flow_for(cx, SignInTarget::Integration(None))
+    }
+
+    fn mounted_flow_for(cx: &mut gpui::TestAppContext, target: SignInTarget) -> Mounted {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -543,7 +550,7 @@ mod tests {
             platform: PlatformId::Twitch,
             display_name: "Twitch".to_owned(),
             rt_handle: runtime.handle().clone(),
-            slot: None,
+            target,
             sign_in: ConnectSignIn::DeviceCode(None),
         };
         let flow = {
@@ -703,5 +710,74 @@ mod tests {
             ),
             "a sign-in with no install seed must fail visibly instead of building a bundle"
         );
+    }
+
+    mod account_role_target {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        use super::*;
+
+        const REFUSED: &str = "That is the streamer account.";
+
+        fn mounted_role_flow(cx: &mut gpui::TestAppContext) -> Mounted {
+            mounted_flow_for(
+                cx,
+                SignInTarget::AccountRole {
+                    refused: REFUSED.to_owned(),
+                },
+            )
+        }
+
+        #[gpui::test]
+        fn refused_grant_shows_role_refused_text(cx: &mut gpui::TestAppContext) {
+            let mounted = mounted_role_flow(cx);
+
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(DeviceAttemptState::starting()));
+                this.apply_device_wait(Err(DeviceWaitError::Refused), cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (DevicePhase::Failed, Some(REFUSED.to_owned()), false)
+            );
+        }
+
+        #[gpui::test]
+        fn authorized_grant_emits_account_role_signed_in(cx: &mut gpui::TestAppContext) {
+            let mounted = mounted_role_flow(cx);
+            let signed_in = Rc::new(Cell::new(false));
+            let seen = Rc::clone(&signed_in);
+            let _subscription = cx.update(|cx| {
+                cx.subscribe(&mounted.flow, move |_, event: &ConnectFlowEvent, _| {
+                    if matches!(event, ConnectFlowEvent::AccountRoleSignedIn) {
+                        seen.set(true);
+                    }
+                })
+            });
+
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(DeviceAttemptState::starting()));
+                this.apply_device_wait(Ok(()), cx);
+            });
+
+            assert!(signed_in.get());
+        }
+
+        #[gpui::test]
+        fn authorized_grant_without_install_seed_reports_no_failure(cx: &mut gpui::TestAppContext) {
+            let mounted = mounted_role_flow(cx);
+
+            mounted.flow.update(cx, |this, cx| {
+                this.set_device(Some(DeviceAttemptState::starting()));
+                this.apply_device_wait(Ok(()), cx);
+            });
+
+            assert_eq!(
+                device_state(&mounted.flow, cx),
+                (DevicePhase::Authorized, None, false)
+            );
+        }
     }
 }

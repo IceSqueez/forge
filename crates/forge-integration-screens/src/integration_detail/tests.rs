@@ -53,7 +53,10 @@ fn sign_out_over(
     routes.over(slots)
 }
 
-fn twitch_device_code_ports(credentials: Arc<dyn CredentialsRepo>) -> PreConnectionPorts {
+fn twitch_ports(
+    credentials: Arc<dyn CredentialsRepo>,
+    roles: Option<Arc<dyn forge_platform_core::IntegrationAccountRoles>>,
+) -> PreConnectionPorts {
     let publisher: Arc<dyn EventPublisher> = Arc::new(forge_events::test_support::NullPublisher);
     let sign_in = forge_platform_twitch::TwitchAssembly::new(
         &mut forge_registry::SubActionRegistry::new(),
@@ -64,9 +67,23 @@ fn twitch_device_code_ports(credentials: Arc<dyn CredentialsRepo>) -> PreConnect
     )
     .expect("the assembly builds offline")
     .device_code_sign_in();
-    forge_host::test_support::PreConnectionStandIns::default()
-        .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in)
-        .ports()
+    let stand_ins = forge_host::test_support::PreConnectionStandIns::default()
+        .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in);
+    match roles {
+        Some(roles) => stand_ins.account_roles(forge_platform_twitch::TWITCH_INTEGRATION.id, roles),
+        None => stand_ins,
+    }
+    .ports()
+}
+
+fn bot_role_port() -> Arc<dyn forge_platform_core::IntegrationAccountRoles> {
+    forge_platform_core::test_support::ScriptedAccountRoles::declaring([
+        forge_platform_core::test_support::scripted_role(
+            "bot",
+            Some(forge_events::SenderRole::Bot),
+        ),
+    ])
+    .shared()
 }
 
 struct DeclaredActions(Vec<QuickAction>);
@@ -214,11 +231,10 @@ mod quick_action_bridge {
 
     use super::action;
     use super::*;
+    use crate::account_roles::PrimarySignInRequested;
     use crate::test_support::{
         NullEventLogRepo, ScriptedSetup, StubHistory, runtime, test_backend,
     };
-    use crate::twitch_bot_presence::TwitchBotPresence;
-    use crate::twitch_bot_section::StreamerSignInRequested;
     use forge_components::Presentation;
     use forge_platform_core::HealthDelta;
     use forge_platform_core::HealthMetricId;
@@ -928,7 +944,7 @@ mod quick_action_bridge {
     }
 
     #[gpui::test]
-    fn a_streamer_sign_in_request_from_the_bot_card_restarts_the_twitch_connect_flow(
+    fn primary_sign_in_request_from_account_roles_restarts_twitch_connect_flow(
         cx: &mut TestAppContext,
     ) {
         let rt = runtime();
@@ -945,19 +961,9 @@ mod quick_action_bridge {
                 PlatformCredentialManagers::default(),
                 Arc::new(NoSlots),
             ),
-            twitch_device_code_ports(backend.credentials_repo()),
+            twitch_ports(backend.credentials_repo(), Some(bot_role_port())),
         );
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let bot = crate::test_support::default_twitch_bot(
-            backend.credentials_repo(),
-            bus as Arc<dyn EventPublisher>,
-        );
-        let presence = cx.new(|_| TwitchBotPresence::default());
-        view.update(cx, |detail, cx| detail.attach_twitch_bot(bot, presence, cx));
-        let section = view.read_with(cx, |detail, _| detail.sign_in.twitch_bot.clone());
+        let roles = view.read_with(cx, |detail, _| detail.sign_in.account_roles.clone());
         let connect_flow = |cx: &mut TestAppContext| {
             view.read_with(cx, |detail, _| {
                 detail
@@ -969,8 +975,8 @@ mod quick_action_bridge {
         };
         let before = connect_flow(cx);
 
-        if let Some(section) = section {
-            section.update(cx, |_, cx| cx.emit(StreamerSignInRequested));
+        if let Some(roles) = roles {
+            roles.update(cx, |_, cx| cx.emit(PrimarySignInRequested));
         }
         cx.run_until_parked();
         crate::test_support::pump(&rt);
@@ -1644,7 +1650,7 @@ mod sign_out {
     }
 
     #[gpui::test]
-    fn a_streamer_sign_in_request_from_the_bot_card_keeps_the_twitch_data(cx: &mut TestAppContext) {
+    fn primary_sign_in_request_from_account_roles_keeps_twitch_data(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
         let (backend, _writes) = crate::test_support::test_backend();
@@ -1653,26 +1659,15 @@ mod sign_out {
             &rt,
             &ShiftingActions::for_integration("twitch", "x"),
             Arc::new(NoStoredRows),
-            twitch_device_code_ports(backend.credentials_repo()),
+            twitch_ports(backend.credentials_repo(), Some(bot_role_port())),
         );
-        let bot = crate::test_support::default_twitch_bot(
-            backend.credentials_repo(),
-            EventBus::new(
-                Arc::new(crate::test_support::NullEventLogRepo),
-                forge_bus::EventBusConfig::default(),
-            ) as Arc<dyn EventPublisher>,
-        );
-        let presence = cx.new(|_| crate::twitch_bot_presence::TwitchBotPresence::default());
-        detail
+        let roles = detail
             .view
-            .update(cx, |this, cx| this.attach_twitch_bot(bot, presence, cx));
-        let section = detail
-            .view
-            .read_with(cx, |this, _| this.sign_in.twitch_bot.clone())
+            .read_with(cx, |this, _| this.sign_in.account_roles.clone())
             .unwrap();
 
-        section.update(cx, |_, cx| {
-            cx.emit(crate::twitch_bot_section::StreamerSignInRequested)
+        roles.update(cx, |_, cx| {
+            cx.emit(crate::account_roles::PrimarySignInRequested)
         });
         settle(cx, &rt);
 
@@ -2177,56 +2172,47 @@ mod detail_lifetime {
     }
 }
 
-mod twitch_bot_attachment {
+mod account_roles_attachment {
     use std::sync::Arc;
 
-    use forge_events::EventPublisher;
-    use forge_host::PreConnectionPorts;
-    use gpui::{AppContext as _, TestAppContext};
+    use rstest::rstest;
 
     use super::quick_action_bridge::{ShiftingActions, open_detail_signing_in_with};
-    use super::{NoSlots, sign_out_over, twitch_device_code_ports};
-    use crate::test_support::{default_twitch_bot, quiet_bus, runtime, test_backend};
-    use crate::twitch_bot_presence::TwitchBotPresence;
+    use super::{NoSlots, bot_role_port, sign_out_over, twitch_ports};
+    use crate::test_support::{in_test_app, runtime, test_backend};
     use forge_host::test_support::PlatformCredentialManagers;
 
-    fn attached(cx: &mut TestAppContext, with_device_code_port: bool) -> bool {
-        let rt = runtime();
-        let _enter = rt.enter();
-        let (backend, _writes) = test_backend();
-        let credentials = backend.credentials_repo();
-        let pre_connection = if with_device_code_port {
-            twitch_device_code_ports(Arc::clone(&credentials))
-        } else {
-            PreConnectionPorts::default()
-        };
-        let view = open_detail_signing_in_with(
-            cx,
-            &rt,
-            ShiftingActions::for_integration("twitch", "x").object(),
-            sign_out_over(
-                Arc::clone(&credentials),
-                PlatformCredentialManagers::default(),
-                Arc::new(NoSlots),
-            ),
-            pre_connection,
-        );
-        let bot = default_twitch_bot(credentials, quiet_bus(&rt) as Arc<dyn EventPublisher>);
-        let presence = cx.new(|_| TwitchBotPresence::default());
+    #[rstest]
+    #[case::registered(true, true)]
+    #[case::unregistered(false, false)]
+    fn attaches_only_when_account_roles_are_registered(
+        #[case] registered: bool,
+        #[case] attached: bool,
+    ) {
+        in_test_app(move |cx| {
+            let rt = runtime();
+            let _enter = rt.enter();
+            let (backend, _writes) = test_backend();
+            let credentials = backend.credentials_repo();
+            let roles = registered.then(bot_role_port);
 
-        view.update(cx, |detail, cx| detail.attach_twitch_bot(bot, presence, cx));
+            let view = open_detail_signing_in_with(
+                cx,
+                &rt,
+                ShiftingActions::for_integration("twitch", "x").object(),
+                sign_out_over(
+                    Arc::clone(&credentials),
+                    PlatformCredentialManagers::default(),
+                    Arc::new(NoSlots),
+                ),
+                twitch_ports(credentials, roles),
+            );
 
-        view.read_with(cx, |detail, _| detail.sign_in.twitch_bot.is_some())
-    }
-
-    #[gpui::test]
-    fn attaches_when_device_code_sign_in_is_registered(cx: &mut TestAppContext) {
-        assert!(attached(cx, true));
-    }
-
-    #[gpui::test]
-    fn stays_detached_without_device_code_sign_in(cx: &mut TestAppContext) {
-        assert!(!attached(cx, false));
+            assert_eq!(
+                view.read_with(cx, |detail, _| detail.sign_in.account_roles.is_some()),
+                attached
+            );
+        });
     }
 }
 

@@ -1257,34 +1257,6 @@ fn default_twitch_oauth_client() -> forge_platform_twitch::TwitchOAuthClient {
     )
 }
 
-struct OfflineHelixTransport;
-
-#[async_trait::async_trait]
-impl forge_platform_twitch::HelixTransport for OfflineHelixTransport {
-    async fn dispatch(
-        &self,
-        _: forge_platform_twitch::HelixRequest,
-    ) -> Result<serde_json::Value, forge_platform_twitch::HelixFailure> {
-        Err(forge_platform_twitch::HelixFailure::staged(
-            forge_platform_twitch::HelixStage::NotSent,
-            forge_platform_twitch::TwitchError::Transport("offline".to_owned()),
-        ))
-    }
-}
-
-pub fn default_twitch_bot(
-    creds: Arc<dyn CredentialsRepo>,
-    bus: Arc<dyn forge_events::EventPublisher>,
-) -> Arc<forge_platform_twitch::TwitchBotAccount> {
-    forge_platform_twitch::TwitchBotAccount::new(
-        creds,
-        default_twitch_oauth_client(),
-        Arc::clone(&bus),
-        default_twitch_helix_gateway(bus),
-        Arc::new(OfflineHelixTransport),
-    )
-}
-
 pub struct SilentSoundboard;
 
 #[async_trait::async_trait]

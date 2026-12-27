@@ -189,12 +189,19 @@ mod tests {
         })
     }
 
-    fn report(playback: &ClipPlayback, cx: &mut TestAppContext) {
-        cx.update(|cx| report_clip_playback(playback, cx));
+    fn report(playback: &ClipPlayback, now: Instant, cx: &mut TestAppContext) {
+        cx.update(|cx| report_clip_playback(playback, now, cx));
     }
 
-    fn claim(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.claim_pad_play(clip()));
+    fn claim(cx: &mut TestAppContext) -> Instant {
+        cx.update(|cx| {
+            cx.claim_pad_play(clip());
+            cx.default_global::<PadPlays>().awaiting_outcome[&clip()]
+        })
+    }
+
+    fn claim_at(clip_id: ClipId, at: Instant, cx: &mut TestAppContext) {
+        cx.update(|cx| cx.default_global::<PadPlays>().claim(clip_id, at));
     }
 
     fn toasts(cx: &mut TestAppContext) -> Vec<(ToastKind, String)> {
@@ -207,15 +214,10 @@ mod tests {
         })
     }
 
-    fn claim_aged_past_its_lifetime(cx: &mut TestAppContext) {
-        let claimed_at = Instant::now()
-            .checked_sub(PAD_CLAIM_LIFETIME)
-            .expect("monotonic clock runs longer than one claim lifetime");
-        cx.update(|cx| {
-            cx.default_global::<PadPlays>()
-                .awaiting_outcome
-                .insert(clip(), claimed_at);
-        });
+    fn claim_aged_past_its_lifetime(cx: &mut TestAppContext) -> Instant {
+        let base = Instant::now();
+        claim_at(clip(), base, cx);
+        base + PAD_CLAIM_LIFETIME
     }
 
     mod pad_claim {
@@ -224,9 +226,9 @@ mod tests {
         #[gpui::test]
         fn suppresses_failure_toast(cx: &mut TestAppContext) {
             setup(cx);
-            claim(cx);
+            let now = claim(cx);
 
-            report(&failed_air_horn(), cx);
+            report(&failed_air_horn(), now, cx);
 
             assert!(toasts(cx).is_empty());
         }
@@ -234,10 +236,10 @@ mod tests {
         #[gpui::test]
         fn covers_only_first_outcome(cx: &mut TestAppContext) {
             setup(cx);
-            claim(cx);
+            let now = claim(cx);
 
-            report(&failed_air_horn(), cx);
-            report(&failed_air_horn(), cx);
+            report(&failed_air_horn(), now, cx);
+            report(&failed_air_horn(), now, cx);
 
             assert_eq!(toasts(cx).len(), 1);
         }
@@ -248,10 +250,10 @@ mod tests {
         fn ends_on_outcome_so_later_failure_toasts(#[case] outcome: Playback) {
             in_test_app(move |cx| {
                 setup(cx);
-                claim(cx);
+                let now = claim(cx);
 
-                report(&outcome(), cx);
-                report(&failed_air_horn(), cx);
+                report(&outcome(), now, cx);
+                report(&failed_air_horn(), now, cx);
 
                 assert_eq!(toasts(cx).len(), 1);
             });
@@ -263,14 +265,14 @@ mod tests {
         fn release_lets_next_failure_toast(#[case] releases: usize) {
             in_test_app(move |cx| {
                 setup(cx);
-                claim(cx);
+                let now = claim(cx);
 
                 cx.update(|cx| {
                     for _ in 0..releases {
                         cx.release_pad_play(clip());
                     }
                 });
-                report(&failed_air_horn(), cx);
+                report(&failed_air_horn(), now, cx);
 
                 assert_eq!(toasts(cx).len(), 1);
             });
@@ -279,10 +281,10 @@ mod tests {
         #[gpui::test]
         fn release_of_unclaimed_clip_keeps_other_claims(cx: &mut TestAppContext) {
             setup(cx);
-            claim(cx);
+            let now = claim(cx);
 
             cx.update(|cx| cx.release_pad_play(other_clip()));
-            report(&failed_air_horn(), cx);
+            report(&failed_air_horn(), now, cx);
 
             assert!(toasts(cx).is_empty());
         }
@@ -293,12 +295,12 @@ mod tests {
         fn unrelated_failure_keeps_claim(#[case] unrelated: Option<&'static str>) {
             in_test_app(move |cx| {
                 setup(cx);
-                claim(cx);
+                let now = claim(cx);
                 let unrelated = unrelated.map(|id| id.parse().unwrap());
 
-                report(&failed_for(unrelated, Some("Other")), cx);
+                report(&failed_for(unrelated, Some("Other")), now, cx);
                 cx.update(|cx| cx.set_global(Toasts::new()));
-                report(&failed_air_horn(), cx);
+                report(&failed_air_horn(), now, cx);
 
                 assert!(toasts(cx).is_empty());
             });
@@ -307,19 +309,34 @@ mod tests {
         #[gpui::test]
         fn expired_claim_lets_failure_toast(cx: &mut TestAppContext) {
             setup(cx);
-            claim_aged_past_its_lifetime(cx);
+            let now = claim_aged_past_its_lifetime(cx);
 
-            report(&failed(Some("airhorn")), cx);
+            report(&failed(Some("airhorn")), now, cx);
 
             assert_eq!(toasts(cx).len(), 1);
         }
 
         #[gpui::test]
+        fn suppresses_failure_toast_one_millisecond_before_expiry(cx: &mut TestAppContext) {
+            setup(cx);
+            let base = Instant::now();
+            claim_at(clip(), base, cx);
+
+            report(
+                &failed(Some("airhorn")),
+                base + PAD_CLAIM_LIFETIME - Duration::from_millis(1),
+                cx,
+            );
+
+            assert!(toasts(cx).is_empty());
+        }
+
+        #[gpui::test]
         fn new_claim_drops_expired_claims(cx: &mut TestAppContext) {
             setup(cx);
-            claim_aged_past_its_lifetime(cx);
+            let now = claim_aged_past_its_lifetime(cx);
 
-            cx.update(|cx| cx.claim_pad_play(other_clip()));
+            claim_at(other_clip(), now, cx);
 
             let held = cx.update(|cx| {
                 cx.default_global::<PadPlays>()
@@ -339,7 +356,7 @@ mod tests {
         fn names_clip_and_error_when_unclaimed(cx: &mut TestAppContext) {
             setup(cx);
 
-            report(&failed_air_horn(), cx);
+            report(&failed_air_horn(), Instant::now(), cx);
 
             let shown = toasts(cx);
             assert_eq!(shown.len(), 1);
@@ -353,7 +370,7 @@ mod tests {
         fn names_error_when_clip_label_missing(cx: &mut TestAppContext) {
             setup(cx);
 
-            report(&failed(None), cx);
+            report(&failed(None), Instant::now(), cx);
 
             let shown = toasts(cx);
             assert_eq!(shown.len(), 1);
@@ -368,10 +385,10 @@ mod tests {
         ) {
             in_test_app(move |cx| {
                 setup(cx);
-                claim(cx);
+                let now = claim(cx);
                 let unrelated = unrelated.map(|id| id.parse().unwrap());
 
-                report(&failed_for(unrelated, Some("Other")), cx);
+                report(&failed_for(unrelated, Some("Other")), now, cx);
 
                 assert_eq!(toasts(cx).len(), 1);
             });
@@ -384,7 +401,7 @@ mod tests {
             in_test_app(move |cx| {
                 setup(cx);
 
-                report(&outcome(), cx);
+                report(&outcome(), Instant::now(), cx);
 
                 assert!(toasts(cx).is_empty());
             });

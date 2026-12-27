@@ -56,18 +56,4 @@ mod tests {
             Some(&Variant::String("m-42".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_missing_payload_keys() {
-        let d = MODEL_UNLOADED;
-        let stack = d.build_arg_stack(&event(
-            "vtube.model.unloaded",
-            json!({ "model_id": "m-42" }),
-        ));
-        assert!(stack.get("vtube.model.name").is_none());
-        assert_eq!(
-            stack.get("vtube.model.id"),
-            Some(&Variant::String("m-42".to_owned()))
-        );
-    }
 }

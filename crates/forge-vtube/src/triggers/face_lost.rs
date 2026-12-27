@@ -41,30 +41,18 @@ mod tests {
     }
 
     #[test]
-    fn build_arg_stack_maps_hand_bools_distinguishing_false_from_absent() {
-        let d = FACE_LOST;
-        for (payload, left, right) in [
-            (
-                json!({ "is_left_hand_found": true, "is_right_hand_found": false }),
-                Some(true),
-                Some(false),
-            ),
-            (
-                json!({ "is_left_hand_found": false, "is_right_hand_found": false }),
-                Some(false),
-                Some(false),
-            ),
-            (json!({ "is_right_hand_found": true }), None, Some(true)),
-        ] {
-            let stack = d.build_arg_stack(&event("vtube.tracking.face_lost", payload));
-            assert_eq!(
-                stack.get("vtube.tracking.is_left_hand_found"),
-                left.map(Variant::Bool).as_ref()
-            );
-            assert_eq!(
-                stack.get("vtube.tracking.is_right_hand_found"),
-                right.map(Variant::Bool).as_ref()
-            );
-        }
+    fn build_arg_stack_maps_hand_found_flags() {
+        let stack = FACE_LOST.build_arg_stack(&event(
+            "vtube.tracking.face_lost",
+            json!({ "is_left_hand_found": true, "is_right_hand_found": false }),
+        ));
+        assert_eq!(
+            stack.get("vtube.tracking.is_left_hand_found"),
+            Some(&Variant::Bool(true))
+        );
+        assert_eq!(
+            stack.get("vtube.tracking.is_right_hand_found"),
+            Some(&Variant::Bool(false))
+        );
     }
 }

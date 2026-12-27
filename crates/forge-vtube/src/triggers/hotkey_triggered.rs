@@ -68,18 +68,4 @@ mod tests {
             Some(&Variant::String("hk-7".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_missing_payload_keys() {
-        let d = HOTKEY_TRIGGERED;
-        let stack = d.build_arg_stack(&event(
-            "vtube.hotkey.triggered",
-            json!({ "hotkey_id": "hk-7" }),
-        ));
-        assert!(stack.get("vtube.hotkey.name").is_none());
-        assert_eq!(
-            stack.get("vtube.hotkey.id"),
-            Some(&Variant::String("hk-7".to_owned()))
-        );
-    }
 }

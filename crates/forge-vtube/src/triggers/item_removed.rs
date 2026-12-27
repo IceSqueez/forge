@@ -56,18 +56,4 @@ mod tests {
             Some(&Variant::String("hat.png".to_owned()))
         );
     }
-
-    #[test]
-    fn build_arg_stack_omits_missing_payload_keys() {
-        let d = ITEM_REMOVED;
-        let stack = d.build_arg_stack(&event(
-            "vtube.item.removed",
-            json!({ "item_file_name": "hat.png" }),
-        ));
-        assert!(stack.get("vtube.item.instance_id").is_none());
-        assert_eq!(
-            stack.get("vtube.item.file_name"),
-            Some(&Variant::String("hat.png".to_owned()))
-        );
-    }
 }

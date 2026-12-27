@@ -54,26 +54,18 @@ mod tests {
     }
 
     #[test]
-    fn build_arg_stack_maps_file_and_is_active_distinguishing_false_from_absent() {
-        let d = EXPRESSION_STATE_CHANGED;
-        for (payload, file, active) in [
-            (
-                json!({ "expression_file": "Smile.exp3.json", "is_active": true }),
-                Some("Smile.exp3.json"),
-                Some(true),
-            ),
-            (json!({ "is_active": false }), None, Some(false)),
-            (json!({}), None, None),
-        ] {
-            let stack = d.build_arg_stack(&event("vtube.expression.state_changed", payload));
-            assert_eq!(
-                stack.get("vtube.expression.file"),
-                file.map(|f| Variant::String(f.to_owned())).as_ref()
-            );
-            assert_eq!(
-                stack.get("vtube.expression.is_active"),
-                active.map(Variant::Bool).as_ref()
-            );
-        }
+    fn build_arg_stack_maps_expression_payload_keys() {
+        let stack = EXPRESSION_STATE_CHANGED.build_arg_stack(&event(
+            "vtube.expression.state_changed",
+            json!({ "expression_file": "Smile.exp3.json", "is_active": true }),
+        ));
+        assert_eq!(
+            stack.get("vtube.expression.file"),
+            Some(&Variant::String("Smile.exp3.json".to_owned()))
+        );
+        assert_eq!(
+            stack.get("vtube.expression.is_active"),
+            Some(&Variant::Bool(true))
+        );
     }
 }

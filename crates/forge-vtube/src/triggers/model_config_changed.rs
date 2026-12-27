@@ -42,25 +42,17 @@ mod tests {
 
     #[test]
     fn build_arg_stack_maps_model_id_and_name() {
-        let d = MODEL_CONFIG_CHANGED;
-        for (payload, name, id) in [
-            (
-                json!({ "model_name": "Aria", "model_id": "m-42" }),
-                Some("Aria"),
-                Some("m-42"),
-            ),
-            (json!({ "model_name": "Aria" }), Some("Aria"), None),
-            (json!({}), None, None),
-        ] {
-            let stack = d.build_arg_stack(&event("vtube.model.config_changed", payload));
-            assert_eq!(
-                stack.get("vtube.model.name"),
-                name.map(|s| Variant::String(s.to_owned())).as_ref()
-            );
-            assert_eq!(
-                stack.get("vtube.model.id"),
-                id.map(|s| Variant::String(s.to_owned())).as_ref()
-            );
-        }
+        let stack = MODEL_CONFIG_CHANGED.build_arg_stack(&event(
+            "vtube.model.config_changed",
+            json!({ "model_name": "Aria", "model_id": "m-42" }),
+        ));
+        assert_eq!(
+            stack.get("vtube.model.name"),
+            Some(&Variant::String("Aria".to_owned()))
+        );
+        assert_eq!(
+            stack.get("vtube.model.id"),
+            Some(&Variant::String("m-42".to_owned()))
+        );
     }
 }

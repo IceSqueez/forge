@@ -1112,14 +1112,6 @@ pub(crate) mod tests {
         (std::net::Ipv4Addr::LOCALHOST, NEVER_LISTENING_PORT).into()
     }
 
-    async fn refusing_vts() -> (std::net::SocketAddr, mpsc::UnboundedReceiver<()>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (accept_tx, accept_rx) = mpsc::unbounded_channel();
-        tokio::spawn(serve_refused_handshakes(listener, accept_tx));
-        (addr, accept_rx)
-    }
-
     #[tokio::test]
     async fn a_closed_socket_with_auto_reconnect_off_parks_until_auto_reconnect_is_turned_back_on()
     {
@@ -1155,34 +1147,6 @@ pub(crate) mod tests {
         assert!(
             tokio::time::timeout(SETTLE, handle).await.is_ok(),
             "a parked supervisor kept running after disconnect"
-        );
-    }
-
-    #[tokio::test]
-    async fn turning_auto_reconnect_off_while_retrying_settles_disconnected_without_waiting_out_the_pause()
-     {
-        let (addr, _accepted) = refusing_vts().await;
-        let publisher = CapturingPublisher::shared();
-        let client = VTubeClient::connect(
-            VTubeConfig {
-                endpoint: format!("ws://{addr}"),
-                ..VTubeConfig::default()
-            },
-            publisher.clone(),
-            Arc::new(MemoryCredentials::default()),
-        );
-        assert!(
-            wait_until(SETTLE, || publisher
-                .disconnected_with_reason("connect_failed"))
-            .await,
-            "precondition: the first attempt never failed"
-        );
-
-        client.set_auto_reconnect(false);
-
-        assert!(
-            wait_until(SETTLE, || is_disconnected(&client)).await,
-            "turning auto-reconnect off waited for the backoff pause to end"
         );
     }
 

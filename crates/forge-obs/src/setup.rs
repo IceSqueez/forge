@@ -5,8 +5,9 @@ use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SecretReveal,
-    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupOutcome, SetupProgress,
-    SetupSecret, SetupStep, SetupSuccess, StoredSetup,
+    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupFragment, SetupFragmentTone,
+    SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting, SetupMarker, SetupMarkerTone,
+    SetupOutcome, SetupProgress, SetupSecret, SetupStep, SetupSuccess, StoredSetup,
 };
 use forge_storage::{
     CredentialsRepo, Flag, Setting, SettingsRepo, StorageError, read_setting_or_default,
@@ -17,8 +18,12 @@ use forge_types::{MessageCode, UserText, VerbatimText};
 use crate::endpoint::DEFAULT_OBS_PORT;
 use crate::vocabulary::messages::{
     self, SETUP_AUTO_RECONNECT_HINT, SETUP_AUTO_RECONNECT_LABEL, SETUP_CONNECT_ON_LAUNCH_HINT,
-    SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_HOST_LABEL, SETUP_INVALID_PORT, SETUP_PASSWORD_HINT,
-    SETUP_PASSWORD_LABEL, SETUP_PORT_LABEL, SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE,
+    SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_GUIDE_INTRO, SETUP_HOST_LABEL, SETUP_INVALID_PORT,
+    SETUP_PASSWORD_HINT, SETUP_PASSWORD_LABEL, SETUP_PORT_LABEL, SETUP_PROBLEM_LOCAL,
+    SETUP_PROBLEM_STORAGE, SETUP_STEP_ENABLE_OPTION, SETUP_STEP_ENABLE_PREFIX,
+    SETUP_STEP_MENU_PATH, SETUP_STEP_MENU_PREFIX, SETUP_STEP_PORT_DEFAULT_PREFIX,
+    SETUP_STEP_PORT_FIELD, SETUP_STEP_PORT_PREFIX, SETUP_STEP_REVEAL_BUTTON,
+    SETUP_STEP_REVEAL_PREFIX, SETUP_STEP_REVEAL_SUFFIX, SETUP_SUBTITLE,
 };
 use crate::vocabulary::setup_fields::{HOST, PASSWORD, PORT};
 use crate::{
@@ -188,6 +193,60 @@ fn verbatim(text: impl Into<String>) -> UserText {
     VerbatimText::new(text.into()).into()
 }
 
+fn fragment(text: impl Into<UserText>, tone: SetupFragmentTone) -> SetupFragment {
+    SetupFragment {
+        text: text.into(),
+        tone,
+    }
+}
+
+fn setup_guide() -> SetupGuide {
+    use SetupFragmentTone::{Code, Control, DefaultValue, Path, Plain};
+
+    let steps = [
+        vec![
+            fragment(SETUP_STEP_MENU_PREFIX, Plain),
+            fragment(SETUP_STEP_MENU_PATH, Path),
+        ],
+        vec![
+            fragment(SETUP_STEP_ENABLE_PREFIX, Plain),
+            fragment(SETUP_STEP_ENABLE_OPTION, Control),
+        ],
+        vec![
+            fragment(SETUP_STEP_PORT_PREFIX, Plain),
+            fragment(SETUP_STEP_PORT_FIELD, Code),
+            fragment(SETUP_STEP_PORT_DEFAULT_PREFIX, Plain),
+            fragment(
+                messages::setup_step_port_default_value(DEFAULT_OBS_PORT),
+                DefaultValue,
+            ),
+        ],
+        vec![
+            fragment(SETUP_STEP_REVEAL_PREFIX, Plain),
+            fragment(SETUP_STEP_REVEAL_BUTTON, Control),
+            fragment(SETUP_STEP_REVEAL_SUFFIX, Plain),
+        ],
+    ];
+    SetupGuide {
+        intro: SETUP_GUIDE_INTRO.into(),
+        steps: steps
+            .into_iter()
+            .map(|fragments| SetupGuideStep { fragments })
+            .collect(),
+    }
+}
+
+fn marked_setting(
+    field: QuickActionField,
+    glyph: SetupGlyph,
+    tone: SetupMarkerTone,
+) -> SetupLiveSetting {
+    SetupLiveSetting {
+        field,
+        marker: Some(SetupMarker { glyph, tone }),
+    }
+}
+
 fn endpoint_fields() -> Vec<SetupField> {
     let host = QuickActionField {
         default: Some(QuickActionFieldValue::Text(DEFAULT_HOST.to_owned())),
@@ -236,20 +295,28 @@ fn endpoint_fields() -> Vec<SetupField> {
 impl IntegrationSetup for ObsSetup {
     fn declaration(&self) -> SetupDeclaration {
         SetupDeclaration {
+            guide: Some(setup_guide()),
+            subtitle: Some(SETUP_SUBTITLE.into()),
             fields: endpoint_fields(),
             live_settings: vec![
-                flag_setting(
-                    &OBS_AUTO_RECONNECT,
-                    SETUP_AUTO_RECONNECT_LABEL,
-                    SETUP_AUTO_RECONNECT_HINT,
-                )
-                .into(),
-                flag_setting(
-                    &OBS_CONNECT_ON_LAUNCH,
-                    SETUP_CONNECT_ON_LAUNCH_LABEL,
-                    SETUP_CONNECT_ON_LAUNCH_HINT,
-                )
-                .into(),
+                marked_setting(
+                    flag_setting(
+                        &OBS_AUTO_RECONNECT,
+                        SETUP_AUTO_RECONNECT_LABEL,
+                        SETUP_AUTO_RECONNECT_HINT,
+                    ),
+                    SetupGlyph::Reconnect,
+                    SetupMarkerTone::Info,
+                ),
+                marked_setting(
+                    flag_setting(
+                        &OBS_CONNECT_ON_LAUNCH,
+                        SETUP_CONNECT_ON_LAUNCH_LABEL,
+                        SETUP_CONNECT_ON_LAUNCH_HINT,
+                    ),
+                    SetupGlyph::Launch,
+                    SetupMarkerTone::Warning,
+                ),
             ],
             target_choice: None,
             probes: true,

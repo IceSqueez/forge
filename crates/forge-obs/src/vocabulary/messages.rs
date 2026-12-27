@@ -169,6 +169,32 @@ pub(crate) const SETUP_CONNECT_ON_LAUNCH_LABEL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_label");
 pub(crate) const SETUP_CONNECT_ON_LAUNCH_HINT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_hint");
+pub(crate) const SETUP_SUBTITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
+pub(crate) const SETUP_GUIDE_INTRO: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_guide_intro");
+pub(crate) const SETUP_STEP_MENU_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_menu_prefix");
+pub(crate) const SETUP_STEP_MENU_PATH: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_menu_path");
+pub(crate) const SETUP_STEP_ENABLE_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_enable_prefix");
+pub(crate) const SETUP_STEP_ENABLE_OPTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_enable_option");
+pub(crate) const SETUP_STEP_PORT_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_prefix");
+pub(crate) const SETUP_STEP_PORT_FIELD: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_field");
+pub(crate) const SETUP_STEP_PORT_DEFAULT_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_default_prefix");
+pub(crate) const SETUP_STEP_REVEAL_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_reveal_prefix");
+pub(crate) const SETUP_STEP_REVEAL_BUTTON: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_reveal_button");
+pub(crate) const SETUP_STEP_REVEAL_SUFFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_reveal_suffix");
+const SETUP_STEP_PORT_DEFAULT_VALUE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_default_value");
 const SETUP_PROBE_DETAIL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_probe_detail");
 pub(crate) const SETUP_INVALID_PORT: MessageCode =
@@ -180,6 +206,7 @@ pub(crate) const SETUP_PROBLEM_LOCAL: MessageCode =
 const VERSION_ARG: &str = "version";
 const SCENES_ARG: &str = "scenes";
 const RTT_ARG: &str = "rtt";
+const PORT_ARG: &str = "port";
 
 pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: INTEGRATION_ID,
@@ -320,6 +347,19 @@ pub const OBS_MESSAGES: MessageCatalog = MessageCatalog {
         SETUP_AUTO_RECONNECT_HINT,
         SETUP_CONNECT_ON_LAUNCH_LABEL,
         SETUP_CONNECT_ON_LAUNCH_HINT,
+        SETUP_SUBTITLE,
+        SETUP_GUIDE_INTRO,
+        SETUP_STEP_MENU_PREFIX,
+        SETUP_STEP_MENU_PATH,
+        SETUP_STEP_ENABLE_PREFIX,
+        SETUP_STEP_ENABLE_OPTION,
+        SETUP_STEP_PORT_PREFIX,
+        SETUP_STEP_PORT_FIELD,
+        SETUP_STEP_PORT_DEFAULT_PREFIX,
+        SETUP_STEP_REVEAL_PREFIX,
+        SETUP_STEP_REVEAL_BUTTON,
+        SETUP_STEP_REVEAL_SUFFIX,
+        SETUP_STEP_PORT_DEFAULT_VALUE,
         SETUP_PROBE_DETAIL,
         SETUP_INVALID_PORT,
         SETUP_PROBLEM_STORAGE,
@@ -447,6 +487,11 @@ pub(crate) fn condition_scene(scene: &str) -> MessageRef {
 
 pub(crate) fn condition_preview(scene: &str) -> MessageRef {
     MessageRef::new(CONDITION_PREVIEW).with_arg(SCENE_CONDITION_ARG, VerbatimText::new(scene))
+}
+
+pub(crate) fn setup_step_port_default_value(port: u16) -> MessageRef {
+    MessageRef::new(SETUP_STEP_PORT_DEFAULT_VALUE)
+        .with_arg(PORT_ARG, VerbatimText::new(port.to_string()))
 }
 
 pub(crate) fn setup_probe_detail(version: &str, scenes: usize, round_trip_ms: u64) -> MessageRef {

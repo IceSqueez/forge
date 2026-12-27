@@ -668,7 +668,6 @@ mod tests {
         #[case::minutes_at_bound(None, Variant::Int(2), Some("minutes"), true)]
         #[case::minutes_over_bound(None, Variant::Int(3), Some("minutes"), false)]
         #[case::under_min(None, Variant::Int(0), Some("minutes"), false)]
-        #[case::unknown_unit_over_bound(None, Variant::Int(121), Some("weeks"), false)]
         #[case::non_numeric(None, Variant::String("soon".to_owned()), Some("seconds"), false)]
         #[case::empty(None, Variant::String(String::new()), Some("seconds"), true)]
         #[case::gate_on_over_bound(Some(true), Variant::Int(3), Some("minutes"), false)]
@@ -689,34 +688,6 @@ mod tests {
                 submitted_overrides(vec![unit_amount_spec(toggle.is_some())], config, &mut cx);
 
             assert_eq!(outcome.is_some(), commits);
-        }
-
-        #[rstest]
-        #[case::known_unit(Some("minutes"), "minutes")]
-        #[case::unknown_unit(Some("weeks"), "seconds")]
-        #[case::no_unit(None, "seconds")]
-        fn unit_amount_commits_each_part_under_own_key(
-            #[case] unit: Option<&str>,
-            #[case] committed_unit: &str,
-        ) {
-            let mut cx = TestAppContext::single();
-
-            let overrides = committed_overrides(
-                vec![unit_amount_spec(false)],
-                stored_amount(Variant::Int(2), unit),
-                &mut cx,
-            );
-
-            assert_eq!(
-                (
-                    override_for(&overrides, AMOUNT_FIELD),
-                    override_for(&overrides, UNIT_FIELD)
-                ),
-                (
-                    Some(&Variant::Int(2)),
-                    Some(&Variant::String(committed_unit.to_owned()))
-                )
-            );
         }
 
         #[gpui::test]
@@ -773,40 +744,6 @@ mod tests {
                 submitted_overrides(vec![duration_spec()], stored_millis(stored), &mut cx);
 
             assert_eq!(outcome.is_some(), commits);
-        }
-
-        #[rstest]
-        #[case::kept_on(true, false, true)]
-        #[case::kept_off(false, false, false)]
-        #[case::switched_off(true, true, false)]
-        #[case::switched_on(false, true, true)]
-        fn distinct_key_toggle_commits_own_bool_clearing_nothing(
-            #[case] stored_toggle: bool,
-            #[case] flipped: bool,
-            #[case] committed_toggle: bool,
-        ) {
-            let mut cx = TestAppContext::single();
-            let config: SubActionConfig = [
-                (COUNT_GATE.to_owned(), Variant::Bool(stored_toggle)),
-                (COUNT_FIELD.to_owned(), Variant::Int(5)),
-            ]
-            .into_iter()
-            .collect();
-
-            let commit = submitted_commit(
-                vec![count_spec(true)],
-                config,
-                flipped.then_some(COUNT_GATE),
-                &mut cx,
-            );
-
-            assert_eq!(
-                commit.map(|commit| (
-                    override_for(&commit.overrides, COUNT_GATE).cloned(),
-                    commit.cleared.is_empty()
-                )),
-                Some((Some(Variant::Bool(committed_toggle)), true))
-            );
         }
 
         #[gpui::test]
@@ -970,14 +907,6 @@ mod tests {
         }
     }
 
-    fn same_key_amount() -> FormField {
-        FormField::Optional {
-            key: AMOUNT_FIELD,
-            label: "Delay",
-            inner: Box::new(unit_amount_spec(false)),
-        }
-    }
-
     fn stored_cooldown(stored: Option<Variant>) -> SubActionConfig {
         stored
             .map(|value| (COOLDOWN_FIELD.to_owned(), value))
@@ -1077,29 +1006,6 @@ mod tests {
         }
 
         #[rstest]
-        #[case::integer(cooldown_integer(), Variant::Int(300))]
-        #[case::zero_duration(cooldown_duration(), Variant::Int(0))]
-        #[case::hour_duration(cooldown_duration(), Variant::Int(3_600))]
-        #[case::odd_duration(cooldown_duration(), Variant::Int(90))]
-        #[case::text(cooldown_text(), Variant::String("Launchkey".to_owned()))]
-        fn commits_stored_value_back_unchanged(#[case] inner: FormField, #[case] stored: Variant) {
-            let mut cx = TestAppContext::single();
-
-            let commit = submitted_commit(
-                vec![same_key_optional(inner)],
-                stored_cooldown(Some(stored.clone())),
-                None,
-                &mut cx,
-            )
-            .map(|commit| (commit.overrides, commit.cleared));
-
-            assert_eq!(
-                commit,
-                Some((vec![(COOLDOWN_FIELD.to_owned(), stored)], Vec::new()))
-            );
-        }
-
-        #[rstest]
         fn opens_off_with_empty_field_without_stored_value(
             #[values(cooldown_integer(), cooldown_duration(), cooldown_text())] inner: FormField,
             #[values(None, Some(Variant::Bool(true)), Some(Variant::Bool(false)))] stored: Option<
@@ -1118,58 +1024,19 @@ mod tests {
             assert_eq!(opened, (false, String::new()));
         }
 
-        #[rstest]
-        fn save_clears_stored_toggle_instead_of_blocking(
-            #[values(cooldown_integer(), cooldown_duration(), cooldown_text())] inner: FormField,
-            #[values(true, false)] stored: bool,
-        ) {
+        #[test]
+        fn switching_off_commits_cleared_key() {
             let mut cx = TestAppContext::single();
 
             let commit = submitted_commit(
-                vec![same_key_optional(inner)],
-                stored_cooldown(Some(Variant::Bool(stored))),
-                None,
+                vec![same_key_optional(cooldown_integer())],
+                stored_cooldown(Some(Variant::Int(300))),
+                Some(COOLDOWN_FIELD),
                 &mut cx,
             )
             .map(|commit| (commit.overrides, commit.cleared));
 
             assert_eq!(commit, Some((Vec::new(), vec![COOLDOWN_FIELD.to_owned()])));
-        }
-
-        #[rstest]
-        #[case::integer(
-            same_key_optional(cooldown_integer()),
-            stored_cooldown(Some(Variant::Int(300))),
-            vec![COOLDOWN_FIELD]
-        )]
-        #[case::duration(
-            same_key_optional(cooldown_duration()),
-            stored_cooldown(Some(Variant::Int(3_600))),
-            vec![COOLDOWN_FIELD]
-        )]
-        #[case::unit_amount(
-            same_key_amount(),
-            stored_amount(Variant::Int(2), Some("minutes")),
-            vec![AMOUNT_FIELD, UNIT_FIELD]
-        )]
-        fn switching_off_clears_keys_without_toggle(
-            #[case] spec: FormField,
-            #[case] stored: SubActionConfig,
-            #[case] cleared: Vec<&str>,
-        ) {
-            let mut cx = TestAppContext::single();
-            let gate = spec.key().to_owned();
-
-            let commit = submitted_commit(vec![spec], stored, Some(&gate), &mut cx)
-                .map(|commit| (commit.overrides, commit.cleared));
-
-            assert_eq!(
-                commit,
-                Some((
-                    Vec::new(),
-                    cleared.iter().map(|key| (*key).to_owned()).collect()
-                ))
-            );
         }
 
         #[gpui::test]

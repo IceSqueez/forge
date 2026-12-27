@@ -297,4 +297,19 @@ mod tests {
             assert_eq!(scopes, sorted);
         }
     }
+
+    mod step_icon {
+        #[tokio::test]
+        async fn resolves_for_every_registered_step_kind() {
+            let (_, steps) = crate::test_support::every_registry_entry().await;
+
+            let unknown: Vec<String> = steps
+                .all()
+                .filter(|runner| forge_components::Icon::named(runner.icon_name()).is_none())
+                .map(|runner| format!("{}: {}", runner.id(), runner.icon_name()))
+                .collect();
+
+            assert_eq!(unknown, Vec::<String>::new());
+        }
+    }
 }

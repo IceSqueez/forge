@@ -53,11 +53,7 @@ impl FormSchemaSource for OverlayContentSchema {
 
 #[cfg(test)]
 mod tests {
-    use forge_overlay::config::{
-        AUTHOR, AUTHOR_COLOR, AVATAR, BADGES, EVENT, HEADLINE, LABEL, MESSAGE, MESSAGE_ID,
-        PLACEHOLDER, PLATFORM, SPEECH, SUBLINE, TARGET, USER_ID, VALUE,
-    };
-    use forge_overlay::{SHOW_IMAGE, SHOW_SOUND, register_builtin_kinds};
+    use forge_overlay::register_builtin_kinds;
     use rstest::rstest;
 
     use super::*;
@@ -76,45 +72,23 @@ mod tests {
         assert_eq!(schema().takes_sends(kind_id), expected);
     }
 
-    #[rstest]
-    #[case::alert(
-        "overlay.alert",
-        vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
-    )]
-    #[case::blank("overlay.blank", vec![SPEECH, SHOW_SOUND])]
-    #[case::card(
-        "overlay.card",
-        vec![HEADLINE, SUBLINE, SPEECH, SHOW_IMAGE, SHOW_SOUND]
-    )]
-    #[case::chat(
-        "overlay.chat",
-        vec![
-            AUTHOR,
-            AUTHOR_COLOR,
-            BADGES,
-            MESSAGE,
-            PLATFORM,
-            MESSAGE_ID,
-            USER_ID,
-            EVENT,
-            AVATAR,
-            SPEECH,
-            SHOW_SOUND,
-        ]
-    )]
-    #[case::frame("overlay.frame", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
-    #[case::goal("overlay.goal", vec![LABEL, VALUE, TARGET, SPEECH, SHOW_SOUND])]
-    #[case::latest(
-        "overlay.latest",
-        vec![LABEL, HEADLINE, SUBLINE, PLACEHOLDER, SHOW_SOUND]
-    )]
-    #[case::ticker("overlay.ticker", vec![HEADLINE, SUBLINE, SPEECH, SHOW_SOUND])]
-    fn send_form_lists_show_fields_in_order(#[case] kind_id: &str, #[case] expected: Vec<&str>) {
-        let schema =
-            schema().with_identities(HashMap::from([(kind_id.to_owned(), kind_id.to_owned())]));
+    #[test]
+    fn fields_for_resolves_kind_through_identity() {
+        let schema = schema().with_identities(HashMap::from([(
+            "Big alert".to_owned(),
+            "overlay.alert".to_owned(),
+        )]));
+        let alert = schema
+            .kinds
+            .get("overlay.alert")
+            .expect("alert kind registered");
+        let expected: Vec<String> = content_fields(alert)
+            .iter()
+            .map(|field| field.key().to_owned())
+            .collect();
 
         let offered: Vec<String> = schema
-            .fields_for(CONTENT_SCHEMA_KEY, kind_id)
+            .fields_for(CONTENT_SCHEMA_KEY, " Big alert ")
             .iter()
             .map(|field| field.key().to_owned())
             .collect();

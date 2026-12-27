@@ -30,13 +30,6 @@ struct CredentialRow {
     user_id: String,
 }
 
-pub async fn store(
-    creds: &dyn CredentialsRepo,
-    auth: &TwitchAuthBundle,
-) -> Result<(), StorageError> {
-    store_at(creds, TWITCH_CREDENTIAL_ID, auth).await
-}
-
 pub(crate) async fn store_at(
     creds: &dyn CredentialsRepo,
     credential_id: &str,

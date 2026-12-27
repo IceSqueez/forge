@@ -5,11 +5,10 @@ use forge_platform_core::{
     DeviceAuthEnd, DeviceCodeAttempt, DeviceCodeEndTexts, DeviceCodePrompt, DeviceCodeSignIn,
     PlatformError, SignInCancelled, credential_storage_error,
 };
-use forge_storage::CredentialsRepo;
 use tokio_util::sync::CancellationToken;
 
 use crate::auth::{TWITCH_BROADCASTER_SCOPES, TWITCH_CLIENT_ID_ENV, TwitchAuthFlow, TwitchSignIn};
-use crate::credentials;
+use crate::credentials_manager::TwitchCredentialsManager;
 use crate::vocabulary::PLATFORM_ID;
 use crate::vocabulary::messages;
 
@@ -17,12 +16,12 @@ const CLIENT_ID_LOG_PREFIX_CHARS: usize = 6;
 
 pub(crate) struct BroadcasterDeviceCodeSignIn {
     sign_in: TwitchSignIn,
-    creds: Arc<dyn CredentialsRepo>,
+    manager: Arc<TwitchCredentialsManager>,
 }
 
 impl BroadcasterDeviceCodeSignIn {
-    pub(crate) fn new(sign_in: TwitchSignIn, creds: Arc<dyn CredentialsRepo>) -> Self {
-        Self { sign_in, creds }
+    pub(crate) fn new(sign_in: TwitchSignIn, manager: Arc<TwitchCredentialsManager>) -> Self {
+        Self { sign_in, manager }
     }
 }
 
@@ -30,7 +29,7 @@ impl DeviceCodeSignIn for BroadcasterDeviceCodeSignIn {
     fn attempt(&self) -> Box<dyn DeviceCodeAttempt> {
         Box::new(BroadcasterDeviceCodeAttempt {
             flow: self.sign_in.broadcaster_flow(),
-            creds: Arc::clone(&self.creds),
+            manager: Arc::clone(&self.manager),
         })
     }
 
@@ -44,7 +43,7 @@ impl DeviceCodeSignIn for BroadcasterDeviceCodeSignIn {
 
 struct BroadcasterDeviceCodeAttempt {
     flow: TwitchAuthFlow,
-    creds: Arc<dyn CredentialsRepo>,
+    manager: Arc<TwitchCredentialsManager>,
 }
 
 #[async_trait]
@@ -62,7 +61,7 @@ impl DeviceCodeAttempt for BroadcasterDeviceCodeAttempt {
     }
 
     async fn complete(self: Box<Self>, cancelled: SignInCancelled) -> Result<(), PlatformError> {
-        let Self { mut flow, creds } = *self;
+        let Self { mut flow, manager } = *self;
         let polling = CancellationToken::new();
         let _stop_polling = polling.clone().drop_guard();
         let bundle = tokio::select! {
@@ -72,11 +71,9 @@ impl DeviceCodeAttempt for BroadcasterDeviceCodeAttempt {
             }
             granted = flow.wait_for_authorization(polling.clone()) => granted?,
         };
-        credentials::store(creds.as_ref(), &bundle)
-            .await
-            .map_err(|e| {
-                credential_storage_error(PLATFORM_ID, e.stored_secret_unrecoverable(), e)
-            })?;
+        manager.adopt(&bundle).await.map_err(|e| {
+            credential_storage_error(PLATFORM_ID, e.stored_secret_unrecoverable(), e)
+        })?;
         tracing::info!(
             login = %bundle.user_info.login,
             id = %bundle.user_info.id,

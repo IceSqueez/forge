@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use forge_events::EventPublisher;
 use forge_net::{Gateway, RateLimiter, TokenBucketRateLimiter};
@@ -80,6 +80,7 @@ impl TwitchAssembly {
             budgeted_helix_gateway(endpoints, bus)?,
             Arc::clone(&transport),
         );
+        manager.report_stored_login_to(Arc::downgrade(&bot) as Weak<_>);
         let sign_in = TwitchSignIn::new(oauth, helix.clone());
         let viewer_avatars = Arc::new(TwitchViewerAvatars::new(Arc::clone(&transport)));
         let broadcaster = Arc::new(BroadcasterSlot::default());
@@ -125,7 +126,7 @@ impl TwitchAssembly {
     pub fn device_code_sign_in(&self) -> Arc<dyn DeviceCodeSignIn> {
         Arc::new(BroadcasterDeviceCodeSignIn::new(
             self.sign_in.clone(),
-            Arc::clone(&self.creds),
+            Arc::clone(&self.manager),
         ))
     }
 

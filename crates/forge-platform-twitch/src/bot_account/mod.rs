@@ -17,7 +17,7 @@ use tracing::{info, warn};
 
 use crate::auth::TwitchAuthFlow;
 use crate::credentials::{TWITCH_BOT_CREDENTIAL_ID, load, load_at};
-use crate::credentials_manager::TwitchCredentialsManager;
+use crate::credentials_manager::{StoredLoginFollower, TwitchCredentialsManager};
 use crate::helix::{HelixHttpTransport, HelixTokenRefresher, HelixTokenSource, HelixTransport};
 use crate::oauth_client::TwitchOAuthClient;
 use crate::vocabulary::BotStatusChanged;
@@ -261,9 +261,7 @@ impl TwitchBotAccount {
 
     async fn refresh_streamer_login(&self) {
         let streamer_login = match load(self.repo.as_ref()).await {
-            Ok(stored) => stored
-                .map(|stored| stored.login)
-                .filter(|login| !login.is_empty()),
+            Ok(stored) => stored.map(|stored| stored.login),
             Err(e) => {
                 warn!(error = %e, "streamer credential unreadable");
                 return;
@@ -273,6 +271,7 @@ impl TwitchBotAccount {
     }
 
     fn set_streamer_login(&self, streamer_login: Option<String>) {
+        let streamer_login = streamer_login.filter(|login| !login.is_empty());
         let changed = {
             let mut guard = self.state.write_recover();
             let changed = guard.streamer_login != streamer_login;
@@ -309,6 +308,12 @@ impl TwitchBotAccount {
             "twitch bot account status changed"
         );
         changed.publish(self.bus.as_ref(), EventSource::Twitch, None);
+    }
+}
+
+impl StoredLoginFollower for TwitchBotAccount {
+    fn stored_login_changed(&self, login: Option<String>) {
+        self.set_streamer_login(login);
     }
 }
 

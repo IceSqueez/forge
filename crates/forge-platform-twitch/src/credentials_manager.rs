@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock, Weak};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
@@ -6,18 +6,25 @@ use forge_platform_core::{
     CredentialState, CredentialStateTracker, PlatformError, REFRESH_BUFFER, SingleFlightRefresh,
     TokenRotation, credential_storage_error, reauth_required,
 };
-use forge_storage::{CredentialId, CredentialsRepo};
-use forge_types::OAuthToken;
+use forge_storage::{CredentialId, CredentialsRepo, StorageError};
+use forge_types::{OAuthToken, RecoverRwLock};
 use tracing::{info, warn};
 
+use crate::auth::TwitchAuthBundle;
 use crate::credentials::{
-    StoredCredential, TWITCH_BOT_CREDENTIAL_ID, TWITCH_CREDENTIAL_ID, load_at, store_credential_at,
+    StoredCredential, TWITCH_BOT_CREDENTIAL_ID, TWITCH_CREDENTIAL_ID, load_at, store_at,
+    store_credential_at,
 };
 use crate::oauth_client::TwitchOAuthClient;
 use crate::vocabulary::PLATFORM_ID;
 
+pub(crate) trait StoredLoginFollower: Send + Sync {
+    fn stored_login_changed(&self, login: Option<String>);
+}
+
 pub struct TwitchCredentialsManager {
     refresh: SingleFlightRefresh<TwitchRotation>,
+    login_follower: RwLock<Option<Weak<dyn StoredLoginFollower>>>,
 }
 
 struct TwitchRotation {
@@ -48,6 +55,22 @@ impl TwitchCredentialsManager {
                 oauth,
                 expiry_tx: tokio::sync::watch::channel(None).0,
             }),
+            login_follower: RwLock::new(None),
+        }
+    }
+
+    pub(crate) fn report_stored_login_to(&self, follower: Weak<dyn StoredLoginFollower>) {
+        *self.login_follower.write_recover() = Some(follower);
+    }
+
+    fn report_stored_login(&self, login: Option<String>) {
+        let follower = self
+            .login_follower
+            .read_recover()
+            .as_ref()
+            .and_then(Weak::upgrade);
+        if let Some(follower) = follower {
+            follower.stored_login_changed(login);
         }
     }
 
@@ -77,6 +100,14 @@ impl TwitchCredentialsManager {
         self.refresh
             .replace_rejected(failed_access_token.expose())
             .await
+    }
+
+    pub(crate) async fn adopt(&self, auth: &TwitchAuthBundle) -> Result<(), StorageError> {
+        let _guard = self.refresh.exclusive().await;
+        let rotation = self.refresh.rotation();
+        store_at(rotation.repo.as_ref(), rotation.credential_id, auth).await?;
+        self.report_stored_login(Some(auth.user_info.login.clone()));
+        Ok(())
     }
 
     pub async fn clear(&self) -> Result<(), PlatformError> {
@@ -121,6 +152,7 @@ impl TwitchCredentialsManager {
     async fn forget_stored(&self) -> Result<(), PlatformError> {
         self.refresh.rotation().delete_stored().await?;
         self.credential_state().report(CredentialState::Valid);
+        self.report_stored_login(None);
         Ok(())
     }
 }

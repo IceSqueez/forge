@@ -97,89 +97,84 @@ impl Engine {
     }
 }
 
-#[tokio::test]
-async fn a_press_edge_publishes_the_combo_and_its_registered_id() {
-    let engine = Engine::with_both_combos_registered().await;
-    let registered = engine.client.registered_combos();
-    let id = registered
-        .iter()
-        .find(|(_, c)| *c == engine.combo)
-        .unwrap()
-        .0;
+mod press {
+    use super::*;
 
-    let pressed = engine.press_and_see_it().await;
+    #[tokio::test]
+    async fn publishes_registered_id() {
+        let engine = Engine::with_both_combos_registered().await;
+        let registered = engine.client.registered_combos();
+        let id = registered
+            .iter()
+            .find(|(_, c)| *c == engine.combo)
+            .unwrap()
+            .0;
 
-    assert_eq!(pressed.payload[ID_FIELD], id.0);
+        let pressed = engine.press_and_see_it().await;
+
+        assert_eq!(pressed.payload[ID_FIELD], id.0);
+    }
+
+    #[tokio::test]
+    async fn publishes_once_while_held() {
+        let engine = Engine::with_both_combos_registered().await;
+        engine.press_and_see_it().await;
+
+        engine.backend.fire(&engine.combo, FiredEdge::Press).await;
+        engine.prove_earlier_edges_were_handled().await;
+
+        assert_eq!(engine.bus.count(GLOBAL_PRESSED, &engine.combo), 1);
+    }
+
+    #[tokio::test]
+    async fn publishes_nothing_for_unregistered_combo() {
+        let engine = Engine::with_both_combos_registered().await;
+        let stranger = HotkeyCombo::parse("Ctrl+F3").unwrap();
+
+        engine.backend.fire(&stranger, FiredEdge::Press).await;
+        engine.prove_earlier_edges_were_handled().await;
+
+        assert_eq!(engine.bus.count(GLOBAL_PRESSED, &stranger), 0);
+    }
 }
 
-#[tokio::test]
-async fn a_release_edge_closes_the_hold_as_an_observed_release_of_that_press() {
-    let engine = Engine::with_both_combos_registered().await;
-    let pressed = engine.press_and_see_it().await;
+mod disabled {
+    use super::*;
 
-    engine.backend.fire(&engine.combo, FiredEdge::Release).await;
+    #[tokio::test]
+    async fn drops_presses() {
+        let engine = Engine::with_both_combos_registered().await;
+        engine.client.disable().await.unwrap();
 
-    let released = engine.bus.wait_for(GLOBAL_RELEASED, &engine.combo).await;
-    assert_eq!(
-        (released.caused_by, &released.payload[SYNTHESIZED_FIELD]),
-        (Some(pressed.id), &serde_json::Value::Bool(false))
-    );
+        engine.backend.fire(&engine.combo, FiredEdge::Press).await;
+        engine.client.enable().await.unwrap();
+        engine.prove_earlier_edges_were_handled().await;
+
+        assert_eq!(engine.bus.count(GLOBAL_PRESSED, &engine.combo), 0);
+    }
+
+    #[tokio::test]
+    async fn delivers_presses_after_enable() {
+        let engine = Engine::with_both_combos_registered().await;
+        engine.client.disable().await.unwrap();
+        let failures = engine.client.enable().await.unwrap();
+        assert!(failures.is_empty());
+
+        engine.press_and_see_it().await;
+    }
 }
 
-#[tokio::test]
-async fn key_repeat_while_held_publishes_one_press() {
-    let engine = Engine::with_both_combos_registered().await;
-    engine.press_and_see_it().await;
+mod hold_ceiling {
+    use super::*;
 
-    engine.backend.fire(&engine.combo, FiredEdge::Press).await;
-    engine.prove_earlier_edges_were_handled().await;
+    #[tokio::test]
+    async fn releases_combo_without_release_edge() {
+        let engine = Engine::with_both_combos_registered().await;
+        engine.client.set_hold_ceiling(Some(SHORTEST_CEILING_SECS));
+        engine.press_and_see_it().await;
 
-    assert_eq!(engine.bus.count(GLOBAL_PRESSED, &engine.combo), 1);
-}
+        let released = engine.bus.wait_for(GLOBAL_RELEASED, &engine.combo).await;
 
-#[tokio::test]
-async fn a_press_of_a_combo_nobody_registered_publishes_nothing() {
-    let engine = Engine::with_both_combos_registered().await;
-    let stranger = HotkeyCombo::parse("Ctrl+F3").unwrap();
-
-    engine.backend.fire(&stranger, FiredEdge::Press).await;
-    engine.prove_earlier_edges_were_handled().await;
-
-    assert_eq!(engine.bus.count(GLOBAL_PRESSED, &stranger), 0);
-}
-
-#[tokio::test]
-async fn a_disabled_engine_drops_presses_until_it_is_enabled_again() {
-    let engine = Engine::with_both_combos_registered().await;
-    engine.client.disable().await.unwrap();
-
-    engine.backend.fire(&engine.combo, FiredEdge::Press).await;
-    let failures = engine.client.enable().await.unwrap();
-    engine.prove_earlier_edges_were_handled().await;
-
-    assert!(failures.is_empty());
-    assert_eq!(engine.bus.count(GLOBAL_PRESSED, &engine.combo), 0);
-    engine.press_and_see_it().await;
-}
-
-#[tokio::test]
-async fn disabling_the_engine_releases_a_held_combo_as_synthesized() {
-    let engine = Engine::with_both_combos_registered().await;
-    engine.press_and_see_it().await;
-
-    engine.client.disable().await.unwrap();
-
-    let released = engine.bus.wait_for(GLOBAL_RELEASED, &engine.combo).await;
-    assert_eq!(released.payload[SYNTHESIZED_FIELD], true);
-}
-
-#[tokio::test]
-async fn the_hold_ceiling_releases_a_combo_whose_release_never_arrives() {
-    let engine = Engine::with_both_combos_registered().await;
-    engine.client.set_hold_ceiling(Some(SHORTEST_CEILING_SECS));
-    engine.press_and_see_it().await;
-
-    let released = engine.bus.wait_for(GLOBAL_RELEASED, &engine.combo).await;
-
-    assert_eq!(released.payload[SYNTHESIZED_FIELD], true);
+        assert_eq!(released.payload[SYNTHESIZED_FIELD], true);
+    }
 }

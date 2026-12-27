@@ -33,7 +33,6 @@ mod twitch_bot_presence;
 mod twitch_bot_section;
 mod vtube_connect;
 mod vtube_connect_form;
-mod vtube_disconnect;
 
 pub use detail_route::{DetailRoute, is_detail_of};
 pub use discord_screen::DiscordScreenView;

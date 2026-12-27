@@ -671,6 +671,15 @@ impl VTubeFactory {
     pub(crate) fn sign_out_route(&self) -> SignOutRoute {
         SignOutRoute::vtube(Arc::clone(&self.creds), self.seed.clone())
     }
+
+    pub(crate) fn setup(&self) -> forge_vtube::VTubeSetup {
+        forge_vtube::VTubeSetup::new(
+            Arc::clone(&self.creds),
+            Arc::clone(&self.settings),
+            publisher(&self.bus),
+            Arc::new(self.seed.clone()),
+        )
+    }
 }
 
 #[async_trait]

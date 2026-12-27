@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
 use forge_components::{ActivePresentation, ForgePalette, Icon, tr};
-use forge_events::EventPublisher;
-use forge_storage::{CredentialsRepo, SettingsRepo};
+use forge_platform_core::IntegrationSetup;
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window, prelude::*};
 
 use crate::connect_scaffold::{ConnectPage, GuideStep, fragment, mono_fragment};
 use crate::vtube_connect_form::{DEFAULT_PORT, VTubeConnectForm, VTubeConnected};
-use forge_host::VTubeInstallSeed;
 use forge_ui_base::NavRequested;
 
 pub struct VTubeConnectView {
@@ -21,14 +19,10 @@ impl EventEmitter<VTubeConnected> for VTubeConnectView {}
 impl VTubeConnectView {
     pub fn new(
         rt_handle: tokio::runtime::Handle,
-        credentials: Arc<dyn CredentialsRepo>,
-        settings: Arc<dyn SettingsRepo>,
-        bus: Arc<dyn EventPublisher>,
-        seed: VTubeInstallSeed,
+        setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let form =
-            cx.new(|cx| VTubeConnectForm::new(rt_handle, credentials, settings, bus, seed, cx));
+        let form = cx.new(|cx| VTubeConnectForm::new(rt_handle, setup, cx));
         let form_sub = cx.subscribe(&form, |_, _, _: &VTubeConnected, cx| {
             cx.emit(VTubeConnected)
         });

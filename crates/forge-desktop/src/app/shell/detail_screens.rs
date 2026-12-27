@@ -19,9 +19,13 @@ impl AppShell {
                 }
             }
             forge_vtube::vocabulary::INTEGRATION_ID => {
-                match handles.integrations.vtube_install_seed.live() {
-                    Some(client) => Some(client.builtin_object()),
-                    None => return Self::vtube_connect_screen(handles, cx),
+                match (
+                    handles.integrations.vtube_install_seed.live(),
+                    handles.integrations.pre_connection.setup(id),
+                ) {
+                    (Some(client), _) => Some(client.builtin_object()),
+                    (None, Some(setup)) => return Self::vtube_connect_screen(setup, handles, cx),
+                    (None, None) => None,
                 }
             }
             forge_midi::vocabulary::INTEGRATION_ID => return Self::midi_screen(handles, cx),
@@ -207,14 +211,13 @@ impl AppShell {
         Self::routed(view, cx)
     }
 
-    fn vtube_connect_screen(handles: &Arc<RuntimeHandles>, cx: &mut Context<Self>) -> AnyView {
-        let credentials = handles.backend.credentials_repo();
-        let settings = handles.backend.settings_repo();
-        let bus = Arc::clone(&handles.core.bus) as Arc<dyn EventPublisher>;
+    fn vtube_connect_screen(
+        setup: Arc<dyn IntegrationSetup>,
+        handles: &Arc<RuntimeHandles>,
+        cx: &mut Context<Self>,
+    ) -> AnyView {
         let rt_handle = handles.rt_handle.clone();
-        let seed = handles.integrations.vtube_install_seed.clone();
-        let connect =
-            cx.new(|cx| VTubeConnectView::new(rt_handle, credentials, settings, bus, seed, cx));
+        let connect = cx.new(|cx| VTubeConnectView::new(rt_handle, setup, cx));
         Self::follow_nav(&connect, cx);
         cx.subscribe(&connect, |this, _view, _: &VTubeConnected, cx| {
             this.enable_integration(&forge_vtube::VTUBE_INTEGRATION.id);

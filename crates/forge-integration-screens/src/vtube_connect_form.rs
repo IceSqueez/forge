@@ -3,31 +3,33 @@ use forge_components::design_rems;
 use std::sync::Arc;
 
 use forge_components::{
-    ActivePresentation, Density, ForgePalette, Icon, TextInput, pulse_dot, scaled, tr,
+    ActivePresentation, Density, ForgePalette, Icon, PushToast, TextInput, ToastKind, pulse_dot,
+    scaled, tr,
 };
-use forge_events::EventPublisher;
-use forge_storage::{CredentialsRepo, SettingsRepo};
-use forge_vtube::{
-    PLUGIN_NAME, VTubeAttemptPhase, VTubeClient, VTubeConfig, VTubeConnectAttempt, VTubeProbeResult,
+use forge_platform_core::{
+    IntegrationSetup, QuickActionFieldValue, SetupDraft, SetupFailure, SetupStep, SetupSuccess,
+    StoredSetup,
 };
+use forge_ui_base::user_text_string;
+use forge_vtube::PLUGIN_NAME;
+use forge_vtube::vocabulary::setup_fields::{HOST, PORT};
 use gpui::{
     AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Focusable, Rems, Rgba, Subscription,
     Task, WeakEntity, Window, div, prelude::*,
 };
+use tokio::sync::mpsc;
 
-use crate::connect_scaffold::endpoint_host_is_valid;
 use crate::connect_scaffold::{
     AttemptStatus, ConnectFlag, ConnectFlagSpec, ConnectFlags, EndpointFields, FIELD_BLOCK_GAP,
     FormButtons, StripContent, StripLook, box_frame, endpoint_input, endpoint_row, field_label,
-    flag_rows, form_buttons, mono_box_text, outcome_strip, persist_flag, read_endpoint,
-    strip_frame, strip_icon,
+    flag_rows, form_buttons, mono_box_text, outcome_strip, stored_text, strip_frame, strip_icon,
 };
-use crate::vtube_disconnect::VTubeDisconnect;
-use forge_host::VTubeInstallSeed;
+use crate::setup_progress::{settled_step, steps_on_runtime};
 use forge_vtube::{VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH};
 
 const DEFAULT_HOST: &str = "localhost";
 pub(crate) const DEFAULT_PORT: u16 = 8001;
+const LINE_JOINER: &str = " · ";
 
 const IDLE_TEXT_SIZE: Rems = FONT_META;
 const ACTIVE_DOT: Rems = design_rems(8.0);
@@ -57,38 +59,24 @@ const FLAGS: ConnectFlagSpec = ConnectFlagSpec {
 
 pub struct VTubeConnected;
 
-struct Prefill {
-    host: String,
-    port: String,
-    flags: ConnectFlags,
-}
-
-struct FormValues {
-    host: String,
-    port: u16,
-}
-
-impl FormValues {
-    fn client_config(&self) -> VTubeConfig {
-        VTubeConfig {
-            endpoint: format!("ws://{}:{}/", self.host, self.port),
-            ..VTubeConfig::default()
-        }
-    }
-}
-
 enum Status {
     Idle,
-    AwaitingApproval,
+    AwaitingApproval(String),
     Attempt(AttemptStatus),
+}
+
+fn success_detail(success: &SetupSuccess) -> String {
+    success
+        .lines
+        .iter()
+        .map(user_text_string)
+        .collect::<Vec<_>>()
+        .join(LINE_JOINER)
 }
 
 pub(crate) struct VTubeConnectForm {
     rt_handle: tokio::runtime::Handle,
-    credentials: Arc<dyn CredentialsRepo>,
-    settings: Arc<dyn SettingsRepo>,
-    bus: Arc<dyn EventPublisher>,
-    seed: VTubeInstallSeed,
+    setup: Arc<dyn IntegrationSetup>,
     host: Entity<TextInput>,
     port: Entity<TextInput>,
     flags: ConnectFlags,
@@ -103,10 +91,7 @@ impl EventEmitter<VTubeConnected> for VTubeConnectForm {}
 impl VTubeConnectForm {
     pub(crate) fn new(
         rt_handle: tokio::runtime::Handle,
-        credentials: Arc<dyn CredentialsRepo>,
-        settings: Arc<dyn SettingsRepo>,
-        bus: Arc<dyn EventPublisher>,
-        seed: VTubeInstallSeed,
+        setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) -> Self {
         let host = cx.new(|cx| endpoint_input(DEFAULT_HOST, cx));
@@ -119,10 +104,7 @@ impl VTubeConnectForm {
 
         let mut form = Self {
             rt_handle,
-            credentials,
-            settings,
-            bus,
-            seed,
+            setup,
             host,
             port,
             flags: ConnectFlags::default(),
@@ -140,117 +122,118 @@ impl VTubeConnectForm {
     }
 
     fn load_prefill(&mut self, cx: &mut Context<Self>) {
-        let credentials = Arc::clone(&self.credentials);
-        let settings = Arc::clone(&self.settings);
+        let setup = Arc::clone(&self.setup);
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { load_prefill(credentials, settings).await },
-            |this, prefill, cx| this.apply_prefill(prefill, cx),
+            async move { setup.stored().await },
+            |this, stored, cx| match stored {
+                Ok(stored) => this.apply_prefill(&stored, cx),
+                Err(failure) => {
+                    tracing::warn!(%failure, "vtube stored connection settings could not be read");
+                }
+            },
             cx,
         );
     }
 
-    fn apply_prefill(&mut self, prefill: Prefill, cx: &mut Context<Self>) {
-        self.host
-            .update(cx, |input, cx| input.set_content(prefill.host, cx));
-        self.port
-            .update(cx, |input, cx| input.set_content(prefill.port, cx));
-        self.flags = prefill.flags;
+    fn apply_prefill(&mut self, stored: &StoredSetup, cx: &mut Context<Self>) {
+        for (input, key) in [(&self.host, HOST), (&self.port, PORT)] {
+            if let Some(text) = stored_text(stored, key) {
+                input.update(cx, |input, cx| input.set_content(text, cx));
+            }
+        }
+        self.flags = ConnectFlags::stored(stored, &FLAGS);
         cx.notify();
     }
 
-    fn read_form(&mut self, cx: &mut Context<Self>) -> Option<FormValues> {
-        let (host, port) = read_endpoint(
-            self.host.read(cx).content(),
-            self.port.read(cx).content(),
-            DEFAULT_HOST,
-            DEFAULT_PORT,
-        );
-
-        let host_valid = endpoint_host_is_valid(&host);
-        self.host
-            .update(cx, |input, cx| input.set_invalid(!host_valid, cx));
-        if !host_valid {
-            self.status = Status::Attempt(AttemptStatus::Failure {
-                title: tr!("vtube_connect_error_title"),
-                detail: tr!("vtube_connect_error_invalid_host"),
-            });
-            cx.notify();
-            return None;
-        }
-
-        match port {
-            Some(port) => {
-                self.port
-                    .update(cx, |input, cx| input.set_invalid(false, cx));
-                Some(FormValues { host, port })
-            }
-            None => {
-                self.port
-                    .update(cx, |input, cx| input.set_invalid(true, cx));
-                self.status = Status::Attempt(AttemptStatus::Failure {
-                    title: tr!("vtube_connect_error_title"),
-                    detail: tr!("vtube_connect_error_invalid_port"),
-                });
-                cx.notify();
-                None
-            }
+    fn draft(&self, cx: &Context<Self>) -> SetupDraft {
+        let text = |input: &Entity<TextInput>| {
+            QuickActionFieldValue::Text(input.read(cx).content().to_owned())
+        };
+        SetupDraft {
+            values: [
+                (HOST.to_owned(), text(&self.host)),
+                (PORT.to_owned(), text(&self.port)),
+            ]
+            .into(),
+            target: None,
         }
     }
 
     fn on_toggle_flag(&mut self, flag: ConnectFlag, cx: &mut Context<Self>) {
         let value = self.flags.flip(flag);
-        if flag == ConnectFlag::AutoReconnect
-            && let Some(client) = self.seed.live()
-        {
-            client.set_auto_reconnect(value);
-        }
-        persist_flag(&self.rt_handle, &self.settings, &FLAGS, flag, value, cx);
+        let setup = Arc::clone(&self.setup);
+        forge_ui_base::run_async(
+            &self.rt_handle,
+            async move {
+                setup
+                    .adjust(FLAGS.key(flag), QuickActionFieldValue::Toggle(value))
+                    .await
+            },
+            |_, applied, cx| {
+                if let Err(failure) = applied {
+                    tracing::warn!(%failure, "vtube connection flag could not be changed");
+                    cx.push_toast(ToastKind::Error, (FLAGS.save_failed)());
+                }
+            },
+            cx,
+        );
         cx.notify();
+    }
+
+    fn mark_rejected_field(&mut self, failure: Option<&SetupFailure>, cx: &mut Context<Self>) {
+        let rejected = failure.and_then(|failure| failure.field.as_deref());
+        for (input, key) in [(&self.host, HOST), (&self.port, PORT)] {
+            input.update(cx, |input, cx| input.set_invalid(rejected == Some(key), cx));
+        }
+    }
+
+    fn failure_status(
+        &mut self,
+        failure: &SetupFailure,
+        title: String,
+        cx: &mut Context<Self>,
+    ) -> Status {
+        self.mark_rejected_field(Some(failure), cx);
+        Status::Attempt(AttemptStatus::Failure {
+            title: if failure.field.is_some() {
+                tr!("vtube_connect_error_title")
+            } else {
+                title
+            },
+            detail: user_text_string(&failure.message),
+        })
     }
 
     fn on_test(&mut self, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
-        let Some(form) = self.read_form(cx) else {
-            return;
-        };
+        let progress = Arc::clone(&self.setup).probe(self.draft(cx));
         self.testing = true;
         self.status = Status::Attempt(AttemptStatus::Busy(tr!("vtube_connect_testing")));
         forge_ui_base::run_async(
             &self.rt_handle,
-            async move { forge_vtube::probe_connection(&form.client_config()).await },
-            |this, result, cx| this.apply_probe(result, cx),
+            settled_step(progress),
+            |this, step, cx| this.apply_probe(step, cx),
             cx,
         );
         cx.notify();
     }
 
-    fn apply_probe(
-        &mut self,
-        result: Result<VTubeProbeResult, forge_vtube::VTubeError>,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_probe(&mut self, step: Option<SetupStep>, cx: &mut Context<Self>) {
         self.testing = false;
-        self.status = Status::Attempt(match result {
-            Ok(report) => AttemptStatus::Success {
+        self.mark_rejected_field(None, cx);
+        self.status = match step {
+            Some(SetupStep::Succeeded(success)) => Status::Attempt(AttemptStatus::Success {
                 title: tr!("vtube_connect_test_successful"),
-                detail: tr!(
-                    "vtube_connect_test_detail",
-                    version = report.vtube_studio_version,
-                    rtt = i64::try_from(report.round_trip_ms).unwrap_or(i64::MAX),
-                    auth = authorization_label(report.already_authenticated)
-                ),
-            },
-            Err(error) => {
-                tracing::warn!(error = %error, "vtube probe failed");
-                AttemptStatus::Failure {
-                    title: tr!("vtube_connect_test_failed"),
-                    detail: failure_detail(VTubeDisconnect::from(&error)),
-                }
+                detail: success_detail(&success),
+            }),
+            Some(SetupStep::Failed(failure)) => {
+                self.failure_status(&failure, tr!("vtube_connect_test_failed"), cx)
             }
-        });
+            _ => Status::Idle,
+        };
         cx.notify();
     }
 
@@ -272,69 +255,43 @@ impl VTubeConnectForm {
         if self.busy() {
             return;
         }
-        let Some(form) = self.read_form(cx) else {
-            return;
-        };
+        let progress = Arc::clone(&self.setup).commit(self.draft(cx));
+        self.mark_rejected_field(None, cx);
         self.status = Status::Attempt(AttemptStatus::Busy(tr!("vtube_connect_connecting")));
-
-        let config = form.client_config();
-        let attempt = {
-            let _runtime = self.rt_handle.enter();
-            VTubeConnectAttempt::begin(config, Arc::clone(&self.bus), Arc::clone(&self.credentials))
-        };
-        self.attempt =
-            Some(cx.spawn(async move |this, cx| follow_attempt(attempt, this, cx).await));
+        let steps = steps_on_runtime(&self.rt_handle, progress);
+        self.attempt = Some(cx.spawn(async move |this, cx| follow_commit(steps, this, cx).await));
         cx.notify();
     }
 
-    fn show_awaiting_approval(&mut self, cx: &mut Context<Self>) {
-        self.status = Status::AwaitingApproval;
-        cx.notify();
-    }
-
-    fn adopt_client(&mut self, client: Arc<VTubeClient>, cx: &mut Context<Self>) {
-        client.set_auto_reconnect(self.flags.auto_reconnect);
-        self.seed.install(client);
-        self.attempt = None;
-        self.status = Status::Idle;
-        persist_flag(
-            &self.rt_handle,
-            &self.settings,
-            &FLAGS,
-            ConnectFlag::AutoReconnect,
-            self.flags.auto_reconnect,
-            cx,
-        );
-        persist_flag(
-            &self.rt_handle,
-            &self.settings,
-            &FLAGS,
-            ConnectFlag::ConnectOnLaunch,
-            self.flags.connect_on_launch,
-            cx,
-        );
-        cx.emit(VTubeConnected);
-        cx.notify();
-    }
-
-    fn show_failure(&mut self, reason: VTubeDisconnect, cx: &mut Context<Self>) {
-        self.attempt = None;
-        self.status = Status::Attempt(AttemptStatus::Failure {
-            title: tr!("vtube_connect_failed"),
-            detail: failure_detail(reason),
-        });
+    fn apply_commit_step(&mut self, step: SetupStep, cx: &mut Context<Self>) {
+        match step {
+            SetupStep::Busy => {}
+            SetupStep::AwaitingOutside { prompt } => {
+                self.status = Status::AwaitingApproval(user_text_string(&prompt));
+            }
+            SetupStep::Succeeded(_) => {
+                self.attempt = None;
+                self.status = Status::Idle;
+                cx.emit(VTubeConnected);
+            }
+            SetupStep::Failed(failure) => {
+                self.attempt = None;
+                self.status = self.failure_status(&failure, tr!("vtube_connect_failed"), cx);
+            }
+            SetupStep::ChooseTarget { .. } => self.cancel_attempt(cx),
+        }
         cx.notify();
     }
 
     fn status_strip(&self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
         match &self.status {
             Status::Idle => idle_strip(palette, density, cx),
-            Status::AwaitingApproval => outcome_strip(
+            Status::AwaitingApproval(prompt) => outcome_strip(
                 StripContent {
                     accent: palette.warning,
                     indicator: pulsing_dot(palette.warning),
                     title: tr!("vtube_connect_awaiting_title"),
-                    detail: Some((tr!("vtube_connect_awaiting_hint"), palette.text_faint)),
+                    detail: Some((prompt.clone(), palette.text_faint)),
                 },
                 ACTIVE_LOOK,
                 palette,
@@ -435,78 +392,19 @@ fn pulsing_dot(tint: Rgba) -> AnyElement {
     pulse_dot("vtube-connect-awaiting-pulse", tint, ACTIVE_DOT).into_any_element()
 }
 
-fn authorization_label(already_authenticated: bool) -> String {
-    if already_authenticated {
-        tr!("vtube_connect_test_authorized")
-    } else {
-        tr!("vtube_connect_test_unauthorized")
-    }
-}
-
-async fn follow_attempt(
-    mut attempt: VTubeConnectAttempt,
+async fn follow_commit(
+    mut steps: mpsc::UnboundedReceiver<SetupStep>,
     this: WeakEntity<VTubeConnectForm>,
     cx: &mut AsyncApp,
 ) -> gpui::Result<()> {
-    loop {
-        match attempt.next_phase().await {
-            VTubeAttemptPhase::Connecting => {}
-            VTubeAttemptPhase::AwaitingApproval => {
-                this.update(cx, |form, cx| form.show_awaiting_approval(cx))?;
-            }
-            VTubeAttemptPhase::Connected => {
-                return this.update(cx, |form, cx| form.adopt_client(attempt.into_client(), cx));
-            }
-            VTubeAttemptPhase::Failed(reason) => {
-                return this.update(cx, |form, cx| form.show_failure(reason.into(), cx));
-            }
-            VTubeAttemptPhase::TimedOut => {
-                return this.update(cx, |form, cx| {
-                    form.show_failure(VTubeDisconnect::NoAnswer, cx);
-                });
-            }
+    while let Some(step) = steps.recv().await {
+        let settled = step.is_settled();
+        this.update(cx, |form, cx| form.apply_commit_step(step, cx))?;
+        if settled {
+            return Ok(());
         }
     }
-}
-
-fn failure_detail(reason: VTubeDisconnect) -> String {
-    match reason {
-        VTubeDisconnect::Unreachable => tr!("vtube_connect_error_unreachable"),
-        VTubeDisconnect::TokenRejected => tr!("vtube_connect_error_token_rejected"),
-        VTubeDisconnect::Denied => tr!("vtube_connect_error_denied"),
-        VTubeDisconnect::TimedOut => tr!("vtube_connect_error_timeout"),
-        VTubeDisconnect::AuthFailed => tr!("vtube_connect_error_auth"),
-        VTubeDisconnect::SubscribeFailed => tr!("vtube_connect_error_subscribe"),
-        VTubeDisconnect::SocketClosed => tr!("vtube_connect_error_socket_closed"),
-        VTubeDisconnect::Unresponsive => tr!("vtube_connect_error_unresponsive"),
-        VTubeDisconnect::NoAnswer => tr!("vtube_connect_error_no_answer"),
-        VTubeDisconnect::AwaitingApproval | VTubeDisconnect::Unknown => {
-            tr!("vtube_connect_error_unknown")
-        }
-    }
-}
-
-async fn load_prefill(
-    credentials: Arc<dyn CredentialsRepo>,
-    settings: Arc<dyn SettingsRepo>,
-) -> Prefill {
-    let stored = match forge_vtube::credentials::load(&*credentials).await {
-        Ok(stored) => stored,
-        Err(e) => {
-            tracing::warn!(error = %e, "vtube stored credentials could not be read");
-            None
-        }
-    };
-    let (host, port) = match stored {
-        Some(cred) => (cred.host, cred.port),
-        None => (DEFAULT_HOST.to_owned(), DEFAULT_PORT),
-    };
-
-    Prefill {
-        host,
-        port: port.to_string(),
-        flags: ConnectFlags::load(&*settings, &FLAGS).await,
-    }
+    this.update(cx, |form, cx| form.cancel_attempt(cx))
 }
 
 #[cfg(test)]

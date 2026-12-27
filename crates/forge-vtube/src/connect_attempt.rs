@@ -19,7 +19,7 @@ const ATTEMPT_DEADLINE: Duration = DIAL_ALLOWANCE
     .saturating_add(HANDSHAKE_REPLY_TIMEOUT);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VTubeAttemptPhase {
+pub(crate) enum VTubeAttemptPhase {
     Connecting,
     AwaitingApproval,
     Connected,
@@ -28,7 +28,7 @@ pub enum VTubeAttemptPhase {
 }
 
 impl VTubeAttemptPhase {
-    pub fn failure_message(self) -> Option<MessageRef> {
+    pub(crate) fn failure_message(self) -> Option<MessageRef> {
         match self {
             Self::Failed(reason) => messages::for_disconnect_reason(reason),
             Self::TimedOut => Some(messages::attempt_timed_out()),
@@ -74,14 +74,14 @@ impl EventPublisher for AttemptPhaseFeed {
     }
 }
 
-pub struct VTubeConnectAttempt {
+pub(crate) struct VTubeConnectAttempt {
     client: Arc<VTubeClient>,
     phases: watch::Receiver<VTubeAttemptPhase>,
     claim: oneshot::Sender<()>,
 }
 
 impl VTubeConnectAttempt {
-    pub fn begin(
+    pub(crate) fn begin(
         cfg: VTubeConfig,
         publisher: Arc<dyn EventPublisher>,
         creds: Arc<dyn CredentialsRepo>,
@@ -107,14 +107,14 @@ impl VTubeConnectAttempt {
         }
     }
 
-    pub async fn next_phase(&mut self) -> VTubeAttemptPhase {
+    pub(crate) async fn next_phase(&mut self) -> VTubeAttemptPhase {
         match self.phases.changed().await {
             Ok(()) => *self.phases.borrow_and_update(),
             Err(_) => VTubeAttemptPhase::Failed(VTubeDisconnectReason::SocketClosed),
         }
     }
 
-    pub fn into_client(self) -> Arc<VTubeClient> {
+    pub(crate) fn into_client(self) -> Arc<VTubeClient> {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the guard ends on its own once the attempt has expired"

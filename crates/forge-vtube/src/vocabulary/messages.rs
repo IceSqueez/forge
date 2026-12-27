@@ -1,4 +1,4 @@
-use forge_types::{MessageCatalog, MessageCode, MessageRef, UpstreamDetail};
+use forge_types::{MessageCatalog, MessageCode, MessageRef, UpstreamDetail, VerbatimText};
 
 use crate::vocabulary::labels;
 use crate::vocabulary::{INTEGRATION_ID, VTubeDisconnectReason};
@@ -60,6 +60,36 @@ pub(crate) const CONDITION_FACE_LOST: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_face_lost");
 pub(crate) const CONDITION_ANY_HOTKEY: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_any_hotkey");
+pub(crate) const SETUP_HOST_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_host_label");
+pub(crate) const SETUP_PORT_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_port_label");
+pub(crate) const SETUP_AUTO_RECONNECT_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_auto_reconnect_label");
+pub(crate) const SETUP_AUTO_RECONNECT_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_auto_reconnect_hint");
+pub(crate) const SETUP_CONNECT_ON_LAUNCH_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_label");
+pub(crate) const SETUP_CONNECT_ON_LAUNCH_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_connect_on_launch_hint");
+const SETUP_PROBE_DETAIL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_probe_detail");
+pub(crate) const SETUP_PROBE_AUTHORIZED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_probe_authorized");
+pub(crate) const SETUP_PROBE_APPROVAL_NEEDED: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_probe_approval_needed");
+pub(crate) const SETUP_AWAITING_APPROVAL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_awaiting_approval");
+pub(crate) const SETUP_INVALID_HOST: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_invalid_host");
+pub(crate) const SETUP_INVALID_PORT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_invalid_port");
+pub(crate) const SETUP_PROBLEM_STORAGE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_storage");
+pub(crate) const SETUP_PROBLEM_LOCAL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_problem_local");
+const VERSION_ARG: &str = "version";
+const RTT_ARG: &str = "rtt";
 
 pub const VTUBE_MESSAGES: MessageCatalog = MessageCatalog {
     namespace: INTEGRATION_ID,
@@ -98,6 +128,20 @@ pub const VTUBE_MESSAGES: MessageCatalog = MessageCatalog {
         CONDITION_FACE_FOUND,
         CONDITION_FACE_LOST,
         CONDITION_ANY_HOTKEY,
+        SETUP_HOST_LABEL,
+        SETUP_PORT_LABEL,
+        SETUP_AUTO_RECONNECT_LABEL,
+        SETUP_AUTO_RECONNECT_HINT,
+        SETUP_CONNECT_ON_LAUNCH_LABEL,
+        SETUP_CONNECT_ON_LAUNCH_HINT,
+        SETUP_PROBE_DETAIL,
+        SETUP_PROBE_AUTHORIZED,
+        SETUP_PROBE_APPROVAL_NEEDED,
+        SETUP_AWAITING_APPROVAL,
+        SETUP_INVALID_HOST,
+        SETUP_INVALID_PORT,
+        SETUP_PROBLEM_STORAGE,
+        SETUP_PROBLEM_LOCAL,
         labels::AVAILABLE_EXPRESSIONS,
         labels::COLOR_TINT_OVERLAY,
         labels::ENABLED,
@@ -211,6 +255,12 @@ pub(crate) fn payload_invalid(detail: &str) -> MessageRef {
 
 pub(crate) fn item_instance_missing() -> MessageRef {
     MessageRef::new(ITEM_INSTANCE_MISSING)
+}
+
+pub(crate) fn setup_probe_detail(version: &str, round_trip_ms: u64) -> MessageRef {
+    MessageRef::new(SETUP_PROBE_DETAIL)
+        .with_arg(VERSION_ARG, VerbatimText::new(version))
+        .with_arg(RTT_ARG, round_trip_ms)
 }
 
 pub(crate) fn for_disconnect_reason(reason: VTubeDisconnectReason) -> Option<MessageRef> {

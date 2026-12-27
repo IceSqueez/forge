@@ -14,7 +14,10 @@ impl IntegrationDetail {
         setup: Arc<dyn IntegrationSetup>,
         cx: &mut Context<Self>,
     ) {
-        if has_extension(self.ports.status.id(), DetailExtension::ObsSettingsModal) {
+        let id = self.ports.status.id();
+        if has_extension(id, DetailExtension::ObsSettingsModal)
+            || has_extension(id, DetailExtension::VTubeConnectForm)
+        {
             return;
         }
         let launch = DonationSettingsLaunch {

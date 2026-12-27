@@ -20,7 +20,7 @@ use gpui::{
 use crate::connect_scaffold::{
     AttemptStatus, BOX_PAD_H, ConnectFlag, ConnectFlagSpec, ConnectFlags, EndpointFields,
     FIELD_BLOCK_GAP, FormButtons, StripLook, endpoint_input, endpoint_row, field_label, flag_rows,
-    form_buttons, input_box,
+    form_buttons, input_box, stored_text,
 };
 use crate::setup_progress::settled_step;
 
@@ -69,28 +69,6 @@ impl ObsSubmit {
             ObsSubmit::Connect => tr!("obs_connect_btn_connect"),
             ObsSubmit::SaveAndReconnect => tr!("obs_connect_btn_save_reconnect"),
         }
-    }
-}
-
-fn flag_key(flag: ConnectFlag) -> &'static str {
-    match flag {
-        ConnectFlag::AutoReconnect => FLAGS.auto_reconnect.name(),
-        ConnectFlag::ConnectOnLaunch => FLAGS.connect_on_launch.name(),
-    }
-}
-
-fn stored_text(stored: &StoredSetup, key: &str) -> Option<String> {
-    match stored.values.get(key)? {
-        QuickActionFieldValue::Text(text) => Some(text.clone()),
-        QuickActionFieldValue::Int(number) => Some(number.to_string()),
-        QuickActionFieldValue::Toggle(_) => None,
-    }
-}
-
-fn stored_flag(stored: &StoredSetup, flag: ConnectFlag) -> Option<bool> {
-    match stored.live_values.get(flag_key(flag))? {
-        QuickActionFieldValue::Toggle(on) => Some(*on),
-        _ => None,
     }
 }
 
@@ -182,13 +160,7 @@ impl ObsCredentialsForm {
                 input.update(cx, |input, cx| input.set_content(text, cx));
             }
         }
-        let defaults = ConnectFlags::default();
-        self.flags = ConnectFlags {
-            auto_reconnect: stored_flag(stored, ConnectFlag::AutoReconnect)
-                .unwrap_or(defaults.auto_reconnect),
-            connect_on_launch: stored_flag(stored, ConnectFlag::ConnectOnLaunch)
-                .unwrap_or(defaults.connect_on_launch),
-        };
+        self.flags = ConnectFlags::stored(stored, &FLAGS);
         cx.notify();
     }
 
@@ -222,7 +194,7 @@ impl ObsCredentialsForm {
             &self.rt_handle,
             async move {
                 setup
-                    .adjust(flag_key(flag), QuickActionFieldValue::Toggle(value))
+                    .adjust(FLAGS.key(flag), QuickActionFieldValue::Toggle(value))
                     .await
             },
             |_, applied, cx| {

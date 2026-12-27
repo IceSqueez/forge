@@ -6,19 +6,16 @@ use forge_components::FONT_ROW;
 use forge_components::Spacing;
 use forge_components::design_rems;
 use forge_components::spacing;
-use std::sync::Arc;
-
 use forge_components::{
     ActivePresentation, BORDER_THIN, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated, Radius,
     TextInput, grow_cell, icon, radius, scaled, spinner, toggle, with_alpha,
 };
-use forge_storage::{Flag, Setting, SettingsRepo, read_setting_or_default, write_setting};
+use forge_platform_core::{QuickActionFieldValue, StoredSetup};
+use forge_storage::{Flag, Setting};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, Pixels, Rems, Rgba, SharedString,
     div, prelude::*, px,
 };
-
-use forge_ui_base::ErrorSink;
 
 const BOX_TEXT_SIZE: Rems = FONT_XS;
 const BOX_PAD_V: Pixels = px(7.0);
@@ -66,10 +63,10 @@ pub(crate) struct ConnectFlagSpec {
 }
 
 impl ConnectFlagSpec {
-    fn declaration(&self, flag: ConnectFlag) -> &'static Setting<Flag> {
+    pub(crate) fn key(&self, flag: ConnectFlag) -> &'static str {
         match flag {
-            ConnectFlag::AutoReconnect => self.auto_reconnect,
-            ConnectFlag::ConnectOnLaunch => self.connect_on_launch,
+            ConnectFlag::AutoReconnect => self.auto_reconnect.name(),
+            ConnectFlag::ConnectOnLaunch => self.connect_on_launch.name(),
         }
     }
 
@@ -97,10 +94,15 @@ impl Default for ConnectFlags {
 }
 
 impl ConnectFlags {
-    pub(crate) async fn load(settings: &dyn SettingsRepo, spec: &ConnectFlagSpec) -> Self {
+    pub(crate) fn stored(stored: &StoredSetup, spec: &ConnectFlagSpec) -> Self {
+        let defaults = Self::default();
+        let read = |flag: ConnectFlag| match stored.live_values.get(spec.key(flag)) {
+            Some(QuickActionFieldValue::Toggle(on)) => *on,
+            _ => defaults.get(flag),
+        };
         Self {
-            auto_reconnect: read_setting_or_default(settings, spec.auto_reconnect).await,
-            connect_on_launch: read_setting_or_default(settings, spec.connect_on_launch).await,
+            auto_reconnect: read(ConnectFlag::AutoReconnect),
+            connect_on_launch: read(ConnectFlag::ConnectOnLaunch),
         }
     }
 
@@ -121,23 +123,12 @@ impl ConnectFlags {
     }
 }
 
-pub(crate) fn persist_flag<V: 'static>(
-    rt_handle: &tokio::runtime::Handle,
-    settings: &Arc<dyn SettingsRepo>,
-    spec: &ConnectFlagSpec,
-    flag: ConnectFlag,
-    value: bool,
-    cx: &mut Context<V>,
-) {
-    let settings = Arc::clone(settings);
-    let setting = spec.declaration(flag);
-    forge_ui_base::report_failure(
-        rt_handle,
-        async move { write_setting(&*settings, setting, &value).await },
-        ErrorSink::Toast,
-        (spec.save_failed)(),
-        cx,
-    );
+pub(crate) fn stored_text(stored: &StoredSetup, key: &str) -> Option<String> {
+    match stored.values.get(key)? {
+        QuickActionFieldValue::Text(text) => Some(text.clone()),
+        QuickActionFieldValue::Int(number) => Some(number.to_string()),
+        QuickActionFieldValue::Toggle(_) => None,
+    }
 }
 
 pub(crate) fn endpoint_input(
@@ -148,36 +139,6 @@ pub(crate) fn endpoint_input(
         .plain()
         .mono()
         .with_font_size(BOX_TEXT_SIZE)
-}
-
-pub(crate) fn endpoint_host_is_valid(host: &str) -> bool {
-    let bracketed_ipv6 = host.starts_with('[') && host.ends_with(']');
-    !host.is_empty()
-        && !host
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '/' | '\\' | '?' | '#' | '@'))
-        && (bracketed_ipv6 || !host.contains(':'))
-}
-
-pub(crate) fn read_endpoint(
-    host: &str,
-    port: &str,
-    default_host: &str,
-    default_port: u16,
-) -> (String, Option<u16>) {
-    let host = host.trim();
-    let host = if host.is_empty() {
-        default_host.to_owned()
-    } else {
-        host.to_owned()
-    };
-    let port = port.trim();
-    let port = if port.is_empty() {
-        Some(default_port)
-    } else {
-        port.parse::<u16>().ok().filter(|p| *p != 0)
-    };
-    (host, port)
 }
 
 pub(crate) struct EndpointFields<'a> {

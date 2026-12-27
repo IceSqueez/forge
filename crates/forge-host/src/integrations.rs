@@ -325,6 +325,21 @@ impl forge_obs::ObsClientSlot for ObsInstallSeed {
     }
 }
 
+#[async_trait::async_trait]
+impl forge_vtube::VTubeClientSlot for VTubeInstallSeed {
+    fn live(&self) -> Option<Arc<forge_vtube::VTubeClient>> {
+        InstallSeed::live(self)
+    }
+
+    async fn retire(&self) {
+        self.disconnect_live().await;
+    }
+
+    fn install(&self, client: Arc<forge_vtube::VTubeClient>) {
+        InstallSeed::install(self, client);
+    }
+}
+
 impl SeededClient for forge_obs::ObsClient {
     type Sink = forge_obs::SwitchableObsSink;
 
@@ -473,6 +488,7 @@ pub(crate) async fn build_integrations(
         Arc::new(vtube_install_seed.clone()),
     );
     sign_out_routes.register(forge_vtube::VTUBE_INTEGRATION.id, vtube.sign_out_route());
+    pre_connection.register_setup(forge_vtube::VTUBE_INTEGRATION.id, Arc::new(vtube.setup()));
     factories.push(Arc::new(vtube));
     let mut discord_client = None;
     if let Some(discord) = wire_discord(sub_actions, backend, bus, endpoints, files_root) {

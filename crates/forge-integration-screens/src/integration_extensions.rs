@@ -4,9 +4,10 @@ use forge_types::IntegrationId;
 pub(crate) enum DetailExtension {
     TwitchBotSection,
     ObsSettingsModal,
+    VTubeConnectForm,
 }
 
-fn registered_extensions() -> [(IntegrationId, DetailExtension); 2] {
+fn registered_extensions() -> [(IntegrationId, DetailExtension); 3] {
     [
         (
             forge_platform_twitch::TWITCH_INTEGRATION.id,
@@ -15,6 +16,10 @@ fn registered_extensions() -> [(IntegrationId, DetailExtension); 2] {
         (
             forge_obs::OBS_INTEGRATION.id,
             DetailExtension::ObsSettingsModal,
+        ),
+        (
+            forge_vtube::VTUBE_INTEGRATION.id,
+            DetailExtension::VTubeConnectForm,
         ),
     ]
 }

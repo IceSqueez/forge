@@ -15,8 +15,8 @@ use super::quick_action_bridge::{
 };
 use super::*;
 use crate::test_support::{
-    ClickArea, LaidOutText, ScriptedSetup, click_until, install_language, open_under_root, pump,
-    runtime, shown_texts, test_backend,
+    LaidOutText, ScriptedSetup, install_language, open_under_root, pump, runtime, shown_texts,
+    test_backend,
 };
 
 const INTEGRATION: &str = "discord";
@@ -220,15 +220,10 @@ mod reconnect_button {
         );
     }
 
-    const HEADER_REGION: ClickArea = ClickArea {
-        x: 0.0..1920.0,
-        y: 0.0..400.0,
-        step_x: 30.0,
-        step_y: 12.0,
-    };
+    const CONNECT_TAB_STOP: usize = 2;
 
     #[gpui::test]
-    fn clicking_added_connect_reconnects_once(cx: &mut TestAppContext) {
+    fn enter_on_focused_connect_reconnects_once(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
         cx.update(|cx| cx.set_global(Toasts::new()));
@@ -244,13 +239,22 @@ mod reconnect_button {
         );
         let (_, vcx) = open_under_root(cx, |_| view.clone());
 
-        let reconnects = || control.0.load(Ordering::SeqCst);
-        click_until(vcx, &HEADER_REGION, |vcx| {
-            pump(&rt);
+        for _ in 0..CONNECT_TAB_STOP {
+            vcx.update(|window, cx| window.focus_next(cx));
             vcx.run_until_parked();
-            reconnects() > 0
-        });
+        }
+        press_enter(vcx);
+        pump(&rt);
+        vcx.run_until_parked();
 
         assert_eq!(control.0.load(Ordering::SeqCst), 1);
+    }
+
+    fn press_enter(vcx: &mut gpui::VisualTestContext) {
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").expect("a valid keystroke"),
+        });
+        vcx.run_until_parked();
     }
 }

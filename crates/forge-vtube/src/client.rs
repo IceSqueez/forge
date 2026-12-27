@@ -142,16 +142,6 @@ impl Supervision {
     }
 
     #[cfg(test)]
-    pub(crate) async fn stop_notifier(&self) -> Arc<Notify> {
-        self.shutdown.lock().await.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn install_task(&self, handle: JoinHandle<()>) {
-        self.install(handle);
-    }
-
-    #[cfg(test)]
     pub(crate) fn take_task(&self) -> Option<JoinHandle<()>> {
         self.task.lock_recover().take()
     }

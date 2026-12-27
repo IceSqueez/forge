@@ -489,4 +489,19 @@ mod tests {
             "{rendered}"
         );
     }
+
+    #[tokio::test]
+    async fn bridge_drains_on_shutdown_while_bus_stays_open() {
+        let bus = EventBus::new(
+            Arc::new(crate::NullEventLogRepo),
+            crate::EventBusConfig::default(),
+        );
+        let tasks = TaskOwner::new();
+        spawn_event_log_bridge(Arc::clone(&bus), &tasks);
+        tokio::task::yield_now().await;
+
+        let stopped = tasks.shutdown(std::time::Duration::from_secs(30)).await;
+
+        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+    }
 }

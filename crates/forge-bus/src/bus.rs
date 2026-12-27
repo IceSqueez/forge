@@ -1331,6 +1331,20 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn relay_counts_skips_of_platform_channel_under_its_consumer() {
+            let bus = null_bus();
+            let platform = EventChannel::new(4);
+            let mut relayed = platform.subscribe().recording_lag(bus.relay_lag("relay"));
+            for i in 0..10 {
+                platform.publish(core_event(&format!("p.{i}")));
+            }
+
+            relayed.next().await;
+
+            assert_eq!(observer_loss(&bus, "relay"), Some(6));
+        }
+
+        #[tokio::test]
         async fn watch_loss_wakes_with_totals_of_critical_consumer_that_dropped() {
             let config = BusTunables {
                 critical_bulk_capacity: 1,

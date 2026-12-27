@@ -8,7 +8,8 @@ use tokio::net::TcpListener;
 
 use super::*;
 use crate::client::tests::{
-    CapturingPublisher, FakeVts, MemoryCredentials, PeerConn, SETTLE, stored_token_creds,
+    CapturingPublisher, FakeVts, MemoryCredentials, PeerConn, SETTLE, stopped_client,
+    stored_token_creds,
 };
 use crate::vocabulary::VTubeDisconnectReason;
 
@@ -427,9 +428,7 @@ mod adjust {
     #[tokio::test]
     async fn auto_reconnect_toggle_reaches_live_client() {
         let harness = harness();
-        harness
-            .slot
-            .install(Arc::new(VTubeClient::new_for_test("ws://forge.invalid")));
+        harness.slot.install(Arc::new(stopped_client().await));
 
         harness
             .setup
@@ -441,7 +440,7 @@ mod adjust {
             .expect("flag stored");
 
         let live = harness.slot.installed().expect("live client");
-        assert!(!live.auto_reconnect_enabled());
+        assert!(!live.auto_reconnect.is_enabled());
     }
 
     #[rstest]
@@ -654,7 +653,7 @@ mod commit {
         let (_step, _conn) = connected_commit(&harness).await;
 
         let installed = harness.slot.installed().expect("installed client");
-        assert_eq!(installed.auto_reconnect_enabled(), saved);
+        assert_eq!(installed.auto_reconnect.is_enabled(), saved);
     }
 
     #[tokio::test]

@@ -197,7 +197,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::client::VTubeClient;
+    use crate::client::tests::stopped_client;
     use crate::content::ExpressionItem;
 
     fn model_name(name: &str) -> HealthText {
@@ -251,12 +251,8 @@ mod tests {
         }
     }
 
-    fn client() -> VTubeClient {
-        VTubeClient::new_for_test("ws://127.0.0.1:8001/")
-    }
-
-    fn model_tile(health: (bool, &str), param_count: Option<u32>) -> HealthValue {
-        let c = client();
+    async fn model_tile(health: (bool, &str), param_count: Option<u32>) -> HealthValue {
+        let c = stopped_client().await;
         {
             let mut s = c.health.state.write_recover();
             s.model_loaded = health.0;
@@ -269,9 +265,9 @@ mod tests {
     mod update_from_event {
         use super::*;
 
-        #[test]
-        fn model_loaded_updates_model_metric() {
-            let c = client();
+        #[tokio::test]
+        async fn model_loaded_updates_model_metric() {
+            let c = stopped_client().await;
             let mut rx = c.health.tx.subscribe();
 
             update_from_event(&model_loaded("MyAvatar"), &c.health.state, &c.health.tx);
@@ -284,9 +280,9 @@ mod tests {
             ));
         }
 
-        #[test]
-        fn tracking_change_updates_tracking_metric() {
-            let c = client();
+        #[tokio::test]
+        async fn tracking_change_updates_tracking_metric() {
+            let c = stopped_client().await;
             let mut rx = c.health.tx.subscribe();
 
             update_from_event(&tracking(true), &c.health.state, &c.health.tx);
@@ -325,18 +321,19 @@ mod tests {
     mod metrics {
         use super::*;
 
-        #[test]
-        fn declare_unique_ids() {
-            let metrics = client().metrics();
+        #[tokio::test]
+        async fn declare_unique_ids() {
+            let metrics = stopped_client().await.metrics();
 
             let ids: std::collections::HashSet<_> = metrics.iter().map(|m| &m.id).collect();
 
             assert_eq!(ids.len(), metrics.len());
         }
 
-        #[test]
-        fn declare_only_catalogued_labels() {
-            let uncatalogued: Vec<String> = client()
+        #[tokio::test]
+        async fn declare_only_catalogued_labels() {
+            let uncatalogued: Vec<String> = stopped_client()
+                .await
                 .metrics()
                 .into_iter()
                 .map(|metric| metric.id)
@@ -351,9 +348,9 @@ mod tests {
             assert_eq!(uncatalogued, Vec::<String>::new());
         }
 
-        #[test]
-        fn report_content_counts() {
-            let c = client();
+        #[tokio::test]
+        async fn report_content_counts() {
+            let c = stopped_client().await;
             {
                 let mut s = c.content.state.write_recover();
                 s.expressions = vec![expression_item(), expression_item(), expression_item()];
@@ -371,9 +368,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn report_zero_items_when_snapshot_empty() {
-            let metrics = client().metrics();
+        #[tokio::test]
+        async fn report_zero_items_when_snapshot_empty() {
+            let metrics = stopped_client().await.metrics();
 
             assert_eq!(
                 primary(metric_value(&metrics, &ITEMS_METRIC)),
@@ -385,10 +382,10 @@ mod tests {
     mod model_tile {
         use super::*;
 
-        #[test]
-        fn shows_name_with_parameter_count_when_loaded() {
+        #[tokio::test]
+        async fn shows_name_with_parameter_count_when_loaded() {
             assert_eq!(
-                model_tile((true, "MyAvatar"), Some(42)),
+                model_tile((true, "MyAvatar"), Some(42)).await,
                 HealthValue::Text {
                     primary: model_name("MyAvatar"),
                     secondary: Some(messages::health_model_parameters(42).into()),
@@ -411,8 +408,9 @@ mod tests {
         #[case::empty_snapshot((false, ""))]
         #[case::unloaded_with_stale_name((false, "GoneAvatar"))]
         #[case::loaded_without_name((true, ""))]
-        fn reads_not_loaded(#[case] health: (bool, &str)) {
-            assert_eq!(model_tile(health, None), no_model());
+        #[tokio::test]
+        async fn reads_not_loaded(#[case] health: (bool, &str)) {
+            assert_eq!(model_tile(health, None).await, no_model());
         }
     }
 

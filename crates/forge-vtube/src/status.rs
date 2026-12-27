@@ -82,7 +82,7 @@ mod tests {
     use rstest::rstest;
 
     use super::credential_state_after;
-    use crate::client::VTubeClient;
+    use crate::client::tests::stopped_client;
     use crate::vocabulary::messages;
     use forge_types::MessageRef;
 
@@ -102,16 +102,16 @@ mod tests {
     mod builtin_status {
         use super::*;
 
-        #[test]
-        fn uptime_is_none_when_disconnected() {
-            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+        #[tokio::test]
+        async fn uptime_is_none_when_disconnected() {
+            let client = stopped_client().await;
             let status: &dyn BuiltinStatus = &client;
             assert!(status.uptime().is_none());
         }
 
-        #[test]
-        fn connection_change_moves_status_revision() {
-            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+        #[tokio::test]
+        async fn connection_change_moves_status_revision() {
+            let client = stopped_client().await;
             let status: &dyn BuiltinStatus = &client;
             let mut revisions = status
                 .status_revisions()

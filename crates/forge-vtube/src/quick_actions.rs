@@ -252,6 +252,7 @@ mod tests {
     use forge_registry::SubActionRegistry;
 
     use super::*;
+    use crate::client::tests::stopped_client;
     use crate::runners::register_vtube_sub_actions;
     use crate::runners::test_support::MockSink;
     use crate::sink::VTubeSink;
@@ -260,12 +261,13 @@ mod tests {
     };
     use forge_types::UserText;
 
-    fn roster() -> Vec<QuickAction> {
-        VTubeClient::new_for_test("ws://127.0.0.1:8001/").actions()
+    async fn roster() -> Vec<QuickAction> {
+        stopped_client().await.actions()
     }
 
-    fn row(label: MessageCode) -> QuickAction {
+    async fn row(label: MessageCode) -> QuickAction {
         roster()
+            .await
             .into_iter()
             .find(|a| a.label == UserText::from(label.clone()))
             .unwrap_or_else(|| panic!("roster is missing the '{label}' row"))
@@ -316,10 +318,10 @@ mod tests {
     mod roster {
         use super::*;
 
-        #[test]
-        fn presets_active_off_only_on_toggle_expression() {
-            let set = row(labels::SET_EXPRESSION);
-            let toggle = row(labels::TOGGLE_EXPRESSION);
+        #[tokio::test]
+        async fn presets_active_off_only_on_toggle_expression() {
+            let set = row(labels::SET_EXPRESSION).await;
+            let toggle = row(labels::TOGGLE_EXPRESSION).await;
 
             assert_eq!(
                 set.subaction_template.kind_id,
@@ -332,9 +334,10 @@ mod tests {
             );
         }
 
-        #[test]
-        fn marks_only_remove_all_items_destructive() {
+        #[tokio::test]
+        async fn marks_only_remove_all_items_destructive() {
             let destructive: BTreeSet<String> = roster()
+                .await
                 .into_iter()
                 .filter(|a| a.destructive)
                 .map(|a| a.label.code_or_text())
@@ -346,9 +349,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn disables_every_action_when_disconnected() {
-            for action in roster() {
+        #[tokio::test]
+        async fn disables_every_action_when_disconnected() {
+            for action in roster().await {
                 assert!(
                     !action.enabled,
                     "{} must be disabled when disconnected",
@@ -357,13 +360,13 @@ mod tests {
             }
         }
 
-        #[test]
-        fn shows_only_catalogued_codes() {
+        #[tokio::test]
+        async fn shows_only_catalogued_codes() {
             use crate::vocabulary::messages::VTUBE_MESSAGES;
             use forge_platform_core::BuiltinContent;
             use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            let client = stopped_client().await;
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());
@@ -377,10 +380,10 @@ mod tests {
     mod merged_config {
         use super::*;
 
-        #[test]
-        fn passes_runner_validation_once_blank_fields_filled() {
+        #[tokio::test]
+        async fn passes_runner_validation_once_blank_fields_filled() {
             let reg = registry();
-            for action in &roster() {
+            for action in &roster().await {
                 let runner = reg.get(&action.subaction_template.kind_id).unwrap();
                 let step = action.merge_config(&supplied_values(action));
                 let verdict = runner.validate_config(&step.config);
@@ -392,10 +395,10 @@ mod tests {
             }
         }
 
-        #[test]
-        fn rejects_blank_required_field_on_its_own_key() {
+        #[tokio::test]
+        async fn rejects_blank_required_field_on_its_own_key() {
             let reg = registry();
-            for action in &roster() {
+            for action in &roster().await {
                 let runner = reg.get(&action.subaction_template.kind_id).unwrap();
                 for field in action
                     .fields
@@ -419,10 +422,10 @@ mod tests {
             }
         }
 
-        #[test]
-        fn uses_only_keys_target_runner_reads() {
+        #[tokio::test]
+        async fn uses_only_keys_target_runner_reads() {
             let reg = registry();
-            for action in &roster() {
+            for action in &roster().await {
                 let kind_id = &action.subaction_template.kind_id;
                 let runner = reg.get(kind_id).unwrap_or_else(|| {
                     panic!(
@@ -454,8 +457,8 @@ mod tests {
     mod picker_fields {
         use super::*;
 
-        #[test]
-        fn read_option_list_matching_runner_key() {
+        #[tokio::test]
+        async fn read_option_list_matching_runner_key() {
             let expected = [
                 (labels::SET_EXPRESSION, "expression_file", EXPRESSION_LIST),
                 (
@@ -475,6 +478,7 @@ mod tests {
                 (labels::LOAD_MODEL, "model_id", MODEL_LIST),
             ];
             let actual: BTreeMap<String, Vec<(String, String, bool)>> = roster()
+                .await
                 .iter()
                 .map(|a| (a.label.code_or_text(), option_list_fields(a)))
                 .filter(|(_, fields)| !fields.is_empty())
@@ -491,9 +495,9 @@ mod tests {
             assert_eq!(actual, expected);
         }
 
-        #[test]
-        fn read_only_declared_option_lists() {
-            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+        #[tokio::test]
+        async fn read_only_declared_option_lists() {
+            let client = stopped_client().await;
             let declared: BTreeSet<String> = client
                 .option_lists()
                 .into_iter()

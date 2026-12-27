@@ -371,6 +371,35 @@ pub(crate) mod tests {
         .is_ok()
     }
 
+    pub(crate) const REFUSED_ENDPOINT: &str = "ws://127.0.0.1:0";
+
+    pub(crate) async fn stopped_client() -> VTubeClient {
+        let client = VTubeClient::connect(
+            VTubeConfig {
+                endpoint: REFUSED_ENDPOINT.to_owned(),
+                ..VTubeConfig::default()
+            },
+            CapturingPublisher::shared(),
+            Arc::new(MemoryCredentials::default()),
+        );
+        client.shutdown().await;
+        client
+    }
+
+    pub(crate) async fn supervisor_running(client: &VTubeClient) -> bool {
+        !client.req_tx.lock().await.is_closed()
+    }
+
+    pub(crate) async fn supervisor_ends_within(client: &VTubeClient, budget: Duration) -> bool {
+        tokio::time::timeout(budget, async {
+            while supervisor_running(client).await {
+                tokio::time::sleep(POLL_STEP).await;
+            }
+        })
+        .await
+        .is_ok()
+    }
+
     pub(crate) fn stored_token_creds() -> Arc<MemoryCredentials> {
         let creds = Arc::new(MemoryCredentials::default());
         creds.put(
@@ -1187,10 +1216,9 @@ pub(crate) mod tests {
             )]
             let _ = gate_tx.send(());
 
-            let handle = client.supervision.take_task().unwrap();
-            let stopped = tokio::time::timeout(SETTLE, handle).await;
+            let stopped = supervisor_ends_within(&client, SETTLE).await;
             server.abort();
-            assert!(stopped.is_ok());
+            assert!(stopped);
         }
 
         #[tokio::test]
@@ -1414,15 +1442,14 @@ pub(crate) mod tests {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let client = parked_after_a_socket_close(&mut vts, &publisher).await;
-            let handle = client.supervision.take_task().unwrap();
             assert!(
-                !wait_until(PARKED_WINDOW, || handle.is_finished()).await,
+                !supervisor_ends_within(&client, PARKED_WINDOW).await,
                 "precondition: the supervisor exited instead of parking"
             );
 
             client.disconnect().await.unwrap();
 
-            assert!(tokio::time::timeout(SETTLE, handle).await.is_ok());
+            assert!(!supervisor_running(&client).await);
         }
     }
 
@@ -1549,7 +1576,8 @@ pub(crate) mod tests {
 
         #[tokio::test]
         async fn returns_not_connected_when_disconnected() {
-            let result = VTubeClient::new_for_test("ws://127.0.0.1:8001/")
+            let result = stopped_client()
+                .await
                 .send_json_request("TestRequest", serde_json::json!({}))
                 .await;
 

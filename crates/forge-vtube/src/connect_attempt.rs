@@ -158,11 +158,11 @@ mod tests {
 
     use super::*;
     use crate::client::tests::{
-        CapturingPublisher, FakeVts, MemoryCredentials, POLL_STEP, stored_token_creds, wait_for,
+        CapturingPublisher, FakeVts, MemoryCredentials, POLL_STEP, REFUSED_ENDPOINT,
+        stored_token_creds, supervisor_running, wait_for,
     };
 
     const HANG_GUARD: Duration = Duration::from_secs(30);
-    const REFUSED_ENDPOINT: &str = "ws://127.0.0.1:0";
 
     fn change(is_connected: bool, reason: Option<VTubeDisconnectReason>) -> Event {
         VTubeConnectionChanged {
@@ -202,8 +202,8 @@ mod tests {
         ))
     }
 
-    fn is_torn_down(client: &VTubeClient) -> bool {
-        !client.supervision.has_task()
+    async fn is_torn_down(client: &VTubeClient) -> bool {
+        !supervisor_running(client).await
     }
 
     fn guarded(
@@ -394,7 +394,8 @@ mod tests {
 
             tokio::time::sleep(ATTEMPT_DEADLINE - POLL_STEP).await;
 
-            assert_eq!((*phases.borrow(), is_torn_down(&client)), (phase, false));
+            let torn_down = is_torn_down(&client).await;
+            assert_eq!((*phases.borrow(), torn_down), (phase, false));
         }
 
         #[rstest]
@@ -407,8 +408,9 @@ mod tests {
 
             guard.await.unwrap();
 
+            let torn_down = is_torn_down(&client).await;
             assert_eq!(
-                (*phases.borrow(), is_torn_down(&client)),
+                (*phases.borrow(), torn_down),
                 (VTubeAttemptPhase::TimedOut, true)
             );
         }
@@ -420,8 +422,9 @@ mod tests {
 
             tokio::time::sleep(ATTEMPT_DEADLINE + ATTEMPT_DEADLINE).await;
 
+            let torn_down = is_torn_down(&client).await;
             assert_eq!(
-                (*phases.borrow(), is_torn_down(&client)),
+                (*phases.borrow(), torn_down),
                 (VTubeAttemptPhase::Connected, false)
             );
         }
@@ -435,7 +438,7 @@ mod tests {
             claim.send(()).unwrap();
             guard.await.unwrap();
 
-            assert!(!is_torn_down(&client));
+            assert!(!is_torn_down(&client).await);
         }
 
         #[rstest]
@@ -452,7 +455,8 @@ mod tests {
             drop(claim);
             guard.await.unwrap();
 
-            assert_eq!((*phases.borrow(), is_torn_down(&client)), (phase, true));
+            let torn_down = is_torn_down(&client).await;
+            assert_eq!((*phases.borrow(), torn_down), (phase, true));
         }
     }
 
@@ -491,7 +495,7 @@ mod tests {
 
             assert_eq!(
                 (
-                    attempt.client.auto_reconnect_enabled(),
+                    attempt.client.auto_reconnect.is_enabled(),
                     attempt.client.connection_state()
                 ),
                 (false, ConnectionState::Disconnected)

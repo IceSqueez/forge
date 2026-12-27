@@ -204,6 +204,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
+    use crate::client::tests::stopped_client;
     use crate::client::tests::{CapturingPublisher, FakeVts, stored_token_creds};
     use crate::content::{ExpressionItem, HotkeyItem, ModelItem};
     use crate::vts::request::PendingRequest;
@@ -425,12 +426,8 @@ mod tests {
         }
     }
 
-    fn client() -> VTubeClient {
-        VTubeClient::new_for_test("ws://127.0.0.1:8001/")
-    }
-
-    fn connected_client() -> (VTubeClient, mpsc::UnboundedReceiver<PendingRequest>) {
-        let client = client();
+    async fn connected_client() -> (VTubeClient, mpsc::UnboundedReceiver<PendingRequest>) {
+        let client = stopped_client().await;
         let (tx, rx) = mpsc::unbounded_channel();
         *client.req_tx.try_lock().unwrap() = tx;
         client.state.store(ConnectionState::Connected);
@@ -484,7 +481,7 @@ mod tests {
 
         #[tokio::test]
         async fn returns_not_connected_for_every_declared_list_when_disconnected() {
-            let client = client();
+            let client = stopped_client().await;
             for list in client.option_lists() {
                 assert_eq!(
                     client.resolve(&list.id, &BTreeMap::new()).await,
@@ -504,7 +501,7 @@ mod tests {
         #[case::expression_files(EXPRESSION_FILES)]
         #[tokio::test]
         async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
-            let client = client();
+            let client = stopped_client().await;
             *client.content.state.write().unwrap() = snapshot();
 
             assert_eq!(
@@ -521,7 +518,7 @@ mod tests {
         #[case::empty("")]
         #[tokio::test]
         async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
-            let (client, _requests) = connected_client();
+            let (client, _requests) = connected_client().await;
 
             assert_eq!(
                 resolve(&client, list).await,
@@ -541,7 +538,7 @@ mod tests {
             #[case] list: &str,
             #[case] entries: fn(&ContentSnapshot) -> Vec<OptionEntry>,
         ) {
-            let (client, _requests) = connected_client();
+            let (client, _requests) = connected_client().await;
             *client.content.state.write().unwrap() = snapshot();
 
             assert_eq!(resolve(&client, list).await, Ok(entries(&snapshot())));
@@ -552,7 +549,7 @@ mod tests {
         #[case::instances(ITEM_INSTANCE_LIST)]
         #[tokio::test]
         async fn asks_for_files_with_instances_in_item_list_request(#[case] list: &str) {
-            let (client, requests) = connected_client();
+            let (client, requests) = connected_client().await;
             let mut seen = answer_item_lists(requests, item_list_response());
 
             resolve(&client, list).await.unwrap();
@@ -576,7 +573,7 @@ mod tests {
         #[case::instances(ITEM_INSTANCE_LIST)]
         #[tokio::test]
         async fn sends_one_request_per_item_list(#[case] list: &str) {
-            let (client, requests) = connected_client();
+            let (client, requests) = connected_client().await;
             let mut seen = answer_item_lists(requests, item_list_response());
 
             resolve(&client, list).await.unwrap();
@@ -588,7 +585,7 @@ mod tests {
 
         #[tokio::test]
         async fn feeds_files_with_instances_from_one_response() {
-            let (client, requests) = connected_client();
+            let (client, requests) = connected_client().await;
             let _seen = answer_item_lists(requests, item_list_response());
             let values = |entries: Vec<OptionEntry>| -> Vec<String> {
                 entries.into_iter().map(|e| e.value).collect()
@@ -616,7 +613,7 @@ mod tests {
         #[case::instances(ITEM_INSTANCE_LIST)]
         #[tokio::test]
         async fn returns_transport_when_item_list_rejected(#[case] list: &str) {
-            let (client, requests) = connected_client();
+            let (client, requests) = connected_client().await;
             let _seen = answer_item_lists(
                 requests,
                 json!({ "errorID": 8, "message": "item list unavailable" }),
@@ -633,7 +630,7 @@ mod tests {
         #[case::instances(ITEM_INSTANCE_LIST)]
         #[tokio::test]
         async fn returns_not_connected_when_request_channel_closed(#[case] list: &str) {
-            let (client, requests) = connected_client();
+            let (client, requests) = connected_client().await;
             drop(requests);
 
             assert_eq!(
@@ -646,8 +643,8 @@ mod tests {
     mod option_lists {
         use super::*;
 
-        #[test]
-        fn serve_every_picker_declared_in_forms() {
+        #[tokio::test]
+        async fn serve_every_picker_declared_in_forms() {
             let mut sub_actions = forge_registry::SubActionRegistry::new();
             crate::register_vtube_sub_actions(&mut sub_actions, crate::SwitchableVTubeSink::new())
                 .unwrap();
@@ -664,7 +661,7 @@ mod tests {
                     select_keys(&field, &mut declared);
                 }
             }
-            let served = client().option_lists();
+            let served = stopped_client().await.option_lists();
 
             assert!(!declared.is_empty());
             for key in declared {

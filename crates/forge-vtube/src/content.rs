@@ -485,7 +485,7 @@ mod tests {
 
     use super::*;
     use crate::client::VTubeClient;
-    use crate::client::tests::wait_for;
+    use crate::client::tests::{stopped_client, wait_for};
 
     const HANG_GUARD: tokio::time::Duration = tokio::time::Duration::from_secs(30);
 
@@ -493,12 +493,8 @@ mod tests {
         Arc::new(AtomicConnectionState::new(ConnectionState::Connected))
     }
 
-    fn client() -> VTubeClient {
-        VTubeClient::new_for_test("ws://127.0.0.1:8001/")
-    }
-
-    fn connected_client() -> VTubeClient {
-        let c = client();
+    async fn connected_client() -> VTubeClient {
+        let c = stopped_client().await;
         c.state.store(ConnectionState::Connected);
         c
     }
@@ -680,7 +676,7 @@ mod tests {
             #[case] hotkeys: Vec<serde_json::Value>,
             #[case] expected: bool,
         ) {
-            let c = client();
+            let c = stopped_client().await;
             {
                 let mut s = c.content.state.write().unwrap();
                 s.models = vec![model("m1", "Avatar")];
@@ -704,7 +700,7 @@ mod tests {
 
         #[tokio::test]
         async fn offers_hotkeys_by_hotkey_id() {
-            let c = client();
+            let c = stopped_client().await;
 
             refresh_models_served(
                 &c.content.state,
@@ -737,7 +733,7 @@ mod tests {
             #[case] current: serde_json::Value,
             #[case] expected: bool,
         ) {
-            let c = client();
+            let c = stopped_client().await;
             {
                 let mut s = c.content.state.write().unwrap();
                 s.models = vec![model("m1", "Avatar"), model("m2", "Other")];
@@ -866,7 +862,7 @@ mod tests {
 
         #[tokio::test]
         async fn sets_scene_item_count() {
-            let c = client();
+            let c = stopped_client().await;
 
             refresh_with(&c, json!({ "itemsInSceneCount": 4 })).await;
 
@@ -883,7 +879,7 @@ mod tests {
             #[case] reported: u32,
             #[case] expected: bool,
         ) {
-            let c = client();
+            let c = stopped_client().await;
             c.content.state.write().unwrap().item_count = before;
             let mut revisions = forge_platform_core::BuiltinOptionSource::revisions(&c);
 
@@ -902,7 +898,7 @@ mod tests {
             #[case] reported: u32,
             #[case] expected: bool,
         ) {
-            let c = client();
+            let c = stopped_client().await;
             c.content.state.write().unwrap().item_count = before;
             let mut content_revisions = c.content_revisions().expect("vtube declares a signal");
 
@@ -960,7 +956,7 @@ mod tests {
             #[case] added: Vec<serde_json::Value>,
             #[case] expected: bool,
         ) {
-            let c = client();
+            let c = stopped_client().await;
             c.content.state.write().unwrap().expressions = vec![ExpressionItem {
                 name: "Blush".to_owned(),
                 file: "blush.exp3.json".to_owned(),
@@ -986,8 +982,9 @@ mod tests {
         #[rstest]
         #[case::named("Blush", "Blush")]
         #[case::unnamed_falls_back_to_file("", "blush.exp3.json")]
-        fn expression_chip_shows_label(#[case] name: &str, #[case] expected: &str) {
-            let c = client();
+        #[tokio::test]
+        async fn expression_chip_shows_label(#[case] name: &str, #[case] expected: &str) {
+            let c = stopped_client().await;
             c.content.state.write_recover().expressions = vec![ExpressionItem {
                 name: name.to_owned(),
                 file: "blush.exp3.json".to_owned(),
@@ -1062,7 +1059,7 @@ mod tests {
         }
 
         async fn sweep_after_item_burst() -> ItemBurst {
-            let c = connected_client();
+            let c = connected_client().await;
             let mut health_rx = c.health.tx.subscribe();
             let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
             let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
@@ -1085,7 +1082,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn publishes_expression_count_first() {
-            let c = connected_client();
+            let c = connected_client().await;
             let mut health_rx = c.health.tx.subscribe();
             let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
             let (handle, _items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
@@ -1099,7 +1096,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn skips_item_list_until_change_announced() {
-            let c = connected_client();
+            let c = connected_client().await;
             let mut health_rx = c.health.tx.subscribe();
             let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
             let (handle, _items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
@@ -1134,7 +1131,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn republishes_equal_param_count_after_model_switch() {
-            let c = client();
+            let c = stopped_client().await;
             set_loaded_model(&c, "Avatar A", Some(42));
             c.content.state.write_recover().current_model_id = Some("m-a".to_owned());
             let mut health_rx = c.health.tx.subscribe();
@@ -1160,7 +1157,7 @@ mod tests {
         #[case::reconnecting(ConnectionState::Reconnecting)]
         #[tokio::test]
         async fn queues_nothing_until_connected(#[case] state: ConnectionState) {
-            let c = client();
+            let c = stopped_client().await;
             c.state.store(state);
             set_loaded_model(&c, "Avatar A", Some(42));
             let mut health_rx = c.health.tx.subscribe();
@@ -1180,7 +1177,7 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn follows_request_channel_reconnect_swapped_in() {
-            let c = connected_client();
+            let c = connected_client().await;
             let (retired_tx, mut retired_rx) = mpsc::unbounded_channel::<PendingRequest>();
             let (fresh_tx, mut fresh_rx) = mpsc::unbounded_channel::<PendingRequest>();
             let slot: ReqTxSlot = Arc::new(tokio::sync::Mutex::new(retired_tx));
@@ -1203,9 +1200,9 @@ mod tests {
     mod report_model_secondary {
         use super::*;
 
-        #[test]
-        fn republishes_param_count_after_model_switch() {
-            let c = client();
+        #[tokio::test]
+        async fn republishes_param_count_after_model_switch() {
+            let c = stopped_client().await;
             set_loaded_model(&c, "NewAvatar", Some(55));
             let mut health_rx = c.health.tx.subscribe();
             let mut last_param_count = Some(Some(42));
@@ -1226,9 +1223,9 @@ mod tests {
             );
         }
 
-        #[test]
-        fn skips_unloaded_model() {
-            let c = client();
+        #[tokio::test]
+        async fn skips_unloaded_model() {
+            let c = stopped_client().await;
             let mut health_rx = c.health.tx.subscribe();
             let mut last_param_count = Some(Some(42));
 

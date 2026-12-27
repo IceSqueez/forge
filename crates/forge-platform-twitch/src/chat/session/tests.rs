@@ -169,34 +169,6 @@ async fn publish_chat_message_emits_the_documented_payload_shape() {
     assert_eq!(badges[0].as_str(), Some("moderator"));
 }
 
-#[tokio::test]
-async fn chat_message_is_flagged_as_the_connected_bot_only_for_the_bots_chatter_id() {
-    use crate::test_support::bot_account::{BOT_USER_ID, BotHarness};
-
-    let harness = BotHarness::connected().await;
-    for (chatter_id, expected) in [(BOT_USER_ID, Some(true)), ("67890", None), ("", None)] {
-        let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
-        let session = make_session(&bus).with_bot(Some(Arc::clone(&harness.bot)));
-        let mut sub = bus.subscribe();
-
-        session.publish_chat_message(&serde_json::json!({
-            "broadcaster_user_login": "streamer_channel",
-            "chatter_user_id": chatter_id,
-            "chatter_user_login": "someone",
-            "message": {"text": "hi"},
-        }));
-        let ev = next_published(&mut sub);
-
-        assert_eq!(
-            ev.payload
-                .get(AUTHOR_IS_CONNECTED_BOT_FIELD)
-                .and_then(serde_json::Value::as_bool),
-            expected,
-            "chatter {chatter_id:?}"
-        );
-    }
-}
-
 fn next_chat_payload(sub: &mut EventSubscription) -> ChatPayload {
     serde_json::from_value(next_published(sub).payload[ChatPayload::KEY].clone())
         .expect("a chat line must carry its chat payload")

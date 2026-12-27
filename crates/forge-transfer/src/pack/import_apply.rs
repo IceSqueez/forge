@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use forge_overlay::ContentSchemaByIdentity;
+use forge_overlay::{ContentSchemaByIdentity, OverlayKindRegistry};
 use forge_registry::{InternalNamespace, ReferenceRemap};
 use forge_storage::{
     DataProvider, MediaBlobId, MediaKind, NewOverlay, OverlayConfig, OverlayDefinition, OverlayId,
@@ -379,7 +379,7 @@ impl<'a> PackImport<'_, 'a> {
         Ok(())
     }
 
-    fn content_schema(&self) -> ContentSchemaByIdentity<'a> {
+    fn content_schema(&self) -> ContentSchemaByIdentity<&'a OverlayKindRegistry> {
         let staged = self.staged;
         let local = self
             .inventory

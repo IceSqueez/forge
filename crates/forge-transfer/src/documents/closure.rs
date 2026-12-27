@@ -29,7 +29,7 @@ impl<'a> ClosureRegistries<'a> {
     pub(crate) fn content_schema<'i>(
         &self,
         overlays: impl IntoIterator<Item = (&'i str, &'i str)>,
-    ) -> ContentSchemaByIdentity<'a> {
+    ) -> ContentSchemaByIdentity<&'a OverlayKindRegistry> {
         ContentSchemaByIdentity::new(
             self.overlays,
             overlays
@@ -40,7 +40,7 @@ impl<'a> ClosureRegistries<'a> {
 
     pub(crate) fn catalog<'s>(
         &self,
-        schema: &'s ContentSchemaByIdentity<'_>,
+        schema: &'s ContentSchemaByIdentity<&OverlayKindRegistry>,
     ) -> ReferenceCatalog<'s>
     where
         'a: 's,

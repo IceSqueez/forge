@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 use forge_registry::{FormField, FormSchemaSource};
@@ -19,31 +20,32 @@ pub fn content_fields(descriptor: &dyn OverlayKindDescriptor) -> Vec<FormField> 
     fields
 }
 
-pub struct ContentSchemaByIdentity<'a> {
-    kinds: &'a OverlayKindRegistry,
+pub struct ContentSchemaByIdentity<K> {
+    kinds: K,
     kind_by_identity: BTreeMap<String, String>,
 }
 
-impl<'a> ContentSchemaByIdentity<'a> {
-    pub fn new(
-        kinds: &'a OverlayKindRegistry,
-        kind_by_identity: impl IntoIterator<Item = (String, String)>,
-    ) -> Self {
+impl<K: Borrow<OverlayKindRegistry>> ContentSchemaByIdentity<K> {
+    pub fn new(kinds: K, kind_by_identity: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
             kinds,
             kind_by_identity: kind_by_identity.into_iter().collect(),
         }
     }
+
+    pub fn kind_of(&self, identity: &str) -> Option<&dyn OverlayKindDescriptor> {
+        self.kind_by_identity
+            .get(identity.trim())
+            .and_then(|kind_id| self.kinds.borrow().get(kind_id))
+    }
 }
 
-impl FormSchemaSource for ContentSchemaByIdentity<'_> {
+impl<K: Borrow<OverlayKindRegistry>> FormSchemaSource for ContentSchemaByIdentity<K> {
     fn fields_for(&self, schema_key: &str, selector_value: &str) -> Vec<FormField> {
         if schema_key != CONTENT_SCHEMA_KEY {
             return Vec::new();
         }
-        self.kind_by_identity
-            .get(selector_value.trim())
-            .and_then(|kind_id| self.kinds.get(kind_id))
+        self.kind_of(selector_value)
             .map(content_fields)
             .unwrap_or_default()
     }

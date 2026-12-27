@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use forge_overlay::ContentSchemaByIdentity;
+use forge_overlay::{ContentSchemaByIdentity, OverlayKindRegistry};
 use forge_registry::InternalNamespace;
 use forge_storage::settings::core_settings;
 use forge_storage::{
@@ -252,7 +252,7 @@ impl<'a> SetupImport<'_, 'a> {
         ))
     }
 
-    fn staged_content_schema(&self) -> ContentSchemaByIdentity<'a> {
+    fn staged_content_schema(&self) -> ContentSchemaByIdentity<&'a OverlayKindRegistry> {
         let staged = self.staged;
         self.registries.content_schema(
             staged

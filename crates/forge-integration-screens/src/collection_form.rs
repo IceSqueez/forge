@@ -227,18 +227,23 @@ fn locked_reason(declared: &CollectionField, editing: bool) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use forge_components::{Density, ThemeId};
-    use forge_platform_core::{CollectionItemAccess, QuickActionField, QuickActionFieldKind};
+    use forge_platform_core::{
+        CollectionItemAccess, QuickActionField, QuickActionFieldKind, SecretReveal, SetupSecret,
+    };
     use gpui::{Entity, TestAppContext};
+    use rstest::rstest;
 
     use super::*;
     use crate::quick_action_controls::FieldControl;
-    use forge_components::Presentation;
+    use crate::test_support::{in_test_app, install_presentation};
 
     const TITLE: &str = "title";
     const COST: &str = "cost";
     const INPUT: &str = "needs_input";
+    const NAME: &str = "name";
+    const URL: &str = "url";
     const TITLE_LIMIT: usize = 45;
+    const NAME_FIXED: &str = "Rename by creating new binding";
 
     fn field(key: &str, kind: QuickActionFieldKind, required: bool) -> QuickActionField {
         QuickActionField {
@@ -253,16 +258,23 @@ mod tests {
         }
     }
 
-    fn schema() -> Vec<CollectionField> {
+    fn editable(field: QuickActionField, max_chars: Option<usize>) -> CollectionField {
+        CollectionField {
+            field,
+            max_chars,
+            secret: None,
+            access: CollectionFieldAccess::Editable,
+        }
+    }
+
+    fn reward_schema() -> Vec<CollectionField> {
         vec![
-            CollectionField {
-                field: field(TITLE, QuickActionFieldKind::Text, true),
-                max_chars: Some(TITLE_LIMIT),
-                secret: None,
-                access: forge_platform_core::CollectionFieldAccess::Editable,
-            },
-            CollectionField {
-                field: field(
+            editable(
+                field(TITLE, QuickActionFieldKind::Text, true),
+                Some(TITLE_LIMIT),
+            ),
+            editable(
+                field(
                     COST,
                     QuickActionFieldKind::Int {
                         min: 1,
@@ -270,20 +282,31 @@ mod tests {
                     },
                     true,
                 ),
-                max_chars: None,
-                secret: None,
-                access: forge_platform_core::CollectionFieldAccess::Editable,
+                None,
+            ),
+            editable(field(INPUT, QuickActionFieldKind::Toggle, false), None),
+        ]
+    }
+
+    fn webhook_schema(blank_keeps_stored: bool) -> Vec<CollectionField> {
+        vec![
+            CollectionField {
+                access: CollectionFieldAccess::FixedAfterCreate {
+                    reason: forge_types::VerbatimText::new(NAME_FIXED).into(),
+                },
+                ..editable(field(NAME, QuickActionFieldKind::Text, true), None)
             },
             CollectionField {
-                field: field(INPUT, QuickActionFieldKind::Toggle, false),
-                max_chars: None,
-                secret: None,
-                access: forge_platform_core::CollectionFieldAccess::Editable,
+                secret: Some(SetupSecret {
+                    reveal: SecretReveal::StoredValue,
+                    blank_keeps_stored,
+                }),
+                ..editable(field(URL, QuickActionFieldKind::Text, true), None)
             },
         ]
     }
 
-    fn existing() -> CollectionItem {
+    fn existing_reward() -> CollectionItem {
         CollectionItem {
             id: CollectionItemId::new("rw1"),
             title: "Hydrate".to_owned(),
@@ -300,20 +323,45 @@ mod tests {
         }
     }
 
-    fn open(cx: &mut TestAppContext, item: Option<CollectionItem>) -> Entity<CollectionForm> {
-        cx.update(|cx| {
-            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
-            cx.new(|cx| CollectionForm::new(&schema(), item.as_ref(), cx))
-        })
+    fn existing_webhook(name: &str) -> CollectionItem {
+        CollectionItem {
+            id: CollectionItemId::new("alerts"),
+            title: "alerts".to_owned(),
+            values: BTreeMap::from([
+                (
+                    NAME.to_owned(),
+                    QuickActionFieldValue::Text(name.to_owned()),
+                ),
+                (
+                    URL.to_owned(),
+                    QuickActionFieldValue::Text("https://example.test/hook".to_owned()),
+                ),
+            ]),
+            toggles: BTreeMap::new(),
+            access: CollectionItemAccess::Manageable,
+        }
     }
 
-    fn type_title(cx: &mut TestAppContext, form: &Entity<CollectionForm>, title: String) {
+    fn open_over(
+        cx: &mut TestAppContext,
+        schema: &[CollectionField],
+        item: Option<CollectionItem>,
+    ) -> Entity<CollectionForm> {
+        install_presentation(cx);
+        cx.update(|cx| cx.new(|cx| CollectionForm::new(schema, item.as_ref(), cx)))
+    }
+
+    fn open(cx: &mut TestAppContext, item: Option<CollectionItem>) -> Entity<CollectionForm> {
+        open_over(cx, &reward_schema(), item)
+    }
+
+    fn type_into(cx: &mut TestAppContext, form: &Entity<CollectionForm>, index: usize, text: &str) {
         cx.update(|cx| {
-            let input = match &form.read(cx).controls.fields[0].control {
+            let input = match &form.read(cx).controls.fields[index].control {
                 FieldControl::Text(input) => input.clone(),
-                _ => unreachable!("the first declared field is the text title"),
+                _ => unreachable!("the typed field is a text field"),
             };
-            input.update(cx, |input, cx| input.set_content(title, cx));
+            input.update(cx, |input, cx| input.set_content(text.to_owned(), cx));
         });
     }
 
@@ -321,74 +369,146 @@ mod tests {
         cx.update(|cx| form.read(cx).can_submit(cx))
     }
 
-    #[gpui::test]
-    fn editing_an_item_prefills_every_declared_value(cx: &mut TestAppContext) {
-        let form = open(cx, Some(existing()));
+    mod editing {
+        use super::*;
 
-        let values = cx.update(|cx| form.read(cx).values(cx));
+        #[gpui::test]
+        fn prefills_every_declared_value(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
 
-        assert_eq!(values, existing().values);
-    }
+            let values = cx.update(|cx| form.read(cx).values(cx));
 
-    #[gpui::test]
-    fn the_title_character_limit_blocks_submit_only_past_the_limit(cx: &mut TestAppContext) {
-        let form = open(cx, Some(existing()));
-        let mut verdicts = Vec::new();
-
-        for title in [
-            "a".repeat(TITLE_LIMIT),
-            "ї".repeat(TITLE_LIMIT),
-            "a".repeat(TITLE_LIMIT + 1),
-        ] {
-            type_title(cx, &form, title);
-            verdicts.push(can_submit(cx, &form));
+            assert_eq!(values, existing_reward().values);
         }
 
-        assert_eq!(verdicts, vec![true, true, false]);
+        #[gpui::test]
+        fn server_error_lands_on_declared_field(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
+
+            let shown = cx.update(|cx| {
+                form.update(cx, |form, cx| {
+                    form.show_field_error(TITLE, "taken".to_owned(), cx)
+                })
+            });
+
+            assert!(shown);
+        }
+
+        #[gpui::test]
+        fn server_error_for_undeclared_field_is_refused(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
+
+            let shown = cx.update(|cx| {
+                form.update(cx, |form, cx| {
+                    form.show_field_error("in_stock", "nope".to_owned(), cx)
+                })
+            });
+
+            assert!(!shown);
+        }
     }
 
-    #[gpui::test]
-    fn a_blank_required_title_blocks_submit(cx: &mut TestAppContext) {
-        let form = open(cx, Some(existing()));
+    mod submit_gate {
+        use super::*;
 
-        type_title(cx, &form, "   ".to_owned());
+        #[rstest]
+        #[case::ascii_at_limit("a".repeat(TITLE_LIMIT), true)]
+        #[case::cyrillic_at_limit("ї".repeat(TITLE_LIMIT), true)]
+        #[case::one_over_limit("a".repeat(TITLE_LIMIT + 1), false)]
+        fn title_limit_counts_characters(#[case] title: String, #[case] accepted: bool) {
+            in_test_app(move |cx| {
+                let form = open(cx, Some(existing_reward()));
 
-        assert!(!can_submit(cx, &form));
+                type_into(cx, &form, 0, &title);
+
+                assert_eq!(can_submit(cx, &form), accepted);
+            });
+        }
+
+        #[gpui::test]
+        fn blank_required_title_blocks_submit(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
+
+            type_into(cx, &form, 0, "   ");
+
+            assert!(!can_submit(cx, &form));
+        }
+
+        #[gpui::test]
+        fn new_form_blocks_until_required_title_is_typed(cx: &mut TestAppContext) {
+            let form = open(cx, None);
+            let before = can_submit(cx, &form);
+
+            type_into(cx, &form, 0, "Hydrate");
+
+            assert_eq!((before, can_submit(cx, &form)), (false, true));
+        }
+
+        #[gpui::test]
+        fn submitting_blocks_second_submit(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
+
+            cx.update(|cx| form.update(cx, |form, cx| form.set_submitting(true, cx)));
+
+            assert!(!can_submit(cx, &form));
+        }
+
+        #[gpui::test]
+        fn running_operation_blocks_submit(cx: &mut TestAppContext) {
+            let form = open(cx, Some(existing_reward()));
+
+            cx.update(|cx| {
+                form.update(cx, |form, cx| {
+                    form.set_running_operation(Some("test_post".to_owned()), cx)
+                })
+            });
+
+            assert!(!can_submit(cx, &form));
+        }
     }
 
-    #[gpui::test]
-    fn a_new_form_starts_blocked_until_the_required_title_is_typed(cx: &mut TestAppContext) {
-        let form = open(cx, None);
-        let before = can_submit(cx, &form);
+    mod fixed_after_create {
+        use super::*;
 
-        type_title(cx, &form, "Hydrate".to_owned());
+        #[gpui::test]
+        fn locked_value_does_not_block_submit(cx: &mut TestAppContext) {
+            let form = open_over(cx, &webhook_schema(false), Some(existing_webhook("")));
 
-        assert_eq!((before, can_submit(cx, &form)), (false, true));
+            assert!(can_submit(cx, &form));
+        }
+
+        #[gpui::test]
+        fn blank_value_blocks_submit_when_creating(cx: &mut TestAppContext) {
+            let form = open_over(cx, &webhook_schema(false), None);
+
+            type_into(cx, &form, 1, "https://example.test/hook");
+
+            assert!(!can_submit(cx, &form));
+        }
     }
 
-    #[gpui::test]
-    fn a_server_error_lands_only_on_a_declared_field(cx: &mut TestAppContext) {
-        let form = open(cx, Some(existing()));
+    mod secret {
+        use super::*;
 
-        let shown = cx.update(|cx| {
-            form.update(cx, |form, cx| {
-                (
-                    form.show_field_error(TITLE, "taken".to_owned(), cx),
-                    form.show_field_error("in_stock", "nope".to_owned(), cx),
-                )
-            })
-        });
+        #[rstest]
+        #[case::editing_keeps_stored(true, true, true)]
+        #[case::editing_needs_value(true, false, false)]
+        #[case::creating_keeps_stored(false, true, false)]
+        fn blank_secret_submits_only_when_editing_keeps_stored(
+            #[case] editing: bool,
+            #[case] blank_keeps_stored: bool,
+            #[case] accepted: bool,
+        ) {
+            in_test_app(move |cx| {
+                let item = editing.then(|| existing_webhook("alerts"));
+                let form = open_over(cx, &webhook_schema(blank_keeps_stored), item);
 
-        assert_eq!(shown, (true, false));
-    }
+                type_into(cx, &form, 0, "alerts");
+                type_into(cx, &form, 1, "");
 
-    #[gpui::test]
-    fn submitting_blocks_a_second_submit(cx: &mut TestAppContext) {
-        let form = open(cx, Some(existing()));
-
-        cx.update(|cx| form.update(cx, |form, cx| form.set_submitting(true, cx)));
-
-        assert!(!can_submit(cx, &form));
+                assert_eq!(can_submit(cx, &form), accepted);
+            });
+        }
     }
 
     #[gpui::test]
@@ -396,27 +516,22 @@ mod tests {
         crate::test_support::install_language(forge_storage::Language::Uk);
         let code = |name| forge_types::MessageCode::from_static("twitch", name);
         let schema = vec![
-            CollectionField {
-                field: QuickActionField {
+            editable(
+                QuickActionField {
                     label: code("label_title").into(),
                     ..field(TITLE, QuickActionFieldKind::Text, true)
                 },
-                max_chars: None,
-                secret: None,
-                access: forge_platform_core::CollectionFieldAccess::Editable,
-            },
-            CollectionField {
-                field: QuickActionField {
+                None,
+            ),
+            editable(
+                QuickActionField {
                     label: code("label_require_viewer_input").into(),
                     ..field(INPUT, QuickActionFieldKind::Toggle, false)
                 },
-                max_chars: None,
-                secret: None,
-                access: forge_platform_core::CollectionFieldAccess::Editable,
-            },
+                None,
+            ),
         ];
-        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
-        let form = cx.update(|cx| cx.new(|cx| CollectionForm::new(&schema, None, cx)));
+        let form = open_over(cx, &schema, None);
 
         let labels = cx.update(|cx| {
             form.read(cx)

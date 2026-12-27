@@ -586,17 +586,22 @@ mod tests {
     use std::collections::BTreeMap;
 
     use forge_platform_core::CollectionItemAccess;
+    use forge_storage::Language;
     use gpui::{Entity, Subscription, TestAppContext};
+    use rstest::rstest;
 
     use super::*;
+    use crate::test_support::{in_test_app, install_language};
 
     const ENABLED: &str = "enabled";
+    const TEST_POST: &str = "test_post";
 
     #[derive(Debug, PartialEq, Eq)]
     enum Seen {
         Edit(String),
         Delete(String),
         Toggle(String, String, bool),
+        Operation(String, String),
         Retry,
     }
 
@@ -605,34 +610,38 @@ mod tests {
         _sub: Subscription,
     }
 
-    fn item(id: &str, enabled: bool, access: CollectionItemAccess) -> CollectionItem {
+    fn item(id: &str, access: CollectionItemAccess) -> CollectionItem {
         CollectionItem {
             id: CollectionItemId::new(id),
             title: id.to_owned(),
             values: BTreeMap::new(),
-            toggles: BTreeMap::from([(ENABLED.to_owned(), enabled)]),
+            toggles: BTreeMap::from([(ENABLED.to_owned(), true)]),
             access,
         }
     }
 
     fn manageable(id: &str) -> CollectionItem {
-        item(id, true, CollectionItemAccess::Manageable)
+        item(id, CollectionItemAccess::Manageable)
     }
 
     fn read_only(id: &str) -> CollectionItem {
         item(
             id,
-            true,
             CollectionItemAccess::ReadOnly {
                 reason: forge_types::VerbatimText::new("elsewhere").into(),
             },
         )
     }
 
-    fn mount(cx: &mut TestAppContext) -> (Entity<CollectionList>, Entity<Recorder>) {
-        let list = cx.update(|cx| {
-            cx.new(|_| CollectionList::new([(ENABLED.to_owned(), "Enabled".to_owned())]))
-        });
+    fn id(id: &str) -> CollectionItemId {
+        CollectionItemId::new(id)
+    }
+
+    fn mount_list(
+        cx: &mut TestAppContext,
+        list: CollectionList,
+    ) -> (Entity<CollectionList>, Entity<Recorder>) {
+        let list = cx.update(|cx| cx.new(|_| list));
         let recorder = cx.update(|cx| {
             cx.new(|cx| Recorder {
                 seen: Vec::new(),
@@ -643,6 +652,9 @@ mod tests {
                         CollectionListEvent::Toggle { item, toggle, on } => {
                             Seen::Toggle(item.to_string(), toggle.clone(), *on)
                         }
+                        CollectionListEvent::Operation { item, operation } => {
+                            Seen::Operation(item.to_string(), operation.clone())
+                        }
                         CollectionListEvent::Retry => Seen::Retry,
                     });
                 }),
@@ -651,162 +663,336 @@ mod tests {
         (list, recorder)
     }
 
-    fn listed(cx: &mut TestAppContext, items: Vec<CollectionItem>) -> Entity<CollectionList> {
-        let (list, _) = mount(cx);
+    fn plain_list() -> CollectionList {
+        CollectionList::new([(ENABLED.to_owned(), "Enabled".to_owned())])
+    }
+
+    fn operating_list() -> CollectionList {
+        plain_list().with_operations(vec![RowOperation {
+            key: TEST_POST.to_owned(),
+            idle: "Test post".to_owned(),
+            busy: "Posting".to_owned(),
+        }])
+    }
+
+    fn mount(cx: &mut TestAppContext) -> (Entity<CollectionList>, Entity<Recorder>) {
+        mount_list(cx, plain_list())
+    }
+
+    fn listed_in(
+        cx: &mut TestAppContext,
+        list: CollectionList,
+        items: Vec<CollectionItem>,
+    ) -> (Entity<CollectionList>, Entity<Recorder>) {
+        let (list, recorder) = mount_list(cx, list);
         cx.update(|cx| list.update(cx, |list, cx| list.apply_listing(Ok(items), cx)));
-        list
+        (list, recorder)
+    }
+
+    fn listed(cx: &mut TestAppContext, items: Vec<CollectionItem>) -> Entity<CollectionList> {
+        listed_in(cx, plain_list(), items).0
+    }
+
+    fn update(
+        cx: &mut TestAppContext,
+        list: &Entity<CollectionList>,
+        change: impl FnOnce(&mut CollectionList, &mut Context<CollectionList>),
+    ) {
+        cx.update(|cx| list.update(cx, change));
+        cx.run_until_parked();
     }
 
     fn poke_every_control(cx: &mut TestAppContext, list: &Entity<CollectionList>) {
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
-                list.emit_toggle(0, 0, cx);
-                list.emit_for(0, CollectionListEvent::Edit, cx);
-                list.emit_for(0, CollectionListEvent::Delete, cx);
-            })
+        update(cx, list, |list, cx| {
+            list.emit_toggle(0, 0, cx);
+            list.emit_for(0, CollectionListEvent::Edit, cx);
+            list.emit_for(0, CollectionListEvent::Delete, cx);
+            list.emit_operation(0, 0, cx);
         });
-        cx.run_until_parked();
     }
 
     fn seen(cx: &mut TestAppContext, recorder: &Entity<Recorder>) -> Vec<Seen> {
         cx.update(|cx| recorder.update(cx, |recorder, _| std::mem::take(&mut recorder.seen)))
     }
 
-    #[gpui::test]
-    fn a_reload_over_a_ready_listing_keeps_the_rows_on_screen(cx: &mut TestAppContext) {
-        let list = listed(cx, vec![manageable("a")]);
-
-        cx.update(|cx| list.update(cx, |list, cx| list.begin_loading(cx)));
-
-        assert_eq!(
-            cx.update(|cx| list.read(cx).load().clone()),
-            ListLoad::Ready
-        );
+    fn load(cx: &mut TestAppContext, list: &Entity<CollectionList>) -> ListLoad {
+        cx.update(|cx| list.read(cx).load().clone())
     }
 
-    #[gpui::test]
-    fn a_reload_over_a_failed_listing_shows_loading_again(cx: &mut TestAppContext) {
-        let (list, _) = mount(cx);
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
+    mod loading {
+        use super::*;
+
+        #[gpui::test]
+        fn reload_over_ready_listing_keeps_rows_on_screen(cx: &mut TestAppContext) {
+            let list = listed(cx, vec![manageable("a")]);
+
+            update(cx, &list, |list, cx| list.begin_loading(cx));
+
+            assert_eq!(load(cx, &list), ListLoad::Ready);
+        }
+
+        #[gpui::test]
+        fn reload_over_failed_listing_shows_loading(cx: &mut TestAppContext) {
+            let (list, _) = mount(cx);
+
+            update(cx, &list, |list, cx| {
                 list.apply_listing(Err(RepoFailure::operation("offline")), cx);
                 list.begin_loading(cx);
-            })
-        });
-
-        assert_eq!(
-            cx.update(|cx| list.read(cx).load().clone()),
-            ListLoad::Loading
-        );
-    }
-
-    #[gpui::test]
-    fn a_manageable_row_emits_edit_delete_and_the_flipped_toggle(cx: &mut TestAppContext) {
-        let (list, recorder) = mount(cx);
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
-                list.apply_listing(Ok(vec![manageable("a")]), cx)
-            })
-        });
-
-        poke_every_control(cx, &list);
-
-        assert_eq!(
-            seen(cx, &recorder),
-            vec![
-                Seen::Toggle("a".to_owned(), ENABLED.to_owned(), false),
-                Seen::Edit("a".to_owned()),
-                Seen::Delete("a".to_owned()),
-            ]
-        );
-    }
-
-    #[gpui::test]
-    fn read_only_and_busy_rows_emit_nothing(cx: &mut TestAppContext) {
-        for busy in [false, true] {
-            let (list, recorder) = mount(cx);
-            let row = if busy {
-                manageable("a")
-            } else {
-                read_only("a")
-            };
-            cx.update(|cx| {
-                list.update(cx, |list, cx| {
-                    list.apply_listing(Ok(vec![row]), cx);
-                    if busy {
-                        list.set_busy(&CollectionItemId::new("a"), true, cx);
-                    }
-                })
             });
 
-            poke_every_control(cx, &list);
+            assert_eq!(load(cx, &list), ListLoad::Loading);
+        }
 
-            assert_eq!(seen(cx, &recorder), Vec::new(), "busy={busy}");
+        #[gpui::test]
+        fn unavailable_clears_rows(cx: &mut TestAppContext) {
+            let list = listed(cx, vec![manageable("a")]);
+
+            update(cx, &list, |list, cx| {
+                list.mark_unavailable("offline".to_owned(), cx)
+            });
+
+            assert_eq!(cx.update(|cx| list.read(cx).count()), 0);
         }
     }
 
-    #[gpui::test]
-    fn a_fresh_listing_drops_busy_markers_only_for_rows_that_vanished(cx: &mut TestAppContext) {
-        let (list, recorder) = mount(cx);
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
+    mod row_controls {
+        use super::*;
+
+        #[gpui::test]
+        fn manageable_row_emits_every_control(cx: &mut TestAppContext) {
+            let (list, recorder) = listed_in(cx, operating_list(), vec![manageable("a")]);
+
+            poke_every_control(cx, &list);
+
+            assert_eq!(
+                seen(cx, &recorder),
+                vec![
+                    Seen::Toggle("a".to_owned(), ENABLED.to_owned(), false),
+                    Seen::Edit("a".to_owned()),
+                    Seen::Delete("a".to_owned()),
+                    Seen::Operation("a".to_owned(), TEST_POST.to_owned()),
+                ]
+            );
+        }
+
+        #[gpui::test]
+        fn read_only_row_emits_nothing(cx: &mut TestAppContext) {
+            let (list, recorder) = listed_in(cx, operating_list(), vec![read_only("a")]);
+
+            poke_every_control(cx, &list);
+
+            assert_eq!(seen(cx, &recorder), Vec::new());
+        }
+
+        #[gpui::test]
+        fn busy_row_emits_nothing(cx: &mut TestAppContext) {
+            let (list, recorder) = listed_in(cx, operating_list(), vec![manageable("a")]);
+            update(cx, &list, |list, cx| list.set_busy(&id("a"), true, cx));
+
+            poke_every_control(cx, &list);
+
+            assert_eq!(seen(cx, &recorder), Vec::new());
+        }
+
+        #[gpui::test]
+        fn fresh_listing_drops_busy_markers_only_for_vanished_rows(cx: &mut TestAppContext) {
+            let (list, recorder) = mount(cx);
+
+            update(cx, &list, |list, cx| {
                 list.apply_listing(Ok(vec![manageable("a"), manageable("b")]), cx);
-                list.set_busy(&CollectionItemId::new("a"), true, cx);
-                list.set_busy(&CollectionItemId::new("b"), true, cx);
+                list.set_busy(&id("a"), true, cx);
+                list.set_busy(&id("b"), true, cx);
                 list.apply_listing(Ok(vec![manageable("a")]), cx);
                 list.upsert(manageable("b"), cx);
                 list.emit_for(0, CollectionListEvent::Edit, cx);
                 list.emit_for(1, CollectionListEvent::Edit, cx);
-            })
-        });
-        cx.run_until_parked();
+            });
 
-        assert_eq!(seen(cx, &recorder), vec![Seen::Edit("b".to_owned())]);
-    }
+            assert_eq!(seen(cx, &recorder), vec![Seen::Edit("b".to_owned())]);
+        }
 
-    #[gpui::test]
-    fn upsert_replaces_a_known_row_in_place_and_appends_a_new_one(cx: &mut TestAppContext) {
-        let list = listed(cx, vec![manageable("a"), manageable("b")]);
-        let mut renamed = manageable("a");
-        renamed.title = "Hydrate".to_owned();
+        #[gpui::test]
+        fn removing_row_clears_its_busy_marker(cx: &mut TestAppContext) {
+            let (list, recorder) = mount(cx);
 
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
-                list.upsert(renamed, cx);
-                list.upsert(manageable("c"), cx);
-            })
-        });
-
-        let titles: Vec<String> = cx.update(|cx| {
-            ["a", "b", "c"]
-                .iter()
-                .filter_map(|id| list.read(cx).item(&CollectionItemId::new(*id)))
-                .map(|item| item.title.clone())
-                .collect()
-        });
-        assert_eq!(
-            (titles, cx.update(|cx| list.read(cx).count())),
-            (
-                vec!["Hydrate".to_owned(), "b".to_owned(), "c".to_owned()],
-                3
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn removing_a_row_clears_its_busy_marker(cx: &mut TestAppContext) {
-        let (list, recorder) = mount(cx);
-        cx.update(|cx| {
-            list.update(cx, |list, cx| {
+            update(cx, &list, |list, cx| {
                 list.apply_listing(Ok(vec![manageable("a")]), cx);
-                list.set_busy(&CollectionItemId::new("a"), true, cx);
-                list.remove(&CollectionItemId::new("a"), cx);
+                list.set_busy(&id("a"), true, cx);
+                list.remove(&id("a"), cx);
                 list.upsert(manageable("a"), cx);
                 list.emit_for(0, CollectionListEvent::Delete, cx);
-            })
-        });
-        cx.run_until_parked();
+            });
 
-        assert_eq!(seen(cx, &recorder), vec![Seen::Delete("a".to_owned())]);
+            assert_eq!(seen(cx, &recorder), vec![Seen::Delete("a".to_owned())]);
+        }
+    }
+
+    mod row_operation {
+        use super::*;
+
+        fn run_twice(
+            cx: &mut TestAppContext,
+            between: impl FnOnce(&mut CollectionList, &mut Context<CollectionList>),
+        ) -> Vec<Seen> {
+            let (list, recorder) =
+                listed_in(cx, operating_list(), vec![manageable("a"), manageable("b")]);
+            update(cx, &list, |list, cx| {
+                list.emit_operation(0, 0, cx);
+                list.set_operation_running(&id("a"), TEST_POST, true, cx);
+                between(list, cx);
+            });
+            seen(cx, &recorder)
+        }
+
+        #[gpui::test]
+        fn running_operation_ignores_repeat_on_same_row(cx: &mut TestAppContext) {
+            let seen = run_twice(cx, |list, cx| list.emit_operation(0, 0, cx));
+
+            assert_eq!(
+                seen,
+                vec![Seen::Operation("a".to_owned(), TEST_POST.to_owned())]
+            );
+        }
+
+        #[gpui::test]
+        fn settled_operation_runs_again(cx: &mut TestAppContext) {
+            let seen = run_twice(cx, |list, cx| {
+                list.set_operation_running(&id("a"), TEST_POST, false, cx);
+                list.emit_operation(0, 0, cx);
+            });
+
+            assert_eq!(seen.len(), 2);
+        }
+
+        #[gpui::test]
+        fn running_operation_leaves_other_row_free(cx: &mut TestAppContext) {
+            let seen = run_twice(cx, |list, cx| list.emit_operation(1, 0, cx));
+
+            assert_eq!(
+                seen,
+                vec![
+                    Seen::Operation("a".to_owned(), TEST_POST.to_owned()),
+                    Seen::Operation("b".to_owned(), TEST_POST.to_owned()),
+                ]
+            );
+        }
+
+        #[gpui::test]
+        fn removing_row_clears_its_running_operation(cx: &mut TestAppContext) {
+            let seen = run_twice(cx, |list, cx| {
+                list.remove(&id("a"), cx);
+                list.upsert(manageable("a"), cx);
+                list.emit_operation(1, 0, cx);
+            });
+
+            assert_eq!(seen.len(), 2);
+        }
+
+        #[gpui::test]
+        fn choosing_operation_closes_row_menu(cx: &mut TestAppContext) {
+            let (list, _) = listed_in(cx, operating_list(), vec![manageable("a")]);
+
+            update(cx, &list, |list, cx| {
+                list.toggle_menu(0, Point::default(), cx);
+                list.emit_operation(0, 0, cx);
+            });
+
+            assert_eq!(cx.update(|cx| list.read(cx).menu.open.clone()), None);
+        }
+    }
+
+    mod upsert {
+        use super::*;
+
+        #[gpui::test]
+        fn replaces_known_row_in_place(cx: &mut TestAppContext) {
+            let list = listed(cx, vec![manageable("a"), manageable("b")]);
+            let mut renamed = manageable("a");
+            renamed.title = "Hydrate".to_owned();
+
+            update(cx, &list, |list, cx| list.upsert(renamed, cx));
+
+            let titles: Vec<String> = cx.update(|cx| {
+                list.read(cx)
+                    .items
+                    .iter()
+                    .map(|item| item.title.clone())
+                    .collect()
+            });
+            assert_eq!(titles, ["Hydrate", "b"]);
+        }
+
+        #[gpui::test]
+        fn appends_unknown_row(cx: &mut TestAppContext) {
+            let list = listed(cx, vec![manageable("a")]);
+
+            update(cx, &list, |list, cx| list.upsert(manageable("c"), cx));
+
+            assert_eq!(cx.update(|cx| list.read(cx).count()), 2);
+        }
+    }
+
+    mod linked_actions {
+        use super::*;
+
+        fn summary_of(
+            cx: &mut TestAppContext,
+            list: CollectionList,
+            linked: &[&str],
+        ) -> Option<String> {
+            install_language(Language::En);
+            let (list, _) = listed_in(cx, list, vec![manageable("a")]);
+            let links = LinkedActions::from([(
+                id("a"),
+                linked.iter().map(|name| (*name).to_owned()).collect(),
+            )]);
+            update(cx, &list, |list, cx| list.apply_links(links, cx));
+            cx.update(|cx| list.read(cx).linked_summary(&id("a")))
+        }
+
+        #[gpui::test]
+        fn untracked_list_shows_no_summary(cx: &mut TestAppContext) {
+            assert_eq!(summary_of(cx, plain_list(), &["Announce"]), None);
+        }
+
+        #[gpui::test]
+        fn unlinked_row_says_no_action_uses_it(cx: &mut TestAppContext) {
+            let shown = summary_of(cx, plain_list().tracking_links(), &[]);
+
+            assert_eq!(shown, Some(tr!("collection_linked_none")));
+        }
+
+        #[rstest]
+        #[case::at_limit(LINKED_INLINE_LIMIT, true)]
+        #[case::one_over_limit(LINKED_INLINE_LIMIT + 1, false)]
+        fn names_show_inline_up_to_limit(#[case] chars: usize, #[case] inline: bool) {
+            in_test_app(move |cx| {
+                let first = "a".repeat(chars - LINKED_JOIN.len() - 1);
+                let names = [first.as_str(), "b"];
+
+                let shown = summary_of(cx, plain_list().tracking_links(), &names);
+
+                assert_eq!(shown == Some(names.join(LINKED_JOIN)), inline);
+            });
+        }
+
+        #[gpui::test]
+        fn names_past_limit_show_count(cx: &mut TestAppContext) {
+            let long = "a".repeat(LINKED_INLINE_LIMIT);
+
+            let shown = summary_of(cx, plain_list().tracking_links(), &[&long, "b"]);
+
+            assert_eq!(shown, Some(tr!("collection_linked_count", count = 2_i64)));
+        }
+
+        #[gpui::test]
+        fn limit_counts_characters_not_bytes(cx: &mut TestAppContext) {
+            let names = ["ї".repeat(LINKED_INLINE_LIMIT)];
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+
+            let shown = summary_of(cx, plain_list().tracking_links(), &names);
+
+            assert_eq!(shown, Some(names.join(LINKED_JOIN)));
+        }
     }
 }

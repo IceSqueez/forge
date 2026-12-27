@@ -460,6 +460,17 @@ mod quick_action_bridge {
         sign_out: IntegrationSignOut,
         pre_connection: PreConnectionPorts,
     ) -> Entity<IntegrationDetail> {
+        open_detail_in_slot(cx, rt, object, sign_out, pre_connection, None)
+    }
+
+    pub(super) fn open_detail_in_slot(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        object: BuiltinObject,
+        sign_out: IntegrationSignOut,
+        pre_connection: PreConnectionPorts,
+        slot: Option<forge_integration_lifecycle::IntegrationSlot<BuiltinObject>>,
+    ) -> Entity<IntegrationDetail> {
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
         });
@@ -476,7 +487,9 @@ mod quick_action_bridge {
                     action_engine: engine,
                     history: Arc::new(StubHistory),
                     trigger_registry: Arc::new(TriggerRegistry::new()),
-                    slot: None,
+                    sub_actions: Arc::new(forge_registry::SubActionRegistry::new()),
+                    actions: Arc::new(crate::test_support::StubActions),
+                    slot,
                     pre_connection,
                     sign_out,
                 },
@@ -983,8 +996,8 @@ mod sign_out {
 
     use super::super::banners::{CREDENTIAL_RECOVERY_SELECTOR, CredentialRecovery};
     use super::quick_action_bridge::{
-        LiveControl, ShiftingActions, open_detail_over, open_detail_signing_in_with,
-        open_detail_with, setup_ports,
+        LiveControl, ShiftingActions, open_detail_in_slot, open_detail_over,
+        open_detail_signing_in_with, open_detail_with, setup_ports,
     };
     use super::*;
     use crate::test_support::{
@@ -1901,8 +1914,17 @@ mod sign_out {
         rt: &tokio::runtime::Runtime,
         journal: &Journal,
     ) -> forge_integration_lifecycle::IntegrationSupervisor<BuiltinObject> {
+        let supervisor = kick_supervisor(journal);
+        let slot = supervisor.slot(&IntegrationId::new("kick")).unwrap();
+        rt.block_on(slot.set_enabled(true)).unwrap();
+        supervisor
+    }
+
+    fn kick_supervisor(
+        journal: &Journal,
+    ) -> forge_integration_lifecycle::IntegrationSupervisor<BuiltinObject> {
         let (settings, _writes) = crate::test_support::test_backend();
-        let supervisor = forge_integration_lifecycle::IntegrationSupervisor::launch(
+        forge_integration_lifecycle::IntegrationSupervisor::launch(
             vec![Arc::new(JournalingKick {
                 journal: Arc::clone(journal),
             })
@@ -1913,10 +1935,43 @@ mod sign_out {
             forge_integration_lifecycle::IntegrationGate::new(),
             Arc::new(forge_host::BuiltinRegistry::default()),
             forge_audience_state::spawn_live_viewer_aggregator(&forge_net::TaskOwner::new()),
-        );
+        )
+    }
+
+    #[gpui::test]
+    fn created_collection_item_enables_disabled_integration(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let journal: Journal = Arc::default();
+        let supervisor = kick_supervisor(&journal);
         let slot = supervisor.slot(&IntegrationId::new("kick")).unwrap();
-        rt.block_on(slot.set_enabled(true)).unwrap();
-        supervisor
+        let (backend, _writes) = crate::test_support::test_backend();
+        let sign_out = sign_out_over(
+            backend.credentials_repo(),
+            PlatformCredentialManagers::default(),
+            Arc::new(supervisor),
+        );
+        let object = ShiftingActions::for_integration("kick", "x").object();
+        let view = open_detail_in_slot(
+            cx,
+            &rt,
+            object,
+            sign_out,
+            PreConnectionPorts::default(),
+            Some(slot),
+        );
+
+        view.update(cx, |detail, cx| {
+            let panel = detail.quick.clone();
+            detail.on_quick_panel_event(
+                panel,
+                &crate::integration_quick_actions::QuickActionsPanelEvent::CollectionItemCreated,
+                cx,
+            )
+        });
+        crate::test_support::settle_until(cx, &rt, |_| !journal.lock().unwrap().is_empty());
+
+        assert_eq!(journal.lock().unwrap().clone(), vec!["start"]);
     }
 
     #[gpui::test]

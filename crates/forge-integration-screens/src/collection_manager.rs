@@ -839,44 +839,220 @@ fn report_failure(failure: &CollectionFailure, cx: &mut Context<CollectionManage
 
 #[cfg(test)]
 mod tests {
-    use forge_components::{Density, ThemeId};
+    use std::collections::BTreeMap;
+
+    use forge_components::Toasts;
+    use forge_platform_core::{
+        CollectionField, CollectionFieldAccess, CollectionId, CollectionItemAccess, OptionListId,
+        QuickActionField, QuickActionFieldKind, QuickActionFieldValue, SectionIcon,
+        SetupActionText,
+    };
+    use forge_registry::{SubActionRegistry, TriggerRegistry};
+    use forge_storage::{ActionRepo, Language, MockActionRepo, StorageError};
+    use forge_types::{NamesLanguage, VerbatimText};
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
-    use crate::test_support::{FakeCollections, owned_reward, pump, runtime};
-    use forge_components::Presentation;
+    use crate::test_support::{
+        OPERATION_DONE, RanOperation, ScriptedCollections, StubActions, Write, action_picking,
+        error_toasts, in_test_app, install_language, install_presentation, picking_registry, pump,
+        runtime,
+    };
+
+    const NAME: &str = "name";
+    const URL: &str = "url";
+    const TEST_POST: &str = "test_post";
+    const SAVED_ID: &str = "alerts";
+    const DEFAULT_NAME: &str = "raids";
+    const SAVED_URL: &str = "https://example.test/hook";
+    const WEBHOOK_NAMES: &str = "fixture.webhook_names";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Emitted {
+        Closed,
+        Created,
+        OperationRan,
+    }
+
+    struct EventLog {
+        seen: Vec<Emitted>,
+        _sub: Subscription,
+    }
 
     struct Harness {
         manager: Entity<CollectionManager>,
-        fake: Arc<FakeCollections>,
+        fake: Arc<ScriptedCollections>,
+        log: Entity<EventLog>,
         rt: tokio::runtime::Runtime,
     }
 
+    fn text_field(key: &str, default: Option<&str>) -> CollectionField {
+        CollectionField {
+            field: QuickActionField {
+                key: key.to_owned(),
+                label: VerbatimText::new(key).into(),
+                kind: QuickActionFieldKind::Text,
+                default: default.map(|text| QuickActionFieldValue::Text(text.to_owned())),
+                placeholder: None,
+                hint: None,
+                required: true,
+                reads_current: false,
+            },
+            max_chars: None,
+            secret: None,
+            access: CollectionFieldAccess::Editable,
+        }
+    }
+
+    fn operation(scope: CollectionOperationScope) -> CollectionOperation {
+        CollectionOperation {
+            key: TEST_POST.to_owned(),
+            label: SetupActionText {
+                idle: VerbatimText::new("Test post").into(),
+                busy: VerbatimText::new("Posting").into(),
+            },
+            scope,
+        }
+    }
+
+    fn metadata_with(default_name: Option<&str>) -> CollectionMetadata {
+        CollectionMetadata {
+            id: CollectionId::new("webhooks"),
+            label: VerbatimText::new("Channel bindings").into(),
+            icon: SectionIcon::new("webhook"),
+            capacity: None,
+            fields: vec![
+                text_field(NAME, default_name),
+                text_field(URL, Some(SAVED_URL)),
+            ],
+            toggles: Vec::new(),
+            operations: vec![operation(CollectionOperationScope::SavedAndDraft)],
+            texts: None,
+            item_choices: None,
+        }
+    }
+
+    fn metadata() -> CollectionMetadata {
+        metadata_with(Some(DEFAULT_NAME))
+    }
+
+    fn texts() -> CollectionTexts {
+        let text = |text: &str| UserText::from(VerbatimText::new(text));
+        CollectionTexts {
+            add: text("Bind channel"),
+            create_title: text("New binding"),
+            edit_title: text("Edit binding"),
+            form_note: text("Stored encrypted"),
+            empty: text("No bindings"),
+            delete_title: text("Delete binding"),
+            delete_body: text("Gone for good"),
+        }
+    }
+
+    fn values(name: &str) -> BTreeMap<String, QuickActionFieldValue> {
+        BTreeMap::from([
+            (
+                NAME.to_owned(),
+                QuickActionFieldValue::Text(name.to_owned()),
+            ),
+            (
+                URL.to_owned(),
+                QuickActionFieldValue::Text(SAVED_URL.to_owned()),
+            ),
+        ])
+    }
+
+    fn saved(title: &str) -> CollectionItem {
+        CollectionItem {
+            id: CollectionItemId::new(SAVED_ID),
+            title: title.to_owned(),
+            values: values(SAVED_ID),
+            toggles: BTreeMap::new(),
+            access: CollectionItemAccess::Manageable,
+        }
+    }
+
+    fn rows() -> Vec<CollectionItem> {
+        vec![saved(SAVED_ID)]
+    }
+
+    fn no_links() -> ItemLinkSource {
+        links_over(Arc::new(StubActions), SubActionRegistry::new())
+    }
+
+    fn links_over(actions: Arc<dyn ActionRepo>, sub_actions: SubActionRegistry) -> ItemLinkSource {
+        ItemLinkSource {
+            actions,
+            sub_actions: Arc::new(sub_actions),
+            triggers: Arc::new(TriggerRegistry::new()),
+        }
+    }
+
     impl Harness {
-        fn open(
+        fn open(cx: &mut TestAppContext, listing: CollectionOutcome<Vec<CollectionItem>>) -> Self {
+            Self::open_with(cx, metadata(), listing, no_links(), true)
+        }
+
+        fn open_with(
             cx: &mut TestAppContext,
+            metadata: CollectionMetadata,
             listing: CollectionOutcome<Vec<CollectionItem>>,
+            links: ItemLinkSource,
             settle: bool,
         ) -> Self {
-            cx.update(|cx| {
-                cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
-            });
+            Self::open_over(
+                cx,
+                ScriptedCollections::listing(listing),
+                metadata,
+                links,
+                settle,
+            )
+        }
+
+        fn open_over(
+            cx: &mut TestAppContext,
+            fake: Arc<ScriptedCollections>,
+            metadata: CollectionMetadata,
+            links: ItemLinkSource,
+            settle: bool,
+        ) -> Self {
+            install_language(Language::En);
+            install_presentation(cx);
+            cx.update(|cx| cx.set_global(Toasts::new()));
             let rt = runtime();
-            let fake = FakeCollections::listing(listing);
             let capability = Arc::clone(&fake) as Arc<dyn BuiltinCollections>;
             let handle = rt.handle().clone();
             let manager = cx.update(|cx| {
                 cx.new(|cx| {
                     CollectionManager::new(
                         capability,
-                        FakeCollections::metadata(),
-                        gpui::rgba(0x9146ffff),
+                        metadata,
+                        gpui::rgba(0x5865f2ff),
                         handle,
+                        links,
                         cx,
                     )
                 })
             });
-            let harness = Self { manager, fake, rt };
+            let log = cx.update(|cx| {
+                cx.new(|cx| EventLog {
+                    seen: Vec::new(),
+                    _sub: cx.subscribe(&manager, |log: &mut EventLog, _, event, _| {
+                        log.seen.push(match event {
+                            CollectionManagerEvent::Closed => Emitted::Closed,
+                            CollectionManagerEvent::Created => Emitted::Created,
+                            CollectionManagerEvent::OperationRan => Emitted::OperationRan,
+                        });
+                    }),
+                })
+            });
+            let harness = Self {
+                manager,
+                fake,
+                log,
+                rt,
+            };
             if settle {
                 harness.settle(cx);
             }
@@ -884,10 +1060,10 @@ mod tests {
         }
 
         fn settle(&self, cx: &mut TestAppContext) {
-            pump(&self.rt);
-            cx.run_until_parked();
-            pump(&self.rt);
-            cx.run_until_parked();
+            for _ in 0..3 {
+                pump(&self.rt);
+                cx.run_until_parked();
+            }
         }
 
         fn connect(&self, cx: &mut TestAppContext, connected: bool) {
@@ -906,115 +1082,705 @@ mod tests {
                 .read_with(cx, |manager, cx| manager.list.read(cx).count())
         }
 
+        fn row_title(&self, cx: &mut TestAppContext) -> Option<String> {
+            self.manager.read_with(cx, |manager, cx| {
+                manager
+                    .list
+                    .read(cx)
+                    .item(&CollectionItemId::new(SAVED_ID))
+                    .map(|item| item.title.clone())
+            })
+        }
+
+        fn linked(&self, cx: &mut TestAppContext) -> Vec<String> {
+            self.manager.read_with(cx, |manager, cx| {
+                manager
+                    .list
+                    .read(cx)
+                    .linked(&CollectionItemId::new(SAVED_ID))
+                    .to_vec()
+            })
+        }
+
+        fn form(&self, cx: &mut TestAppContext) -> Option<Entity<CollectionForm>> {
+            self.manager.read_with(cx, |manager, _| {
+                manager.form.as_ref().map(|form| form.view.clone())
+            })
+        }
+
         fn form_open(&self, cx: &mut TestAppContext) -> bool {
+            self.form(cx).is_some()
+        }
+
+        fn running_draft_operation(&self, cx: &mut TestAppContext) -> Option<String> {
+            let form = self.form(cx)?;
+            form.read_with(cx, |form, _| form.running_operation().map(str::to_owned))
+        }
+
+        fn edit_saved(&self, cx: &mut TestAppContext) {
+            self.list_event(
+                cx,
+                CollectionListEvent::Edit(CollectionItemId::new(SAVED_ID)),
+            );
+        }
+
+        fn open_create_form(&self, cx: &mut TestAppContext) {
             self.manager
-                .read_with(cx, |manager, _| manager.form.is_some())
+                .update(cx, |manager, cx| manager.open_form(None, cx));
+        }
+
+        fn submit(&self, cx: &mut TestAppContext) {
+            self.manager.update(cx, |manager, cx| manager.submit(cx));
+        }
+
+        fn run_on_row(&self, cx: &mut TestAppContext) {
+            self.list_event(
+                cx,
+                CollectionListEvent::Operation {
+                    item: CollectionItemId::new(SAVED_ID),
+                    operation: TEST_POST.to_owned(),
+                },
+            );
+        }
+
+        fn run_on_draft(&self, cx: &mut TestAppContext) {
+            self.manager.update(cx, |manager, cx| {
+                manager.run_draft_operation(TEST_POST.to_owned(), cx)
+            });
+        }
+
+        fn list_event(&self, cx: &mut TestAppContext, event: CollectionListEvent) {
+            self.manager.update(cx, |manager, cx| {
+                manager.on_list_event(manager.list.clone(), &event, cx)
+            });
+        }
+
+        fn emitted(&self, cx: &mut TestAppContext) -> Vec<Emitted> {
+            self.log.read_with(cx, |log, _| log.seen.clone())
+        }
+
+        fn error_toasts(&self, cx: &mut TestAppContext) -> usize {
+            cx.update(|cx| error_toasts(cx))
+        }
+
+        fn success_toasts(&self, cx: &mut TestAppContext) -> Vec<String> {
+            cx.update(|cx| {
+                cx.global::<Toasts>()
+                    .items()
+                    .iter()
+                    .filter(|toast| toast.kind == ToastKind::Success)
+                    .map(|toast| toast.message.to_string())
+                    .collect()
+            })
         }
     }
 
-    fn rewards() -> Vec<CollectionItem> {
-        vec![owned_reward("r-1", "Hydrate")]
+    fn field_rejection(field: &str) -> CollectionFailure {
+        CollectionFailure::InvalidInput {
+            field: Some(field.to_owned()),
+            message: forge_types::MessageRef::new(forge_ui_base::OPERATION_FAILED),
+        }
     }
 
-    #[gpui::test]
-    fn an_ineligible_or_offline_channel_shows_unavailable_while_other_failures_stay_retryable(
-        cx: &mut TestAppContext,
-    ) {
-        for (failure, unavailable) in [
-            (CollectionFailure::NotEligible, true),
-            (CollectionFailure::NotConnected, true),
-            (CollectionFailure::Transport, false),
-            (CollectionFailure::Unauthorized, false),
-            (CollectionFailure::RateLimited, false),
-        ] {
-            let harness = Harness::open(cx, Err(failure.clone()), true);
+    mod listing {
+        use super::*;
 
-            let load = harness.load(cx);
+        #[derive(Debug, PartialEq, Eq)]
+        enum Shown {
+            Unavailable,
+            Retryable,
+        }
+
+        #[rstest]
+        #[case::not_eligible(CollectionFailure::NotEligible, Shown::Unavailable)]
+        #[case::not_connected(CollectionFailure::NotConnected, Shown::Unavailable)]
+        #[case::transport(CollectionFailure::Transport, Shown::Retryable)]
+        #[case::unauthorized(CollectionFailure::Unauthorized, Shown::Retryable)]
+        #[case::rate_limited(CollectionFailure::RateLimited, Shown::Retryable)]
+        fn failure_shows_as_unavailable_or_retryable(
+            #[case] failure: CollectionFailure,
+            #[case] expected: Shown,
+        ) {
+            in_test_app(move |cx| {
+                let harness = Harness::open(cx, Err(failure));
+
+                let shown = match harness.load(cx) {
+                    ListLoad::Unavailable(_) => Some(Shown::Unavailable),
+                    ListLoad::Failed(_) => Some(Shown::Retryable),
+                    ListLoad::Loading | ListLoad::Ready => None,
+                };
+
+                assert_eq!(shown, Some(expected));
+            });
+        }
+
+        #[gpui::test]
+        fn revision_bump_relists(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+
+            harness.fake.bump();
+            harness.settle(cx);
+
+            assert_eq!(harness.fake.list_calls(), 2);
+        }
+
+        #[gpui::test]
+        fn retry_relists(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Err(CollectionFailure::Transport));
+            harness.fake.relist(Ok(rows()));
+
+            harness.list_event(cx, CollectionListEvent::Retry);
+            harness.settle(cx);
+
+            assert_eq!(harness.load(cx), ListLoad::Ready);
+        }
+    }
+
+    mod connection {
+        use super::*;
+
+        #[gpui::test]
+        fn drop_relists(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+
+            harness.connect(cx, false);
+
+            assert_eq!(harness.fake.list_calls(), 2);
+        }
+
+        #[gpui::test]
+        fn drop_keeps_rows_capability_still_lists(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+
+            harness.connect(cx, false);
+
+            assert_eq!((harness.load(cx), harness.rows(cx)), (ListLoad::Ready, 1));
+        }
+
+        #[gpui::test]
+        fn drop_clears_rows_when_capability_reports_offline(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.relist(Err(CollectionFailure::NotConnected));
+
+            harness.connect(cx, false);
 
             assert_eq!(
                 (
-                    matches!(load, ListLoad::Unavailable(_)),
-                    matches!(load, ListLoad::Failed(_)),
+                    matches!(harness.load(cx), ListLoad::Unavailable(_)),
+                    harness.rows(cx)
                 ),
-                (unavailable, !unavailable),
-                "{failure:?}"
+                (true, 0)
+            );
+        }
+
+        #[gpui::test]
+        fn drop_closes_open_form_when_capability_reports_offline(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.edit_saved(cx);
+            harness.fake.relist(Err(CollectionFailure::NotConnected));
+
+            harness.connect(cx, false);
+
+            assert!(!harness.form_open(cx));
+        }
+
+        #[gpui::test]
+        fn restore_relists_rows(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.relist(Err(CollectionFailure::NotConnected));
+            harness.connect(cx, false);
+            harness.fake.relist(Ok(rows()));
+
+            harness.connect(cx, true);
+
+            assert_eq!((harness.load(cx), harness.rows(cx)), (ListLoad::Ready, 1));
+        }
+
+        #[gpui::test]
+        fn repeating_current_state_does_not_relist(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+
+            harness.connect(cx, true);
+            harness.connect(cx, true);
+
+            assert_eq!(harness.fake.list_calls(), 1);
+        }
+
+        #[gpui::test]
+        fn listing_in_flight_when_connection_drops_is_discarded(cx: &mut TestAppContext) {
+            let fake = ScriptedCollections::listing(Ok(rows()));
+            let release_first = fake.hold_next_listing();
+            let harness = Harness::open_over(cx, fake, metadata(), no_links(), false);
+            harness.fake.relist(Err(CollectionFailure::NotConnected));
+            harness.connect(cx, false);
+
+            release_first.send(()).unwrap();
+            harness.settle(cx);
+
+            assert_eq!(
+                (
+                    matches!(harness.load(cx), ListLoad::Unavailable(_)),
+                    harness.rows(cx)
+                ),
+                (true, 0)
             );
         }
     }
 
-    #[gpui::test]
-    fn a_dropped_connection_clears_the_rows_and_marks_the_list_unavailable(
-        cx: &mut TestAppContext,
-    ) {
-        let harness = Harness::open(cx, Ok(rewards()), true);
+    mod save {
+        use super::*;
 
-        harness.connect(cx, false);
+        #[gpui::test]
+        fn edit_submits_update_of_edited_item(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Ok(saved(SAVED_ID)));
+            harness.edit_saved(cx);
 
-        assert_eq!(
-            (
-                matches!(harness.load(cx), ListLoad::Unavailable(_)),
-                harness.rows(cx)
-            ),
-            (true, 0)
-        );
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(
+                harness.fake.writes(),
+                [Write::Update(
+                    CollectionItemId::new(SAVED_ID),
+                    values(SAVED_ID)
+                )]
+            );
+        }
+
+        #[gpui::test]
+        fn create_submits_form_values(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(Vec::new()));
+            harness.fake.save_as(Ok(saved(DEFAULT_NAME)));
+            harness.open_create_form(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.fake.writes(), [Write::Create(values(DEFAULT_NAME))]);
+        }
+
+        #[gpui::test]
+        fn form_stays_open_while_write_in_flight(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Ok(saved(SAVED_ID)));
+            let _held = harness.fake.hold_next_call();
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert!(harness.form_open(cx));
+        }
+
+        #[gpui::test]
+        fn landed_write_closes_form(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Ok(saved(SAVED_ID)));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert!(!harness.form_open(cx));
+        }
+
+        #[gpui::test]
+        fn landed_write_replaces_row(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Ok(saved("Alerts channel")));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.row_title(cx).as_deref(), Some("Alerts channel"));
+        }
+
+        #[gpui::test]
+        fn created_item_emits_created(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(Vec::new()));
+            harness.fake.save_as(Ok(saved(DEFAULT_NAME)));
+            harness.open_create_form(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.emitted(cx), [Emitted::Created]);
+        }
+
+        #[gpui::test]
+        fn edited_item_emits_nothing(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Ok(saved(SAVED_ID)));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.emitted(cx), []);
+        }
+
+        #[gpui::test]
+        fn refused_create_emits_nothing(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(Vec::new()));
+            harness.open_create_form(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.emitted(cx), []);
+        }
+
+        #[gpui::test]
+        fn refused_write_keeps_form_open_with_error_toast(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!((harness.form_open(cx), harness.error_toasts(cx)), (true, 1));
+        }
+
+        #[gpui::test]
+        fn field_rejection_shows_on_field_instead_of_toast(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Err(field_rejection(URL)));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!((harness.form_open(cx), harness.error_toasts(cx)), (true, 0));
+        }
+
+        #[gpui::test]
+        fn rejection_of_undeclared_field_toasts(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.save_as(Err(field_rejection("channel")));
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.error_toasts(cx), 1);
+        }
+
+        #[gpui::test]
+        fn second_submit_while_one_runs_writes_once(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            let _held = harness.fake.hold_next_call();
+            harness.edit_saved(cx);
+
+            harness.submit(cx);
+            harness.submit(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.fake.writes().len(), 1);
+        }
     }
 
-    #[gpui::test]
-    fn a_dropped_connection_closes_an_open_edit_form(cx: &mut TestAppContext) {
-        let harness = Harness::open(cx, Ok(rewards()), true);
-        harness.manager.update(cx, |manager, cx| {
-            manager.on_list_event(
-                manager.list.clone(),
-                &CollectionListEvent::Edit(CollectionItemId::new("r-1")),
-                cx,
-            )
-        });
-        assert!(harness.form_open(cx));
+    mod row_operation {
+        use super::*;
 
-        harness.connect(cx, false);
+        #[gpui::test]
+        fn runs_on_saved_item_in_active_language(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            cx.update(|cx| {
+                forge_ui_base::seed_presentation(cx);
+                cx.global_mut::<forge_ui_base::LocaleState>().language = Language::Uk;
+            });
 
-        assert!(!harness.form_open(cx));
+            harness.run_on_row(cx);
+            harness.settle(cx);
+
+            assert_eq!(
+                harness.fake.operations(),
+                [RanOperation {
+                    operation: TEST_POST.to_owned(),
+                    subject: CollectionSubject::Saved(CollectionItemId::new(SAVED_ID)),
+                    language: NamesLanguage::Uk,
+                }]
+            );
+        }
+
+        #[gpui::test]
+        fn success_toasts_outcome_text(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+
+            harness.run_on_row(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.success_toasts(cx), [OPERATION_DONE]);
+        }
+
+        #[gpui::test]
+        fn failure_toasts_error(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.operate_as(Err(CollectionFailure::RateLimited));
+
+            harness.run_on_row(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.error_toasts(cx), 1);
+        }
+
+        #[rstest]
+        #[case::succeeded(Ok(VerbatimText::new(OPERATION_DONE).into()))]
+        #[case::failed(Err(CollectionFailure::Transport))]
+        fn settled_run_emits_operation_ran(#[case] outcome: CollectionOutcome<UserText>) {
+            in_test_app(move |cx| {
+                let harness = Harness::open(cx, Ok(rows()));
+                harness.fake.operate_as(outcome);
+
+                harness.run_on_row(cx);
+                harness.settle(cx);
+
+                assert_eq!(harness.emitted(cx), [Emitted::OperationRan]);
+            });
+        }
+
+        #[gpui::test]
+        fn run_in_flight_emits_nothing(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            let _held = harness.fake.hold_next_call();
+
+            harness.run_on_row(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.emitted(cx), []);
+        }
     }
 
-    #[gpui::test]
-    fn a_restored_connection_relists_the_rewards(cx: &mut TestAppContext) {
-        let harness = Harness::open(cx, Ok(rewards()), true);
-        harness.connect(cx, false);
+    mod draft_operation {
+        use super::*;
 
-        harness.connect(cx, true);
+        #[gpui::test]
+        fn runs_on_values_of_new_item(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(Vec::new()));
+            harness.open_create_form(cx);
 
-        assert_eq!(
-            (
-                harness.load(cx),
-                harness.rows(cx),
-                harness.fake.list_calls()
-            ),
-            (ListLoad::Ready, 1, 2)
-        );
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(
+                harness
+                    .fake
+                    .operations()
+                    .into_iter()
+                    .map(|ran| ran.subject)
+                    .collect::<Vec<_>>(),
+                [CollectionSubject::Draft {
+                    editing: None,
+                    values: values(DEFAULT_NAME),
+                }]
+            );
+        }
+
+        #[gpui::test]
+        fn runs_on_values_of_edited_item(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(
+                harness
+                    .fake
+                    .operations()
+                    .into_iter()
+                    .map(|ran| ran.subject)
+                    .collect::<Vec<_>>(),
+                [CollectionSubject::Draft {
+                    editing: Some(CollectionItemId::new(SAVED_ID)),
+                    values: values(SAVED_ID),
+                }]
+            );
+        }
+
+        #[gpui::test]
+        fn invalid_form_runs_nothing(cx: &mut TestAppContext) {
+            let harness =
+                Harness::open_with(cx, metadata_with(None), Ok(Vec::new()), no_links(), true);
+            harness.open_create_form(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.fake.operations(), []);
+        }
+
+        #[gpui::test]
+        fn form_shows_operation_running_while_in_flight(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            let _held = harness.fake.hold_next_call();
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(
+                harness.running_draft_operation(cx).as_deref(),
+                Some(TEST_POST)
+            );
+        }
+
+        #[gpui::test]
+        fn settled_run_clears_running_operation(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.running_draft_operation(cx), None);
+        }
+
+        #[gpui::test]
+        fn second_run_while_one_runs_sends_once(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            let _held = harness.fake.hold_next_call();
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.fake.operations().len(), 1);
+        }
+
+        #[gpui::test]
+        fn field_rejection_shows_on_field_instead_of_toast(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.operate_as(Err(field_rejection(URL)));
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert_eq!(harness.error_toasts(cx), 0);
+        }
+
+        #[gpui::test]
+        fn failure_keeps_form_open(cx: &mut TestAppContext) {
+            let harness = Harness::open(cx, Ok(rows()));
+            harness.fake.operate_as(Err(CollectionFailure::Transport));
+            harness.edit_saved(cx);
+
+            harness.run_on_draft(cx);
+            harness.settle(cx);
+
+            assert!(harness.form_open(cx));
+        }
+
+        #[rstest]
+        #[case::saved_only(CollectionOperationScope::Saved, false)]
+        #[case::draft_only(CollectionOperationScope::Draft, true)]
+        #[case::saved_and_draft(CollectionOperationScope::SavedAndDraft, true)]
+        fn form_offers_operation_by_scope(
+            #[case] scope: CollectionOperationScope,
+            #[case] offered: bool,
+        ) {
+            in_test_app(move |cx| {
+                let metadata = CollectionMetadata {
+                    operations: vec![operation(scope)],
+                    ..metadata()
+                };
+                let harness = Harness::open_with(cx, metadata, Ok(rows()), no_links(), true);
+
+                let shown = harness
+                    .manager
+                    .read_with(cx, |manager, _| manager.draft_operations().next().is_some());
+
+                assert_eq!(shown, offered);
+            });
+        }
     }
 
-    #[gpui::test]
-    fn repeating_the_current_connection_state_does_not_relist(cx: &mut TestAppContext) {
-        let harness = Harness::open(cx, Ok(rewards()), true);
+    mod linked_actions {
+        use super::*;
 
-        harness.connect(cx, true);
-        harness.connect(cx, true);
+        fn tracking() -> CollectionMetadata {
+            CollectionMetadata {
+                item_choices: Some(OptionListId::new(WEBHOOK_NAMES)),
+                ..metadata()
+            }
+        }
 
-        assert_eq!(harness.fake.list_calls(), 1);
+        fn actions_listing(
+            listing: fn() -> Result<Vec<forge_types::Action>, StorageError>,
+        ) -> Arc<dyn ActionRepo> {
+            let mut actions = MockActionRepo::new();
+            actions.expect_list().returning(listing);
+            Arc::new(actions)
+        }
+
+        #[gpui::test]
+        fn rows_show_actions_picking_them(cx: &mut TestAppContext) {
+            let links = links_over(
+                actions_listing(|| Ok(vec![action_picking("Announce", &[SAVED_ID])])),
+                picking_registry(WEBHOOK_NAMES),
+            );
+
+            let harness = Harness::open_with(cx, tracking(), Ok(rows()), links, true);
+
+            assert_eq!(harness.linked(cx), ["Announce"]);
+        }
+
+        #[gpui::test]
+        fn unreadable_actions_fail_listing(cx: &mut TestAppContext) {
+            let links = links_over(
+                actions_listing(|| {
+                    Err(StorageError::Connection {
+                        reason: "locked".to_owned(),
+                    })
+                }),
+                picking_registry(WEBHOOK_NAMES),
+            );
+
+            let harness = Harness::open_with(cx, tracking(), Ok(rows()), links, true);
+
+            assert!(matches!(harness.load(cx), ListLoad::Failed(_)));
+        }
+
+        #[gpui::test]
+        fn collection_without_item_choices_lists_without_reading_actions(cx: &mut TestAppContext) {
+            let links = links_over(Arc::new(MockActionRepo::new()), SubActionRegistry::new());
+
+            let harness = Harness::open_with(cx, metadata(), Ok(rows()), links, true);
+
+            assert_eq!(harness.load(cx), ListLoad::Ready);
+        }
     }
 
-    #[gpui::test]
-    fn a_listing_in_flight_when_the_connection_drops_is_discarded(cx: &mut TestAppContext) {
-        let harness = Harness::open(cx, Ok(rewards()), false);
+    mod declared_texts {
+        use super::*;
 
-        harness.connect(cx, false);
+        fn subtitle(cx: &mut TestAppContext, texts: Option<CollectionTexts>) -> String {
+            let metadata = CollectionMetadata {
+                texts,
+                ..metadata()
+            };
+            let harness = Harness::open_with(cx, metadata, Ok(Vec::new()), no_links(), true);
+            harness.open_create_form(cx);
+            let form = harness.form(cx).expect("the create form is open");
+            harness
+                .manager
+                .update(cx, |manager, cx| manager.form_subtitle(&form, cx))
+        }
 
-        assert_eq!(
-            (
-                matches!(harness.load(cx), ListLoad::Unavailable(_)),
-                harness.rows(cx)
-            ),
-            (true, 0)
-        );
+        #[gpui::test]
+        fn create_form_titles_with_declared_text(cx: &mut TestAppContext) {
+            assert_eq!(subtitle(cx, Some(texts())), "New binding");
+        }
+
+        #[gpui::test]
+        fn create_form_titles_with_kit_text_when_none_declared(cx: &mut TestAppContext) {
+            let shown = subtitle(cx, None);
+
+            assert_eq!(shown, tr!("collection_form_creating"));
+        }
     }
 }

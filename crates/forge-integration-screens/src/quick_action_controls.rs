@@ -767,3 +767,127 @@ fn selected_label(items: &[PickerItem], selected: Option<&SharedString>) -> Shar
         None => tr!("integration_qa_field_select").into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_platform_core::QuickActionFieldKind;
+    use gpui::{Entity, TestAppContext};
+
+    use super::*;
+    use crate::test_support::install_presentation;
+
+    const URL: &str = "url";
+    const LOCK_REASON: &str = "Fixed once created";
+
+    struct Host {
+        controls: QuickFieldControls,
+    }
+
+    impl Host {
+        fn on_field(&mut self, _: usize, _: &InputEvent, _: &mut Context<Self>) {}
+    }
+
+    fn host(cx: &mut TestAppContext, secret: bool, locked: Option<&str>) -> Entity<Host> {
+        install_presentation(cx);
+        let spec = QuickActionField {
+            key: URL.to_owned(),
+            label: forge_types::VerbatimText::new(URL).into(),
+            kind: QuickActionFieldKind::Text,
+            default: None,
+            placeholder: None,
+            hint: None,
+            required: true,
+            reads_current: false,
+        };
+        cx.update(|cx| {
+            cx.new(|cx| {
+                let seeds = vec![QuickFieldSeed {
+                    spec: &spec,
+                    initial: None,
+                    max_chars: None,
+                    secret,
+                    locked: locked.map(str::to_owned),
+                }];
+                let lists = OptionListSupport {
+                    declared: &[],
+                    unavailable: String::new(),
+                };
+                Host {
+                    controls: QuickFieldControls::new(seeds, &lists, Host::on_field, cx),
+                }
+            })
+        })
+    }
+
+    fn toggle_reveal(cx: &mut TestAppContext, host: &Entity<Host>) -> bool {
+        cx.update(|cx| host.update(cx, |host, cx| host.controls.toggle_reveal(0, cx)))
+    }
+
+    fn revealed(cx: &mut TestAppContext, host: &Entity<Host>) -> Option<bool> {
+        cx.update(|cx| {
+            host.read(cx).controls.fields[0]
+                .secret
+                .as_ref()
+                .map(|secret| secret.revealed)
+        })
+    }
+
+    mod locked {
+        use super::*;
+
+        #[gpui::test]
+        fn shows_reason_as_hint(cx: &mut TestAppContext) {
+            let host = host(cx, false, Some(LOCK_REASON));
+
+            let hint = cx.update(|cx| host.read(cx).controls.fields[0].hint.clone());
+
+            assert_eq!(hint.as_deref(), Some(LOCK_REASON));
+        }
+
+        #[gpui::test]
+        fn blank_required_entry_stays_valid(cx: &mut TestAppContext) {
+            let host = host(cx, false, Some(LOCK_REASON));
+
+            let invalid = cx.update(|cx| host.read(cx).controls.fields[0].entry_invalid(cx));
+
+            assert!(!invalid);
+        }
+    }
+
+    mod secret {
+        use super::*;
+
+        #[gpui::test]
+        fn starts_masked(cx: &mut TestAppContext) {
+            let host = host(cx, true, None);
+
+            assert_eq!(revealed(cx, &host), Some(false));
+        }
+
+        #[gpui::test]
+        fn reveal_unmasks(cx: &mut TestAppContext) {
+            let host = host(cx, true, None);
+
+            toggle_reveal(cx, &host);
+
+            assert_eq!(revealed(cx, &host), Some(true));
+        }
+
+        #[gpui::test]
+        fn second_reveal_masks_again(cx: &mut TestAppContext) {
+            let host = host(cx, true, None);
+
+            toggle_reveal(cx, &host);
+            toggle_reveal(cx, &host);
+
+            assert_eq!(revealed(cx, &host), Some(false));
+        }
+
+        #[gpui::test]
+        fn plain_field_refuses_reveal(cx: &mut TestAppContext) {
+            let host = host(cx, false, None);
+
+            assert!(!toggle_reveal(cx, &host));
+        }
+    }
+}

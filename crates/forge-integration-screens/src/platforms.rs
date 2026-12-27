@@ -165,7 +165,7 @@ mod tests {
         let vtube = IntegrationId::from_static("vtube");
         let donatello = IntegrationId::from_static("donatello");
         let monobank = IntegrationId::from_static("monobank");
-        let discord = forge_discord::DISCORD_INTEGRATION.id;
+        let discord = IntegrationId::from_static("discord");
         let midi = IntegrationId::from_static("midi");
         let hotkey = IntegrationId::from_static("hotkey");
         let everything = vec![

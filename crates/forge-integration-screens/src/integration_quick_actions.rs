@@ -535,4 +535,132 @@ mod tests {
 
         assert_eq!(group_order(&matches), vec![None]);
     }
+
+    mod collection_manager_events {
+        use forge_platform_core::{CollectionId, CollectionMetadata, SectionIcon};
+        use gpui::TestAppContext;
+        use rstest::rstest;
+
+        use super::*;
+        use crate::collection_manager::CollectionManagerEvent;
+        use crate::test_support::{
+            ScriptedCollections, StubActions, StubHistory, in_test_app, install_language,
+            install_presentation, quiet_bus, runtime, stub_action_engine,
+        };
+
+        const WEBHOOKS: &str = "webhooks";
+
+        #[derive(Debug, PartialEq, Eq)]
+        enum Forwarded {
+            Ran,
+            Navigate,
+            CollectionItemCreated,
+        }
+
+        struct ManagedActions;
+
+        impl QuickActions for ManagedActions {
+            fn actions(&self) -> Vec<QuickAction> {
+                vec![QuickAction {
+                    collection: Some(forge_platform_core::CollectionId::new(WEBHOOKS)),
+                    ..action(None)
+                }]
+            }
+        }
+
+        struct PanelLog {
+            seen: Vec<Forwarded>,
+            _sub: Subscription,
+        }
+
+        fn metadata() -> CollectionMetadata {
+            CollectionMetadata {
+                id: CollectionId::new(WEBHOOKS),
+                label: forge_types::VerbatimText::new(WEBHOOKS).into(),
+                icon: SectionIcon::new("webhook"),
+                capacity: None,
+                fields: Vec::new(),
+                toggles: Vec::new(),
+                operations: Vec::new(),
+                texts: None,
+                item_choices: None,
+            }
+        }
+
+        fn forwarded_after(
+            cx: &mut TestAppContext,
+            event: fn() -> CollectionManagerEvent,
+        ) -> Vec<Forwarded> {
+            install_language(forge_storage::Language::En);
+            install_presentation(cx);
+            let rt = runtime();
+            let bus = quiet_bus(&rt);
+            let collections = ScriptedCollections::listing(Ok(Vec::new()));
+            collections.declare(metadata());
+            let services = QuickActionServices {
+                rt_handle: rt.handle().clone(),
+                action_engine: {
+                    let _entered = rt.enter();
+                    stub_action_engine(bus)
+                },
+                history: Arc::new(StubHistory),
+                trigger_registry: Arc::new(TriggerRegistry::new()),
+                item_links: ItemLinkSource {
+                    actions: Arc::new(StubActions),
+                    sub_actions: Arc::new(forge_registry::SubActionRegistry::new()),
+                    triggers: Arc::new(TriggerRegistry::new()),
+                },
+            };
+            let source = QuickActionSource {
+                id: IntegrationId::new("discord"),
+                quick: Arc::new(ManagedActions),
+                collections: Some(collections as Arc<dyn BuiltinCollections>),
+                option_source: None,
+                current_values: None,
+            };
+            let (panel, vcx) = cx.add_window_view(|_, cx| {
+                QuickActionsPanel::new(services, source, "Discord".to_owned(), cx)
+            });
+            let log = vcx.update(|_, cx| {
+                cx.new(|cx| PanelLog {
+                    seen: Vec::new(),
+                    _sub: cx.subscribe(&panel, |log: &mut PanelLog, _, event, _| {
+                        log.seen.push(match event {
+                            QuickActionsPanelEvent::Ran => Forwarded::Ran,
+                            QuickActionsPanelEvent::Navigate(_) => Forwarded::Navigate,
+                            QuickActionsPanelEvent::CollectionItemCreated => {
+                                Forwarded::CollectionItemCreated
+                            }
+                        });
+                    }),
+                })
+            });
+            vcx.update(|window, cx| {
+                panel.update(cx, |panel, cx| panel.on_quick_action(0, window, cx))
+            });
+            let manager = vcx.update(|_, cx| panel.read(cx).modals.collection_manager.clone());
+            vcx.update(|_, cx| {
+                if let Some(manager) = manager {
+                    manager.update(cx, |_, cx| cx.emit(event()));
+                }
+            });
+            vcx.run_until_parked();
+            vcx.update(|_, cx| log.update(cx, |log, _| std::mem::take(&mut log.seen)))
+        }
+
+        #[rstest]
+        #[case::created(
+            || CollectionManagerEvent::Created,
+            vec![Forwarded::CollectionItemCreated]
+        )]
+        #[case::operation_ran(|| CollectionManagerEvent::OperationRan, vec![Forwarded::Ran])]
+        fn manager_event_reaches_panel_listeners(
+            #[case] event: fn() -> CollectionManagerEvent,
+            #[case] expected: Vec<Forwarded>,
+        ) {
+            in_test_app(move |cx| {
+                assert_eq!(forwarded_after(cx, event), expected);
+            });
+        }
+    }
 }

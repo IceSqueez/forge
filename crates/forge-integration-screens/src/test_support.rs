@@ -3,10 +3,18 @@ pub(crate) use fixtures::*;
 #[cfg(test)]
 pub(crate) use laid_out_text::*;
 #[cfg(test)]
+pub(crate) use picking_steps::{action_picking, picking_registry};
+#[cfg(test)]
+pub(crate) use scripted_collections::{OPERATION_DONE, RanOperation, ScriptedCollections, Write};
+#[cfg(test)]
 pub(crate) use scripted_setup::ScriptedSetup;
 
 #[cfg(test)]
 mod laid_out_text;
+#[cfg(test)]
+mod picking_steps;
+#[cfg(test)]
+mod scripted_collections;
 #[cfg(test)]
 mod scripted_setup;
 
@@ -19,20 +27,16 @@ mod fixtures {
     pub(crate) use forge_host::test_support::{
         SettingWrite, StubActions, StubHistory, alive_tasks, default_twitch_bot, idle_supervisor,
         paused_runtime, pump, pump_until, runtime, sandboxed_provider, stub_action_engine,
-        test_backend, test_backend_with_actions_and_triggers, wait_until_worker_drains_to,
-        worker_runtime,
+        test_backend, test_backend_with_actions_and_triggers,
     };
     pub(crate) use forge_integration_lifecycle::test_support::start_failure;
-    pub(crate) use forge_integration_presence::test_support::{
-        FakeCollections, hub_crumb_targets, owned_reward,
-    };
     pub(crate) use forge_registry::{owned_sub_actions, owned_triggers};
     pub(crate) use forge_storage::test_support::{link, seed_action, seed_trigger, trigger_of};
     pub(crate) use forge_test_support::{action_running, toggled_step};
     pub(crate) use forge_ui_base::test_support::{
-        ClickArea, FORMAT_ISOLATES, click_grid, click_selector, error_toasts, install_presentation,
-        nav_log, open_under_root, quiet_bus, settle_paused_runtime_work, settle_runtime_work,
-        settle_until, settle_until_tasks_drain_to,
+        ClickArea, FORMAT_ISOLATES, click_grid, click_selector, error_toasts, in_test_app,
+        install_presentation, nav_log, open_under_root, quiet_bus, settle_paused_runtime_work,
+        settle_runtime_work, settle_until, settle_until_tasks_drain_to,
     };
 
     use crate::locale_fragment;

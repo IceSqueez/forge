@@ -1693,15 +1693,7 @@ mod sign_out {
                 false,
                 1,
             ),
-            (
-                "vtube",
-                false,
-                CredentialState::Rejected,
-                false,
-                1,
-                false,
-                1,
-            ),
+            ("vtube", true, CredentialState::Rejected, false, 0, true, 0),
             ("obs", true, CredentialState::Rejected, false, 0, true, 0),
         ] {
             let credentials = ScriptedCredentials::new(false, None);
@@ -1723,7 +1715,7 @@ mod sign_out {
                 &rt,
                 object,
                 sign_out,
-                setup_ports("obs", ScriptedSetup::committing([])),
+                setup_ports(id, ScriptedSetup::committing([])),
             );
             let events = Rc::new(RefCell::new(0));
             let counted = Rc::clone(&events);

@@ -411,7 +411,7 @@ mod tests {
             code: Secret::new("DEV123"),
             deadline: tokio::time::Instant::now() + Duration::from_secs(3600),
         });
-        flow.poll_interval.send_replace(QUICK_POLL);
+        flow.poll_interval.set(QUICK_POLL);
         flow
     }
 

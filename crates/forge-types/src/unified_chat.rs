@@ -297,8 +297,6 @@ pub fn is_bot_account(name: &str, extra_bot_accounts: &[String]) -> bool {
             .any(|extra| extra.to_lowercase() == name)
 }
 
-pub const AUTHOR_IS_CONNECTED_BOT_FIELD: &str = "author_is_connected_bot";
-
 impl UnifiedChatRow {
     pub fn is_from_bot(&self, configured_bot_accounts: &[String]) -> bool {
         self.badges.contains(&UserBadge::Bot)

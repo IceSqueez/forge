@@ -152,28 +152,6 @@ impl MidiClient {
             .map_err(|_| MidiError::SupervisorUnavailable)?
             .map_err(|_| MidiError::SupervisorUnavailable)
     }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_test() -> (Arc<Self>, mpsc::Receiver<SupervisorCommand>) {
-        use crate::testing::MockMidiBackend;
-        use forge_events::test_support::NullPublisher;
-
-        let (control_tx, control_rx) = mpsc::channel::<SupervisorCommand>(CONTROL_CAPACITY);
-        let (health_tx, health_state) = make_health_state();
-        let client = Arc::new(Self {
-            id: crate::MIDI_INTEGRATION.id,
-            backend: Arc::new(MockMidiBackend::new(vec![], vec![])),
-            publisher: Arc::new(NullPublisher),
-            health_state,
-            health_tx,
-            content_state: make_content_state(),
-            enabled: Arc::new(AtomicBool::new(true)),
-            control_tx,
-            monitor_tx: make_monitor_state(),
-            tasks: TaskOwner::new(),
-        });
-        (client, control_rx)
-    }
 }
 
 #[cfg(test)]

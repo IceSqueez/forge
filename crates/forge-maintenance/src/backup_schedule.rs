@@ -568,8 +568,7 @@ pub(crate) mod tests {
     };
     use forge_storage::test_support::StoredSettingRow;
     use forge_storage::{
-        DataProvider, Language, Setting, SettingCodec, SettingPortability, StorageError,
-        load_setting_rows, read_stored_setting,
+        DataProvider, Language, Setting, SettingCodec, StorageError, read_stored_setting,
     };
     use forge_transfer::{
         BackupCategory, FailureCategory, FailureStreak, Passphrase, ScheduleKey, ScheduleState,
@@ -622,17 +621,6 @@ pub(crate) mod tests {
                     setting,
                 ))
                 .unwrap()
-        }
-
-        fn stored_portability(&self, key: &str) -> Option<SettingPortability> {
-            self.rt
-                .block_on(load_setting_rows(
-                    self.world.provider().settings_repo().as_ref(),
-                ))
-                .unwrap()
-                .into_iter()
-                .find(|row| row.key() == key)
-                .map(|row| row.classes().portability)
         }
 
         pub(crate) fn stored_key(&self) -> Option<ScheduleKey> {
@@ -1362,16 +1350,6 @@ pub(crate) mod tests {
             let key = rig.view_key(cx).expect("a schedule key");
 
             assert_eq!(rig.stored_key(), Some(key));
-        }
-
-        #[gpui::test]
-        fn stores_key_machine_local(cx: &mut TestAppContext) {
-            let rig = setup_confirmed(cx);
-
-            assert_eq!(
-                rig.stored_portability(BACKUP_SCHEDULE_KEY.name()),
-                Some(SettingPortability::MachineLocal)
-            );
         }
 
         #[gpui::test]

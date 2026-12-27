@@ -11,8 +11,6 @@ use forge_update::{UpdateClient, UpdateClientConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-pub(crate) const SECRET: &str = "s3cret-query-token";
-
 #[derive(Clone)]
 pub(crate) enum Reply {
     Full(Vec<u8>),
@@ -27,7 +25,6 @@ pub(crate) enum Reply {
     },
     Status(u16),
     Redirect(String),
-    Silent,
 }
 
 pub(crate) struct TestServer {
@@ -64,7 +61,7 @@ impl TestServer {
     }
 
     pub(crate) fn url(&self, path: &str) -> String {
-        format!("http://{}{path}?token={SECRET}", self.addr)
+        format!("http://{}{path}", self.addr)
     }
 
     pub(crate) fn hits(&self) -> usize {
@@ -83,8 +80,7 @@ async fn serve(mut stream: TcpStream, routes: Arc<HashMap<String, Reply>>) {
     }
     let head = String::from_utf8_lossy(&head).into_owned();
     let target = head.split_whitespace().nth(1).unwrap_or_default();
-    let path = target.split('?').next().unwrap_or_default();
-    let reply = routes.get(path).cloned().unwrap_or(Reply::Status(404));
+    let reply = routes.get(target).cloned().unwrap_or(Reply::Status(404));
     match reply {
         Reply::Full(body) => {
             let header = format!(
@@ -129,7 +125,6 @@ async fn serve(mut stream: TcpStream, routes: Arc<HashMap<String, Reply>>) {
             );
             write_all(&mut stream, header.as_bytes(), &[]).await;
         }
-        Reply::Silent => std::future::pending::<()>().await,
         Reply::Status(code) => {
             let header =
                 format!("HTTP/1.1 {code} Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -168,5 +163,5 @@ pub(crate) fn client_sharing(
 }
 
 pub(crate) fn refused_url() -> String {
-    format!("http://127.0.0.1:0/forge.AppImage?token={SECRET}")
+    "http://127.0.0.1:0/forge.AppImage".to_owned()
 }

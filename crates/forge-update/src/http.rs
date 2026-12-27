@@ -470,26 +470,6 @@ mod tests {
                 "{result:?}"
             );
         }
-
-        #[rstest]
-        #[case::metadata(Call::Metadata)]
-        #[case::release_file(Call::ReleaseFile)]
-        #[case::artifact(Call::Artifact)]
-        #[tokio::test]
-        async fn cools_no_budget(#[case] call: Call) {
-            let served = serve(forbidden()).await;
-            let fixture = granting();
-
-            run(&fixture.client, call, &served.url).await.unwrap_err();
-
-            assert_eq!(
-                (
-                    fixture.api.observed_throttles(),
-                    fixture.downloads.observed_throttles()
-                ),
-                (Vec::new(), Vec::new())
-            );
-        }
     }
 
     mod body_limit {

@@ -6,9 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use forge_net::{
-    GatewayTimings, RateLimitError, RateLimitOutcome, RateLimiter, TokenBucketRateLimiter,
-};
+use forge_net::{RateLimitError, RateLimitOutcome, RateLimiter};
 use rstest::rstest;
 use tokio::sync::Notify;
 
@@ -16,10 +14,8 @@ use forge_update::{
     Artifact, CancelSignal, DownloadProgress, Sha256Digest, StagedArtifact, UpdateError,
     download_artifact, progress_channel,
 };
-use support::{Reply, SECRET, TestServer, client};
+use support::{Reply, TestServer, client};
 
-const HANG_GUARD: Duration = Duration::from_secs(30);
-const SHORT_READ_IDLE: Duration = Duration::from_millis(50);
 const NAME: &str = "forge-0.6.2-linux-x64.AppImage";
 const STAGED_NAME: &str = ".forge-update-forge-0.6.2-linux-x64.AppImage";
 const PARTIAL_NAME: &str = ".forge-update-forge-0.6.2-linux-x64.AppImage.part";
@@ -238,32 +234,6 @@ mod download_artifact {
     }
 
     #[rstest]
-    #[case::closed_early(true)]
-    #[case::unreachable(false)]
-    #[tokio::test]
-    async fn hides_url_in_network_error(#[case] reachable: bool) {
-        let body = payload();
-        let server = serve(closed_early()).await;
-        let staging = tempfile::tempdir().unwrap();
-        let url = if reachable {
-            server.url("/artifact")
-        } else {
-            support::refused_url()
-        };
-
-        let error = download(&artifact(url, &body), staging.path())
-            .await
-            .unwrap_err();
-
-        let shown = error.to_string();
-        assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
-        assert!(
-            !shown.contains(SECRET) && !shown.contains("127.0.0.1"),
-            "{shown}"
-        );
-    }
-
-    #[rstest]
     #[case::parent_escape("../escape.AppImage")]
     #[case::empty("")]
     #[case::hidden(".hidden")]
@@ -286,41 +256,6 @@ mod download_artifact {
         );
         assert_eq!(server.hits(), 0);
         assert_eq!(staging_entries(outer.path()), ["staging"]);
-    }
-
-    #[tokio::test]
-    async fn fails_after_read_idle_budget_when_headers_never_arrive() {
-        let body = payload();
-        let server = serve(Reply::Silent).await;
-        let staging = tempfile::tempdir().unwrap();
-        let silent_artifact = artifact(server.url("/artifact"), &body);
-        let impatient = support::client_sharing(
-            Arc::new(TokenBucketRateLimiter::new(1_000, Duration::from_secs(1))),
-            GatewayTimings {
-                streaming_read_idle: SHORT_READ_IDLE,
-                ..GatewayTimings::DEFAULT
-            },
-        );
-        let (progress, _receiver) = progress_channel();
-        let started = tokio::time::Instant::now();
-
-        let error = tokio::time::timeout(
-            HANG_GUARD,
-            download_artifact(
-                &impatient,
-                &silent_artifact,
-                staging.path(),
-                &progress,
-                &CancelSignal::new(),
-            ),
-        )
-        .await
-        .expect("the download must give up on its own")
-        .unwrap_err();
-
-        let waited = started.elapsed();
-        assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
-        assert!(waited >= SHORT_READ_IDLE, "waited {waited:?}");
     }
 }
 

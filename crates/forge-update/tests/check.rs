@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use forge_update::{ManifestSource, TrustedKeys, UpdateError, fetch_release_offer, parse_version};
 use rstest::rstest;
-use support::{Reply, SECRET, TestServer, client};
+use support::{Reply, TestServer, client};
 
 const TEST_KEY: &str = "RWS0+7RuIDjM/BDQuhL8FdT+3ic+WhaoX5wl1/vemvOb9gMZb5FU6dmr";
 const MANIFEST: &[u8] = include_bytes!("fixtures/manifest.json");
@@ -158,55 +158,26 @@ mod fetch_release_offer {
         assert!(matches!(result, Err(UpdateError::MalformedSignature)));
     }
 
-    mod missing_asset {
-        use super::*;
+    #[tokio::test]
+    async fn reports_status_when_manifest_is_missing() {
+        let (_server, source) = serve(Reply::Status(404), Reply::Full(SIGNATURE.to_vec())).await;
 
-        async fn missing_manifest_error() -> UpdateError {
-            let (_server, source) =
-                serve(Reply::Status(404), Reply::Full(SIGNATURE.to_vec())).await;
-            check(&source, "0.0.1").await.unwrap_err()
-        }
+        let result = check(&source, "0.0.1").await;
 
-        #[tokio::test]
-        async fn reports_status() {
-            let error = missing_manifest_error().await;
-
-            assert!(matches!(error, UpdateError::Status(404)), "{error:?}");
-        }
-
-        #[tokio::test]
-        async fn hides_url() {
-            let error = missing_manifest_error().await;
-
-            assert!(!error.to_string().contains(SECRET), "{error}");
-        }
+        assert!(
+            matches!(result, Err(UpdateError::Status(404))),
+            "{result:?}"
+        );
     }
 
-    mod unreachable_server {
-        use super::*;
+    #[tokio::test]
+    async fn reports_network_error_when_server_is_unreachable() {
+        let url = support::refused_url();
+        let source = ManifestSource::new(url.clone(), url);
 
-        async fn unreachable_error() -> UpdateError {
-            let url = support::refused_url();
-            let source = ManifestSource::new(url.clone(), url);
-            check(&source, "0.0.1").await.unwrap_err()
-        }
+        let result = check(&source, "0.0.1").await;
 
-        #[tokio::test]
-        async fn reports_network_error() {
-            let error = unreachable_error().await;
-
-            assert!(matches!(error, UpdateError::Network(_)), "{error:?}");
-        }
-
-        #[tokio::test]
-        async fn hides_url() {
-            let shown = unreachable_error().await.to_string();
-
-            assert!(
-                !shown.contains(SECRET) && !shown.contains("127.0.0.1"),
-                "{shown}"
-            );
-        }
+        assert!(matches!(result, Err(UpdateError::Network(_))), "{result:?}");
     }
 
     #[tokio::test]

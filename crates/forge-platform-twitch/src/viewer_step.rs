@@ -58,6 +58,82 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
 mod tests {
     use super::*;
     use rstest::rstest;
+    use std::collections::BTreeMap;
+
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
+    fn config(entries: &[(&str, Variant)]) -> BTreeMap<String, Variant> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
+
+    fn step_of(
+        viewer_id: Option<&str>,
+        action: &ViewerAction,
+    ) -> Option<(&'static str, BTreeMap<String, Variant>)> {
+        let viewer = ViewerRef {
+            name: "alice",
+            viewer_id,
+        };
+        viewer_step(viewer, action).map(|step| (step.kind_id, step.config))
+    }
+
+    mod step {
+        use super::*;
+
+        #[rstest]
+        #[case::shoutout(
+            ViewerAction::Shoutout,
+            "twitch.channel.send_shoutout",
+            config(&[("to_broadcaster_id", text("1001"))])
+        )]
+        #[case::whisper(
+            ViewerAction::Whisper("hi there".to_owned()),
+            "twitch.chat.send_whisper",
+            config(&[("to_user_id", text("1001")), ("message", text("hi there"))])
+        )]
+        #[case::timeout(
+            ViewerAction::Timeout { seconds: 600 },
+            "twitch.moderation.timeout_user",
+            config(&[("target_user_id", text("1001")), ("duration_seconds", Variant::Int(600))])
+        )]
+        #[case::ban(
+            ViewerAction::Ban,
+            "twitch.moderation.ban_user",
+            config(&[("target_user_id", text("1001"))])
+        )]
+        #[case::unban(
+            ViewerAction::Unban,
+            "twitch.moderation.unban_user",
+            config(&[("target_user_id", text("1001"))])
+        )]
+        fn targets_viewer_by_user_id(
+            #[case] action: ViewerAction,
+            #[case] kind: &str,
+            #[case] expected: BTreeMap<String, Variant>,
+        ) {
+            assert_eq!(step_of(Some("1001"), &action), Some((kind, expected)));
+        }
+
+        #[rstest]
+        fn absent_without_user_id(
+            #[values(None, Some(""), Some("  "))] viewer_id: Option<&str>,
+            #[values(
+                ViewerAction::Shoutout,
+                ViewerAction::Whisper("hi".to_owned()),
+                ViewerAction::Timeout { seconds: 600 },
+                ViewerAction::Ban,
+                ViewerAction::Unban
+            )]
+            action: ViewerAction,
+        ) {
+            assert_eq!(step_of(viewer_id, &action), None);
+        }
+    }
 
     mod timeout {
         use super::*;

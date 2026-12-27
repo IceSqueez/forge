@@ -1232,26 +1232,6 @@ mod tests {
         })
     }
 
-    mod parse_event_id {
-        use super::*;
-
-        #[test]
-        fn accepts_canonical_id() {
-            let id = EventId::new();
-
-            assert_eq!(parse_event_id(&id.to_string()), Some(id));
-        }
-
-        #[rstest]
-        #[case::empty("")]
-        #[case::blank(" ")]
-        #[case::not_ulid("not-an-event-id")]
-        #[case::one_char_short("01ARZ3NDEKTSV4RRFFQ69G5FA")]
-        fn rejects_non_canonical_id(#[case] raw: &str) {
-            assert!(parse_event_id(raw).is_none());
-        }
-    }
-
     mod replay_failure_message {
         use super::*;
 

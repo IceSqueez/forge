@@ -1062,11 +1062,9 @@ mod tests {
 
             stored.rows.lock().unwrap().push(entry(SCORE));
             publish(&rt, &bus, global_set());
+            settle_persist(cx, &rt);
 
-            pump_until(&rt, || {
-                cx.run_until_parked();
-                shown(cx, &globals, SCORE)
-            });
+            assert!(shown(cx, &globals, SCORE));
         }
 
         #[gpui::test]
@@ -1215,11 +1213,9 @@ mod tests {
                     cx,
                 );
             });
+            settle_persist(cx, &rt);
 
-            pump_until(&rt, || {
-                cx.run_until_parked();
-                errors(cx) == 1
-            });
+            assert_eq!(errors(cx), 1);
         }
 
         #[gpui::test]
@@ -1243,11 +1239,9 @@ mod tests {
                     cx,
                 );
             });
+            settle_persist(cx, &rt);
 
-            pump_until(&rt, || {
-                cx.run_until_parked();
-                shown(cx, &globals, SCORE)
-            });
+            assert!(shown(cx, &globals, SCORE));
         }
     }
 
@@ -1278,11 +1272,9 @@ mod tests {
                 !shown(cx, &globals, SCORE)
             });
             press_undo(cx);
+            settle_persist(cx, &rt);
 
-            pump_until(&rt, || {
-                cx.run_until_parked();
-                shown(cx, &globals, SCORE)
-            });
+            assert!(shown(cx, &globals, SCORE));
         }
     }
 

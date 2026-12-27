@@ -64,28 +64,4 @@ mod tests {
     fn takes_sends_by_content_feed(#[case] kind_id: &str, #[case] expected: bool) {
         assert_eq!(schema().takes_sends(kind_id), expected);
     }
-
-    #[test]
-    fn fields_for_resolves_kind_through_identity() {
-        let schema = schema().with_identities(HashMap::from([(
-            "Big alert".to_owned(),
-            "overlay.alert".to_owned(),
-        )]));
-        let alert = schema
-            .kinds
-            .get("overlay.alert")
-            .expect("alert kind registered");
-        let expected: Vec<String> = content_fields(alert)
-            .iter()
-            .map(|field| field.key().to_owned())
-            .collect();
-
-        let offered: Vec<String> = schema
-            .fields_for(CONTENT_SCHEMA_KEY, " Big alert ")
-            .iter()
-            .map(|field| field.key().to_owned())
-            .collect();
-
-        assert_eq!(offered, expected);
-    }
 }

@@ -111,4 +111,38 @@ mod tests {
             assert_eq!(offered, expected);
         }
     }
+
+    mod content_schema_by_identity {
+        use super::*;
+
+        fn keys(fields: &[FormField]) -> Vec<String> {
+            fields.iter().map(|field| field.key().to_owned()).collect()
+        }
+
+        fn offered(schema_key: &str, selector_value: &str) -> Vec<String> {
+            let mut kinds = OverlayKindRegistry::new();
+            register_builtin_kinds(&mut kinds).unwrap();
+            let schema = ContentSchemaByIdentity::new(
+                &kinds,
+                [("Big alert".to_owned(), "overlay.alert".to_owned())],
+            );
+            keys(&schema.fields_for(schema_key, selector_value))
+        }
+
+        #[test]
+        fn trimmed_identity_offers_fields_of_its_kind() {
+            let mut kinds = OverlayKindRegistry::new();
+            register_builtin_kinds(&mut kinds).unwrap();
+            let alert = keys(&content_fields(kinds.get("overlay.alert").unwrap()));
+
+            assert_eq!(offered(CONTENT_SCHEMA_KEY, " Big alert "), alert);
+        }
+
+        #[rstest]
+        #[case::other_schema_key("other.schema", "Big alert")]
+        #[case::unknown_identity(CONTENT_SCHEMA_KEY, "Small alert")]
+        fn offers_nothing(#[case] schema_key: &str, #[case] selector_value: &str) {
+            assert!(offered(schema_key, selector_value).is_empty());
+        }
+    }
 }

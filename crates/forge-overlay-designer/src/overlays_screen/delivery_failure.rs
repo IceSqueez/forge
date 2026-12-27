@@ -42,3 +42,58 @@ pub(crate) fn delivery_failure(error: OverlayDeliveryError) -> RepoFailure {
 pub(crate) fn overlay_failure(error: &OverlayError) -> RepoFailure {
     RepoFailure::shown(MessageRef::new(VALUE_REJECTED), error)
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_overlay::OverlayError;
+    use forge_overlay_delivery::OverlayDeliveryError;
+    use forge_storage::{Language, OverlayId, StorageError};
+    use rstest::rstest;
+
+    use super::delivery_failure;
+    use crate::test_support::{FORMAT_ISOLATES, install_language};
+
+    const OPERATION: &str = "The operation failed. Details are in the log.";
+    const GONE: &str = "This item no longer exists. Reload the screen and try again.";
+    const REJECTED: &str = "This value was not accepted. Check it and try again.";
+    const STORAGE_FAILED: &str = "forge could not read or write its data. Details are in the log.";
+
+    fn overlay_id() -> OverlayId {
+        OverlayId::new("overlay-1")
+    }
+
+    #[rstest]
+    #[case::storage(
+        OverlayDeliveryError::Storage(StorageError::Connection { reason: "database is locked".to_owned() }),
+        STORAGE_FAILED
+    )]
+    #[case::unknown_latest_slot(OverlayDeliveryError::UnknownLatestSlot("follower".to_owned()), GONE)]
+    #[case::unknown_overlay(OverlayDeliveryError::UnknownOverlay(overlay_id()), GONE)]
+    #[case::unavailable_kind(
+        OverlayDeliveryError::UnavailableOverlayKind { id: overlay_id(), kind_id: "alert".to_owned() },
+        "This overlay needs the type alert, which this version of forge does not have."
+    )]
+    #[case::overlay(
+        OverlayDeliveryError::Overlay(OverlayError::UnknownKind("alert".to_owned())),
+        REJECTED
+    )]
+    #[case::file_work_interrupted(OverlayDeliveryError::FileWorkInterrupted, OPERATION)]
+    #[case::show_queue_full(
+        OverlayDeliveryError::ShowQueueFull { id: overlay_id(), capacity: 8 },
+        "This overlay already has 8 shows waiting, so this one was not queued."
+    )]
+    #[case::slot_bound(
+        OverlayDeliveryError::SlotBound(overlay_id()),
+        "This overlay shows a latest value and takes no content from actions."
+    )]
+    fn shows_fixed_message_for_each_delivery_error(
+        #[case] error: OverlayDeliveryError,
+        #[case] expected: &str,
+    ) {
+        install_language(Language::En);
+
+        let shown = delivery_failure(error).text().replace(FORMAT_ISOLATES, "");
+
+        assert_eq!(shown, expected);
+    }
+}

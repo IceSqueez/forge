@@ -42,6 +42,7 @@ test-support = []
 
 [dev-dependencies]
 async-trait = { workspace = true }
+rstest = { workspace = true }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-form-kit = { path = "../forge-form-kit", features = ["test-support"] }

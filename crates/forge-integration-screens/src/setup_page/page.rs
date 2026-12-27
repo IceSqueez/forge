@@ -1,21 +1,13 @@
-use forge_components::FONT_FIELD;
-use forge_components::FONT_LABEL;
-use forge_components::FONT_META;
-use forge_components::OverflowRevealingFocus;
-use forge_components::Spacing;
-use forge_components::design_rems;
-use forge_components::spacing;
 use forge_components::{
-    ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_MD, FONT_XS, ForgePalette,
-    Icon, Radius, grow_cell, icon, page_frame, radius, scaled, status_dot, tr,
+    ActivePresentation, BORDER_THIN, BreadcrumbCrumb, Density, FONT_FIELD, FONT_LABEL, FONT_MD,
+    FONT_META, FONT_XS, ForgePalette, Icon, OverflowRevealingFocus, Radius, Spacing, design_rems,
+    grow_cell, icon, page_frame, radius, scaled, spacing, status_dot, tr,
 };
+use forge_platform_core::{SetupFragment, SetupFragmentTone, SetupGuide};
+use forge_ui_base::user_text_string;
 use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Context, EventEmitter, FontWeight, Pixels, Rems, Rgba,
-    SharedString, div, prelude::*, px,
+    AnyElement, App, ElementId, FontWeight, Pixels, Rems, Rgba, SharedString, div, prelude::*, px,
 };
-
-use forge_ui_base::NavRequested;
-use forge_ui_base::Screen;
 
 const BODY_PAD_V: Pixels = px(18.0);
 const BODY_PAD_H: Pixels = px(22.0);
@@ -48,67 +40,56 @@ const HEADER_STATUS_SIZE: Rems = FONT_LABEL;
 const LEFT_COLUMN_GROW: f32 = 10.0;
 const RIGHT_COLUMN_GROW: f32 = 12.0;
 
-pub(crate) type GuideStep = Vec<Vec<AnyElement>>;
-
-pub(crate) struct ConnectPage {
-    pub(crate) scroll_id: &'static str,
-    pub(crate) crumb_id: &'static str,
-    pub(crate) hero_glyph: Icon,
-    pub(crate) hero_tint: Rgba,
-    pub(crate) step_number_tint: Rgba,
-    pub(crate) title: String,
-    pub(crate) subtitle: String,
-    pub(crate) guide_title: String,
-    pub(crate) guide_intro: String,
-    pub(crate) settings_title: String,
-    pub(crate) steps: Vec<GuideStep>,
-    pub(crate) form: AnyView,
+pub(super) enum HeroMark {
+    Glyph(Icon),
+    Letter(&'static str),
 }
 
-impl ConnectPage {
-    pub(crate) fn render<V: EventEmitter<NavRequested>>(
-        self,
-        palette: &ForgePalette,
-        density: Density,
-        cx: &mut Context<V>,
-    ) -> impl IntoElement + use<V> {
-        let title = self.title;
+pub(super) struct Hero {
+    pub(super) mark: HeroMark,
+    pub(super) tint: Rgba,
+    pub(super) title: String,
+    pub(super) subtitle: String,
+}
+
+pub(super) struct SetupChrome {
+    pub(super) scroll_id: ElementId,
+    pub(super) crumbs: Vec<BreadcrumbCrumb>,
+    pub(super) shows_not_connected: bool,
+    pub(super) hero: Hero,
+    pub(super) guide: Option<(SetupGuide, Rgba)>,
+    pub(super) form: AnyElement,
+}
+
+impl SetupChrome {
+    pub(super) fn render(self, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
+        let settings = settings_card(self.form, palette, density, cx);
         let columns = div()
             .w_full()
             .flex()
             .items_stretch()
             .gap(scaled(COLUMN_GAP, density))
-            .mb(scaled(SECTION_GAP, density))
-            .child(grow_cell(
-                guide_card(
-                    self.guide_title,
-                    self.guide_intro,
-                    self.steps,
-                    self.step_number_tint,
-                    palette,
-                    density,
-                    cx,
-                ),
-                LEFT_COLUMN_GROW,
-            ))
-            .child(grow_cell(
-                settings_card(self.settings_title, self.form, palette, density, cx),
-                RIGHT_COLUMN_GROW,
-            ));
+            .mb(scaled(SECTION_GAP, density));
+        let columns = match self.guide {
+            Some((guide, number_tint)) => columns
+                .child(grow_cell(
+                    guide_card(&guide, number_tint, palette, density, cx),
+                    LEFT_COLUMN_GROW,
+                ))
+                .child(grow_cell(settings, RIGHT_COLUMN_GROW)),
+            None => columns.child(grow_cell(settings, RIGHT_COLUMN_GROW)),
+        };
 
         let body = div()
             .w_full()
             .flex()
             .flex_col()
-            .child(div().w_full().mb(scaled(SECTION_GAP, density)).child(hero(
-                self.hero_glyph,
-                self.hero_tint,
-                title.clone(),
-                self.subtitle,
-                palette,
-                density,
-                cx,
-            )))
+            .child(
+                div()
+                    .w_full()
+                    .mb(scaled(SECTION_GAP, density))
+                    .child(hero(self.hero, palette, density, cx)),
+            )
             .child(columns);
 
         let scroll = div()
@@ -124,46 +105,27 @@ impl ConnectPage {
                     .child(body),
             );
 
-        page_frame(
-            vec![
-                BreadcrumbCrumb::link(
-                    tr!("integrations_breadcrumb"),
-                    self.crumb_id,
-                    cx.listener(|_, _: &ClickEvent, _, cx| {
-                        cx.emit(NavRequested(Screen::Integrations(None)))
-                    }),
-                ),
-                BreadcrumbCrumb::leaf(title),
-            ],
-            palette,
-        )
-        .density(density)
-        .header_right(header_status(palette, density, cx))
-        .body(scroll)
+        let frame = page_frame(self.crumbs, palette).density(density);
+        let frame = if self.shows_not_connected {
+            frame.header_right(header_status(palette, density, cx))
+        } else {
+            frame
+        };
+        frame.body(scroll).into_any_element()
     }
 }
 
-pub(crate) fn fragment(text: impl Into<SharedString>, tint: Rgba, cx: &App) -> Vec<AnyElement> {
-    words(text, tint, cx.body_family())
-}
-
-pub(crate) fn mono_fragment(
-    text: impl Into<SharedString>,
-    tint: Rgba,
-    cx: &App,
-) -> Vec<AnyElement> {
-    words(text, tint, cx.mono_family())
-}
-
-fn hero(
-    glyph: Icon,
-    tint: Rgba,
-    title: String,
-    subtitle: String,
-    palette: &ForgePalette,
-    density: Density,
-    cx: &App,
-) -> AnyElement {
+fn hero(hero: Hero, palette: &ForgePalette, density: Density, cx: &App) -> AnyElement {
+    let mark = match hero.mark {
+        HeroMark::Glyph(glyph) => icon(glyph, HERO_GLYPH, hero.tint).into_any_element(),
+        HeroMark::Letter(letter) => div()
+            .font_family(cx.body_family())
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(HERO_GLYPH)
+            .text_color(hero.tint)
+            .child(letter)
+            .into_any_element(),
+    };
     let tile = div()
         .flex_none()
         .size(HERO_TILE)
@@ -172,7 +134,7 @@ fn hero(
         .justify_center()
         .rounded(HERO_TILE_RADIUS)
         .bg(palette.surface_overlay)
-        .child(icon(glyph, HERO_GLYPH, tint));
+        .child(mark);
 
     let text = div()
         .flex_1()
@@ -186,14 +148,14 @@ fn hero(
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(FONT_MD)
                 .text_color(palette.text_primary)
-                .child(title),
+                .child(hero.title),
         )
         .child(
             div()
                 .font_family(cx.body_family())
                 .text_size(FONT_XS)
                 .text_color(palette.text_muted)
-                .child(subtitle),
+                .child(hero.subtitle),
         );
 
     card_shell(palette)
@@ -208,20 +170,21 @@ fn hero(
 }
 
 fn guide_card(
-    title: String,
-    intro: String,
-    steps: Vec<GuideStep>,
+    guide: &SetupGuide,
     number_tint: Rgba,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
 ) -> AnyElement {
-    let count = steps.len();
-    let rows = steps.into_iter().enumerate().map(|(index, parts)| {
+    let count = guide.steps.len();
+    let rows = guide.steps.iter().enumerate().map(|(index, step)| {
         let number = index + 1;
         step_row(
             SharedString::from(format!("{number}.")),
-            parts,
+            step.fragments
+                .iter()
+                .flat_map(|fragment| fragment_words(fragment, palette, cx))
+                .collect(),
             number == count,
             number_tint,
             palette,
@@ -236,7 +199,7 @@ fn guide_card(
         .text_color(palette.text_muted)
         .line_height(INTRO_LINE_HEIGHT)
         .mb(scaled(SECTION_GAP, density))
-        .child(intro);
+        .child(user_text_string(&guide.intro));
 
     let body = div()
         .w_full()
@@ -252,7 +215,7 @@ fn guide_card(
         .child(card_header(
             Icon::InfoCircle,
             palette.info,
-            title,
+            tr!("integration_setup_guide_title"),
             palette,
             density,
             cx,
@@ -262,8 +225,7 @@ fn guide_card(
 }
 
 fn settings_card(
-    title: String,
-    form: AnyView,
+    form: AnyElement,
     palette: &ForgePalette,
     density: Density,
     cx: &App,
@@ -281,7 +243,7 @@ fn settings_card(
         .child(card_header(
             Icon::Plug,
             palette.success,
-            title,
+            tr!("integration_setup_settings_title"),
             palette,
             density,
             cx,
@@ -306,7 +268,7 @@ fn header_status(palette: &ForgePalette, density: Density, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
-fn card_shell(palette: &ForgePalette) -> gpui::Div {
+pub(super) fn card_shell(palette: &ForgePalette) -> gpui::Div {
     div()
         .w_full()
         .rounded(radius(Radius::Md))
@@ -343,9 +305,17 @@ fn card_header(
         )
 }
 
-fn words(text: impl Into<SharedString>, tint: Rgba, family: SharedString) -> Vec<AnyElement> {
-    let text: SharedString = text.into();
-    text.split_whitespace()
+fn fragment_words(fragment: &SetupFragment, palette: &ForgePalette, cx: &App) -> Vec<AnyElement> {
+    let (tint, family) = match fragment.tone {
+        SetupFragmentTone::Plain => (palette.text_primary, cx.body_family()),
+        SetupFragmentTone::Path => (palette.text_muted, cx.body_family()),
+        SetupFragmentTone::Control => (palette.success, cx.body_family()),
+        SetupFragmentTone::Code | SetupFragmentTone::DefaultValue => {
+            (palette.text_primary, cx.mono_family())
+        }
+    };
+    user_text_string(&fragment.text)
+        .split_whitespace()
         .map(|word| {
             div()
                 .font_family(family.clone())
@@ -360,7 +330,7 @@ fn words(text: impl Into<SharedString>, tint: Rgba, family: SharedString) -> Vec
 
 fn step_row(
     number: SharedString,
-    parts: GuideStep,
+    words: Vec<AnyElement>,
     last: bool,
     number_tint: Rgba,
     palette: &ForgePalette,
@@ -374,7 +344,7 @@ fn step_row(
         .flex_row()
         .flex_wrap()
         .gap_x(spacing(Spacing::Xxs, density))
-        .children(parts.into_iter().flatten());
+        .children(words);
 
     let mut row = div()
         .w_full()

@@ -1,6 +1,5 @@
-use super::{ActiveConnect, DonationSettingsLink};
+use super::{ActiveConnect, SetupLink};
 use crate::integration_quick_actions::QuickActionSource;
-use crate::obs_settings_modal::ObsSettingsModal;
 use crate::twitch_bot_section::TwitchBotSection;
 use forge_components::Confirm;
 use forge_engine::ActionEngineHandle;
@@ -85,7 +84,7 @@ impl BuiltinPorts {
 #[derive(Default)]
 pub(super) struct SignInState {
     pub(super) connect: Option<ActiveConnect>,
-    pub(super) donation_settings: Option<DonationSettingsLink>,
+    pub(super) setup: Option<SetupLink>,
     pub(super) twitch_bot: Option<Entity<TwitchBotSection>>,
     pub(super) _twitch_bot_subs: Vec<Subscription>,
 }
@@ -131,8 +130,6 @@ pub(super) struct LiveTallies {
 #[derive(Default)]
 pub(super) struct DetailModals {
     pub(super) pending_disconnect: Confirm<()>,
-    pub(super) obs_settings_modal: Option<Entity<ObsSettingsModal>>,
-    pub(super) _obs_modal_sub: Option<Subscription>,
 }
 
 pub(super) struct DetailBackground {

@@ -1,12 +1,8 @@
 use super::IntegrationDetail;
-use crate::integration_extensions::{DetailExtension, has_extension};
-use crate::obs_credentials_form::ObsConnected;
-use crate::obs_settings_modal::{ObsSettingsModal, ObsSettingsModalEvent};
-use forge_components::focus_inside_modal;
 use forge_components::{PushToast, ToastKind, tr};
 use forge_platform_core::{ControlFailure, HeaderAction};
 use forge_ui_base::{NavRequested, Screen};
-use gpui::{Context, Entity, Window, prelude::*};
+use gpui::{Context, Window};
 
 enum ControlVerb {
     Reconnect,
@@ -29,17 +25,7 @@ impl IntegrationDetail {
             HeaderAction::Disconnect => self.request_disconnect(cx),
             HeaderAction::Reconnect => self.dispatch_control(ControlVerb::Reconnect, cx),
             HeaderAction::RefreshToken => self.dispatch_control(ControlVerb::RefreshToken, cx),
-            HeaderAction::Settings
-                if has_extension(self.ports.status.id(), DetailExtension::ObsSettingsModal) =>
-            {
-                self.open_obs_settings(window, cx)
-            }
-            HeaderAction::Settings if self.sign_in.donation_settings.is_some() => {
-                if let Some(link) = &self.sign_in.donation_settings {
-                    link.view
-                        .update(cx, |settings, cx| settings.focus_token(window, cx));
-                }
-            }
+            HeaderAction::Settings if self.has_setup() => self.open_setup_settings(window, cx),
             HeaderAction::Settings => {
                 cx.push_toast(ToastKind::Info, tr!("integration_settings_coming_soon"));
             }
@@ -51,45 +37,6 @@ impl IntegrationDetail {
             return;
         }
         self.modals.pending_disconnect.request(());
-        cx.notify();
-    }
-
-    fn open_obs_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(setup) = self.services.pre_connection.setup(self.ports.status.id()) else {
-            return;
-        };
-        let rt_handle = self.services.rt_handle.clone();
-        let modal = cx.new(|cx| ObsSettingsModal::new(rt_handle, setup, cx));
-        focus_inside_modal(window, cx, |window, cx| {
-            modal.update(cx, |m, cx| m.focus(window, cx))
-        });
-        self.modals._obs_modal_sub = Some(cx.subscribe(&modal, Self::on_obs_settings_event));
-        self.modals.obs_settings_modal = Some(modal);
-        cx.notify();
-    }
-
-    fn on_obs_settings_event(
-        &mut self,
-        _modal: Entity<ObsSettingsModal>,
-        event: &ObsSettingsModalEvent,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            ObsSettingsModalEvent::Close => self.close_obs_settings(cx),
-            ObsSettingsModalEvent::Saved => {
-                self.close_obs_settings(cx);
-                cx.emit(ObsConnected);
-            }
-            ObsSettingsModalEvent::Disconnect => {
-                self.close_obs_settings(cx);
-                self.request_disconnect(cx);
-            }
-        }
-    }
-
-    fn close_obs_settings(&mut self, cx: &mut Context<Self>) {
-        self.modals.obs_settings_modal = None;
-        self.modals._obs_modal_sub = None;
         cx.notify();
     }
 

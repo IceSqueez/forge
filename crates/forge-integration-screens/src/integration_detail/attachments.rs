@@ -1,46 +1,23 @@
-use super::{DonationSettingsLink, IntegrationDetail};
-use crate::donation_settings::{DonationSettingsLaunch, DonationSettingsView};
-use crate::integration_extensions::{DetailExtension, has_extension};
+use super::IntegrationDetail;
 use crate::twitch_bot_presence::TwitchBotPresence;
 use crate::twitch_bot_section::{StreamerSignInRequested, TwitchBotSection};
-use forge_platform_core::IntegrationSetup;
 use forge_platform_twitch::TwitchBotAccount;
 use gpui::{Context, Entity, prelude::*};
 use std::sync::Arc;
 
 impl IntegrationDetail {
-    pub fn attach_donation_settings(
-        &mut self,
-        setup: Arc<dyn IntegrationSetup>,
-        cx: &mut Context<Self>,
-    ) {
-        let id = self.ports.status.id();
-        if has_extension(id, DetailExtension::ObsSettingsModal)
-            || has_extension(id, DetailExtension::VTubeConnectForm)
-        {
-            return;
-        }
-        let launch = DonationSettingsLaunch {
-            integration: self.ports.status.id().clone(),
-            setup,
-            rt_handle: self.services.rt_handle.clone(),
-        };
-        let view = cx.new(|cx| DonationSettingsView::new(launch, cx));
-        let repaint = cx.observe(&view, |_, _, cx| cx.notify());
-        self.sign_in.donation_settings = Some(DonationSettingsLink {
-            view,
-            _repaint: repaint,
-        });
-        cx.notify();
-    }
-
     pub fn attach_twitch_bot(
         &mut self,
         bot: Arc<TwitchBotAccount>,
         presence: Entity<TwitchBotPresence>,
         cx: &mut Context<Self>,
     ) {
-        if !has_extension(self.ports.status.id(), DetailExtension::TwitchBotSection) {
+        if self
+            .services
+            .pre_connection
+            .device_code_sign_in(self.ports.status.id())
+            .is_none()
+        {
             return;
         }
         let rt_handle = self.services.rt_handle.clone();

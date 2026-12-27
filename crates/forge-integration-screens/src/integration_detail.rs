@@ -6,6 +6,7 @@ mod controls;
 mod header;
 mod row_steps;
 mod section_data;
+mod setup_link;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -18,11 +19,10 @@ use crate::builtin_sections::{
     SectionHooks, SectionRefresh, SectionStepRun, StepClick, content_sections, health_grid,
 };
 use crate::connect_flow::ConnectFlow;
-use crate::donation_settings::{DonationSettingsView, remove_confirm};
 use crate::integration_quick_actions::{
     QuickActionServices, QuickActionsPanel, QuickActionsPanelEvent,
 };
-use crate::obs_credentials_form::ObsConnected;
+use crate::setup_page::{SetupCommitted, SetupPage};
 use forge_components::OverflowRevealingFocus;
 use forge_components::{
     ActivePresentation, BreadcrumbCrumb, Density, ForgePalette, page_frame, scaled,
@@ -47,9 +47,9 @@ struct ActiveConnect {
     _subs: Vec<Subscription>,
 }
 
-struct DonationSettingsLink {
-    view: Entity<DonationSettingsView>,
-    _repaint: Subscription,
+struct SetupLink {
+    page: Entity<SetupPage>,
+    _subs: Vec<Subscription>,
 }
 
 pub struct IntegrationDetail {
@@ -72,7 +72,7 @@ const BODY_PAD_X: Pixels = px(22.0);
 pub struct IntegrationSignedOut;
 
 impl EventEmitter<NavRequested> for IntegrationDetail {}
-impl EventEmitter<ObsConnected> for IntegrationDetail {}
+impl EventEmitter<SetupCommitted> for IntegrationDetail {}
 impl EventEmitter<IntegrationSignedOut> for IntegrationDetail {}
 
 impl IntegrationDetail {
@@ -117,6 +117,7 @@ impl IntegrationDetail {
 
         this.sync_token_countdown(cx);
         this.sample_viewers();
+        this.open_setup_when_unconfigured(cx);
         if let Some(platform) = connect_platform {
             this.open_connect_flow(platform, cx);
         }
@@ -192,11 +193,6 @@ impl IntegrationDetail {
             run_step: Some(run_step),
         };
         let content = content_sections(&self.shown.sections, &hooks, palette, density, cx);
-        let donation_settings = self
-            .sign_in
-            .donation_settings
-            .as_ref()
-            .map(|link| link.view.clone());
         let twitch_bot = self.sign_in.twitch_bot.clone();
 
         div()
@@ -212,7 +208,6 @@ impl IntegrationDetail {
             .child(health)
             .child(content)
             .children(twitch_bot)
-            .children(donation_settings)
             .child(self.quick.clone())
             .into_any_element()
     }
@@ -240,6 +235,22 @@ impl Render for IntegrationDetail {
         let palette = cx.palette();
         let density = cx.density();
 
+        let disconnect_overlay = self
+            .modals
+            .pending_disconnect
+            .is_pending()
+            .then(|| self.disconnect_overlay(&palette, cx));
+
+        if let Some(setup) = &self.sign_in.setup {
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(palette.base)
+                .child(setup.page.clone())
+                .children(disconnect_overlay);
+        }
+
         let body = match &self.sign_in.connect {
             Some(connect) => self.connect_body(connect, density, cx),
             None => self.detail_body(&palette, density, cx),
@@ -257,17 +268,6 @@ impl Render for IntegrationDetail {
                     .px(scaled(BODY_PAD_X, density))
                     .child(body),
             );
-
-        let donation_remove_confirm = self
-            .sign_in
-            .donation_settings
-            .as_ref()
-            .and_then(|link| remove_confirm(&link.view, &palette, cx));
-        let disconnect_overlay = self
-            .modals
-            .pending_disconnect
-            .is_pending()
-            .then(|| self.disconnect_overlay(&palette, cx));
 
         let ancestor_crumb = hub_crumb(
             declaration_of(self.ports.status.id()).map(|declaration| declaration.category),
@@ -298,9 +298,7 @@ impl Render for IntegrationDetail {
             .bg(palette.base)
             .child(frame)
             .children(disconnect_overlay)
-            .children(donation_remove_confirm)
             .children(quick_layers)
-            .children(self.modals.obs_settings_modal.clone())
             .children(history_layer)
     }
 }

@@ -193,11 +193,7 @@ impl IntegrationDetail {
         let (accent, glyph, title, detail): (Rgba, Icon, String, String) =
             match self.shown.connection {
                 ConnectionState::Connected => return None,
-                ConnectionState::Disconnected
-                    if self.sign_in.donation_settings.is_some() || recovery_pending =>
-                {
-                    return None;
-                }
+                ConnectionState::Disconnected if recovery_pending => return None,
                 ConnectionState::Connecting => (
                     palette.info,
                     Icon::Refresh,

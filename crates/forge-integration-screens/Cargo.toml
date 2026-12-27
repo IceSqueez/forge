@@ -20,7 +20,6 @@ forge-form-kit = { path = "../forge-form-kit" }
 forge-host = { path = "../forge-host" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
 forge-integration-presence = { path = "../forge-integration-presence" }
-forge-obs = { path = "../forge-obs" }
 forge-platform-core = { path = "../forge-platform-core" }
 forge-platform-twitch = { path = "../forge-platform-twitch" }
 forge-registry = { path = "../forge-registry" }
@@ -28,7 +27,6 @@ forge-run-kit = { path = "../forge-run-kit" }
 forge-storage = { path = "../forge-storage" }
 forge-types = { path = "../forge-types" }
 forge-ui-base = { path = "../forge-ui-base" }
-forge-vtube = { path = "../forge-vtube" }
 futures-util = { workspace = true }
 gpui = { workspace = true }
 time = { workspace = true }
@@ -50,11 +48,13 @@ forge-integration-lifecycle = { path = "../forge-integration-lifecycle", feature
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
 forge-monobank = { path = "../forge-monobank" }
 forge-net = { path = "../forge-net" }
+forge-obs = { path = "../forge-obs" }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-storage = { path = "../forge-storage", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+forge-vtube = { path = "../forge-vtube" }
 gpui = { workspace = true, features = ["test-support"] }
 rstest = { workspace = true }
 serde_json = { workspace = true }

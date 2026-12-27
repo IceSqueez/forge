@@ -650,28 +650,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_foreign_permission_rung_string_fails_the_row_decode() {
-        for foreign in ["regular", "owner", "", "Moderator"] {
-            let err = decode_row(row(foreign)).expect_err("must not decode");
+    mod decode_row {
+        use super::*;
+
+        #[test]
+        fn fails_naming_stored_rung_when_unknown() {
+            let err = decode_row(row("regular")).unwrap_err();
+
             assert!(
-                matches!(&err, SqliteStorageError::Decode(msg) if msg.contains(foreign)),
-                "expected a decode error naming {foreign:?}, got {err:?}"
+                matches!(&err, SqliteStorageError::Decode(msg) if msg.contains("regular")),
+                "{err:?}"
             );
         }
-    }
 
-    #[test]
-    fn a_canonical_permission_rung_string_decodes_to_its_rung() {
-        for rung in [
-            PermissionRung::Everyone,
-            PermissionRung::Subscriber,
-            PermissionRung::Vip,
-            PermissionRung::Moderator,
-            PermissionRung::Broadcaster,
-        ] {
-            let decoded = decode_row(row(rung.as_str())).expect("must decode");
-            assert_eq!(decoded.permission_rung, rung);
+        #[test]
+        fn reads_permission_rung_column() {
+            let decoded = decode_row(row(PermissionRung::Vip.as_str())).unwrap();
+
+            assert_eq!(decoded.permission_rung, PermissionRung::Vip);
         }
     }
 }

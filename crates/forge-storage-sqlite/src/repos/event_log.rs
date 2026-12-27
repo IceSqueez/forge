@@ -273,114 +273,16 @@ mod tests {
         ev
     }
 
-    #[tokio::test]
-    async fn recent_since_none_returns_newest_first() {
-        let repo = make_repo().await;
-        let events: Vec<Event> = (0..5)
-            .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
-            .collect();
-        for ev in &events {
+    async fn insert_each(repo: &SqliteEventLogRepo, events: &[Event]) {
+        for ev in events {
             repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
                 .await
                 .unwrap();
         }
-        let result = repo.recent_since(3, None).await.unwrap();
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].id, events[4].id);
-        assert_eq!(result[1].id, events[3].id);
-        assert_eq!(result[2].id, events[2].id);
     }
 
-    #[tokio::test]
-    async fn recent_since_anchor_returns_events_after() {
-        let repo = make_repo().await;
-        let events: Vec<Event> = (0..5)
-            .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
-            .collect();
-        for ev in &events {
-            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
-                .await
-                .unwrap();
-        }
-        let anchor_id = events[2].id;
-        let result = repo.recent_since(100, Some(anchor_id)).await.unwrap();
-        assert_eq!(result.len(), 2);
-        assert_eq!(result[0].id, events[4].id);
-        assert_eq!(result[1].id, events[3].id);
-    }
-
-    #[tokio::test]
-    async fn recent_since_orders_events_sharing_one_second_by_insertion() {
-        let repo = make_repo().await;
-        let events: Vec<Event> = (0..5)
-            .map(|i| event_at(&format!("ev.{i}"), 1_000_000))
-            .collect();
-        for ev in &events {
-            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
-                .await
-                .unwrap();
-        }
-
-        let newest_first = repo.recent_since(100, None).await.unwrap();
-        let after_mid_anchor = repo.recent_since(100, Some(events[2].id)).await.unwrap();
-
-        let ids = |v: &[Event]| v.iter().map(|e| e.id).collect::<Vec<_>>();
-        assert_eq!(
-            ids(&newest_first),
-            vec![
-                events[4].id,
-                events[3].id,
-                events[2].id,
-                events[1].id,
-                events[0].id
-            ]
-        );
-        assert_eq!(ids(&after_mid_anchor), vec![events[4].id, events[3].id]);
-    }
-
-    #[tokio::test]
-    async fn timestamp_survives_a_round_trip_at_millisecond_precision() {
-        let repo = make_repo().await;
-        let mut ev = event_at("ev", 1_700_000_000);
-        ev.timestamp += time::Duration::milliseconds(789);
-        repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
-            .await
-            .unwrap();
-
-        let loaded = repo.recent_since(1, None).await.unwrap();
-
-        assert_eq!(loaded[0].timestamp, ev.timestamp);
-    }
-
-    #[tokio::test]
-    async fn recent_since_unknown_anchor_returns_empty() {
-        let repo = make_repo().await;
-        for i in 0..3i64 {
-            repo.insert_batch(&[std::sync::Arc::new(
-                (event_at(&format!("ev.{i}"), 1_000_000 + i)).clone(),
-            )])
-            .await
-            .unwrap();
-        }
-        let ghost_id = forge_types::EventId::new();
-        let result = repo.recent_since(100, Some(ghost_id)).await.unwrap();
-        assert!(result.is_empty());
-    }
-
-    #[tokio::test]
-    async fn recent_since_respects_limit() {
-        let repo = make_repo().await;
-        let events: Vec<Event> = (0..10i64)
-            .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
-            .collect();
-        for ev in &events {
-            repo.insert_batch(&[std::sync::Arc::new(ev.clone())])
-                .await
-                .unwrap();
-        }
-        let result = repo.recent_since(4, None).await.unwrap();
-        assert_eq!(result.len(), 4);
-        assert_eq!(result[0].id, events[9].id);
+    fn ids(events: &[Event]) -> Vec<forge_types::EventId> {
+        events.iter().map(|e| e.id).collect()
     }
 
     async fn surviving_timestamps(repo: &SqliteEventLogRepo) -> Vec<i64> {
@@ -390,65 +292,151 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
-    async fn prune_chunk_deletes_only_events_strictly_older_than_the_cutoff_second() {
-        let repo = make_repo().await;
-        let cutoff_secs = 1_700_000_000_i64;
-        for offset in [-2_i64, -1, 0, 1] {
-            repo.insert_batch(&[std::sync::Arc::new(
-                (event_at("ev", cutoff_secs + offset)).clone(),
-            )])
-            .await
-            .unwrap();
+    mod recent_since {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn one_per_second(count: i64) -> Vec<Event> {
+            (0..count)
+                .map(|i| event_at(&format!("ev.{i}"), 1_000_000 + i))
+                .collect()
         }
 
-        let cutoff = OffsetDateTime::from_unix_timestamp(cutoff_secs).unwrap();
-        let pruned = repo.prune_chunk_before(cutoff, 100).await.unwrap();
+        #[tokio::test]
+        async fn returns_newest_first_capped_at_limit_when_anchor_absent() {
+            let repo = make_repo().await;
+            let events = one_per_second(5);
+            insert_each(&repo, &events).await;
 
-        assert_eq!(pruned, 2);
-        assert_eq!(
-            surviving_timestamps(&repo).await,
-            vec![cutoff_secs, cutoff_secs + 1]
-        );
+            let result = repo.recent_since(3, None).await.unwrap();
+
+            assert_eq!(ids(&result), vec![events[4].id, events[3].id, events[2].id]);
+        }
+
+        #[tokio::test]
+        async fn returns_events_newer_than_anchor() {
+            let repo = make_repo().await;
+            let events = one_per_second(5);
+            insert_each(&repo, &events).await;
+
+            let result = repo.recent_since(100, Some(events[2].id)).await.unwrap();
+
+            assert_eq!(ids(&result), vec![events[4].id, events[3].id]);
+        }
+
+        #[rstest]
+        #[case::no_anchor(None, &[4, 3, 2, 1, 0])]
+        #[case::mid_anchor(Some(2), &[4, 3])]
+        #[tokio::test]
+        async fn orders_same_second_events_by_insertion(
+            #[case] anchor: Option<usize>,
+            #[case] expected: &[usize],
+        ) {
+            let repo = make_repo().await;
+            let events: Vec<Event> = (0..5)
+                .map(|i| event_at(&format!("ev.{i}"), 1_000_000))
+                .collect();
+            insert_each(&repo, &events).await;
+
+            let result = repo
+                .recent_since(100, anchor.map(|index| events[index].id))
+                .await
+                .unwrap();
+
+            let expected: Vec<_> = expected.iter().map(|index| events[*index].id).collect();
+            assert_eq!(ids(&result), expected);
+        }
+
+        #[tokio::test]
+        async fn returns_empty_when_anchor_is_unknown() {
+            let repo = make_repo().await;
+            insert_each(&repo, &one_per_second(3)).await;
+
+            let result = repo
+                .recent_since(100, Some(forge_types::EventId::new()))
+                .await
+                .unwrap();
+
+            assert!(result.is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn prune_chunk_with_a_sub_second_cutoff_keeps_a_newer_event_in_the_same_second() {
-        let repo = make_repo().await;
-        let second = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
-        let mut newer = event_at("ev", 0);
-        newer.timestamp = second + time::Duration::milliseconds(900);
-        repo.insert_batch(&[std::sync::Arc::new(newer.clone())])
-            .await
-            .unwrap();
+    mod insert_batch {
+        use super::*;
 
-        let cutoff = second + time::Duration::milliseconds(500);
-        let pruned = repo.prune_chunk_before(cutoff, 100).await.unwrap();
+        #[tokio::test]
+        async fn keeps_timestamp_millisecond_precision() {
+            let repo = make_repo().await;
+            let mut ev = event_at("ev", 1_700_000_000);
+            ev.timestamp += time::Duration::milliseconds(789);
+            insert_each(&repo, std::slice::from_ref(&ev)).await;
 
-        assert_eq!(pruned, 0);
+            let loaded = repo.recent_since(1, None).await.unwrap();
+
+            assert_eq!(loaded[0].timestamp, ev.timestamp);
+        }
     }
 
-    #[tokio::test]
-    async fn prune_chunk_deletes_the_oldest_events_first_up_to_max_rows() {
-        let repo = make_repo().await;
-        let cutoff_secs = 1_700_000_000_i64;
-        for offset in [-1_i64, -5, -3, -2, -4, 10] {
-            repo.insert_batch(&[std::sync::Arc::new(
-                (event_at("ev", cutoff_secs + offset)).clone(),
-            )])
-            .await
-            .unwrap();
-        }
-        let cutoff = OffsetDateTime::from_unix_timestamp(cutoff_secs).unwrap();
+    mod prune_chunk_before {
+        use super::*;
 
-        let mut per_call = Vec::new();
-        let mut oldest_after_call = Vec::new();
-        for _ in 0..4 {
-            per_call.push(repo.prune_chunk_before(cutoff, 2).await.unwrap());
-            oldest_after_call.push(surviving_timestamps(&repo).await[0] - cutoff_secs);
+        const CUTOFF_SECS: i64 = 1_700_000_000;
+
+        fn at_offsets(offsets: &[i64]) -> Vec<Event> {
+            offsets
+                .iter()
+                .map(|offset| event_at("ev", CUTOFF_SECS + offset))
+                .collect()
         }
 
-        assert_eq!(per_call, vec![2, 2, 1, 0]);
-        assert_eq!(oldest_after_call, vec![-3, -1, 10, 10]);
+        fn cutoff() -> OffsetDateTime {
+            OffsetDateTime::from_unix_timestamp(CUTOFF_SECS).unwrap()
+        }
+
+        #[tokio::test]
+        async fn deletes_events_strictly_older_than_cutoff() {
+            let repo = make_repo().await;
+            insert_each(&repo, &at_offsets(&[-2, -1, 0, 1])).await;
+
+            let pruned = repo.prune_chunk_before(cutoff(), 100).await.unwrap();
+
+            assert_eq!(pruned, 2);
+            assert_eq!(
+                surviving_timestamps(&repo).await,
+                vec![CUTOFF_SECS, CUTOFF_SECS + 1]
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_same_second_event_newer_than_sub_second_cutoff() {
+            let repo = make_repo().await;
+            let mut newer = event_at("ev", 0);
+            newer.timestamp = cutoff() + time::Duration::milliseconds(900);
+            insert_each(&repo, &[newer]).await;
+
+            let pruned = repo
+                .prune_chunk_before(cutoff() + time::Duration::milliseconds(500), 100)
+                .await
+                .unwrap();
+
+            assert_eq!(pruned, 0);
+        }
+
+        #[tokio::test]
+        async fn deletes_oldest_first_up_to_max_rows() {
+            let repo = make_repo().await;
+            insert_each(&repo, &at_offsets(&[-1, -5, -3, -2, -4, 10])).await;
+
+            let mut per_call = Vec::new();
+            let mut oldest_after_call = Vec::new();
+            for _ in 0..4 {
+                per_call.push(repo.prune_chunk_before(cutoff(), 2).await.unwrap());
+                oldest_after_call.push(surviving_timestamps(&repo).await[0] - CUTOFF_SECS);
+            }
+
+            assert_eq!(per_call, vec![2, 2, 1, 0]);
+            assert_eq!(oldest_after_call, vec![-3, -1, 10, 10]);
+        }
     }
 }

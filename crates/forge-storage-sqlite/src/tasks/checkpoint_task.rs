@@ -220,130 +220,158 @@ mod tests {
         reader
     }
 
-    #[tokio::test]
-    async fn a_restart_held_up_by_a_reader_gives_up_after_the_short_reader_wait() {
-        let db = db_with_page_size(4096).await;
-        insert(db.pools.writer()).await;
-        let _reader = pin_old_snapshot(&db).await;
+    mod restart_wal {
+        use super::*;
 
-        let restarted = tokio::time::timeout(
-            HANG_GUARD,
-            restart_wal(db.pools.writer(), SLOW_BUSY_TIMEOUT),
-        )
-        .await
-        .expect("a restart blocked by a reader must give up after the short reader wait")
-        .unwrap();
-
-        assert!(!restarted);
-    }
-
-    #[tokio::test]
-    async fn the_writer_gets_its_full_busy_timeout_back_after_a_restart_either_way() {
-        for reader_in_the_way in [false, true] {
+        #[tokio::test]
+        async fn gives_up_when_reader_holds_snapshot() {
             let db = db_with_page_size(4096).await;
             insert(db.pools.writer()).await;
-            let reader = if reader_in_the_way {
-                Some(pin_old_snapshot(&db).await)
-            } else {
-                None
-            };
+            let _reader = pin_old_snapshot(&db).await;
+
+            let restarted = tokio::time::timeout(
+                HANG_GUARD,
+                restart_wal(db.pools.writer(), SLOW_BUSY_TIMEOUT),
+            )
+            .await
+            .expect("a restart blocked by a reader must give up after the short reader wait")
+            .unwrap();
+
+            assert!(!restarted);
+        }
+
+        #[tokio::test]
+        async fn restarts_when_no_reader() {
+            let db = db_with_page_size(4096).await;
+            insert(db.pools.writer()).await;
 
             let restarted = restart_wal(db.pools.writer(), RESTORED_BUSY_TIMEOUT)
+                .await
+                .unwrap();
+
+            assert!(restarted);
+        }
+
+        #[tokio::test]
+        async fn restores_writer_busy_timeout_after_restart() {
+            let db = db_with_page_size(4096).await;
+            insert(db.pools.writer()).await;
+
+            restart_wal(db.pools.writer(), RESTORED_BUSY_TIMEOUT)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                writer_busy_timeout_ms(db.pools.writer()).await,
+                RESTORED_BUSY_TIMEOUT.as_millis() as i64
+            );
+        }
+
+        #[tokio::test]
+        async fn restores_writer_busy_timeout_when_reader_blocks_restart() {
+            let db = db_with_page_size(4096).await;
+            insert(db.pools.writer()).await;
+            let reader = pin_old_snapshot(&db).await;
+
+            restart_wal(db.pools.writer(), RESTORED_BUSY_TIMEOUT)
                 .await
                 .unwrap();
             drop(reader);
 
             assert_eq!(
-                (restarted, writer_busy_timeout_ms(db.pools.writer()).await),
-                (!reader_in_the_way, RESTORED_BUSY_TIMEOUT.as_millis() as i64),
-                "reader in the way: {reader_in_the_way}"
+                writer_busy_timeout_ms(db.pools.writer()).await,
+                RESTORED_BUSY_TIMEOUT.as_millis() as i64
             );
         }
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn a_wal_that_an_unthrottled_writer_and_overlapping_readers_keep_busy_is_reset() {
-        let db = db_with_page_size(SMALL_PAGE_BYTES).await;
-        let running = Arc::new(AtomicBool::new(true));
-        let mut load = Vec::new();
-        {
-            let writer = db.pools.writer().clone();
-            let running = Arc::clone(&running);
-            load.push(tokio::spawn(async move {
-                while running.load(Ordering::Relaxed) {
-                    insert(&writer).await;
-                }
-            }));
-        }
-        for _ in 0..2 {
-            let reader = db.pools.reader().clone();
-            let running = Arc::clone(&running);
-            load.push(tokio::spawn(async move {
-                while running.load(Ordering::Relaxed) {
-                    let mut tx = reader.begin().await.unwrap();
-                    let _: i64 = sqlx::query_scalar("SELECT count(*) FROM t")
-                        .fetch_one(&mut *tx)
-                        .await
-                        .unwrap();
-                    tx.rollback().await.unwrap();
-                }
-            }));
-        }
-        while i64::from(wal_frames(&db.path)) < RESTART_AT_WAL_FRAMES {
-            tokio::time::sleep(POLL).await;
-        }
-        let generation_before = wal_generation(&db.path);
-        spawn_checkpoint_task(
-            db.pools.checkpointer().clone(),
-            db.pools.writer().clone(),
-            DEFAULT_BUSY_TIMEOUT,
-        );
+    mod spawn_checkpoint_task {
+        use super::*;
 
-        let reset = tokio::time::timeout(RESET_DEADLINE, async {
-            while wal_generation(&db.path) == generation_before {
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn resets_wal_under_continuous_load() {
+            let db = db_with_page_size(SMALL_PAGE_BYTES).await;
+            let running = Arc::new(AtomicBool::new(true));
+            let mut load = Vec::new();
+            {
+                let writer = db.pools.writer().clone();
+                let running = Arc::clone(&running);
+                load.push(tokio::spawn(async move {
+                    while running.load(Ordering::Relaxed) {
+                        insert(&writer).await;
+                    }
+                }));
+            }
+            for _ in 0..2 {
+                let reader = db.pools.reader().clone();
+                let running = Arc::clone(&running);
+                load.push(tokio::spawn(async move {
+                    while running.load(Ordering::Relaxed) {
+                        let mut tx = reader.begin().await.unwrap();
+                        let _: i64 = sqlx::query_scalar("SELECT count(*) FROM t")
+                            .fetch_one(&mut *tx)
+                            .await
+                            .unwrap();
+                        tx.rollback().await.unwrap();
+                    }
+                }));
+            }
+            while i64::from(wal_frames(&db.path)) < RESTART_AT_WAL_FRAMES {
                 tokio::time::sleep(POLL).await;
             }
-        })
-        .await
-        .is_ok();
-        running.store(false, Ordering::Relaxed);
-        for task in load {
-            task.await.unwrap();
-        }
+            let generation_before = wal_generation(&db.path);
+            spawn_checkpoint_task(
+                db.pools.checkpointer().clone(),
+                db.pools.writer().clone(),
+                DEFAULT_BUSY_TIMEOUT,
+            );
 
-        assert!(
-            reset,
-            "WAL past {RESTART_AT_WAL_FRAMES} frames was never reset"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_wal_grown_past_the_size_limit_is_cut_back_to_it_after_the_reset() {
-        let db = db_with_page_size(4096).await;
-        let over_limit = JOURNAL_SIZE_LIMIT + 8 * 1024 * 1024;
-        sqlx::query("INSERT INTO t (body) VALUES (zeroblob(?))")
-            .bind(over_limit as i64)
-            .execute(db.pools.writer())
+            let reset = tokio::time::timeout(RESET_DEADLINE, async {
+                while wal_generation(&db.path) == generation_before {
+                    tokio::time::sleep(POLL).await;
+                }
+            })
             .await
-            .unwrap();
-        assert!(wal_bytes(&db.path) > over_limit);
-        spawn_checkpoint_task(
-            db.pools.checkpointer().clone(),
-            db.pools.writer().clone(),
-            DEFAULT_BUSY_TIMEOUT,
-        );
+            .is_ok();
+            running.store(false, Ordering::Relaxed);
+            for task in load {
+                task.await.unwrap();
+            }
 
-        let deadline = Instant::now() + RESET_DEADLINE;
-        let mut size = wal_bytes(&db.path);
-        while size > JOURNAL_SIZE_LIMIT && Instant::now() < deadline {
-            tokio::time::sleep(POLL).await;
-            insert(db.pools.writer()).await;
-            size = wal_bytes(&db.path);
+            assert!(
+                reset,
+                "WAL past {RESTART_AT_WAL_FRAMES} frames was never reset"
+            );
         }
 
-        assert!(
-            size <= JOURNAL_SIZE_LIMIT,
-            "WAL file still {size} bytes, limit {JOURNAL_SIZE_LIMIT}"
-        );
+        #[tokio::test]
+        async fn truncates_wal_to_size_limit_after_reset() {
+            let db = db_with_page_size(4096).await;
+            let over_limit = JOURNAL_SIZE_LIMIT + 8 * 1024 * 1024;
+            sqlx::query("INSERT INTO t (body) VALUES (zeroblob(?))")
+                .bind(over_limit as i64)
+                .execute(db.pools.writer())
+                .await
+                .unwrap();
+            assert!(wal_bytes(&db.path) > over_limit);
+            spawn_checkpoint_task(
+                db.pools.checkpointer().clone(),
+                db.pools.writer().clone(),
+                DEFAULT_BUSY_TIMEOUT,
+            );
+
+            let deadline = Instant::now() + RESET_DEADLINE;
+            let mut size = wal_bytes(&db.path);
+            while size > JOURNAL_SIZE_LIMIT && Instant::now() < deadline {
+                tokio::time::sleep(POLL).await;
+                insert(db.pools.writer()).await;
+                size = wal_bytes(&db.path);
+            }
+
+            assert!(
+                size <= JOURNAL_SIZE_LIMIT,
+                "WAL file still {size} bytes, limit {JOURNAL_SIZE_LIMIT}"
+            );
+        }
     }
 }

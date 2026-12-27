@@ -59,40 +59,51 @@ mod tests {
         format!("sqlite://{}", path.display())
     }
 
-    #[test]
-    fn a_database_that_does_not_exist_yet_is_created_owner_only() {
-        let home = TempDir::new().unwrap();
-        let database = home.path().join("forge.db");
+    mod restrict_database_files {
+        use rstest::rstest;
 
-        restrict_database_files(&url_of(&database)).unwrap();
+        use super::*;
 
-        assert_eq!(mode_of(&database).unwrap(), OWNER_ONLY);
-    }
+        #[test]
+        fn creates_missing_database_owner_only() {
+            let home = TempDir::new().unwrap();
+            let database = home.path().join("forge.db");
 
-    #[test]
-    fn an_existing_database_and_its_sidecars_are_narrowed_to_their_owner() {
-        let home = TempDir::new().unwrap();
-        let database = home.path().join("forge.db");
-        let units = [
-            database.clone(),
-            sidecar(&database, "-wal"),
-            sidecar(&database, "-shm"),
-        ];
-        for unit in &units {
-            fs::write(unit, b"").unwrap();
-            fs::set_permissions(unit, fs::Permissions::from_mode(WIDE)).unwrap();
+            restrict_database_files(&url_of(&database)).unwrap();
+
+            assert_eq!(mode_of(&database).unwrap(), OWNER_ONLY);
         }
 
-        restrict_database_files(&url_of(&database)).unwrap();
+        #[rstest]
+        #[case::database(None)]
+        #[case::wal(Some("-wal"))]
+        #[case::shm(Some("-shm"))]
+        fn narrows_existing_file_to_owner(#[case] suffix: Option<&str>) {
+            let home = TempDir::new().unwrap();
+            let database = home.path().join("forge.db");
+            let units = [
+                database.clone(),
+                sidecar(&database, "-wal"),
+                sidecar(&database, "-shm"),
+            ];
+            for unit in &units {
+                fs::write(unit, b"").unwrap();
+                fs::set_permissions(unit, fs::Permissions::from_mode(WIDE)).unwrap();
+            }
 
-        assert_eq!(units.map(|unit| mode_of(&unit).unwrap()), [OWNER_ONLY; 3]);
-    }
+            restrict_database_files(&url_of(&database)).unwrap();
 
-    #[test]
-    fn a_database_that_cannot_be_restricted_still_lets_the_open_go_ahead() {
-        let home = TempDir::new().unwrap();
-        let database = home.path().join("missing").join("forge.db");
+            let checked =
+                suffix.map_or_else(|| database.clone(), |suffix| sidecar(&database, suffix));
+            assert_eq!(mode_of(&checked).unwrap(), OWNER_ONLY);
+        }
 
-        assert!(restrict_database_files(&url_of(&database)).is_ok());
+        #[test]
+        fn succeeds_when_restriction_fails() {
+            let home = TempDir::new().unwrap();
+            let database = home.path().join("missing").join("forge.db");
+
+            assert!(restrict_database_files(&url_of(&database)).is_ok());
+        }
     }
 }

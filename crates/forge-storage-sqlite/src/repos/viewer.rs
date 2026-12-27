@@ -185,64 +185,66 @@ mod tests {
         sandboxed_file_backend([0xab; 32]).await
     }
 
-    #[tokio::test]
-    async fn record_message_creates_viewer() {
-        let backend = open().await;
-        let repo = backend.viewer_repo_impl();
-        repo.record_messages(&[forge_storage::ViewerMessage {
+    fn message(viewer_id: &str, username: &str) -> forge_storage::ViewerMessage {
+        forge_storage::ViewerMessage {
             platform: PlatformId::Twitch,
-            viewer_id: "u1".to_owned(),
-            username: "Alice".to_owned(),
-        }])
-        .await
-        .unwrap();
-        let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
-        assert_eq!(v.username, "Alice");
+            viewer_id: viewer_id.to_owned(),
+            username: username.to_owned(),
+        }
     }
 
-    #[tokio::test]
-    async fn record_message_updates_username() {
-        let backend = open().await;
-        let repo = backend.viewer_repo_impl();
-        repo.record_messages(&[forge_storage::ViewerMessage {
-            platform: PlatformId::Twitch,
-            viewer_id: "u1".to_owned(),
-            username: "Old".to_owned(),
-        }])
-        .await
-        .unwrap();
-        repo.record_messages(&[forge_storage::ViewerMessage {
-            platform: PlatformId::Twitch,
-            viewer_id: "u1".to_owned(),
-            username: "New".to_owned(),
-        }])
-        .await
-        .unwrap();
-        let v = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
-        assert_eq!(v.username, "New");
-    }
+    mod record_messages {
+        use super::*;
 
-    #[tokio::test]
-    async fn list_orders_by_last_seen_desc() {
-        let backend = open().await;
-        let repo = backend.viewer_repo_impl();
-        for (viewer_id, last_seen_ms) in [("u1", 1_000_i64), ("u2", 2_000_i64)] {
-            repo.record_messages(&[forge_storage::ViewerMessage {
-                platform: PlatformId::Twitch,
-                viewer_id: viewer_id.to_owned(),
-                username: viewer_id.to_owned(),
-            }])
-            .await
-            .unwrap();
-            sqlx::query("UPDATE viewers SET last_seen_at = ? WHERE viewer_id = ?")
-                .bind(last_seen_ms)
-                .bind(viewer_id)
-                .execute(repo.db.writer())
+        #[tokio::test]
+        async fn creates_viewer_when_unknown() {
+            let backend = open().await;
+            let repo = backend.viewer_repo_impl();
+
+            repo.record_messages(&[message("u1", "Alice")])
                 .await
                 .unwrap();
+
+            let viewer = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
+            assert_eq!(viewer.username, "Alice");
         }
-        let listed = repo.list().await.unwrap();
-        assert_eq!(listed.len(), 2);
-        assert_eq!(listed[0].viewer_id, "u2");
+
+        #[tokio::test]
+        async fn updates_username_when_known() {
+            let backend = open().await;
+            let repo = backend.viewer_repo_impl();
+            repo.record_messages(&[message("u1", "Old")]).await.unwrap();
+
+            repo.record_messages(&[message("u1", "New")]).await.unwrap();
+
+            let viewer = repo.get(PlatformId::Twitch, "u1").await.unwrap().unwrap();
+            assert_eq!(viewer.username, "New");
+        }
+    }
+
+    mod list {
+        use super::*;
+
+        #[tokio::test]
+        async fn orders_by_last_seen_newest_first() {
+            let backend = open().await;
+            let repo = backend.viewer_repo_impl();
+            for (viewer_id, last_seen_ms) in [("u1", 1_000_i64), ("u2", 2_000_i64)] {
+                repo.record_messages(&[message(viewer_id, viewer_id)])
+                    .await
+                    .unwrap();
+                sqlx::query("UPDATE viewers SET last_seen_at = ? WHERE viewer_id = ?")
+                    .bind(last_seen_ms)
+                    .bind(viewer_id)
+                    .execute(repo.db.writer())
+                    .await
+                    .unwrap();
+            }
+
+            let listed = repo.list().await.unwrap();
+
+            let ids: Vec<&str> = listed.iter().map(|v| v.viewer_id.as_str()).collect();
+            assert_eq!(ids, ["u2", "u1"]);
+        }
     }
 }

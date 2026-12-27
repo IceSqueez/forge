@@ -179,121 +179,191 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn get_answers_and_counts_with_the_writer_pool_closed() {
-        let rig = Rig::open(&["x"]).await;
-        rig.pools.writer().close().await;
+    mod get {
+        use super::*;
 
-        let value = rig.repo.get("x").await.unwrap();
+        #[tokio::test]
+        async fn answers_when_writer_pool_is_closed() {
+            let rig = Rig::open(&["x"]).await;
+            rig.pools.writer().close().await;
 
-        assert_eq!(value, Some(Variant::Int(1)));
-        assert_eq!(rig.repo.read_tally().unflushed("x"), 1);
+            let value = rig.repo.get("x").await.unwrap();
+
+            assert_eq!(value, Some(Variant::Int(1)));
+        }
+
+        #[tokio::test]
+        async fn counts_read_when_writer_pool_is_closed() {
+            let rig = Rig::open(&["x"]).await;
+            rig.pools.writer().close().await;
+
+            rig.repo.get("x").await.unwrap();
+
+            assert_eq!(rig.repo.read_tally().unflushed("x"), 1);
+        }
+
+        #[tokio::test]
+        async fn counts_nothing_when_global_is_missing() {
+            let rig = Rig::open(&[]).await;
+
+            let value = rig.repo.get("absent").await.unwrap();
+
+            assert_eq!(
+                (value, rig.repo.read_tally().unflushed("absent")),
+                (None, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn counts_nothing_when_global_is_archived() {
+            let rig = Rig::open(&["shelved"]).await;
+            rig.repo.archive("shelved").await.unwrap();
+
+            let value = rig.repo.get("shelved").await.unwrap();
+
+            assert_eq!(
+                (value, rig.repo.read_tally().unflushed("shelved")),
+                (None, 0)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn get_counts_nothing_for_a_missing_or_archived_global() {
-        let rig = Rig::open(&["shelved"]).await;
-        rig.repo.archive("shelved").await.unwrap();
+    mod list {
+        use super::*;
 
-        let answers = (
-            rig.repo.get("absent").await.unwrap(),
-            rig.repo.get("shelved").await.unwrap(),
-        );
+        #[tokio::test]
+        async fn adds_unflushed_reads_to_stored_count() {
+            let rig = Rig::open(&["x"]).await;
+            rig.read("x", 1).await;
+            rig.flush().await;
+            rig.read("x", 2).await;
 
-        assert_eq!(answers, (None, None));
-        assert_eq!(rig.repo.read_tally().unflushed("absent"), 0);
-        assert_eq!(rig.repo.read_tally().unflushed("shelved"), 0);
+            assert_eq!(
+                (rig.stored_reads("x").await, rig.listed_reads("x").await),
+                (1, Some(3))
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn listing_adds_unflushed_reads_to_the_stored_count() {
-        let rig = Rig::open(&["x"]).await;
-        rig.read("x", 1).await;
-        rig.flush().await;
-        rig.read("x", 2).await;
+    mod list_archived {
+        use super::*;
 
-        assert_eq!(rig.stored_reads("x").await, 1);
-        assert_eq!(rig.listed_reads("x").await, Some(3));
+        #[tokio::test]
+        async fn includes_unflushed_reads() {
+            let rig = Rig::open(&["x"]).await;
+            rig.read("x", 2).await;
+            rig.repo.archive("x").await.unwrap();
+
+            let archived = rig.repo.list_archived().await.unwrap();
+
+            assert_eq!(archived[0].reads, 2);
+        }
     }
 
-    #[tokio::test]
-    async fn listing_archived_globals_shows_their_unflushed_reads() {
-        let rig = Rig::open(&["x"]).await;
-        rig.read("x", 2).await;
-        rig.repo.archive("x").await.unwrap();
+    mod flush {
+        use super::*;
 
-        let archived = rig.repo.list_archived().await.unwrap();
+        #[tokio::test]
+        async fn stores_each_read_once_when_repeated() {
+            let rig = Rig::open(&["x"]).await;
+            rig.read("x", 2).await;
 
-        assert_eq!(archived[0].reads, 2);
+            rig.flush().await;
+            rig.flush().await;
+
+            assert_eq!(
+                (rig.stored_reads("x").await, rig.listed_reads("x").await),
+                (2, Some(2))
+            );
+        }
+
+        async fn rig_with_refused_flush() -> Rig {
+            let rig = Rig::open(&["good", "refused"]).await;
+            rig.refuse_read_updates_of("refused").await;
+            rig.read("good", 2).await;
+            rig.read("refused", 1).await;
+            rig.flush().await;
+            rig
+        }
+
+        #[tokio::test]
+        async fn stores_nothing_when_update_fails() {
+            let rig = rig_with_refused_flush().await;
+
+            assert_eq!(
+                (
+                    rig.stored_reads("good").await,
+                    rig.stored_reads("refused").await,
+                    rig.listed_reads("good").await,
+                ),
+                (0, 0, Some(2))
+            );
+        }
+
+        #[tokio::test]
+        async fn retry_stores_every_read_once() {
+            let rig = rig_with_refused_flush().await;
+            rig.allow_read_updates().await;
+            rig.read("good", 1).await;
+
+            rig.flush().await;
+
+            assert_eq!(
+                (
+                    rig.stored_reads("good").await,
+                    rig.stored_reads("refused").await
+                ),
+                (3, 1)
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn flushing_twice_stores_each_read_once() {
-        let rig = Rig::open(&["x"]).await;
-        rig.read("x", 2).await;
+    mod rename {
+        use super::*;
 
-        rig.flush().await;
-        rig.flush().await;
+        #[tokio::test]
+        async fn carries_unflushed_reads_to_new_name() {
+            let rig = Rig::open(&["old"]).await;
+            rig.read("old", 2).await;
 
-        assert_eq!(rig.stored_reads("x").await, 2);
-        assert_eq!(rig.listed_reads("x").await, Some(2));
+            rig.repo.rename("old", "new").await.unwrap();
+            rig.flush().await;
+
+            assert_eq!(rig.stored_reads("new").await, 2);
+        }
+
+        #[tokio::test]
+        async fn keeps_unflushed_reads_when_refused() {
+            let rig = Rig::open(&["first", "second"]).await;
+            rig.read("first", 1).await;
+            rig.read("second", 2).await;
+
+            let renamed = rig.repo.rename("first", "second").await;
+
+            assert!(matches!(renamed, Err(StorageError::NameCollision { .. })));
+            assert_eq!(
+                (
+                    rig.listed_reads("first").await,
+                    rig.listed_reads("second").await
+                ),
+                (Some(1), Some(2))
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn renaming_carries_unflushed_reads_to_the_new_name() {
-        let rig = Rig::open(&["old"]).await;
-        rig.read("old", 2).await;
+    mod delete {
+        use super::*;
 
-        rig.repo.rename("old", "new").await.unwrap();
-        rig.flush().await;
+        #[tokio::test]
+        async fn drops_unflushed_reads_of_recreated_global() {
+            let rig = Rig::open(&["x"]).await;
+            rig.read("x", 2).await;
 
-        assert_eq!(rig.stored_reads("new").await, 2);
-    }
+            rig.repo.delete("x").await.unwrap();
+            rig.repo.set("x", Variant::Int(2), true).await.unwrap();
+            rig.flush().await;
 
-    #[tokio::test]
-    async fn a_refused_rename_leaves_unflushed_reads_on_both_names() {
-        let rig = Rig::open(&["first", "second"]).await;
-        rig.read("first", 1).await;
-        rig.read("second", 2).await;
-
-        let renamed = rig.repo.rename("first", "second").await;
-
-        assert!(matches!(renamed, Err(StorageError::NameCollision { .. })));
-        assert_eq!(rig.listed_reads("first").await, Some(1));
-        assert_eq!(rig.listed_reads("second").await, Some(2));
-    }
-
-    #[tokio::test]
-    async fn a_global_recreated_after_delete_does_not_inherit_unflushed_reads() {
-        let rig = Rig::open(&["x"]).await;
-        rig.read("x", 2).await;
-
-        rig.repo.delete("x").await.unwrap();
-        rig.repo.set("x", Variant::Int(2), true).await.unwrap();
-        rig.flush().await;
-
-        assert_eq!(rig.stored_reads("x").await, 0);
-    }
-
-    #[tokio::test]
-    async fn a_failed_flush_stores_nothing_and_the_retry_stores_every_read_once() {
-        let rig = Rig::open(&["good", "refused"]).await;
-        rig.refuse_read_updates_of("refused").await;
-        rig.read("good", 2).await;
-        rig.read("refused", 1).await;
-
-        rig.flush().await;
-        let after_failure = (
-            rig.stored_reads("good").await,
-            rig.stored_reads("refused").await,
-            rig.listed_reads("good").await,
-        );
-        rig.allow_read_updates().await;
-        rig.read("good", 1).await;
-        rig.flush().await;
-
-        assert_eq!(after_failure, (0, 0, Some(2)));
-        assert_eq!(rig.stored_reads("good").await, 3);
-        assert_eq!(rig.stored_reads("refused").await, 1);
+            assert_eq!(rig.stored_reads("x").await, 0);
+        }
     }
 }

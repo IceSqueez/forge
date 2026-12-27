@@ -32,67 +32,68 @@ pub(crate) fn from_epoch_ms(ms: i64) -> Result<OffsetDateTime, SqliteStorageErro
 
 #[cfg(test)]
 mod tests {
-    use jiff::tz::{Offset, TimeZone};
-    use time::macros::datetime;
+    mod start_of_day_secs {
+        use jiff::tz::{Offset, TimeZone};
+        use rstest::rstest;
+        use time::OffsetDateTime;
+        use time::macros::datetime;
 
-    use super::start_of_day_secs;
+        use super::super::start_of_day_secs;
 
-    const KYIV: &str = "EET-2EEST,M3.5.0/3,M10.5.0/4";
-    const HAVANA: &str = "CST5CDT,M3.2.0/0,M11.1.0/1";
+        const KYIV: &str = "EET-2EEST,M3.5.0/3,M10.5.0/4";
+        const HAVANA: &str = "CST5CDT,M3.2.0/0,M11.1.0/1";
 
-    fn posix(rule: &str) -> TimeZone {
-        TimeZone::posix(rule).unwrap()
-    }
+        fn posix(rule: &str) -> TimeZone {
+            TimeZone::posix(rule).unwrap()
+        }
 
-    #[test]
-    fn the_day_starts_at_midnight_in_the_given_zone_for_the_given_instant() {
-        for (now, zone, expected) in [
-            (
-                datetime!(2026-03-04 12:00 UTC),
-                TimeZone::UTC,
-                datetime!(2026-03-04 00:00 UTC),
-            ),
-            (
-                datetime!(2026-03-04 12:00 UTC),
-                TimeZone::fixed(Offset::constant(-5)),
-                datetime!(2026-03-04 05:00 UTC),
-            ),
-            (
-                datetime!(2026-03-04 03:00 UTC),
-                TimeZone::fixed(Offset::constant(-5)),
-                datetime!(2026-03-03 05:00 UTC),
-            ),
-            (
-                datetime!(2026-03-04 23:00 UTC),
-                TimeZone::fixed(Offset::constant(9)),
-                datetime!(2026-03-04 15:00 UTC),
-            ),
-            (
-                datetime!(2026-07-01 22:00 UTC),
-                posix(KYIV),
-                datetime!(2026-07-01 21:00 UTC),
-            ),
-            (
-                datetime!(2026-01-15 22:30 UTC),
-                posix(KYIV),
-                datetime!(2026-01-15 22:00 UTC),
-            ),
-        ] {
+        #[rstest]
+        #[case::utc(
+            datetime!(2026-03-04 12:00 UTC),
+            TimeZone::UTC,
+            datetime!(2026-03-04 00:00 UTC)
+        )]
+        #[case::west_offset(
+            datetime!(2026-03-04 12:00 UTC),
+            TimeZone::fixed(Offset::constant(-5)),
+            datetime!(2026-03-04 05:00 UTC)
+        )]
+        #[case::west_offset_previous_day(
+            datetime!(2026-03-04 03:00 UTC),
+            TimeZone::fixed(Offset::constant(-5)),
+            datetime!(2026-03-03 05:00 UTC)
+        )]
+        #[case::east_offset(
+            datetime!(2026-03-04 23:00 UTC),
+            TimeZone::fixed(Offset::constant(9)),
+            datetime!(2026-03-04 15:00 UTC)
+        )]
+        #[case::kyiv_summer(
+            datetime!(2026-07-01 22:00 UTC),
+            posix(KYIV),
+            datetime!(2026-07-01 21:00 UTC)
+        )]
+        #[case::kyiv_winter(
+            datetime!(2026-01-15 22:30 UTC),
+            posix(KYIV),
+            datetime!(2026-01-15 22:00 UTC)
+        )]
+        fn returns_local_midnight(
+            #[case] now: OffsetDateTime,
+            #[case] zone: TimeZone,
+            #[case] expected: OffsetDateTime,
+        ) {
+            assert_eq!(start_of_day_secs(now, &zone), expected.unix_timestamp());
+        }
+
+        #[test]
+        fn returns_first_real_instant_when_midnight_is_skipped() {
+            let after_the_jump = datetime!(2026-03-08 12:00 UTC);
+
             assert_eq!(
-                start_of_day_secs(now, &zone),
-                expected.unix_timestamp(),
-                "{now} in {zone:?}"
+                start_of_day_secs(after_the_jump, &posix(HAVANA)),
+                datetime!(2026-03-08 05:00 UTC).unix_timestamp()
             );
         }
-    }
-
-    #[test]
-    fn a_day_whose_midnight_is_skipped_starts_at_its_first_real_instant() {
-        let after_the_jump = datetime!(2026-03-08 12:00 UTC);
-
-        assert_eq!(
-            start_of_day_secs(after_the_jump, &posix(HAVANA)),
-            datetime!(2026-03-08 05:00 UTC).unix_timestamp()
-        );
     }
 }

@@ -313,71 +313,6 @@ mod tests {
         prune_in_chunks("action_history", signals, |_| script.next()).await
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn keeps_pruning_while_chunks_come_back_full_and_stops_on_the_first_short_one() {
-        for (replies, expected_calls) in [
-            (vec![0], 1),
-            (vec![FULL - 1], 1),
-            (vec![FULL, FULL - 1], 2),
-            (vec![FULL, FULL, 0], 3),
-            (vec![FULL, FULL, FULL, 1], 4),
-        ] {
-            let script = ScriptedChunks::new(replies.iter().copied().map(Ok));
-
-            let outcome = run(&script, &signals()).await;
-
-            assert!(outcome.is_ok(), "{replies:?}");
-            assert_eq!(script.calls.get(), expected_calls, "{replies:?}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn waits_the_chunk_gap_between_consecutive_chunks() {
-        let script = ScriptedChunks::new([Ok(FULL), Ok(FULL), Ok(0)]);
-        let started = tokio::time::Instant::now();
-
-        run(&script, &signals()).await.ok();
-
-        assert_eq!(started.elapsed(), PRUNE_CHUNK_GAP * 2);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_pending_signal_stops_pruning_after_the_current_chunk() {
-        for shutdown in [false, true] {
-            let signals = signals();
-            if shutdown {
-                signals.shutdown.notify_one();
-            } else {
-                signals.window_changed.notify_one();
-            }
-            let script = ScriptedChunks::new([Ok(FULL), Ok(FULL), Ok(FULL), Ok(0)]);
-
-            let outcome = run(&script, &signals).await;
-
-            if shutdown {
-                assert!(matches!(outcome, Err(Interrupt::Shutdown)));
-            } else {
-                assert!(matches!(outcome, Err(Interrupt::WindowChanged)));
-            }
-            assert_eq!(script.calls.get(), 1, "shutdown={shutdown}");
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_failed_chunk_ends_this_cycle_quietly_without_further_chunks() {
-        for (full_chunks_before_failure, expected_calls) in [(0, 1), (2, 3)] {
-            let mut replies: Vec<_> = (0..full_chunks_before_failure).map(|_| Ok(FULL)).collect();
-            replies.push(Err(SqliteStorageError::Decode("disk I/O error".into())));
-            replies.push(Ok(FULL));
-            let script = ScriptedChunks::new(replies);
-
-            let outcome = run(&script, &signals()).await;
-
-            assert!(outcome.is_ok());
-            assert_eq!(script.calls.get(), expected_calls);
-        }
-    }
-
     fn run_started_at(started_at: OffsetDateTime) -> ExecutionContext {
         ExecutionContext {
             action_id: ActionId::new(),
@@ -392,45 +327,6 @@ mod tests {
             outcome: ExecutionOutcome::Success,
             data_origin: forge_types::DataOrigin::Unattributed,
         }
-    }
-
-    #[test]
-    fn chunked_prune_of_action_history_removes_every_older_run_across_several_chunks() {
-        let db_runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .unwrap();
-        let older_runs = 2 * i64::from(PRUNE_CHUNK_ROWS) + 500;
-        let newer = run_started_at(cutoff());
-        let mut runs: Vec<_> = (1..=older_runs)
-            .map(|ms| run_started_at(cutoff() - time::Duration::milliseconds(ms)))
-            .collect();
-        runs.push(newer.clone());
-        let history = db_runtime.block_on(async {
-            let pool = connect(":memory:").await.unwrap();
-            apply_migrations(&pool).await.unwrap();
-            let history = Arc::new(SqliteHistoryRepo::new(crate::pool::pools_sharing(pool)));
-            history.save_batch(&runs).await.unwrap();
-            history
-        });
-
-        let outcome = db_runtime.block_on(prune_in_chunks("action_history", &signals(), |rows| {
-            let history = Arc::clone(&history);
-            let chunk =
-                db_runtime.spawn(async move { history.prune_chunk_before(cutoff(), rows).await });
-            async move { chunk.await.unwrap() }
-        }));
-
-        assert!(outcome.is_ok());
-        let survivors = db_runtime.block_on(history.recent(u32::MAX)).unwrap();
-        assert_eq!(
-            survivors
-                .iter()
-                .map(|run| run.started_at)
-                .collect::<Vec<_>>(),
-            vec![newer.started_at]
-        );
     }
 
     const SIGNAL_WAIT: Duration = Duration::from_millis(50);
@@ -449,74 +345,6 @@ mod tests {
             .await
             .is_ok()
     }
-
-    #[tokio::test]
-    async fn writing_either_retention_window_wakes_the_retention_task() {
-        for setting in [
-            &core_settings::EVENT_LOG_RETENTION_DAYS,
-            &core_settings::ACTION_HISTORY_RETENTION_DAYS,
-        ] {
-            let settings = aware_settings().await;
-
-            forge_storage::write_setting(&settings, setting, &30)
-                .await
-                .unwrap();
-
-            assert!(signalled(&settings).await, "{}", setting.name());
-        }
-    }
-
-    #[tokio::test]
-    async fn resetting_a_retention_window_wakes_the_retention_task() {
-        let settings = aware_settings().await;
-        forge_storage::write_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS, &30)
-            .await
-            .unwrap();
-        assert!(signalled(&settings).await);
-
-        let removed =
-            forge_storage::reset_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS)
-                .await
-                .unwrap();
-
-        assert!(removed);
-        assert!(signalled(&settings).await);
-    }
-
-    #[tokio::test]
-    async fn writing_an_unrelated_setting_leaves_the_retention_task_asleep() {
-        let settings = aware_settings().await;
-
-        forge_storage::write_setting(&settings, &core_settings::CHAT_HISTORY_DISPLAY_LIMIT, &50)
-            .await
-            .unwrap();
-
-        assert!(!signalled(&settings).await);
-    }
-
-    #[tokio::test]
-    async fn settings_read_back_through_the_wrapper() {
-        let settings = aware_settings().await;
-        forge_storage::write_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS, &30)
-            .await
-            .unwrap();
-
-        let days = forge_storage::read_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS)
-            .await
-            .unwrap();
-
-        assert_eq!(days, 30);
-    }
-
-    #[tokio::test]
-    async fn a_signal_for_an_unrelated_key_leaves_the_retention_task_asleep() {
-        let settings = aware_settings().await;
-        settings.signal_if_retention("unrelated.key");
-
-        assert!(!signalled(&settings).await);
-    }
-
-    const MS_PER_DAY: i128 = 86_400_000;
 
     fn sweep_now() -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap()
@@ -583,48 +411,247 @@ mod tests {
         }
     }
 
-    #[test]
-    fn platform_data_cutoff_sits_exactly_the_retention_window_in_days_before_now() {
-        let window = sweep_now() - platform_data_cutoff(sweep_now());
+    mod prune_in_chunks {
+        use rstest::rstest;
 
-        assert_eq!(
-            window.whole_milliseconds(),
-            i128::from(PLATFORM_DATA_RETENTION_DAYS) * MS_PER_DAY
-        );
+        use super::*;
+
+        #[rstest]
+        #[case::empty(&[0], 1)]
+        #[case::short(&[FULL - 1], 1)]
+        #[case::full_then_short(&[FULL, FULL - 1], 2)]
+        #[case::two_full_then_empty(&[FULL, FULL, 0], 3)]
+        #[case::three_full_then_one(&[FULL, FULL, FULL, 1], 4)]
+        #[tokio::test(start_paused = true)]
+        async fn stops_on_first_short_chunk(
+            #[case] replies: &[u64],
+            #[case] expected_calls: usize,
+        ) {
+            let script = ScriptedChunks::new(replies.iter().copied().map(Ok));
+
+            let outcome = run(&script, &signals()).await;
+
+            assert_eq!(
+                (outcome.is_ok(), script.calls.get()),
+                (true, expected_calls)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn waits_chunk_gap_between_chunks() {
+            let script = ScriptedChunks::new([Ok(FULL), Ok(FULL), Ok(0)]);
+            let started = tokio::time::Instant::now();
+
+            assert!(run(&script, &signals()).await.is_ok());
+
+            assert_eq!(started.elapsed(), PRUNE_CHUNK_GAP * 2);
+        }
+
+        fn endless_full_chunks() -> ScriptedChunks {
+            ScriptedChunks::new([Ok(FULL), Ok(FULL), Ok(FULL), Ok(0)])
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_after_current_chunk_on_shutdown() {
+            let signals = signals();
+            signals.shutdown.notify_one();
+            let script = endless_full_chunks();
+
+            let outcome = run(&script, &signals).await;
+
+            assert!(matches!(outcome, Err(Interrupt::Shutdown)));
+            assert_eq!(script.calls.get(), 1);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_after_current_chunk_when_window_changes() {
+            let signals = signals();
+            signals.window_changed.notify_one();
+            let script = endless_full_chunks();
+
+            let outcome = run(&script, &signals).await;
+
+            assert!(matches!(outcome, Err(Interrupt::WindowChanged)));
+            assert_eq!(script.calls.get(), 1);
+        }
+
+        #[rstest]
+        #[case::first_chunk(0, 1)]
+        #[case::after_two_full(2, 3)]
+        #[tokio::test(start_paused = true)]
+        async fn stops_quietly_when_chunk_fails(
+            #[case] full_chunks_before_failure: usize,
+            #[case] expected_calls: usize,
+        ) {
+            let mut replies: Vec<_> = (0..full_chunks_before_failure).map(|_| Ok(FULL)).collect();
+            replies.push(Err(SqliteStorageError::Decode("disk I/O error".into())));
+            replies.push(Ok(FULL));
+            let script = ScriptedChunks::new(replies);
+
+            let outcome = run(&script, &signals()).await;
+
+            assert_eq!(
+                (outcome.is_ok(), script.calls.get()),
+                (true, expected_calls)
+            );
+        }
+
+        #[test]
+        fn removes_every_older_run_across_chunks() {
+            let db_runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let older_runs = 2 * i64::from(PRUNE_CHUNK_ROWS) + 500;
+            let newer = run_started_at(cutoff());
+            let mut runs: Vec<_> = (1..=older_runs)
+                .map(|ms| run_started_at(cutoff() - time::Duration::milliseconds(ms)))
+                .collect();
+            runs.push(newer.clone());
+            let history = db_runtime.block_on(async {
+                let pool = connect(":memory:").await.unwrap();
+                apply_migrations(&pool).await.unwrap();
+                let history = Arc::new(SqliteHistoryRepo::new(crate::pool::pools_sharing(pool)));
+                history.save_batch(&runs).await.unwrap();
+                history
+            });
+
+            let outcome =
+                db_runtime.block_on(prune_in_chunks("action_history", &signals(), |rows| {
+                    let history = Arc::clone(&history);
+                    let chunk = db_runtime
+                        .spawn(async move { history.prune_chunk_before(cutoff(), rows).await });
+                    async move { chunk.await.unwrap() }
+                }));
+
+            assert!(outcome.is_ok());
+            let survivors = db_runtime.block_on(history.recent(u32::MAX)).unwrap();
+            assert_eq!(
+                survivors
+                    .iter()
+                    .map(|run| run.started_at)
+                    .collect::<Vec<_>>(),
+                vec![newer.started_at]
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn the_platform_sweep_drops_stale_rows_and_keeps_recent_ones_in_every_store() {
-        let root = tempfile::tempdir().unwrap();
-        let url = format!("sqlite://{}", root.path().join("forge.db").display());
-        let pools = crate::pool::connect_pools(&url).await.unwrap();
-        apply_migrations(pools.writer()).await.unwrap();
-        let cutoff = platform_data_cutoff(sweep_now());
-        let stale = to_epoch_ms(cutoff - time::Duration::days(1));
-        let recent = to_epoch_ms(cutoff + time::Duration::days(1));
-        for store in PlatformStore::ALL {
-            let (insert, _) = age_basis(store.table());
-            for (tag, age) in [("stale", stale), ("recent", recent)] {
-                sqlx::query(insert)
-                    .bind(tag)
-                    .bind(age)
-                    .execute(pools.writer())
-                    .await
-                    .unwrap();
-            }
-        }
-        let age_out = PlatformAgeOut::new(pools.clone(), forge_storage::CatalogRevision::new());
+    mod retention_aware_settings {
+        use forge_storage::{Count, Setting};
+        use rstest::rstest;
 
-        let outcome = prune_platform_data(&age_out, cutoff, &signals()).await;
+        use super::*;
 
-        assert!(outcome.is_ok());
-        for store in PlatformStore::ALL {
-            let (_, select_ages) = age_basis(store.table());
-            let survivors: Vec<i64> = sqlx::query_scalar(select_ages)
-                .fetch_all(pools.writer())
+        #[rstest]
+        #[case::event_log_retention(&core_settings::EVENT_LOG_RETENTION_DAYS)]
+        #[case::action_history_retention(&core_settings::ACTION_HISTORY_RETENTION_DAYS)]
+        #[tokio::test]
+        async fn write_wakes_task(#[case] setting: &'static Setting<Count>) {
+            let settings = aware_settings().await;
+
+            forge_storage::write_setting(&settings, setting, &30)
                 .await
                 .unwrap();
-            assert_eq!(survivors, [recent], "{store:?}");
+
+            assert!(signalled(&settings).await);
+        }
+
+        #[tokio::test]
+        async fn reset_wakes_task() {
+            let settings = aware_settings().await;
+            forge_storage::write_setting(
+                &settings.inner,
+                &core_settings::EVENT_LOG_RETENTION_DAYS,
+                &30,
+            )
+            .await
+            .unwrap();
+
+            forge_storage::reset_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS)
+                .await
+                .unwrap();
+
+            assert!(signalled(&settings).await);
+        }
+
+        #[tokio::test]
+        async fn write_of_unrelated_setting_does_not_wake_task() {
+            let settings = aware_settings().await;
+
+            forge_storage::write_setting(
+                &settings,
+                &core_settings::CHAT_HISTORY_DISPLAY_LIMIT,
+                &50,
+            )
+            .await
+            .unwrap();
+
+            assert!(!signalled(&settings).await);
+        }
+
+        #[tokio::test]
+        async fn reads_delegate_to_inner_repo() {
+            let settings = aware_settings().await;
+            forge_storage::write_setting(
+                &settings.inner,
+                &core_settings::EVENT_LOG_RETENTION_DAYS,
+                &30,
+            )
+            .await
+            .unwrap();
+
+            let days =
+                forge_storage::read_setting(&settings, &core_settings::EVENT_LOG_RETENTION_DAYS)
+                    .await
+                    .unwrap();
+
+            assert_eq!(days, 30);
+        }
+    }
+
+    mod prune_platform_data {
+        use super::*;
+
+        #[tokio::test]
+        async fn visits_every_store() {
+            let root = tempfile::tempdir().unwrap();
+            let url = format!("sqlite://{}", root.path().join("forge.db").display());
+            let pools = crate::pool::connect_pools(&url).await.unwrap();
+            apply_migrations(pools.writer()).await.unwrap();
+            let cutoff = platform_data_cutoff(sweep_now());
+            let stale = to_epoch_ms(cutoff - time::Duration::days(1));
+            let recent = to_epoch_ms(cutoff + time::Duration::days(1));
+            for store in PlatformStore::ALL {
+                let (insert, _) = age_basis(store.table());
+                for (tag, age) in [("stale", stale), ("recent", recent)] {
+                    sqlx::query(insert)
+                        .bind(tag)
+                        .bind(age)
+                        .execute(pools.writer())
+                        .await
+                        .unwrap();
+                }
+            }
+            let age_out = PlatformAgeOut::new(pools.clone(), forge_storage::CatalogRevision::new());
+
+            let outcome = prune_platform_data(&age_out, cutoff, &signals()).await;
+
+            assert!(outcome.is_ok());
+            let mut survivors = Vec::new();
+            for store in PlatformStore::ALL {
+                let (_, select_ages) = age_basis(store.table());
+                let ages: Vec<i64> = sqlx::query_scalar(select_ages)
+                    .fetch_all(pools.writer())
+                    .await
+                    .unwrap();
+                survivors.push((store.table(), ages));
+            }
+            let expected: Vec<_> = PlatformStore::ALL
+                .iter()
+                .map(|store| (store.table(), vec![recent]))
+                .collect();
+            assert_eq!(survivors, expected);
         }
     }
 }

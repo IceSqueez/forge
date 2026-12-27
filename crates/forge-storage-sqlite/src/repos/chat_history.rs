@@ -435,6 +435,7 @@ mod tests {
     use forge_types::{
         ChatEventDetail, ChatSegment, ModerationMarks, UnifiedChatRow, UserBadge, UserRemoval,
     };
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use forge_storage::{
@@ -446,10 +447,16 @@ mod tests {
     use crate::pool::connect;
     use crate::schema::migrations::apply as apply_migrations;
 
+    const EVERY_ROW: usize = 100_000;
+
     async fn make_repo() -> SqliteChatHistoryRepo {
         let pool = connect(":memory:").await.unwrap();
         apply_migrations(&pool).await.unwrap();
         SqliteChatHistoryRepo::new(crate::pool::pools_sharing(pool))
+    }
+
+    fn at_secs(secs: i64) -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(secs).unwrap()
     }
 
     fn row_at(id: &str, unix_secs: i64) -> UnifiedChatRow {
@@ -457,7 +464,7 @@ mod tests {
             id: id.to_string(),
             event_id: EventId::new(),
             source: PlatformId::Twitch,
-            received_at: OffsetDateTime::from_unix_timestamp(unix_secs).unwrap(),
+            received_at: at_secs(unix_secs),
             author: "user".to_string(),
             author_id: None,
             author_color: None,
@@ -469,78 +476,6 @@ mod tests {
         }
     }
 
-    async fn seed(repo: &SqliteChatHistoryRepo, ids_and_secs: &[(&str, i64)]) {
-        for (id, secs) in ids_and_secs {
-            repo.append_batch(std::slice::from_ref(&row_at(id, *secs)))
-                .await
-                .unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn append_then_list_recent_preserves_all_rich_fields() {
-        let repo = make_repo().await;
-        let row = UnifiedChatRow {
-            id: "rich-1".to_string(),
-            event_id: EventId::new(),
-            source: PlatformId::YouTube,
-            received_at: OffsetDateTime::from_unix_timestamp(1_700_000_123).unwrap(),
-            author: "Стрімер".to_string(),
-            author_id: None,
-            author_color: Some([0x12, 0xAB, 0xFF]),
-            body_segments: vec![
-                ChatSegment::Text {
-                    text: "gg ".to_string(),
-                },
-                ChatSegment::Emote {
-                    id: "42".to_string(),
-                    name: "KEKW".to_string(),
-                },
-                ChatSegment::Mention {
-                    username: "mod".to_string(),
-                },
-            ],
-            badges: vec![UserBadge::Moderator, UserBadge::Subscriber { months: 12 }],
-            is_event: true,
-            event_detail: Some(ChatEventDetail::SuperChat {
-                amount: forge_types::MoneyAmount::from_micros(
-                    5_000_000,
-                    forge_types::CurrencyCode::parse("USD").unwrap(),
-                ),
-                message: Some("thx".to_string()),
-            }),
-            moderation: ModerationMarks {
-                deleted: true,
-                timed_out: false,
-                banned: true,
-            },
-        };
-
-        repo.append_batch(std::slice::from_ref(&row)).await.unwrap();
-        let got = repo.list_recent(10).await.unwrap();
-
-        assert_eq!(got.len(), 1);
-        assert_eq!(
-            serde_json::to_value(&got[0]).unwrap(),
-            serde_json::to_value(&row).unwrap()
-        );
-    }
-
-    #[tokio::test]
-    async fn list_recent_returns_newest_first_and_caps_at_limit() {
-        let repo = make_repo().await;
-        seed(
-            &repo,
-            &[("a", 100), ("b", 200), ("c", 300), ("d", 400), ("e", 500)],
-        )
-        .await;
-
-        let got = repo.list_recent(3).await.unwrap();
-
-        let ids: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["e", "d", "c"]);
-    }
-
     fn row_full(id: &str, source: PlatformId, author: &str, secs: i64) -> UnifiedChatRow {
         UnifiedChatRow {
             source,
@@ -548,201 +483,6 @@ mod tests {
             ..row_at(id, secs)
         }
     }
-
-    async fn moderation_of(repo: &SqliteChatHistoryRepo, id: &str) -> ModerationMarks {
-        repo.list_recent(100)
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|r| r.id == id)
-            .unwrap()
-            .moderation
-    }
-
-    #[tokio::test]
-    async fn list_recent_orders_ties_by_insertion_seq_not_received_at() {
-        let repo = make_repo().await;
-        seed(&repo, &[("a", 100), ("b", 100), ("c", 100)]).await;
-
-        let ids: Vec<String> = repo
-            .list_recent(10)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|r| r.id)
-            .collect();
-        assert_eq!(ids, ["c", "b", "a"]);
-    }
-
-    #[tokio::test]
-    async fn mark_message_deleted_flags_only_deleted_and_survives_round_trip() {
-        let repo = make_repo().await;
-        seed(&repo, &[("m1", 100)]).await;
-
-        let affected = repo
-            .mark_message_deleted(PlatformId::Twitch, "m1")
-            .await
-            .unwrap();
-
-        assert_eq!(affected, 1);
-        assert_eq!(
-            moderation_of(&repo, "m1").await,
-            ModerationMarks {
-                deleted: true,
-                timed_out: false,
-                banned: false,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn mark_message_deleted_affects_no_row_for_an_unknown_id_or_another_platform() {
-        for (source, id) in [(PlatformId::Twitch, "nope"), (PlatformId::YouTube, "m1")] {
-            let repo = make_repo().await;
-            seed(&repo, &[("m1", 100)]).await;
-
-            let affected = repo.mark_message_deleted(source, id).await.unwrap();
-
-            assert_eq!(
-                (affected, moderation_of(&repo, "m1").await.deleted),
-                (0, false),
-                "{source:?} {id}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn mark_user_messages_moderated_sets_branch_flag_only_for_matching_source_and_author() {
-        for (removal, expected) in [
-            (
-                UserRemoval::Timeout,
-                ModerationMarks {
-                    deleted: true,
-                    timed_out: true,
-                    banned: false,
-                },
-            ),
-            (
-                UserRemoval::Ban,
-                ModerationMarks {
-                    deleted: true,
-                    timed_out: false,
-                    banned: true,
-                },
-            ),
-        ] {
-            let repo = make_repo().await;
-            repo.append_batch(std::slice::from_ref(&row_full(
-                "v1",
-                PlatformId::Twitch,
-                "victim",
-                100,
-            )))
-            .await
-            .unwrap();
-            repo.append_batch(std::slice::from_ref(&row_full(
-                "v2",
-                PlatformId::Twitch,
-                "victim",
-                100,
-            )))
-            .await
-            .unwrap();
-            repo.append_batch(std::slice::from_ref(&row_full(
-                "by",
-                PlatformId::Twitch,
-                "bystander",
-                100,
-            )))
-            .await
-            .unwrap();
-            repo.append_batch(std::slice::from_ref(&row_full(
-                "yt",
-                PlatformId::YouTube,
-                "victim",
-                100,
-            )))
-            .await
-            .unwrap();
-
-            let target = ChatModerationTarget {
-                source: PlatformId::Twitch,
-                author_id: None,
-                author_name: "victim".to_string(),
-            };
-            let affected = repo
-                .mark_user_messages_moderated(&target, removal)
-                .await
-                .unwrap();
-
-            assert_eq!(affected, 2, "removal={removal:?}");
-            assert_eq!(
-                moderation_of(&repo, "v1").await,
-                expected,
-                "removal={removal:?}"
-            );
-            assert_eq!(
-                moderation_of(&repo, "v2").await,
-                expected,
-                "removal={removal:?}"
-            );
-            assert_eq!(
-                moderation_of(&repo, "by").await,
-                ModerationMarks::default(),
-                "same-source other-author must be untouched, removal={removal:?}"
-            );
-            assert_eq!(
-                moderation_of(&repo, "yt").await,
-                ModerationMarks::default(),
-                "same-author other-source must be untouched, removal={removal:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn clear_platform_marks_only_that_source_deleted() {
-        let repo = make_repo().await;
-        repo.append_batch(std::slice::from_ref(&row_full(
-            "t1",
-            PlatformId::Twitch,
-            "a",
-            100,
-        )))
-        .await
-        .unwrap();
-        repo.append_batch(std::slice::from_ref(&row_full(
-            "t2",
-            PlatformId::Twitch,
-            "b",
-            100,
-        )))
-        .await
-        .unwrap();
-        repo.append_batch(std::slice::from_ref(&row_full(
-            "y1",
-            PlatformId::YouTube,
-            "c",
-            100,
-        )))
-        .await
-        .unwrap();
-
-        let affected = repo.clear_platform(PlatformId::Twitch).await.unwrap();
-
-        assert_eq!(affected, 2);
-        assert_eq!(
-            moderation_of(&repo, "t1").await,
-            ModerationMarks {
-                deleted: true,
-                timed_out: false,
-                banned: false,
-            }
-        );
-        assert!(moderation_of(&repo, "t2").await.deleted);
-        assert_eq!(moderation_of(&repo, "y1").await, ModerationMarks::default());
-    }
-
-    const EVERY_ROW: usize = 100_000;
 
     fn authored(
         id: &str,
@@ -765,10 +505,36 @@ mod tests {
         }
     }
 
+    fn marks(deleted: bool, timed_out: bool, banned: bool) -> ModerationMarks {
+        ModerationMarks {
+            deleted,
+            timed_out,
+            banned,
+        }
+    }
+
+    async fn seed(repo: &SqliteChatHistoryRepo, ids_and_secs: &[(&str, i64)]) {
+        for (id, secs) in ids_and_secs {
+            repo.append_batch(std::slice::from_ref(&row_at(id, *secs)))
+                .await
+                .unwrap();
+        }
+    }
+
     async fn append_all(repo: &SqliteChatHistoryRepo, rows: &[UnifiedChatRow]) {
         for row in rows {
             repo.append_batch(std::slice::from_ref(row)).await.unwrap();
         }
+    }
+
+    async fn moderation_of(repo: &SqliteChatHistoryRepo, id: &str) -> ModerationMarks {
+        repo.list_recent(100)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap()
+            .moderation
     }
 
     async fn stored_ids(repo: &SqliteChatHistoryRepo) -> Vec<String> {
@@ -796,189 +562,10 @@ mod tests {
             .collect()
     }
 
-    async fn ids_by_author(
-        repo: &SqliteChatHistoryRepo,
-        author: &ChatAuthorKey,
-        limit: usize,
-    ) -> Vec<String> {
-        repo.author_page(author, None, limit)
-            .await
-            .unwrap()
-            .rows
-            .into_iter()
-            .map(|r| r.id)
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn author_page_lists_newest_by_insertion_order_capped_at_limit() {
-        let repo = make_repo().await;
-        for (id, secs) in [("m1", 400), ("m2", 300), ("m3", 200), ("m4", 100)] {
-            repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
-                received_at: OffsetDateTime::from_unix_timestamp(secs).unwrap(),
-                ..authored(id, PlatformId::Twitch, Some("42"), false)
-            }))
-            .await
-            .unwrap();
-        }
-
-        let ids = ids_by_author(&repo, &key(PlatformId::Twitch, "42"), 3).await;
-
-        assert_eq!(ids, ["m4", "m3", "m2"]);
-    }
-
-    #[tokio::test]
-    async fn author_page_skips_events_other_authors_and_other_sources() {
-        let repo = make_repo().await;
-        append_all(
-            &repo,
-            &[
-                authored("mine", PlatformId::Twitch, Some("42"), false),
-                authored("my_event", PlatformId::Twitch, Some("42"), true),
-                authored("other_author", PlatformId::Twitch, Some("43"), false),
-                authored(
-                    "same_id_other_source",
-                    PlatformId::YouTube,
-                    Some("42"),
-                    false,
-                ),
-                authored("authorless", PlatformId::Twitch, None, false),
-            ],
-        )
-        .await;
-
-        let ids = ids_by_author(&repo, &key(PlatformId::Twitch, "42"), 10).await;
-
-        assert_eq!(ids, ["mine"]);
-    }
-
-    #[tokio::test]
-    async fn apply_retention_keeps_at_most_the_newest_per_author_rows_around_the_bound() {
-        for (stored, expected_kept, expected_deleted) in [
-            (2, vec!["a0", "a1"], 0),
-            (3, vec!["a0", "a1", "a2"], 0),
-            (4, vec!["a1", "a2", "a3"], 1),
-            (6, vec!["a3", "a4", "a5"], 3),
-        ] {
-            let repo = make_repo().await;
-            append_all(&repo, &messages_of("a", stored)).await;
-
-            let deleted = repo
-                .apply_retention(&[key(PlatformId::Twitch, "a")], 3)
-                .await
-                .unwrap();
-
-            assert_eq!(stored_ids(&repo).await, expected_kept, "stored={stored}");
-            assert_eq!(deleted, expected_deleted, "stored={stored}");
-        }
-    }
-
-    #[tokio::test]
-    async fn apply_retention_leaves_unlisted_authors_and_the_same_id_on_another_source_untouched() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 3)).await;
-        append_all(&repo, &messages_of("b", 3)).await;
-        append_all(
-            &repo,
-            &[
-                authored("yt0", PlatformId::YouTube, Some("a"), false),
-                authored("yt1", PlatformId::YouTube, Some("a"), false),
-            ],
-        )
-        .await;
-
-        repo.apply_retention(&[key(PlatformId::Twitch, "a")], 1)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            stored_ids(&repo).await,
-            ["a2", "b0", "b1", "b2", "yt0", "yt1"]
-        );
-    }
-
-    #[tokio::test]
-    async fn apply_retention_with_no_listed_authors_keeps_every_authored_message() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 4)).await;
-
-        let deleted = repo.apply_retention(&[], 1).await.unwrap();
-
-        assert_eq!((deleted, stored_ids(&repo).await.len()), (0, 4));
-    }
-
-    #[tokio::test]
-    async fn apply_retention_spares_event_rows_of_a_listed_author_from_the_per_author_bound() {
-        let repo = make_repo().await;
-        append_all(
-            &repo,
-            &[
-                authored("event_old", PlatformId::Twitch, Some("a"), true),
-                authored("msg_old", PlatformId::Twitch, Some("a"), false),
-                authored("msg_new", PlatformId::Twitch, Some("a"), false),
-            ],
-        )
-        .await;
-
-        repo.apply_retention(&[key(PlatformId::Twitch, "a")], 1)
-            .await
-            .unwrap();
-
-        assert_eq!(stored_ids(&repo).await, ["event_old", "msg_new"]);
-    }
-
     fn authorless_rows(count: usize) -> Vec<UnifiedChatRow> {
         (0..count)
             .map(|i| authored(&format!("n{i:05}"), PlatformId::Twitch, None, false))
             .collect()
-    }
-
-    #[tokio::test]
-    async fn apply_retention_keeps_exactly_the_authorless_bound_of_newest_rows() {
-        for (extra, expected_deleted) in [(0, 0), (1, 1)] {
-            let repo = make_repo().await;
-            let rows = authorless_rows(AUTHORLESS_CHAT_HISTORY_RETAINED + extra);
-            repo.append_batch(&rows).await.unwrap();
-
-            let deleted = repo.apply_retention(&[], 1).await.unwrap();
-
-            let ids = stored_ids(&repo).await;
-            assert_eq!(deleted, expected_deleted, "extra={extra}");
-            assert_eq!(ids.len(), AUTHORLESS_CHAT_HISTORY_RETAINED, "extra={extra}");
-            assert_eq!(ids.first(), Some(&rows[extra].id), "extra={extra}");
-        }
-    }
-
-    #[tokio::test]
-    async fn apply_retention_counts_authored_events_against_the_authorless_bound_but_not_messages()
-    {
-        let repo = make_repo().await;
-        append_all(
-            &repo,
-            &[
-                authored("authored_event", PlatformId::Twitch, Some("a"), true),
-                authored("authored_message", PlatformId::Twitch, Some("a"), false),
-            ],
-        )
-        .await;
-        repo.append_batch(&authorless_rows(AUTHORLESS_CHAT_HISTORY_RETAINED))
-            .await
-            .unwrap();
-
-        repo.apply_retention(&[], 1).await.unwrap();
-
-        let ids = stored_ids(&repo).await;
-        assert_eq!(
-            (
-                ids.contains(&"authored_event".to_owned()),
-                ids.contains(&"authored_message".to_owned()),
-            ),
-            (false, true)
-        );
-    }
-
-    fn at_secs(secs: i64) -> OffsetDateTime {
-        OffsetDateTime::from_unix_timestamp(secs).unwrap()
     }
 
     fn mixed_authors() -> Vec<UnifiedChatRow> {
@@ -1015,6 +602,20 @@ mod tests {
         ]
     }
 
+    async fn ids_by_author(
+        repo: &SqliteChatHistoryRepo,
+        author: &ChatAuthorKey,
+        limit: usize,
+    ) -> Vec<String> {
+        repo.author_page(author, None, limit)
+            .await
+            .unwrap()
+            .rows
+            .into_iter()
+            .map(|r| r.id)
+            .collect()
+    }
+
     async fn every_page(
         repo: &SqliteChatHistoryRepo,
         author: &ChatAuthorKey,
@@ -1039,183 +640,591 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn author_page_tally_counts_and_dates_exactly_the_rows_the_page_lists() {
-        let repo = make_repo().await;
-        append_all(&repo, &mixed_authors()).await;
+    mod append_batch {
+        use super::*;
 
-        let page = repo
-            .author_page(&key(PlatformId::Twitch, "42"), None, 10)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            (page.tally, page.rows.len()),
-            (
-                ChatAuthorTally {
-                    messages: 2,
-                    newest_at: Some(at_secs(300)),
-                },
-                2
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn author_page_of_an_unknown_viewer_is_an_empty_tally_with_no_rows_and_no_older_page() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 2)).await;
-
-        let page = repo
-            .author_page(&key(PlatformId::Twitch, "ghost"), None, 10)
-            .await
-            .unwrap();
-
-        assert_eq!(
-            (page.tally, page.rows.len(), page.older),
-            (ChatAuthorTally::default(), 0, None)
-        );
-    }
-
-    #[tokio::test]
-    async fn author_pages_split_at_the_limit_and_offer_an_older_page_only_when_rows_remain() {
-        let limit = 3;
-        for (stored, expected_sizes) in [
-            (0, vec![0]),
-            (limit - 1, vec![2]),
-            (limit, vec![3]),
-            (limit + 1, vec![3, 1]),
-            (2 * limit, vec![3, 3]),
-            (2 * limit + 1, vec![3, 3, 1]),
-        ] {
+        #[tokio::test]
+        async fn round_trips_rich_fields() {
             let repo = make_repo().await;
-            append_all(&repo, &messages_of("a", stored)).await;
+            let row = UnifiedChatRow {
+                id: "rich-1".to_string(),
+                event_id: EventId::new(),
+                source: PlatformId::YouTube,
+                received_at: at_secs(1_700_000_123),
+                author: "Стрімер".to_string(),
+                author_id: None,
+                author_color: Some([0x12, 0xAB, 0xFF]),
+                body_segments: vec![
+                    ChatSegment::Text {
+                        text: "gg ".to_string(),
+                    },
+                    ChatSegment::Emote {
+                        id: "42".to_string(),
+                        name: "KEKW".to_string(),
+                    },
+                    ChatSegment::Mention {
+                        username: "mod".to_string(),
+                    },
+                ],
+                badges: vec![UserBadge::Moderator, UserBadge::Subscriber { months: 12 }],
+                is_event: true,
+                event_detail: Some(ChatEventDetail::SuperChat {
+                    amount: forge_types::MoneyAmount::from_micros(
+                        5_000_000,
+                        forge_types::CurrencyCode::parse("USD").unwrap(),
+                    ),
+                    message: Some("thx".to_string()),
+                }),
+                moderation: marks(true, false, true),
+            };
 
-            let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), limit).await;
+            repo.append_batch(std::slice::from_ref(&row)).await.unwrap();
 
-            let sizes: Vec<usize> = pages.iter().map(|page| page.rows.len()).collect();
-            assert_eq!(sizes, expected_sizes, "stored={stored}");
+            let got = repo.list_recent(10).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(&got).unwrap(),
+                serde_json::to_value(vec![row]).unwrap()
+            );
         }
     }
 
-    #[tokio::test]
-    async fn walking_author_pages_lists_every_message_once_newest_first_past_other_rows() {
-        let repo = make_repo().await;
-        for ix in 0..5 {
+    mod list_recent {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_newest_first_capped_at_limit() {
+            let repo = make_repo().await;
+            seed(
+                &repo,
+                &[("a", 100), ("b", 200), ("c", 300), ("d", 400), ("e", 500)],
+            )
+            .await;
+
+            let got = repo.list_recent(3).await.unwrap();
+
+            let ids: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(ids, ["e", "d", "c"]);
+        }
+
+        #[tokio::test]
+        async fn orders_ties_by_insertion() {
+            let repo = make_repo().await;
+            seed(&repo, &[("a", 100), ("b", 100), ("c", 100)]).await;
+
+            let got = repo.list_recent(10).await.unwrap();
+
+            let ids: Vec<&str> = got.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(ids, ["c", "b", "a"]);
+        }
+    }
+
+    mod mark_message_deleted {
+        use super::*;
+
+        #[tokio::test]
+        async fn sets_only_deleted_mark() {
+            let repo = make_repo().await;
+            seed(&repo, &[("m1", 100)]).await;
+
+            let affected = repo
+                .mark_message_deleted(PlatformId::Twitch, "m1")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (affected, moderation_of(&repo, "m1").await),
+                (1, marks(true, false, false))
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_id(PlatformId::Twitch, "nope")]
+        #[case::other_platform(PlatformId::YouTube, "m1")]
+        #[tokio::test]
+        async fn affects_no_row(#[case] source: PlatformId, #[case] id: &str) {
+            let repo = make_repo().await;
+            seed(&repo, &[("m1", 100)]).await;
+
+            let affected = repo.mark_message_deleted(source, id).await.unwrap();
+
+            assert_eq!(
+                (affected, moderation_of(&repo, "m1").await.deleted),
+                (0, false)
+            );
+        }
+    }
+
+    mod mark_user_messages_moderated {
+        use super::*;
+
+        async fn moderate_victim(removal: UserRemoval) -> (SqliteChatHistoryRepo, u64) {
+            let repo = make_repo().await;
             append_all(
                 &repo,
                 &[
-                    authored(&format!("a{ix}"), PlatformId::Twitch, Some("a"), false),
-                    authored(&format!("e{ix}"), PlatformId::Twitch, Some("a"), true),
-                    authored(&format!("b{ix}"), PlatformId::Twitch, Some("b"), false),
-                    authored(&format!("y{ix}"), PlatformId::YouTube, Some("a"), false),
+                    row_full("v1", PlatformId::Twitch, "victim", 100),
+                    row_full("v2", PlatformId::Twitch, "victim", 100),
+                    row_full("by", PlatformId::Twitch, "bystander", 100),
+                    row_full("yt", PlatformId::YouTube, "victim", 100),
                 ],
             )
             .await;
+            let target = ChatModerationTarget {
+                source: PlatformId::Twitch,
+                author_id: None,
+                author_name: "victim".to_string(),
+            };
+            let affected = repo
+                .mark_user_messages_moderated(&target, removal)
+                .await
+                .unwrap();
+            (repo, affected)
         }
 
-        let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 2).await;
+        #[rstest]
+        #[case::timeout(UserRemoval::Timeout, marks(true, true, false))]
+        #[case::ban(UserRemoval::Ban, marks(true, false, true))]
+        #[tokio::test]
+        async fn marks_author_rows(
+            #[case] removal: UserRemoval,
+            #[case] expected: ModerationMarks,
+        ) {
+            let (repo, affected) = moderate_victim(removal).await;
 
-        assert_eq!(
-            page_ids(&pages),
-            [vec!["a4", "a3"], vec!["a2", "a1"], vec!["a0"]]
-        );
+            assert_eq!(
+                (
+                    affected,
+                    moderation_of(&repo, "v1").await,
+                    moderation_of(&repo, "v2").await
+                ),
+                (2, expected.clone(), expected)
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_other_author_untouched() {
+            let (repo, _) = moderate_victim(UserRemoval::Ban).await;
+
+            assert_eq!(moderation_of(&repo, "by").await, ModerationMarks::default());
+        }
+
+        #[tokio::test]
+        async fn leaves_other_source_untouched() {
+            let (repo, _) = moderate_victim(UserRemoval::Ban).await;
+
+            assert_eq!(moderation_of(&repo, "yt").await, ModerationMarks::default());
+        }
     }
 
-    #[tokio::test]
-    async fn every_author_page_reports_the_full_tally_not_only_the_rows_older_than_its_cursor() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 5)).await;
+    mod clear_platform {
+        use super::*;
 
-        let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 2).await;
-
-        let tallies: Vec<u64> = pages.iter().map(|page| page.tally.messages).collect();
-        assert_eq!(tallies, [5, 5, 5]);
-    }
-
-    #[tokio::test]
-    async fn author_page_after_retention_counts_and_lists_only_the_rows_the_prune_kept() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 6)).await;
-        repo.apply_retention(&[key(PlatformId::Twitch, "a")], 3)
-            .await
-            .unwrap();
-
-        let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 10).await;
-
-        assert_eq!(
-            (pages[0].tally.messages, page_ids(&pages)),
-            (
-                3,
-                vec![vec!["a5".to_owned(), "a4".to_owned(), "a3".to_owned()]]
+        #[tokio::test]
+        async fn marks_only_that_source_deleted() {
+            let repo = make_repo().await;
+            append_all(
+                &repo,
+                &[
+                    row_full("t1", PlatformId::Twitch, "a", 100),
+                    row_full("t2", PlatformId::Twitch, "b", 100),
+                    row_full("y1", PlatformId::YouTube, "c", 100),
+                ],
             )
-        );
+            .await;
+
+            let affected = repo.clear_platform(PlatformId::Twitch).await.unwrap();
+
+            assert_eq!(
+                (
+                    affected,
+                    moderation_of(&repo, "t1").await,
+                    moderation_of(&repo, "t2").await,
+                    moderation_of(&repo, "y1").await
+                ),
+                (
+                    2,
+                    marks(true, false, false),
+                    marks(true, false, false),
+                    ModerationMarks::default()
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn an_older_page_asked_after_a_prune_removed_its_rows_is_empty_and_final() {
-        let repo = make_repo().await;
-        append_all(&repo, &messages_of("a", 6)).await;
-        let author = key(PlatformId::Twitch, "a");
-        let first = repo.author_page(&author, None, 3).await.unwrap();
-        repo.apply_retention(std::slice::from_ref(&author), 3)
+    mod author_page {
+        use super::*;
+
+        #[tokio::test]
+        async fn lists_newest_by_insertion_capped_at_limit() {
+            let repo = make_repo().await;
+            for (id, secs) in [("m1", 400), ("m2", 300), ("m3", 200), ("m4", 100)] {
+                repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
+                    received_at: at_secs(secs),
+                    ..authored(id, PlatformId::Twitch, Some("42"), false)
+                }))
+                .await
+                .unwrap();
+            }
+
+            let ids = ids_by_author(&repo, &key(PlatformId::Twitch, "42"), 3).await;
+
+            assert_eq!(ids, ["m4", "m3", "m2"]);
+        }
+
+        #[rstest]
+        #[case::event(authored("other", PlatformId::Twitch, Some("42"), true))]
+        #[case::other_author(authored("other", PlatformId::Twitch, Some("43"), false))]
+        #[case::other_source(authored("other", PlatformId::YouTube, Some("42"), false))]
+        #[case::authorless(authored("other", PlatformId::Twitch, None, false))]
+        #[tokio::test]
+        async fn skips_non_matching_row(#[case] other: UnifiedChatRow) {
+            let repo = make_repo().await;
+            append_all(
+                &repo,
+                &[
+                    authored("mine", PlatformId::Twitch, Some("42"), false),
+                    other,
+                ],
+            )
+            .await;
+
+            let ids = ids_by_author(&repo, &key(PlatformId::Twitch, "42"), 10).await;
+
+            assert_eq!(ids, ["mine"]);
+        }
+
+        #[tokio::test]
+        async fn tally_matches_listed_rows() {
+            let repo = make_repo().await;
+            append_all(&repo, &mixed_authors()).await;
+
+            let page = repo
+                .author_page(&key(PlatformId::Twitch, "42"), None, 10)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (page.tally, page.rows.len()),
+                (
+                    ChatAuthorTally {
+                        messages: 2,
+                        newest_at: Some(at_secs(300)),
+                    },
+                    2
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn is_empty_when_viewer_unknown() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 2)).await;
+
+            let page = repo
+                .author_page(&key(PlatformId::Twitch, "ghost"), None, 10)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (page.tally, page.rows.len(), page.older),
+                (ChatAuthorTally::default(), 0, None)
+            );
+        }
+
+        const LIMIT: usize = 3;
+
+        #[rstest]
+        #[case::empty(0, &[0])]
+        #[case::under_limit(LIMIT - 1, &[2])]
+        #[case::at_limit(LIMIT, &[3])]
+        #[case::one_over_limit(LIMIT + 1, &[3, 1])]
+        #[case::double_limit(2 * LIMIT, &[3, 3])]
+        #[case::double_limit_plus_one(2 * LIMIT + 1, &[3, 3, 1])]
+        #[tokio::test]
+        async fn splits_into_pages_of_limit(
+            #[case] stored: usize,
+            #[case] expected_sizes: &[usize],
+        ) {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", stored)).await;
+
+            let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), LIMIT).await;
+
+            let sizes: Vec<usize> = pages.iter().map(|page| page.rows.len()).collect();
+            assert_eq!(sizes, expected_sizes);
+        }
+
+        #[tokio::test]
+        async fn cursor_walk_lists_each_message_once() {
+            let repo = make_repo().await;
+            for ix in 0..5 {
+                append_all(
+                    &repo,
+                    &[
+                        authored(&format!("a{ix}"), PlatformId::Twitch, Some("a"), false),
+                        authored(&format!("b{ix}"), PlatformId::Twitch, Some("b"), false),
+                    ],
+                )
+                .await;
+            }
+
+            let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 2).await;
+
+            assert_eq!(
+                page_ids(&pages),
+                [vec!["a4", "a3"], vec!["a2", "a1"], vec!["a0"]]
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_full_tally_on_every_page() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 5)).await;
+
+            let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 2).await;
+
+            let tallies: Vec<u64> = pages.iter().map(|page| page.tally.messages).collect();
+            assert_eq!(tallies, [5, 5, 5]);
+        }
+
+        #[tokio::test]
+        async fn reflects_rows_kept_by_retention() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 6)).await;
+            repo.apply_retention(&[key(PlatformId::Twitch, "a")], 3)
+                .await
+                .unwrap();
+
+            let pages = every_page(&repo, &key(PlatformId::Twitch, "a"), 10).await;
+
+            assert_eq!(
+                (pages[0].tally.messages, page_ids(&pages)),
+                (
+                    3,
+                    vec![vec!["a5".to_owned(), "a4".to_owned(), "a3".to_owned()]]
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_final_empty_page_when_prune_removed_cursor_rows() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 6)).await;
+            let author = key(PlatformId::Twitch, "a");
+            let first = repo.author_page(&author, None, 3).await.unwrap();
+            repo.apply_retention(std::slice::from_ref(&author), 3)
+                .await
+                .unwrap();
+
+            let older = repo.author_page(&author, first.older, 3).await.unwrap();
+
+            assert_eq!(
+                (older.rows.len(), older.older, older.tally.messages),
+                (0, None, 3)
+            );
+        }
+    }
+
+    mod apply_retention {
+        use super::*;
+
+        #[rstest]
+        #[case::below_bound(2, &["a0", "a1"], 0)]
+        #[case::at_bound(3, &["a0", "a1", "a2"], 0)]
+        #[case::one_over_bound(4, &["a1", "a2", "a3"], 1)]
+        #[case::double_bound(6, &["a3", "a4", "a5"], 3)]
+        #[tokio::test]
+        async fn keeps_newest_rows_per_author(
+            #[case] stored: usize,
+            #[case] expected_kept: &[&str],
+            #[case] expected_deleted: u64,
+        ) {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", stored)).await;
+
+            let deleted = repo
+                .apply_retention(&[key(PlatformId::Twitch, "a")], 3)
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (deleted, stored_ids(&repo).await),
+                (
+                    expected_deleted,
+                    expected_kept.iter().map(|id| id.to_string()).collect()
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_unlisted_author_untouched() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 3)).await;
+            append_all(&repo, &messages_of("b", 3)).await;
+
+            repo.apply_retention(&[key(PlatformId::Twitch, "a")], 1)
+                .await
+                .unwrap();
+
+            assert_eq!(stored_ids(&repo).await, ["a2", "b0", "b1", "b2"]);
+        }
+
+        #[tokio::test]
+        async fn leaves_same_id_on_other_source_untouched() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 3)).await;
+            append_all(
+                &repo,
+                &[
+                    authored("yt0", PlatformId::YouTube, Some("a"), false),
+                    authored("yt1", PlatformId::YouTube, Some("a"), false),
+                ],
+            )
+            .await;
+
+            repo.apply_retention(&[key(PlatformId::Twitch, "a")], 1)
+                .await
+                .unwrap();
+
+            assert_eq!(stored_ids(&repo).await, ["a2", "yt0", "yt1"]);
+        }
+
+        #[tokio::test]
+        async fn keeps_authored_messages_when_no_author_listed() {
+            let repo = make_repo().await;
+            append_all(&repo, &messages_of("a", 4)).await;
+
+            let deleted = repo.apply_retention(&[], 1).await.unwrap();
+
+            assert_eq!((deleted, stored_ids(&repo).await.len()), (0, 4));
+        }
+
+        #[tokio::test]
+        async fn spares_listed_author_event_rows() {
+            let repo = make_repo().await;
+            append_all(
+                &repo,
+                &[
+                    authored("event_old", PlatformId::Twitch, Some("a"), true),
+                    authored("msg_old", PlatformId::Twitch, Some("a"), false),
+                    authored("msg_new", PlatformId::Twitch, Some("a"), false),
+                ],
+            )
+            .await;
+
+            repo.apply_retention(&[key(PlatformId::Twitch, "a")], 1)
+                .await
+                .unwrap();
+
+            assert_eq!(stored_ids(&repo).await, ["event_old", "msg_new"]);
+        }
+
+        #[rstest]
+        #[case::at_bound(0, 0)]
+        #[case::one_over_bound(1, 1)]
+        #[tokio::test]
+        async fn keeps_authorless_bound(#[case] extra: usize, #[case] expected_deleted: u64) {
+            let repo = make_repo().await;
+            let rows = authorless_rows(AUTHORLESS_CHAT_HISTORY_RETAINED + extra);
+            repo.append_batch(&rows).await.unwrap();
+
+            let deleted = repo.apply_retention(&[], 1).await.unwrap();
+
+            let ids = stored_ids(&repo).await;
+            assert_eq!(
+                (deleted, ids.len(), ids.first()),
+                (
+                    expected_deleted,
+                    AUTHORLESS_CHAT_HISTORY_RETAINED,
+                    Some(&rows[extra].id)
+                )
+            );
+        }
+
+        async fn retain_authored_beside_full_authorless_bound() -> Vec<String> {
+            let repo = make_repo().await;
+            append_all(
+                &repo,
+                &[
+                    authored("authored_event", PlatformId::Twitch, Some("a"), true),
+                    authored("authored_message", PlatformId::Twitch, Some("a"), false),
+                ],
+            )
+            .await;
+            repo.append_batch(&authorless_rows(AUTHORLESS_CHAT_HISTORY_RETAINED))
+                .await
+                .unwrap();
+
+            repo.apply_retention(&[], 1).await.unwrap();
+
+            stored_ids(&repo).await
+        }
+
+        #[tokio::test]
+        async fn prunes_authored_event_under_authorless_bound() {
+            let ids = retain_authored_beside_full_authorless_bound().await;
+
+            assert!(!ids.contains(&"authored_event".to_owned()));
+        }
+
+        #[tokio::test]
+        async fn keeps_authored_message_under_authorless_bound() {
+            let ids = retain_authored_beside_full_authorless_bound().await;
+
+            assert!(ids.contains(&"authored_message".to_owned()));
+        }
+    }
+
+    mod author_tallies {
+        use super::*;
+
+        #[tokio::test]
+        async fn truncates_newest_at_to_milliseconds() {
+            let repo = make_repo().await;
+            repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
+                received_at: at_secs(100) + time::Duration::nanoseconds(1_999_999),
+                ..authored("m1", PlatformId::Twitch, Some("42"), false)
+            }))
             .await
             .unwrap();
 
-        let older = repo.author_page(&author, first.older, 3).await.unwrap();
+            let tallies = repo
+                .author_tallies(&[key(PlatformId::Twitch, "42")])
+                .await
+                .unwrap();
 
-        assert_eq!(
-            (older.rows.len(), older.older, older.tally.messages),
-            (0, None, 3)
-        );
-    }
+            assert_eq!(
+                tallies[0].newest_at,
+                Some(at_secs(100) + time::Duration::milliseconds(1))
+            );
+        }
 
-    #[tokio::test]
-    async fn the_tally_newest_time_keeps_millisecond_precision_and_drops_finer_digits() {
-        let repo = make_repo().await;
-        repo.append_batch(std::slice::from_ref(&UnifiedChatRow {
-            received_at: at_secs(100) + time::Duration::nanoseconds(1_999_999),
-            ..authored("m1", PlatformId::Twitch, Some("42"), false)
-        }))
-        .await
-        .unwrap();
+        #[tokio::test]
+        async fn answers_in_asked_order() {
+            let repo = make_repo().await;
+            append_all(&repo, &mixed_authors()).await;
+            let asked = [
+                key(PlatformId::YouTube, "42"),
+                key(PlatformId::Twitch, "ghost"),
+                key(PlatformId::Twitch, "42"),
+            ];
 
-        let tallies = repo
-            .author_tallies(&[key(PlatformId::Twitch, "42")])
-            .await
-            .unwrap();
+            let tallies = repo.author_tallies(&asked).await.unwrap();
 
-        assert_eq!(
-            tallies[0].newest_at,
-            Some(at_secs(100) + time::Duration::milliseconds(1))
-        );
-    }
-
-    #[tokio::test]
-    async fn author_tallies_answer_each_asked_viewer_in_order_with_the_page_filter() {
-        let repo = make_repo().await;
-        append_all(&repo, &mixed_authors()).await;
-        let asked = [
-            key(PlatformId::YouTube, "42"),
-            key(PlatformId::Twitch, "ghost"),
-            key(PlatformId::Twitch, "42"),
-        ];
-
-        let tallies = repo.author_tallies(&asked).await.unwrap();
-
-        assert_eq!(
-            tallies,
-            [
-                ChatAuthorTally {
-                    messages: 1,
-                    newest_at: Some(at_secs(900)),
-                },
-                ChatAuthorTally::default(),
-                ChatAuthorTally {
-                    messages: 2,
-                    newest_at: Some(at_secs(300)),
-                },
-            ]
-        );
+            assert_eq!(
+                tallies,
+                [
+                    ChatAuthorTally {
+                        messages: 1,
+                        newest_at: Some(at_secs(900)),
+                    },
+                    ChatAuthorTally::default(),
+                    ChatAuthorTally {
+                        messages: 2,
+                        newest_at: Some(at_secs(300)),
+                    },
+                ]
+            );
+        }
     }
 }

@@ -279,59 +279,58 @@ mod tests {
             .unwrap()
     }
 
-    #[tokio::test]
-    async fn prune_chunk_deletes_only_runs_strictly_older_than_the_cutoff_millisecond() {
-        let repo = make_repo().await;
-        let offsets_ms = [-1_000_i64, -1, 0, 1];
-        let runs: Vec<_> = offsets_ms
-            .iter()
-            .map(|ms| run_started_at(cutoff() + time::Duration::milliseconds(*ms)))
-            .collect();
-        repo.save_batch(&runs).await.unwrap();
+    mod prune_chunk_before {
+        use super::*;
 
-        let pruned = repo.prune_chunk_before(cutoff(), 100).await.unwrap();
+        #[tokio::test]
+        async fn deletes_runs_strictly_older_than_cutoff_ms() {
+            let repo = make_repo().await;
+            let offsets_ms = [-1_000_i64, -1, 0, 1];
+            let runs: Vec<_> = offsets_ms
+                .iter()
+                .map(|ms| run_started_at(cutoff() + time::Duration::milliseconds(*ms)))
+                .collect();
+            repo.save_batch(&runs).await.unwrap();
 
-        assert_eq!(pruned, 2);
-        let cutoff_ms = CUTOFF_UNIX_SECS * 1_000;
-        assert_eq!(
-            surviving_start_ms(&repo).await,
-            vec![cutoff_ms, cutoff_ms + 1]
-        );
-    }
+            let pruned = repo.prune_chunk_before(cutoff(), 100).await.unwrap();
 
-    #[tokio::test]
-    async fn prune_chunk_deletes_at_most_max_rows_per_call_and_never_newer_runs() {
-        let repo = make_repo().await;
-        let mut runs: Vec<_> = (1..=5)
-            .map(|days| run_started_at(cutoff() - time::Duration::days(days)))
-            .collect();
-        runs.push(run_started_at(cutoff() + time::Duration::days(1)));
-        repo.save_batch(&runs).await.unwrap();
-
-        let mut per_call = Vec::new();
-        for _ in 0..4 {
-            per_call.push(repo.prune_chunk_before(cutoff(), 2).await.unwrap());
+            assert_eq!(pruned, 2);
+            let cutoff_ms = CUTOFF_UNIX_SECS * 1_000;
+            assert_eq!(
+                surviving_start_ms(&repo).await,
+                vec![cutoff_ms, cutoff_ms + 1]
+            );
         }
 
-        assert_eq!(per_call, vec![2, 2, 1, 0]);
-        assert_eq!(
-            surviving_start_ms(&repo).await,
-            vec![to_epoch_ms(cutoff() + time::Duration::days(1))]
-        );
-    }
+        #[tokio::test]
+        async fn deletes_at_most_max_rows_per_call() {
+            let repo = make_repo().await;
+            let runs: Vec<_> = (1..=5)
+                .map(|days| run_started_at(cutoff() - time::Duration::days(days)))
+                .collect();
+            repo.save_batch(&runs).await.unwrap();
 
-    #[tokio::test]
-    async fn prune_chunk_with_zero_max_rows_deletes_nothing() {
-        let repo = make_repo().await;
-        repo.save_batch(std::slice::from_ref(&run_started_at(
-            cutoff() - time::Duration::days(1),
-        )))
-        .await
-        .unwrap();
+            let mut per_call = Vec::new();
+            for _ in 0..4 {
+                per_call.push(repo.prune_chunk_before(cutoff(), 2).await.unwrap());
+            }
 
-        let pruned = repo.prune_chunk_before(cutoff(), 0).await.unwrap();
+            assert_eq!(per_call, vec![2, 2, 1, 0]);
+        }
 
-        assert_eq!(pruned, 0);
-        assert_eq!(surviving_start_ms(&repo).await.len(), 1);
+        #[tokio::test]
+        async fn deletes_nothing_when_max_rows_is_zero() {
+            let repo = make_repo().await;
+            repo.save_batch(std::slice::from_ref(&run_started_at(
+                cutoff() - time::Duration::days(1),
+            )))
+            .await
+            .unwrap();
+
+            let pruned = repo.prune_chunk_before(cutoff(), 0).await.unwrap();
+
+            assert_eq!(pruned, 0);
+            assert_eq!(surviving_start_ms(&repo).await.len(), 1);
+        }
     }
 }

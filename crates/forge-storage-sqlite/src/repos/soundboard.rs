@@ -254,52 +254,75 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn save_and_get_roundtrip() {
-        let backend = open().await;
-        let clip = sample_clip();
-        let repo = backend.soundboard_clips_repo_impl();
-        repo.save(&clip).await.unwrap();
-        let back = repo.get(clip.id).await.unwrap().unwrap();
-        assert_eq!(back, clip);
-    }
+    mod save {
+        use super::*;
 
-    #[tokio::test]
-    async fn list_sorted_by_name() {
-        let backend = open().await;
-        let repo = backend.soundboard_clips_repo_impl();
-        for n in ["Zed", "Air", "Mid"] {
-            let mut c = sample_clip();
-            c.id = ClipId::new();
-            c.name = n.to_string();
-            repo.save(&c).await.unwrap();
+        #[tokio::test]
+        async fn round_trips_every_field() {
+            let backend = open().await;
+            let clip = sample_clip();
+            let repo = backend.soundboard_clips_repo_impl();
+
+            repo.save(&clip).await.unwrap();
+
+            assert_eq!(repo.get(clip.id).await.unwrap(), Some(clip));
         }
-        let listed = repo.list().await.unwrap();
-        let names: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, vec!["Air", "Mid", "Zed"]);
+
+        #[tokio::test]
+        async fn replaces_existing_row() {
+            let backend = open().await;
+            let repo = backend.soundboard_clips_repo_impl();
+            let mut clip = sample_clip();
+            repo.save(&clip).await.unwrap();
+            clip.name = "Renamed".to_string();
+            clip.volume = 0.25;
+
+            repo.save(&clip).await.unwrap();
+
+            assert_eq!(repo.list().await.unwrap(), vec![clip]);
+        }
     }
 
-    #[tokio::test]
-    async fn delete_returns_true_for_existing_and_false_for_missing() {
-        let backend = open().await;
-        let repo = backend.soundboard_clips_repo_impl();
-        let clip = sample_clip();
-        repo.save(&clip).await.unwrap();
-        assert!(repo.delete(clip.id).await.unwrap());
-        assert!(!repo.delete(clip.id).await.unwrap());
+    mod list {
+        use super::*;
+
+        #[tokio::test]
+        async fn sorts_by_name_ignoring_case() {
+            let backend = open().await;
+            let repo = backend.soundboard_clips_repo_impl();
+            for name in ["zebra", "Apple", "mango"] {
+                let mut clip = sample_clip();
+                clip.id = ClipId::new();
+                clip.name = name.to_string();
+                repo.save(&clip).await.unwrap();
+            }
+
+            let listed = repo.list().await.unwrap();
+
+            let names: Vec<&str> = listed.iter().map(|c| c.name.as_str()).collect();
+            assert_eq!(names, ["Apple", "mango", "zebra"]);
+        }
     }
 
-    #[tokio::test]
-    async fn update_replaces_existing_row() {
-        let backend = open().await;
-        let repo = backend.soundboard_clips_repo_impl();
-        let mut clip = sample_clip();
-        repo.save(&clip).await.unwrap();
-        clip.name = "Renamed".to_string();
-        clip.volume = 0.25;
-        repo.save(&clip).await.unwrap();
-        let back = repo.get(clip.id).await.unwrap().unwrap();
-        assert_eq!(back.name, "Renamed");
-        assert!((back.volume - 0.25).abs() < 1e-6);
+    mod delete {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_true_when_clip_exists() {
+            let backend = open().await;
+            let repo = backend.soundboard_clips_repo_impl();
+            let clip = sample_clip();
+            repo.save(&clip).await.unwrap();
+
+            assert!(repo.delete(clip.id).await.unwrap());
+        }
+
+        #[tokio::test]
+        async fn returns_false_when_clip_is_missing() {
+            let backend = open().await;
+            let repo = backend.soundboard_clips_repo_impl();
+
+            assert!(!repo.delete(ClipId::new()).await.unwrap());
+        }
     }
 }

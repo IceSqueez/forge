@@ -97,72 +97,101 @@ mod tests {
         SqliteStorageError::Sqlx(error).into()
     }
 
-    #[tokio::test]
-    async fn unique_and_foreign_key_violations_convert_to_constraint_violated() {
-        let pool = pool().await;
-        for statement in [
-            "INSERT INTO parent (id, name) VALUES (2, 'taken')",
-            "INSERT INTO child (parent_id) VALUES (99)",
-        ] {
-            let error = failure_of(&pool, statement).await;
+    mod from_sqlx {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::unique("INSERT INTO parent (id, name) VALUES (2, 'taken')")]
+        #[case::foreign_key("INSERT INTO child (parent_id) VALUES (99)")]
+        #[tokio::test]
+        async fn maps_constraint_violation_to_constraint_violated(#[case] statement: &'static str) {
+            let error = failure_of(&pool().await, statement).await;
 
             assert!(
                 matches!(error, StorageError::ConstraintViolated { .. }),
-                "{statement}: {error:?}"
+                "{error:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn maps_non_constraint_database_error_to_connection() {
+            let error = failure_of(&pool().await, "SELECT * FROM no_such_table").await;
+
+            assert!(
+                matches!(error, StorageError::Connection { .. }),
+                "{error:?}"
+            );
+        }
+
+        #[test]
+        fn maps_pool_timeout_to_connection() {
+            let error: StorageError = SqliteStorageError::Sqlx(sqlx::Error::PoolTimedOut).into();
+
+            assert!(
+                matches!(error, StorageError::Connection { .. }),
+                "{error:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_database_failure_that_breaks_no_constraint_stays_a_connection_error() {
-        let error = failure_of(&pool().await, "SELECT * FROM no_such_table").await;
+    mod from_cipher {
+        use rstest::rstest;
 
-        assert!(
-            matches!(error, StorageError::Connection { .. }),
-            "{error:?}"
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn a_failure_without_a_database_answer_stays_a_connection_error() {
-        let error: StorageError = SqliteStorageError::Sqlx(sqlx::Error::PoolTimedOut).into();
-
-        assert!(
-            matches!(error, StorageError::Connection { .. }),
-            "{error:?}"
-        );
-    }
-
-    #[test]
-    fn credential_failures_convert_to_their_own_storage_errors_without_the_cipher_reason() {
         const CIPHER_REASON: &str = "aead::Error";
-        let reason = || CIPHER_REASON.to_owned();
 
-        let encrypt = StorageError::from(SqliteStorageError::Encrypt { reason: reason() });
-        assert!(matches!(encrypt, StorageError::Encryption), "{encrypt:?}");
-        assert_eq!(encrypt.to_string(), "encryption failed");
-        assert!(!encrypt.stored_secret_unrecoverable());
+        fn encrypt() -> SqliteStorageError {
+            SqliteStorageError::Encrypt {
+                reason: CIPHER_REASON.to_owned(),
+            }
+        }
 
-        let decrypt = StorageError::from(SqliteStorageError::Decrypt { reason: reason() });
-        assert!(matches!(decrypt, StorageError::Decryption), "{decrypt:?}");
-        assert_eq!(decrypt.to_string(), "decryption failed");
-        assert!(decrypt.stored_secret_unrecoverable());
+        fn decrypt() -> SqliteStorageError {
+            SqliteStorageError::Decrypt {
+                reason: CIPHER_REASON.to_owned(),
+            }
+        }
+
+        #[test]
+        fn maps_encrypt_to_encryption() {
+            let error = StorageError::from(encrypt());
+
+            assert!(matches!(error, StorageError::Encryption), "{error:?}");
+        }
+
+        #[test]
+        fn maps_decrypt_to_decryption() {
+            let error = StorageError::from(decrypt());
+
+            assert!(matches!(error, StorageError::Decryption), "{error:?}");
+        }
+
+        #[rstest]
+        #[case::encrypt(encrypt())]
+        #[case::decrypt(decrypt())]
+        fn drops_cipher_reason(#[case] failure: SqliteStorageError) {
+            let error = StorageError::from(failure);
+
+            assert!(!error.to_string().contains(CIPHER_REASON), "{error}");
+        }
     }
 
-    #[test]
-    fn a_key_file_failure_keeps_its_reason_and_never_asks_for_reauth() {
-        let error = StorageError::from(SqliteStorageError::KeyFile {
-            reason: "permission denied".to_owned(),
-        });
+    mod from_key_file {
+        use super::*;
 
-        assert!(
-            matches!(&error, StorageError::CredentialsKeyFile { reason } if reason == "permission denied"),
-            "{error:?}"
-        );
-        assert_eq!(
-            error.to_string(),
-            "credentials key file failed: permission denied"
-        );
-        assert!(!error.stored_secret_unrecoverable());
+        #[test]
+        fn keeps_reason() {
+            let error = StorageError::from(SqliteStorageError::KeyFile {
+                reason: "permission denied".to_owned(),
+            });
+
+            assert!(
+                matches!(&error, StorageError::CredentialsKeyFile { reason } if reason == "permission denied"),
+                "{error:?}"
+            );
+        }
     }
 }

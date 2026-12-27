@@ -334,92 +334,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn strategy_default_is_deterministic() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let strategy = repo.get_strategy().await.expect("get_strategy");
-        assert_eq!(strategy, AssignmentStrategy::DeterministicByName);
-    }
-
-    #[tokio::test]
-    async fn strategy_roundtrip() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let strategy = AssignmentStrategy::Single {
-            voice_id: VoiceId("uk_UA-ukrainian-medium".into()),
-            engine_id: EngineId("piper".into()),
-        };
-        repo.set_strategy(&strategy).await.expect("set_strategy");
-        let back = repo.get_strategy().await.expect("get_strategy");
-        assert_eq!(back, strategy);
-    }
-
-    #[tokio::test]
-    async fn ignore_profile_default_is_empty() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let profile = repo.get_ignore_profile().await.expect("get_ignore_profile");
-        assert!(profile.excluded_voice_ids.is_empty());
-        assert!(profile.excluded_locales.is_empty());
-    }
-
-    #[tokio::test]
-    async fn ignore_profile_roundtrip() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let profile = IgnoreProfile {
-            excluded_voice_ids: vec![VoiceId("boring".into())],
-            excluded_locales: vec!["de-DE".into()],
-        };
-        backend
-            .commit_changes(&[forge_storage::StoreChange::SetIgnoreProfile(Box::new(
-                profile.clone(),
-            ))])
-            .await
-            .expect("set");
-        let back = repo.get_ignore_profile().await.expect("get");
-        assert_eq!(back.excluded_voice_ids, profile.excluded_voice_ids);
-        assert_eq!(back.excluded_locales, profile.excluded_locales);
-    }
-
-    #[tokio::test]
-    async fn find_by_alias_key_returns_none_for_unknown() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let result = repo.find_by_alias_key("nobody").await.expect("find");
-        assert!(result.is_none());
-    }
-
-    #[tokio::test]
-    async fn upsert_and_find_by_alias_key() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let alias = sample_alias();
-        repo.upsert(&alias).await.expect("upsert");
-        let found = repo
-            .find_by_alias_key(&alias.alias_key)
-            .await
-            .expect("find")
-            .expect("present");
-        assert_eq!(found.alias_key, alias.alias_key);
-        assert_eq!(found.engine_id.0, "piper");
-    }
-
-    #[tokio::test]
-    async fn delete_removes_alias() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        let alias = sample_alias();
-        repo.upsert(&alias).await.expect("upsert");
-        repo.delete(&alias.id).await.expect("delete");
-        let found = repo
-            .find_by_alias_key(&alias.alias_key)
-            .await
-            .expect("find");
-        assert!(found.is_none());
-    }
-
     fn alias(id: &str, alias_key: &str, voice: &str) -> VoiceAlias {
         VoiceAlias {
             id: AliasId::from_string(id.into()),
@@ -445,99 +359,235 @@ mod tests {
         (id.into(), alias_key.into(), voice.into())
     }
 
-    #[tokio::test]
-    async fn upsert_for_a_known_viewer_under_a_fresh_id_updates_the_stored_alias_in_place() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        repo.upsert(&alias("stored", "v1", "old-voice"))
-            .await
-            .expect("first upsert");
+    mod get_strategy {
+        use super::*;
 
-        repo.upsert(&alias("fresh", "v1", "new-voice"))
-            .await
-            .expect("second upsert");
+        #[tokio::test]
+        async fn defaults_to_deterministic_by_name() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
 
-        assert_eq!(
-            rows(repo.as_ref()).await,
-            [row("stored", "v1", "new-voice")]
-        );
+            let strategy = repo.get_strategy().await.unwrap();
+
+            assert_eq!(strategy, AssignmentStrategy::DeterministicByName);
+        }
     }
 
-    #[tokio::test]
-    async fn upsert_by_id_with_a_new_viewer_key_moves_the_alias_to_that_key() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        repo.upsert(&alias("a", "v1", "voice"))
-            .await
-            .expect("first upsert");
+    mod set_strategy {
+        use super::*;
 
-        repo.upsert(&alias("a", "v2", "voice"))
-            .await
-            .expect("rename upsert");
+        #[tokio::test]
+        async fn round_trips_strategy() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            let strategy = AssignmentStrategy::Single {
+                voice_id: VoiceId("uk_UA-ukrainian-medium".into()),
+                engine_id: EngineId("piper".into()),
+            };
 
-        assert_eq!(rows(repo.as_ref()).await, [row("a", "v2", "voice")]);
+            repo.set_strategy(&strategy).await.unwrap();
+
+            assert_eq!(repo.get_strategy().await.unwrap(), strategy);
+        }
     }
 
-    #[tokio::test]
-    async fn upsert_moving_an_alias_onto_a_viewer_held_by_another_alias_is_refused_and_changes_nothing()
-     {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        repo.upsert(&alias("a", "v1", "voice-a"))
-            .await
-            .expect("upsert a");
-        repo.upsert(&alias("b", "v2", "voice-b"))
-            .await
-            .expect("upsert b");
+    mod get_ignore_profile {
+        use super::*;
 
-        let result = repo.upsert(&alias("a", "v2", "voice-edited")).await;
+        #[tokio::test]
+        async fn defaults_to_empty() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
 
-        assert!(matches!(result, Err(StorageError::AliasViewerTaken)));
-        assert_eq!(
-            rows(repo.as_ref()).await,
-            [row("a", "v1", "voice-a"), row("b", "v2", "voice-b")]
-        );
+            let profile = repo.get_ignore_profile().await.unwrap();
+
+            assert!(profile.excluded_voice_ids.is_empty());
+            assert!(profile.excluded_locales.is_empty());
+        }
     }
 
-    #[tokio::test]
-    async fn upsert_under_a_fresh_id_returns_the_stored_id_with_the_callers_fields() {
-        let backend = open().await;
-        let repo = backend.voice_alias_repo();
-        repo.upsert(&alias("stored", "v1", "old-voice"))
-            .await
-            .expect("first upsert");
-        let edit = VoiceAlias {
-            viewer_name: "renamed".into(),
-            engine_id: EngineId("espeak".into()),
-            pitch_semitones: Some(-3.0),
-            rate_multiplier: Some(1.5),
-            state: AliasState::Blocked,
-            ..alias("fresh", "v1", "new-voice")
-        };
+    mod set_ignore_profile {
+        use super::*;
 
-        let returned = repo.upsert(&edit).await.expect("second upsert");
+        #[tokio::test]
+        async fn round_trips_profile() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            let profile = IgnoreProfile {
+                excluded_voice_ids: vec![VoiceId("boring".into())],
+                excluded_locales: vec!["de-DE".into()],
+            };
 
-        assert_eq!(
-            (
-                returned.id.as_str(),
-                returned.alias_key.as_str(),
-                returned.viewer_name.as_str(),
-                returned.engine_id.0.as_str(),
-                returned.voice_id.0.as_str(),
-                returned.pitch_semitones,
-                returned.rate_multiplier,
-                returned.state,
-            ),
-            (
-                "stored",
-                "v1",
-                "renamed",
-                "espeak",
-                "new-voice",
-                Some(-3.0),
-                Some(1.5),
-                AliasState::Blocked,
-            )
-        );
+            backend
+                .commit_changes(&[forge_storage::StoreChange::SetIgnoreProfile(Box::new(
+                    profile.clone(),
+                ))])
+                .await
+                .unwrap();
+
+            let back = repo.get_ignore_profile().await.unwrap();
+            assert_eq!(
+                (back.excluded_voice_ids, back.excluded_locales),
+                (profile.excluded_voice_ids, profile.excluded_locales)
+            );
+        }
+    }
+
+    mod find_by_alias_key {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_none_when_key_is_unknown() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+
+            let result = repo.find_by_alias_key("nobody").await.unwrap();
+
+            assert!(result.is_none());
+        }
+    }
+
+    mod delete {
+        use super::*;
+
+        #[tokio::test]
+        async fn removes_alias() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            let alias = sample_alias();
+            repo.upsert(&alias).await.unwrap();
+
+            repo.delete(&alias.id).await.unwrap();
+
+            assert!(
+                repo.find_by_alias_key(&alias.alias_key)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+
+    mod upsert {
+        use super::*;
+
+        #[tokio::test]
+        async fn stores_alias_findable_by_key() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            let alias = sample_alias();
+
+            repo.upsert(&alias).await.unwrap();
+
+            let found = repo
+                .find_by_alias_key(&alias.alias_key)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (found.id, found.engine_id, found.voice_id),
+                (alias.id, alias.engine_id, alias.voice_id)
+            );
+        }
+
+        #[tokio::test]
+        async fn updates_in_place_when_viewer_known_under_new_id() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            repo.upsert(&alias("stored", "v1", "old-voice"))
+                .await
+                .unwrap();
+
+            repo.upsert(&alias("fresh", "v1", "new-voice"))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                rows(repo.as_ref()).await,
+                [row("stored", "v1", "new-voice")]
+            );
+        }
+
+        #[tokio::test]
+        async fn moves_alias_when_id_known_under_new_key() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            repo.upsert(&alias("a", "v1", "voice")).await.unwrap();
+
+            repo.upsert(&alias("a", "v2", "voice")).await.unwrap();
+
+            assert_eq!(rows(repo.as_ref()).await, [row("a", "v2", "voice")]);
+        }
+
+        #[tokio::test]
+        async fn refuses_move_onto_viewer_held_by_other_alias() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            repo.upsert(&alias("a", "v1", "voice-a")).await.unwrap();
+            repo.upsert(&alias("b", "v2", "voice-b")).await.unwrap();
+
+            let result = repo.upsert(&alias("a", "v2", "voice-edited")).await;
+
+            assert!(matches!(result, Err(StorageError::AliasViewerTaken)));
+        }
+
+        #[tokio::test]
+        async fn keeps_rows_unchanged_when_move_is_refused() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            repo.upsert(&alias("a", "v1", "voice-a")).await.unwrap();
+            repo.upsert(&alias("b", "v2", "voice-b")).await.unwrap();
+
+            repo.upsert(&alias("a", "v2", "voice-edited"))
+                .await
+                .unwrap_err();
+
+            assert_eq!(
+                rows(repo.as_ref()).await,
+                [row("a", "v1", "voice-a"), row("b", "v2", "voice-b")]
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_stored_id_with_caller_fields_when_viewer_known() {
+            let backend = open().await;
+            let repo = backend.voice_alias_repo();
+            repo.upsert(&alias("stored", "v1", "old-voice"))
+                .await
+                .unwrap();
+            let edit = VoiceAlias {
+                viewer_name: "renamed".into(),
+                engine_id: EngineId("espeak".into()),
+                pitch_semitones: Some(-3.0),
+                rate_multiplier: Some(1.5),
+                state: AliasState::Blocked,
+                ..alias("fresh", "v1", "new-voice")
+            };
+
+            let returned = repo.upsert(&edit).await.unwrap();
+
+            assert_eq!(
+                (
+                    returned.id.as_str(),
+                    returned.alias_key.as_str(),
+                    returned.viewer_name.as_str(),
+                    returned.engine_id.0.as_str(),
+                    returned.voice_id.0.as_str(),
+                    returned.pitch_semitones,
+                    returned.rate_multiplier,
+                    returned.state,
+                ),
+                (
+                    "stored",
+                    "v1",
+                    "renamed",
+                    "espeak",
+                    "new-voice",
+                    Some(-3.0),
+                    Some(1.5),
+                    AliasState::Blocked,
+                )
+            );
+        }
     }
 }

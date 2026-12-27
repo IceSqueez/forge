@@ -34,15 +34,19 @@ pub(crate) async fn insert_rows<T>(
 mod tests {
     use super::*;
 
-    #[test]
-    fn every_column_count_keeps_a_statement_within_the_bound_parameter_ceiling() {
-        for columns in 1..=MAX_BOUND_PARAMETERS {
-            let rows = rows_per_statement(columns);
-            assert!(
-                (1..=MAX_ROWS_PER_STATEMENT).contains(&rows)
-                    && rows * columns <= MAX_BOUND_PARAMETERS,
-                "{columns} columns -> {rows} rows"
-            );
+    mod rows_per_statement {
+        use super::*;
+
+        #[test]
+        fn stays_within_bound_parameter_ceiling() {
+            for columns in 1..=MAX_BOUND_PARAMETERS {
+                let rows = rows_per_statement(columns);
+                assert!(
+                    (1..=MAX_ROWS_PER_STATEMENT).contains(&rows)
+                        && rows * columns <= MAX_BOUND_PARAMETERS,
+                    "{columns} columns -> {rows} rows"
+                );
+            }
         }
     }
 }

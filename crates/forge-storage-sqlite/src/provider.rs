@@ -524,52 +524,7 @@ mod tests {
 
     use super::{OpenConfig, SqliteBackend};
     use crate::platform_age_out::PlatformStore;
-    use crate::platform_age_out::tests::{LOCAL, ORIGIN_AWARE, Rows, count_rows, insert_rows};
-
-    #[tokio::test]
-    async fn export_completes_while_the_writer_holds_an_open_transaction_and_omits_its_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let url = format!(
-            "sqlite://{}",
-            dir.path().join(forge_storage::DATABASE_FILE_NAME).display()
-        );
-        let backend = SqliteBackend::open(OpenConfig::fixed_key(
-            &url,
-            [0xab; 32],
-            dir.path().join("media"),
-        ))
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO settings (key, value) VALUES ('committed', 'v')")
-            .execute(backend.pool.writer())
-            .await
-            .unwrap();
-        let mut open_write = backend.pool.writer().begin().await.unwrap();
-        sqlx::query("INSERT INTO settings (key, value) VALUES ('uncommitted', 'v')")
-            .execute(&mut *open_write)
-            .await
-            .unwrap();
-        let export_path = dir.path().join("export.db");
-
-        backend
-            .export(&export_path)
-            .await
-            .expect("export must not wait for the writer connection");
-        open_write.rollback().await.unwrap();
-        backend.shutdown().await;
-
-        let exported = crate::pool::connect(&format!("sqlite://{}", export_path.display()))
-            .await
-            .unwrap();
-        let keys: Vec<String> = sqlx::query_scalar(
-            "SELECT key FROM settings WHERE key IN ('committed', 'uncommitted')",
-        )
-        .fetch_all(&exported)
-        .await
-        .unwrap();
-        exported.close().await;
-        assert_eq!(keys, vec!["committed".to_string()]);
-    }
+    use crate::platform_age_out::tests::{LOCAL, Rows, count_rows, insert_rows};
 
     async fn backend_with_settings(
         dir: &tempfile::TempDir,
@@ -597,276 +552,363 @@ mod tests {
         backend
     }
 
-    async fn setting_keys(database: &std::path::Path) -> Vec<String> {
-        let pool = crate::pool::connect(&format!("sqlite://{}", database.display()))
-            .await
-            .unwrap();
-        let keys = sqlx::query_scalar("SELECT key FROM settings WHERE key = 'kept' OR key LIKE 'backup_schedule.%' ORDER BY key")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-        pool.close().await;
-        keys
-    }
+    mod export {
+        use rstest::rstest;
 
-    const PROGRESS: [(&str, &str); 2] = [
-        (
-            core_settings::BACKUP_SCHEDULE_LAST_SUCCESS_AT.name(),
-            "2026-10-21T12:00:00Z",
-        ),
-        (
-            core_settings::BACKUP_SCHEDULE_CONTENT_FINGERPRINT.name(),
-            "abc123",
-        ),
-    ];
+        use super::*;
 
-    #[tokio::test]
-    async fn export_drops_schedule_progress_but_keeps_every_other_setting() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[PROGRESS[0], PROGRESS[1], ("kept", "v")]).await;
-        let export_path = dir.path().join("export.db");
-
-        backend.export(&export_path).await.unwrap();
-        backend.shutdown().await;
-
-        assert_eq!(setting_keys(&export_path).await, ["kept".to_owned()]);
-    }
-
-    #[tokio::test]
-    async fn export_leaves_schedule_progress_in_the_live_database() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &PROGRESS).await;
-
-        backend.export(&dir.path().join("export.db")).await.unwrap();
-        backend.shutdown().await;
-
-        assert_eq!(
-            setting_keys(&dir.path().join(forge_storage::DATABASE_FILE_NAME))
-                .await
-                .len(),
-            2
-        );
-    }
-
-    #[tokio::test]
-    async fn export_is_byte_identical_whether_or_not_schedule_progress_is_stored() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[("kept", "v")]).await;
-        let without = dir.path().join("without.db");
-        backend.export(&without).await.unwrap();
-        for (key, value) in PROGRESS {
-            sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?)")
-                .bind(key)
-                .bind(value)
-                .execute(backend.pool.writer())
+        async fn setting_keys(database: &std::path::Path) -> Vec<String> {
+            let pool = crate::pool::connect(&format!("sqlite://{}", database.display()))
                 .await
                 .unwrap();
+            let keys = sqlx::query_scalar("SELECT key FROM settings WHERE key = 'kept' OR key LIKE 'backup_schedule.%' ORDER BY key")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            pool.close().await;
+            keys
         }
-        let with = dir.path().join("with.db");
 
-        backend.export(&with).await.unwrap();
-        backend.shutdown().await;
-
-        assert!(std::fs::read(&without).unwrap() == std::fs::read(&with).unwrap());
-    }
-
-    async fn retention_signal_is_waiting(backend: &SqliteBackend) -> bool {
-        tokio::select! {
-            biased;
-            () = backend.settings.window_changed().notified() => true,
-            () = std::future::ready(()) => false,
-        }
-    }
-
-    #[tokio::test]
-    async fn a_committed_change_signals_the_pruner_only_for_a_retention_setting() {
-        let event_log =
-            || forge_storage::setting_row(&core_settings::EVENT_LOG_RETENTION_DAYS, &3).unwrap();
-        let action_history = || {
-            forge_storage::setting_row(&core_settings::ACTION_HISTORY_RETENTION_DAYS, &3).unwrap()
-        };
-        let unrelated =
-            || forge_storage::setting_row(&core_settings::TTS_MASTER_VOLUME, &0.5).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
-
-        for (label, change, signalled) in [
-            ("event log put", StoreChange::PutSetting(event_log()), true),
+        const PROGRESS: [(&str, &str); 2] = [
             (
-                "event log delete",
-                StoreChange::DeleteSetting(event_log()),
-                true,
+                core_settings::BACKUP_SCHEDULE_LAST_SUCCESS_AT.name(),
+                "2026-10-21T12:00:00Z",
             ),
             (
-                "action history put",
-                StoreChange::PutSetting(action_history()),
-                true,
+                core_settings::BACKUP_SCHEDULE_CONTENT_FINGERPRINT.name(),
+                "abc123",
             ),
-            ("unrelated put", StoreChange::PutSetting(unrelated()), false),
-        ] {
-            backend.commit_changes(&[change]).await.unwrap();
+        ];
+
+        const PLATFORM_TRACE: &str = "zq-platform-trace-7341";
+
+        fn recent_rows(origin: &'static str) -> Rows {
+            Rows {
+                origin,
+                ..Rows::aged_at(time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap())
+            }
+        }
+
+        async fn exported_copy(
+            backend: &SqliteBackend,
+            dir: &tempfile::TempDir,
+        ) -> sqlx::SqlitePool {
+            let export_path = dir.path().join("export.db");
+            backend.export(&export_path).await.unwrap();
+            crate::pool::connect(&format!("sqlite://{}", export_path.display()))
+                .await
+                .unwrap()
+        }
+
+        async fn export_during_open_write(
+            dir: &tempfile::TempDir,
+        ) -> (Result<(), forge_storage::StorageError>, std::path::PathBuf) {
+            let backend = backend_with_settings(dir, &[("committed", "v")]).await;
+            let mut open_write = backend.pool.writer().begin().await.unwrap();
+            sqlx::query("INSERT INTO settings (key, value) VALUES ('uncommitted', 'v')")
+                .execute(&mut *open_write)
+                .await
+                .unwrap();
+            let export_path = dir.path().join("export.db");
+
+            let exported = backend.export(&export_path).await;
+
+            open_write.rollback().await.unwrap();
+            backend.shutdown().await;
+            (exported, export_path)
+        }
+
+        #[tokio::test]
+        async fn completes_while_writer_holds_open_transaction() {
+            let dir = tempfile::tempdir().unwrap();
+
+            let (exported, _) = export_during_open_write(&dir).await;
+
+            assert!(exported.is_ok());
+        }
+
+        #[tokio::test]
+        async fn omits_uncommitted_rows() {
+            let dir = tempfile::tempdir().unwrap();
+            let (exported, export_path) = export_during_open_write(&dir).await;
+            exported.unwrap();
+
+            let copy = crate::pool::connect(&format!("sqlite://{}", export_path.display()))
+                .await
+                .unwrap();
+            let keys: Vec<String> = sqlx::query_scalar(
+                "SELECT key FROM settings WHERE key IN ('committed', 'uncommitted')",
+            )
+            .fetch_all(&copy)
+            .await
+            .unwrap();
+            copy.close().await;
+            assert_eq!(keys, ["committed"]);
+        }
+
+        #[tokio::test]
+        async fn drops_backup_schedule_progress_settings() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend =
+                backend_with_settings(&dir, &[PROGRESS[0], PROGRESS[1], ("kept", "v")]).await;
+            let export_path = dir.path().join("export.db");
+
+            backend.export(&export_path).await.unwrap();
+            backend.shutdown().await;
+
+            assert_eq!(setting_keys(&export_path).await, ["kept".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn keeps_schedule_progress_in_live_database() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &PROGRESS).await;
+
+            backend.export(&dir.path().join("export.db")).await.unwrap();
+            backend.shutdown().await;
 
             assert_eq!(
-                retention_signal_is_waiting(&backend).await,
-                signalled,
-                "{label}"
+                setting_keys(&dir.path().join(forge_storage::DATABASE_FILE_NAME))
+                    .await
+                    .len(),
+                2
+            );
+        }
+
+        #[tokio::test]
+        async fn is_byte_identical_regardless_of_schedule_progress() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[("kept", "v")]).await;
+            let without = dir.path().join("without.db");
+            backend.export(&without).await.unwrap();
+            for (key, value) in PROGRESS {
+                sqlx::query("INSERT INTO settings (key, value) VALUES (?, ?)")
+                    .bind(key)
+                    .bind(value)
+                    .execute(backend.pool.writer())
+                    .await
+                    .unwrap();
+            }
+            let with = dir.path().join("with.db");
+
+            backend.export(&with).await.unwrap();
+            backend.shutdown().await;
+
+            assert!(std::fs::read(&without).unwrap() == std::fs::read(&with).unwrap());
+        }
+
+        #[tokio::test]
+        async fn drops_platform_rows_from_every_store() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            for store in PlatformStore::ALL {
+                insert_rows(
+                    backend.pool.writer(),
+                    store,
+                    "platform",
+                    recent_rows("twitch"),
+                )
+                .await;
+            }
+
+            let copy = exported_copy(&backend, &dir).await;
+
+            let mut left_behind = Vec::new();
+            for store in PlatformStore::ALL {
+                let rows = count_rows(&copy, store).await;
+                if rows != 0 {
+                    left_behind.push((store, rows));
+                }
+            }
+            assert_eq!(left_behind, []);
+        }
+
+        #[rstest]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[tokio::test]
+        async fn keeps_local_history_row(#[case] store: PlatformStore) {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            insert_rows(backend.pool.writer(), store, "local", recent_rows(LOCAL)).await;
+
+            let copy = exported_copy(&backend, &dir).await;
+
+            assert_eq!(count_rows(&copy, store).await, 1);
+        }
+
+        #[tokio::test]
+        async fn keeps_id_keyed_user_global() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            sqlx::query(
+                "INSERT INTO user_globals
+                     (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                      unmapped_since)
+                 VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', 0, NULL)",
+            )
+            .execute(backend.pool.writer())
+            .await
+            .unwrap();
+
+            let copy = exported_copy(&backend, &dir).await;
+
+            assert_eq!(
+                count_rows(&copy, PlatformStore::ProvisionalUserGlobals).await,
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_id_keyed_voice_alias() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            sqlx::query(
+                "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+                 VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL)",
+            )
+            .execute(backend.pool.writer())
+            .await
+            .unwrap();
+
+            let copy = exported_copy(&backend, &dir).await;
+
+            assert_eq!(
+                count_rows(&copy, PlatformStore::ProvisionalVoiceAliases).await,
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_credentials() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            backend
+                .credentials_repo()
+                .store(
+                    &forge_storage::CredentialId::new("twitch:broadcaster"),
+                    "token",
+                )
+                .await
+                .unwrap();
+
+            let copy = exported_copy(&backend, &dir).await;
+
+            let credentials: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM credentials")
+                .fetch_one(&copy)
+                .await
+                .unwrap();
+            assert_eq!(credentials, 1);
+        }
+
+        #[tokio::test]
+        async fn keeps_platform_rows_in_live_database() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            insert_rows(
+                backend.pool.writer(),
+                PlatformStore::Viewers,
+                "viewer",
+                recent_rows("twitch"),
+            )
+            .await;
+
+            exported_copy(&backend, &dir).await;
+
+            assert_eq!(
+                count_rows(backend.pool.writer(), PlatformStore::Viewers).await,
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn leaves_no_bytes_of_dropped_platform_row() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            insert_rows(
+                backend.pool.writer(),
+                PlatformStore::ChatHistory,
+                PLATFORM_TRACE,
+                recent_rows("twitch"),
+            )
+            .await;
+
+            exported_copy(&backend, &dir).await.close().await;
+
+            let bytes = std::fs::read(dir.path().join("export.db")).unwrap();
+            assert!(
+                !bytes
+                    .windows(PLATFORM_TRACE.len())
+                    .any(|window| window == PLATFORM_TRACE.as_bytes())
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_failed_batch_does_not_signal_the_pruner() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
+    mod commit_changes {
+        use rstest::rstest;
 
-        let failed = backend
-            .commit_changes(&[
-                StoreChange::PutSetting(
-                    forge_storage::setting_row(&core_settings::EVENT_LOG_RETENTION_DAYS, &3)
-                        .unwrap(),
-                ),
-                StoreChange::DeleteQueue(forge_types::DEFAULT_QUEUE_ID),
-            ])
-            .await;
+        use super::*;
 
-        assert!(failed.is_err());
-        assert!(!retention_signal_is_waiting(&backend).await);
-    }
-
-    const PLATFORM_TRACE: &str = "zq-platform-trace-7341";
-
-    fn recent_rows(origin: &'static str) -> Rows {
-        Rows {
-            origin,
-            ..Rows::aged_at(time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap())
-        }
-    }
-
-    async fn exported_copy(backend: &SqliteBackend, dir: &tempfile::TempDir) -> sqlx::SqlitePool {
-        let export_path = dir.path().join("export.db");
-        backend.export(&export_path).await.unwrap();
-        crate::pool::connect(&format!("sqlite://{}", export_path.display()))
-            .await
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn export_copy_holds_no_platform_rows_in_any_store() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
-        for store in PlatformStore::ALL {
-            insert_rows(
-                backend.pool.writer(),
-                store,
-                "platform",
-                recent_rows("twitch"),
-            )
-            .await;
-        }
-
-        let copy = exported_copy(&backend, &dir).await;
-
-        let mut left_behind = Vec::new();
-        for store in PlatformStore::ALL {
-            let rows = count_rows(&copy, store).await;
-            if rows != 0 {
-                left_behind.push((store, rows));
+        async fn retention_signal_is_waiting(backend: &SqliteBackend) -> bool {
+            tokio::select! {
+                biased;
+                () = backend.settings.window_changed().notified() => true,
+                () = std::future::ready(()) => false,
             }
         }
-        assert_eq!(left_behind, []);
-    }
 
-    #[tokio::test]
-    async fn export_keeps_local_history_id_keyed_viewer_settings_and_credentials() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
-        for store in ORIGIN_AWARE {
-            insert_rows(backend.pool.writer(), store, "local", recent_rows(LOCAL)).await;
+        fn event_log_row() -> forge_storage::SettingRow {
+            forge_storage::setting_row(&core_settings::EVENT_LOG_RETENTION_DAYS, &3).unwrap()
         }
-        sqlx::query(
-            "INSERT INTO user_globals
-                 (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
-                  unmapped_since)
-             VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', 0, NULL)",
-        )
-        .execute(backend.pool.writer())
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
-             VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL)",
-        )
-        .execute(backend.pool.writer())
-        .await
-        .unwrap();
-        backend
-            .credentials_repo()
-            .store(
-                &forge_storage::CredentialId::new("twitch:broadcaster"),
-                "token",
-            )
-            .await
-            .unwrap();
 
-        let copy = exported_copy(&backend, &dir).await;
-
-        let mut kept = Vec::new();
-        for store in [
-            PlatformStore::EventLog,
-            PlatformStore::ActionHistory,
-            PlatformStore::ScheduledRuns,
-            PlatformStore::ProvisionalUserGlobals,
-            PlatformStore::ProvisionalVoiceAliases,
-        ] {
-            kept.push(count_rows(&copy, store).await);
+        fn action_history_row() -> forge_storage::SettingRow {
+            forge_storage::setting_row(&core_settings::ACTION_HISTORY_RETENTION_DAYS, &3).unwrap()
         }
-        let credentials: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM credentials")
-            .fetch_one(&copy)
-            .await
-            .unwrap();
-        kept.push(credentials);
-        assert_eq!(kept, [1, 1, 1, 1, 1, 1]);
-    }
 
-    #[tokio::test]
-    async fn export_leaves_platform_rows_in_the_live_database() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
-        insert_rows(
-            backend.pool.writer(),
-            PlatformStore::Viewers,
-            "viewer",
-            recent_rows("twitch"),
-        )
-        .await;
+        #[rstest]
+        #[case::event_log_put(StoreChange::PutSetting(event_log_row()))]
+        #[case::event_log_delete(StoreChange::DeleteSetting(event_log_row()))]
+        #[case::action_history_put(StoreChange::PutSetting(action_history_row()))]
+        #[tokio::test]
+        async fn signals_pruner_for_retention_setting(#[case] change: StoreChange) {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
 
-        exported_copy(&backend, &dir).await;
+            backend.commit_changes(&[change]).await.unwrap();
 
-        assert_eq!(
-            count_rows(backend.pool.writer(), PlatformStore::Viewers).await,
-            1
-        );
-    }
+            assert!(retention_signal_is_waiting(&backend).await);
+        }
 
-    #[tokio::test]
-    async fn export_file_holds_no_bytes_of_a_dropped_platform_row() {
-        let dir = tempfile::tempdir().unwrap();
-        let backend = backend_with_settings(&dir, &[]).await;
-        insert_rows(
-            backend.pool.writer(),
-            PlatformStore::ChatHistory,
-            PLATFORM_TRACE,
-            recent_rows("twitch"),
-        )
-        .await;
+        #[tokio::test]
+        async fn does_not_signal_pruner_for_unrelated_setting() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+            let unrelated =
+                forge_storage::setting_row(&core_settings::TTS_MASTER_VOLUME, &0.5).unwrap();
 
-        exported_copy(&backend, &dir).await.close().await;
+            backend
+                .commit_changes(&[StoreChange::PutSetting(unrelated)])
+                .await
+                .unwrap();
 
-        let bytes = std::fs::read(dir.path().join("export.db")).unwrap();
-        assert!(
-            !bytes
-                .windows(PLATFORM_TRACE.len())
-                .any(|window| window == PLATFORM_TRACE.as_bytes())
-        );
+            assert!(!retention_signal_is_waiting(&backend).await);
+        }
+
+        #[tokio::test]
+        async fn does_not_signal_pruner_when_batch_fails() {
+            let dir = tempfile::tempdir().unwrap();
+            let backend = backend_with_settings(&dir, &[]).await;
+
+            let failed = backend
+                .commit_changes(&[
+                    StoreChange::PutSetting(event_log_row()),
+                    StoreChange::DeleteQueue(forge_types::DEFAULT_QUEUE_ID),
+                ])
+                .await;
+
+            assert!(failed.is_err());
+            assert!(!retention_signal_is_waiting(&backend).await);
+        }
     }
 }

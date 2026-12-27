@@ -181,108 +181,127 @@ fn hex_to_key(hex: &str) -> Result<[u8; 32], SqliteStorageError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn file_key_is_minted_only_on_first_call() {
-        let dir = tempfile::tempdir().unwrap();
-        let key_path = dir.path().join("test-credentials-key");
+    mod load_or_create_file_key {
+        use super::*;
 
-        let (key1, minted_first) = load_or_create_file_key(&key_path).unwrap();
-        let (key2, minted_second) = load_or_create_file_key(&key_path).unwrap();
+        #[test]
+        fn mints_only_on_first_call() {
+            let dir = tempfile::tempdir().unwrap();
+            let key_path = dir.path().join("test-credentials-key");
 
-        assert!(minted_first);
-        assert!(!minted_second);
-        assert_eq!(key1, key2);
-    }
+            let (key1, minted_first) = load_or_create_file_key(&key_path).unwrap();
+            let (key2, minted_second) = load_or_create_file_key(&key_path).unwrap();
 
-    #[cfg(unix)]
-    #[test]
-    fn minted_key_file_is_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
+            assert!(minted_first);
+            assert!(!minted_second);
+            assert_eq!(key1, key2);
+        }
 
-        let dir = tempfile::tempdir().unwrap();
-        let key_path = dir.path().join("test-credentials-key");
+        #[cfg(unix)]
+        #[test]
+        fn writes_owner_only_file() {
+            use std::os::unix::fs::PermissionsExt;
 
-        load_or_create_file_key(&key_path).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let key_path = dir.path().join("test-credentials-key");
 
-        let mode = std::fs::metadata(&key_path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
+            load_or_create_file_key(&key_path).unwrap();
 
-    #[test]
-    fn concurrent_mints_converge_on_one_key_with_one_winner() {
-        let dir = tempfile::tempdir().unwrap();
-        let key_path = std::sync::Arc::new(dir.path().join("test-credentials-key"));
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+            let mode = std::fs::metadata(&key_path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
 
-        let handles: Vec<_> = (0..8)
-            .map(|_| {
-                let path = key_path.clone();
-                let barrier = barrier.clone();
-                std::thread::spawn(move || {
-                    barrier.wait();
-                    load_or_create_file_key(&path)
+        #[test]
+        fn converges_on_one_key_when_minting_concurrently() {
+            let dir = tempfile::tempdir().unwrap();
+            let key_path = std::sync::Arc::new(dir.path().join("test-credentials-key"));
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    let path = key_path.clone();
+                    let barrier = barrier.clone();
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        load_or_create_file_key(&path)
+                    })
                 })
-            })
-            .collect();
-        let results: Vec<_> = handles
-            .into_iter()
-            .map(|h| h.join().unwrap().unwrap())
-            .collect();
+                .collect();
+            let results: Vec<_> = handles
+                .into_iter()
+                .map(|h| h.join().unwrap().unwrap())
+                .collect();
 
-        assert_eq!(results.iter().filter(|(_, minted)| *minted).count(), 1);
-        assert!(results.iter().all(|(key, _)| *key == results[0].0));
+            assert_eq!(results.iter().filter(|(_, minted)| *minted).count(), 1);
+            assert!(results.iter().all(|(key, _)| *key == results[0].0));
+        }
+
+        #[test]
+        fn rejects_corrupt_file_without_replacing() {
+            let dir = tempfile::tempdir().unwrap();
+            let key_path = dir.path().join("test-credentials-key");
+            std::fs::write(&key_path, "not-hex").unwrap();
+
+            let err = load_or_create_file_key(&key_path).unwrap_err();
+
+            assert!(matches!(err, SqliteStorageError::KeyFile { .. }));
+            assert_eq!(std::fs::read_to_string(&key_path).unwrap(), "not-hex");
+        }
     }
 
-    #[test]
-    fn existing_corrupt_key_file_is_rejected_not_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let key_path = dir.path().join("test-credentials-key");
-        std::fs::write(&key_path, "not-hex").unwrap();
+    mod cipher {
+        use rstest::rstest;
 
-        let err = load_or_create_file_key(&key_path).unwrap_err();
+        use super::*;
 
-        assert!(matches!(err, SqliteStorageError::KeyFile { .. }));
-        assert_eq!(std::fs::read_to_string(&key_path).unwrap(), "not-hex");
-    }
+        const ID: &str = "twitch:bot";
 
-    const ID: &str = "twitch:bot";
+        #[test]
+        fn decrypt_recovers_encrypted_plaintext() {
+            let key = [0xabu8; 32];
+            let plaintext = "super-secret-token";
+            let (ciphertext, nonce) = encrypt(&key, ID, plaintext).unwrap();
 
-    #[test]
-    fn encrypt_decrypt_roundtrip() {
-        let key = [0xabu8; 32];
-        let plaintext = "super-secret-token";
-        let (ciphertext, nonce) = encrypt(&key, ID, plaintext).unwrap();
-        let recovered = decrypt(&key, ID, &ciphertext, &nonce).unwrap();
-        assert_eq!(recovered, plaintext);
-    }
+            let recovered = decrypt(&key, ID, &ciphertext, &nonce).unwrap();
 
-    #[test]
-    fn decrypt_rejects_wrong_key() {
-        let key = [0x01u8; 32];
-        let wrong_key = [0x02u8; 32];
-        let (ciphertext, nonce) = encrypt(&key, ID, "payload").unwrap();
-        assert!(decrypt(&wrong_key, ID, &ciphertext, &nonce).is_err());
-    }
+            assert_eq!(recovered, plaintext);
+        }
 
-    #[test]
-    fn decrypt_rejects_another_credential_id() {
-        let key = [0x01u8; 32];
-        let (ciphertext, nonce) = encrypt(&key, ID, "payload").unwrap();
-        assert!(decrypt(&key, "kick:bot", &ciphertext, &nonce).is_err());
-        assert!(decrypt(&key, "", &ciphertext, &nonce).is_err());
-    }
+        #[test]
+        fn decrypt_rejects_wrong_key() {
+            let key = [0x01u8; 32];
+            let wrong_key = [0x02u8; 32];
+            let (ciphertext, nonce) = encrypt(&key, ID, "payload").unwrap();
 
-    #[test]
-    fn decrypt_wrong_length_nonce_returns_decrypt_error() {
-        let key = [0x0cu8; 32];
-        let (ciphertext, _) = encrypt(&key, ID, "payload").unwrap();
-        for bad_len in [0, NONCE_LEN - 1, NONCE_LEN + 1, 2 * NONCE_LEN] {
-            let bad_nonce = vec![0u8; bad_len];
-            let err = decrypt(&key, ID, &ciphertext, &bad_nonce).unwrap_err();
-            assert!(
-                matches!(err, SqliteStorageError::Decrypt { .. }),
-                "nonce len {bad_len}: expected Decrypt error, got {err:?}"
-            );
+            let err = decrypt(&wrong_key, ID, &ciphertext, &nonce).unwrap_err();
+
+            assert!(matches!(err, SqliteStorageError::Decrypt { .. }), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::other_id("kick:bot")]
+        #[case::empty_id("")]
+        fn decrypt_rejects_mismatched_credential_id(#[case] credential_id: &str) {
+            let key = [0x01u8; 32];
+            let (ciphertext, nonce) = encrypt(&key, ID, "payload").unwrap();
+
+            let err = decrypt(&key, credential_id, &ciphertext, &nonce).unwrap_err();
+
+            assert!(matches!(err, SqliteStorageError::Decrypt { .. }), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::empty(0)]
+        #[case::one_short(NONCE_LEN - 1)]
+        #[case::one_long(NONCE_LEN + 1)]
+        #[case::double(2 * NONCE_LEN)]
+        fn decrypt_rejects_wrong_length_nonce(#[case] nonce_len: usize) {
+            let key = [0x0cu8; 32];
+            let (ciphertext, _) = encrypt(&key, ID, "payload").unwrap();
+
+            let err = decrypt(&key, ID, &ciphertext, &vec![0u8; nonce_len]).unwrap_err();
+
+            assert!(matches!(err, SqliteStorageError::Decrypt { .. }), "{err:?}");
         }
     }
 }

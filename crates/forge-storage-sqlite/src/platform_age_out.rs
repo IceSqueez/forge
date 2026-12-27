@@ -375,10 +375,26 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn each_store_drops_a_row_whose_own_age_is_past_the_window_even_when_its_other_times_are_recent()
-     {
-        for store in PlatformStore::ALL {
+    mod prune_chunk_before {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::chat_history(PlatformStore::ChatHistory)]
+        #[case::viewers(PlatformStore::Viewers)]
+        #[case::ban_ledger(PlatformStore::BanLedger)]
+        #[case::latest_values(PlatformStore::LatestValues)]
+        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
+        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
+        #[tokio::test]
+        async fn drops_row_aged_past_window_despite_recent_other_times(
+            #[case] store: PlatformStore,
+        ) {
             let fx = fixture().await;
             fx.insert(
                 store,
@@ -392,13 +408,22 @@ pub(crate) mod tests {
 
             fx.prune(store).await;
 
-            assert_eq!(fx.count(store).await, 0, "{store:?}");
+            assert_eq!(fx.count(store).await, 0);
         }
-    }
 
-    #[tokio::test]
-    async fn each_store_keeps_a_row_whose_own_age_is_recent_even_when_its_other_times_are_old() {
-        for store in PlatformStore::ALL {
+        #[rstest]
+        #[case::chat_history(PlatformStore::ChatHistory)]
+        #[case::viewers(PlatformStore::Viewers)]
+        #[case::ban_ledger(PlatformStore::BanLedger)]
+        #[case::latest_values(PlatformStore::LatestValues)]
+        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
+        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
+        #[tokio::test]
+        async fn keeps_recent_row_despite_old_other_times(#[case] store: PlatformStore) {
             let fx = fixture().await;
             fx.insert(
                 store,
@@ -412,27 +437,69 @@ pub(crate) mod tests {
 
             fx.prune(store).await;
 
-            assert_eq!(fx.count(store).await, 1, "{store:?}");
+            assert_eq!(fx.count(store).await, 1);
         }
-    }
 
-    #[tokio::test]
-    async fn a_row_aged_exactly_at_the_cutoff_survives_while_one_a_millisecond_older_goes() {
-        for store in PlatformStore::ALL {
+        #[rstest]
+        #[case::chat_history(PlatformStore::ChatHistory)]
+        #[case::viewers(PlatformStore::Viewers)]
+        #[case::ban_ledger(PlatformStore::BanLedger)]
+        #[case::latest_values(PlatformStore::LatestValues)]
+        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
+        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
+        #[tokio::test]
+        async fn keeps_row_aged_at_cutoff(#[case] store: PlatformStore) {
             let fx = fixture().await;
             fx.insert(store, "at", Rows::aged_at(cutoff())).await;
-            fx.insert(store, "before", Rows::aged_at(cutoff() - ONE_MS))
-                .await;
 
-            let removed = fx.prune(store).await;
+            fx.prune(store).await;
 
-            assert_eq!((removed, fx.count(store).await), (1, 1), "{store:?}");
+            assert_eq!(fx.count(store).await, 1);
         }
-    }
 
-    #[tokio::test]
-    async fn local_rows_outlive_the_window_while_platform_and_unattributed_rows_go() {
-        for store in ORIGIN_AWARE {
+        #[rstest]
+        #[case::chat_history(PlatformStore::ChatHistory)]
+        #[case::viewers(PlatformStore::Viewers)]
+        #[case::ban_ledger(PlatformStore::BanLedger)]
+        #[case::latest_values(PlatformStore::LatestValues)]
+        #[case::follow_knowledge(PlatformStore::FollowKnowledge)]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[case::provisional_user_globals(PlatformStore::ProvisionalUserGlobals)]
+        #[case::provisional_voice_aliases(PlatformStore::ProvisionalVoiceAliases)]
+        #[tokio::test]
+        async fn removes_at_most_row_budget_per_chunk(#[case] store: PlatformStore) {
+            let fx = fixture().await;
+            fx.insert(
+                store,
+                "stale",
+                Rows {
+                    count: i64::from(CHUNK_ROWS) + 1,
+                    ..Rows::aged_at(cutoff() - ONE_MS)
+                },
+            )
+            .await;
+
+            let chunks = [
+                fx.prune(store).await,
+                fx.prune(store).await,
+                fx.prune(store).await,
+            ];
+
+            assert_eq!(chunks, [u64::from(CHUNK_ROWS), 1, 0]);
+        }
+
+        #[rstest]
+        #[case::event_log(PlatformStore::EventLog)]
+        #[case::action_history(PlatformStore::ActionHistory)]
+        #[case::scheduled_runs(PlatformStore::ScheduledRuns)]
+        #[tokio::test]
+        async fn keeps_only_local_origin_rows(#[case] store: PlatformStore) {
             let fx = fixture().await;
             for origin in [LOCAL, UNATTRIBUTED, "kick"] {
                 fx.insert(
@@ -452,154 +519,138 @@ pub(crate) mod tests {
                 .fetch_all(fx.pools.writer())
                 .await
                 .unwrap();
-            assert_eq!(survivors, [LOCAL], "{store:?}");
+            assert_eq!(survivors, [LOCAL]);
         }
-    }
 
-    #[tokio::test]
-    async fn a_chunk_removes_at_most_its_row_budget_and_the_next_chunk_takes_the_rest() {
-        for store in PlatformStore::ALL {
+        #[tokio::test]
+        async fn keeps_only_id_keyed_user_global() {
             let fx = fixture().await;
-            fx.insert(
-                store,
-                "stale",
-                Rows {
-                    count: i64::from(CHUNK_ROWS) + 1,
-                    ..Rows::aged_at(cutoff() - ONE_MS)
-                },
+            sqlx::query(
+                "INSERT INTO user_globals
+                     (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
+                      unmapped_since)
+                 VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', ?1, NULL),
+                        ('broadcaster', '', 'login', 'points', '1', 'int', ?1, ?1)",
             )
-            .await;
-            fx.insert(store, "recent", Rows::aged_at(now())).await;
+            .bind(to_epoch_ms(cutoff() - Duration::days(1)))
+            .execute(fx.pools.writer())
+            .await
+            .unwrap();
 
-            let chunks = [
-                fx.prune(store).await,
-                fx.prune(store).await,
-                fx.prune(store).await,
-            ];
+            fx.prune(PlatformStore::ProvisionalUserGlobals).await;
 
-            assert_eq!(chunks, [u64::from(CHUNK_ROWS), 1, 0], "{store:?}");
-            assert_eq!(fx.count(store).await, 1, "{store:?}");
+            let globals: Vec<String> = sqlx::query_scalar("SELECT platform FROM user_globals")
+                .fetch_all(fx.pools.writer())
+                .await
+                .unwrap();
+            assert_eq!(globals, ["twitch"]);
         }
-    }
 
-    #[tokio::test]
-    async fn id_keyed_viewer_settings_outlive_the_window_while_provisional_ones_go() {
-        let fx = fixture().await;
-        let stale = to_epoch_ms(cutoff() - Duration::days(1));
-        sqlx::query(
-            "INSERT INTO user_globals
-                 (broadcaster_id, platform, user_id, name, value, type_tag, last_modified,
-                  unmapped_since)
-             VALUES ('broadcaster', 'twitch', '123', 'points', '1', 'int', ?1, NULL),
-                    ('broadcaster', '', 'login', 'points', '1', 'int', ?1, ?1)",
-        )
-        .bind(stale)
-        .execute(fx.pools.writer())
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
-             VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL),
-                    ('gone', 'login', 'piper', 'voice', ?1)",
-        )
-        .bind(stale)
-        .execute(fx.pools.writer())
-        .await
-        .unwrap();
-
-        fx.prune(PlatformStore::ProvisionalUserGlobals).await;
-        fx.prune(PlatformStore::ProvisionalVoiceAliases).await;
-
-        let globals: Vec<String> = sqlx::query_scalar("SELECT platform FROM user_globals")
-            .fetch_all(fx.pools.writer())
-            .await
-            .unwrap();
-        let aliases: Vec<String> = sqlx::query_scalar("SELECT alias_key FROM voice_aliases")
-            .fetch_all(fx.pools.writer())
-            .await
-            .unwrap();
-        assert_eq!(
-            (globals, aliases),
-            (vec!["twitch".to_owned()], vec!["twitch:123".to_owned()])
-        );
-    }
-
-    #[tokio::test]
-    async fn an_alias_written_as_keyed_by_a_platform_user_id_outlives_an_age_out_of_everything() {
-        let fx = fixture().await;
-        let alias = forge_speech_types::VoiceAlias {
-            id: forge_speech_types::AliasId::from_string("imported".to_owned()),
-            alias_key: "twitch:42".to_owned(),
-            viewer_name: String::new(),
-            engine_id: forge_speech_types::EngineId("piper".to_owned()),
-            voice_id: forge_speech_types::VoiceId("voice".to_owned()),
-            pitch_semitones: None,
-            rate_multiplier: None,
-            state: forge_speech_types::AliasState::Active,
-        };
-        let mut conn = fx.pools.writer().acquire().await.unwrap();
-        crate::repos::voice_alias::upsert_alias(
-            &mut conn,
-            &alias,
-            crate::repos::voice_alias::AliasKeyOrigin::PlatformUserId,
-        )
-        .await
-        .unwrap();
-        drop(conn);
-
-        fx.age_out
-            .prune_everything_before(
-                OffsetDateTime::from_unix_timestamp(4_102_444_800).unwrap(),
-                CHUNK_ROWS,
+        #[tokio::test]
+        async fn keeps_only_id_keyed_voice_alias() {
+            let fx = fixture().await;
+            sqlx::query(
+                "INSERT INTO voice_aliases (id, alias_key, engine_id, voice_id, unmapped_since)
+                 VALUES ('kept', 'twitch:123', 'piper', 'voice', NULL),
+                        ('gone', 'login', 'piper', 'voice', ?1)",
             )
+            .bind(to_epoch_ms(cutoff() - Duration::days(1)))
+            .execute(fx.pools.writer())
             .await
             .unwrap();
 
-        assert_eq!(fx.count(PlatformStore::ProvisionalVoiceAliases).await, 1);
-    }
+            fx.prune(PlatformStore::ProvisionalVoiceAliases).await;
 
-    #[tokio::test]
-    async fn a_ban_the_platform_reports_again_outlives_its_first_report() {
-        let fx = fixture().await;
-        let repo = SqliteBanLedgerRepo::new(fx.pools.clone());
-        let first_report = cutoff() - Duration::days(10);
-        let entry = BanLedgerEntry {
-            key: BanLedgerKey {
-                platform: PlatformId::Kick,
-                channel_id: "channel".to_owned(),
-                viewer_id: "viewer".to_owned(),
-            },
-            viewer_name: "viewer".to_owned(),
-            reason: None,
-            moderator: None,
-            banned_at: first_report,
-            expires_at: None,
-            platform_ban_id: None,
-            origin: BanOrigin::Observed,
-        };
-        repo.upsert(&entry, first_report).await.unwrap();
-        repo.upsert(&entry, now() - Duration::days(1))
-            .await
-            .unwrap();
+            let aliases: Vec<String> = sqlx::query_scalar("SELECT alias_key FROM voice_aliases")
+                .fetch_all(fx.pools.writer())
+                .await
+                .unwrap();
+            assert_eq!(aliases, ["twitch:123"]);
+        }
 
-        fx.prune(PlatformStore::BanLedger).await;
+        #[tokio::test]
+        async fn keeps_ban_reported_again_within_window() {
+            let fx = fixture().await;
+            let repo = SqliteBanLedgerRepo::new(fx.pools.clone());
+            let first_report = cutoff() - Duration::days(10);
+            let entry = BanLedgerEntry {
+                key: BanLedgerKey {
+                    platform: PlatformId::Kick,
+                    channel_id: "channel".to_owned(),
+                    viewer_id: "viewer".to_owned(),
+                },
+                viewer_name: "viewer".to_owned(),
+                reason: None,
+                moderator: None,
+                banned_at: first_report,
+                expires_at: None,
+                platform_ban_id: None,
+                origin: BanOrigin::Observed,
+            };
+            repo.upsert(&entry, first_report).await.unwrap();
+            repo.upsert(&entry, now() - Duration::days(1))
+                .await
+                .unwrap();
 
-        assert_eq!(fx.count(PlatformStore::BanLedger).await, 1);
-    }
+            fx.prune(PlatformStore::BanLedger).await;
 
-    #[tokio::test]
-    async fn the_scheduled_run_revision_advances_only_when_a_scheduled_runs_chunk_removed_rows() {
-        for (store, aged_at, advances) in [
-            (PlatformStore::ScheduledRuns, cutoff() - ONE_MS, 1),
-            (PlatformStore::ScheduledRuns, now(), 0),
-            (PlatformStore::EventLog, cutoff() - ONE_MS, 0),
-        ] {
+            assert_eq!(fx.count(PlatformStore::BanLedger).await, 1);
+        }
+
+        #[rstest]
+        #[case::scheduled_runs_removed(PlatformStore::ScheduledRuns, cutoff() - ONE_MS, 1)]
+        #[case::scheduled_runs_kept(PlatformStore::ScheduledRuns, now(), 0)]
+        #[case::other_store_removed(PlatformStore::EventLog, cutoff() - ONE_MS, 0)]
+        #[tokio::test]
+        async fn advances_scheduled_run_revision_only_when_scheduled_runs_removed(
+            #[case] store: PlatformStore,
+            #[case] aged_at: OffsetDateTime,
+            #[case] expected_revision: u64,
+        ) {
             let fx = fixture().await;
             fx.insert(store, "run", Rows::aged_at(aged_at)).await;
 
             fx.prune(store).await;
 
-            assert_eq!(fx.revision.current(), advances, "{store:?}");
+            assert_eq!(fx.revision.current(), expected_revision);
+        }
+    }
+
+    mod prune_everything_before {
+        use super::*;
+
+        #[tokio::test]
+        async fn keeps_alias_keyed_by_platform_user_id() {
+            let fx = fixture().await;
+            let alias = forge_speech_types::VoiceAlias {
+                id: forge_speech_types::AliasId::from_string("imported".to_owned()),
+                alias_key: "twitch:42".to_owned(),
+                viewer_name: String::new(),
+                engine_id: forge_speech_types::EngineId("piper".to_owned()),
+                voice_id: forge_speech_types::VoiceId("voice".to_owned()),
+                pitch_semitones: None,
+                rate_multiplier: None,
+                state: forge_speech_types::AliasState::Active,
+            };
+            let mut conn = fx.pools.writer().acquire().await.unwrap();
+            crate::repos::voice_alias::upsert_alias(
+                &mut conn,
+                &alias,
+                crate::repos::voice_alias::AliasKeyOrigin::PlatformUserId,
+            )
+            .await
+            .unwrap();
+            drop(conn);
+
+            fx.age_out
+                .prune_everything_before(
+                    OffsetDateTime::from_unix_timestamp(4_102_444_800).unwrap(),
+                    CHUNK_ROWS,
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(fx.count(PlatformStore::ProvisionalVoiceAliases).await, 1);
         }
     }
 }

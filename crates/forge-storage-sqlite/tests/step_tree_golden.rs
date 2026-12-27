@@ -4,21 +4,10 @@ use std::path::PathBuf;
 use forge_storage::ActionRepo;
 use forge_storage_sqlite::{SqliteActionRepo, SqlitePools};
 use forge_types::ActionId;
+use rstest::rstest;
 use sqlx::SqlitePool;
 
 use crate::common;
-
-const CASES: &[(&str, &str)] = &[
-    ("nested.stored.json", "nested.stored.json"),
-    (
-        "malformed_nested.stored.json",
-        "malformed_nested.stored.json",
-    ),
-    (
-        "legacy_flags_absent.stored.json",
-        "legacy_flags_absent.resaved.json",
-    ),
-];
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -56,24 +45,24 @@ async fn resaved(pools: &SqlitePools, stored: &str) -> String {
     stored_steps(pools.writer(), id).await
 }
 
-#[tokio::test]
-async fn step_trees_reload_and_resave_to_the_golden_bytes() {
-    let pools = common::migrated_pools().await;
+mod step_tree {
+    use super::*;
 
-    let mut drifted = Vec::new();
-    for (case, golden_case) in CASES {
-        let stored = fixture(case);
-        let golden = fixture(golden_case);
+    #[rstest]
+    #[case::nested("nested.stored.json", "nested.stored.json")]
+    #[case::malformed_nested("malformed_nested.stored.json", "malformed_nested.stored.json")]
+    #[case::legacy_flags_absent(
+        "legacy_flags_absent.stored.json",
+        "legacy_flags_absent.resaved.json"
+    )]
+    #[tokio::test]
+    async fn resave_writes_golden_bytes(#[case] stored: &str, #[case] golden: &str) {
+        let pools = common::migrated_pools().await;
+        let stored = fixture(stored);
+        let golden = fixture(golden);
 
         let resaved = resaved(&pools, stored.trim_end_matches('\n')).await;
 
-        if resaved != golden.trim_end_matches('\n') {
-            drifted.push(format!("{case}:\n  golden:  {golden}  resaved: {resaved}"));
-        }
+        assert_eq!(resaved, golden.trim_end_matches('\n'));
     }
-    assert!(
-        drifted.is_empty(),
-        "step trees drifted:\n{}",
-        drifted.join("\n")
-    );
 }

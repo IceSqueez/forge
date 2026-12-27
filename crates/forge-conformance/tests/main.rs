@@ -6,6 +6,7 @@ mod config_references;
 mod credentials_repo;
 mod globals_repo;
 mod ledger_repos;
+mod legacy_variables;
 mod overlay_default_variables;
 mod overlay_event_wiring;
 mod pack_step_media;

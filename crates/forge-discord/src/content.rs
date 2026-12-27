@@ -259,4 +259,47 @@ mod tests {
         record_send(&mut snap, "alerts", None, false, false);
         assert_eq!(snap.registry.last_ok("alerts"), Some(false));
     }
+
+    mod binding_row {
+        use rstest::rstest;
+
+        use super::*;
+
+        const BINDING: &str = "alerts";
+
+        fn binding_badge(last_send_ok: Option<bool>) -> (bool, Vec<TrailingToken>) {
+            let client = DiscordClient::new_for_test(Arc::new(
+                forge_storage::test_support::MemoryCredentials::default(),
+            ));
+            {
+                let mut snap = client.content_state().lock().unwrap();
+                snap.registry.insert(BINDING);
+                if let Some(ok) = last_send_ok {
+                    record_send(&mut snap, BINDING, None, false, ok);
+                }
+            }
+            let sections = client.sections();
+            let Some(DetailSection::TwoColumnLists { left, .. }) = sections.first() else {
+                panic!("discord content leads with the two binding/post lists");
+            };
+            let row = left.items.first().expect("the stored binding is listed");
+            (row.active, row.trailing.clone())
+        }
+
+        #[rstest]
+        #[case::never_sent(None, false, labels::NEVER_SENT, Tone::Muted)]
+        #[case::last_send_succeeded(Some(true), true, labels::READY, Tone::Positive)]
+        #[case::last_send_failed(Some(false), false, labels::ERROR, Tone::Critical)]
+        fn badge_reflects_last_send_outcome(
+            #[case] last_send_ok: Option<bool>,
+            #[case] active: bool,
+            #[case] label: forge_types::MessageCode,
+            #[case] tone: Tone,
+        ) {
+            assert_eq!(
+                binding_badge(last_send_ok),
+                (active, vec![TrailingToken::Badge(label.into(), tone)])
+            );
+        }
+    }
 }

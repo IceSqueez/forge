@@ -95,18 +95,34 @@ mod tests {
     use forge_types::UserText;
 
     #[test]
-    fn all_actions_disabled_when_no_webhooks() {
+    fn send_actions_disabled_when_no_webhooks() {
         let c = DiscordClient::new_for_test(Arc::new(
             forge_storage::test_support::MemoryCredentials::default(),
         ));
-        let actions = c.actions();
-        for action in &actions {
-            assert!(
-                !action.enabled,
-                "{} must be disabled with no webhooks",
-                action.label.code_or_text()
-            );
-        }
+
+        let enabled_sends: Vec<String> = c
+            .actions()
+            .into_iter()
+            .filter(|action| action.collection.is_none() && action.enabled)
+            .map(|action| action.label.code_or_text())
+            .collect();
+
+        assert_eq!(enabled_sends, Vec::<String>::new());
+    }
+
+    #[test]
+    fn webhook_collection_opens_when_no_webhooks() {
+        let c = DiscordClient::new_for_test(Arc::new(
+            forge_storage::test_support::MemoryCredentials::default(),
+        ));
+
+        let collection_enabled = c
+            .actions()
+            .into_iter()
+            .find(|action| action.collection == Some(CollectionId::new(WEBHOOKS_COLLECTION)))
+            .map(|action| action.enabled);
+
+        assert_eq!(collection_enabled, Some(true));
     }
 
     #[test]

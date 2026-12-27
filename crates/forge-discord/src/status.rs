@@ -60,21 +60,40 @@ impl BuiltinStatus for DiscordClient {
 
 #[cfg(test)]
 mod tests {
-    use forge_events::ConnectionState;
-    use forge_platform_core::BuiltinStatus;
-
-    use crate::client::DiscordClient;
     use std::sync::Arc;
 
+    use forge_events::ConnectionState;
+    use forge_platform_core::{BuiltinStatus, CapabilityFlags};
     use forge_storage::test_support::MemoryCredentials;
+    use rstest::rstest;
 
-    #[test]
-    fn connection_disconnected_when_no_webhooks() {
-        let c = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        let s: &dyn BuiltinStatus = &*c;
-        assert_eq!(s.connection(), ConnectionState::Disconnected);
+    use crate::client::DiscordClient;
+    use crate::vocabulary::labels;
+
+    const URL: &str = "https://discord.com/api/webhooks/1/token";
+
+    fn unbound() -> CapabilityFlags {
+        CapabilityFlags {
+            limited: true,
+            label: Some(labels::NO_CHANNEL_BOUND.into()),
+        }
+    }
+
+    fn bound() -> CapabilityFlags {
+        CapabilityFlags {
+            limited: false,
+            label: None,
+        }
+    }
+
+    async fn listed_with(webhooks: &[&str]) -> Arc<DiscordClient> {
+        let creds = Arc::new(MemoryCredentials::default());
+        for name in webhooks {
+            creds.put(&format!("discord:{name}"), "{}");
+        }
+        let client = DiscordClient::new_for_test(creds);
+        client.list_webhooks().await.unwrap();
+        client
     }
 
     async fn moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
@@ -85,43 +104,92 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_webhook_list_change_signals_the_status_it_decides() {
-        const URL: &str = "https://discord.com/api/webhooks/1/token";
-        let creds = Arc::new(MemoryCredentials::default());
-        creds.put("discord:stored", "{}");
-        let client = DiscordClient::new_for_test(creds);
-        let mut revisions = client.status_revisions().unwrap();
+    mod without_webhooks {
+        use super::*;
 
-        client.list_webhooks().await.unwrap();
-        assert!(moved(&mut revisions).await, "startup listing");
-        assert_eq!(client.connection(), ConnectionState::Connected);
+        #[tokio::test]
+        async fn connection_stays_connected() {
+            let client = listed_with(&[]).await;
 
-        client.save_webhook("alerts", URL).await.unwrap();
-        assert!(moved(&mut revisions).await, "webhook added");
-        assert_eq!(client.connection(), ConnectionState::Connected);
+            assert_eq!(client.connection(), ConnectionState::Connected);
+        }
 
-        client.delete_webhook("alerts").await.unwrap();
-        assert!(moved(&mut revisions).await, "one of two deleted");
-        assert_eq!(client.connection(), ConnectionState::Connected);
+        #[tokio::test]
+        async fn capability_reports_limited_with_add_binding_label() {
+            let client = listed_with(&[]).await;
 
-        client.delete_webhook("stored").await.unwrap();
-        assert!(moved(&mut revisions).await, "last webhook deleted");
-        assert_eq!(client.connection(), ConnectionState::Disconnected);
+            assert_eq!(client.capability_flags(), unbound());
+        }
     }
 
-    #[tokio::test]
-    async fn the_activity_count_shows_configured_webhooks_and_hides_when_there_are_none() {
-        for (webhooks, expected) in [(&[][..], None), (&["alerts", "clips"][..], Some(2))] {
+    mod webhook_list_change {
+        use super::*;
+
+        #[tokio::test]
+        async fn startup_listing_signals_bound_status() {
             let creds = Arc::new(MemoryCredentials::default());
-            for name in webhooks {
-                creds.put(&format!("discord:{name}"), "{}");
-            }
-            let client = DiscordClient::new_for_test(creds.clone());
+            creds.put("discord:stored", "{}");
+            let client = DiscordClient::new_for_test(creds);
+            let mut revisions = client.status_revisions().unwrap();
+
             client.list_webhooks().await.unwrap();
 
-            let status: &dyn BuiltinStatus = &*client;
-            assert_eq!(status.activity_count(), expected, "{webhooks:?}");
+            assert_eq!(
+                (moved(&mut revisions).await, client.capability_flags()),
+                (true, bound())
+            );
         }
+
+        #[tokio::test]
+        async fn first_saved_webhook_signals_bound_status() {
+            let client = listed_with(&[]).await;
+            let mut revisions = client.status_revisions().unwrap();
+
+            client.save_webhook("alerts", URL).await.unwrap();
+
+            assert_eq!(
+                (moved(&mut revisions).await, client.capability_flags()),
+                (true, bound())
+            );
+        }
+
+        #[tokio::test]
+        async fn deleting_one_of_two_webhooks_signals_bound_status() {
+            let client = listed_with(&["alerts", "stored"]).await;
+            let mut revisions = client.status_revisions().unwrap();
+
+            client.delete_webhook("alerts").await.unwrap();
+
+            assert_eq!(
+                (moved(&mut revisions).await, client.capability_flags()),
+                (true, bound())
+            );
+        }
+
+        #[tokio::test]
+        async fn deleting_last_webhook_signals_unbound_status() {
+            let client = listed_with(&["stored"]).await;
+            let mut revisions = client.status_revisions().unwrap();
+
+            client.delete_webhook("stored").await.unwrap();
+
+            assert_eq!(
+                (moved(&mut revisions).await, client.capability_flags()),
+                (true, unbound())
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::no_webhooks(&[], None)]
+    #[case::two_webhooks(&["alerts", "clips"], Some(2))]
+    #[tokio::test]
+    async fn activity_count_shows_configured_webhooks(
+        #[case] webhooks: &[&str],
+        #[case] expected: Option<usize>,
+    ) {
+        let client = listed_with(webhooks).await;
+
+        assert_eq!(client.activity_count(), expected);
     }
 }

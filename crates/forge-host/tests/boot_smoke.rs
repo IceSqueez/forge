@@ -199,6 +199,25 @@ fn sign_in_ports_are_keyed_by_integration_id_at_boot() {
 }
 
 #[test]
+fn account_role_ports_are_keyed_by_integration_id_at_boot() {
+    if !runs_here_in_isolation("account_role_ports_are_keyed_by_integration_id_at_boot") {
+        return;
+    }
+    on_app_runtime(async {
+        let booted = boot(fake_identities()).await;
+        let ports = &booted.host.integrations.pre_connection;
+
+        let keyed: std::collections::BTreeSet<String> = declarations()
+            .into_iter()
+            .filter(|declaration| ports.account_roles(&declaration.id).is_some())
+            .map(|declaration| declaration.id.to_string())
+            .collect();
+
+        assert_eq!(keyed, ["twitch".to_owned()].into());
+    });
+}
+
+#[test]
 fn setup_ports_are_keyed_by_integration_id_at_boot() {
     if !runs_here_in_isolation("setup_ports_are_keyed_by_integration_id_at_boot") {
         return;

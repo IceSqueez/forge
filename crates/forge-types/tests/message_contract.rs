@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use forge_types::{
     COMMON_MESSAGES, FiniteFloat, IntegrationId, MAX_UPSTREAM_DETAIL_CHARS, MessageArg,
-    MessageCatalog, MessageCode, MessageRef, PlatformId, TypesError, UPSTREAM_FAILURE,
-    UpstreamDetail, UserText, VariantKind, VerbatimText,
+    MessageCatalog, MessageCode, MessageRef, NamesLanguage, PlatformId, TypesError,
+    UPSTREAM_FAILURE, UpstreamDetail, UserText, VariantKind, VerbatimText,
 };
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -477,6 +477,56 @@ mod message_catalog {
     fn ftl_keys_follow_code_order() {
         let keys: Vec<_> = catalog("ns", GOOD).ftl_keys().collect();
         assert_eq!(keys, ["msg-ns-one", "msg-ns-two"]);
+    }
+
+    mod plain_text {
+        use super::*;
+
+        const ONE: MessageCode = MessageCode::from_static("ns", "one");
+
+        fn with_ftl(en_ftl: &'static str, uk_ftl: &'static str) -> MessageCatalog {
+            MessageCatalog {
+                namespace: "ns",
+                codes: GOOD,
+                en_ftl,
+                uk_ftl,
+            }
+        }
+
+        #[rstest]
+        #[case::english(NamesLanguage::En, "One")]
+        #[case::ukrainian(NamesLanguage::Uk, "Один")]
+        fn reads_value_from_language_ftl(#[case] language: NamesLanguage, #[case] expected: &str) {
+            let catalog = with_ftl("msg-ns-one = One", "msg-ns-one = Один");
+
+            assert_eq!(
+                catalog.plain_text(&ONE, language).as_deref(),
+                Some(expected)
+            );
+        }
+
+        #[rstest]
+        #[case::padded("msg-ns-zero = Zero\nmsg-ns-one   =   One  ")]
+        #[case::unspaced("msg-ns-one=One")]
+        fn trims_whitespace_around_value(#[case] en_ftl: &'static str) {
+            let catalog = with_ftl(en_ftl, "");
+
+            assert_eq!(
+                catalog.plain_text(&ONE, NamesLanguage::En).as_deref(),
+                Some("One")
+            );
+        }
+
+        #[rstest]
+        #[case::missing_key("msg-ns-two = Two")]
+        #[case::empty_value("msg-ns-one =")]
+        #[case::longer_key_sharing_prefix("msg-ns-one_more = More")]
+        #[case::commented_out("# msg-ns-one = One")]
+        fn returns_none_when_no_single_line_value_exists(#[case] en_ftl: &'static str) {
+            let catalog = with_ftl(en_ftl, "msg-ns-one = Один");
+
+            assert_eq!(catalog.plain_text(&ONE, NamesLanguage::En), None);
+        }
     }
 }
 

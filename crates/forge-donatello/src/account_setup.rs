@@ -144,10 +144,11 @@ impl IntegrationSetup for DonatelloProvider {
     fn declaration(&self) -> SetupDeclaration {
         SetupDeclaration {
             fields: vec![token_field()],
-            live_settings: vec![poll_setting()],
+            live_settings: vec![poll_setting().into()],
             target_choice: None,
             probes: true,
             forgets: true,
+            ..SetupDeclaration::default()
         }
     }
 

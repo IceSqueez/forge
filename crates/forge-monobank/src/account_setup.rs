@@ -167,9 +167,11 @@ impl IntegrationSetup for MonobankProvider {
             live_settings: Vec::new(),
             target_choice: Some(SetupTargetChoice {
                 none_available: SETUP_JAR_NONE.into(),
+                texts: None,
             }),
             probes: true,
             forgets: true,
+            ..SetupDeclaration::default()
         }
     }
 

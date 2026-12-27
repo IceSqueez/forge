@@ -36,15 +36,103 @@ pub struct SetupField {
     pub link: Option<SetupLink>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupFragmentTone {
+    Plain,
+    Path,
+    Control,
+    Code,
+    DefaultValue,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetupTargetChoice {
-    pub none_available: UserText,
+pub struct SetupFragment {
+    pub text: UserText,
+    pub tone: SetupFragmentTone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupGuideStep {
+    pub fragments: Vec<SetupFragment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupGuide {
+    pub intro: UserText,
+    pub steps: Vec<SetupGuideStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupFact {
+    pub label: UserText,
+    pub value: UserText,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupGlyph {
+    Reconnect,
+    Launch,
+    Schedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupMarkerTone {
+    Neutral,
+    Info,
+    Success,
+    Warning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetupMarker {
+    pub glyph: SetupGlyph,
+    pub tone: SetupMarkerTone,
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct SetupLiveSetting {
+    pub field: QuickActionField,
+    pub marker: Option<SetupMarker>,
+}
+
+impl From<QuickActionField> for SetupLiveSetting {
+    fn from(field: QuickActionField) -> Self {
+        Self {
+            field,
+            marker: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupActionText {
+    pub idle: UserText,
+    pub busy: UserText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupTargetTexts {
+    pub label: UserText,
+    pub hint: UserText,
+    pub load: SetupActionText,
+    pub confirm: UserText,
+    pub forget_body: UserText,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupTargetChoice {
+    pub none_available: UserText,
+    pub texts: Option<SetupTargetTexts>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SetupDeclaration {
+    pub guide: Option<SetupGuide>,
+    pub subtitle: Option<UserText>,
     pub fields: Vec<SetupField>,
-    pub live_settings: Vec<QuickActionField>,
+    pub facts: Vec<SetupFact>,
+    pub first_attempt_hint: Option<UserText>,
+    pub live_settings: Vec<SetupLiveSetting>,
     pub target_choice: Option<SetupTargetChoice>,
     pub probes: bool,
     pub forgets: bool,

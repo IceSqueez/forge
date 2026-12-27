@@ -242,16 +242,19 @@ impl IntegrationSetup for ObsSetup {
                     &OBS_AUTO_RECONNECT,
                     SETUP_AUTO_RECONNECT_LABEL,
                     SETUP_AUTO_RECONNECT_HINT,
-                ),
+                )
+                .into(),
                 flag_setting(
                     &OBS_CONNECT_ON_LAUNCH,
                     SETUP_CONNECT_ON_LAUNCH_LABEL,
                     SETUP_CONNECT_ON_LAUNCH_HINT,
-                ),
+                )
+                .into(),
             ],
             target_choice: None,
             probes: true,
             forgets: false,
+            ..SetupDeclaration::default()
         }
     }
 

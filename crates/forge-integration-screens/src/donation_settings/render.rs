@@ -44,9 +44,9 @@ impl DonationSettingsView {
                 self.declaration
                     .live_settings
                     .iter()
-                    .find(|setting| setting.key == key)
+                    .find(|setting| setting.field.key == key)
             })
-            .map(|setting| user_text_string(&setting.label))
+            .map(|setting| user_text_string(&setting.field.label))
             .unwrap_or_default()
     }
 

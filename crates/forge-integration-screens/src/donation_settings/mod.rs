@@ -136,8 +136,8 @@ impl DonationSettingsView {
         self.declaration
             .live_settings
             .iter()
-            .find(|setting| matches!(setting.kind, QuickActionFieldKind::Int { .. }))
-            .map(|setting| setting.key.as_str())
+            .find(|setting| matches!(setting.field.kind, QuickActionFieldKind::Int { .. }))
+            .map(|setting| setting.field.key.as_str())
     }
 
     pub(crate) fn focus_token(&self, window: &mut Window, cx: &mut Context<Self>) {

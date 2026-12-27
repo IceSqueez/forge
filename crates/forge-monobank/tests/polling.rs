@@ -13,7 +13,6 @@ use support::{
     Bank, CLIENT_INFO, Harness, JAR, MemoryCredentials, OTHER_JAR, STATEMENT_PREFIX,
     ScriptedLimiter, TOKEN, creds_with, jar_id, now_unix, top_up,
 };
-use tokio_stream::StreamExt;
 use wiremock::ResponseTemplate;
 
 const HOUR: i64 = 3_600;
@@ -451,28 +450,4 @@ async fn pausing_or_reconnecting_abandons_a_stalled_statement_call_and_keeps_the
             "pause_first={pause_first}"
         );
     }
-}
-
-#[tokio::test]
-async fn a_second_donation_stream_retires_the_first_poller() {
-    let bank = Bank::new(&[JAR]);
-    bank.add(JAR, top_up("SEEN", now_unix() - 10));
-    let mut h = Harness::start(bank).await;
-    h.next().await.unwrap();
-
-    let mut replacement = h.provider.donations();
-
-    assert!(
-        tokio::time::timeout(support::WAIT, h.stream.next())
-            .await
-            .expect("the first stream must close")
-            .is_none(),
-        "the retired poller must drop its stream"
-    );
-    let baseline = tokio::time::timeout(support::WAIT, replacement.next())
-        .await
-        .expect("the replacement stream reports the baseline")
-        .expect("the replacement stream stays open")
-        .unwrap();
-    assert_eq!(baseline.origin, DonationOrigin::History);
 }

@@ -21,6 +21,7 @@ block2 = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [lints]

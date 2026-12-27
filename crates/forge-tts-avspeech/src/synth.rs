@@ -228,72 +228,102 @@ pub(crate) fn pitch_mult_from_semitones(semitones: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn float_planes_interleave_and_scale_to_full_range_samples() {
-        let cases: [(&[&[f32]], &[i16]); 5] = [
-            (&[], &[]),
-            (&[&[]], &[]),
-            (&[&[0.0, 1.0, -1.0]], &[0, i16::MAX, -i16::MAX]),
-            (&[&[2.0, -2.0]], &[i16::MAX, i16::MIN]),
-            (
-                &[&[0.0, 1.0], &[-1.0, 0.5]],
-                &[0, -i16::MAX, i16::MAX, 16383],
-            ),
-        ];
-        for (planes, expected) in cases {
-            let mut out = vec![7];
-            append_float_frames(planes, &mut out);
-            assert_eq!(out[1..], *expected, "{planes:?}");
-        }
+    fn assert_close(got: f32, expected: f32) {
+        assert!(
+            (got - expected).abs() < 1e-6,
+            "expected {expected}, got {got}"
+        );
     }
 
-    #[test]
-    fn int16_planes_interleave_unchanged() {
-        let cases: [(&[&[i16]], &[i16]); 3] = [
-            (&[&[]], &[]),
-            (&[&[1, -2, 3]], &[1, -2, 3]),
-            (&[&[1, 2], &[-1, -2]], &[1, -1, 2, -2]),
-        ];
-        for (planes, expected) in cases {
+    mod float_frames {
+        use super::*;
+
+        fn converted(planes: &[&[f32]]) -> Vec<i16> {
             let mut out = Vec::new();
-            append_int16_frames(planes, &mut out);
-            assert_eq!(out, *expected, "{planes:?}");
+            append_float_frames(planes, &mut out);
+            out
         }
-    }
 
-    #[test]
-    fn rate_maps_multiplier_with_clamping_at_quad_speed() {
-        for (input, expected) in [
-            (1.0, 0.5),
-            (0.25, 0.125),
-            (0.5, 0.25),
-            (2.0, 1.0),
-            (4.0, 1.0),
-        ] {
-            let got = rate_apple_from_multiplier(input);
-            assert!(
-                (got - expected).abs() < 1e-6,
-                "input {input}: expected {expected}, got {got}"
+        #[rstest]
+        #[case::no_planes(Vec::new())]
+        #[case::empty_plane(vec![&[][..]])]
+        fn appends_nothing_without_frames(#[case] planes: Vec<&[f32]>) {
+            assert!(converted(&planes).is_empty());
+        }
+
+        #[test]
+        fn scales_unit_range_to_full_sample_range() {
+            assert_eq!(converted(&[&[0.0, 1.0, -1.0]]), [0, i16::MAX, -i16::MAX]);
+        }
+
+        #[test]
+        fn clamps_samples_beyond_unit_range() {
+            assert_eq!(converted(&[&[2.0, -2.0]]), [i16::MAX, i16::MIN]);
+        }
+
+        #[test]
+        fn interleaves_planes_frame_by_frame() {
+            assert_eq!(
+                converted(&[&[0.0, 1.0], &[-1.0, 0.5]]),
+                [0, -i16::MAX, i16::MAX, 16383]
             );
         }
     }
 
-    #[test]
-    fn pitch_maps_semitones_with_clamping_at_octave_extremes() {
-        for (input, expected) in [
-            (0.0, 1.0),
-            (-12.0, 0.5),
-            (12.0, 2.0),
-            (-6.0, 2.0_f32.powf(-0.5)),
-            (6.0, 2.0_f32.powf(0.5)),
-        ] {
-            let got = pitch_mult_from_semitones(input);
-            assert!(
-                (got - expected).abs() < 1e-6,
-                "input {input}: expected {expected}, got {got}"
-            );
+    mod int16_frames {
+        use super::*;
+
+        #[rstest]
+        #[case::empty_plane(vec![&[][..]], Vec::new())]
+        #[case::mono(vec![&[1, -2, 3][..]], vec![1, -2, 3])]
+        #[case::stereo(vec![&[1, 2][..], &[-1, -2][..]], vec![1, -1, 2, -2])]
+        fn interleaves_samples_unchanged(#[case] planes: Vec<&[i16]>, #[case] expected: Vec<i16>) {
+            let mut out = Vec::new();
+            append_int16_frames(&planes, &mut out);
+            assert_eq!(out, expected);
+        }
+    }
+
+    mod rate {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(1.0, 0.5)]
+        #[case::quarter(0.25, 0.125)]
+        #[case::half(0.5, 0.25)]
+        #[case::double(2.0, 1.0)]
+        fn scales_multiplier_around_apple_default(#[case] multiplier: f32, #[case] expected: f32) {
+            assert_close(rate_apple_from_multiplier(multiplier), expected);
+        }
+
+        #[test]
+        fn clamps_at_maximum_beyond_double_speed() {
+            assert_close(rate_apple_from_multiplier(4.0), 1.0);
+        }
+    }
+
+    mod pitch {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(0.0, 1.0)]
+        #[case::half_octave_up(6.0, 2.0_f32.powf(0.5))]
+        #[case::half_octave_down(-6.0, 2.0_f32.powf(-0.5))]
+        #[case::octave_up(12.0, 2.0)]
+        #[case::octave_down(-12.0, 0.5)]
+        fn converts_semitones_to_multiplier(#[case] semitones: f32, #[case] expected: f32) {
+            assert_close(pitch_mult_from_semitones(semitones), expected);
+        }
+
+        #[rstest]
+        #[case::two_octaves_up(24.0, 2.0)]
+        #[case::two_octaves_down(-24.0, 0.5)]
+        fn clamps_at_octave_extremes(#[case] semitones: f32, #[case] expected: f32) {
+            assert_close(pitch_mult_from_semitones(semitones), expected);
         }
     }
 }

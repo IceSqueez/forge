@@ -37,30 +37,42 @@ impl From<AvSpeechError> for TtsError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn each_failure_maps_to_the_tts_error_that_says_what_went_wrong() {
-        for (error, expected) in [
-            (AvSpeechError::NoCatalog, "EngineUnavailable"),
-            (AvSpeechError::Timeout, "Timeout"),
-            (AvSpeechError::NoAudio, "SynthesisFailed"),
-        ] {
-            let mapped = match TtsError::from(error) {
+    mod tts_error {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn variant(error: &TtsError) -> &'static str {
+            match error {
                 TtsError::EngineUnavailable { .. } => "EngineUnavailable",
                 TtsError::SynthesisFailed { .. } => "SynthesisFailed",
                 TtsError::Timeout { .. } => "Timeout",
+                TtsError::InvalidVoice { .. } => "InvalidVoice",
                 _ => "other",
-            };
-            assert_eq!(mapped, expected);
+            }
         }
-    }
 
-    #[test]
-    fn a_timeout_reports_the_wait_that_elapsed() {
-        let mapped = TtsError::from(AvSpeechError::Timeout);
-        let expected_ms = u64::try_from(ENGINE_SYNTHESIS_BUDGET.as_millis()).unwrap_or(u64::MAX);
-        assert!(
-            matches!(mapped, TtsError::Timeout { ms } if ms == expected_ms),
-            "{mapped:?}"
-        );
+        #[rstest]
+        #[case::no_catalog(AvSpeechError::NoCatalog, "EngineUnavailable")]
+        #[case::timeout(AvSpeechError::Timeout, "Timeout")]
+        #[case::no_audio(AvSpeechError::NoAudio, "SynthesisFailed")]
+        #[case::invalid_voice(
+            AvSpeechError::InvalidVoice(forge_speech_types::VoiceId("missing".into())),
+            "InvalidVoice"
+        )]
+        fn maps_failure_to_matching_variant(#[case] error: AvSpeechError, #[case] expected: &str) {
+            assert_eq!(variant(&TtsError::from(error)), expected);
+        }
+
+        #[test]
+        fn timeout_reports_engine_synthesis_budget() {
+            let mapped = TtsError::from(AvSpeechError::Timeout);
+            let expected_ms =
+                u64::try_from(ENGINE_SYNTHESIS_BUDGET.as_millis()).unwrap_or(u64::MAX);
+            assert!(
+                matches!(mapped, TtsError::Timeout { ms } if ms == expected_ms),
+                "{mapped:?}"
+            );
+        }
     }
 }

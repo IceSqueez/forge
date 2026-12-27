@@ -1376,13 +1376,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn composer_sends_and_whispers_announce_no_attempt() {
-        for (label, req, outcome) in [
-            ("composer", rhai(json!({ "message": "m" })), ChatSent::KIND),
+    async fn attempt_carries_origin_request_declared() {
+        for (label, req, origin) in [
             (
-                "whisper",
-                from_automation(json!({ "message": "m", "whisper_to_login": "viewer" })),
-                WhisperSent::KIND,
+                "undeclared without a cause",
+                rhai(json!({ "message": "m" })),
+                SendOrigin::Automation,
+            ),
+            (
+                "operator with a cause",
+                from_automation(json!({ "message": "m", "origin": "operator" })),
+                SendOrigin::Operator,
             ),
         ] {
             let bus = bus();
@@ -1392,13 +1396,33 @@ mod tests {
 
             bus.publish(req);
 
-            let attempts = events_until(&mut observer, outcome)
+            let origins: Vec<_> = events_until(&mut observer, ChatSent::KIND)
                 .await
-                .into_iter()
-                .filter(|event| event.kind == ChatSendAttempt::KIND)
-                .count();
-            assert_eq!(attempts, 0, "{label}");
+                .iter()
+                .filter_map(CorrelatedChatSendAttempt::from_event)
+                .map(|announced| announced.attempt.origin)
+                .collect();
+            assert_eq!(origins, vec![origin], "{label}");
         }
+    }
+
+    #[tokio::test]
+    async fn whisper_announces_no_attempt() {
+        let bus = bus();
+        let mut observer = bus.subscribe();
+        let (twitch, _rx) = mock(MockSpec::default());
+        let _twitch = route(&bus, twitch, PlatformId::Twitch).await;
+
+        bus.publish(from_automation(
+            json!({ "message": "m", "whisper_to_login": "viewer" }),
+        ));
+
+        let attempts = events_until(&mut observer, WhisperSent::KIND)
+            .await
+            .into_iter()
+            .filter(|event| event.kind == ChatSendAttempt::KIND)
+            .count();
+        assert_eq!(attempts, 0);
     }
 
     #[tokio::test]

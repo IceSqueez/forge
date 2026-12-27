@@ -8,3 +8,6 @@ mod platform_echoes;
 
 pub(crate) use bus_facts::OwnMessages;
 pub(crate) use facts::LineVerdict;
+
+#[cfg(test)]
+mod tests;

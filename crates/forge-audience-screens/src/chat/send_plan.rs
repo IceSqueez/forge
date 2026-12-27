@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broadcast_plan_publishes_one_untargeted_core_request() {
+    fn broadcast_plan_publishes_one_untargeted_operator_request() {
         let plan = SendPlan {
             message: "hi all".to_owned(),
             route: SendRoute::Broadcast,
@@ -447,12 +447,12 @@ mod tests {
         assert_eq!(events[0].kind, ChatSendRequest::KIND);
         assert_eq!(
             events[0].payload,
-            serde_json::json!({ "message": "hi all" })
+            serde_json::json!({ "message": "hi all", "origin": "operator" })
         );
     }
 
     #[test]
-    fn a_targeted_plan_publishes_one_core_request_per_platform_by_wire_id() {
+    fn targeted_plan_publishes_one_operator_request_per_platform_by_wire_id() {
         let plan = SendPlan {
             message: "hi".to_owned(),
             route: SendRoute::Targeted(vec![Y, K]),
@@ -471,12 +471,12 @@ mod tests {
                 (
                     EventSource::Core,
                     ChatSendRequest::KIND,
-                    serde_json::json!({ "target": "youtube", "message": "hi" })
+                    serde_json::json!({ "target": "youtube", "message": "hi", "origin": "operator" })
                 ),
                 (
                     EventSource::Core,
                     ChatSendRequest::KIND,
-                    serde_json::json!({ "target": "kick", "message": "hi" })
+                    serde_json::json!({ "target": "kick", "message": "hi", "origin": "operator" })
                 ),
             ]
         );

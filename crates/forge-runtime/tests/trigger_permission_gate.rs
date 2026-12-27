@@ -12,7 +12,10 @@ use std::time::Duration;
 use forge_bus::{EventBus, NullEventLogRepo};
 use forge_engine::EngineTunables;
 use forge_events::EventSubscription;
-use forge_events::{Event, EventSource, EventsError};
+use forge_events::{
+    ChatReceiveHealth, ChatReceiveHealthChanged, Event, EventSource, EventsError, TypedEvent,
+};
+use forge_platform_core::ChatEchoBounds;
 use forge_registry::{
     ChatTriggerFamily, EventFilter, KindPlatformContract, TriggerCatalogEntry, TriggerCategory,
     TriggerKindDescriptor, TriggerRegistry,
@@ -144,6 +147,18 @@ fn log_action(id: ActionId, queue_id: QueueId) -> Action {
 }
 
 fn chat_event(user: &str, badges: Vec<UserBadge>) -> Event {
+    line_from(user, AuthorAccount::Other, badges)
+}
+
+fn streamer_line() -> Event {
+    line_from(
+        "owner",
+        AuthorAccount::Streamer,
+        vec![UserBadge::Broadcaster],
+    )
+}
+
+fn line_from(user: &str, account: AuthorAccount, badges: Vec<UserBadge>) -> Event {
     let chat = ChatPayload {
         badge_images: Vec::new(),
         platform_msg_id: "m-1".to_owned(),
@@ -156,7 +171,7 @@ fn chat_event(user: &str, badges: Vec<UserBadge>) -> Event {
         is_event: false,
         event_detail: None,
         moderation: ModerationMarks::default(),
-        author_account: AuthorAccount::default(),
+        author_account: account,
         mirrored: false,
     };
     Event::new(
@@ -234,6 +249,7 @@ async fn harness_tuned(
     let sub = bus.subscribe();
     let mut parts = common::wiring_parts(dp, Arc::clone(&bus)).await;
     parts.config = tunables;
+    parts.chat_echo_bounds = |_| ChatEchoBounds::over_gateway(Duration::ZERO);
     let mut wiring = RuntimeWiring::new(parts);
     wiring.register_core_sub_actions().unwrap();
     register_fake_triggers(wiring.triggers_mut());
@@ -319,12 +335,22 @@ async fn drain_kinds(
     seen
 }
 
+async fn outlive_cold_start_guard(h: &mut Harness) {
+    h.bus.publish(
+        ChatReceiveHealthChanged {
+            health: ChatReceiveHealth::Healthy,
+        }
+        .into_event(EventSource::Twitch, None),
+    );
+    drain_kinds(h, &[], |_| true).await;
+}
+
 fn block_reason(event: &Event) -> &str {
     event.payload["reason"].as_str().unwrap_or("")
 }
 
 #[tokio::test]
-async fn an_unauthorized_invocation_never_consumes_the_cooldown_window() {
+async fn unauthorized_invocation_never_consumes_cooldown_window() {
     let inst = instance(CHAT_COMMAND_KIND, PermissionRung::Moderator, 30);
     let action_id = ActionId::new();
     let mut h = harness(&[(&inst, action_id)]).await;
@@ -493,18 +519,18 @@ async fn a_non_chat_trigger_kind_is_still_cooldown_gated() {
 }
 
 #[tokio::test]
-async fn the_broadcaster_passes_permission_but_is_still_cooldown_gated() {
+async fn broadcaster_passes_permission_but_stays_cooldown_gated() {
     let inst = instance(CHAT_COMMAND_KIND, PermissionRung::Broadcaster, 30);
     let mut h = harness(&[(&inst, ActionId::new())]).await;
+    outlive_cold_start_guard(&mut h).await;
 
-    h.bus
-        .publish(chat_event("owner", vec![UserBadge::Broadcaster]));
+    h.bus.publish(streamer_line());
     assert!(
         next_kind(&mut h.sub, "action.done").await.is_some(),
         "the top rung passes the permission gate by definition"
     );
 
-    let second = chat_event("owner", vec![UserBadge::Broadcaster]);
+    let second = streamer_line();
     let cause = second.id;
     h.bus.publish(second);
     let blocked = next_kind(&mut h.sub, "trigger.blocked")

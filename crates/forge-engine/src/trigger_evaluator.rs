@@ -550,17 +550,19 @@ mod tests {
     use forge_storage_sqlite::SqliteBackend;
     use forge_test_support::log_capture::{capture, on_target};
     use forge_types::{
-        AUTHOR_IS_CONNECTED_BOT_FIELD, Action, ActionId, AuthorAccount, ChatSegment,
-        DeclaredVariable, ModerationMarks, PlatformId, PlatformScope, Queue, QueueId,
-        SubActionStep, TriggerInstance, TriggerInstanceId, UserBadge, VariableSchema, VariantKind,
+        Action, ActionId, AuthorAccount, ChatSegment, DeclaredVariable, ModerationMarks,
+        PlatformId, PlatformScope, Queue, QueueId, SubActionStep, TriggerInstance,
+        TriggerInstanceId, UserBadge, VariableSchema, VariantKind,
     };
     use serde_json::json;
 
     use super::*;
     use crate::{QueueMode, QueueScheduler, triggers::register_core_triggers};
 
+    const DECLARED_ECHO_BOUND: Duration = Duration::from_secs(30);
+
     fn declared_echo_bounds(_: PlatformId) -> ChatEchoBounds {
-        ChatEchoBounds::over_gateway(Duration::from_secs(30))
+        ChatEchoBounds::over_gateway(DECLARED_ECHO_BOUND)
     }
     use forge_bus::{EventBus, NullEventLogRepo};
     use forge_events::EventSubscription;
@@ -1051,7 +1053,7 @@ mod tests {
             is_event: false,
             event_detail: None,
             moderation: ModerationMarks::default(),
-            author_account: AuthorAccount::default(),
+            author_account: AuthorAccount::Other,
             mirrored: false,
         }
     }
@@ -1348,10 +1350,17 @@ mod tests {
         }
     }
 
-    fn flagged_command_event(flag: serde_json::Value) -> Event {
-        let mut event = command_event(LINE, "forgebot", vec![]);
-        event.payload[AUTHOR_IS_CONNECTED_BOT_FIELD] = flag;
-        event
+    fn account_command_event(account: AuthorAccount) -> Event {
+        let mut chat = chat_payload("forgebot", LINE, vec![]);
+        chat.author_account = account;
+        Event::new(
+            EventSource::Twitch,
+            "test.chat.message",
+            json!({
+                "line": LINE,
+                (ChatPayload::KEY): serde_json::to_value(&chat).unwrap(),
+            }),
+        )
     }
 
     fn instance_ignoring_bot_messages(ignore: bool) -> TriggerInstance {
@@ -1373,14 +1382,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chat_trigger_skips_the_connected_bot_s_message_unless_told_otherwise() {
+    async fn chat_trigger_skips_connected_bot_line_unless_bot_messages_are_allowed() {
         for family in [ChatTriggerFamily::Command, ChatTriggerFamily::Message] {
             let descriptor = CommandDescriptor {
                 family: Some(family),
                 ..CommandDescriptor::command()
             };
             let (_bus, mut evaluator) = decide_harness(descriptor);
-            let event = flagged_command_event(json!(true));
+            let event = account_command_event(AuthorAccount::ConnectedBot);
 
             for (instance, fires) in [
                 (
@@ -1401,24 +1410,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_skipped_bot_command_publishes_no_command_match() {
+    async fn skipped_bot_command_publishes_no_command_match() {
         let (bus, mut evaluator) = decide_harness(CommandDescriptor::command());
         let mut observer = bus.subscribe();
         let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
 
-        evaluator.decide(&instance, &flagged_command_event(json!(true)));
+        evaluator.decide(
+            &instance,
+            &account_command_event(AuthorAccount::ConnectedBot),
+        );
         let after_bot = command_matches_published(&mut observer);
-        evaluator.decide(&instance, &flagged_command_event(json!(false)));
+        evaluator.decide(&instance, &account_command_event(AuthorAccount::Other));
         let after_viewer = command_matches_published(&mut observer);
 
         assert_eq!((after_bot, after_viewer), (0, 1));
     }
 
     #[tokio::test]
-    async fn a_skipped_bot_command_names_the_bot_author_as_its_decision_point() {
+    async fn skipped_bot_command_logs_bot_author_as_reason() {
         let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
         let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        let event = flagged_command_event(json!(true));
+        let event = account_command_event(AuthorAccount::ConnectedBot);
 
         let (_, lines) = capture(Level::DEBUG, || {
             evaluator.decide(&instance, &event);
@@ -1432,21 +1444,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chat_trigger_fires_on_a_message_not_flagged_as_the_connected_bot() {
+    async fn chat_trigger_ignoring_bot_messages_fires_on_every_account_but_connected_bot() {
         let (_bus, mut evaluator) = decide_harness(CommandDescriptor::command());
         let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-        for (label, event) in [
-            ("absent", command_event(LINE, "alice", vec![])),
-            ("false", flagged_command_event(json!(false))),
-            ("non-bool", flagged_command_event(json!("true"))),
-            ("null", flagged_command_event(serde_json::Value::Null)),
+        for account in [
+            AuthorAccount::Streamer,
+            AuthorAccount::PossiblyBot,
+            AuthorAccount::Other,
         ] {
-            assert!(evaluator.decide(&instance, &event).is_some(), "{label}");
+            assert!(
+                evaluator
+                    .decide(&instance, &account_command_event(account))
+                    .is_some(),
+                "{account:?}"
+            );
         }
     }
 
     #[tokio::test]
-    async fn a_trigger_outside_the_chat_families_fires_on_the_connected_bot_s_message() {
+    async fn trigger_outside_chat_families_fires_on_connected_bot_line() {
         let descriptor = CommandDescriptor {
             family: None,
             ..CommandDescriptor::command()
@@ -1456,7 +1472,10 @@ mod tests {
 
         assert!(
             evaluator
-                .decide(&instance, &flagged_command_event(json!(true)))
+                .decide(
+                    &instance,
+                    &account_command_event(AuthorAccount::ConnectedBot)
+                )
                 .is_some()
         );
     }
@@ -2276,8 +2295,14 @@ mod tests {
         }
     }
 
-    fn platform_line(platform: PlatformId, line: &str, badges: Vec<UserBadge>) -> Event {
-        let chat = chat_payload("someone", line, badges);
+    fn platform_line(
+        platform: PlatformId,
+        line: &str,
+        account: AuthorAccount,
+        badges: Vec<UserBadge>,
+    ) -> Event {
+        let mut chat = chat_payload("someone", line, badges);
+        chat.author_account = account;
         Event::new(
             EventSource::from(platform),
             "test.chat.message",
@@ -2288,12 +2313,32 @@ mod tests {
         )
     }
 
+    fn streamer_line(platform: PlatformId, line: &str) -> Event {
+        platform_line(
+            platform,
+            line,
+            AuthorAccount::Streamer,
+            vec![UserBadge::Broadcaster],
+        )
+    }
+
     fn echo_harness(platform: PlatformId) -> TriggerEvaluator {
         decide_harness(CommandDescriptor {
             source: EventSource::from(platform),
             ..CommandDescriptor::command()
         })
         .1
+    }
+
+    async fn past_cold_start_guard(platform: PlatformId) -> TriggerEvaluator {
+        let mut evaluator = echo_harness(platform);
+        let healthy = forge_events::ChatReceiveHealthChanged {
+            health: forge_events::ChatReceiveHealth::Healthy,
+        }
+        .into_event(EventSource::from(platform), None);
+        evaluator.own_messages.observe(&healthy, observed_now());
+        tokio::time::advance(DECLARED_ECHO_BOUND + Duration::from_secs(1)).await;
+        evaluator
     }
 
     fn broadcaster_only(ignore_bot_messages: bool) -> TriggerInstance {
@@ -2315,67 +2360,65 @@ mod tests {
         evaluator.decide(instance, line).is_some()
     }
 
-    fn routed_send(text: &str) -> Event {
-        Event::child_of(
-            EventSource::Core,
-            forge_events::ChatSendRequest::KIND,
-            json!({ "message": text }),
-            EventId::new(),
-        )
-    }
-
-    fn direct_send(
+    fn attempt(
         platform: PlatformId,
         text: &str,
+        origin: forge_events::SendOrigin,
         sent_as: Option<forge_events::SenderRole>,
     ) -> Event {
         forge_events::ChatSendAttempt {
             channel: platform.as_str().to_owned(),
             message: text.to_owned(),
             sent_as,
-            origin: forge_events::SendOrigin::Automation,
+            origin,
         }
         .into_event(EventSource::from(platform), Some(EventId::new()))
     }
 
-    #[tokio::test]
-    async fn a_viewer_line_forge_echoes_never_reaches_a_broadcaster_only_command() {
-        for platform in PlatformId::ALL {
-            for send in [
-                routed_send(LINE),
-                direct_send(platform, LINE, Some(forge_events::SenderRole::Streamer)),
-            ] {
-                let mut evaluator = echo_harness(platform);
-                let echo = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
+    fn automation_attempt(
+        platform: PlatformId,
+        text: &str,
+        sent_as: Option<forge_events::SenderRole>,
+    ) -> Event {
+        attempt(
+            platform,
+            text,
+            forge_events::SendOrigin::Automation,
+            sent_as,
+        )
+    }
 
-                assert!(
-                    !fires_after(
-                        &mut evaluator,
-                        std::slice::from_ref(&send),
-                        &broadcaster_only(false),
-                        &echo
-                    ),
-                    "{platform:?} {}",
-                    send.kind
-                );
-            }
+    #[tokio::test(start_paused = true)]
+    async fn forge_echo_never_reaches_broadcaster_only_command() {
+        for platform in PlatformId::ALL {
+            let mut evaluator = past_cold_start_guard(platform).await;
+
+            assert!(
+                !fires_after(
+                    &mut evaluator,
+                    &[automation_attempt(platform, LINE, None)],
+                    &broadcaster_only(false),
+                    &streamer_line(platform, LINE)
+                ),
+                "{platform:?}"
+            );
         }
     }
 
-    #[tokio::test]
-    async fn the_streamer_s_own_line_keeps_broadcaster_standing() {
+    #[tokio::test(start_paused = true)]
+    async fn streamer_line_keeps_broadcaster_standing() {
         for platform in PlatformId::ALL {
-            let composer = Event::new(
-                EventSource::Core,
-                forge_events::ChatSendRequest::KIND,
-                json!({ "message": LINE }),
-            );
+            let composer = attempt(platform, LINE, forge_events::SendOrigin::Operator, None);
             for (label, sends) in [("nothing sent", vec![]), ("composer line", vec![composer])] {
-                let mut evaluator = echo_harness(platform);
-                let line = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
+                let mut evaluator = past_cold_start_guard(platform).await;
 
                 assert!(
-                    fires_after(&mut evaluator, &sends, &broadcaster_only(true), &line),
+                    fires_after(
+                        &mut evaluator,
+                        &sends,
+                        &broadcaster_only(true),
+                        &streamer_line(platform, LINE)
+                    ),
                     "{platform:?} {label}"
                 );
             }
@@ -2383,77 +2426,77 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forge_never_retriggers_itself_through_its_own_echo() {
+    async fn streamer_line_loses_broadcaster_standing_before_receive_is_healthy() {
+        assert!(!fires_after(
+            &mut echo_harness(PlatformId::Twitch),
+            &[],
+            &broadcaster_only(true),
+            &streamer_line(PlatformId::Twitch, LINE)
+        ));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forge_never_retriggers_itself_through_own_echo() {
         for platform in PlatformId::ALL {
-            let mut evaluator = echo_harness(platform);
+            let mut evaluator = past_cold_start_guard(platform).await;
             let instance = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-            let echo = platform_line(platform, LINE, vec![UserBadge::Broadcaster]);
 
             assert!(
-                !fires_after(&mut evaluator, &[routed_send(LINE)], &instance, &echo),
+                !fires_after(
+                    &mut evaluator,
+                    &[automation_attempt(platform, LINE, None)],
+                    &instance,
+                    &streamer_line(platform, LINE)
+                ),
                 "{platform:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_forge_echo_fires_with_everyone_standing_when_bot_messages_are_allowed() {
-        let mut evaluator = echo_harness(PlatformId::Kick);
+    #[tokio::test(start_paused = true)]
+    async fn forge_echo_fires_with_everyone_standing_when_bot_messages_are_allowed() {
+        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
         let everyone = instance_ignoring_bot_messages(false);
-        let echo = platform_line(PlatformId::Kick, LINE, vec![UserBadge::Broadcaster]);
 
         assert!(fires_after(
             &mut evaluator,
-            &[routed_send(LINE)],
+            &[automation_attempt(PlatformId::Kick, LINE, None)],
             &everyone,
-            &echo
+            &streamer_line(PlatformId::Kick, LINE)
         ));
     }
 
-    #[tokio::test]
-    async fn a_broadcaster_line_beside_an_open_bot_send_fires_with_everyone_standing() {
-        let bot_send = || {
-            direct_send(
-                PlatformId::Kick,
-                "welcome!",
-                Some(forge_events::SenderRole::Bot),
-            )
-        };
-        let line = || platform_line(PlatformId::Kick, LINE, vec![UserBadge::Broadcaster]);
-        let everyone = command_instance(PlatformScope::Any, PermissionRung::Everyone, 0);
-
-        let fired = (
-            fires_after(
-                &mut echo_harness(PlatformId::Kick),
-                &[bot_send()],
-                &everyone,
-                &line(),
-            ),
-            fires_after(
-                &mut echo_harness(PlatformId::Kick),
-                &[bot_send()],
-                &broadcaster_only(true),
-                &line(),
-            ),
+    #[tokio::test(start_paused = true)]
+    async fn unverified_own_line_fires_trigger_ignoring_bot_messages() {
+        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
+        let streamer_send = automation_attempt(
+            PlatformId::Kick,
+            "welcome!",
+            Some(forge_events::SenderRole::Streamer),
         );
 
-        assert_eq!(fired, (true, false));
+        assert!(fires_after(
+            &mut evaluator,
+            &[streamer_send],
+            &instance_ignoring_bot_messages(true),
+            &streamer_line(PlatformId::Kick, LINE)
+        ));
     }
 
-    #[tokio::test]
-    async fn a_line_that_may_be_forge_s_is_skipped_only_by_triggers_ignoring_bot_messages() {
-        let line = || platform_line(PlatformId::Kick, LINE, vec![]);
-        let send = || direct_send(PlatformId::Kick, LINE, Some(forge_events::SenderRole::Bot));
+    #[tokio::test(start_paused = true)]
+    async fn unverified_own_line_loses_broadcaster_standing() {
+        let mut evaluator = past_cold_start_guard(PlatformId::Kick).await;
+        let streamer_send = automation_attempt(
+            PlatformId::Kick,
+            "welcome!",
+            Some(forge_events::SenderRole::Streamer),
+        );
 
-        let fired = [true, false].map(|ignore| {
-            fires_after(
-                &mut echo_harness(PlatformId::Kick),
-                &[send()],
-                &instance_ignoring_bot_messages(ignore),
-                &line(),
-            )
-        });
-
-        assert_eq!(fired, [false, true]);
+        assert!(!fires_after(
+            &mut evaluator,
+            &[streamer_send],
+            &broadcaster_only(true),
+            &streamer_line(PlatformId::Kick, LINE)
+        ));
     }
 }

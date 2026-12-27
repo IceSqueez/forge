@@ -931,46 +931,7 @@ pub use spoken_words::SpokenWords;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn case_insensitive_replace(text: &str, pattern: &str, replacement: &str) -> String {
-        literal_replace_logged(
-            text,
-            pattern,
-            replacement,
-            LiteralScope::AnywhereInText,
-            &mut Unlogged,
-        )
-    }
-
-    fn whole_word_replace(text: &str, pattern: &str, replacement: &str) -> String {
-        literal_replace_logged(
-            text,
-            pattern,
-            replacement,
-            LiteralScope::WholeWords,
-            &mut Unlogged,
-        )
-    }
-
-    #[test]
-    fn a_message_is_emote_only_when_every_word_is_a_known_token_or_a_whole_colon_emote() {
-        let tokens = EmoteTokenSet {
-            tokens: ["Kappa".to_owned()].into_iter().collect(),
-        };
-        for (text, emote_only) in [
-            ("Kappa", true),
-            ("Kappa :smile: :pog_2:", true),
-            ("", false),
-            ("   ", false),
-            ("Kappa hello", false),
-            ("hi:smile:", false),
-            (":smile:hi", false),
-            (":smile", false),
-            ("::", false),
-        ] {
-            assert_eq!(is_emote_only(text, &tokens), emote_only, "{text:?}");
-        }
-    }
+    use rstest::rstest;
 
     fn neutral_output() -> OutputConfig {
         OutputConfig {
@@ -1003,642 +964,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn default_config_speaks_text_unchanged() {
-        let config = neutral_config();
-        let result = process("hello world", &config, &ctx());
-        assert_eq!(result, PipelineResult::Speak("hello world".into()));
-    }
-
-    #[test]
-    fn each_skip_rule_reports_its_own_rule_when_it_is_the_one_that_matched() {
-        let recent = vec!["same again".to_owned()];
-        let mut emote_config = neutral_config();
-        emote_config.emote_tokens.tokens.insert("LUL".into());
-        let cases: Vec<(&str, SkipRulesConfig, &str, &str, SkipRule)> = vec![
-            (
-                "url",
-                SkipRulesConfig {
-                    contains_url: true,
-                    ..SkipRulesConfig::default()
-                },
-                "see https://a.example",
-                "viewer",
-                SkipRule::ContainsUrl,
-            ),
-            (
-                "prefix",
-                SkipRulesConfig {
-                    skip_prefix: Some("!".into()),
-                    ..SkipRulesConfig::default()
-                },
-                "!command",
-                "viewer",
-                SkipRule::StartsWithPrefix,
-            ),
-            (
-                "bot",
-                SkipRulesConfig {
-                    from_bot_accounts: true,
-                    bot_accounts: vec!["relaybot".into()],
-                    ..SkipRulesConfig::default()
-                },
-                "hello",
-                "relaybot",
-                SkipRule::FromBotAccount,
-            ),
-            (
-                "length",
-                SkipRulesConfig {
-                    max_chars: Some(3),
-                    ..SkipRulesConfig::default()
-                },
-                "hello",
-                "viewer",
-                SkipRule::ExceedsMaxLength,
-            ),
-            (
-                "repeat",
-                SkipRulesConfig {
-                    repeat_of_recent: true,
-                    ..SkipRulesConfig::default()
-                },
-                "same again",
-                "viewer",
-                SkipRule::RepeatsRecentMessage,
-            ),
-            (
-                "emote",
-                SkipRulesConfig {
-                    emote_only: true,
-                    ..SkipRulesConfig::default()
-                },
-                "LUL LUL",
-                "viewer",
-                SkipRule::EmoteOnly,
-            ),
-            (
-                "script",
-                SkipRulesConfig {
-                    mostly_non_latin: true,
-                    ..SkipRulesConfig::default()
-                },
-                "привіт світ",
-                "viewer",
-                SkipRule::MostlyNonLatin,
-            ),
-            (
-                "regex",
-                SkipRulesConfig {
-                    custom_regexes: vec![CompiledPattern::new("spam+").unwrap()],
-                    ..SkipRulesConfig::default()
-                },
-                "so spamm",
-                "viewer",
-                SkipRule::CustomRegex,
-            ),
-        ];
-        for (label, skip_rules, text, viewer, rule) in cases {
-            let config = PipelineConfig {
-                skip_rules,
-                ..emote_config.clone()
-            };
-            let context = PipelineContext {
-                viewer_name: viewer,
-                recent_messages: &recent,
-                speech_language: None,
-            };
-            assert_eq!(
-                process(text, &config, &context),
-                PipelineResult::Skip {
-                    reason: SkipReason::MatchedSkipRule(rule)
-                },
-                "{label}"
-            );
-        }
-    }
-
-    #[test]
-    fn skip_rule_tokens_are_distinct_snake_case_identifiers() {
-        let tokens: Vec<&str> = [
-            SkipRule::ContainsUrl,
-            SkipRule::StartsWithPrefix,
-            SkipRule::FromBotAccount,
-            SkipRule::ExceedsMaxLength,
-            SkipRule::RepeatsRecentMessage,
-            SkipRule::EmoteOnly,
-            SkipRule::MostlyNonLatin,
-            SkipRule::CustomRegex,
-        ]
-        .into_iter()
-        .map(SkipRule::token)
-        .collect();
-        let distinct: std::collections::BTreeSet<&str> = tokens.iter().copied().collect();
-        assert_eq!(distinct.len(), tokens.len());
-        assert!(
-            tokens
-                .iter()
-                .all(|t| t.chars().all(|c| c.is_ascii_lowercase() || c == '_')),
-            "{tokens:?}"
-        );
-    }
-
-    #[test]
-    fn skip_rules_contains_url() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                contains_url: true,
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        let result = process("visit https://spam.com", &config, &ctx());
-        assert_eq!(
-            result,
-            PipelineResult::Skip {
-                reason: SkipReason::MatchedSkipRule(SkipRule::ContainsUrl)
-            }
-        );
-    }
-
-    #[test]
-    fn skip_prefix_skips_only_prefixed_messages() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                skip_prefix: Some("!".into()),
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        let result = process("!command arg", &config, &ctx());
-        assert!(matches!(result, PipelineResult::Skip { .. }));
-        let passthrough = process("command arg", &config, &ctx());
-        assert_eq!(passthrough, PipelineResult::Speak("command arg".into()));
-    }
-
-    #[test]
-    fn skip_rules_from_bot_accounts_matches_builtin_and_user_list() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                from_bot_accounts: true,
-                bot_accounts: vec!["custombot".into()],
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        let builtin_ctx = PipelineContext {
-            viewer_name: "NightBot",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        assert!(matches!(
-            process("hi chat", &config, &builtin_ctx),
-            PipelineResult::Skip { .. }
-        ));
-        let custom_ctx = PipelineContext {
-            viewer_name: "CustomBot",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        assert!(matches!(
-            process("hi chat", &config, &custom_ctx),
-            PipelineResult::Skip { .. }
-        ));
-        let human_ctx = PipelineContext {
-            viewer_name: "a_real_viewer",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        assert_eq!(
-            process("hi chat", &config, &human_ctx),
-            PipelineResult::Speak("hi chat".into())
-        );
-    }
-
-    #[test]
-    fn skip_rules_longer_than_skips_instead_of_truncating() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                max_chars: Some(5),
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        let result = process("hello world", &config, &ctx());
-        assert_eq!(
-            result,
-            PipelineResult::Skip {
-                reason: SkipReason::MatchedSkipRule(SkipRule::ExceedsMaxLength)
-            }
-        );
-        let fits = process("hello", &config, &ctx());
-        assert_eq!(fits, PipelineResult::Speak("hello".into()));
-    }
-
-    #[test]
-    fn max_chars_counts_characters_not_bytes_at_the_boundary() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                max_chars: Some(5),
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        for (text, skipped) in [("приві", false), ("привіт", true), ("", false)] {
-            assert_eq!(
-                matches!(process(text, &config, &ctx()), PipelineResult::Skip { reason } if reason == SkipReason::MatchedSkipRule(SkipRule::ExceedsMaxLength)),
-                skipped,
-                "{text:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn skip_rules_repeat_of_recent_is_trimmed_case_sensitive() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                repeat_of_recent: true,
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        let recent = vec!["hello chat".to_owned()];
-        let repeat_ctx = PipelineContext {
-            viewer_name: "viewer",
-            recent_messages: &recent,
-            speech_language: None,
-        };
-        assert!(matches!(
-            process("  hello chat  ", &config, &repeat_ctx),
-            PipelineResult::Skip { .. }
-        ));
-        assert_eq!(
-            process("Hello chat", &config, &repeat_ctx),
-            PipelineResult::Speak("Hello chat".into()),
-            "case-sensitive - different casing must not match"
-        );
-    }
-
-    #[test]
-    fn emote_stripper_removes_known_tokens_in_output_stage() {
-        let mut config = neutral_config();
-        config.output.emote_treatment = EmoteTreatment::StripTwitch;
-        config.emote_tokens.tokens.insert("LUL".into());
-        config.emote_tokens.tokens.insert("Pog".into());
-        let result = process("hello LUL world Pog nice", &config, &ctx());
-        assert_eq!(result, PipelineResult::Speak("hello world nice".into()));
-    }
-
-    #[test]
-    fn message_emotes_join_the_configured_set_on_a_copy_of_the_config() {
-        let set =
-            |codes: &[&str]| -> EmoteTokenSet { codes.iter().map(|c| (*c).to_owned()).collect() };
-        let base = PipelineConfig {
-            emote_tokens: set(&["Kappa"]),
-            strip_reward_emotes: true,
-            ..neutral_config()
-        };
-
-        let merged = base.with_message_emotes(&set(&["LUL", "Kappa"]));
-
-        assert_eq!(merged.emote_tokens.tokens, set(&["Kappa", "LUL"]).tokens);
-        assert!(merged.strip_reward_emotes);
-        assert_eq!(base.emote_tokens.tokens, set(&["Kappa"]).tokens);
-    }
-
-    #[test]
-    fn emote_stripper_removes_emoji_and_keeps_the_words() {
-        let mut config = neutral_config();
-        config.output.strip_emoji = true;
-        let result = process("hello 🎉 world", &config, &ctx());
-        assert_eq!(result, PipelineResult::Speak("hello  world".into()));
-    }
-
-    #[test]
-    fn strip_emoji_removes_symbols_outside_the_main_pictograph_blocks() {
-        let mut config = neutral_config();
-        config.output.strip_emoji = true;
-        let emoji = [
-            '\u{231A}',
-            '\u{23E9}',
-            '\u{23FA}',
-            '\u{203C}',
-            '\u{2049}',
-            '\u{2194}',
-            '\u{2199}',
-            '\u{21A9}',
-            '\u{21AA}',
-            '\u{2934}',
-            '\u{2935}',
-            '\u{2B05}',
-            '\u{2B07}',
-            '\u{2B1B}',
-            '\u{2B1C}',
-            '\u{2B50}',
-            '\u{2B55}',
-            '\u{3030}',
-            '\u{303D}',
-            '\u{3297}',
-            '\u{3299}',
-            '\u{E0067}',
-        ];
-        for c in emoji {
-            let input = format!("a{c}b");
-            assert_eq!(
-                process(&input, &config, &ctx()),
-                PipelineResult::Speak("ab".into()),
-                "U+{:04X}",
-                c as u32
-            );
-        }
-    }
-
-    #[test]
-    fn strip_emoji_keeps_the_neighbours_of_each_emoji_range_boundary() {
-        let mut config = neutral_config();
-        config.output.strip_emoji = true;
-        for c in [
-            '\u{2193}', '\u{219A}', '\u{23E8}', '\u{23FB}', '\u{2933}', '\u{2936}', '\u{2B04}',
-            '\u{2B08}', '\u{2B1A}', '\u{2B1D}', '\u{2B4F}', '\u{2B51}', '\u{2192}', '\u{00A9}',
-            '!', '?',
-        ] {
-            let input = format!("a{c}b");
-            assert_eq!(
-                process(&input, &config, &ctx()),
-                PipelineResult::Speak(input.clone()),
-                "U+{:04X}",
-                c as u32
-            );
-        }
-    }
-
-    #[test]
-    fn strip_emoji_removes_a_zwj_family_sequence_and_a_keycap_entirely() {
-        let mut config = neutral_config();
-        config.output.strip_emoji = true;
-        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
-        let keycap = "1\u{FE0F}\u{20E3}";
-        let input = format!("x {family} y {keycap} z");
-        assert_eq!(
-            process(&input, &config, &ctx()),
-            PipelineResult::Speak("x  y 1 z".into())
-        );
-    }
-
-    #[test]
-    fn output_emote_to_word_converts_colon_tokens_and_keeps_known_tokens() {
-        let mut config = PipelineConfig {
-            output: OutputConfig {
-                emote_treatment: EmoteTreatment::ToWord,
-                ..neutral_output()
-            },
-            ..neutral_config()
-        };
-        config.emote_tokens.tokens.insert("LUL".into());
-        let result = process("hello :pog: LUL world", &config, &ctx());
-        assert_eq!(
-            result,
-            PipelineResult::Speak("hello pog LUL world".into()),
-            "colon tokens become bare words; known-list tokens are left as spoken words"
-        );
-    }
-
-    #[test]
-    fn output_read_display_name_first_prefixes_viewer_name_with_the_voice_language_says_word() {
-        let config = PipelineConfig {
-            output: OutputConfig {
-                read_display_name_first: true,
-                ..neutral_output()
-            },
-            ..neutral_config()
-        };
-        let context = PipelineContext {
-            viewer_name: "koval_dev",
-            recent_messages: &[],
-            speech_language: LanguageCode::from_locale("uk-UA"),
-        };
-        let result = process("hi chat", &config, &context);
-        assert_eq!(
-            result,
-            PipelineResult::Speak("koval_dev каже: hi chat".into())
-        );
-    }
-
-    #[test]
-    fn link_word_rule_speaks_the_voice_language_link_word_for_each_language() {
-        let config = PipelineConfig {
-            replacement_rules: vec![ReplacementRule::LinkWord {
-                compiled: CompiledPattern::new(r"https?://\S+").unwrap(),
-            }],
-            ..neutral_config()
-        };
-        let spoken = |language: Option<LanguageCode>| {
-            let context = PipelineContext {
-                speech_language: language,
-                ..ctx()
-            };
-            process("see https://example.com now", &config, &context)
-        };
-        assert_eq!(
-            (
-                spoken(LanguageCode::from_locale("uk")),
-                spoken(LanguageCode::from_locale("en-US")),
-                spoken(None),
-            ),
-            (
-                PipelineResult::Speak("see посилання now".into()),
-                PipelineResult::Speak("see link now".into()),
-                PipelineResult::Speak("see link now".into()),
-            )
-        );
-    }
-
-    #[test]
-    fn traced_link_word_rule_records_the_voice_language_link_word() {
-        let config = PipelineConfig {
-            replacement_rules: vec![ReplacementRule::LinkWord {
-                compiled: CompiledPattern::new(r"https?://\S+").unwrap(),
-            }],
-            ..neutral_config()
-        };
-        let context = PipelineContext {
-            speech_language: LanguageCode::from_locale("uk"),
-            ..ctx()
-        };
-        let (result, _) = preview("see https://example.com now", &config, &context);
-        assert_eq!(result, PipelineResult::Speak("see посилання now".into()));
-    }
-
-    #[test]
-    fn case_insensitive_rule_replaces_any_casing() {
-        let config = PipelineConfig {
-            replacement_rules: vec![ReplacementRule::Text {
-                pattern: "lol".into(),
-                replacement: "(laugh)".into(),
-            }],
-            ..neutral_config()
-        };
-        let result = process("LOL that was funny LoL", &config, &ctx());
-        assert_eq!(
-            result,
-            PipelineResult::Speak("(laugh) that was funny (laugh)".into())
-        );
-    }
-
-    #[test]
-    fn plain_replacement_keeps_char_boundaries_when_lowercase_changes_utf8_length() {
-        for (case, text, pattern, expected) in [
-            (
-                "kelvin sign before",
-                "\u{212A} hello",
-                "hello",
-                "\u{212A} X",
-            ),
-            (
-                "dotted capital i before",
-                "\u{130}stanbul hello",
-                "hello",
-                "\u{130}stanbul X",
-            ),
-            (
-                "a with stroke before",
-                "\u{23A} hello",
-                "hello",
-                "\u{23A} X",
-            ),
-            ("kelvin sign after", "hello \u{212A}", "hello", "X \u{212A}"),
-            (
-                "dotted capital i after",
-                "hello \u{130}",
-                "hello",
-                "X \u{130}",
-            ),
-            ("a with stroke after", "hello \u{23A}", "hello", "X \u{23A}"),
-            (
-                "kelvin sign folds to k inside",
-                "a \u{212A}elvin b",
-                "kelvin",
-                "a X b",
-            ),
-            (
-                "a with stroke folds inside",
-                "a \u{23A}b c",
-                "\u{2C65}b",
-                "a X c",
-            ),
-            (
-                "dotted capital i matches itself",
-                "go \u{130}stanbul",
-                "\u{130}stanbul",
-                "go X",
-            ),
-            (
-                "dotted capital i does not fold to a single i",
-                "go \u{130}stanbul",
-                "istanbul",
-                "go \u{130}stanbul",
-            ),
-            ("every ascii casing", "LOL lol LoL", "lol", "X X X"),
-            ("matches do not overlap", "aaa", "aa", "Xa"),
-            ("pattern longer than the text", "hel", "hello", "hel"),
-            ("pattern at the very end", "say hello", "HELLO", "say X"),
-            ("empty text", "", "hello", ""),
-            ("empty pattern", "hello", "", "hello"),
-        ] {
-            assert_eq!(
-                case_insensitive_replace(text, pattern, "X"),
-                expected,
-                "{case}"
-            );
-        }
-    }
-
-    #[test]
-    fn whole_word_replacement_needs_a_boundary_only_on_alphanumeric_pattern_edges() {
-        for (case, text, pattern, expected) in [
-            ("inside a longer word", "POGGERS GG", "GG", "POGGERS X"),
-            ("followed by punctuation", "GG!", "GG", "X!"),
-            ("wrapped in brackets", "(GG)", "GG", "(X)"),
-            ("every casing", "gg Gg gG GG", "GG", "X X X X"),
-            ("repeated without a gap", "GGGG", "GG", "GGGG"),
-            ("adjacent words", "GG GG", "GG", "X X"),
-            ("digits are word characters", "GG2 2GG", "GG", "GG2 2GG"),
-            ("cyrillic letter after a latin pattern", "GGі", "GG", "GGі"),
-            ("cyrillic pattern", "ДЯКУЮ, дякуюю", "дякую", "X, дякуюю"),
-            (
-                "pattern spanning two words",
-                "good gamer, good game!",
-                "good game",
-                "good gamer, X!",
-            ),
-            ("symbol pattern inside a word", "@user", "@", "Xuser"),
-            (
-                "symbol pattern between letters",
-                "rock&roll",
-                "&",
-                "rockXroll",
-            ),
-            ("symbol pattern before a digit", "#1", "#", "X1"),
-            (
-                "symbol start, letter end",
-                "hi@user @username",
-                "@user",
-                "hiX @username",
-            ),
-            ("letter start, symbol end", "abc++ c++x", "c++", "abc++ Xx"),
-            ("empty text", "", "GG", ""),
-            ("empty pattern", "GG", "", "GG"),
-        ] {
-            assert_eq!(whole_word_replace(text, pattern, "X"), expected, "{case}");
-        }
-    }
-
-    #[test]
-    fn literal_rule_scope_decides_whether_a_hit_inside_a_word_is_replaced() {
-        for (case, rule, expected) in [
-            (
-                "inside words",
-                ReplacementRule::Text {
-                    pattern: "gg".into(),
-                    replacement: "X".into(),
-                },
-                "POXERS X!",
-            ),
-            (
-                "whole words",
-                ReplacementRule::WholeWord {
-                    pattern: "gg".into(),
-                    replacement: "X".into(),
-                },
-                "POGGERS X!",
-            ),
-        ] {
-            let config = PipelineConfig {
-                replacement_rules: vec![rule],
-                ..neutral_config()
-            };
-            assert_eq!(
-                process("POGGERS GG!", &config, &ctx()),
-                PipelineResult::Speak(expected.into()),
-                "{case}"
-            );
-        }
-    }
-
-    #[test]
-    fn regex_rule_replaces_every_match() {
-        let config = PipelineConfig {
-            replacement_rules: vec![ReplacementRule::Regex {
-                compiled: CompiledPattern::new(r"\d+").unwrap(),
-                replacement: "#".into(),
-            }],
-            ..neutral_config()
-        };
-        let result = process("I have 42 cats and 7 dogs", &config, &ctx());
-        assert_eq!(
-            result,
-            PipelineResult::Speak("I have # cats and # dogs".into())
-        );
+    fn speak(text: &str) -> PipelineResult {
+        PipelineResult::Speak(text.to_owned())
     }
 
     fn blocklist(words: &[&str], mode: BlocklistMode) -> PipelineConfig {
@@ -1649,239 +976,646 @@ mod tests {
         }
     }
 
-    struct RefusesEdits;
-
-    impl EditLog for RefusesEdits {
-        fn record(&mut self, _output: Range<usize>, _original: &str, _replacement: &str) {
-            unreachable!("an empty pattern must not censor");
-        }
-    }
+    const WORD_FILTER_SKIP: PipelineResult = PipelineResult::Skip {
+        reason: SkipReason::BlockedByWordFilter,
+    };
 
     #[test]
-    fn an_empty_pattern_reaching_the_censor_loop_matches_nothing_in_either_mode() {
-        for mode in [BlocklistMode::Censor, BlocklistMode::SkipMessage] {
-            for text in ["hello", "\u{200B}", ""] {
-                assert_eq!(
-                    censor_blocked_text(
-                        text,
-                        &[Vec::new()],
-                        &mode,
-                        Unspoken::INVISIBLE_ONLY,
-                        &[],
-                        &mut RefusesEdits,
-                    ),
-                    Ok(text.to_owned())
-                );
+    fn neutral_config_speaks_text_unchanged() {
+        assert_eq!(
+            process("hello world", &neutral_config(), &ctx()),
+            speak("hello world")
+        );
+    }
+
+    mod emote_only {
+        use super::*;
+
+        fn kappa() -> EmoteTokenSet {
+            EmoteTokenSet {
+                tokens: ["Kappa".to_owned()].into_iter().collect(),
             }
         }
+
+        #[rstest]
+        #[case::known_token("Kappa")]
+        #[case::tokens_beside_colon_emotes("Kappa :smile: :pog_2:")]
+        fn holds_when_every_word_is_emote(#[case] text: &str) {
+            assert!(is_emote_only(text, &kappa()));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::plain_word_beside_token("Kappa hello")]
+        #[case::word_glued_before_colon_emote("hi:smile:")]
+        #[case::word_glued_after_colon_emote(":smile:hi")]
+        #[case::unclosed_colon_emote(":smile")]
+        #[case::bare_colons("::")]
+        fn fails_when_any_word_is_not_emote(#[case] text: &str) {
+            assert!(!is_emote_only(text, &kappa()));
+        }
     }
 
-    #[test]
-    fn censor_replaces_whole_blocked_words_keeping_surrounding_punctuation() {
-        let config = blocklist(&["gtfo", "дурень", "ass", "a$$!"], BlocklistMode::Censor);
-        for (input, expected) in [
-            ("this is gtfo here", "this is [beep] here"),
-            ("GG GTFO!!!", "GG [beep]!!!"),
-            ("\"gtfo\"", "\"[beep]\""),
-            ("gtfo, then", "[beep], then"),
-            ("(GtFo)", "([beep])"),
-            ("ДУРЕНЬ!", "[beep]!"),
-            ("gtfo,gtfo", "[beep],[beep]"),
-            ("gtfo's", "[beep]'s"),
-            ("a$$!", "[beep]"),
-            ("(A$$!)", "([beep])"),
-            ("classic", "classic"),
-            ("assist", "assist"),
-            ("badass", "badass"),
-            ("gtfogtfo", "gtfogtfo"),
-            ("дурненький", "дурненький"),
-            ("дуренька", "дуренька"),
-        ] {
-            assert_eq!(
-                process(input, &config, &ctx()),
-                PipelineResult::Speak(expected.into()),
-                "input {input:?}"
+    mod skip_rule {
+        use super::*;
+
+        #[test]
+        fn tokens_are_distinct_snake_case_identifiers() {
+            let tokens: Vec<&str> = [
+                SkipRule::ContainsUrl,
+                SkipRule::StartsWithPrefix,
+                SkipRule::FromBotAccount,
+                SkipRule::ExceedsMaxLength,
+                SkipRule::RepeatsRecentMessage,
+                SkipRule::EmoteOnly,
+                SkipRule::MostlyNonLatin,
+                SkipRule::CustomRegex,
+            ]
+            .into_iter()
+            .map(SkipRule::token)
+            .collect();
+            let distinct: std::collections::BTreeSet<&str> = tokens.iter().copied().collect();
+            assert_eq!(distinct.len(), tokens.len());
+            assert!(
+                tokens
+                    .iter()
+                    .all(|t| t.chars().all(|c| c.is_ascii_lowercase() || c == '_')),
+                "{tokens:?}"
             );
         }
     }
 
-    #[test]
-    fn censoring_replaces_the_blocked_word_as_each_case_expects() {
-        for (label, blocked, text, spoken) in [
-            (
-                "censor_prefers_the_longest_entry_that_ends_on_a_word_boundary",
-                &["go", "go-away"][..],
-                "go-away now",
-                "[beep] now",
-            ),
-            (
-                "censoring_keeps_the_whitespace_around_the_blocked_word",
-                &["gtfo"][..],
-                "  a   gtfo\n\tb  ",
-                "  a   [beep]\n\tb  ",
-            ),
-        ] {
-            let config = blocklist(blocked, BlocklistMode::Censor);
+    mod bot_accounts {
+        use super::*;
+
+        fn config() -> PipelineConfig {
+            PipelineConfig {
+                skip_rules: SkipRulesConfig {
+                    from_bot_accounts: true,
+                    bot_accounts: vec!["custombot".into()],
+                    ..SkipRulesConfig::default()
+                },
+                ..neutral_config()
+            }
+        }
+
+        #[rstest]
+        #[case::builtin_bot("NightBot")]
+        #[case::configured_bot_in_other_casing("CustomBot")]
+        fn skips_message_from_bot(#[case] viewer_name: &str) {
+            let context = PipelineContext {
+                viewer_name,
+                ..ctx()
+            };
             assert_eq!(
-                process(text, &config, &ctx()),
-                PipelineResult::Speak(spoken.into()),
-                "{label}"
+                process("hi chat", &config(), &context),
+                PipelineResult::Skip {
+                    reason: SkipReason::MatchedSkipRule(SkipRule::FromBotAccount)
+                }
+            );
+        }
+
+        #[test]
+        fn speaks_message_from_human() {
+            let context = PipelineContext {
+                viewer_name: "real_viewer",
+                ..ctx()
+            };
+            assert_eq!(process("hi chat", &config(), &context), speak("hi chat"));
+        }
+    }
+
+    mod with_message_emotes {
+        use super::*;
+
+        fn set(codes: &[&str]) -> EmoteTokenSet {
+            codes.iter().map(|c| (*c).to_owned()).collect()
+        }
+
+        fn base() -> PipelineConfig {
+            PipelineConfig {
+                emote_tokens: set(&["Kappa"]),
+                strip_reward_emotes: true,
+                ..neutral_config()
+            }
+        }
+
+        #[test]
+        fn merged_copy_holds_union_of_codes() {
+            let merged = base().with_message_emotes(&set(&["LUL", "Kappa"]));
+            assert_eq!(merged.emote_tokens.tokens, set(&["Kappa", "LUL"]).tokens);
+        }
+
+        #[test]
+        fn merged_copy_keeps_other_settings() {
+            let merged = base().with_message_emotes(&set(&["LUL"]));
+            assert!(merged.strip_reward_emotes);
+        }
+
+        #[test]
+        fn original_config_keeps_its_own_codes() {
+            let base = base();
+            let _merged = base.with_message_emotes(&set(&["LUL"]));
+            assert_eq!(base.emote_tokens.tokens, set(&["Kappa"]).tokens);
+        }
+    }
+
+    mod output {
+        use super::*;
+
+        #[test]
+        fn strip_twitch_removes_known_emote_tokens() {
+            let mut config = neutral_config();
+            config.output.emote_treatment = EmoteTreatment::StripTwitch;
+            config.emote_tokens.tokens.insert("LUL".into());
+            config.emote_tokens.tokens.insert("Pog".into());
+            assert_eq!(
+                process("hello LUL world Pog nice", &config, &ctx()),
+                speak("hello world nice")
+            );
+        }
+
+        fn to_word(known: &[&str]) -> PipelineConfig {
+            let mut config = neutral_config();
+            config.output.emote_treatment = EmoteTreatment::ToWord;
+            config.emote_tokens = known.iter().map(|c| (*c).to_owned()).collect();
+            config
+        }
+
+        #[test]
+        fn to_word_turns_colon_emote_into_bare_word() {
+            assert_eq!(
+                process("hello :pog: world", &to_word(&[]), &ctx()),
+                speak("hello pog world")
+            );
+        }
+
+        #[test]
+        fn to_word_keeps_known_emote_tokens() {
+            assert_eq!(
+                process("hello LUL world", &to_word(&["LUL"]), &ctx()),
+                speak("hello LUL world")
+            );
+        }
+
+        #[test]
+        fn read_display_name_first_prefixes_name_with_voice_language_says_word() {
+            let mut config = neutral_config();
+            config.output.read_display_name_first = true;
+            let context = PipelineContext {
+                viewer_name: "koval_dev",
+                recent_messages: &[],
+                speech_language: LanguageCode::from_locale("uk-UA"),
+            };
+            assert_eq!(
+                process("hi chat", &config, &context),
+                speak("koval_dev каже: hi chat")
             );
         }
     }
 
-    #[test]
-    fn censor_replaces_a_multi_word_entry_as_one_phrase_and_keeps_the_spacing_around_it() {
-        let config = blocklist(&["bad word", "Go Away"], BlocklistMode::Censor);
-        for (input, expected) in [
-            ("a bad word here", "a [beep] here"),
-            ("BAD WORD!", "[beep]!"),
-            ("say go away now", "say [beep] now"),
-            ("bad word bad word", "[beep] [beep]"),
-            ("bad  word", "[beep]"),
-            ("bad words", "bad words"),
-            ("a bad", "a bad"),
-            ("word bad", "word bad"),
-            ("abad word", "abad word"),
-        ] {
+    mod strip_emoji {
+        use super::*;
+
+        fn stripping() -> PipelineConfig {
+            let mut config = neutral_config();
+            config.output.strip_emoji = true;
+            config
+        }
+
+        #[test]
+        fn keeps_words_around_removed_emoji() {
             assert_eq!(
-                process(input, &config, &ctx()),
-                PipelineResult::Speak(expected.into()),
-                "input {input:?}"
+                process("hello 🎉 world", &stripping(), &ctx()),
+                speak("hello  world")
             );
+        }
+
+        #[rstest]
+        fn removes_symbol_outside_main_pictograph_blocks(
+            #[values(
+                '\u{231A}',
+                '\u{23E9}',
+                '\u{23FA}',
+                '\u{203C}',
+                '\u{2049}',
+                '\u{2194}',
+                '\u{2199}',
+                '\u{21A9}',
+                '\u{21AA}',
+                '\u{2934}',
+                '\u{2935}',
+                '\u{2B05}',
+                '\u{2B07}',
+                '\u{2B1B}',
+                '\u{2B1C}',
+                '\u{2B50}',
+                '\u{2B55}',
+                '\u{3030}',
+                '\u{303D}',
+                '\u{3297}',
+                '\u{3299}',
+                '\u{E0067}'
+            )]
+            emoji: char,
+        ) {
+            assert_eq!(
+                process(&format!("a{emoji}b"), &stripping(), &ctx()),
+                speak("ab")
+            );
+        }
+
+        #[rstest]
+        fn keeps_neighbour_of_emoji_range_boundary(
+            #[values(
+                '\u{2193}', '\u{219A}', '\u{23E8}', '\u{23FB}', '\u{2933}', '\u{2936}', '\u{2B04}',
+                '\u{2B08}', '\u{2B1A}', '\u{2B1D}', '\u{2B4F}', '\u{2B51}', '\u{2192}', '\u{00A9}',
+                '!', '?'
+            )]
+            neighbour: char,
+        ) {
+            let input = format!("a{neighbour}b");
+            assert_eq!(process(&input, &stripping(), &ctx()), speak(&input));
+        }
+
+        #[rstest]
+        #[case::zwj_family_sequence("x \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} y", "x  y")]
+        #[case::keycap_keeps_its_digit("x 1\u{FE0F}\u{20E3} y", "x 1 y")]
+        fn removes_whole_emoji_sequence(#[case] input: &str, #[case] expected: &str) {
+            assert_eq!(process(input, &stripping(), &ctx()), speak(expected));
         }
     }
 
-    #[test]
-    fn skip_message_mode_skips_on_a_multi_word_phrase_but_not_on_its_parts() {
-        let config = blocklist(&["bad word"], BlocklistMode::SkipMessage);
-        for (input, skipped) in [
-            ("this is a bad word indeed", true),
-            ("Bad Word", true),
-            ("bad  word", true),
-            ("bad words", false),
-            ("bad", false),
-            ("word", false),
-            ("bad then word", false),
-        ] {
-            let result = process(input, &config, &ctx());
+    mod link_word_rule {
+        use super::*;
+
+        fn config() -> PipelineConfig {
+            PipelineConfig {
+                replacement_rules: vec![ReplacementRule::LinkWord {
+                    compiled: CompiledPattern::new(r"https?://\S+").unwrap(),
+                }],
+                ..neutral_config()
+            }
+        }
+
+        fn ukrainian_voice() -> PipelineContext<'static> {
+            PipelineContext {
+                speech_language: LanguageCode::from_locale("uk"),
+                ..ctx()
+            }
+        }
+
+        #[test]
+        fn process_speaks_voice_language_link_word() {
             assert_eq!(
-                matches!(
-                    result,
-                    PipelineResult::Skip {
-                        reason: SkipReason::BlockedByWordFilter
-                    }
+                process("see https://example.com now", &config(), &ukrainian_voice()),
+                speak("see посилання now")
+            );
+        }
+
+        #[test]
+        fn preview_speaks_voice_language_link_word() {
+            let (result, _) = preview("see https://example.com now", &config(), &ukrainian_voice());
+            assert_eq!(result, speak("see посилання now"));
+        }
+    }
+
+    mod case_insensitive_replace {
+        use super::*;
+
+        #[rstest]
+        #[case::kelvin_sign_before("\u{212A} hello", "hello", "\u{212A} X")]
+        #[case::dotted_capital_i_before("\u{130}stanbul hello", "hello", "\u{130}stanbul X")]
+        #[case::capital_a_with_stroke_before("\u{23A} hello", "hello", "\u{23A} X")]
+        #[case::kelvin_sign_after("hello \u{212A}", "hello", "X \u{212A}")]
+        #[case::dotted_capital_i_after("hello \u{130}", "hello", "X \u{130}")]
+        #[case::capital_a_with_stroke_after("hello \u{23A}", "hello", "X \u{23A}")]
+        #[case::kelvin_sign_folds_to_k_inside("a \u{212A}elvin b", "kelvin", "a X b")]
+        #[case::capital_a_with_stroke_folds_inside("a \u{23A}b c", "\u{2C65}b", "a X c")]
+        #[case::dotted_capital_i_matches_itself("go \u{130}stanbul", "\u{130}stanbul", "go X")]
+        #[case::dotted_capital_i_does_not_fold_to_single_i(
+            "go \u{130}stanbul",
+            "istanbul",
+            "go \u{130}stanbul"
+        )]
+        #[case::every_ascii_casing("LOL lol LoL", "lol", "X X X")]
+        #[case::matches_do_not_overlap("aaa", "aa", "Xa")]
+        #[case::pattern_longer_than_text("hel", "hello", "hel")]
+        #[case::pattern_at_end("say hello", "HELLO", "say X")]
+        #[case::empty_text("", "hello", "")]
+        #[case::empty_pattern("hello", "", "hello")]
+        fn replaces_every_casing_on_char_boundaries(
+            #[case] text: &str,
+            #[case] pattern: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(
+                literal_replace_logged(
+                    text,
+                    pattern,
+                    "X",
+                    LiteralScope::AnywhereInText,
+                    &mut Unlogged,
                 ),
-                skipped,
-                "input {input:?} gave {result:?}"
+                expected
             );
         }
     }
 
-    #[test]
-    fn the_blocklist_stage_preserves_whitespace_it_does_not_censor() {
-        for mode in [BlocklistMode::Censor, BlocklistMode::SkipMessage] {
-            let config = blocklist(&["gtfo"], mode);
-            for input in [
+    mod whole_word_replace {
+        use super::*;
+
+        #[rstest]
+        #[case::inside_longer_word("POGGERS GG", "GG", "POGGERS X")]
+        #[case::followed_by_punctuation("GG!", "GG", "X!")]
+        #[case::wrapped_in_brackets("(GG)", "GG", "(X)")]
+        #[case::every_casing("gg Gg gG GG", "GG", "X X X X")]
+        #[case::repeated_without_gap("GGGG", "GG", "GGGG")]
+        #[case::adjacent_words("GG GG", "GG", "X X")]
+        #[case::digits_are_word_characters("GG2 2GG", "GG", "GG2 2GG")]
+        #[case::cyrillic_letter_after_latin_pattern("GGі", "GG", "GGі")]
+        #[case::cyrillic_pattern("ДЯКУЮ, дякуюю", "дякую", "X, дякуюю")]
+        #[case::pattern_spanning_two_words("good gamer, good game!", "good game", "good gamer, X!")]
+        #[case::symbol_pattern_inside_word("@user", "@", "Xuser")]
+        #[case::symbol_pattern_between_letters("rock&roll", "&", "rockXroll")]
+        #[case::symbol_pattern_before_digit("#1", "#", "X1")]
+        #[case::symbol_start_letter_end("hi@user @username", "@user", "hiX @username")]
+        #[case::letter_start_symbol_end("abc++ c++x", "c++", "abc++ Xx")]
+        #[case::empty_text("", "GG", "")]
+        #[case::empty_pattern("GG", "", "GG")]
+        fn needs_boundary_only_on_alphanumeric_pattern_edges(
+            #[case] text: &str,
+            #[case] pattern: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(
+                literal_replace_logged(text, pattern, "X", LiteralScope::WholeWords, &mut Unlogged,),
+                expected
+            );
+        }
+    }
+
+    mod replacement_rule {
+        use super::*;
+
+        #[rstest]
+        #[case::text_rule_replaces_inside_words(
+            ReplacementRule::Text { pattern: "gg".into(), replacement: "X".into() },
+            "POXERS X!"
+        )]
+        #[case::whole_word_rule_skips_hits_inside_words(
+            ReplacementRule::WholeWord { pattern: "gg".into(), replacement: "X".into() },
+            "POGGERS X!"
+        )]
+        fn literal_scope_decides_whether_hit_inside_word_is_replaced(
+            #[case] rule: ReplacementRule,
+            #[case] expected: &str,
+        ) {
+            let config = PipelineConfig {
+                replacement_rules: vec![rule],
+                ..neutral_config()
+            };
+            assert_eq!(process("POGGERS GG!", &config, &ctx()), speak(expected));
+        }
+
+        #[test]
+        fn regex_rule_replaces_every_match() {
+            let config = PipelineConfig {
+                replacement_rules: vec![ReplacementRule::Regex {
+                    compiled: CompiledPattern::new(r"\d+").unwrap(),
+                    replacement: "#".into(),
+                }],
+                ..neutral_config()
+            };
+            assert_eq!(
+                process("I have 42 cats and 7 dogs", &config, &ctx()),
+                speak("I have # cats and # dogs")
+            );
+        }
+    }
+
+    mod censor_loop {
+        use super::*;
+
+        struct RefusesEdits;
+
+        impl EditLog for RefusesEdits {
+            fn record(&mut self, _output: Range<usize>, _original: &str, _replacement: &str) {
+                unreachable!("an empty pattern must not censor");
+            }
+        }
+
+        #[rstest]
+        fn empty_pattern_matches_nothing(
+            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
+            #[values("hello", "\u{200B}", "")] text: &str,
+        ) {
+            assert_eq!(
+                censor_blocked_text(
+                    text,
+                    &[Vec::new()],
+                    &mode,
+                    Unspoken::INVISIBLE_ONLY,
+                    &[],
+                    &mut RefusesEdits,
+                ),
+                Ok(text.to_owned())
+            );
+        }
+    }
+
+    mod censor {
+        use super::*;
+
+        fn config() -> PipelineConfig {
+            blocklist(&["gtfo", "дурень", "ass", "a$$!"], BlocklistMode::Censor)
+        }
+
+        #[rstest]
+        #[case::between_words("this is gtfo here", "this is [beep] here")]
+        #[case::upper_case_before_punctuation("GG GTFO!!!", "GG [beep]!!!")]
+        #[case::in_quotes("\"gtfo\"", "\"[beep]\"")]
+        #[case::before_comma("gtfo, then", "[beep], then")]
+        #[case::mixed_case_in_brackets("(GtFo)", "([beep])")]
+        #[case::cyrillic_upper_case("ДУРЕНЬ!", "[beep]!")]
+        #[case::comma_joined_pair("gtfo,gtfo", "[beep],[beep]")]
+        #[case::before_apostrophe("gtfo's", "[beep]'s")]
+        #[case::entry_with_symbols("a$$!", "[beep]")]
+        #[case::entry_with_symbols_in_brackets("(A$$!)", "([beep])")]
+        fn replaces_whole_blocked_word_keeping_punctuation(
+            #[case] input: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(process(input, &config(), &ctx()), speak(expected));
+        }
+
+        #[rstest]
+        #[case::entry_inside_word("classic")]
+        #[case::entry_at_word_start("assist")]
+        #[case::entry_at_word_end("badass")]
+        #[case::entry_doubled_without_gap("gtfogtfo")]
+        #[case::cyrillic_entry_at_word_start("дурненький")]
+        #[case::cyrillic_entry_stem("дуренька")]
+        fn keeps_word_merely_containing_entry(#[case] input: &str) {
+            assert_eq!(process(input, &config(), &ctx()), speak(input));
+        }
+
+        #[test]
+        fn prefers_longest_entry_ending_on_word_boundary() {
+            let config = blocklist(&["go", "go-away"], BlocklistMode::Censor);
+            assert_eq!(process("go-away now", &config, &ctx()), speak("[beep] now"));
+        }
+
+        #[test]
+        fn keeps_whitespace_around_blocked_word() {
+            let config = blocklist(&["gtfo"], BlocklistMode::Censor);
+            assert_eq!(
+                process("  a   gtfo\n\tb  ", &config, &ctx()),
+                speak("  a   [beep]\n\tb  ")
+            );
+        }
+
+        #[rstest]
+        fn keeps_whitespace_it_does_not_censor(
+            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
+            #[values(
                 "a   b",
                 "line one\nline two",
                 "tab\tseparated",
                 "  padded  ",
-                "trail ",
-            ] {
-                assert_eq!(
-                    process(input, &config, &ctx()),
-                    PipelineResult::Speak(input.into()),
-                    "input {input:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn skip_message_mode_skips_only_when_a_whole_word_is_blocked() {
-        let config = blocklist(&["gtfo", "ass"], BlocklistMode::SkipMessage);
-        for (input, skipped) in [
-            ("gtfo!", true),
-            ("well \"GTFO\"", true),
-            ("classic assist", false),
-        ] {
-            let result = process(input, &config, &ctx());
+                "trail "
+            )]
+            input: &str,
+        ) {
             assert_eq!(
-                matches!(
-                    result,
-                    PipelineResult::Skip {
-                        reason: SkipReason::BlockedByWordFilter
-                    }
-                ),
-                skipped,
-                "input {input:?} gave {result:?}"
+                process(input, &blocklist(&["gtfo"], mode), &ctx()),
+                speak(input)
             );
         }
     }
 
-    #[test]
-    fn strip_emote_tokens_removes_whole_word_matches_only() {
-        let mut set = EmoteTokenSet::default();
-        set.tokens.insert("LUL".into());
-        set.tokens.insert("PogChamp".into());
-        for (input, expected) in [
-            ("hello LUL world PogChamp", "hello world"),
-            ("LUL", ""),
-            ("no emotes here", "no emotes here"),
-            ("LULzy aPogChamp", "LULzy aPogChamp"),
-            ("PogChamp LUL PogChamp", ""),
-        ] {
-            assert_eq!(strip_emote_tokens(input, &set), expected, "input {input:?}",);
+    mod phrase_entry {
+        use super::*;
+
+        #[rstest]
+        #[case::inside_sentence("a bad word here", "a [beep] here")]
+        #[case::upper_case_before_punctuation("BAD WORD!", "[beep]!")]
+        #[case::entry_with_capitals("say go away now", "say [beep] now")]
+        #[case::repeated("bad word bad word", "[beep] [beep]")]
+        #[case::double_space_between_words("bad  word", "[beep]")]
+        fn censor_replaces_phrase_as_one_unit(#[case] input: &str, #[case] expected: &str) {
+            let config = blocklist(&["bad word", "Go Away"], BlocklistMode::Censor);
+            assert_eq!(process(input, &config, &ctx()), speak(expected));
+        }
+
+        #[rstest]
+        #[case::inside_sentence("this is a bad word indeed")]
+        #[case::title_case("Bad Word")]
+        #[case::double_space_between_words("bad  word")]
+        fn skip_message_mode_skips_on_phrase(#[case] input: &str) {
+            let config = blocklist(&["bad word"], BlocklistMode::SkipMessage);
+            assert_eq!(process(input, &config, &ctx()), WORD_FILTER_SKIP);
+        }
+
+        #[rstest]
+        fn keeps_message_without_whole_separated_phrase(
+            #[values(BlocklistMode::Censor, BlocklistMode::SkipMessage)] mode: BlocklistMode,
+            #[values(
+                "bad words",
+                "abad word",
+                "badword",
+                "bad\u{200B}word",
+                "a bad",
+                "word bad",
+                "bad then word"
+            )]
+            input: &str,
+        ) {
+            assert_eq!(
+                process(input, &blocklist(&["bad word"], mode), &ctx()),
+                speak(input)
+            );
         }
     }
 
-    #[test]
-    fn strip_emote_tokens_with_empty_set_preserves_original_spacing() {
-        let set = EmoteTokenSet::default();
-        assert_eq!(
-            strip_emote_tokens("keep  all   spaces", &set),
-            "keep  all   spaces"
-        );
+    mod skip_message_mode {
+        use super::*;
+
+        fn config() -> PipelineConfig {
+            blocklist(&["gtfo", "ass"], BlocklistMode::SkipMessage)
+        }
+
+        #[rstest]
+        #[case::before_punctuation("gtfo!")]
+        #[case::upper_case_in_quotes("well \"GTFO\"")]
+        fn skips_on_whole_blocked_word(#[case] input: &str) {
+            assert_eq!(process(input, &config(), &ctx()), WORD_FILTER_SKIP);
+        }
+
+        #[test]
+        fn speaks_when_entry_only_appears_inside_words() {
+            assert_eq!(
+                process("classic assist", &config(), &ctx()),
+                speak("classic assist")
+            );
+        }
     }
 
-    #[test]
-    fn language_sample_drops_the_display_name_prefix_that_process_prepends() {
-        let config = PipelineConfig {
-            output: OutputConfig {
-                read_display_name_first: true,
-                ..neutral_output()
-            },
-            ..neutral_config()
-        };
-        let context = PipelineContext {
-            viewer_name: "koval_dev",
-            recent_messages: &[],
-            speech_language: None,
-        };
-        assert_eq!(
-            process("hi chat", &config, &context),
-            PipelineResult::Speak("koval_dev says: hi chat".into())
-        );
-        assert_eq!(
-            process_speech("hi chat", &config, &context)
-                .map(|processed| processed.language_sample().to_owned()),
-            Ok("hi chat".to_owned())
-        );
+    mod strip_emote_tokens {
+        use super::*;
+
+        #[rstest]
+        #[case::tokens_between_words("hello LUL world PogChamp", "hello world")]
+        #[case::single_token("LUL", "")]
+        #[case::no_tokens("no emotes here", "no emotes here")]
+        #[case::tokens_inside_words("LULzy aPogChamp", "LULzy aPogChamp")]
+        #[case::only_tokens("PogChamp LUL PogChamp", "")]
+        fn removes_whole_word_matches_only(#[case] input: &str, #[case] expected: &str) {
+            let set: EmoteTokenSet = ["LUL", "PogChamp"].into_iter().map(str::to_owned).collect();
+            assert_eq!(super::super::strip_emote_tokens(input, &set), expected);
+        }
+
+        #[test]
+        fn keeps_original_spacing_when_set_is_empty() {
+            assert_eq!(
+                super::super::strip_emote_tokens("keep  all   spaces", &EmoteTokenSet::default()),
+                "keep  all   spaces"
+            );
+        }
     }
 
-    #[test]
-    fn process_speech_reports_the_skip_reason_of_a_skipped_message() {
-        let config = PipelineConfig {
-            skip_rules: SkipRulesConfig {
-                contains_url: true,
-                ..SkipRulesConfig::default()
-            },
-            ..neutral_config()
-        };
-        assert_eq!(
-            process_speech("see https://example.com", &config, &ctx()).err(),
-            Some(SkipReason::MatchedSkipRule(SkipRule::ContainsUrl))
-        );
+    mod process_speech {
+        use super::*;
+
+        #[test]
+        fn language_sample_omits_display_name_prefix() {
+            let mut config = neutral_config();
+            config.output.read_display_name_first = true;
+            let context = PipelineContext {
+                viewer_name: "koval_dev",
+                ..ctx()
+            };
+            assert_eq!(
+                super::super::process_speech("hi chat", &config, &context)
+                    .map(|processed| processed.language_sample().to_owned()),
+                Ok("hi chat".to_owned())
+            );
+        }
+
+        #[test]
+        fn reports_skip_reason_of_skipped_message() {
+            let config = PipelineConfig {
+                skip_rules: SkipRulesConfig {
+                    contains_url: true,
+                    ..SkipRulesConfig::default()
+                },
+                ..neutral_config()
+            };
+            assert_eq!(
+                super::super::process_speech("see https://example.com", &config, &ctx()).err(),
+                Some(SkipReason::MatchedSkipRule(SkipRule::ContainsUrl))
+            );
+        }
     }
 }

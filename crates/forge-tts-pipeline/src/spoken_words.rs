@@ -28,6 +28,7 @@ pub fn spoken_words(language: Option<LanguageCode>) -> SpokenWords {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn ukrainian_voice_speaks_ukrainian_words() {
@@ -35,15 +36,12 @@ mod tests {
         assert_eq!((words.says, words.link), ("каже", "посилання"));
     }
 
-    #[test]
-    fn english_and_unknown_and_missing_languages_speak_english_words() {
-        for language in [
-            LanguageCode::from_locale("en-GB"),
-            LanguageCode::from_locale("de"),
-            None,
-        ] {
-            let words = spoken_words(language);
-            assert_eq!((words.says, words.link), ("says", "link"), "{language:?}");
-        }
+    #[rstest]
+    #[case::english(LanguageCode::from_locale("en-GB"))]
+    #[case::unknown(LanguageCode::from_locale("de"))]
+    #[case::missing(None)]
+    fn other_voice_languages_speak_english_words(#[case] language: Option<LanguageCode>) {
+        let words = spoken_words(language);
+        assert_eq!((words.says, words.link), ("says", "link"));
     }
 }

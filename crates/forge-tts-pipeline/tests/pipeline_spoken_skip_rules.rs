@@ -1,6 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures assert directly")]
 mod common;
 
+use rstest::rstest;
+
 use common::neutral_config;
 use forge_tts_pipeline::{
     EmoteTokenSet, EmoteTreatment, PipelineConfig, PipelineContext, PipelineResult, SkipReason,
@@ -108,329 +110,260 @@ fn repeat_rule() -> SkipRulesConfig {
     }
 }
 
-#[test]
-fn each_skip_rule_judges_the_raw_the_spoken_and_the_transformed_form() {
-    let mut emote_tokens = with_rules(emote_only_rule());
-    emote_tokens.emote_tokens = EmoteTokenSet {
+fn emote_only_knowing_lul() -> PipelineConfig {
+    let mut config = with_rules(emote_only_rule());
+    config.emote_tokens = EmoteTokenSet {
         tokens: ["LUL".to_owned()].into_iter().collect(),
     };
-    for (case, config, input, rule) in [
-        (
-            "raw url",
-            with_rules(url_rule()),
-            "see https://a.example",
-            SkipRule::ContainsUrl,
-        ),
-        (
-            "url split by a soft hyphen",
-            with_rules(url_rule()),
-            "see htt\u{AD}ps://a.example",
-            SkipRule::ContainsUrl,
-        ),
-        (
-            "url only the spoken form keeps once punctuation collapses",
-            sanitizing(url_rule()),
-            "see htt\u{AD}ps://a.example",
-            SkipRule::ContainsUrl,
-        ),
-        (
-            "url split by a zero width space",
-            with_rules(url_rule()),
-            "see https:/\u{200B}/a.example",
-            SkipRule::ContainsUrl,
-        ),
-        (
-            "url completed by a colon emote",
-            colon_emotes_to_words(url_rule()),
-            "see :https:://a.example",
-            SkipRule::ContainsUrl,
-        ),
-        (
-            "raw prefix",
-            with_rules(prefix_rule()),
-            "!cmd",
-            SkipRule::StartsWithPrefix,
-        ),
-        (
-            "prefix behind an invisible char",
-            with_rules(prefix_rule()),
-            "\u{200B}!cmd",
-            SkipRule::StartsWithPrefix,
-        ),
-        (
-            "prefix behind leading whitespace",
-            with_rules(prefix_rule()),
-            "\u{A0} !cmd",
-            SkipRule::StartsWithPrefix,
-        ),
-        (
-            "prefix behind a stripped emoji",
-            stripping_emoji(prefix_rule()),
-            "🎉!cmd",
-            SkipRule::StartsWithPrefix,
-        ),
-        (
-            "prefix behind a stripped emote",
-            stripping_kappa(prefix_rule()),
-            "Kappa !cmd",
-            SkipRule::StartsWithPrefix,
-        ),
-        (
-            "raw emotes",
-            emote_tokens.clone(),
-            "LUL :wave:",
-            SkipRule::EmoteOnly,
-        ),
-        (
-            "emote behind an invisible char",
-            emote_tokens,
-            "LUL\u{200B} LUL",
-            SkipRule::EmoteOnly,
-        ),
-        (
-            "emote completed by collapsed punctuation",
-            sanitizing(emote_only_rule()),
-            ":wave::",
-            SkipRule::EmoteOnly,
-        ),
-        (
-            "non latin once emotes are stripped",
-            stripping_kappa(non_latin_rule()),
-            "Kappa Kappa Привіт",
-            SkipRule::MostlyNonLatin,
-        ),
-        (
-            "double whitespace only exists in the raw form",
-            with_rules(regex_rule(r"\s{2,}")),
-            "a  b",
-            SkipRule::CustomRegex,
-        ),
-        (
-            "regex anchored past an invisible char",
-            with_rules(regex_rule("^secret$")),
-            "sec\u{200D}ret",
-            SkipRule::CustomRegex,
-        ),
-        (
-            "regex matching after collapsed punctuation",
-            sanitizing(regex_rule("^a!b$")),
-            "a!!b",
-            SkipRule::CustomRegex,
-        ),
-    ] {
-        assert_eq!(process(input, &config, &ctx()), skipped_by(rule), "{case}");
+    config
+}
+
+fn context_recalling(recent: &[String]) -> PipelineContext<'_> {
+    PipelineContext {
+        recent_messages: recent,
+        ..ctx()
     }
 }
 
-#[test]
-fn messages_no_form_of_which_matches_are_spoken() {
-    for (case, config, input) in [
-        (
-            "scheme word without a url",
-            with_rules(url_rule()),
-            "https is a protocol",
-        ),
-        (
-            "prefix inside the message",
-            with_rules(prefix_rule()),
-            "wow !cmd",
-        ),
-        (
-            "emoji in front of the prefix is spoken",
-            with_rules(prefix_rule()),
-            "🎉!cmd",
-        ),
-        (
-            "regex matching none of the forms",
-            with_rules(regex_rule("^secret$")),
-            "secret word",
-        ),
-    ] {
-        assert_eq!(process(input, &config, &ctx()), speak(input), "{case}");
+mod message_forms {
+    use super::*;
+
+    #[rstest]
+    #[case::raw_url(with_rules(url_rule()), "see https://a.example", SkipRule::ContainsUrl)]
+    #[case::url_split_by_soft_hyphen(
+        with_rules(url_rule()),
+        "see htt\u{AD}ps://a.example",
+        SkipRule::ContainsUrl
+    )]
+    #[case::url_kept_by_spoken_form_once_punctuation_collapses(
+        sanitizing(url_rule()),
+        "see htt\u{AD}ps://a.example",
+        SkipRule::ContainsUrl
+    )]
+    #[case::url_split_by_zero_width_space(
+        with_rules(url_rule()),
+        "see https:/\u{200B}/a.example",
+        SkipRule::ContainsUrl
+    )]
+    #[case::url_completed_by_colon_emote(
+        colon_emotes_to_words(url_rule()),
+        "see :https:://a.example",
+        SkipRule::ContainsUrl
+    )]
+    #[case::raw_prefix(with_rules(prefix_rule()), "!cmd", SkipRule::StartsWithPrefix)]
+    #[case::prefix_behind_invisible_char(
+        with_rules(prefix_rule()),
+        "\u{200B}!cmd",
+        SkipRule::StartsWithPrefix
+    )]
+    #[case::prefix_behind_leading_whitespace(
+        with_rules(prefix_rule()),
+        "\u{A0} !cmd",
+        SkipRule::StartsWithPrefix
+    )]
+    #[case::prefix_behind_stripped_emoji(
+        stripping_emoji(prefix_rule()),
+        "🎉!cmd",
+        SkipRule::StartsWithPrefix
+    )]
+    #[case::prefix_behind_stripped_emote(
+        stripping_kappa(prefix_rule()),
+        "Kappa !cmd",
+        SkipRule::StartsWithPrefix
+    )]
+    #[case::raw_emotes(emote_only_knowing_lul(), "LUL :wave:", SkipRule::EmoteOnly)]
+    #[case::emote_behind_invisible_char(
+        emote_only_knowing_lul(),
+        "LUL\u{200B} LUL",
+        SkipRule::EmoteOnly
+    )]
+    #[case::emote_completed_by_collapsed_punctuation(
+        sanitizing(emote_only_rule()),
+        ":wave::",
+        SkipRule::EmoteOnly
+    )]
+    #[case::non_latin_once_emotes_are_stripped(
+        stripping_kappa(non_latin_rule()),
+        "Kappa Kappa Привіт",
+        SkipRule::MostlyNonLatin
+    )]
+    #[case::double_whitespace_only_in_raw_form(
+        with_rules(regex_rule(r"\s{2,}")),
+        "a  b",
+        SkipRule::CustomRegex
+    )]
+    #[case::regex_anchored_past_invisible_char(
+        with_rules(regex_rule("^secret$")),
+        "sec\u{200D}ret",
+        SkipRule::CustomRegex
+    )]
+    #[case::regex_matching_after_collapsed_punctuation(
+        sanitizing(regex_rule("^a!b$")),
+        "a!!b",
+        SkipRule::CustomRegex
+    )]
+    fn skip_rule_matches_raw_spoken_or_transformed_form(
+        #[case] config: PipelineConfig,
+        #[case] input: &str,
+        #[case] rule: SkipRule,
+    ) {
+        assert_eq!(process(input, &config, &ctx()), skipped_by(rule));
+    }
+
+    #[rstest]
+    #[case::scheme_word_without_url(with_rules(url_rule()), "https is a protocol")]
+    #[case::prefix_inside_message(with_rules(prefix_rule()), "wow !cmd")]
+    #[case::spoken_emoji_before_prefix(with_rules(prefix_rule()), "🎉!cmd")]
+    #[case::regex_matching_no_form(with_rules(regex_rule("^secret$")), "secret word")]
+    fn speaks_when_no_form_matches(#[case] config: PipelineConfig, #[case] input: &str) {
+        assert_eq!(process(input, &config, &ctx()), speak(input));
     }
 }
 
-#[test]
-fn only_a_strict_majority_of_letters_outside_latin_skips_the_message() {
-    let config = with_rules(non_latin_rule());
-    for (case, input, skipped) in [
-        ("a tie", "aя", false),
-        ("one more cyrillic letter", "aяя", true),
-        ("one more latin letter", "aaя", false),
-        ("latin supplement and extended", "é ž я", false),
-        ("latin extended additional", "ắ ầ я", false),
-        ("digits do not count as latin", "12345 я", true),
-        ("no letters at all", "12345 \u{1F389}", false),
-    ] {
-        let expected = if skipped {
-            skipped_by(SkipRule::MostlyNonLatin)
-        } else {
-            speak(input)
-        };
-        assert_eq!(process(input, &config, &ctx()), expected, "{case}");
-    }
-}
+mod mostly_non_latin {
+    use super::*;
 
-#[test]
-fn invisible_hangul_fillers_do_not_count_as_non_latin_letters() {
-    let config = with_rules(non_latin_rule());
-    for filler in ['\u{3164}', '\u{FFA0}', '\u{115F}', '\u{1160}'] {
-        let input = format!("ok{filler}{filler}{filler}{filler}");
+    #[rstest]
+    #[case::one_more_cyrillic_letter("aяя")]
+    #[case::digits_do_not_count_as_latin("12345 я")]
+    #[case::real_hangul("안녕하세요 ok")]
+    fn skips_when_strict_majority_of_letters_is_outside_latin(#[case] input: &str) {
         assert_eq!(
-            process(&input, &config, &ctx()),
-            speak(&input),
-            "filler {filler:?}"
+            process(input, &with_rules(non_latin_rule()), &ctx()),
+            skipped_by(SkipRule::MostlyNonLatin)
+        );
+    }
+
+    #[rstest]
+    #[case::tie("aя")]
+    #[case::one_more_latin_letter("aaя")]
+    #[case::latin_supplement_letters("é ž я")]
+    #[case::latin_extended_additional("ắ ầ я")]
+    #[case::no_letters("12345 \u{1F389}")]
+    #[case::hangul_filler("ok\u{3164}\u{3164}\u{3164}\u{3164}")]
+    #[case::halfwidth_hangul_filler("ok\u{FFA0}\u{FFA0}\u{FFA0}\u{FFA0}")]
+    #[case::hangul_choseong_filler("ok\u{115F}\u{115F}\u{115F}\u{115F}")]
+    #[case::hangul_jungseong_filler("ok\u{1160}\u{1160}\u{1160}\u{1160}")]
+    fn speaks_without_strict_majority_outside_latin(#[case] input: &str) {
+        assert_eq!(
+            process(input, &with_rules(non_latin_rule()), &ctx()),
+            speak(input)
         );
     }
 }
 
-#[test]
-fn real_hangul_still_counts_as_non_latin_letters() {
-    assert_eq!(
-        process("안녕하세요 ok", &with_rules(non_latin_rule()), &ctx()),
-        skipped_by(SkipRule::MostlyNonLatin)
-    );
-}
+mod max_chars {
+    use super::*;
 
-#[test]
-fn max_chars_counts_the_spoken_length_at_the_boundary() {
-    for (limit, strip_emoji, input, skipped) in [
-        (5, false, "12345", false),
-        (5, false, "123456", true),
-        (4, false, "12345", true),
-        (5, false, "123\u{200B}45", false),
-        (5, false, "123\u{200B}456", true),
-        (5, false, "\u{FEFF}12345\u{200D}", false),
-        (5, false, "  12345  ", false),
-        (5, false, "1   345", false),
-        (5, false, "1   3456", true),
-        (6, false, "привіт", false),
-        (5, false, "привіт", true),
-        (5, true, "🎉12345", false),
-        (5, false, "🎉12345", true),
-    ] {
+    fn capped(limit: usize, strip_emoji: bool) -> PipelineConfig {
         let mut config = with_rules(max_chars_rule(limit));
         config.output.strip_emoji = strip_emoji;
+        config
+    }
+
+    #[rstest]
+    #[case::one_over_cap(5, false, "123456")]
+    #[case::cap_one_below_length(4, false, "12345")]
+    #[case::one_over_cap_beside_invisible_char(5, false, "123\u{200B}456")]
+    #[case::one_over_cap_with_inner_spaces(5, false, "1   3456")]
+    #[case::cyrillic_one_over_cap(5, false, "привіт")]
+    #[case::spoken_emoji_counts(5, false, "🎉12345")]
+    fn skips_when_spoken_length_exceeds_cap(
+        #[case] limit: usize,
+        #[case] strip_emoji: bool,
+        #[case] input: &str,
+    ) {
         assert_eq!(
-            process(input, &config, &ctx()) == skipped_by(SkipRule::ExceedsMaxLength),
-            skipped,
-            "input {input:?}, limit {limit}, strip emoji {strip_emoji}"
+            process(input, &capped(limit, strip_emoji), &ctx()),
+            skipped_by(SkipRule::ExceedsMaxLength)
         );
     }
-}
 
-#[test]
-fn a_repeat_is_judged_on_what_was_and_would_be_spoken() {
-    for (case, config, recent, input, repeated) in [
-        (
-            "zero width space inside the word",
-            with_rules(repeat_rule()),
-            "hello world",
-            "hel\u{200B}lo world",
-            true,
-        ),
-        (
-            "invisible char in the remembered message",
-            with_rules(repeat_rule()),
-            "hel\u{200D}lo world",
-            "hello world",
-            true,
-        ),
-        (
-            "other whitespace between the same words",
-            with_rules(repeat_rule()),
-            "hello world",
-            "\u{FEFF}hello\u{A0}\u{A0}world",
-            true,
-        ),
-        (
-            "stripped emote",
-            stripping_kappa(repeat_rule()),
-            "hello world",
-            "Kappa hello world",
-            true,
-        ),
-        (
-            "collapsed punctuation",
-            sanitizing(repeat_rule()),
-            "hello world!",
-            "hello world!!",
-            true,
-        ),
-        (
-            "stripped emoji",
-            stripping_emoji(repeat_rule()),
-            "hello",
-            "hel🎉lo",
-            true,
-        ),
-        (
-            "emoji still spoken",
-            with_rules(repeat_rule()),
-            "hello",
-            "hel🎉lo",
-            false,
-        ),
-        (
-            "case differs",
-            with_rules(repeat_rule()),
-            "hello world",
-            "HELLO WORLD",
-            false,
-        ),
-        (
-            "different text",
-            with_rules(repeat_rule()),
-            "hello world",
-            "hello worlds",
-            false,
-        ),
-    ] {
-        let recent = vec![recent.to_owned()];
-        let context = PipelineContext {
-            recent_messages: &recent,
-            ..ctx()
-        };
-        assert_eq!(
-            process(input, &config, &context) == skipped_by(SkipRule::RepeatsRecentMessage),
-            repeated,
-            "{case}"
-        );
-    }
-}
-
-#[test]
-fn a_message_with_nothing_to_speak_is_never_a_repeat() {
-    for (case, config, recent, input) in [
-        (
-            "both invisible",
-            with_rules(repeat_rule()),
-            "\u{200D}",
-            "\u{200B}",
-        ),
-        ("both whitespace", with_rules(repeat_rule()), "   ", "  "),
-        (
-            "both stripped emoji",
-            stripping_emoji(repeat_rule()),
-            "🎉",
-            "🎊",
-        ),
-        (
-            "invisible against a stripped emote",
-            stripping_kappa(repeat_rule()),
-            "\u{200B}",
-            "Kappa",
-        ),
-    ] {
-        let recent = vec![recent.to_owned()];
-        let context = PipelineContext {
-            recent_messages: &recent,
-            ..ctx()
-        };
+    #[rstest]
+    #[case::at_cap(5, false, "12345")]
+    #[case::invisible_char_not_counted(5, false, "123\u{200B}45")]
+    #[case::invisible_edges_not_counted(5, false, "\u{FEFF}12345\u{200D}")]
+    #[case::surrounding_spaces_not_counted(5, false, "  12345  ")]
+    #[case::inner_space_run_counts_once(5, false, "1   345")]
+    #[case::cyrillic_at_cap(6, false, "привіт")]
+    #[case::stripped_emoji_not_counted(5, true, "🎉12345")]
+    fn passes_when_spoken_length_fits_cap(
+        #[case] limit: usize,
+        #[case] strip_emoji: bool,
+        #[case] input: &str,
+    ) {
         assert_ne!(
-            process(input, &config, &context),
-            skipped_by(SkipRule::RepeatsRecentMessage),
-            "{case}"
+            process(input, &capped(limit, strip_emoji), &ctx()),
+            skipped_by(SkipRule::ExceedsMaxLength)
+        );
+    }
+}
+
+mod repeat_of_recent {
+    use super::*;
+
+    #[rstest]
+    #[case::zero_width_space_inside_word(
+        with_rules(repeat_rule()),
+        "hello world",
+        "hel\u{200B}lo world"
+    )]
+    #[case::invisible_char_in_remembered_message(
+        with_rules(repeat_rule()),
+        "hel\u{200D}lo world",
+        "hello world"
+    )]
+    #[case::other_whitespace_between_same_words(
+        with_rules(repeat_rule()),
+        "hello world",
+        "\u{FEFF}hello\u{A0}\u{A0}world"
+    )]
+    #[case::surrounding_spaces(with_rules(repeat_rule()), "hello chat", "  hello chat  ")]
+    #[case::stripped_emote(stripping_kappa(repeat_rule()), "hello world", "Kappa hello world")]
+    #[case::collapsed_punctuation(sanitizing(repeat_rule()), "hello world!", "hello world!!")]
+    #[case::stripped_emoji(stripping_emoji(repeat_rule()), "hello", "hel🎉lo")]
+    fn skips_when_spoken_form_repeats_recent_message(
+        #[case] config: PipelineConfig,
+        #[case] recent: &str,
+        #[case] input: &str,
+    ) {
+        let recent = [recent.to_owned()];
+        assert_eq!(
+            process(input, &config, &context_recalling(&recent)),
+            skipped_by(SkipRule::RepeatsRecentMessage)
+        );
+    }
+
+    #[rstest]
+    #[case::emoji_still_spoken("hello", "hel🎉lo")]
+    #[case::case_differs("hello world", "HELLO WORLD")]
+    #[case::different_text("hello world", "hello worlds")]
+    fn speaks_when_spoken_form_differs(#[case] recent: &str, #[case] input: &str) {
+        let recent = [recent.to_owned()];
+        assert_eq!(
+            process(
+                input,
+                &with_rules(repeat_rule()),
+                &context_recalling(&recent)
+            ),
+            speak(input)
+        );
+    }
+
+    #[rstest]
+    #[case::both_invisible(with_rules(repeat_rule()), "\u{200D}", "\u{200B}")]
+    #[case::both_whitespace(with_rules(repeat_rule()), "   ", "  ")]
+    #[case::both_stripped_emoji(stripping_emoji(repeat_rule()), "🎉", "🎊")]
+    #[case::invisible_against_stripped_emote(stripping_kappa(repeat_rule()), "\u{200B}", "Kappa")]
+    fn message_with_nothing_to_speak_is_never_repeat(
+        #[case] config: PipelineConfig,
+        #[case] recent: &str,
+        #[case] input: &str,
+    ) {
+        let recent = [recent.to_owned()];
+        assert_ne!(
+            process(input, &config, &context_recalling(&recent)),
+            skipped_by(SkipRule::RepeatsRecentMessage)
         );
     }
 }

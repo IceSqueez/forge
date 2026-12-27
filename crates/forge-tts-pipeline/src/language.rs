@@ -89,6 +89,7 @@ impl fmt::Debug for LanguageDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn code(locale: &str) -> LanguageCode {
         LanguageCode::from_locale(locale).unwrap()
@@ -98,66 +99,65 @@ mod tests {
         LanguageDetector::new(&[code("en"), code("uk"), code("ru")]).unwrap()
     }
 
-    #[test]
-    fn new_returns_none_unless_two_distinct_compiled_candidates_survive() {
-        for candidates in [
-            vec![],
-            vec![code("en")],
-            vec![code("en"), code("en")],
-            vec![code("de"), code("fr")],
-            vec![code("en"), code("de")],
-        ] {
-            assert!(
-                LanguageDetector::new(&candidates).is_none(),
-                "candidates {candidates:?} leave nothing to discriminate"
-            );
+    mod new {
+        use super::*;
+
+        #[rstest]
+        #[case::no_candidates(vec![])]
+        #[case::single_candidate(vec![code("en")])]
+        #[case::duplicate_candidate(vec![code("en"), code("en")])]
+        #[case::two_uncompiled_candidates(vec![code("de"), code("fr")])]
+        #[case::one_compiled_candidate(vec![code("en"), code("de")])]
+        fn returns_none_without_two_distinct_compiled_candidates(
+            #[case] candidates: Vec<LanguageCode>,
+        ) {
+            assert!(LanguageDetector::new(&candidates).is_none());
         }
     }
 
-    #[test]
-    fn detect_reports_the_language_of_a_confident_message() {
-        let detector = en_uk_ru();
-        for (text, expected) in [
-            ("добрий вечір, як ваші справи сьогодні", "uk"),
-            ("good evening everyone, how is the stream going", "en"),
-            ("добрый вечер, как ваши дела сегодня", "ru"),
-        ] {
+    mod detect {
+        use super::*;
+
+        #[rstest]
+        #[case::ukrainian("добрий вечір, як ваші справи сьогодні", "uk")]
+        #[case::english("good evening everyone, how is the stream going", "en")]
+        #[case::russian("добрый вечер, как ваши дела сегодня", "ru")]
+        fn reports_language_above_confidence_floor(#[case] text: &str, #[case] expected: &str) {
             let DetectionOutcome::Detected {
                 language,
                 confidence,
-            } = detector.detect(text)
+            } = en_uk_ru().detect(text)
             else {
                 panic!("{text:?} must be detected");
             };
-            assert_eq!(language.to_string(), expected, "text {text:?}");
-            assert!(
-                confidence >= MINIMUM_CONFIDENCE,
-                "a reported detection must clear the floor, got {confidence}"
+            assert_eq!(
+                (
+                    language.to_string().as_str(),
+                    confidence >= MINIMUM_CONFIDENCE
+                ),
+                (expected, true),
+                "confidence {confidence}"
             );
         }
-    }
 
-    #[test]
-    fn detect_returns_inconclusive_for_text_carrying_no_words() {
-        let detector = en_uk_ru();
-        for text in ["", "   ", "\n\t ", "!!! ???", "🎉🎉🎉"] {
-            assert_eq!(
-                detector.detect(text),
-                DetectionOutcome::Inconclusive,
-                "text {text:?} carries no language signal"
-            );
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        #[case::mixed_whitespace("\n\t ")]
+        #[case::punctuation("!!! ???")]
+        #[case::emoji("🎉🎉🎉")]
+        fn returns_inconclusive_when_text_carries_no_words(#[case] text: &str) {
+            assert_eq!(en_uk_ru().detect(text), DetectionOutcome::Inconclusive);
         }
-    }
 
-    #[test]
-    fn detect_returns_inconclusive_for_short_tokens_shared_between_candidates() {
-        let detector = en_uk_ru();
-        for text in ["ок", "да", "го", "круто", "не знаю"] {
-            assert_eq!(
-                detector.detect(text),
-                DetectionOutcome::Inconclusive,
-                "ambiguous token {text:?} must not narrow the voice pool"
-            );
+        #[rstest]
+        #[case::ok("ок")]
+        #[case::yes("да")]
+        #[case::go("го")]
+        #[case::cool("круто")]
+        #[case::dont_know("не знаю")]
+        fn returns_inconclusive_when_token_is_shared_between_candidates(#[case] text: &str) {
+            assert_eq!(en_uk_ru().detect(text), DetectionOutcome::Inconclusive);
         }
     }
 }

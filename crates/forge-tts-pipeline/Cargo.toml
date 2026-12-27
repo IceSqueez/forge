@@ -15,3 +15,6 @@ forge-types = { path = "../forge-types" }
 forge-speech-types = { path = "../forge-speech-types" }
 regex = { workspace = true }
 lingua = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }

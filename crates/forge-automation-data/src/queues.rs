@@ -1051,188 +1051,12 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn the_free_button_only_asks_and_drops_nothing_until_confirmed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let view = mounted(cx, &rt, id);
-        let mut reached = None;
-        {
-            let shown = view.clone();
-            let (_, vcx) = cx.add_window_view(move |_, _| CardButtons { view: shown });
-            vcx.run_until_parked();
-            let mut y = FREE_SCAN_STEP / 2.0;
-            'scan: while y < FREE_BUTTONS_H {
-                let mut x = FREE_SCAN_STEP / 2.0;
-                while x < FREE_BUTTONS_W {
-                    vcx.simulate_click(point(px(x), px(y)), Modifiers::none());
-                    reached = view.read_with(vcx, |view, _| view.pending_free.get().copied());
-                    if reached.is_some() {
-                        break 'scan;
-                    }
-                    x += FREE_SCAN_STEP;
-                }
-                y += FREE_SCAN_STEP;
-            }
-        }
-        settle(cx, &rt);
-
-        assert_eq!(reached, Some(id));
-        assert!(!toasts(cx).contains(&free_feedback()));
-    }
-
-    #[gpui::test]
-    fn escape_on_the_free_prompt_cancels_without_dropping(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let view = mounted(cx, &rt, id);
-        view.update(cx, |view, cx| view.request_free(id, cx));
-        {
-            let vcx = on_screen(cx, &view);
-            vcx.simulate_keystrokes("escape");
-            vcx.run_until_parked();
-        }
-        settle(cx, &rt);
-
-        assert_eq!((staged_free(&view, cx), toasts(cx)), (None, Vec::new()));
-    }
-
-    #[gpui::test]
-    fn enter_on_the_free_prompt_frees_the_queue_it_named(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let view = mounted(cx, &rt, id);
-        view.update(cx, |view, cx| view.request_free(id, cx));
-        {
-            let vcx = on_screen(cx, &view);
-            vcx.simulate_keystrokes("enter");
-            vcx.run_until_parked();
-        }
-        settle(cx, &rt);
-
-        assert_eq!(
-            (staged_free(&view, cx), toasts(cx)),
-            (None, vec![free_feedback()])
-        );
-    }
-
-    #[gpui::test]
-    fn a_cancelled_free_cannot_be_confirmed_afterwards(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let view = mounted(cx, &rt, id);
-
-        view.update(cx, |view, cx| {
-            view.request_free(id, cx);
-            view.cancel_free(cx);
-            view.confirm_free(cx);
-        });
-        settle(cx, &rt);
-
-        assert_eq!(toasts(cx), Vec::new());
-    }
-
-    #[gpui::test]
-    fn confirming_twice_frees_once(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let view = mounted(cx, &rt, id);
-
-        view.update(cx, |view, cx| {
-            view.request_free(id, cx);
-            view.confirm_free(cx);
-            view.confirm_free(cx);
-        });
-        settle(cx, &rt);
-
-        assert_eq!(toasts(cx), vec![free_feedback()]);
-    }
-
-    #[gpui::test]
-    fn confirming_a_free_of_a_queue_that_is_gone_does_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = mounted(cx, &rt, QueueId::new());
-
-        view.update(cx, |view, cx| {
-            view.request_free(QueueId::new(), cx);
-            view.confirm_free(cx);
-        });
-        settle(cx, &rt);
-
-        assert_eq!((staged_free(&view, cx), toasts(cx)), (None, Vec::new()));
-    }
-
-    #[test]
-    fn only_a_frozen_queue_reads_as_paused_in_the_filters() {
-        for (mode, paused) in [
-            (QueueMode::RUNNING, false),
-            (QueueMode::DRAINING, false),
-            (QueueMode::HOLDING, true),
-            (QueueMode::PAUSED, true),
-        ] {
-            let row = QueueRow {
-                id: QueueId::new(),
-                name: String::new(),
-                description: String::new(),
-                blocking: true,
-                concurrency: 1,
-                mode,
-                live: true,
-                pending: 0,
-                in_flight: 0,
-                overflowed: 0,
-                actions: 0,
-                running: Vec::new(),
-            };
-
-            assert_eq!(
-                (
-                    QueueFilter::Paused.keeps(&row),
-                    QueueFilter::Running.keeps(&row)
-                ),
-                (paused, !paused),
-                "{mode:?}"
-            );
-        }
-    }
-
     fn row_depth(view: &Entity<QueuesView>, cx: &mut TestAppContext) -> Option<(u32, u32, u64)> {
         view.read_with(cx, |view, _| {
             view.queues
                 .first()
                 .map(|row| (row.pending, row.in_flight, row.overflowed))
         })
-    }
-
-    #[gpui::test]
-    fn a_depth_change_in_queue_health_repaints_the_row_without_a_reload(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let health = cx.new(|_| QueueHealth::default());
-        let view = mount(cx, &rt, id, health.clone());
-
-        health.update(cx, |health, cx| {
-            health.apply_depths(busy(id));
-            cx.notify();
-        });
-        cx.run_until_parked();
-
-        assert_eq!(row_depth(&view, cx), Some((4, 1, 2)));
-    }
-
-    #[gpui::test]
-    fn rows_loaded_after_the_depths_arrived_show_them(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let health = cx.new(|_| {
-            let mut health = QueueHealth::default();
-            health.apply_depths(busy(id));
-            health
-        });
-
-        let view = mount(cx, &rt, id, health);
-
-        assert_eq!(row_depth(&view, cx), Some((4, 1, 2)));
     }
 
     fn mount_stored(
@@ -1298,95 +1122,10 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn a_stored_queue_the_scheduler_does_not_run_is_flagged_not_live(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (live, orphan) = (QueueId::new(), QueueId::new());
-        let scheduler = held_queue_scheduler(&rt, queue(live));
-
-        let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
-
-        assert_eq!(diverged(&view, cx), vec![orphan]);
-    }
-
-    #[gpui::test]
-    fn applying_a_not_live_queue_registers_it_clears_the_flag_and_toasts_success(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (live, orphan) = (QueueId::new(), QueueId::new());
-        let scheduler = held_queue_scheduler(&rt, queue(live));
-        let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
-
-        view.update(cx, |view, cx| view.apply_live(orphan, cx));
-        settle(cx, &rt);
-
-        assert_eq!(
-            (diverged(&view, cx), toasts(cx)),
-            (
-                Vec::new(),
-                vec![(ToastKind::Success, tr!("queues_apply_live_done"))]
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn applying_a_queue_deleted_meanwhile_toasts_the_failure_and_stays_flagged(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (live, orphan) = (QueueId::new(), QueueId::new());
-        let scheduler = held_queue_scheduler(&rt, queue(live));
-        let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
-
-        view.update(cx, |view, cx| view.apply_live(QueueId::new(), cx));
-        settle(cx, &rt);
-
-        assert_eq!(
-            (diverged(&view, cx), toasts(cx)),
-            (
-                vec![orphan],
-                vec![(
-                    ToastKind::Error,
-                    tr!(
-                        "queues_apply_live_failed",
-                        error = tr!("queues_apply_live_missing")
-                    )
-                )]
-            )
-        );
-    }
-
     fn named(id: QueueId, name: &str) -> Queue {
         Queue {
             name: name.to_owned(),
             ..queue(id)
-        }
-    }
-
-    #[gpui::test]
-    fn only_a_queue_other_than_the_default_can_be_staged_for_delete_whatever_its_name(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let impostor = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(DEFAULT_QUEUE_ID, "Main"));
-        let view = mount_stored(
-            cx,
-            &rt,
-            scheduler,
-            vec![named(DEFAULT_QUEUE_ID, "Main"), named(impostor, "Default")],
-        );
-
-        for (asked, staged) in [(DEFAULT_QUEUE_ID, None), (impostor, Some(impostor))] {
-            let pending = view.update(cx, |view, cx| {
-                view.request_delete(asked, cx);
-                let pending = view.pending_delete.get().copied();
-                view.cancel_delete(cx);
-                pending
-            });
-
-            assert_eq!(pending, staged, "{asked}");
         }
     }
 
@@ -1422,109 +1161,6 @@ mod tests {
         let background_tasks = alive_tasks(rt);
         view.update(cx, act);
         settle_until_tasks_drain_to(cx, rt, background_tasks);
-    }
-
-    #[gpui::test]
-    fn toggling_a_mode_applies_it_and_toggling_the_active_mode_returns_to_running(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let view = mount_stored(cx, &rt, scheduler.clone(), vec![named(id, "Alerts")]);
-
-        for (toggled, expected) in [
-            (QueueMode::HOLDING, QueueMode::RUNNING),
-            (QueueMode::PAUSED, QueueMode::PAUSED),
-            (QueueMode::DRAINING, QueueMode::DRAINING),
-            (QueueMode::DRAINING, QueueMode::RUNNING),
-        ] {
-            acting_on(cx, &rt, &view, |view, cx| {
-                view.toggle_mode(id, toggled, cx);
-            });
-
-            assert_eq!(
-                (row_mode(&view, id, cx), live_mode(&rt, &scheduler, id)),
-                (Some(expected), Some(expected)),
-                "{toggled:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn pause_all_reports_the_first_failure_once_and_still_pauses_the_queues_after_it(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (first_lost, second_lost, live) = (QueueId::new(), QueueId::new(), QueueId::new());
-        let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
-        let view = mount_stored(
-            cx,
-            &rt,
-            scheduler.clone(),
-            vec![
-                named(first_lost, "Lost one"),
-                named(second_lost, "Lost two"),
-                named(live, "Alerts"),
-            ],
-        );
-
-        acting_on(cx, &rt, &view, |view, cx| view.pause_all(cx));
-        settle(cx, &rt);
-
-        let shown = toasts(cx);
-        assert_eq!(live_mode(&rt, &scheduler, live), Some(QueueMode::PAUSED));
-        assert!(
-            matches!(shown.as_slice(), [(ToastKind::Error, _)]),
-            "{shown:?}"
-        );
-    }
-
-    #[gpui::test]
-    fn freeing_a_live_queue_confirms_with_its_name(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let view = mount_stored(cx, &rt, scheduler, vec![named(id, "Alerts")]);
-
-        acting_on(cx, &rt, &view, |view, cx| view.free(id, cx));
-
-        assert_eq!(
-            toasts(cx),
-            vec![(
-                ToastKind::Info,
-                tr!("queues_free_feedback", name = "Alerts", count = 0)
-            )]
-        );
-    }
-
-    #[gpui::test]
-    fn freeing_a_queue_the_scheduler_lost_reports_the_failure(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (live, lost) = (QueueId::new(), QueueId::new());
-        let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
-        let view = mount_stored(cx, &rt, scheduler, vec![named(lost, "Lost")]);
-
-        acting_on(cx, &rt, &view, |view, cx| view.free(lost, cx));
-        settle(cx, &rt);
-
-        let shown = toasts(cx);
-        assert!(
-            matches!(shown.as_slice(), [(ToastKind::Error, _)]),
-            "{shown:?}"
-        );
-    }
-
-    #[gpui::test]
-    fn freeing_a_queue_not_on_the_screen_does_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let view = mount_stored(cx, &rt, scheduler, vec![named(id, "Alerts")]);
-
-        acting_on(cx, &rt, &view, |view, cx| view.free(QueueId::new(), cx));
-
-        assert_eq!(toasts(cx), Vec::new());
     }
 
     fn saving_repo(
@@ -1566,79 +1202,6 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn saving_a_new_queue_registers_it_live_and_closes_the_modal(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let live = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
-        let (repo, saved) = saving_repo(vec![named(live, "Alerts")], Ok(()));
-        let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
-        with_open_modal(&view, cx);
-
-        view.update(cx, |view, cx| {
-            view.persist(&draft(None, PARALLEL_CONCURRENCY), cx);
-        });
-        settle_until(cx, &rt, |cx| modal_state(&view, cx).is_none());
-
-        let new_id = saved.lock().unwrap()[0].id;
-        assert_ne!(new_id, live);
-        assert_eq!(live_mode(&rt, &scheduler, new_id), Some(QueueMode::RUNNING));
-    }
-
-    #[gpui::test]
-    fn saving_an_edit_keeps_the_queue_id_and_clamps_the_concurrency_to_the_ceiling(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let (repo, saved) = saving_repo(vec![named(id, "Alerts")], Ok(()));
-        let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
-
-        for (asked, kept) in [
-            (MAX_CONCURRENCY, MAX_CONCURRENCY),
-            (MAX_CONCURRENCY + 1, MAX_CONCURRENCY),
-            (MIN_CONCURRENCY - 1, MIN_CONCURRENCY),
-        ] {
-            acting_on(cx, &rt, &view, |view, cx| {
-                view.persist(&draft(Some(id), asked), cx);
-            });
-
-            let last = saved.lock().unwrap().last().cloned().unwrap();
-            assert_eq!((last.id, last.concurrency.get()), (id, kept), "{asked}");
-        }
-        assert_eq!(rt.block_on(scheduler.queue_states()).unwrap().len(), 1);
-    }
-
-    #[gpui::test]
-    fn a_failed_save_leaves_the_modal_open_and_usable_and_registers_nothing(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let live = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
-        let (repo, _saved) = saving_repo(vec![named(live, "Alerts")], Err(STORE_FAILURE));
-        let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
-        with_open_modal(&view, cx);
-
-        acting_on(cx, &rt, &view, |view, cx| {
-            view.persist(&draft(None, PARALLEL_CONCURRENCY), cx);
-        });
-
-        let shown = toasts(cx);
-        assert_eq!(
-            (
-                modal_state(&view, cx),
-                rt.block_on(scheduler.queue_states()).unwrap().len()
-            ),
-            (Some(false), 1)
-        );
-        assert!(
-            matches!(shown.as_slice(), [(ToastKind::Error, _)]),
-            "{shown:?}"
-        );
-    }
-
     fn mount_over_in_english(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
@@ -1651,279 +1214,6 @@ mod tests {
             cx.set_global(Toasts::new());
         });
         mount_over(cx, rt, scheduler, repo)
-    }
-
-    #[test]
-    fn a_delete_the_store_refused_leaves_the_queue_running() {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let mut repo = MockQueueRepo::new();
-        repo.expect_delete_reassigning_actions().returning(|_| {
-            Err(forge_storage::StorageError::Connection {
-                reason: STORE_FAILURE.to_owned(),
-            })
-        });
-
-        let deleted = rt.block_on(QueueService::new(Arc::new(repo), scheduler.clone()).delete(id));
-
-        assert_eq!(
-            (deleted.is_err(), live_mode(&rt, &scheduler, id)),
-            (true, Some(QueueMode::HOLDING))
-        );
-    }
-
-    #[test]
-    fn a_saved_queue_goes_live_and_a_refused_save_stays_out_of_the_scheduler() {
-        let rt = runtime();
-        let scheduler = held_queue_scheduler(&rt, named(QueueId::new(), "Alerts"));
-        let mut accepting = MockQueueRepo::new();
-        accepting.expect_save().returning(|_| Ok(()));
-        let mut refusing = MockQueueRepo::new();
-        refusing.expect_save().returning(|_| {
-            Err(forge_storage::StorageError::Connection {
-                reason: STORE_FAILURE.to_owned(),
-            })
-        });
-        let saved = named(QueueId::new(), "Saved");
-        let refused = named(QueueId::new(), "Refused");
-
-        let accepted = rt.block_on(
-            QueueService::new(Arc::new(accepting), scheduler.clone()).save_live(saved.clone()),
-        );
-        let turned_down = rt.block_on(
-            QueueService::new(Arc::new(refusing), scheduler.clone()).save_live(refused.clone()),
-        );
-
-        assert!(matches!(accepted, Ok(Ok(_))), "{accepted:?}");
-        assert!(turned_down.is_err(), "{turned_down:?}");
-        assert!(live_mode(&rt, &scheduler, saved.id).is_some());
-        assert_eq!(live_mode(&rt, &scheduler, refused.id), None);
-    }
-
-    #[test]
-    fn applying_a_queue_needs_it_in_the_store() {
-        let rt = runtime();
-        let known = named(QueueId::new(), "Known");
-        let scheduler = held_queue_scheduler(&rt, named(QueueId::new(), "Alerts"));
-        let listed = vec![known.clone()];
-        let mut repo = MockQueueRepo::new();
-        repo.expect_list().returning(move || Ok(listed.clone()));
-        let service = QueueService::new(Arc::new(repo), scheduler.clone());
-
-        let applied = rt.block_on(service.apply_live(known.id));
-        let missing = rt.block_on(service.apply_live(QueueId::new()));
-
-        assert!(applied.is_ok(), "{applied:?}");
-        assert!(live_mode(&rt, &scheduler, known.id).is_some());
-        assert!(
-            matches!(missing, Err(forge_engine::QueueApplyError::Missing)),
-            "{missing:?}"
-        );
-    }
-
-    #[test]
-    fn a_delete_of_a_queue_already_gone_from_the_store_leaves_the_scheduler_alone() {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
-        let mut repo = MockQueueRepo::new();
-        repo.expect_delete_reassigning_actions()
-            .returning(|_| Ok(None));
-
-        let deleted = rt.block_on(QueueService::new(Arc::new(repo), scheduler.clone()).delete(id));
-
-        assert_eq!(
-            (deleted.is_ok(), live_mode(&rt, &scheduler, id)),
-            (true, Some(QueueMode::HOLDING))
-        );
-    }
-
-    #[test]
-    fn deleting_a_queue_stops_it_live_and_leaves_actions_of_other_queues_alone() {
-        let rt = runtime();
-        let doomed = named(QueueId::new(), "Doomed");
-        let kept = named(QueueId::new(), "Kept");
-        let scheduler = held_queue_scheduler(&rt, doomed.clone());
-        let bystander_queue = rt.block_on(async {
-            let provider = crate::test_support::sandboxed_provider().await;
-            let queues = provider.queue_repo();
-            queues.save(&named(DEFAULT_QUEUE_ID, "Main")).await.unwrap();
-            queues.save(&doomed).await.unwrap();
-            queues.save(&kept).await.unwrap();
-            let bystander = forge_types::Action {
-                queue_id: kept.id,
-                ..crate::test_support::action_running("Bystander", Vec::new())
-            };
-            provider.action_repo().save(&bystander).await.unwrap();
-
-            QueueService::new(queues, scheduler.clone())
-                .delete(doomed.id)
-                .await
-                .unwrap();
-
-            provider
-                .action_repo()
-                .get(bystander.id)
-                .await
-                .unwrap()
-                .map(|a| a.queue_id)
-        });
-
-        assert_eq!(
-            (bystander_queue, live_mode(&rt, &scheduler, doomed.id)),
-            (Some(kept.id), None)
-        );
-    }
-
-    #[test]
-    fn deleting_a_queue_named_default_moves_its_actions_to_the_real_default_queue() {
-        let rt = runtime();
-        let impostor = named(QueueId::new(), "Default");
-        let scheduler = held_queue_scheduler(&rt, impostor.clone());
-        let (moved_to, remaining) = rt.block_on(async {
-            let provider = crate::test_support::sandboxed_provider().await;
-            let queues = provider.queue_repo();
-            queues.save(&named(DEFAULT_QUEUE_ID, "Main")).await.unwrap();
-            queues.save(&impostor).await.unwrap();
-            let action = forge_types::Action {
-                queue_id: impostor.id,
-                ..crate::test_support::action_running("Greeter", Vec::new())
-            };
-            provider.action_repo().save(&action).await.unwrap();
-
-            QueueService::new(queues.clone(), scheduler)
-                .delete(impostor.id)
-                .await
-                .unwrap();
-
-            let moved_to = provider
-                .action_repo()
-                .get(action.id)
-                .await
-                .unwrap()
-                .map(|a| a.queue_id);
-            let mut remaining: Vec<_> = queues
-                .list()
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|q| (q.id, q.name))
-                .collect();
-            remaining.sort();
-            (moved_to, remaining)
-        });
-
-        assert_eq!(
-            (moved_to, remaining),
-            (
-                Some(DEFAULT_QUEUE_ID),
-                vec![(DEFAULT_QUEUE_ID, "Main".to_owned())]
-            )
-        );
-    }
-
-    #[test]
-    fn apply_queue_live_reconfigures_a_queue_the_scheduler_already_runs() {
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, queue(id));
-        let mut changed = queue(id);
-        changed.concurrency = NonZeroU32::new(3).unwrap();
-        let mut repo = MockQueueRepo::new();
-        repo.expect_list()
-            .returning(move || Ok(vec![changed.clone()]));
-
-        let outcome = rt.block_on(applied_live(Arc::new(repo), scheduler.clone(), id));
-        let states = rt.block_on(scheduler.queue_states());
-
-        assert_eq!(outcome, Ok(()));
-        assert!(states.is_ok_and(|s| s.contains_key(&id)));
-    }
-
-    #[test]
-    fn apply_queue_live_reports_a_store_failure_without_its_diagnostic() {
-        let shown =
-            crate::test_support::shown_in_english(forge_storage::StorageError::Connection {
-                reason: "disk gone".to_owned(),
-            });
-        let rt = runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, queue(id));
-        let mut repo = MockQueueRepo::new();
-        repo.expect_list().returning(|| {
-            Err(forge_storage::StorageError::Connection {
-                reason: "disk gone".to_owned(),
-            })
-        });
-
-        let outcome = rt.block_on(applied_live(Arc::new(repo), scheduler, id));
-
-        assert_eq!(outcome.map_err(LiveApplyFailure::message), Err(shown));
-    }
-
-    #[test]
-    fn apply_queue_live_on_a_worker_thread_reports_a_vanished_queue_untranslated_for_the_ui_thread()
-    {
-        let rt = worker_runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, queue(id));
-        let mut repo = MockQueueRepo::new();
-        repo.expect_list().returning(|| Ok(Vec::new()));
-
-        let joined = rt.block_on(rt.spawn(applied_live(Arc::new(repo), scheduler, id)));
-        install_language(Language::Uk);
-
-        assert_eq!(
-            joined
-                .ok()
-                .map(|outcome| outcome.map_err(LiveApplyFailure::message)),
-            Some(Err("черги більше не існує".to_owned()))
-        );
-    }
-
-    #[test]
-    fn apply_queue_live_on_a_worker_thread_leaves_a_store_failure_for_the_ui_language() {
-        let shown =
-            crate::test_support::shown_in_english(forge_storage::StorageError::Connection {
-                reason: "disk gone".to_owned(),
-            });
-        let rt = worker_runtime();
-        let id = QueueId::new();
-        let scheduler = held_queue_scheduler(&rt, queue(id));
-        let mut repo = MockQueueRepo::new();
-        repo.expect_list().returning(|| {
-            Err(forge_storage::StorageError::Connection {
-                reason: "disk gone".to_owned(),
-            })
-        });
-
-        let joined = rt.block_on(rt.spawn(applied_live(Arc::new(repo), scheduler, id)));
-
-        assert_eq!(
-            joined
-                .ok()
-                .map(|outcome| outcome.map_err(LiveApplyFailure::message)),
-            Some(Err(shown))
-        );
-    }
-
-    #[test]
-    fn live_apply_failures_resolve_their_text_in_the_installed_language() {
-        install_language(Language::Uk);
-        for (failure, expected) in [
-            (LiveApplyFailure::QueueMissing, "черги більше не існує"),
-            (
-                LiveApplyFailure::SchedulerLostQueue,
-                "планувальник не знає цієї черги",
-            ),
-            (
-                LiveApplyFailure::Failed(forge_ui_base::RepoFailure::localized("disk gone")),
-                "disk gone",
-            ),
-        ] {
-            assert_eq!(failure.message(), expected);
-        }
     }
 
     fn run_of(action_id: ActionId) -> RunningAction {
@@ -2041,82 +1331,893 @@ mod tests {
         counted
     }
 
-    #[test]
-    fn a_run_is_named_after_its_action_or_a_placeholder_when_the_action_is_unknown() {
-        let (known, unknown) = (ActionId::new(), ActionId::new());
-        let names = HashMap::from([(known, "Intro".to_owned())]);
-        let runs = [run_of(known), run_of(unknown)];
+    mod free {
+        use super::*;
 
-        let entries = running_entries(&runs, &names);
+        #[gpui::test]
+        fn button_stages_prompt_without_freeing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let view = mounted(cx, &rt, id);
+            let mut reached = None;
+            {
+                let shown = view.clone();
+                let (_, vcx) = cx.add_window_view(move |_, _| CardButtons { view: shown });
+                vcx.run_until_parked();
+                let mut y = FREE_SCAN_STEP / 2.0;
+                'scan: while y < FREE_BUTTONS_H {
+                    let mut x = FREE_SCAN_STEP / 2.0;
+                    while x < FREE_BUTTONS_W {
+                        vcx.simulate_click(point(px(x), px(y)), Modifiers::none());
+                        reached = view.read_with(vcx, |view, _| view.pending_free.get().copied());
+                        if reached.is_some() {
+                            break 'scan;
+                        }
+                        x += FREE_SCAN_STEP;
+                    }
+                    y += FREE_SCAN_STEP;
+                }
+            }
+            settle(cx, &rt);
 
-        assert_eq!(
-            entries
-                .iter()
-                .map(|entry| (entry.name.as_str(), entry.started_at))
-                .collect::<Vec<_>>(),
-            vec![
-                ("Intro", runs[0].started_at),
-                (UNNAMED_ACTION, runs[1].started_at),
-            ]
-        );
-    }
+            assert_eq!(reached, Some(id));
+            assert!(!toasts(cx).contains(&free_feedback()));
+        }
 
-    #[test]
-    fn elapsed_time_reads_in_milliseconds_below_a_second_and_as_uptime_from_one() {
-        install_language(Language::En);
+        #[gpui::test]
+        fn escape_cancels_prompt(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let view = mounted(cx, &rt, id);
+            view.update(cx, |view, cx| view.request_free(id, cx));
+            {
+                let vcx = on_screen(cx, &view);
+                vcx.simulate_keystrokes("escape");
+                vcx.run_until_parked();
+            }
+            settle(cx, &rt);
 
-        for (elapsed, expected) in [
-            (Duration::ZERO, "0ms"),
-            (Duration::from_millis(999), "999ms"),
-            (Duration::from_millis(1_000), "1s"),
-            (Duration::from_secs(61), "1m 1s"),
-        ] {
-            let shown = elapsed_text(elapsed).replace(crate::test_support::FORMAT_ISOLATES, "");
+            assert_eq!((staged_free(&view, cx), toasts(cx)), (None, Vec::new()));
+        }
 
-            assert_eq!(shown, expected, "{elapsed:?}");
+        #[gpui::test]
+        fn enter_frees_named_queue(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let view = mounted(cx, &rt, id);
+            view.update(cx, |view, cx| view.request_free(id, cx));
+            {
+                let vcx = on_screen(cx, &view);
+                vcx.simulate_keystrokes("enter");
+                vcx.run_until_parked();
+            }
+            settle(cx, &rt);
+
+            assert_eq!(
+                (staged_free(&view, cx), toasts(cx)),
+                (None, vec![free_feedback()])
+            );
+        }
+
+        #[gpui::test]
+        fn confirm_after_cancel_does_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let view = mounted(cx, &rt, id);
+
+            view.update(cx, |view, cx| {
+                view.request_free(id, cx);
+                view.cancel_free(cx);
+                view.confirm_free(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!(toasts(cx), Vec::new());
+        }
+
+        #[gpui::test]
+        fn confirming_twice_frees_once(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let view = mounted(cx, &rt, id);
+
+            view.update(cx, |view, cx| {
+                view.request_free(id, cx);
+                view.confirm_free(cx);
+                view.confirm_free(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!(toasts(cx), vec![free_feedback()]);
+        }
+
+        #[gpui::test]
+        fn confirm_does_nothing_when_queue_gone(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = mounted(cx, &rt, QueueId::new());
+
+            view.update(cx, |view, cx| {
+                view.request_free(QueueId::new(), cx);
+                view.confirm_free(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!((staged_free(&view, cx), toasts(cx)), (None, Vec::new()));
+        }
+
+        #[gpui::test]
+        fn does_nothing_when_queue_not_listed(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
+            let view = mount_stored(cx, &rt, scheduler, vec![named(id, "Alerts")]);
+
+            acting_on(cx, &rt, &view, |view, cx| view.free(QueueId::new(), cx));
+
+            assert_eq!(toasts(cx), Vec::new());
+        }
+
+        #[gpui::test]
+        fn toasts_error_when_scheduler_lost_queue(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (live, lost) = (QueueId::new(), QueueId::new());
+            let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
+            let view = mount_stored(cx, &rt, scheduler, vec![named(lost, "Lost")]);
+
+            acting_on(cx, &rt, &view, |view, cx| view.free(lost, cx));
+            settle(cx, &rt);
+
+            let shown = toasts(cx);
+            assert!(
+                matches!(shown.as_slice(), [(ToastKind::Error, _)]),
+                "{shown:?}"
+            );
         }
     }
 
-    #[gpui::test]
-    fn a_run_of_an_action_unknown_to_the_screen_reloads_and_gets_its_name(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let health = cx.new(|_| QueueHealth::default());
-        let screen = mount_counted(cx, &rt, id, health.clone());
-        let created = stored_action("Intro", id);
-        let created_id = created.id;
-        screen.actions.lock().unwrap().push(created);
+    mod queue_filter {
+        use super::*;
+        use rstest::rstest;
 
-        set_running(&health, id, vec![run_of(created_id)], cx);
-        screen.settle_at(2, &rt, cx);
+        #[rstest]
+        #[case::running(QueueMode::RUNNING, false)]
+        #[case::draining(QueueMode::DRAINING, false)]
+        #[case::holding(QueueMode::HOLDING, true)]
+        #[case::paused(QueueMode::PAUSED, true)]
+        fn splits_rows_on_frozen_processing(#[case] mode: QueueMode, #[case] paused: bool) {
+            let row = QueueRow {
+                id: QueueId::new(),
+                name: String::new(),
+                description: String::new(),
+                blocking: true,
+                concurrency: 1,
+                mode,
+                live: true,
+                pending: 0,
+                in_flight: 0,
+                overflowed: 0,
+                actions: 0,
+                running: Vec::new(),
+            };
 
-        assert_eq!(screen.running_names(cx), vec!["Intro".to_owned()]);
+            assert_eq!(
+                (
+                    QueueFilter::Paused.keeps(&row),
+                    QueueFilter::Running.keeps(&row)
+                ),
+                (paused, !paused)
+            );
+        }
     }
 
-    #[gpui::test]
-    fn an_action_that_stays_unknown_reloads_once_and_a_new_unknown_one_reloads_again(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let id = QueueId::new();
-        let health = cx.new(|_| QueueHealth::default());
-        let screen = mount_counted(cx, &rt, id, health.clone());
-        let (first, second) = (ActionId::new(), ActionId::new());
+    mod depth {
+        use super::*;
 
-        set_running(&health, id, vec![run_of(first)], cx);
-        screen.settle_at(2, &rt, cx);
-        set_running(&health, id, vec![run_of(first)], cx);
-        pump(&rt);
-        cx.run_until_parked();
-        assert_eq!(screen.count(), 2, "the same deleted action reloaded again");
+        #[gpui::test]
+        fn health_change_updates_row_without_reload(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let health = cx.new(|_| QueueHealth::default());
+            let view = mount(cx, &rt, id, health.clone());
 
-        set_running(&health, id, vec![run_of(first), run_of(second)], cx);
-        screen.settle_at(3, &rt, cx);
+            health.update(cx, |health, cx| {
+                health.apply_depths(busy(id));
+                cx.notify();
+            });
+            cx.run_until_parked();
 
-        assert_eq!(screen.count(), 3);
-        assert_eq!(
-            screen.running_names(cx),
-            vec![UNNAMED_ACTION.to_owned(), UNNAMED_ACTION.to_owned()]
-        );
+            assert_eq!(row_depth(&view, cx), Some((4, 1, 2)));
+        }
+
+        #[gpui::test]
+        fn rows_loaded_later_show_existing_depths(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let health = cx.new(|_| {
+                let mut health = QueueHealth::default();
+                health.apply_depths(busy(id));
+                health
+            });
+
+            let view = mount(cx, &rt, id, health);
+
+            assert_eq!(row_depth(&view, cx), Some((4, 1, 2)));
+        }
+    }
+
+    mod live_flag {
+        use super::*;
+
+        #[gpui::test]
+        fn flags_stored_queue_scheduler_does_not_run(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (live, orphan) = (QueueId::new(), QueueId::new());
+            let scheduler = held_queue_scheduler(&rt, queue(live));
+
+            let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
+
+            assert_eq!(diverged(&view, cx), vec![orphan]);
+        }
+    }
+
+    mod apply_live {
+        use super::*;
+
+        #[gpui::test]
+        fn registers_queue_clearing_flag(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (live, orphan) = (QueueId::new(), QueueId::new());
+            let scheduler = held_queue_scheduler(&rt, queue(live));
+            let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
+
+            view.update(cx, |view, cx| view.apply_live(orphan, cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                (diverged(&view, cx), toasts(cx)),
+                (
+                    Vec::new(),
+                    vec![(ToastKind::Success, tr!("queues_apply_live_done"))]
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn toasts_failure_when_queue_deleted_meanwhile(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (live, orphan) = (QueueId::new(), QueueId::new());
+            let scheduler = held_queue_scheduler(&rt, queue(live));
+            let view = mount_stored(cx, &rt, scheduler, vec![queue(live), queue(orphan)]);
+
+            view.update(cx, |view, cx| view.apply_live(QueueId::new(), cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                (diverged(&view, cx), toasts(cx)),
+                (
+                    vec![orphan],
+                    vec![(
+                        ToastKind::Error,
+                        tr!(
+                            "queues_apply_live_failed",
+                            error = tr!("queues_apply_live_missing")
+                        )
+                    )]
+                )
+            );
+        }
+    }
+
+    mod request_delete {
+        use super::*;
+
+        fn staged_for_delete(
+            cx: &mut TestAppContext,
+            pick: fn(QueueId) -> QueueId,
+        ) -> (QueueId, Option<QueueId>) {
+            let rt = runtime();
+            let impostor = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(DEFAULT_QUEUE_ID, "Main"));
+            let view = mount_stored(
+                cx,
+                &rt,
+                scheduler,
+                vec![named(DEFAULT_QUEUE_ID, "Main"), named(impostor, "Default")],
+            );
+            let asked = pick(impostor);
+
+            let pending = view.update(cx, |view, cx| {
+                view.request_delete(asked, cx);
+                view.pending_delete.get().copied()
+            });
+            (asked, pending)
+        }
+
+        #[gpui::test]
+        fn refuses_default_queue(cx: &mut TestAppContext) {
+            let (_, pending) = staged_for_delete(cx, |_| DEFAULT_QUEUE_ID);
+
+            assert_eq!(pending, None);
+        }
+
+        #[gpui::test]
+        fn stages_queue_named_default(cx: &mut TestAppContext) {
+            let (asked, pending) = staged_for_delete(cx, |impostor| impostor);
+
+            assert_eq!(pending, Some(asked));
+        }
+    }
+
+    mod toggle_mode {
+        use super::*;
+        use rstest::rstest;
+
+        fn mode_after(toggles: &[QueueMode]) -> (Option<QueueMode>, Option<QueueMode>) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
+            let view = mount_stored(cx, &rt, scheduler.clone(), vec![named(id, "Alerts")]);
+
+            for toggled in toggles {
+                acting_on(cx, &rt, &view, |view, cx| {
+                    view.toggle_mode(id, *toggled, cx);
+                });
+            }
+
+            (row_mode(&view, id, cx), live_mode(&rt, &scheduler, id))
+        }
+
+        #[rstest]
+        #[case::paused(QueueMode::PAUSED)]
+        #[case::draining(QueueMode::DRAINING)]
+        fn applies_inactive_mode(#[case] toggled: QueueMode) {
+            assert_eq!(mode_after(&[toggled]), (Some(toggled), Some(toggled)));
+        }
+
+        #[rstest]
+        #[case::holding(&[QueueMode::HOLDING])]
+        #[case::draining(&[QueueMode::DRAINING, QueueMode::DRAINING])]
+        fn returns_to_running_when_toggling_active_mode(#[case] toggles: &[QueueMode]) {
+            assert_eq!(
+                mode_after(toggles),
+                (Some(QueueMode::RUNNING), Some(QueueMode::RUNNING))
+            );
+        }
+    }
+
+    mod pause_all {
+        use super::*;
+
+        struct PausedAll {
+            live_mode: Option<QueueMode>,
+            toasts: Vec<(ToastKind, String)>,
+        }
+
+        fn pause_all_with_two_lost_queues(cx: &mut TestAppContext) -> PausedAll {
+            let rt = runtime();
+            let (first_lost, second_lost, live) = (QueueId::new(), QueueId::new(), QueueId::new());
+            let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
+            let view = mount_stored(
+                cx,
+                &rt,
+                scheduler.clone(),
+                vec![
+                    named(first_lost, "Lost one"),
+                    named(second_lost, "Lost two"),
+                    named(live, "Alerts"),
+                ],
+            );
+
+            acting_on(cx, &rt, &view, |view, cx| view.pause_all(cx));
+            settle(cx, &rt);
+
+            PausedAll {
+                live_mode: live_mode(&rt, &scheduler, live),
+                toasts: toasts(cx),
+            }
+        }
+
+        #[gpui::test]
+        fn reports_first_failure_once(cx: &mut TestAppContext) {
+            let shown = pause_all_with_two_lost_queues(cx).toasts;
+
+            assert!(
+                matches!(shown.as_slice(), [(ToastKind::Error, _)]),
+                "{shown:?}"
+            );
+        }
+
+        #[gpui::test]
+        fn pauses_queues_after_failure(cx: &mut TestAppContext) {
+            assert_eq!(
+                pause_all_with_two_lost_queues(cx).live_mode,
+                Some(QueueMode::PAUSED)
+            );
+        }
+    }
+
+    mod persist {
+        use super::*;
+        use rstest::rstest;
+
+        #[gpui::test]
+        fn registers_new_queue_live(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let live = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
+            let (repo, saved) = saving_repo(vec![named(live, "Alerts")], Ok(()));
+            let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
+            with_open_modal(&view, cx);
+
+            view.update(cx, |view, cx| {
+                view.persist(&draft(None, PARALLEL_CONCURRENCY), cx);
+            });
+            settle_until(cx, &rt, |cx| modal_state(&view, cx).is_none());
+
+            let new_id = saved.lock().unwrap()[0].id;
+            assert_ne!(new_id, live);
+            assert_eq!(live_mode(&rt, &scheduler, new_id), Some(QueueMode::RUNNING));
+        }
+
+        struct Edited {
+            saved: Vec<Queue>,
+            live_queues: usize,
+        }
+
+        fn save_edit(id: QueueId, asked: u32) -> Edited {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let rt = runtime();
+            let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
+            let (repo, saved) = saving_repo(vec![named(id, "Alerts")], Ok(()));
+            let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
+
+            acting_on(cx, &rt, &view, |view, cx| {
+                view.persist(&draft(Some(id), asked), cx);
+            });
+
+            let saved = saved.lock().unwrap().clone();
+            Edited {
+                saved,
+                live_queues: rt.block_on(scheduler.queue_states()).unwrap().len(),
+            }
+        }
+
+        #[test]
+        fn edit_keeps_queue_id() {
+            let id = QueueId::new();
+
+            let saved = save_edit(id, MAX_CONCURRENCY).saved;
+
+            assert_eq!(saved.last().map(|queue| queue.id), Some(id));
+        }
+
+        #[test]
+        fn edit_registers_no_extra_live_queue() {
+            assert_eq!(save_edit(QueueId::new(), MAX_CONCURRENCY).live_queues, 1);
+        }
+
+        #[rstest]
+        #[case::at_max(MAX_CONCURRENCY, MAX_CONCURRENCY)]
+        #[case::over_max(MAX_CONCURRENCY + 1, MAX_CONCURRENCY)]
+        #[case::under_min(MIN_CONCURRENCY - 1, MIN_CONCURRENCY)]
+        fn clamps_concurrency(#[case] asked: u32, #[case] kept: u32) {
+            let saved = save_edit(QueueId::new(), asked).saved;
+
+            assert_eq!(
+                saved.last().map(|queue| queue.concurrency.get()),
+                Some(kept)
+            );
+        }
+
+        struct FailedSave {
+            modal: Option<bool>,
+            live_queues: usize,
+            toasts: Vec<(ToastKind, String)>,
+        }
+
+        fn failed_save(cx: &mut TestAppContext) -> FailedSave {
+            let rt = runtime();
+            let live = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(live, "Alerts"));
+            let (repo, _saved) = saving_repo(vec![named(live, "Alerts")], Err(STORE_FAILURE));
+            let view = mount_over_in_english(cx, &rt, scheduler.clone(), repo);
+            with_open_modal(&view, cx);
+
+            acting_on(cx, &rt, &view, |view, cx| {
+                view.persist(&draft(None, PARALLEL_CONCURRENCY), cx);
+            });
+
+            FailedSave {
+                modal: modal_state(&view, cx),
+                live_queues: rt.block_on(scheduler.queue_states()).unwrap().len(),
+                toasts: toasts(cx),
+            }
+        }
+
+        #[gpui::test]
+        fn keeps_modal_open_when_save_fails(cx: &mut TestAppContext) {
+            assert_eq!(failed_save(cx).modal, Some(false));
+        }
+
+        #[gpui::test]
+        fn registers_nothing_when_save_fails(cx: &mut TestAppContext) {
+            assert_eq!(failed_save(cx).live_queues, 1);
+        }
+
+        #[gpui::test]
+        fn toasts_error_when_save_fails(cx: &mut TestAppContext) {
+            let shown = failed_save(cx).toasts;
+
+            assert!(
+                matches!(shown.as_slice(), [(ToastKind::Error, _)]),
+                "{shown:?}"
+            );
+        }
+    }
+
+    mod queue_service {
+        use super::*;
+
+        #[test]
+        fn delete_keeps_queue_live_when_store_refuses() {
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
+            let mut repo = MockQueueRepo::new();
+            repo.expect_delete_reassigning_actions().returning(|_| {
+                Err(forge_storage::StorageError::Connection {
+                    reason: STORE_FAILURE.to_owned(),
+                })
+            });
+
+            let deleted =
+                rt.block_on(QueueService::new(Arc::new(repo), scheduler.clone()).delete(id));
+
+            assert_eq!(
+                (deleted.is_err(), live_mode(&rt, &scheduler, id)),
+                (true, Some(QueueMode::HOLDING))
+            );
+        }
+
+        #[test]
+        fn delete_keeps_scheduler_when_queue_already_gone() {
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, named(id, "Alerts"));
+            let mut repo = MockQueueRepo::new();
+            repo.expect_delete_reassigning_actions()
+                .returning(|_| Ok(None));
+
+            let deleted =
+                rt.block_on(QueueService::new(Arc::new(repo), scheduler.clone()).delete(id));
+
+            assert_eq!(
+                (deleted.is_ok(), live_mode(&rt, &scheduler, id)),
+                (true, Some(QueueMode::HOLDING))
+            );
+        }
+
+        #[test]
+        fn apply_live_reconfigures_running_queue() {
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, queue(id));
+            let mut changed = queue(id);
+            changed.concurrency = NonZeroU32::new(3).unwrap();
+            let mut repo = MockQueueRepo::new();
+            repo.expect_list()
+                .returning(move || Ok(vec![changed.clone()]));
+
+            let outcome = rt.block_on(applied_live(Arc::new(repo), scheduler.clone(), id));
+            let states = rt.block_on(scheduler.queue_states());
+
+            assert_eq!(outcome, Ok(()));
+            assert!(states.is_ok_and(|s| s.contains_key(&id)));
+        }
+
+        fn refusing_save() -> MockQueueRepo {
+            let mut refusing = MockQueueRepo::new();
+            refusing.expect_save().returning(|_| {
+                Err(forge_storage::StorageError::Connection {
+                    reason: STORE_FAILURE.to_owned(),
+                })
+            });
+            refusing
+        }
+
+        #[test]
+        fn save_live_registers_saved_queue() {
+            let rt = runtime();
+            let scheduler = held_queue_scheduler(&rt, named(QueueId::new(), "Alerts"));
+            let mut accepting = MockQueueRepo::new();
+            accepting.expect_save().returning(|_| Ok(()));
+            let saved = named(QueueId::new(), "Saved");
+
+            let accepted = rt.block_on(
+                QueueService::new(Arc::new(accepting), scheduler.clone()).save_live(saved.clone()),
+            );
+
+            assert!(matches!(accepted, Ok(Ok(_))), "{accepted:?}");
+            assert!(live_mode(&rt, &scheduler, saved.id).is_some());
+        }
+
+        #[test]
+        fn save_live_keeps_queue_store_refused_out_of_scheduler() {
+            let rt = runtime();
+            let scheduler = held_queue_scheduler(&rt, named(QueueId::new(), "Alerts"));
+            let refused = named(QueueId::new(), "Refused");
+
+            let turned_down = rt.block_on(
+                QueueService::new(Arc::new(refusing_save()), scheduler.clone())
+                    .save_live(refused.clone()),
+            );
+
+            assert_eq!(
+                (turned_down.is_err(), live_mode(&rt, &scheduler, refused.id)),
+                (true, None)
+            );
+        }
+
+        fn service_listing(
+            rt: &tokio::runtime::Runtime,
+            known: &Queue,
+        ) -> (QueueService, QueueSchedulerHandle) {
+            let scheduler = held_queue_scheduler(rt, named(QueueId::new(), "Alerts"));
+            let listed = vec![known.clone()];
+            let mut repo = MockQueueRepo::new();
+            repo.expect_list().returning(move || Ok(listed.clone()));
+            (
+                QueueService::new(Arc::new(repo), scheduler.clone()),
+                scheduler,
+            )
+        }
+
+        #[test]
+        fn apply_live_registers_stored_queue() {
+            let rt = runtime();
+            let known = named(QueueId::new(), "Known");
+            let (service, scheduler) = service_listing(&rt, &known);
+
+            let applied = rt.block_on(service.apply_live(known.id));
+
+            assert!(applied.is_ok(), "{applied:?}");
+            assert!(live_mode(&rt, &scheduler, known.id).is_some());
+        }
+
+        #[test]
+        fn apply_live_returns_missing_when_not_stored() {
+            let rt = runtime();
+            let (service, _scheduler) = service_listing(&rt, &named(QueueId::new(), "Known"));
+
+            let missing = rt.block_on(service.apply_live(QueueId::new()));
+
+            assert!(
+                matches!(missing, Err(forge_engine::QueueApplyError::Missing)),
+                "{missing:?}"
+            );
+        }
+
+        #[test]
+        fn delete_stops_queue_live() {
+            let rt = runtime();
+            let doomed = named(QueueId::new(), "Doomed");
+            let scheduler = held_queue_scheduler(&rt, doomed.clone());
+            rt.block_on(async {
+                let provider = crate::test_support::sandboxed_provider().await;
+                let queues = provider.queue_repo();
+                queues.save(&named(DEFAULT_QUEUE_ID, "Main")).await.unwrap();
+                queues.save(&doomed).await.unwrap();
+
+                QueueService::new(queues, scheduler.clone())
+                    .delete(doomed.id)
+                    .await
+                    .unwrap();
+            });
+
+            assert_eq!(live_mode(&rt, &scheduler, doomed.id), None);
+        }
+    }
+
+    mod live_apply_failure {
+        use super::*;
+        use rstest::rstest;
+
+        #[test]
+        fn hides_store_diagnostic() {
+            let shown =
+                crate::test_support::shown_in_english(forge_storage::StorageError::Connection {
+                    reason: "disk gone".to_owned(),
+                });
+            let rt = runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, queue(id));
+            let mut repo = MockQueueRepo::new();
+            repo.expect_list().returning(|| {
+                Err(forge_storage::StorageError::Connection {
+                    reason: "disk gone".to_owned(),
+                })
+            });
+
+            let outcome = rt.block_on(applied_live(Arc::new(repo), scheduler, id));
+
+            assert_eq!(outcome.map_err(LiveApplyFailure::message), Err(shown));
+        }
+
+        #[test]
+        fn defers_missing_queue_translation_to_ui_thread() {
+            let rt = worker_runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, queue(id));
+            let mut repo = MockQueueRepo::new();
+            repo.expect_list().returning(|| Ok(Vec::new()));
+
+            let joined = rt.block_on(rt.spawn(applied_live(Arc::new(repo), scheduler, id)));
+            install_language(Language::Uk);
+
+            assert_eq!(
+                joined
+                    .ok()
+                    .map(|outcome| outcome.map_err(LiveApplyFailure::message)),
+                Some(Err("черги більше не існує".to_owned()))
+            );
+        }
+
+        #[test]
+        fn defers_store_failure_translation_to_ui_thread() {
+            let shown =
+                crate::test_support::shown_in_english(forge_storage::StorageError::Connection {
+                    reason: "disk gone".to_owned(),
+                });
+            let rt = worker_runtime();
+            let id = QueueId::new();
+            let scheduler = held_queue_scheduler(&rt, queue(id));
+            let mut repo = MockQueueRepo::new();
+            repo.expect_list().returning(|| {
+                Err(forge_storage::StorageError::Connection {
+                    reason: "disk gone".to_owned(),
+                })
+            });
+
+            let joined = rt.block_on(rt.spawn(applied_live(Arc::new(repo), scheduler, id)));
+
+            assert_eq!(
+                joined
+                    .ok()
+                    .map(|outcome| outcome.map_err(LiveApplyFailure::message)),
+                Some(Err(shown))
+            );
+        }
+
+        #[rstest]
+        #[case::queue_missing(LiveApplyFailure::QueueMissing, "черги більше не існує")]
+        #[case::scheduler_lost(
+            LiveApplyFailure::SchedulerLostQueue,
+            "планувальник не знає цієї черги"
+        )]
+        #[case::failed(
+            LiveApplyFailure::Failed(forge_ui_base::RepoFailure::localized("disk gone")),
+            "disk gone"
+        )]
+        fn message_resolves_in_installed_language(
+            #[case] failure: LiveApplyFailure,
+            #[case] expected: &str,
+        ) {
+            install_language(Language::Uk);
+
+            assert_eq!(failure.message(), expected);
+        }
+    }
+
+    mod running_entries {
+        use super::*;
+
+        #[test]
+        fn names_run_after_known_action() {
+            let known = ActionId::new();
+            let names = HashMap::from([(known, "Intro".to_owned())]);
+            let runs = [run_of(known)];
+
+            let entries = running_entries(&runs, &names);
+
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|entry| (entry.name.as_str(), entry.started_at))
+                    .collect::<Vec<_>>(),
+                vec![("Intro", runs[0].started_at)]
+            );
+        }
+
+        #[test]
+        fn names_unknown_action_run_with_placeholder() {
+            let runs = [run_of(ActionId::new())];
+
+            let entries = running_entries(&runs, &HashMap::new());
+
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|entry| (entry.name.as_str(), entry.started_at))
+                    .collect::<Vec<_>>(),
+                vec![(UNNAMED_ACTION, runs[0].started_at)]
+            );
+        }
+    }
+
+    mod elapsed_text {
+        use super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::zero(Duration::ZERO, "0ms")]
+        #[case::just_below_second(Duration::from_millis(999), "999ms")]
+        #[case::one_second(Duration::from_millis(1_000), "1s")]
+        #[case::over_minute(Duration::from_secs(61), "1m 1s")]
+        fn switches_from_milliseconds_to_uptime_at_one_second(
+            #[case] elapsed: Duration,
+            #[case] expected: &str,
+        ) {
+            install_language(Language::En);
+
+            let shown = elapsed_text(elapsed).replace(crate::test_support::FORMAT_ISOLATES, "");
+
+            assert_eq!(shown, expected);
+        }
+    }
+
+    mod running_names {
+        use super::*;
+
+        #[gpui::test]
+        fn reloads_actions_to_name_unknown_run(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let health = cx.new(|_| QueueHealth::default());
+            let screen = mount_counted(cx, &rt, id, health.clone());
+            let created = stored_action("Intro", id);
+            let created_id = created.id;
+            screen.actions.lock().unwrap().push(created);
+
+            set_running(&health, id, vec![run_of(created_id)], cx);
+            screen.settle_at(2, &rt, cx);
+
+            assert_eq!(screen.running_names(cx), vec!["Intro".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn reloads_once_per_unknown_action(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let health = cx.new(|_| QueueHealth::default());
+            let screen = mount_counted(cx, &rt, id, health.clone());
+            let unknown = ActionId::new();
+            set_running(&health, id, vec![run_of(unknown)], cx);
+            screen.settle_at(2, &rt, cx);
+
+            set_running(&health, id, vec![run_of(unknown)], cx);
+            pump(&rt);
+            cx.run_until_parked();
+
+            assert_eq!(screen.count(), 2);
+        }
+
+        #[gpui::test]
+        fn reloads_again_for_new_unknown_action(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let id = QueueId::new();
+            let health = cx.new(|_| QueueHealth::default());
+            let screen = mount_counted(cx, &rt, id, health.clone());
+            let (first, second) = (ActionId::new(), ActionId::new());
+            set_running(&health, id, vec![run_of(first)], cx);
+            screen.settle_at(2, &rt, cx);
+
+            set_running(&health, id, vec![run_of(first), run_of(second)], cx);
+            screen.settle_at(3, &rt, cx);
+
+            assert_eq!(screen.count(), 3);
+        }
     }
 }

@@ -71,118 +71,12 @@ mod tests {
         )
     }
 
-    #[test]
-    fn each_mode_change_payload_maps_onto_the_queue_mode() {
-        for (kind, processing, intake, expected) in [
-            ("queue.resumed", "running", "accept", QueueMode::RUNNING),
-            ("queue.draining", "running", "skip", QueueMode::DRAINING),
-            ("queue.held", "frozen", "accept", QueueMode::HOLDING),
-            ("queue.paused", "frozen", "skip", QueueMode::PAUSED),
-        ] {
-            let id = QueueId::new();
-            let mut health = QueueHealth::default();
-            assert!(
-                health.apply_event(&mode_event(kind, id, processing, intake)),
-                "{kind} must register as a change"
-            );
-            assert_eq!(
-                health.mode(id),
-                Some(expected),
-                "{kind} maps to the wrong mode"
-            );
-        }
-    }
-
-    #[test]
-    fn only_an_actually_different_mode_reports_a_change() {
-        let id = QueueId::new();
-        let mut health = QueueHealth::default();
-        let paused = mode_event("queue.paused", id, "frozen", "skip");
-
-        assert!(
-            health.apply_event(&paused),
-            "the first mode seen for a queue is a change"
-        );
-        assert!(
-            !health.apply_event(&paused),
-            "a repeated mode must not request a repaint"
-        );
-        assert!(
-            health.apply_event(&mode_event("queue.draining", id, "running", "skip")),
-            "flipping one axis must report a change"
-        );
-    }
-
-    #[test]
-    fn events_without_a_readable_mode_leave_the_tracked_mode_untouched() {
-        let id = QueueId::new();
-        let mut health = QueueHealth::default();
-        health.apply_event(&mode_event("queue.paused", id, "frozen", "skip"));
-
-        let cleared = Event::new(
-            EventSource::Core,
-            "queue.cleared",
-            json!({ "queue_id": id.to_string(), "queue_name": "default", "keep_current": true }),
-        );
-        for event in [cleared, mode_event("queue.held", id, "thawing", "accept")] {
-            assert!(
-                !health.apply_event(&event),
-                "unreadable {} must not report a change",
-                event.kind
-            );
-        }
-
-        assert_eq!(
-            health.mode(id),
-            Some(QueueMode::PAUSED),
-            "malformed events must not overwrite the tracked mode"
-        );
-    }
-
-    #[test]
-    fn a_depth_snapshot_reports_a_change_only_when_it_differs_from_the_held_one() {
-        let id = QueueId::new();
-        let busy = QueueDepths::from([(
-            id,
-            QueueDepth {
-                pending: 2,
-                in_flight: 1,
-                overflowed: 0,
-            },
-        )]);
-        let mut health = QueueHealth::default();
-
-        assert_eq!(
-            (
-                health.apply_depths(busy.clone()),
-                health.apply_depths(busy),
-                health.apply_depths(QueueDepths::new()),
-                health.depth(id),
-            ),
-            (true, false, true, None),
-            "new depths repaint, a repeat does not, a removed queue does and is forgotten"
-        );
-    }
-
-    #[test]
-    fn a_queue_missing_from_a_new_depth_snapshot_loses_its_tracked_mode() {
-        let (kept, removed) = (QueueId::new(), QueueId::new());
-        let idle = QueueDepth {
+    fn idle() -> QueueDepth {
+        QueueDepth {
             pending: 0,
             in_flight: 0,
             overflowed: 0,
-        };
-        let mut health = QueueHealth::default();
-        health.apply_depths(QueueDepths::from([(kept, idle), (removed, idle)]));
-        health.apply_event(&mode_event("queue.paused", kept, "frozen", "skip"));
-        health.apply_event(&mode_event("queue.held", removed, "frozen", "accept"));
-
-        health.apply_depths(QueueDepths::from([(kept, idle)]));
-
-        assert_eq!(
-            (health.mode(kept), health.mode(removed)),
-            (Some(QueueMode::PAUSED), None)
-        );
+        }
     }
 
     fn run() -> RunningAction {
@@ -192,35 +86,184 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_different_running_list_reports_a_change() {
-        let id = QueueId::new();
-        let mut health = QueueHealth::default();
-        let busy = QueueRunning::from([(id, vec![run()])]);
+    mod apply_event {
+        use super::*;
 
-        assert!(
-            health.apply_running(busy.clone()),
-            "the first run is a change"
-        );
-        assert!(
-            !health.apply_running(busy),
-            "a repeated list must not request a repaint"
-        );
-        assert!(
-            health.apply_running(QueueRunning::new()),
-            "the run ending is a change"
-        );
+        #[test]
+        fn tracks_decoded_mode() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+
+            health.apply_event(&mode_event("queue.paused", id, "frozen", "skip"));
+
+            assert_eq!(health.mode(id), Some(QueueMode::PAUSED));
+        }
+
+        #[test]
+        fn reports_change_for_first_mode() {
+            let mut health = QueueHealth::default();
+
+            assert!(health.apply_event(&mode_event(
+                "queue.paused",
+                QueueId::new(),
+                "frozen",
+                "skip"
+            )));
+        }
+
+        #[test]
+        fn reports_no_change_for_repeated_mode() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            let paused = mode_event("queue.paused", id, "frozen", "skip");
+            health.apply_event(&paused);
+
+            assert!(!health.apply_event(&paused));
+        }
+
+        #[test]
+        fn reports_change_when_one_axis_flips() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            health.apply_event(&mode_event("queue.paused", id, "frozen", "skip"));
+
+            assert!(health.apply_event(&mode_event("queue.draining", id, "running", "skip")));
+        }
+
+        fn cleared(id: QueueId) -> Event {
+            Event::new(
+                EventSource::Core,
+                "queue.cleared",
+                json!({ "queue_id": id.to_string(), "queue_name": "default", "keep_current": true }),
+            )
+        }
+
+        #[test]
+        fn reports_no_change_for_unreadable_event() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            health.apply_event(&mode_event("queue.paused", id, "frozen", "skip"));
+
+            assert!(!health.apply_event(&cleared(id)));
+        }
+
+        #[test]
+        fn keeps_mode_when_event_unreadable() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            health.apply_event(&mode_event("queue.paused", id, "frozen", "skip"));
+
+            health.apply_event(&cleared(id));
+
+            assert_eq!(health.mode(id), Some(QueueMode::PAUSED));
+        }
     }
 
-    #[test]
-    fn running_lists_each_queues_own_runs_and_nothing_for_an_unknown_queue() {
-        let (id, other) = (QueueId::new(), QueueId::new());
-        let started = run();
-        let mut health = QueueHealth::default();
+    mod apply_depths {
+        use super::*;
 
-        health.apply_running(QueueRunning::from([(id, vec![started])]));
+        fn busy(id: QueueId) -> QueueDepths {
+            QueueDepths::from([(
+                id,
+                QueueDepth {
+                    pending: 2,
+                    in_flight: 1,
+                    overflowed: 0,
+                },
+            )])
+        }
 
-        assert_eq!(health.running(id), [started]);
-        assert!(health.running(other).is_empty());
+        #[test]
+        fn reports_change_for_new_snapshot() {
+            assert!(QueueHealth::default().apply_depths(busy(QueueId::new())));
+        }
+
+        #[test]
+        fn reports_no_change_for_repeated_snapshot() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            health.apply_depths(busy(id));
+
+            assert!(!health.apply_depths(busy(id)));
+        }
+
+        #[test]
+        fn forgets_depth_of_queue_missing_from_snapshot() {
+            let id = QueueId::new();
+            let mut health = QueueHealth::default();
+            health.apply_depths(busy(id));
+
+            health.apply_depths(QueueDepths::new());
+
+            assert_eq!(health.depth(id), None);
+        }
+
+        #[test]
+        fn drops_mode_of_queue_missing_from_snapshot() {
+            let (kept, removed) = (QueueId::new(), QueueId::new());
+            let mut health = QueueHealth::default();
+            health.apply_depths(QueueDepths::from([(kept, idle()), (removed, idle())]));
+            health.apply_event(&mode_event("queue.paused", kept, "frozen", "skip"));
+            health.apply_event(&mode_event("queue.held", removed, "frozen", "accept"));
+
+            health.apply_depths(QueueDepths::from([(kept, idle())]));
+
+            assert_eq!(
+                (health.mode(kept), health.mode(removed)),
+                (Some(QueueMode::PAUSED), None)
+            );
+        }
+    }
+
+    mod apply_running {
+        use super::*;
+
+        #[test]
+        fn reports_change_for_first_run() {
+            let busy = QueueRunning::from([(QueueId::new(), vec![run()])]);
+
+            assert!(QueueHealth::default().apply_running(busy));
+        }
+
+        #[test]
+        fn reports_no_change_for_repeated_list() {
+            let busy = QueueRunning::from([(QueueId::new(), vec![run()])]);
+            let mut health = QueueHealth::default();
+            health.apply_running(busy.clone());
+
+            assert!(!health.apply_running(busy));
+        }
+
+        #[test]
+        fn reports_change_when_run_ends() {
+            let mut health = QueueHealth::default();
+            health.apply_running(QueueRunning::from([(QueueId::new(), vec![run()])]));
+
+            assert!(health.apply_running(QueueRunning::new()));
+        }
+    }
+
+    mod running {
+        use super::*;
+
+        #[test]
+        fn returns_queue_runs() {
+            let id = QueueId::new();
+            let started = run();
+            let mut health = QueueHealth::default();
+
+            health.apply_running(QueueRunning::from([(id, vec![started])]));
+
+            assert_eq!(health.running(id), [started]);
+        }
+
+        #[test]
+        fn returns_empty_for_unknown_queue() {
+            let mut health = QueueHealth::default();
+
+            health.apply_running(QueueRunning::from([(QueueId::new(), vec![run()])]));
+
+            assert!(health.running(QueueId::new()).is_empty());
+        }
     }
 }

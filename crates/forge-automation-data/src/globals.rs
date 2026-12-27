@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn modified_label_follows_the_date_format_installed_after_the_global_was_loaded() {
+    fn modified_label_follows_date_format_installed_after_load() {
         let modified_at = OffsetDateTime::now_utc() - Duration::days(30);
         let global = Global {
             name: "counter".into(),

@@ -8,6 +8,7 @@ use super::list::{PendingRename, RowMenu, ScriptList};
 use super::*;
 use crate::script_lifecycle::delete_hint;
 use forge_components::ToastKind;
+use forge_storage::Language;
 use forge_storage::{ScriptRecord, ScriptReferences, ScriptRepo};
 use forge_types::{ActionId, ScriptContract, ScriptId, Variant, VariantKind};
 use forge_ui_base::Loadable;
@@ -42,154 +43,222 @@ fn parse(kind: VariantKind, raw: &str) -> Result<Variant, String> {
     parse_input_to_variant("amount", kind, raw).map_err(|e| e.user_message())
 }
 
-#[test]
-fn every_declared_kind_accepts_a_well_formed_value() {
-    let mut object = BTreeMap::new();
-    object.insert("key".to_owned(), Variant::String("value".into()));
+fn rejection(kind: VariantKind, raw: &str, language: forge_storage::Language) -> String {
+    crate::test_support::install_language(language);
+    without_isolates(
+        &parse_input_to_variant("amount", kind, raw)
+            .unwrap_err()
+            .user_message(),
+    )
+}
 
-    for (kind, raw, expected) in [
-        (VariantKind::Int, " 42 ", Variant::Int(42)),
-        (VariantKind::Int, "-7", Variant::Int(-7)),
-        (VariantKind::Float, " 1.5", Variant::float(1.5).unwrap()),
-        (VariantKind::Bool, "true", Variant::Bool(true)),
-        (VariantKind::Bool, " false ", Variant::Bool(false)),
-        (
-            VariantKind::Array,
-            " [12, 13, 14] ",
-            Variant::Array(vec![Variant::Int(12), Variant::Int(13), Variant::Int(14)]),
-        ),
-        (VariantKind::Array, "[]", Variant::Array(vec![])),
-        (
-            VariantKind::Object,
-            r#"{"key": "value"}"#,
-            Variant::Object(object.clone()),
-        ),
-        (VariantKind::Object, "{}", Variant::Object(BTreeMap::new())),
-        (
-            VariantKind::Datetime,
-            " 1970-01-01T00:00:00Z ",
-            Variant::Datetime(OffsetDateTime::UNIX_EPOCH),
-        ),
-    ] {
+fn without_isolates(text: &str) -> String {
+    text.replace(crate::test_support::FORMAT_ISOLATES, "")
+}
+
+mod input_parsing {
+    use rstest::rstest;
+
+    use super::*;
+
+    fn object_of_one() -> Variant {
+        Variant::Object(BTreeMap::from([(
+            "key".to_owned(),
+            Variant::String("value".into()),
+        )]))
+    }
+
+    #[rstest]
+    #[case::int(VariantKind::Int, " 42 ", Variant::Int(42))]
+    #[case::negative_int(VariantKind::Int, "-7", Variant::Int(-7))]
+    #[case::float(VariantKind::Float, " 1.5", Variant::float(1.5).unwrap())]
+    #[case::bool_true(VariantKind::Bool, "true", Variant::Bool(true))]
+    #[case::bool_false_padded(VariantKind::Bool, " false ", Variant::Bool(false))]
+    #[case::array(
+        VariantKind::Array,
+        " [12, 13, 14] ",
+        Variant::Array(vec![Variant::Int(12), Variant::Int(13), Variant::Int(14)])
+    )]
+    #[case::empty_array(VariantKind::Array, "[]", Variant::Array(vec![]))]
+    #[case::object(VariantKind::Object, r#"{"key": "value"}"#, object_of_one())]
+    #[case::empty_object(VariantKind::Object, "{}", Variant::Object(BTreeMap::new()))]
+    #[case::datetime(
+        VariantKind::Datetime,
+        " 1970-01-01T00:00:00Z ",
+        Variant::Datetime(OffsetDateTime::UNIX_EPOCH)
+    )]
+    fn accepts_well_formed_value(
+        #[case] kind: VariantKind,
+        #[case] raw: &str,
+        #[case] expected: Variant,
+    ) {
+        assert_eq!(parse(kind, raw), Ok(expected));
+    }
+
+    #[test]
+    fn keeps_string_whitespace() {
         assert_eq!(
-            parse(kind, raw).unwrap(),
-            expected,
-            "{kind:?} input {raw:?}"
+            parse(VariantKind::String, "  padded  "),
+            Ok(Variant::String("  padded  ".into()))
         );
     }
-}
 
-#[test]
-fn a_string_input_is_taken_verbatim_while_every_other_kind_is_trimmed() {
-    assert_eq!(
-        parse(VariantKind::String, "  padded  ").unwrap(),
-        Variant::String("  padded  ".into()),
-        "a script may well want the whitespace it was handed"
-    );
-}
-
-#[test]
-fn every_declared_kind_names_the_field_when_it_rejects_input() {
-    for (kind, raw) in [
-        (VariantKind::Int, ""),
-        (VariantKind::Int, "1.5"),
-        (VariantKind::Int, "9223372036854775808"),
-        (VariantKind::Float, "1,5"),
-        (VariantKind::Float, ""),
-        (VariantKind::Bool, "TRUE"),
-        (VariantKind::Bool, "1"),
-        (VariantKind::Array, "[1,"),
-        (VariantKind::Array, "12"),
-        (VariantKind::Array, "[1, 2] trailing"),
-        (VariantKind::Object, "not json"),
-        (VariantKind::Object, "[1, 2]"),
-        (VariantKind::Datetime, "2026-01-31T18:04:00"),
-    ] {
+    #[rstest]
+    #[case::int_empty(VariantKind::Int, "")]
+    #[case::int_fraction(VariantKind::Int, "1.5")]
+    #[case::int_overflow(VariantKind::Int, "9223372036854775808")]
+    #[case::float_comma(VariantKind::Float, "1,5")]
+    #[case::float_empty(VariantKind::Float, "")]
+    #[case::bool_uppercase(VariantKind::Bool, "TRUE")]
+    #[case::bool_digit(VariantKind::Bool, "1")]
+    #[case::array_unclosed(VariantKind::Array, "[1,")]
+    #[case::array_scalar(VariantKind::Array, "12")]
+    #[case::array_trailing_text(VariantKind::Array, "[1, 2] trailing")]
+    #[case::object_not_json(VariantKind::Object, "not json")]
+    #[case::object_array(VariantKind::Object, "[1, 2]")]
+    #[case::datetime_no_offset(VariantKind::Datetime, "2026-01-31T18:04:00")]
+    fn rejection_names_field(#[case] kind: VariantKind, #[case] raw: &str) {
         let err = parse(kind, raw).unwrap_err();
-        assert!(
-            err.contains("amount"),
-            "{kind:?} input {raw:?} must tell the user which field failed: {err}"
-        );
-    }
-}
 
-#[test]
-fn a_float_input_that_parses_but_is_not_finite_is_rejected() {
-    for raw in ["NaN", "inf", "-inf"] {
+        assert!(err.contains("amount"), "{err}");
+    }
+
+    #[rstest]
+    #[case::nan("NaN")]
+    #[case::inf("inf")]
+    #[case::neg_inf("-inf")]
+    fn rejects_non_finite_float(#[case] raw: &str) {
         let err = parse(VariantKind::Float, raw).unwrap_err();
-        assert!(
-            err.contains("invalid float"),
-            "input {raw:?} must not reach a script as a non-finite float: {err}"
-        );
-    }
-}
 
-#[test]
-fn well_formed_json_of_the_wrong_kind_is_rejected_with_the_example_for_the_declared_kind() {
-    for (kind, raw, shape, example) in [
-        (
-            VariantKind::Array,
-            r#"{"key": "value"}"#,
-            "a JSON array",
-            ARRAY_INPUT_EXAMPLE,
-        ),
-        (
-            VariantKind::Object,
-            "[12, 13, 14]",
-            "a JSON object",
-            OBJECT_INPUT_EXAMPLE,
-        ),
-    ] {
+        assert!(err.contains("invalid float"), "{err}");
+    }
+
+    #[rstest]
+    #[case::object_for_array(
+        VariantKind::Array,
+        r#"{"key": "value"}"#,
+        "a JSON array",
+        ARRAY_INPUT_EXAMPLE
+    )]
+    #[case::array_for_object(
+        VariantKind::Object,
+        "[12, 13, 14]",
+        "a JSON object",
+        OBJECT_INPUT_EXAMPLE
+    )]
+    fn wrong_json_kind_names_shape_with_example(
+        #[case] kind: VariantKind,
+        #[case] raw: &str,
+        #[case] shape: &str,
+        #[case] example: &str,
+    ) {
         let err = parse(kind, raw).unwrap_err();
-        assert!(err.contains(shape), "{kind:?} input {raw}: {err}");
+
+        assert!(err.contains(shape) && err.contains(example), "{err}");
+    }
+
+    #[test]
+    fn reports_value_rejection_instead_of_syntax_example() {
+        let err = parse(VariantKind::Array, "[1, null]").unwrap_err();
+
         assert!(
-            err.contains(example),
-            "{kind:?} input {raw} must show the syntax it wants: {err}"
+            err.contains("null is not a supported Variant value")
+                && !err.contains(ARRAY_INPUT_EXAMPLE),
+            "{err}"
         );
+    }
+
+    #[test]
+    fn keeps_type_value_keyed_object_as_plain_object() {
+        let parsed = parse(VariantKind::Object, r#"{"type": "int", "value": 7}"#).unwrap();
+
+        assert_eq!(parsed.as_object().map(BTreeMap::len), Some(2), "{parsed:?}");
+    }
+
+    #[test]
+    fn syntax_example_parses_as_its_kind() {
+        for kind in VariantKind::ALL {
+            let Some(example) = input_syntax_example(kind) else {
+                continue;
+            };
+            let parsed = parse(kind, example).unwrap();
+            assert_eq!(VariantKind::from_variant(&parsed), kind, "{example}");
+        }
+    }
+
+    fn datetime_en() -> String {
+        format!("`amount` must be an RFC3339 timestamp, e.g. `{DATETIME_INPUT_EXAMPLE}`")
+    }
+
+    fn datetime_uk() -> String {
+        format!("`amount` має бути часовою позначкою RFC3339, наприклад `{DATETIME_INPUT_EXAMPLE}`")
+    }
+
+    fn array_en() -> String {
+        format!("`amount` must be a JSON array, e.g. `{ARRAY_INPUT_EXAMPLE}`")
+    }
+
+    fn array_uk() -> String {
+        format!("`amount` має бути масивом JSON, наприклад `{ARRAY_INPUT_EXAMPLE}`")
+    }
+
+    fn object_en() -> String {
+        format!("`amount` must be a JSON object, e.g. `{OBJECT_INPUT_EXAMPLE}`")
+    }
+
+    fn object_uk() -> String {
+        format!("`amount` має бути об'єктом JSON, наприклад `{OBJECT_INPUT_EXAMPLE}`")
+    }
+
+    #[rstest]
+    #[case::int_en(VariantKind::Int, "x", Language::En, "`amount` must be an integer".to_owned())]
+    #[case::int_uk(VariantKind::Int, "x", Language::Uk, "`amount` має бути цілим числом".to_owned())]
+    #[case::float_en(VariantKind::Float, "x", Language::En, "`amount` must be a number".to_owned())]
+    #[case::float_uk(VariantKind::Float, "x", Language::Uk, "`amount` має бути числом".to_owned())]
+    #[case::bool_en(
+        VariantKind::Bool,
+        "x",
+        Language::En,
+        "`amount` must be `true` or `false`".to_owned()
+    )]
+    #[case::bool_uk(
+        VariantKind::Bool,
+        "x",
+        Language::Uk,
+        "`amount` має бути `true` або `false`".to_owned()
+    )]
+    #[case::datetime_en(VariantKind::Datetime, "x", Language::En, datetime_en())]
+    #[case::datetime_uk(VariantKind::Datetime, "x", Language::Uk, datetime_uk())]
+    #[case::array_en(VariantKind::Array, "{}", Language::En, array_en())]
+    #[case::array_uk(VariantKind::Array, "{}", Language::Uk, array_uk())]
+    #[case::object_en(VariantKind::Object, "x", Language::En, object_en())]
+    #[case::object_uk(VariantKind::Object, "x", Language::Uk, object_uk())]
+    fn rejection_reads_in_active_language(
+        #[case] kind: VariantKind,
+        #[case] raw: &str,
+        #[case] language: Language,
+        #[case] expected: String,
+    ) {
+        assert_eq!(rejection(kind, raw, language), expected);
+    }
+
+    #[rstest]
+    #[case::en(Language::En)]
+    #[case::uk(Language::Uk)]
+    fn invalid_reason_shown_verbatim(#[case] language: Language) {
+        crate::test_support::install_language(language);
+
+        let shown = ScriptInputRejection::new(
+            "amount",
+            ScriptInputReason::Invalid("float is not finite".to_owned()),
+        )
+        .user_message();
+
+        assert_eq!(without_isolates(&shown), "`amount`: float is not finite");
     }
 }
 
-#[test]
-fn a_variant_rejection_inside_a_json_input_is_reported_instead_of_the_syntax_example() {
-    let err = parse(VariantKind::Array, "[1, null]").unwrap_err();
-
-    assert!(
-        err.contains("null is not a supported Variant value"),
-        "the value, not the syntax, is what the user has to fix: {err}"
-    );
-    assert!(
-        !err.contains(ARRAY_INPUT_EXAMPLE),
-        "a well-formed array is not a syntax problem: {err}"
-    );
-}
-
-#[test]
-fn a_tagged_looking_object_input_stays_an_object_rather_than_decoding_to_its_tag() {
-    let parsed = parse(VariantKind::Object, r#"{"type": "int", "value": 7}"#).unwrap();
-
-    assert_eq!(
-        parsed.as_object().unwrap().len(),
-        2,
-        "a script asking for an object gets the two keys the user typed: {parsed:?}"
-    );
-}
-
-#[test]
-fn the_syntax_example_offered_for_a_kind_parses_back_into_that_kind() {
-    for kind in VariantKind::ALL {
-        let Some(example) = input_syntax_example(kind) else {
-            continue;
-        };
-        let parsed = parse(kind, example).unwrap();
-        assert_eq!(
-            VariantKind::from_variant(&parsed),
-            kind,
-            "the placeholder teaches {example}, which must be valid input"
-        );
-    }
-}
-
-mod unsaved_work {
+mod editing {
     use forge_components::{Density, ThemeId};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -281,53 +350,6 @@ mod unsaved_work {
         }
     }
 
-    #[gpui::test]
-    fn a_failed_action_list_reports_a_load_failure_instead_of_unlinked_scripts(
-        cx: &mut TestAppContext,
-    ) {
-        install_language(Language::En);
-        cx.update(|cx| {
-            cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
-        });
-        let rt = runtime();
-        let bus = {
-            let _entered = rt.enter();
-            EventBus::new(
-                Arc::new(NullEventLogRepo),
-                forge_bus::EventBusConfig::default(),
-            )
-        };
-        let mut actions = forge_storage::MockActionRepo::new();
-        actions.expect_list().returning(|| {
-            Err(StorageError::Connection {
-                reason: "disk full".to_owned(),
-            })
-        });
-        let backend = test_backend_with_scripts_and_actions(
-            Arc::new(repo(Store::NeverCalled)),
-            Arc::new(actions),
-        );
-        let handle = rt.handle().clone();
-        let view = cx.new(|cx| {
-            ScriptEditorView::new(
-                backend,
-                Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
-                bus,
-                Arc::new(NothingDisabled),
-                handle,
-                cx,
-            )
-        });
-
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            !list_of(&view, cx).read_with(cx, |list, _| matches!(list.list_load, Loadable::Loading))
-        });
-
-        let failures = console_lines(&view, |tag| matches!(tag, LogTag::Err), cx);
-        assert_eq!(failures, 1);
-    }
-
     struct Rig {
         rt: tokio::runtime::Runtime,
         view: Entity<ScriptEditorView>,
@@ -409,91 +431,6 @@ mod unsaved_work {
         }
     }
 
-    #[gpui::test]
-    fn only_an_edit_of_the_open_script_counts_as_unsaved(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, Store::NeverCalled);
-        let opened = rig.unsaved(cx);
-
-        rig.type_body(EDITED_BODY, cx);
-        let edited = rig.unsaved(cx);
-
-        assert_eq!((opened, edited), (false, true));
-    }
-
-    #[gpui::test]
-    fn discard_restores_the_saved_body(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx, Store::NeverCalled);
-        rig.type_body(EDITED_BODY, cx);
-        rig.guard.ask(LeaveTarget::Screen(Screen::Home));
-
-        let released = cx.update(|cx| rig.guard.discard(cx));
-        cx.run_until_parked();
-
-        assert_eq!(
-            (released, rig.body(cx), rig.unsaved(cx)),
-            (
-                Some(LeaveTarget::Screen(Screen::Home)),
-                SAVED_BODY.to_owned(),
-                false
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn a_syntax_error_refuses_save_and_leave_without_storing(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx, Store::NeverCalled);
-        rig.type_body(BROKEN_BODY, cx);
-
-        let released = rig.save_and_leave(cx);
-        rig.settle(cx);
-
-        assert_eq!(
-            (released, rig.unsaved(cx), rig.body(cx)),
-            (None, true, BROKEN_BODY.to_owned())
-        );
-    }
-
-    #[gpui::test]
-    fn save_and_leave_follows_the_stored_outcome(cx: &mut TestAppContext) {
-        for (store, expected) in [
-            (Store::Accepts, Some(LeaveTarget::Screen(Screen::Home))),
-            (Store::Fails, None),
-        ] {
-            let mut rig = Rig::mount(cx, store);
-            rig.type_body(EDITED_BODY, cx);
-
-            let on_click = rig.save_and_leave(cx);
-            let storing = rig.saving(cx);
-            let while_storing = cx.update(|cx| rig.guard.settle(cx));
-            rig.settle(cx);
-            let settled = cx.update(|cx| rig.guard.settle(cx));
-
-            assert_eq!(
-                (on_click, storing, while_storing, rig.saving(cx), settled),
-                (None, true, None, false, expected.clone()),
-                "{expected:?}"
-            );
-        }
-    }
-
-    #[gpui::test]
-    fn a_save_asked_for_while_one_is_storing_is_ignored(cx: &mut TestAppContext) {
-        let stores = Arc::new(AtomicUsize::new(0));
-        let rig = Rig::mount(cx, Store::Counted(Arc::clone(&stores)));
-        rig.type_body(EDITED_BODY, cx);
-
-        let asked = [(); 2].map(|()| {
-            rig.view
-                .update(cx, |view, cx| view.start_saving_unsaved_work(cx))
-        });
-        rig.settle(cx);
-
-        assert_eq!(
-            (asked, stores.load(Ordering::SeqCst), rig.unsaved(cx)),
-            ([true, true], 1, false)
-        );
-    }
-
     struct ShellHosting {
         editor: Entity<ScriptEditorView>,
         focus: gpui::FocusHandle,
@@ -550,39 +487,199 @@ mod unsaved_work {
         shell_saves
     }
 
-    #[gpui::test]
-    fn the_save_chord_in_the_code_editor_never_reaches_the_shell_save(cx: &mut TestAppContext) {
-        let stores = Arc::new(AtomicUsize::new(0));
-        let rig = Rig::mount(cx, Store::Counted(Arc::clone(&stores)));
-        rig.type_body(EDITED_BODY, cx);
-
-        let shell_saves = press_save_chord(&rig, cx, true);
-
-        assert_eq!(
-            (
-                shell_saves.load(Ordering::SeqCst),
-                stores.load(Ordering::SeqCst)
-            ),
-            (0, 1)
-        );
+    fn started_runs(rig: &Rig, cx: &mut TestAppContext) -> usize {
+        console_lines(&rig.view, |tag| matches!(tag, LogTag::Run), cx)
     }
 
-    #[gpui::test]
-    fn the_save_chord_outside_the_code_editor_goes_to_the_shell_save(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, Store::NeverCalled);
+    mod list_load {
+        use super::*;
 
-        let shell_saves = press_save_chord(&rig, cx, false);
+        #[gpui::test]
+        fn logs_failure_when_action_list_fails(cx: &mut TestAppContext) {
+            install_language(Language::En);
+            cx.update(|cx| {
+                cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
+            });
+            let rt = runtime();
+            let bus = {
+                let _entered = rt.enter();
+                EventBus::new(
+                    Arc::new(NullEventLogRepo),
+                    forge_bus::EventBusConfig::default(),
+                )
+            };
+            let mut actions = forge_storage::MockActionRepo::new();
+            actions.expect_list().returning(|| {
+                Err(StorageError::Connection {
+                    reason: "disk full".to_owned(),
+                })
+            });
+            let backend = test_backend_with_scripts_and_actions(
+                Arc::new(repo(Store::NeverCalled)),
+                Arc::new(actions),
+            );
+            let handle = rt.handle().clone();
+            let view = cx.new(|cx| {
+                ScriptEditorView::new(
+                    backend,
+                    Arc::new(ScriptCatalog::new(forge_engine::ScriptApiDeps::default())),
+                    bus,
+                    Arc::new(NothingDisabled),
+                    handle,
+                    cx,
+                )
+            });
 
-        assert_eq!(shell_saves.load(Ordering::SeqCst), 1);
+            pump_until(&rt, || {
+                cx.run_until_parked();
+                !list_of(&view, cx)
+                    .read_with(cx, |list, _| matches!(list.list_load, Loadable::Loading))
+            });
+
+            let failures = console_lines(&view, |tag| matches!(tag, LogTag::Err), cx);
+            assert_eq!(failures, 1);
+        }
     }
 
-    #[gpui::test]
-    fn the_save_shortcut_stores_the_edited_script_unless_a_prompt_is_showing(
-        cx: &mut TestAppContext,
-    ) {
-        for (delete_prompt, expected, case) in
-            [(false, 1, "no prompt"), (true, 0, "delete prompt showing")]
-        {
+    mod unsaved {
+        use super::*;
+
+        #[gpui::test]
+        fn reports_nothing_unsaved_after_open(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, Store::NeverCalled);
+
+            assert!(!rig.unsaved(cx));
+        }
+
+        #[gpui::test]
+        fn reports_edit_of_open_script_as_unsaved(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, Store::NeverCalled);
+
+            rig.type_body(EDITED_BODY, cx);
+
+            assert!(rig.unsaved(cx));
+        }
+    }
+
+    mod discard {
+        use super::*;
+
+        #[gpui::test]
+        fn restores_saved_body(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx, Store::NeverCalled);
+            rig.type_body(EDITED_BODY, cx);
+            rig.guard.ask(LeaveTarget::Screen(Screen::Home));
+
+            let released = cx.update(|cx| rig.guard.discard(cx));
+            cx.run_until_parked();
+
+            assert_eq!(
+                (released, rig.body(cx), rig.unsaved(cx)),
+                (
+                    Some(LeaveTarget::Screen(Screen::Home)),
+                    SAVED_BODY.to_owned(),
+                    false
+                )
+            );
+        }
+    }
+
+    mod save_and_leave {
+        use super::*;
+        use rstest::rstest;
+
+        #[gpui::test]
+        fn refuses_when_syntax_error(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx, Store::NeverCalled);
+            rig.type_body(BROKEN_BODY, cx);
+
+            let released = rig.save_and_leave(cx);
+            rig.settle(cx);
+
+            assert_eq!(
+                (released, rig.unsaved(cx), rig.body(cx)),
+                (None, true, BROKEN_BODY.to_owned())
+            );
+        }
+
+        #[rstest]
+        #[case::accepted(Store::Accepts, Some(LeaveTarget::Screen(Screen::Home)))]
+        #[case::failed(Store::Fails, None)]
+        fn releases_by_store_outcome(#[case] store: Store, #[case] expected: Option<LeaveTarget>) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let mut rig = Rig::mount(cx, store);
+            rig.type_body(EDITED_BODY, cx);
+
+            let on_click = rig.save_and_leave(cx);
+            let storing = rig.saving(cx);
+            let while_storing = cx.update(|cx| rig.guard.settle(cx));
+            rig.settle(cx);
+            let settled = cx.update(|cx| rig.guard.settle(cx));
+
+            assert_eq!(
+                (on_click, storing, while_storing, rig.saving(cx), settled),
+                (None, true, None, false, expected)
+            );
+        }
+    }
+
+    mod start_saving {
+        use super::*;
+
+        #[gpui::test]
+        fn ignores_request_while_storing(cx: &mut TestAppContext) {
+            let stores = Arc::new(AtomicUsize::new(0));
+            let rig = Rig::mount(cx, Store::Counted(Arc::clone(&stores)));
+            rig.type_body(EDITED_BODY, cx);
+
+            let asked = [(); 2].map(|()| {
+                rig.view
+                    .update(cx, |view, cx| view.start_saving_unsaved_work(cx))
+            });
+            rig.settle(cx);
+
+            assert_eq!(
+                (asked, stores.load(Ordering::SeqCst), rig.unsaved(cx)),
+                ([true, true], 1, false)
+            );
+        }
+    }
+
+    mod save_chord {
+        use super::*;
+
+        #[gpui::test]
+        fn code_editor_saves_script_not_shell(cx: &mut TestAppContext) {
+            let stores = Arc::new(AtomicUsize::new(0));
+            let rig = Rig::mount(cx, Store::Counted(Arc::clone(&stores)));
+            rig.type_body(EDITED_BODY, cx);
+
+            let shell_saves = press_save_chord(&rig, cx, true);
+
+            assert_eq!(
+                (
+                    shell_saves.load(Ordering::SeqCst),
+                    stores.load(Ordering::SeqCst)
+                ),
+                (0, 1)
+            );
+        }
+
+        #[gpui::test]
+        fn outside_editor_reaches_shell(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, Store::NeverCalled);
+
+            let shell_saves = press_save_chord(&rig, cx, false);
+
+            assert_eq!(shell_saves.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    mod save_shortcut {
+        use super::*;
+
+        fn stores_after_shortcut(cx: &mut TestAppContext, delete_prompt: bool) -> usize {
             let stores = Arc::new(AtomicUsize::new(0));
             let rig = Rig::mount(cx, Store::Counted(Arc::clone(&stores)));
             rig.type_body(EDITED_BODY, cx);
@@ -594,15 +691,24 @@ mod unsaved_work {
             rig.view.update(cx, |view, cx| view.save_shortcut(cx));
             rig.settle(cx);
 
-            assert_eq!(stores.load(Ordering::SeqCst), expected, "{case}");
+            stores.load(Ordering::SeqCst)
+        }
+
+        #[gpui::test]
+        fn stores_edited_script(cx: &mut TestAppContext) {
+            assert_eq!(stores_after_shortcut(cx, false), 1);
+        }
+
+        #[gpui::test]
+        fn stores_nothing_while_delete_prompt_shows(cx: &mut TestAppContext) {
+            assert_eq!(stores_after_shortcut(cx, true), 0);
         }
     }
 
-    #[gpui::test]
-    fn the_run_shortcut_runs_the_open_script_unless_a_prompt_is_showing(cx: &mut TestAppContext) {
-        for (delete_prompt, expected, case) in
-            [(false, 1, "no prompt"), (true, 0, "delete prompt showing")]
-        {
+    mod run_shortcut {
+        use super::*;
+
+        fn runs_after_shortcut(cx: &mut TestAppContext, delete_prompt: bool) -> usize {
             let rig = Rig::mount(cx, Store::NeverCalled);
             if delete_prompt {
                 list_of(&rig.view, cx)
@@ -611,32 +717,43 @@ mod unsaved_work {
 
             rig.view.update(cx, |view, cx| view.run_shortcut(cx));
 
-            assert_eq!(started_runs(&rig, cx), expected, "{case}");
+            started_runs(&rig, cx)
         }
-    }
 
-    fn started_runs(rig: &Rig, cx: &mut TestAppContext) -> usize {
-        console_lines(&rig.view, |tag| matches!(tag, LogTag::Run), cx)
-    }
+        #[gpui::test]
+        fn runs_open_script(cx: &mut TestAppContext) {
+            assert_eq!(runs_after_shortcut(cx, false), 1);
+        }
 
-    #[gpui::test]
-    fn a_run_asked_for_while_one_is_in_flight_is_ignored_until_it_finishes(
-        cx: &mut TestAppContext,
-    ) {
-        let rig = Rig::mount(cx, Store::NeverCalled);
+        #[gpui::test]
+        fn runs_nothing_while_delete_prompt_shows(cx: &mut TestAppContext) {
+            assert_eq!(runs_after_shortcut(cx, true), 0);
+        }
 
-        rig.view.update(cx, |view, cx| {
-            view.run_shortcut(cx);
-            view.run_shortcut(cx);
-        });
-        let while_running = started_runs(&rig, cx);
+        #[gpui::test]
+        fn ignores_run_while_in_flight(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, Store::NeverCalled);
 
-        document_of(&rig.view, cx).update(cx, |document, cx| {
-            document.apply_run_finished(Err(RepoFailure::operation("stopped")), cx);
-        });
-        rig.view.update(cx, |view, cx| view.run_shortcut(cx));
+            rig.view.update(cx, |view, cx| {
+                view.run_shortcut(cx);
+                view.run_shortcut(cx);
+            });
 
-        assert_eq!((while_running, started_runs(&rig, cx)), (1, 2));
+            assert_eq!(started_runs(&rig, cx), 1);
+        }
+
+        #[gpui::test]
+        fn accepts_run_after_finish(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, Store::NeverCalled);
+            rig.view.update(cx, |view, cx| view.run_shortcut(cx));
+            document_of(&rig.view, cx).update(cx, |document, cx| {
+                document.apply_run_finished(Err(RepoFailure::operation("stopped")), cx);
+            });
+
+            rig.view.update(cx, |view, cx| view.run_shortcut(cx));
+
+            assert_eq!(started_runs(&rig, cx), 2);
+        }
     }
 }
 
@@ -838,241 +955,194 @@ mod lifecycle {
         });
     }
 
-    #[gpui::test]
-    fn escape_closes_the_row_menu(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, ScriptReferences::default());
-        let mut vcx = rig.open_row_menu(cx);
+    mod row_menu {
+        use super::*;
 
-        vcx.simulate_keystrokes("escape");
+        #[gpui::test]
+        fn escape_closes_menu(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, ScriptReferences::default());
+            let mut vcx = rig.open_row_menu(cx);
 
-        assert!(!rig.row_menu_is_open(cx));
+            vcx.simulate_keystrokes("escape");
+
+            assert!(!rig.row_menu_is_open(cx));
+        }
+
+        #[gpui::test]
+        fn keeps_focus_moved_by_command_on_close(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, ScriptReferences::default());
+            let mut vcx = rig.open_row_menu(cx);
+            let command_focus = vcx.update(|_, cx| cx.focus_handle());
+
+            vcx.update(|window, cx| window.focus(&command_focus, cx));
+            let list = rig.view.read_with(&vcx, |view, _| view.parts().0);
+            list.update(&mut vcx, |view, cx| {
+                view.row_menu = None;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+
+            assert!(vcx.update(|window, _| command_focus.is_focused(window)));
+        }
     }
 
-    #[gpui::test]
-    fn a_menu_command_that_moves_focus_keeps_it_when_the_menu_closes(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, ScriptReferences::default());
-        let mut vcx = rig.open_row_menu(cx);
-        let command_focus = vcx.update(|_, cx| cx.focus_handle());
+    mod rename {
+        use super::*;
+        use rstest::rstest;
 
-        vcx.update(|window, cx| window.focus(&command_focus, cx));
-        let list = rig.view.read_with(&vcx, |view, _| view.parts().0);
-        list.update(&mut vcx, |view, cx| {
-            view.row_menu = None;
-            cx.notify();
-        });
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn cancel_keeps_old_name(cx: &mut TestAppContext) {
+            let uses = references(&["Greeter"], &[]);
+            let rig = Rig::mount(cx, uses.clone());
+            rig.stage(uses, cx);
 
-        assert!(vcx.update(|window, _| command_focus.is_focused(window)));
-    }
+            list_of(&rig.view, cx).update(cx, |view, cx| view.cancel_pending_rename(cx));
+            rig.settle(cx);
 
-    #[gpui::test]
-    fn a_rename_no_action_uses_applies_at_once_and_a_used_one_waits_for_confirmation(
-        cx: &mut TestAppContext,
-    ) {
-        for (uses, prompted, stored, case) in [
-            (references(&[], &[]), false, NEW_NAME, "unused"),
-            (
-                references(&["Greeter"], &[]),
-                true,
-                OLD_NAME,
-                "named by an action",
-            ),
-            (
-                references(&[], &["Picker"]),
-                true,
-                OLD_NAME,
-                "picked by a variable",
-            ),
-        ] {
+            assert_eq!(
+                (
+                    rig.prompting_rename(cx),
+                    rig.scripts.live_names(),
+                    rig.runnable(OLD_NAME)
+                ),
+                (false, vec![OLD_NAME.to_owned()], true)
+            );
+        }
+
+        #[gpui::test]
+        fn applies_immediately_when_unused(cx: &mut TestAppContext) {
+            let uses = references(&[], &[]);
             let rig = Rig::mount(cx, uses.clone());
 
             rig.stage(uses, cx);
 
             assert_eq!(
                 (rig.prompting_rename(cx), rig.scripts.live_names()),
-                (prompted, vec![stored.to_owned()]),
-                "{case}"
+                (false, vec![NEW_NAME.to_owned()])
+            );
+        }
+
+        #[rstest]
+        #[case::named_by_action(references(&["Greeter"], &[]))]
+        #[case::picked_by_variable(references(&[], &["Picker"]))]
+        fn prompts_when_used(#[case] uses: ScriptReferences) {
+            let mut cx = TestAppContext::single();
+            let cx = &mut cx;
+            let rig = Rig::mount(cx, uses.clone());
+
+            rig.stage(uses, cx);
+
+            assert_eq!(
+                (rig.prompting_rename(cx), rig.scripts.live_names()),
+                (true, vec![OLD_NAME.to_owned()])
+            );
+        }
+
+        fn confirmed(cx: &mut TestAppContext) -> Rig {
+            let uses = references(&["Greeter", "Welcomer"], &["Picker"]);
+            let rig = Rig::mount(cx, uses.clone());
+            rig.stage(uses, cx);
+
+            list_of(&rig.view, cx).update(cx, |view, cx| view.confirm_pending_rename(cx));
+            rig.settle(cx);
+            rig
+        }
+
+        #[gpui::test]
+        fn confirm_renames_everywhere(cx: &mut TestAppContext) {
+            let rig = confirmed(cx);
+
+            assert_eq!(
+                (
+                    rig.scripts.live_names(),
+                    rig.listed(cx),
+                    rig.runnable(NEW_NAME),
+                    rig.runnable(OLD_NAME),
+                ),
+                (
+                    vec![NEW_NAME.to_owned()],
+                    vec![NEW_NAME.to_owned()],
+                    true,
+                    false
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn confirm_toasts_updated_count_with_hand_check_names(cx: &mut TestAppContext) {
+            let _rig = confirmed(cx);
+
+            let raised = toasts(cx);
+
+            assert_eq!(
+                raised.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
+                vec![ToastKind::Success, ToastKind::Warn]
+            );
+            assert!(
+                raised[0].1.contains('2') && raised[1].1.contains("Picker"),
+                "{raised:?}"
             );
         }
     }
 
-    #[gpui::test]
-    fn confirming_a_staged_rename_renames_the_script_everywhere_and_reports_the_updated_actions(
-        cx: &mut TestAppContext,
-    ) {
-        let uses = references(&["Greeter", "Welcomer"], &["Picker"]);
-        let rig = Rig::mount(cx, uses.clone());
-        rig.stage(uses, cx);
+    mod delete {
+        use super::*;
 
-        list_of(&rig.view, cx).update(cx, |view, cx| view.confirm_pending_rename(cx));
-        rig.settle(cx);
+        #[gpui::test]
+        fn prompt_names_every_referrer(cx: &mut TestAppContext) {
+            let rig = Rig::mount(cx, references(&["Greeter", "Welcomer"], &["Picker"]));
+            let id = rig.id;
 
-        let raised = toasts(cx);
-        assert_eq!(
-            (
-                rig.scripts.live_names(),
-                rig.listed(cx),
-                rig.runnable(NEW_NAME),
-                rig.runnable(OLD_NAME),
-                raised.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(),
-            ),
-            (
-                vec![NEW_NAME.to_owned()],
-                vec![NEW_NAME.to_owned()],
-                true,
-                false,
-                vec![ToastKind::Success, ToastKind::Warn],
-            )
-        );
-        assert!(
-            raised[0].1.contains('2') && raised[1].1.contains("Picker"),
-            "{raised:?}"
-        );
-    }
+            list_of(&rig.view, cx).update(cx, |view, cx| view.request_delete(id, cx));
+            rig.settle(cx);
 
-    #[gpui::test]
-    fn cancelling_a_staged_rename_keeps_the_old_name(cx: &mut TestAppContext) {
-        let uses = references(&["Greeter"], &[]);
-        let rig = Rig::mount(cx, uses.clone());
-        rig.stage(uses, cx);
-
-        list_of(&rig.view, cx).update(cx, |view, cx| view.cancel_pending_rename(cx));
-        rig.settle(cx);
-
-        assert_eq!(
-            (
-                rig.prompting_rename(cx),
-                rig.scripts.live_names(),
-                rig.runnable(OLD_NAME)
-            ),
-            (false, vec![OLD_NAME.to_owned()], true)
-        );
-    }
-
-    #[gpui::test]
-    fn the_delete_prompt_names_every_action_that_uses_the_script(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, references(&["Greeter", "Welcomer"], &["Picker"]));
-        let id = rig.id;
-
-        list_of(&rig.view, cx).update(cx, |view, cx| view.request_delete(id, cx));
-        rig.settle(cx);
-
-        let hint = list_of(&rig.view, cx)
-            .read_with(cx, |view, _| delete_hint(view.delete_referrers.as_ref()));
-        for name in ["Greeter", "Welcomer", "Picker"] {
-            assert!(hint.contains(name), "{name} missing from {hint:?}");
+            let hint = list_of(&rig.view, cx)
+                .read_with(cx, |view, _| delete_hint(view.delete_referrers.as_ref()));
+            for name in ["Greeter", "Welcomer", "Picker"] {
+                assert!(hint.contains(name), "{name} missing from {hint:?}");
+            }
         }
-    }
 
-    #[gpui::test]
-    fn deleting_archives_the_script_out_of_reach_and_undo_brings_it_back(cx: &mut TestAppContext) {
-        let rig = Rig::mount(cx, ScriptReferences::default());
-        let id = rig.id;
-        list_of(&rig.view, cx).update(cx, |view, cx| view.request_delete(id, cx));
-        rig.settle(cx);
+        fn deleted(cx: &mut TestAppContext) -> Rig {
+            let rig = Rig::mount(cx, ScriptReferences::default());
+            let id = rig.id;
+            list_of(&rig.view, cx).update(cx, |view, cx| view.request_delete(id, cx));
+            rig.settle(cx);
 
-        list_of(&rig.view, cx).update(cx, |view, cx| view.confirm_delete(cx));
-        rig.settle(cx);
-        let deleted = (
-            rig.scripts.archived_ids(),
-            rig.listed(cx),
-            rig.runnable(OLD_NAME),
-        );
-        press_undo(cx);
-        rig.settle(cx);
-        let undone = (
-            rig.scripts.archived_ids(),
-            rig.listed(cx),
-            rig.runnable(OLD_NAME),
-        );
+            list_of(&rig.view, cx).update(cx, |view, cx| view.confirm_delete(cx));
+            rig.settle(cx);
+            rig
+        }
 
-        assert_eq!(
-            (deleted, undone),
-            (
-                (vec![id], Vec::new(), false),
+        #[gpui::test]
+        fn archives_script_out_of_reach(cx: &mut TestAppContext) {
+            let rig = deleted(cx);
+
+            assert_eq!(
+                (
+                    rig.scripts.archived_ids(),
+                    rig.listed(cx),
+                    rig.runnable(OLD_NAME)
+                ),
+                (vec![rig.id], Vec::new(), false)
+            );
+        }
+
+        #[gpui::test]
+        fn undo_restores_script(cx: &mut TestAppContext) {
+            let rig = deleted(cx);
+
+            press_undo(cx);
+            rig.settle(cx);
+
+            assert_eq!(
+                (
+                    rig.scripts.archived_ids(),
+                    rig.listed(cx),
+                    rig.runnable(OLD_NAME)
+                ),
                 (Vec::new(), vec![OLD_NAME.to_owned()], true)
-            )
-        );
-    }
-}
-
-fn rejection(kind: VariantKind, raw: &str, language: forge_storage::Language) -> String {
-    crate::test_support::install_language(language);
-    without_isolates(
-        &parse_input_to_variant("amount", kind, raw)
-            .unwrap_err()
-            .user_message(),
-    )
-}
-
-fn without_isolates(text: &str) -> String {
-    text.replace(crate::test_support::FORMAT_ISOLATES, "")
-}
-
-#[test]
-fn a_rejected_script_input_reads_in_the_active_language() {
-    use forge_storage::Language::{En, Uk};
-
-    for (kind, raw, en, uk) in [
-        (
-            VariantKind::Int,
-            "x",
-            "`amount` must be an integer".to_owned(),
-            "`amount` має бути цілим числом".to_owned(),
-        ),
-        (
-            VariantKind::Float,
-            "x",
-            "`amount` must be a number".to_owned(),
-            "`amount` має бути числом".to_owned(),
-        ),
-        (
-            VariantKind::Bool,
-            "x",
-            "`amount` must be `true` or `false`".to_owned(),
-            "`amount` має бути `true` або `false`".to_owned(),
-        ),
-        (
-            VariantKind::Datetime,
-            "x",
-            format!("`amount` must be an RFC3339 timestamp, e.g. `{DATETIME_INPUT_EXAMPLE}`"),
-            format!(
-                "`amount` має бути часовою позначкою RFC3339, наприклад `{DATETIME_INPUT_EXAMPLE}`"
-            ),
-        ),
-        (
-            VariantKind::Array,
-            "{}",
-            format!("`amount` must be a JSON array, e.g. `{ARRAY_INPUT_EXAMPLE}`"),
-            format!("`amount` має бути масивом JSON, наприклад `{ARRAY_INPUT_EXAMPLE}`"),
-        ),
-        (
-            VariantKind::Object,
-            "x",
-            format!("`amount` must be a JSON object, e.g. `{OBJECT_INPUT_EXAMPLE}`"),
-            format!("`amount` має бути об'єктом JSON, наприклад `{OBJECT_INPUT_EXAMPLE}`"),
-        ),
-    ] {
-        assert_eq!(rejection(kind, raw, En), en, "{kind:?} en");
-        assert_eq!(rejection(kind, raw, Uk), uk, "{kind:?} uk");
-    }
-}
-
-#[test]
-fn an_invalid_input_reason_is_shown_unchanged_in_either_language() {
-    for language in [forge_storage::Language::En, forge_storage::Language::Uk] {
-        crate::test_support::install_language(language);
-
-        let shown = ScriptInputRejection::new(
-            "amount",
-            ScriptInputReason::Invalid("float is not finite".to_owned()),
-        )
-        .user_message();
-
-        assert_eq!(
-            without_isolates(&shown),
-            "`amount`: float is not finite",
-            "{language:?}"
-        );
+            );
+        }
     }
 }

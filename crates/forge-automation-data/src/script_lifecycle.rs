@@ -187,59 +187,70 @@ mod tests {
         text.replace(crate::test_support::FORMAT_ISOLATES, "")
     }
 
-    #[test]
-    fn the_delete_hint_lists_each_kind_of_referrer_with_its_count() {
-        install_language(Language::En);
-        let archive_note =
-            "Their steps fail until the script is restored. You can undo right after deleting.";
-        for (references, expected) in [
-            (None, "Checking which actions use this script...".to_owned()),
-            (
-                Some(uses(&[], &[])),
-                "No action uses this script. It moves to the archive, and you can undo right after deleting."
-                    .to_owned(),
-            ),
-            (
-                Some(uses(&["Greeter"], &[])),
-                format!("Used by 1 action: Greeter. {archive_note}"),
-            ),
-            (
-                Some(uses(&["Greeter", "Welcomer"], &["Picker"])),
-                format!(
-                    "Used by 2 actions: Greeter, Welcomer. 1 action may pick it through a variable: Picker. {archive_note}"
-                ),
-            ),
-            (
-                Some(uses(&[], &["Picker", "Chooser"])),
-                format!(
-                    "2 actions may pick it through a variable: Picker, Chooser. {archive_note}"
-                ),
-            ),
-        ] {
+    const ARCHIVE_NOTE: &str =
+        "Their steps fail until the script is restored. You can undo right after deleting.";
+
+    mod delete_hint {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::loading(None, "Checking which actions use this script...".to_owned())]
+        #[case::unused(
+            Some(uses(&[], &[])),
+            "No action uses this script. It moves to the archive, and you can undo right after deleting."
+                .to_owned()
+        )]
+        #[case::one_literal(
+            Some(uses(&["Greeter"], &[])),
+            format!("Used by 1 action: Greeter. {ARCHIVE_NOTE}")
+        )]
+        #[case::mixed_referrers(
+            Some(uses(&["Greeter", "Welcomer"], &["Picker"])),
+            format!(
+                "Used by 2 actions: Greeter, Welcomer. 1 action may pick it through a variable: Picker. {ARCHIVE_NOTE}"
+            )
+        )]
+        #[case::templated_only(
+            Some(uses(&[], &["Picker", "Chooser"])),
+            format!("2 actions may pick it through a variable: Picker, Chooser. {ARCHIVE_NOTE}")
+        )]
+        fn lists_referrers_with_counts(
+            #[case] references: Option<ScriptReferences>,
+            #[case] expected: String,
+        ) {
+            install_language(Language::En);
+
             assert_eq!(plain(delete_hint(references.as_ref())), expected);
         }
     }
 
-    #[test]
-    fn the_rename_hint_says_which_actions_follow_the_new_name_and_which_need_a_hand_check() {
-        install_language(Language::En);
-        for (references, expected) in [
-            (uses(&[], &[]), "No action names this script directly.".to_owned()),
-            (
-                uses(&["Greeter", "Welcomer"], &[]),
-                "2 actions will be updated to the new name: Greeter, Welcomer.".to_owned(),
-            ),
-            (
-                uses(&[], &["Picker"]),
-                "No action names this script directly. Check 1 action by hand - it picks the script through a variable and will not be updated: Picker."
-                    .to_owned(),
-            ),
-            (
-                uses(&["Greeter"], &["Picker", "Chooser"]),
-                "1 action will be updated to the new name: Greeter. Check 2 actions by hand - they pick the script through a variable and will not be updated: Picker, Chooser."
-                    .to_owned(),
-            ),
-        ] {
+    mod rename_hint {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::unused(uses(&[], &[]), "No action names this script directly.")]
+        #[case::literal_only(
+            uses(&["Greeter", "Welcomer"], &[]),
+            "2 actions will be updated to the new name: Greeter, Welcomer."
+        )]
+        #[case::templated_only(
+            uses(&[], &["Picker"]),
+            "No action names this script directly. Check 1 action by hand - it picks the script through a variable and will not be updated: Picker."
+        )]
+        #[case::mixed_referrers(
+            uses(&["Greeter"], &["Picker", "Chooser"]),
+            "1 action will be updated to the new name: Greeter. Check 2 actions by hand - they pick the script through a variable and will not be updated: Picker, Chooser."
+        )]
+        fn separates_followers_from_hand_checks(
+            #[case] references: ScriptReferences,
+            #[case] expected: &str,
+        ) {
+            install_language(Language::En);
+
             assert_eq!(plain(rename_hint(&references)), expected);
         }
     }

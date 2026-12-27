@@ -787,85 +787,156 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn arrows_walk_the_script_list_in_the_order_it_renders_under_any_search(
-        cx: &mut TestAppContext,
-    ) {
-        for (query, expected) in [
-            ("", vec!["beta", "alpha", "zeta", "gamma"]),
-            ("et", vec!["beta", "zeta"]),
-            ("alpha", vec!["alpha"]),
-            ("gamma", vec!["gamma"]),
-        ] {
+    mod list_keys {
+        use super::*;
+        use rstest::rstest;
+
+        #[gpui::test]
+        fn enter_opens_same_script_as_click(cx: &mut TestAppContext) {
+            let mut by_key = Rig::mount(cx);
+            by_key.climb_to_the_top();
+            by_key.press("down enter");
+
+            let mut by_mouse = Rig::mount(cx);
+            by_mouse.click_row(1);
+
+            assert_eq!(by_key.opened().as_deref(), Some("alpha"));
+            assert_eq!(by_mouse.opened().as_deref(), Some("alpha"));
+        }
+
+        #[gpui::test]
+        fn inline_rename_silences_list_keys(cx: &mut TestAppContext) {
             let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            let renamed = rig.id_of("gamma");
+            rig.list.update_in(&mut rig.vcx, |view, window, cx| {
+                view.start_rename(renamed, window, cx);
+                view.step_list(ListStep::Next, cx);
+                view.activate_list(window, cx);
+            });
+            rig.settle();
+
+            assert_eq!(rig.cursor().as_deref(), Some("beta"));
+            assert_eq!(rig.selected().as_deref(), Some("zeta"));
+        }
+
+        #[gpui::test]
+        fn new_script_moves_cursor_to_selection(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            let opened_before = rig.list.read_with(&rig.vcx, |view, _| view.selected);
+
+            rig.view
+                .update(&mut rig.vcx, |view, cx| view.new_script(cx));
+            rig.settle();
+
+            let (selected, on_it) = rig.list.read_with(&rig.vcx, |view, _| {
+                let selected = view.selected.unwrap();
+                (selected, view.list_keys.is_at(&selected))
+            });
+            assert_ne!(Some(selected), opened_before);
+            assert!(on_it);
+        }
+
+        #[gpui::test]
+        fn hidden_cursor_row_steps_from_visible_selection(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            rig.press("down");
+            assert_eq!(rig.cursor().as_deref(), Some("alpha"));
+
+            rig.search("et");
+            rig.press("up");
+
+            assert_eq!(rig.cursor().as_deref(), Some("beta"));
+        }
+
+        #[gpui::test]
+        fn row_menu_swallows_list_keys(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            let target = rig.id_of("alpha");
+            rig.list.update(&mut rig.vcx, |view, cx| {
+                view.open_row_menu(target, gpui::Point::default(), cx)
+            });
+            rig.settle();
+
+            rig.press("down enter");
+
+            assert_eq!(rig.cursor().as_deref(), Some("beta"));
+            assert_eq!(rig.selected().as_deref(), Some("zeta"));
+        }
+
+        #[rstest]
+        #[case::no_query("", &["beta", "alpha", "zeta", "gamma"])]
+        #[case::partial("et", &["beta", "zeta"])]
+        #[case::alpha("alpha", &["alpha"])]
+        #[case::gamma("gamma", &["gamma"])]
+        fn arrows_walk_rendered_order(#[case] query: &str, #[case] expected: &[&str]) {
+            let mut cx = TestAppContext::single();
+            let mut rig = Rig::mount(&mut cx);
             rig.search(query);
 
-            assert_eq!(rig.keyboard_walk(), expected, "keys under {query:?}");
-            assert_eq!(rig.clicked_walk(), expected, "rendered under {query:?}");
+            assert_eq!(rig.keyboard_walk(), expected);
         }
-    }
 
-    #[gpui::test]
-    fn enter_on_the_cursor_row_opens_the_script_a_click_on_that_row_opens(cx: &mut TestAppContext) {
-        let mut by_key = Rig::mount(cx);
-        by_key.climb_to_the_top();
-        by_key.press("down enter");
+        #[rstest]
+        #[case::no_query("", &["beta", "alpha", "zeta", "gamma"])]
+        #[case::partial("et", &["beta", "zeta"])]
+        #[case::alpha("alpha", &["alpha"])]
+        #[case::gamma("gamma", &["gamma"])]
+        fn rows_render_linked_scripts_first(#[case] query: &str, #[case] expected: &[&str]) {
+            let mut cx = TestAppContext::single();
+            let mut rig = Rig::mount(&mut cx);
+            rig.search(query);
 
-        let mut by_mouse = Rig::mount(cx);
-        by_mouse.click_row(1);
+            assert_eq!(rig.clicked_walk(), expected);
+        }
 
-        assert_eq!(by_key.opened().as_deref(), Some("alpha"));
-        assert_eq!(by_mouse.opened().as_deref(), Some("alpha"));
-    }
-
-    #[gpui::test]
-    fn a_search_that_hides_the_cursor_row_takes_the_cursor_with_it(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.climb_to_the_top();
-        rig.press("down");
-        assert_eq!(rig.cursor().as_deref(), Some("alpha"));
-
-        rig.search("gamma");
-        rig.press("enter");
-        assert_eq!(rig.selected().as_deref(), Some("zeta"));
-
-        rig.press("down");
-        assert_eq!(rig.cursor().as_deref(), Some("gamma"));
-    }
-
-    #[gpui::test]
-    fn an_inline_rename_silences_the_list_keys(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.climb_to_the_top();
-        let renamed = rig.id_of("gamma");
-        rig.list.update_in(&mut rig.vcx, |view, window, cx| {
-            view.start_rename(renamed, window, cx);
-            view.step_list(ListStep::Next, cx);
-            view.activate_list(window, cx);
-        });
-        rig.settle();
-
-        assert_eq!(rig.cursor().as_deref(), Some("beta"));
-        assert_eq!(rig.selected().as_deref(), Some("zeta"));
-    }
-
-    #[gpui::test]
-    fn a_click_puts_the_arrows_on_the_clicked_row_open_or_not(cx: &mut TestAppContext) {
-        for (clicked, next) in [(1, "zeta"), (2, "gamma")] {
+        #[gpui::test]
+        fn enter_keeps_selection_after_search_hides_cursor_row(cx: &mut TestAppContext) {
             let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            rig.press("down");
+
+            rig.search("gamma");
+            rig.press("enter");
+
+            assert_eq!(rig.selected().as_deref(), Some("zeta"));
+        }
+
+        #[gpui::test]
+        fn down_lands_on_visible_row_after_search_hides_cursor_row(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.climb_to_the_top();
+            rig.press("down");
+
+            rig.search("gamma");
+            rig.press("down");
+
+            assert_eq!(rig.cursor().as_deref(), Some("gamma"));
+        }
+
+        #[rstest]
+        #[case::other_row(1, "zeta")]
+        #[case::opened_row(2, "gamma")]
+        fn click_moves_cursor_to_clicked_row(#[case] clicked: usize, #[case] next: &str) {
+            let mut cx = TestAppContext::single();
+            let mut rig = Rig::mount(&mut cx);
             rig.climb_to_the_top();
 
             rig.click_row(clicked);
             rig.press("down");
 
-            assert_eq!(rig.cursor().as_deref(), Some(next), "row {clicked}");
+            assert_eq!(rig.cursor().as_deref(), Some(next));
         }
-    }
 
-    #[gpui::test]
-    fn enter_after_a_click_keeps_the_clicked_row_open_or_not(cx: &mut TestAppContext) {
-        for (clicked, name) in [(1, "alpha"), (2, "zeta")] {
-            let mut rig = Rig::mount(cx);
+        #[rstest]
+        #[case::other_row(1, "alpha")]
+        #[case::opened_row(2, "zeta")]
+        fn enter_after_click_opens_clicked_row(#[case] clicked: usize, #[case] name: &str) {
+            let mut cx = TestAppContext::single();
+            let mut rig = Rig::mount(&mut cx);
             rig.climb_to_the_top();
 
             rig.click_row(clicked);
@@ -875,106 +946,76 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_new_script_takes_the_cursor_with_the_selection(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.climb_to_the_top();
-        let opened_before = rig.list.read_with(&rig.vcx, |view, _| view.selected);
+    mod discard_prompt {
+        use super::*;
 
-        rig.view
-            .update(&mut rig.vcx, |view, cx| view.new_script(cx));
-        rig.settle();
+        #[gpui::test]
+        fn click_with_unsaved_edits_holds_cursor_until_answered(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.click_row(2);
+            rig.edit_open_script();
 
-        let (selected, on_it) = rig.list.read_with(&rig.vcx, |view, _| {
-            let selected = view.selected.unwrap();
-            (selected, view.list_keys.is_at(&selected))
-        });
-        assert_ne!(Some(selected), opened_before);
-        assert!(on_it);
-    }
+            rig.click_row(0);
 
-    #[gpui::test]
-    fn a_hidden_cursor_row_hands_the_arrows_to_the_visible_selection(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.climb_to_the_top();
-        rig.press("down");
-        assert_eq!(rig.cursor().as_deref(), Some("alpha"));
+            assert!(rig.discard_prompted());
+            assert_eq!(rig.cursor().as_deref(), Some("zeta"));
+        }
 
-        rig.search("et");
-        rig.press("up");
+        #[gpui::test]
+        fn swallows_arrows(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.click_row(2);
+            rig.edit_open_script();
+            rig.click_row(0);
 
-        assert_eq!(rig.cursor().as_deref(), Some("beta"));
-    }
+            rig.press("down");
 
-    #[gpui::test]
-    fn an_open_row_menu_keeps_arrows_and_enter_from_the_list(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.climb_to_the_top();
-        let target = rig.id_of("alpha");
-        rig.list.update(&mut rig.vcx, |view, cx| {
-            view.open_row_menu(target, gpui::Point::default(), cx)
-        });
-        rig.settle();
+            assert_eq!(rig.cursor().as_deref(), Some("zeta"));
+        }
 
-        rig.press("down enter");
+        #[gpui::test]
+        fn discard_moves_cursor_to_clicked_row(cx: &mut TestAppContext) {
+            let mut rig = Rig::mount(cx);
+            rig.click_row(2);
+            rig.edit_open_script();
+            rig.click_row(0);
 
-        assert_eq!(rig.cursor().as_deref(), Some("beta"));
-        assert_eq!(rig.selected().as_deref(), Some("zeta"));
-    }
+            rig.press("enter");
 
-    #[gpui::test]
-    fn a_click_on_another_row_with_unsaved_edits_waits_for_the_prompt_to_move_the_cursor(
-        cx: &mut TestAppContext,
-    ) {
-        let mut rig = Rig::mount(cx);
-        rig.click_row(2);
-        rig.edit_open_script();
+            assert_eq!(rig.opened().as_deref(), Some("beta"));
+            assert_eq!(rig.cursor().as_deref(), Some("beta"));
+        }
 
-        rig.click_row(0);
+        fn prompted_after_editing(cx: &mut TestAppContext) -> Rig {
+            let mut rig = Rig::mount(cx);
+            rig.click_row(2);
+            rig.edit_open_script();
+            rig.click_row(0);
+            rig
+        }
 
-        assert!(rig.discard_prompted());
-        assert_eq!(rig.cursor().as_deref(), Some("zeta"));
-    }
+        #[gpui::test]
+        fn cancel_keeps_open_script(cx: &mut TestAppContext) {
+            let mut rig = prompted_after_editing(cx);
 
-    #[gpui::test]
-    fn the_discard_prompt_keeps_the_arrows_from_the_list(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.click_row(2);
-        rig.edit_open_script();
-        rig.click_row(0);
+            rig.press("escape");
 
-        rig.press("down");
+            assert_eq!(
+                (rig.discard_prompted(), rig.opened().as_deref()),
+                (false, Some("zeta"))
+            );
+        }
 
-        assert_eq!(rig.cursor().as_deref(), Some("zeta"));
-    }
+        #[gpui::test]
+        fn cancel_keeps_cursor_on_open_script(cx: &mut TestAppContext) {
+            let mut rig = prompted_after_editing(cx);
+            rig.press("escape");
+            rig.vcx.update(|_, _| {});
+            rig.vcx.run_until_parked();
 
-    #[gpui::test]
-    fn cancelling_the_discard_prompt_leaves_the_arrows_on_the_open_script(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.click_row(2);
-        rig.edit_open_script();
-        rig.click_row(0);
+            rig.press("down");
 
-        rig.press("escape");
-        assert!(!rig.discard_prompted());
-        assert_eq!(rig.opened().as_deref(), Some("zeta"));
-
-        rig.vcx.update(|_, _| {});
-        rig.vcx.run_until_parked();
-        rig.press("down");
-        assert_eq!(rig.cursor().as_deref(), Some("gamma"));
-    }
-
-    #[gpui::test]
-    fn discarding_at_the_prompt_moves_the_cursor_to_the_clicked_row(cx: &mut TestAppContext) {
-        let mut rig = Rig::mount(cx);
-        rig.click_row(2);
-        rig.edit_open_script();
-        rig.click_row(0);
-
-        rig.press("enter");
-
-        assert_eq!(rig.opened().as_deref(), Some("beta"));
-        assert_eq!(rig.cursor().as_deref(), Some("beta"));
+            assert_eq!(rig.cursor().as_deref(), Some("gamma"));
+        }
     }
 }

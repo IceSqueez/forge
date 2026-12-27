@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
+use crate::common::run_chain;
+
 use forge_bus::DateNamesHandle;
 use forge_engine::{ChainEngine, ConditionGate, EngineTunables};
 use forge_registry::{CancelSignal, SubActionRegistry};
 use forge_steps::CoreTimeFormatRunner;
-use forge_types::{ArgStack, EventId, NamesLanguage, SubActionConfig, SubActionStep, Variant};
+use forge_types::{ArgStack, NamesLanguage, SubActionConfig, SubActionStep, Variant};
 use time::{Date, Month, OffsetDateTime};
 
 const ROUNDS: usize = 500;
@@ -59,14 +61,13 @@ fn format_step() -> SubActionStep {
 }
 
 async fn month_name(engine: &Arc<ChainEngine>) -> String {
-    let run = engine
-        .run_sequential(
-            &[format_step()],
-            &ArgStack::new(),
-            EventId::new(),
-            &CancelSignal::new(),
-        )
-        .await;
+    let run = run_chain(
+        engine,
+        &[format_step()],
+        &ArgStack::new(),
+        &CancelSignal::new(),
+    )
+    .await;
     run.arg_stack
         .get("time.formatted")
         .and_then(Variant::as_str)

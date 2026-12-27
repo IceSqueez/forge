@@ -1,13 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-use crate::common::run_top;
+use crate::common::{run_chain, run_top};
 use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use forge_engine::{ChainEngine, ChainRun, ConditionGate, EngineTunables};
+use forge_engine::{ChainEngine, ConditionGate, EngineTunables};
 use forge_registry::{
-    CancelSignal, ChainSignal, FormField, RegistryError, RunContext, StepCatalogEntry,
-    SubActionCategory, SubActionRegistry, SubActionRunner,
+    CancelSignal, ChainSignal, ChildChainOutcome, FormField, RegistryError, RunContext,
+    StepCatalogEntry, SubActionCategory, SubActionRegistry, SubActionRunner,
 };
 use forge_steps::{
     CoreArgsSetRunner, CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner,
@@ -175,17 +175,20 @@ fn foreach_cfg() -> SubActionConfig {
     c
 }
 
-async fn run_loop(engine: &Arc<ChainEngine>, cfg: SubActionConfig, items: usize) -> ChainRun {
+async fn run_loop(
+    engine: &Arc<ChainEngine>,
+    cfg: SubActionConfig,
+    items: usize,
+) -> ChildChainOutcome {
     let items = (0..items as i64).map(Variant::Int).collect();
     let stack = ArgStack::new().set("items".to_owned(), Variant::Array(items));
-    engine
-        .run_sequential(
-            &[step("core.logic.loop", cfg)],
-            &stack,
-            EventId::new(),
-            &CancelSignal::new(),
-        )
-        .await
+    run_chain(
+        engine,
+        &[step("core.logic.loop", cfg)],
+        &stack,
+        &CancelSignal::new(),
+    )
+    .await
 }
 
 fn summary_rows(tel: &[SubActionTelemetry]) -> Vec<(String, bool)> {

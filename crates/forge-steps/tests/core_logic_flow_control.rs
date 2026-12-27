@@ -1,13 +1,15 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
-use crate::common::run_top;
 use crate::common::runners::{CancelsItsRunRunner, always_failing_runner};
+use crate::common::{run_chain, run_top};
 use forge_events::test_support::NullPublisher;
 use forge_test_support::{args_set, case, chain_step, if_cfg, inline, loop_cfg, step, switch_cfg};
 use forge_test_support::{code_of, detail_of, message_of};
 use std::sync::Arc;
 
-use forge_engine::{ChainEngine, ChainRun, ConditionGate, EngineTunables};
-use forge_registry::{CancelSignal, ChainSignal, RunContext, SubActionRegistry, SubActionRunner};
+use forge_engine::{ChainEngine, ConditionGate, EngineTunables};
+use forge_registry::{
+    CancelSignal, ChainSignal, ChildChainOutcome, RunContext, SubActionRegistry, SubActionRunner,
+};
 use forge_steps::{
     CoreArgsSetRunner, CoreLogicBreakLoopRunner, CoreLogicContinueLoopRunner,
     CoreLogicIfThenElseRunner, CoreLogicLoopRunner, CoreLogicStopRunner, CoreLogicSwitchCaseRunner,
@@ -67,13 +69,11 @@ async fn run_with(
     engine: &Arc<ChainEngine>,
     steps: Vec<SubActionStep>,
     args: &[(&str, &str)],
-) -> ChainRun {
+) -> ChildChainOutcome {
     let stack = args.iter().fold(ArgStack::new(), |acc, (k, v)| {
         acc.set((*k).to_owned(), text(v))
     });
-    engine
-        .run_sequential(&steps, &stack, EventId::new(), &CancelSignal::new())
-        .await
+    run_chain(engine, &steps, &stack, &CancelSignal::new()).await
 }
 
 const INJECTION: &str = r#"a" == "a" || ""#;
@@ -97,12 +97,14 @@ fn foreach_cfg(body: Variant) -> SubActionConfig {
     c
 }
 
-async fn run_foreach(engine: &Arc<ChainEngine>, len: usize, steps: Vec<SubActionStep>) -> ChainRun {
+async fn run_foreach(
+    engine: &Arc<ChainEngine>,
+    len: usize,
+    steps: Vec<SubActionStep>,
+) -> ChildChainOutcome {
     let items = (0..len as i64).map(Variant::Int).collect();
     let stack = ArgStack::new().set("items".to_owned(), Variant::Array(items));
-    engine
-        .run_sequential(&steps, &stack, EventId::new(), &CancelSignal::new())
-        .await
+    run_chain(engine, &steps, &stack, &CancelSignal::new()).await
 }
 
 const CANCELLED_CODE: &str = "core.action_run_cancelled";
@@ -141,15 +143,13 @@ fn cancelled_child(composite: Composite, after_cancel: Vec<Variant>) -> SubActio
 async fn run_cancellable(
     engine: &Arc<ChainEngine>,
     steps: Vec<SubActionStep>,
-) -> (ChainRun, CancelSignal) {
+) -> (ChildChainOutcome, CancelSignal) {
     let cancel = CancelSignal::new();
-    let run = engine
-        .run_sequential(&steps, &ArgStack::new(), EventId::new(), &cancel)
-        .await;
+    let run = run_chain(engine, &steps, &ArgStack::new(), &cancel).await;
     (run, cancel)
 }
 
-fn top_level_outcome(run: &ChainRun) -> &SubActionOutcome {
+fn top_level_outcome(run: &ChildChainOutcome) -> &SubActionOutcome {
     &run.telemetry
         .iter()
         .find(|telemetry| !telemetry.is_nested())
@@ -670,14 +670,13 @@ mod foreach {
         let stack = ArgStack::new()
             .set("items".to_owned(), items)
             .set("seen".to_owned(), text(""));
-        let run = eng
-            .run_sequential(
-                &[step("core.logic.loop", foreach_cfg(body))],
-                &stack,
-                EventId::new(),
-                &CancelSignal::new(),
-            )
-            .await;
+        let run = run_chain(
+            &eng,
+            &[step("core.logic.loop", foreach_cfg(body))],
+            &stack,
+            &CancelSignal::new(),
+        )
+        .await;
 
         assert_eq!(run.arg_stack.get("seen"), Some(&text("abc")));
     }

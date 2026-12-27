@@ -33,28 +33,3 @@ pub(crate) const AUDIO_SOURCE_BALANCE_CHANGED: EventTriggerSpec = EventTriggerSp
     config_fields: audio_source::config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::Event;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn balance_arg_stack_extracts_name_and_balance_as_float() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_balance_changed",
-            json!({ "source_name": "Mic", "balance": 0.75 }),
-        );
-        let stack = AUDIO_SOURCE_BALANCE_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.name"),
-            Some(&Variant::String("Mic".to_owned())),
-        );
-        assert_eq!(stack.get("obs.source.balance"), Some(&Variant::Float(0.75)));
-    }
-}

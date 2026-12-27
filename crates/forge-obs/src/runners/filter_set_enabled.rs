@@ -104,11 +104,15 @@ mod tests {
     use super::*;
     use crate::runners::test_support::{RecordingSink, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
+    #[rstest]
+    #[case::enabled(true)]
+    #[case::disabled(false)]
     #[tokio::test]
-    async fn execute_forwards_the_interpolated_source_filter_and_enabled_flag() {
-        for enabled in [true, false] {
+    async fn execute_forwards_interpolated_names_and_flag(#[case] enabled: bool) {
+        {
             let sink = RecordingSink::new();
             let runner = FilterSetEnabledRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
             let stack = ArgStack::new().set("cam".to_owned(), Variant::String("Webcam".to_owned()));

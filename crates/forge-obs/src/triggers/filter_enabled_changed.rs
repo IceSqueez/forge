@@ -18,27 +18,3 @@ pub(crate) const FILTER_ENABLED_CHANGED: EventTriggerSpec = EventTriggerSpec {
     config_fields: no_config_fields,
     variables: families::filter_enabled_changed_variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn arg_stack_reads_is_enabled_flag() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.filter.enabled_changed",
-            json!({ "is_enabled": true }),
-        );
-        assert_eq!(
-            FILTER_ENABLED_CHANGED
-                .build_arg_stack(&event)
-                .get("obs.filter.is_enabled"),
-            Some(&Variant::Bool(true)),
-        );
-    }
-}

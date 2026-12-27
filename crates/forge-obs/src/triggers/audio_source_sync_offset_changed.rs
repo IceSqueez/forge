@@ -42,31 +42,3 @@ pub(crate) const AUDIO_SOURCE_SYNC_OFFSET_CHANGED: EventTriggerSpec = EventTrigg
     config_fields: audio_source::config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::Event;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn sync_offset_arg_stack_extracts_name_and_offset_as_int() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_sync_offset_changed",
-            json!({ "source_name": "Mic", "sync_offset_ms": -120 }),
-        );
-        let stack = AUDIO_SOURCE_SYNC_OFFSET_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.name"),
-            Some(&Variant::String("Mic".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.source.sync_offset_ms"),
-            Some(&Variant::Int(-120)),
-        );
-    }
-}

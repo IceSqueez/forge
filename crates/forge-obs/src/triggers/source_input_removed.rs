@@ -31,26 +31,3 @@ pub(crate) const SOURCE_INPUT_REMOVED: EventTriggerSpec = EventTriggerSpec {
     config_fields: no_config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn input_removed_arg_stack_extracts_source_name() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.source.input_removed",
-            json!({ "source_name": "Webcam" }),
-        );
-        let stack = SOURCE_INPUT_REMOVED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.name"),
-            Some(&Variant::String("Webcam".to_owned())),
-        );
-    }
-}

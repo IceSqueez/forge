@@ -525,6 +525,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
+    use rstest::rstest;
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -663,26 +664,35 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(OBS_MESSAGES.en_ftl);
-        let uk = ftl_variables(OBS_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(OBS_MESSAGES.codes.contains(code), "{code} not catalogued");
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn codes_are_catalogued() {
+            for message in every_constructor() {
+                let code = message.code();
+                assert!(OBS_MESSAGES.codes.contains(code), "{code} not catalogued");
+            }
+        }
+
+        #[rstest]
+        #[case::english(OBS_MESSAGES.en_ftl)]
+        #[case::ukrainian(OBS_MESSAGES.uk_ftl)]
+        fn pass_variables_ftl_uses(#[case] ftl: &str) {
+            let declared = ftl_variables(ftl);
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+                let used = declared
                     .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+                    .unwrap_or_else(|| panic!("{code} missing"));
+                assert_eq!(used, &passed, "{code}");
             }
         }
     }
 
     #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
+    fn every_catalogued_code_has_constructor() {
         let produced: BTreeSet<MessageCode> = every_constructor()
             .iter()
             .map(|m| m.code().clone())
@@ -697,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
+    fn ukrainian_declares_english_messages_and_variables() {
         assert_eq!(
             ftl_variables(OBS_MESSAGES.en_ftl),
             ftl_variables(OBS_MESSAGES.uk_ftl)
@@ -705,7 +715,7 @@ mod tests {
     }
 
     #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
+    fn request_rejected_carries_cause_as_detail_not_argument() {
         let failure = request_rejected("SetInputVolume", "ResourceNotFound: no such input");
 
         assert_eq!(

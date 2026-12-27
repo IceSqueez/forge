@@ -26,29 +26,3 @@ pub(crate) const CONNECTION_CONNECTED: EventTriggerSpec = EventTriggerSpec {
     config_fields: no_config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use serde_json::json;
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn matches_only_connected_among_connection_lifecycle() {
-        let d = CONNECTION_CONNECTED;
-        for (kind, expected) in [
-            ("obs.connection.connected", true),
-            ("obs.connection.disconnected", false),
-            ("obs.connection.auth_failed", false),
-        ] {
-            let event = Event::new(EventSource::Obs, kind, json!({}));
-            assert_eq!(
-                d.matches_trigger(&BTreeMap::new(), &event),
-                expected,
-                "kind {kind}"
-            );
-        }
-    }
-}

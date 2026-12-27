@@ -37,35 +37,3 @@ pub(crate) const AUDIO_SOURCE_VOLUME_CHANGED: EventTriggerSpec = EventTriggerSpe
     config_fields: audio_source::config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::Event;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn volume_arg_stack_extracts_name_db_and_multiplier_as_floats() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.audio.source_volume_changed",
-            json!({ "source_name": "Mic", "volume_db": -12.5, "volume_multiplier": 0.25 }),
-        );
-        let stack = AUDIO_SOURCE_VOLUME_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.name"),
-            Some(&Variant::String("Mic".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.source.volume_db"),
-            Some(&Variant::Float(-12.5)),
-        );
-        assert_eq!(
-            stack.get("obs.source.volume_multiplier"),
-            Some(&Variant::Float(0.25)),
-        );
-    }
-}

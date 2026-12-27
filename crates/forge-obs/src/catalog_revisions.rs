@@ -57,64 +57,68 @@ mod tests {
         futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
     }
 
-    #[test]
-    fn a_reconcile_that_found_nothing_new_moves_no_revision() {
-        let mirror = ObsMirror::default();
-        mirror.edit(|catalog| catalog.scenes = vec!["Main".to_owned()]);
-        let signals = CatalogRevisions::default();
-        let (mut options, mut content) = (signals.options(), signals.content());
+    mod announce_difference {
+        use super::*;
 
-        signals.announce_difference(&mirror, &CatalogBaseline::of(&mirror));
+        #[test]
+        fn moves_no_revision_when_nothing_changed() {
+            let mirror = ObsMirror::default();
+            mirror.edit(|catalog| catalog.scenes = vec!["Main".to_owned()]);
+            let signals = CatalogRevisions::default();
+            let (mut options, mut content) = (signals.options(), signals.content());
 
-        assert!(!moved(&mut options));
-        assert!(!moved(&mut content));
-    }
+            signals.announce_difference(&mirror, &CatalogBaseline::of(&mirror));
 
-    #[test]
-    fn a_reconcile_that_changed_a_list_moves_both_revisions() {
-        let mirror = ObsMirror::default();
-        let signals = CatalogRevisions::default();
-        let (mut options, mut content) = (signals.options(), signals.content());
-        let baseline = CatalogBaseline::of(&mirror);
+            assert!(!moved(&mut options));
+            assert!(!moved(&mut content));
+        }
 
-        mirror.edit(|catalog| catalog.scenes = vec!["Main".to_owned()]);
-        signals.announce_difference(&mirror, &baseline);
+        #[test]
+        fn moves_both_revisions_when_list_changes() {
+            let mirror = ObsMirror::default();
+            let signals = CatalogRevisions::default();
+            let (mut options, mut content) = (signals.options(), signals.content());
+            let baseline = CatalogBaseline::of(&mirror);
 
-        assert!(moved(&mut options));
-        assert!(moved(&mut content));
-    }
+            mirror.edit(|catalog| catalog.scenes = vec!["Main".to_owned()]);
+            signals.announce_difference(&mirror, &baseline);
 
-    #[test]
-    fn a_reconcile_that_changed_only_a_row_moves_only_the_content_revision() {
-        use crate::source::SourceInfo;
+            assert!(moved(&mut options));
+            assert!(moved(&mut content));
+        }
 
-        let mirror = ObsMirror::default();
-        mirror.edit(|catalog| {
-            catalog.scenes = vec!["Main".to_owned()];
-            catalog.current_scene = Some("Main".to_owned());
-            catalog.sources.insert(
-                "Main".to_owned(),
-                vec![SourceInfo {
-                    name: "Camera".to_owned(),
-                    visible: true,
-                    locked: false,
-                    kind: None,
-                    audio_db: None,
-                }],
-            );
-        });
-        let signals = CatalogRevisions::default();
-        let (mut options, mut content) = (signals.options(), signals.content());
-        let baseline = CatalogBaseline::of(&mirror);
+        #[test]
+        fn moves_only_content_revision_when_row_changes() {
+            use crate::source::SourceInfo;
 
-        mirror.edit(|catalog| {
-            if let Some(sources) = catalog.sources.get_mut("Main") {
-                sources[0].locked = true;
-            }
-        });
-        signals.announce_difference(&mirror, &baseline);
+            let mirror = ObsMirror::default();
+            mirror.edit(|catalog| {
+                catalog.scenes = vec!["Main".to_owned()];
+                catalog.current_scene = Some("Main".to_owned());
+                catalog.sources.insert(
+                    "Main".to_owned(),
+                    vec![SourceInfo {
+                        name: "Camera".to_owned(),
+                        visible: true,
+                        locked: false,
+                        kind: None,
+                        audio_db: None,
+                    }],
+                );
+            });
+            let signals = CatalogRevisions::default();
+            let (mut options, mut content) = (signals.options(), signals.content());
+            let baseline = CatalogBaseline::of(&mirror);
 
-        assert!(!moved(&mut options), "a lock is on no picker list");
-        assert!(moved(&mut content));
+            mirror.edit(|catalog| {
+                if let Some(sources) = catalog.sources.get_mut("Main") {
+                    sources[0].locked = true;
+                }
+            });
+            signals.announce_difference(&mirror, &baseline);
+
+            assert!(!moved(&mut options), "a lock is on no picker list");
+            assert!(moved(&mut content));
+        }
     }
 }

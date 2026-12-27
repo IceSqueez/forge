@@ -67,7 +67,7 @@ mod tests {
     const SAVED_BUNDLE: &str = r#"{"url":"ws://192.0.2.10:4455","password":"obs-pass-sentinel"}"#;
 
     #[tokio::test]
-    async fn a_saved_bundle_loads_its_url_and_password() {
+    async fn load_reads_url_and_password_from_saved_bundle() {
         let repo = MemoryCredentials::holding(OBS_CREDENTIAL_ID, SAVED_BUNDLE);
 
         let loaded = load(&repo).await.unwrap().expect("a saved credential");
@@ -79,7 +79,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn store_writes_the_document_earlier_builds_saved() {
+    async fn store_writes_saved_bundle_format() {
         let repo = MemoryCredentials::default();
 
         store(
@@ -97,7 +97,7 @@ mod tests {
     }
 
     #[test]
-    fn debug_output_of_a_stored_credential_never_carries_the_password() {
+    fn endpoint_debug_omits_password() {
         let password = "obs-debug-secret-4f3e2d";
         let credential = ObsEndpoint::new("192.0.2.10", 4455, password);
 

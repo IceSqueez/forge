@@ -701,164 +701,22 @@ mod tests {
     use std::time::Duration;
 
     use forge_platform_core::{BuiltinHealth, HealthMetricId, HealthText, HealthValue};
+    use obws::events::{Event as ObsEvent, OutputState};
     use obws::responses::general::Stats;
     use obws::responses::recording::RecordStatus;
     use obws::responses::streaming::StreamStatus;
+    use rstest::rstest;
+    use serde_json::Value;
 
     use super::*;
+    use crate::vocabulary::messages::{health_active, health_off, health_paused};
 
-    #[test]
-    fn make_scene_changed_event_emits_from_and_to_fields() {
-        let ev = make_scene_changed_event(Some("Menu"), "Gameplay");
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.scene.changed");
-        assert_eq!(ev.payload["from_scene"], "Menu");
-        assert_eq!(ev.payload["to_scene"], "Gameplay");
-        assert!(ev.caused_by.is_none());
+    fn kind_and_payload(event: Event) -> (String, Value) {
+        (event.kind, event.payload)
     }
 
-    #[test]
-    fn make_scene_changed_event_unknown_from_scene_uses_empty_string() {
-        let ev = make_scene_changed_event(None, "Gameplay");
-        assert_eq!(ev.payload["from_scene"], "");
-        assert_eq!(ev.payload["to_scene"], "Gameplay");
-    }
-
-    #[test]
-    fn make_record_event_started_has_null_output_path() {
-        let ev = make_record_event(true, None);
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.recording.started");
-        assert_eq!(ev.payload["output_path"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn make_record_event_stopped_includes_output_path() {
-        let ev = make_record_event(false, Some("/home/user/recording.mkv"));
-        assert_eq!(ev.kind, "obs.recording.stopped");
-        assert_eq!(ev.payload["output_path"], "/home/user/recording.mkv");
-    }
-
-    #[test]
-    fn make_record_event_stopped_null_path_when_none() {
-        let ev = make_record_event(false, None);
-        assert_eq!(ev.payload["output_path"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn make_connection_connected_emits_obs_kind_with_empty_payload() {
-        let ev = make_connection_connected();
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.connection.connected");
-        assert_eq!(ev.payload, json!({}));
-    }
-
-    #[test]
-    fn make_connection_disconnected_carries_reason() {
-        let ev = make_connection_disconnected("connection reset by peer", None);
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.connection.disconnected");
-        assert_eq!(ev.payload["reason"], "connection reset by peer");
-    }
-
-    #[test]
-    fn make_connection_disconnected_lost_uses_stable_reason_token_and_null_detail() {
-        let ev = make_connection_disconnected(
-            crate::vocabulary::fields::connection::reason::CONNECTION_LOST,
-            None,
-        );
-        assert_eq!(ev.payload["reason"], "connection_lost");
-        assert_eq!(ev.payload["detail"], serde_json::Value::Null);
-    }
-
-    #[test]
-    fn make_connection_disconnected_carries_detail_when_present() {
-        let ev = make_connection_disconnected("connection_lost", Some("close code 4009"));
-        assert_eq!(ev.payload["reason"], "connection_lost");
-        assert_eq!(ev.payload["detail"], "close code 4009");
-    }
-
-    #[test]
-    fn make_connection_auth_failed_carries_error_message() {
-        let ev = make_connection_auth_failed("authentication rejected");
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.connection.auth_failed");
-        assert_eq!(ev.payload["error_message"], "authentication rejected");
-    }
-
-    #[test]
-    fn make_connection_auth_failed_message_carries_nothing_password_like() {
-        let ev = make_connection_auth_failed("authentication rejected");
-        let lowered = ev.payload["error_message"]
-            .as_str()
-            .unwrap_or_default()
-            .to_lowercase();
-        assert!(!lowered.contains("password"));
-        assert!(!lowered.contains("secret"));
-    }
-
-    #[test]
-    fn map_scene_item_visibility_emits_obs_source_event() {
-        let ev = map_scene_item_visibility("Gameplay", "Game Capture", true);
-        assert_eq!(ev.source, EventSource::Obs);
-        assert_eq!(ev.kind, "obs.source.visibility_changed");
-        assert_eq!(ev.payload["scene_name"], "Gameplay");
-        assert_eq!(ev.payload["source_name"], "Game Capture");
-        assert_eq!(ev.payload["is_visible"], true);
-    }
-
-    #[test]
-    fn map_scene_item_visibility_hidden_source() {
-        let ev = map_scene_item_visibility("BRB", "Webcam", false);
-        assert_eq!(ev.payload["is_visible"], false);
-        assert_eq!(ev.payload["scene_name"], "BRB");
-    }
-
-    #[test]
-    fn map_scene_item_lock_emits_obs_source_event_for_both_states() {
-        for locked in [true, false] {
-            let ev = map_scene_item_lock("Gameplay", "Game Capture", locked);
-            assert_eq!(ev.source, EventSource::Obs);
-            assert_eq!(ev.kind, "obs.source.lock_changed");
-            assert_eq!(ev.payload["scene_name"], "Gameplay");
-            assert_eq!(ev.payload["source_name"], "Game Capture");
-            assert_eq!(ev.payload["is_locked"], locked);
-        }
-    }
-
-    #[test]
-    fn state_family_events_drop_redundant_output_state_field() {
-        use obws::events::OutputState;
-        let events = [
-            make_record_state_event(true, &OutputState::Starting, None),
-            make_record_state_event(false, &OutputState::Stopped, None),
-            make_stream_event(true, &OutputState::Started),
-            make_stream_event(false, &OutputState::Stopped),
-            make_virtualcam_event(true, &OutputState::Started),
-            make_virtualcam_event(false, &OutputState::Stopped),
-        ];
-        for ev in events {
-            assert!(
-                ev.payload.get("output_state").is_none(),
-                "output_state should be dropped from {}",
-                ev.kind,
-            );
-        }
-    }
-
-    #[test]
-    fn studio_mode_events_drop_redundant_enabled_field() {
-        for enabled in [true, false] {
-            let mapped = map_obs_event(
-                &obws::events::Event::StudioModeStateChanged { enabled },
-                None,
-            );
-            assert!(mapped.is_some(), "studio mode event should map");
-            let carries_enabled = mapped
-                .as_ref()
-                .is_some_and(|ev| ev.payload.get("enabled").is_some());
-            assert!(!carries_enabled, "enabled should be dropped");
-        }
+    fn metrics(deltas: &[HealthDelta]) -> Vec<HealthMetricId> {
+        deltas.iter().map(|d| d.metric.clone()).collect()
     }
 
     fn stream_status(active: bool, secs: i64, skipped: u32, total: u32) -> StreamStatus {
@@ -880,94 +738,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stream_status_poll_emits_a_stream_and_a_dropped_delta_on_the_first_reading() {
-        let mut snapshot = HealthSnapshot::default();
-
-        let deltas =
-            apply_stream_status_update(&stream_status(true, 3_720, 5, 1_000), &mut snapshot);
-
-        assert_eq!(
-            deltas.iter().map(|d| d.metric.clone()).collect::<Vec<_>>(),
-            vec![STREAM_METRIC, DROPPED_METRIC],
-        );
-        assert!(snapshot.stream_active);
-        assert_eq!(snapshot.stream_duration, Some(Duration::from_secs(3_720)));
-        assert_eq!(snapshot.dropped_frames, 5);
-        assert_eq!(snapshot.total_frames, 1_000);
-    }
-
-    #[test]
-    fn stream_status_poll_repeating_the_same_reading_emits_nothing() {
-        let mut snapshot = HealthSnapshot::default();
-        let status = stream_status(true, 90, 0, 300);
-        apply_stream_status_update(&status, &mut snapshot);
-
-        assert!(apply_stream_status_update(&status, &mut snapshot).is_empty());
-    }
-
-    #[test]
-    fn stream_status_poll_emits_only_the_stream_delta_when_frame_counts_hold_steady() {
-        let mut snapshot = HealthSnapshot::default();
-        apply_stream_status_update(&stream_status(true, 90, 2, 300), &mut snapshot);
-
-        let deltas = apply_stream_status_update(&stream_status(true, 120, 2, 300), &mut snapshot);
-
-        assert_eq!(
-            deltas.iter().map(|d| d.metric.clone()).collect::<Vec<_>>(),
-            vec![STREAM_METRIC]
-        );
-    }
-
-    #[test]
-    fn stream_status_poll_clears_the_duration_and_active_flag_when_the_stream_stops() {
-        let mut snapshot = HealthSnapshot::default();
-        apply_stream_status_update(&stream_status(true, 600, 0, 900), &mut snapshot);
-
-        apply_stream_status_update(&stream_status(false, 0, 0, 900), &mut snapshot);
-
-        assert!(!snapshot.stream_active);
-        assert_eq!(snapshot.stream_duration, Some(Duration::ZERO));
-    }
-
-    #[test]
-    fn record_status_poll_emits_one_recording_delta_per_changed_reading() {
-        let mut snapshot = HealthSnapshot::default();
-
-        let started = apply_record_status_update(&record_status(true, false, 30), &mut snapshot);
-        assert_eq!(
-            started.iter().map(|d| d.metric.clone()).collect::<Vec<_>>(),
-            vec![RECORDING_METRIC]
-        );
-
-        let paused = apply_record_status_update(&record_status(true, true, 30), &mut snapshot);
-        assert_eq!(paused.len(), 1);
-        assert!(snapshot.record_paused);
-
-        assert!(
-            apply_record_status_update(&record_status(true, true, 30), &mut snapshot).is_empty(),
-            "an unchanged reading must not emit a delta",
-        );
-    }
-
-    #[test]
-    fn record_status_poll_reports_a_paused_recording_as_still_active() {
-        let mut snapshot = HealthSnapshot::default();
-
-        let deltas = apply_record_status_update(&record_status(true, true, 45), &mut snapshot);
-
-        let HealthValue::Status { label, active, .. } = &deltas[0].new_value else {
-            panic!("expected a Status value");
-        };
-        assert_eq!(
-            label,
-            &HealthText::from(crate::vocabulary::messages::health_paused())
-        );
-        assert!(active);
-    }
-
-    fn record_state_changed(active: bool, state: obws::events::OutputState) -> obws::events::Event {
-        obws::events::Event::RecordStateChanged {
+    fn record_state_changed(active: bool, state: OutputState) -> ObsEvent {
+        ObsEvent::RecordStateChanged {
             active,
             state,
             path: None,
@@ -986,70 +758,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pausing_and_resuming_a_recording_each_repaint_the_tile_without_a_status_poll() {
-        use crate::vocabulary::messages::{health_active, health_paused};
-        use obws::events::OutputState;
-
-        let mut snapshot = HealthSnapshot {
-            record_active: true,
-            ..HealthSnapshot::default()
-        };
-
-        let paused = apply_health_update(
-            &record_state_changed(true, OutputState::Paused),
-            &mut snapshot,
-        );
-        assert_eq!(recording_label(&paused), &health_paused().into());
-        assert!(snapshot.record_paused);
-
-        let resumed = apply_health_update(
-            &record_state_changed(true, OutputState::Resumed),
-            &mut snapshot,
-        );
-        assert_eq!(recording_label(&resumed), &health_active().into());
-        assert!(!snapshot.record_paused);
-    }
-
-    #[test]
-    fn stopping_a_paused_recording_clears_the_paused_flag() {
-        use crate::vocabulary::messages::health_off;
-        use obws::events::OutputState;
-
-        let mut snapshot = HealthSnapshot {
-            record_active: true,
-            record_paused: true,
-            ..HealthSnapshot::default()
-        };
-
-        let stopped = apply_health_update(
-            &record_state_changed(false, OutputState::Stopped),
-            &mut snapshot,
-        );
-
-        assert_eq!(recording_label(&stopped), &health_off().into());
-        assert!(!snapshot.record_paused);
-    }
-
-    #[test]
-    fn a_repeated_record_state_emits_no_delta() {
-        use obws::events::OutputState;
-
-        let mut snapshot = HealthSnapshot {
-            record_active: true,
-            record_paused: true,
-            ..HealthSnapshot::default()
-        };
-
-        assert!(
-            apply_health_update(
-                &record_state_changed(true, OutputState::Paused),
-                &mut snapshot
-            )
-            .is_empty()
-        );
-    }
-
     type FrameCounters = (u32, u32);
 
     const IDLE_FRAMES: FrameCounters = (0, 0);
@@ -1066,223 +774,6 @@ mod tests {
             output_total_frames: output.1,
             ..Stats::default()
         }
-    }
-
-    #[test]
-    fn stats_poll_emits_a_cpu_delta_only_when_a_rendered_figure_changes() {
-        let mut snapshot = HealthSnapshot::default();
-
-        for (reading, expected, case) in [
-            (
-                stats(12.5, 60.0, IDLE_FRAMES, IDLE_FRAMES),
-                true,
-                "first reading",
-            ),
-            (
-                stats(12.5, 60.0, IDLE_FRAMES, IDLE_FRAMES),
-                false,
-                "an identical reading",
-            ),
-            (
-                stats(13.0, 60.0, IDLE_FRAMES, IDLE_FRAMES),
-                true,
-                "cpu moved",
-            ),
-            (
-                stats(13.0, 59.0, IDLE_FRAMES, IDLE_FRAMES),
-                true,
-                "fps moved",
-            ),
-            (
-                stats(13.0, 59.0, (60, 600), IDLE_FRAMES),
-                true,
-                "the lag verdict flipped",
-            ),
-            (
-                stats(13.0, 59.0, (120, 1_200), IDLE_FRAMES),
-                false,
-                "still lagging on unchanged cpu and fps",
-            ),
-        ] {
-            let indexes: Vec<HealthMetricId> = apply_stats_update(&reading, &mut snapshot)
-                .iter()
-                .map(|d| d.metric.clone())
-                .collect();
-            let expected = if expected {
-                vec![CPU_FPS_METRIC]
-            } else {
-                vec![]
-            };
-            assert_eq!(indexes, expected, "{case}");
-        }
-    }
-
-    #[test]
-    fn stats_poll_judges_frame_lag_on_the_share_of_frames_skipped_since_the_previous_poll() {
-        for (case, polls) in [
-            (
-                "a cumulative skip count carries no verdict on the first poll",
-                vec![((500, 10_000), IDLE_FRAMES, SMOOTH)],
-            ),
-            (
-                "a stray skipped frame in a full interval stays smooth",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((1, 120), IDLE_FRAMES, SMOOTH),
-                ],
-            ),
-            (
-                "sustained skipping trips the warning",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((30, 600), IDLE_FRAMES, LAGGING),
-                ],
-            ),
-            (
-                "the threshold share itself is still smooth, one frame past it is not",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((1, 100), IDLE_FRAMES, SMOOTH),
-                    ((3, 200), IDLE_FRAMES, LAGGING),
-                ],
-            ),
-            (
-                "a clean interval clears the warning without an OBS restart",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((30, 600), IDLE_FRAMES, LAGGING),
-                    ((30, 1_200), IDLE_FRAMES, SMOOTH),
-                ],
-            ),
-            (
-                "a skip counter that went down rebaselines, and the next poll judges against it",
-                vec![
-                    ((100, 5_000), IDLE_FRAMES, SMOOTH),
-                    ((30, 600), IDLE_FRAMES, SMOOTH),
-                    ((60, 1_200), IDLE_FRAMES, LAGGING),
-                ],
-            ),
-            (
-                "a frame counter that went down rebaselines, and the next poll judges against it",
-                vec![
-                    ((0, 5_000), IDLE_FRAMES, SMOOTH),
-                    ((0, 600), IDLE_FRAMES, SMOOTH),
-                    ((30, 1_200), IDLE_FRAMES, LAGGING),
-                ],
-            ),
-            (
-                "an interval that produced no frames cannot be lagging",
-                vec![
-                    ((10, 500), IDLE_FRAMES, SMOOTH),
-                    ((10, 500), IDLE_FRAMES, SMOOTH),
-                    ((15, 500), IDLE_FRAMES, SMOOTH),
-                ],
-            ),
-            (
-                "render skipping alone trips the warning",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((30, 600), (0, 600), LAGGING),
-                ],
-            ),
-            (
-                "output skipping alone trips the warning",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((0, 600), (30, 600), LAGGING),
-                ],
-            ),
-            (
-                "a poll that emits no delta still advances the baseline",
-                vec![
-                    (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
-                    ((0, 10_000), IDLE_FRAMES, SMOOTH),
-                    ((60, 10_600), IDLE_FRAMES, LAGGING),
-                ],
-            ),
-        ] {
-            let mut snapshot = HealthSnapshot::default();
-            for (poll, (render, output, expected)) in polls.into_iter().enumerate() {
-                apply_stats_update(&stats(12.5, 60.0, render, output), &mut snapshot);
-                assert_eq!(snapshot.render_lag, expected, "{case}: poll {poll}");
-            }
-        }
-    }
-
-    #[test]
-    fn stream_state_event_flips_the_active_flag_but_leaves_the_polled_duration_alone() {
-        let mut snapshot = HealthSnapshot::default();
-        apply_stream_status_update(&stream_status(true, 600, 0, 900), &mut snapshot);
-
-        let deltas = apply_health_update(
-            &obws::events::Event::StreamStateChanged {
-                active: false,
-                state: obws::events::OutputState::Stopped,
-            },
-            &mut snapshot,
-        );
-
-        assert_eq!(
-            deltas.iter().map(|d| d.metric.clone()).collect::<Vec<_>>(),
-            vec![STREAM_METRIC]
-        );
-        assert!(!snapshot.stream_active);
-        assert_eq!(snapshot.stream_duration, Some(Duration::from_secs(600)));
-    }
-
-    #[test]
-    fn every_health_delta_producer_targets_a_declared_metric() {
-        let declared: Vec<HealthMetricId> =
-            crate::client::ObsClient::new_for_test("localhost:4455".to_owned())
-                .metrics()
-                .into_iter()
-                .map(|metric| metric.id)
-                .collect();
-        let mut snapshot = HealthSnapshot::default();
-
-        let mut deltas =
-            apply_stream_status_update(&stream_status(true, 60, 3, 600), &mut snapshot);
-        deltas.extend(apply_record_status_update(
-            &record_status(true, false, 10),
-            &mut snapshot,
-        ));
-        deltas.extend(apply_stats_update(
-            &stats(10.0, 60.0, IDLE_FRAMES, IDLE_FRAMES),
-            &mut snapshot,
-        ));
-        deltas.extend(apply_health_update(
-            &obws::events::Event::RecordStateChanged {
-                active: false,
-                state: obws::events::OutputState::Stopped,
-                path: None,
-            },
-            &mut snapshot,
-        ));
-
-        assert!(!deltas.is_empty());
-        for delta in &deltas {
-            assert!(
-                declared.contains(&delta.metric),
-                "undeclared {}",
-                delta.metric
-            );
-        }
-    }
-
-    #[test]
-    fn a_state_event_matching_the_current_flag_emits_nothing() {
-        let mut snapshot = HealthSnapshot::default();
-
-        let deltas = apply_health_update(
-            &obws::events::Event::RecordStateChanged {
-                active: false,
-                state: obws::events::OutputState::Stopped,
-                path: None,
-            },
-            &mut snapshot,
-        );
-
-        assert!(deltas.is_empty());
     }
 
     fn scene_id(name: &str) -> obws::responses::scenes::SceneId {
@@ -1324,8 +815,8 @@ mod tests {
             .unwrap_or_default()
     }
 
-    fn scene_item_created(scene: &str, source: &str) -> obws::events::Event {
-        obws::events::Event::SceneItemCreated {
+    fn scene_item_created(scene: &str, source: &str) -> ObsEvent {
+        ObsEvent::SceneItemCreated {
             scene: scene_id(scene),
             source: source_id(source),
             item_id: 7,
@@ -1333,8 +824,8 @@ mod tests {
         }
     }
 
-    fn input_created(name: &str, unversioned_kind: &str) -> obws::events::Event {
-        obws::events::Event::InputCreated {
+    fn input_created(name: &str, unversioned_kind: &str) -> ObsEvent {
+        ObsEvent::InputCreated {
             id: input_id(name),
             kind: format!("{unversioned_kind}_v2"),
             unversioned_kind: unversioned_kind.to_owned(),
@@ -1344,129 +835,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_repeated_scene_item_creation_adds_the_source_only_once() {
-        let mut catalog = ObsCatalog::default();
-
-        apply_catalog_update(&scene_item_created("Gameplay", "Webcam"), &mut catalog);
-        apply_catalog_update(&scene_item_created("Gameplay", "Webcam"), &mut catalog);
-
-        assert_eq!(source_names(&catalog, "Gameplay"), vec!["Webcam"]);
-    }
-
-    #[test]
-    fn an_applied_event_moves_the_catalog_revision_and_an_unrelated_one_does_not() {
-        use obws::events::Event;
-        let collection = || "Collab".to_owned();
-        for (event, applied) in [
-            (
-                Event::SceneCreated {
-                    id: scene_id("Intro"),
-                    is_group: false,
-                },
-                true,
-            ),
-            (
-                Event::SceneRemoved {
-                    id: scene_id("Absent"),
-                    is_group: false,
-                },
-                true,
-            ),
-            (
-                Event::CurrentSceneCollectionChanging { name: collection() },
-                true,
-            ),
-            (
-                Event::CurrentSceneCollectionChanged { name: collection() },
-                true,
-            ),
-            (Event::StudioModeStateChanged { enabled: false }, true),
-            (Event::StudioModeStateChanged { enabled: true }, false),
-            (
-                Event::SceneItemLockStateChanged {
-                    scene: scene_id("Gameplay"),
-                    item_id: 1,
-                    locked: true,
-                },
-                false,
-            ),
-            (Event::CurrentProfileChanged { name: collection() }, false),
-        ] {
-            let mut catalog = ObsCatalog::default();
-
-            let reported = apply_catalog_update(&event, &mut catalog);
-
-            assert_eq!(reported, applied, "{event:?}");
-            assert_eq!(catalog.revision, u64::from(applied), "{event:?}");
-        }
-    }
-
-    #[test]
-    fn the_catalog_revision_wraps_instead_of_overflowing() {
-        let mut catalog = ObsCatalog {
-            revision: u64::MAX,
-            ..ObsCatalog::default()
-        };
-
-        apply_catalog_update(
-            &obws::events::Event::SceneCreated {
-                id: scene_id("Intro"),
-                is_group: false,
-            },
-            &mut catalog,
-        );
-
-        assert_eq!(catalog.revision, 0);
-    }
-
-    #[test]
-    fn a_removed_scene_item_leaves_the_same_source_standing_in_other_scenes() {
-        let mut catalog = ObsCatalog::default();
-        catalog
-            .sources
-            .insert("Gameplay".to_owned(), vec![source_info("Webcam", None)]);
-        catalog
-            .sources
-            .insert("BRB".to_owned(), vec![source_info("Webcam", None)]);
-
-        apply_catalog_update(
-            &obws::events::Event::SceneItemRemoved {
-                scene: scene_id("Gameplay"),
-                source: source_id("Webcam"),
-                item_id: 7,
-            },
-            &mut catalog,
-        );
-
-        assert!(source_names(&catalog, "Gameplay").is_empty());
-        assert_eq!(source_names(&catalog, "BRB"), vec!["Webcam"]);
-    }
-
-    #[test]
-    fn only_a_capture_input_joins_the_audio_input_roster_when_created() {
-        for (kind, expected) in [
-            ("wasapi_input_capture", vec!["Mic"]),
-            ("browser_source", Vec::<&str>::new()),
-        ] {
-            let mut catalog = ObsCatalog::default();
-            apply_catalog_update(&input_created("Mic", kind), &mut catalog);
-            assert_eq!(catalog.audio_inputs, expected, "kind {kind}");
-        }
-    }
-
-    #[test]
-    fn a_repeated_audio_input_creation_registers_the_input_only_once() {
-        let mut catalog = ObsCatalog::default();
-
-        apply_catalog_update(&input_created("Mic", "wasapi_input_capture"), &mut catalog);
-        apply_catalog_update(&input_created("Mic", "wasapi_input_capture"), &mut catalog);
-
-        assert_eq!(catalog.audio_inputs, vec!["Mic"]);
-    }
-
-    #[test]
-    fn a_removed_input_is_purged_from_the_audio_roster_and_from_every_scene() {
+    fn mic_in_two_scenes() -> ObsCatalog {
         let mut catalog = ObsCatalog {
             audio_inputs: vec!["Mic".to_owned(), "Desktop Audio".to_owned()],
             ..Default::default()
@@ -1482,161 +851,7 @@ mod tests {
             "BRB".to_owned(),
             vec![source_info("Mic", Some("wasapi_input_capture"))],
         );
-
-        apply_catalog_update(
-            &obws::events::Event::InputRemoved {
-                id: input_id("Mic"),
-            },
-            &mut catalog,
-        );
-
-        assert_eq!(catalog.audio_inputs, vec!["Desktop Audio"]);
-        assert_eq!(source_names(&catalog, "Gameplay"), vec!["Webcam"]);
-        assert!(source_names(&catalog, "BRB").is_empty());
-    }
-
-    #[test]
-    fn a_renamed_input_is_followed_in_the_audio_roster_and_in_every_scene() {
-        let mut catalog = ObsCatalog {
-            audio_inputs: vec!["Mic".to_owned()],
-            ..Default::default()
-        };
-        catalog.sources.insert(
-            "Gameplay".to_owned(),
-            vec![source_info("Mic", Some("wasapi_input_capture"))],
-        );
-        catalog.sources.insert(
-            "BRB".to_owned(),
-            vec![source_info("Mic", Some("wasapi_input_capture"))],
-        );
-
-        apply_catalog_update(
-            &obws::events::Event::InputNameChanged {
-                uuid: Default::default(),
-                old_name: "Mic".to_owned(),
-                new_name: "Studio Mic".to_owned(),
-            },
-            &mut catalog,
-        );
-
-        assert_eq!(catalog.audio_inputs, vec!["Studio Mic"]);
-        assert_eq!(source_names(&catalog, "Gameplay"), vec!["Studio Mic"]);
-        assert_eq!(source_names(&catalog, "BRB"), vec!["Studio Mic"]);
-    }
-
-    #[test]
-    fn a_volume_change_writes_the_level_on_that_input_in_every_scene_it_appears_in() {
-        let mut catalog = ObsCatalog::default();
-        catalog.sources.insert(
-            "Gameplay".to_owned(),
-            vec![
-                source_info("Mic", Some("wasapi_input_capture")),
-                source_info("Webcam", None),
-            ],
-        );
-        catalog.sources.insert(
-            "BRB".to_owned(),
-            vec![source_info("Mic", Some("wasapi_input_capture"))],
-        );
-
-        apply_catalog_update(
-            &obws::events::Event::InputVolumeChanged {
-                id: input_id("Mic"),
-                mul: 0.25,
-                db: -12.5,
-            },
-            &mut catalog,
-        );
-
-        let levels = |scene: &str, source: &str| {
-            catalog.sources[scene]
-                .iter()
-                .find(|s| s.name == source)
-                .and_then(|s| s.audio_db)
-        };
-        assert_eq!(levels("Gameplay", "Mic"), Some(-12.5));
-        assert_eq!(levels("BRB", "Mic"), Some(-12.5));
-        assert_eq!(levels("Gameplay", "Webcam"), None);
-    }
-
-    #[test]
-    fn only_leaving_studio_mode_clears_the_preview_scene() {
-        for (enabled, expected) in [(false, None), (true, Some("BRB"))] {
-            let mut catalog = ObsCatalog {
-                current_preview_scene: Some("BRB".to_owned()),
-                ..ObsCatalog::default()
-            };
-
-            apply_catalog_update(
-                &obws::events::Event::StudioModeStateChanged { enabled },
-                &mut catalog,
-            );
-
-            assert_eq!(
-                catalog.current_preview_scene.as_deref(),
-                expected,
-                "studio mode enabled={enabled}",
-            );
-        }
-    }
-
-    #[test]
-    fn a_scene_item_added_or_removed_is_announced_with_its_scene_source_and_item_id() {
-        for (ev, expected_kind) in [
-            (
-                obws::events::Event::SceneItemCreated {
-                    scene: scene_id("Gameplay"),
-                    source: source_id("Webcam"),
-                    item_id: 42,
-                    index: 3,
-                },
-                "obs.source.scene_item_created",
-            ),
-            (
-                obws::events::Event::SceneItemRemoved {
-                    scene: scene_id("Gameplay"),
-                    source: source_id("Webcam"),
-                    item_id: 42,
-                },
-                "obs.source.scene_item_removed",
-            ),
-        ] {
-            let Some(mapped) = map_obs_event(&ev, None) else {
-                panic!("{expected_kind} was not mapped");
-            };
-
-            assert_eq!(mapped.source, EventSource::Obs, "{expected_kind}");
-            assert_eq!(mapped.kind, expected_kind);
-            assert_eq!(
-                mapped.payload,
-                json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 }),
-                "{expected_kind}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_emitted_kind_is_namespaced_under_obs() {
-        use obws::events::OutputState;
-        let events = [
-            make_connection_connected(),
-            make_connection_disconnected("connection_lost", None),
-            make_connection_auth_failed("bad"),
-            make_scene_changed_event(Some("A"), "B"),
-            make_record_event(true, None),
-            make_record_state_event(true, &OutputState::Starting, None),
-            make_stream_event(true, &OutputState::Started),
-            make_virtualcam_event(true, &OutputState::Started),
-            map_scene_item_visibility("Scene", "Src", true),
-            map_scene_item_lock("Scene", "Src", true),
-        ];
-        for ev in events {
-            assert!(
-                ev.kind.starts_with("obs."),
-                "kind is not namespaced under obs: {}",
-                ev.kind,
-            );
-        }
+        catalog
     }
 
     fn byte_sample(bytes: u64, millis: u64) -> StreamByteSample {
@@ -1653,121 +868,813 @@ mod tests {
         }
     }
 
+    #[rstest]
+    #[case::scene_changed(make_scene_changed_event(None, "Gameplay"))]
+    #[case::recording(make_record_event(true, None))]
+    #[case::connected(make_connection_connected())]
+    #[case::disconnected(make_connection_disconnected("connection_lost", None))]
+    #[case::auth_failed(make_connection_auth_failed("rejected"))]
+    #[case::visibility(map_scene_item_visibility("Gameplay", "Cam", true))]
+    #[case::lock(map_scene_item_lock("Gameplay", "Cam", true))]
+    fn constructed_events_come_from_obs(#[case] event: Event) {
+        assert_eq!(event.source, EventSource::Obs);
+    }
+
+    mod make_scene_changed_event {
+        use super::*;
+
+        #[rstest]
+        #[case::known_from(Some("Menu"), "Menu")]
+        #[case::unknown_from(None, "")]
+        fn carries_from_and_to_scene(#[case] from: Option<&str>, #[case] expected_from: &str) {
+            assert_eq!(
+                kind_and_payload(make_scene_changed_event(from, "Gameplay")),
+                (
+                    "obs.scene.changed".to_owned(),
+                    json!({ "from_scene": expected_from, "to_scene": "Gameplay" })
+                )
+            );
+        }
+
+        #[test]
+        fn has_no_cause() {
+            assert!(
+                make_scene_changed_event(Some("Menu"), "Gameplay")
+                    .caused_by
+                    .is_none()
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::started_without_path(true, None, "obs.recording.started", Value::Null)]
+    #[case::stopped_with_path(false, Some("/home/user/recording.mkv"), "obs.recording.stopped", json!("/home/user/recording.mkv"))]
+    #[case::stopped_without_path(false, None, "obs.recording.stopped", Value::Null)]
+    fn make_record_event_carries_output_path(
+        #[case] active: bool,
+        #[case] path: Option<&str>,
+        #[case] kind: &str,
+        #[case] expected_path: Value,
+    ) {
+        let event = make_record_event(active, path);
+
+        assert_eq!(
+            (event.kind.as_str(), &event.payload["output_path"]),
+            (kind, &expected_path)
+        );
+    }
+
     #[test]
-    fn bitrate_is_the_bits_sent_per_millisecond_between_two_samples() {
-        for (previous, current, expected, case) in [
+    fn make_connection_connected_has_empty_payload() {
+        assert_eq!(
+            kind_and_payload(make_connection_connected()),
+            ("obs.connection.connected".to_owned(), json!({}))
+        );
+    }
+
+    #[rstest]
+    #[case::free_reason("connection reset by peer", None, json!({ "reason": "connection reset by peer", "detail": null }))]
+    #[case::lost_without_detail(crate::vocabulary::fields::connection::reason::CONNECTION_LOST, None, json!({ "reason": "connection_lost", "detail": null }))]
+    #[case::lost_with_detail("connection_lost", Some("close code 4009"), json!({ "reason": "connection_lost", "detail": "close code 4009" }))]
+    fn make_connection_disconnected_carries_reason_and_detail(
+        #[case] reason: &str,
+        #[case] detail: Option<&str>,
+        #[case] expected: Value,
+    ) {
+        assert_eq!(
+            kind_and_payload(make_connection_disconnected(reason, detail)),
+            ("obs.connection.disconnected".to_owned(), expected)
+        );
+    }
+
+    #[test]
+    fn make_connection_auth_failed_carries_error_message() {
+        let event = make_connection_auth_failed("authentication rejected");
+
+        assert_eq!(
+            (event.kind.as_str(), &event.payload["error_message"]),
             (
-                byte_sample(0, 0),
-                byte_sample(750_000, 1_000),
-                Some(6_000),
-                "one second at 6000 kbps",
-            ),
+                "obs.connection.auth_failed",
+                &json!("authentication rejected")
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::visible(true)]
+    #[case::hidden(false)]
+    fn map_scene_item_visibility_carries_scene_source_and_flag(#[case] visible: bool) {
+        assert_eq!(
+            kind_and_payload(map_scene_item_visibility(
+                "Gameplay",
+                "Game Capture",
+                visible
+            )),
             (
-                byte_sample(100, 1_000),
-                byte_sample(100, 3_000),
-                Some(0),
-                "nothing sent",
-            ),
+                "obs.source.visibility_changed".to_owned(),
+                json!({ "scene_name": "Gameplay", "source_name": "Game Capture", "is_visible": visible })
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::locked(true)]
+    #[case::unlocked(false)]
+    fn map_scene_item_lock_carries_scene_source_and_flag(#[case] locked: bool) {
+        assert_eq!(
+            kind_and_payload(map_scene_item_lock("Gameplay", "Game Capture", locked)),
             (
-                byte_sample(0, 0),
-                byte_sample(u64::MAX, 1),
-                Some(u32::MAX),
-                "saturates instead of wrapping",
-            ),
-            (
-                byte_sample(1_000, 1_000),
-                byte_sample(999, 2_000),
-                None,
-                "the byte counter went back",
-            ),
-            (
-                byte_sample(0, 2_000),
-                byte_sample(1_000, 1_000),
-                None,
-                "the clock went back",
-            ),
-            (
-                byte_sample(0, 1_000),
-                byte_sample(1_000, 1_000),
-                None,
-                "no time passed",
-            ),
-        ] {
-            assert_eq!(bitrate_between(previous, current), expected, "{case}");
+                "obs.source.lock_changed".to_owned(),
+                json!({ "scene_name": "Gameplay", "source_name": "Game Capture", "is_locked": locked })
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::record_starting(make_record_state_event(true, &OutputState::Starting, None))]
+    #[case::record_stopped(make_record_state_event(false, &OutputState::Stopped, None))]
+    #[case::stream_started(make_stream_event(true, &OutputState::Started))]
+    #[case::stream_stopped(make_stream_event(false, &OutputState::Stopped))]
+    #[case::virtualcam_started(make_virtualcam_event(true, &OutputState::Started))]
+    #[case::virtualcam_stopped(make_virtualcam_event(false, &OutputState::Stopped))]
+    fn output_events_omit_output_state(#[case] event: Event) {
+        assert!(event.payload.get("output_state").is_none());
+    }
+
+    mod map_obs_event {
+        use super::*;
+
+        #[rstest]
+        #[case::enabled(true)]
+        #[case::disabled(false)]
+        fn studio_mode_event_omits_enabled(#[case] enabled: bool) {
+            let mapped = map_obs_event(&ObsEvent::StudioModeStateChanged { enabled }, None)
+                .expect("studio mode event maps");
+
+            assert!(mapped.payload.get("enabled").is_none());
+        }
+
+        #[rstest]
+        #[case::created(
+            ObsEvent::SceneItemCreated {
+                scene: scene_id("Gameplay"),
+                source: source_id("Webcam"),
+                item_id: 42,
+                index: 3,
+            },
+            "obs.source.scene_item_created"
+        )]
+        #[case::removed(
+            ObsEvent::SceneItemRemoved {
+                scene: scene_id("Gameplay"),
+                source: source_id("Webcam"),
+                item_id: 42,
+            },
+            "obs.source.scene_item_removed"
+        )]
+        fn announces_scene_item_with_scene_source_and_id(
+            #[case] event: ObsEvent,
+            #[case] kind: &str,
+        ) {
+            let mapped = map_obs_event(&event, None).expect("scene item event maps");
+
+            assert_eq!(
+                kind_and_payload(mapped),
+                (
+                    kind.to_owned(),
+                    json!({ "scene_name": "Gameplay", "source_name": "Webcam", "item_id": 42 })
+                )
+            );
+        }
+    }
+
+    mod stream_status_poll {
+        use super::*;
+
+        #[test]
+        fn emits_stream_and_dropped_deltas_on_first_reading() {
+            let mut snapshot = HealthSnapshot::default();
+
+            let deltas =
+                apply_stream_status_update(&stream_status(true, 3_720, 5, 1_000), &mut snapshot);
+
+            assert_eq!(metrics(&deltas), vec![STREAM_METRIC, DROPPED_METRIC]);
+        }
+
+        #[test]
+        fn stores_first_reading_in_snapshot() {
+            let mut snapshot = HealthSnapshot::default();
+
+            apply_stream_status_update(&stream_status(true, 3_720, 5, 1_000), &mut snapshot);
+
+            assert_eq!(
+                (
+                    snapshot.stream_active,
+                    snapshot.stream_duration,
+                    snapshot.dropped_frames,
+                    snapshot.total_frames
+                ),
+                (true, Some(Duration::from_secs(3_720)), 5, 1_000)
+            );
+        }
+
+        #[test]
+        fn emits_nothing_when_reading_repeats() {
+            let mut snapshot = HealthSnapshot::default();
+            let status = stream_status(true, 90, 0, 300);
+            apply_stream_status_update(&status, &mut snapshot);
+
+            assert!(apply_stream_status_update(&status, &mut snapshot).is_empty());
+        }
+
+        #[test]
+        fn emits_only_stream_delta_when_frame_counts_hold() {
+            let mut snapshot = HealthSnapshot::default();
+            apply_stream_status_update(&stream_status(true, 90, 2, 300), &mut snapshot);
+
+            let deltas =
+                apply_stream_status_update(&stream_status(true, 120, 2, 300), &mut snapshot);
+
+            assert_eq!(metrics(&deltas), vec![STREAM_METRIC]);
+        }
+
+        #[test]
+        fn clears_duration_when_stream_stops() {
+            let mut snapshot = HealthSnapshot::default();
+            apply_stream_status_update(&stream_status(true, 600, 0, 900), &mut snapshot);
+
+            apply_stream_status_update(&stream_status(false, 0, 0, 900), &mut snapshot);
+
+            assert_eq!(
+                (snapshot.stream_active, snapshot.stream_duration),
+                (false, Some(Duration::ZERO))
+            );
+        }
+
+        #[test]
+        fn reports_bitrate_since_previous_reading() {
+            let mut snapshot = HealthSnapshot::default();
+
+            apply_stream_status_update(&sending(0, 10), &mut snapshot);
+            apply_stream_status_update(&sending(750_000, 11), &mut snapshot);
+
+            assert_eq!(snapshot.bitrate_kbps, Some(6_000));
+        }
+    }
+
+    mod record_status_poll {
+        use super::*;
+
+        #[test]
+        fn emits_recording_delta_when_started() {
+            let mut snapshot = HealthSnapshot::default();
+
+            let deltas = apply_record_status_update(&record_status(true, false, 30), &mut snapshot);
+
+            assert_eq!(metrics(&deltas), vec![RECORDING_METRIC]);
+        }
+
+        #[test]
+        fn emits_recording_delta_when_paused() {
+            let mut snapshot = HealthSnapshot::default();
+            apply_record_status_update(&record_status(true, false, 30), &mut snapshot);
+
+            let deltas = apply_record_status_update(&record_status(true, true, 30), &mut snapshot);
+
+            assert_eq!(
+                (metrics(&deltas), snapshot.record_paused),
+                (vec![RECORDING_METRIC], true)
+            );
+        }
+
+        #[test]
+        fn emits_nothing_when_reading_repeats() {
+            let mut snapshot = HealthSnapshot::default();
+            apply_record_status_update(&record_status(true, true, 30), &mut snapshot);
+
+            assert!(
+                apply_record_status_update(&record_status(true, true, 30), &mut snapshot)
+                    .is_empty()
+            );
+        }
+    }
+
+    mod record_state_event {
+        use super::*;
+
+        #[rstest]
+        #[case::paused(OutputState::Paused, false, health_paused(), true)]
+        #[case::resumed(OutputState::Resumed, true, health_active(), false)]
+        fn repaints_recording_tile(
+            #[case] state: OutputState,
+            #[case] was_paused: bool,
+            #[case] label: forge_types::MessageRef,
+            #[case] paused: bool,
+        ) {
+            let mut snapshot = HealthSnapshot {
+                record_active: true,
+                record_paused: was_paused,
+                ..HealthSnapshot::default()
+            };
+
+            let deltas = apply_health_update(&record_state_changed(true, state), &mut snapshot);
+
+            assert_eq!(
+                (recording_label(&deltas), snapshot.record_paused),
+                (&label.into(), paused)
+            );
+        }
+
+        #[test]
+        fn clears_paused_flag_when_stopped() {
+            let mut snapshot = HealthSnapshot {
+                record_active: true,
+                record_paused: true,
+                ..HealthSnapshot::default()
+            };
+
+            let deltas = apply_health_update(
+                &record_state_changed(false, OutputState::Stopped),
+                &mut snapshot,
+            );
+
+            assert_eq!(
+                (recording_label(&deltas), snapshot.record_paused),
+                (&health_off().into(), false)
+            );
+        }
+
+        #[rstest]
+        #[case::paused_while_paused(true, true, OutputState::Paused)]
+        #[case::stopped_while_stopped(false, false, OutputState::Stopped)]
+        fn emits_nothing_when_state_is_unchanged(
+            #[case] active: bool,
+            #[case] paused: bool,
+            #[case] state: OutputState,
+        ) {
+            let mut snapshot = HealthSnapshot {
+                record_active: active,
+                record_paused: paused,
+                ..HealthSnapshot::default()
+            };
+
+            assert!(
+                apply_health_update(&record_state_changed(active, state), &mut snapshot).is_empty()
+            );
+        }
+    }
+
+    mod stats_poll {
+        use super::*;
+
+        #[test]
+        fn emits_cpu_delta_only_when_shown_figure_changes() {
+            let mut snapshot = HealthSnapshot::default();
+
+            for (reading, emits, step) in [
+                (
+                    stats(12.5, 60.0, IDLE_FRAMES, IDLE_FRAMES),
+                    true,
+                    "first reading",
+                ),
+                (
+                    stats(12.5, 60.0, IDLE_FRAMES, IDLE_FRAMES),
+                    false,
+                    "identical reading",
+                ),
+                (
+                    stats(13.0, 60.0, IDLE_FRAMES, IDLE_FRAMES),
+                    true,
+                    "cpu moved",
+                ),
+                (
+                    stats(13.0, 59.0, IDLE_FRAMES, IDLE_FRAMES),
+                    true,
+                    "fps moved",
+                ),
+                (
+                    stats(13.0, 59.0, (60, 600), IDLE_FRAMES),
+                    true,
+                    "lag verdict flipped",
+                ),
+                (
+                    stats(13.0, 59.0, (120, 1_200), IDLE_FRAMES),
+                    false,
+                    "still lagging",
+                ),
+            ] {
+                let expected = if emits { vec![CPU_FPS_METRIC] } else { vec![] };
+                assert_eq!(
+                    metrics(&apply_stats_update(&reading, &mut snapshot)),
+                    expected,
+                    "{step}"
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::first_poll_has_no_verdict(vec![((500, 10_000), IDLE_FRAMES, SMOOTH)])]
+        #[case::stray_skip_stays_smooth(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((1, 120), IDLE_FRAMES, SMOOTH),
+        ])]
+        #[case::sustained_skip_lags(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((30, 600), IDLE_FRAMES, LAGGING),
+        ])]
+        #[case::threshold_boundary(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((1, 100), IDLE_FRAMES, SMOOTH),
+            ((3, 200), IDLE_FRAMES, LAGGING),
+        ])]
+        #[case::clean_interval_clears(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((30, 600), IDLE_FRAMES, LAGGING),
+            ((30, 1_200), IDLE_FRAMES, SMOOTH),
+        ])]
+        #[case::skip_counter_reset_rebaselines(vec![
+            ((100, 5_000), IDLE_FRAMES, SMOOTH),
+            ((30, 600), IDLE_FRAMES, SMOOTH),
+            ((60, 1_200), IDLE_FRAMES, LAGGING),
+        ])]
+        #[case::frame_counter_reset_rebaselines(vec![
+            ((0, 5_000), IDLE_FRAMES, SMOOTH),
+            ((0, 600), IDLE_FRAMES, SMOOTH),
+            ((30, 1_200), IDLE_FRAMES, LAGGING),
+        ])]
+        #[case::empty_interval_is_smooth(vec![
+            ((10, 500), IDLE_FRAMES, SMOOTH),
+            ((10, 500), IDLE_FRAMES, SMOOTH),
+            ((15, 500), IDLE_FRAMES, SMOOTH),
+        ])]
+        #[case::render_skip_alone_lags(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((30, 600), (0, 600), LAGGING),
+        ])]
+        #[case::output_skip_alone_lags(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((0, 600), (30, 600), LAGGING),
+        ])]
+        #[case::silent_poll_advances_baseline(vec![
+            (IDLE_FRAMES, IDLE_FRAMES, SMOOTH),
+            ((0, 10_000), IDLE_FRAMES, SMOOTH),
+            ((60, 10_600), IDLE_FRAMES, LAGGING),
+        ])]
+        fn judges_render_lag_on_interval_skip_share(
+            #[case] polls: Vec<(FrameCounters, FrameCounters, bool)>,
+        ) {
+            let mut snapshot = HealthSnapshot::default();
+            for (poll, (render, output, expected)) in polls.into_iter().enumerate() {
+                apply_stats_update(&stats(12.5, 60.0, render, output), &mut snapshot);
+                assert_eq!(snapshot.render_lag, expected, "poll {poll}");
+            }
         }
     }
 
     #[test]
-    fn a_step_under_one_millisecond_has_no_bitrate() {
-        let previous = byte_sample(0, 1_000);
-        let current = StreamByteSample {
-            bytes: 1_000,
-            at: previous.at + Duration::from_micros(500),
-        };
-
-        assert_eq!(bitrate_between(previous, current), None);
-    }
-
-    #[test]
-    fn the_first_active_sample_only_sets_the_baseline() {
+    fn stream_state_event_flips_active_flag_keeping_polled_duration() {
         let mut snapshot = HealthSnapshot::default();
+        apply_stream_status_update(&stream_status(true, 600, 0, 900), &mut snapshot);
 
-        track_bitrate(&sending(5_000, 10), &mut snapshot);
+        let deltas = apply_health_update(
+            &ObsEvent::StreamStateChanged {
+                active: false,
+                state: OutputState::Stopped,
+            },
+            &mut snapshot,
+        );
 
         assert_eq!(
-            (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
-            (Some(byte_sample(5_000, 10_000)), None)
+            (
+                metrics(&deltas),
+                snapshot.stream_active,
+                snapshot.stream_duration
+            ),
+            (vec![STREAM_METRIC], false, Some(Duration::from_secs(600)))
         );
     }
 
     #[test]
-    fn a_stream_status_update_reports_the_rate_since_the_previous_one() {
+    fn health_deltas_target_declared_metrics() {
+        let declared: Vec<HealthMetricId> =
+            crate::client::ObsClient::new_for_test("localhost:4455".to_owned())
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
         let mut snapshot = HealthSnapshot::default();
 
-        apply_stream_status_update(&sending(0, 10), &mut snapshot);
-        apply_stream_status_update(&sending(750_000, 11), &mut snapshot);
+        let mut deltas =
+            apply_stream_status_update(&stream_status(true, 60, 3, 600), &mut snapshot);
+        deltas.extend(apply_record_status_update(
+            &record_status(true, false, 10),
+            &mut snapshot,
+        ));
+        deltas.extend(apply_stats_update(
+            &stats(10.0, 60.0, IDLE_FRAMES, IDLE_FRAMES),
+            &mut snapshot,
+        ));
+        deltas.extend(apply_health_update(
+            &record_state_changed(false, OutputState::Stopped),
+            &mut snapshot,
+        ));
 
-        assert_eq!(snapshot.bitrate_kbps, Some(6_000));
+        assert!(!deltas.is_empty());
+        for delta in &deltas {
+            assert!(
+                declared.contains(&delta.metric),
+                "undeclared {}",
+                delta.metric
+            );
+        }
     }
 
-    #[test]
-    fn an_inactive_stream_forgets_the_bitrate_and_the_baseline() {
-        let mut snapshot = HealthSnapshot::default();
-        track_bitrate(&sending(0, 10), &mut snapshot);
-        track_bitrate(&sending(750_000, 11), &mut snapshot);
+    mod catalog_update {
+        use super::*;
 
-        track_bitrate(&stream_status(false, 0, 0, 0), &mut snapshot);
+        #[test]
+        fn adds_scene_item_once_when_repeated() {
+            let mut catalog = ObsCatalog::default();
 
-        assert_eq!(
-            (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
-            (None, None)
-        );
+            apply_catalog_update(&scene_item_created("Gameplay", "Webcam"), &mut catalog);
+            apply_catalog_update(&scene_item_created("Gameplay", "Webcam"), &mut catalog);
+
+            assert_eq!(source_names(&catalog, "Gameplay"), vec!["Webcam"]);
+        }
+
+        #[rstest]
+        #[case::scene_created(ObsEvent::SceneCreated { id: scene_id("Intro"), is_group: false }, true)]
+        #[case::scene_removed(ObsEvent::SceneRemoved { id: scene_id("Absent"), is_group: false }, true)]
+        #[case::collection_changing(ObsEvent::CurrentSceneCollectionChanging { name: "Collab".to_owned() }, true)]
+        #[case::collection_changed(ObsEvent::CurrentSceneCollectionChanged { name: "Collab".to_owned() }, true)]
+        #[case::studio_mode_off(ObsEvent::StudioModeStateChanged { enabled: false }, true)]
+        #[case::studio_mode_on(ObsEvent::StudioModeStateChanged { enabled: true }, false)]
+        #[case::lock_changed(
+            ObsEvent::SceneItemLockStateChanged { scene: scene_id("Gameplay"), item_id: 1, locked: true },
+            false
+        )]
+        #[case::profile_changed(ObsEvent::CurrentProfileChanged { name: "Collab".to_owned() }, false)]
+        fn moves_revision_only_when_applied(#[case] event: ObsEvent, #[case] applied: bool) {
+            let mut catalog = ObsCatalog::default();
+
+            let reported = apply_catalog_update(&event, &mut catalog);
+
+            assert_eq!((reported, catalog.revision), (applied, u64::from(applied)));
+        }
+
+        #[test]
+        fn wraps_revision_at_u64_max() {
+            let mut catalog = ObsCatalog {
+                revision: u64::MAX,
+                ..ObsCatalog::default()
+            };
+
+            apply_catalog_update(
+                &ObsEvent::SceneCreated {
+                    id: scene_id("Intro"),
+                    is_group: false,
+                },
+                &mut catalog,
+            );
+
+            assert_eq!(catalog.revision, 0);
+        }
+
+        #[test]
+        fn scene_item_removal_keeps_source_in_other_scenes() {
+            let mut catalog = ObsCatalog::default();
+            catalog
+                .sources
+                .insert("Gameplay".to_owned(), vec![source_info("Webcam", None)]);
+            catalog
+                .sources
+                .insert("BRB".to_owned(), vec![source_info("Webcam", None)]);
+
+            apply_catalog_update(
+                &ObsEvent::SceneItemRemoved {
+                    scene: scene_id("Gameplay"),
+                    source: source_id("Webcam"),
+                    item_id: 7,
+                },
+                &mut catalog,
+            );
+
+            assert_eq!(
+                (
+                    source_names(&catalog, "Gameplay"),
+                    source_names(&catalog, "BRB")
+                ),
+                (Vec::<String>::new(), vec!["Webcam".to_owned()])
+            );
+        }
+
+        #[rstest]
+        #[case::capture_input("wasapi_input_capture", vec!["Mic"])]
+        #[case::browser_source("browser_source", Vec::new())]
+        fn adds_only_capture_input_to_audio_roster(
+            #[case] kind: &str,
+            #[case] expected: Vec<&str>,
+        ) {
+            let mut catalog = ObsCatalog::default();
+
+            apply_catalog_update(&input_created("Mic", kind), &mut catalog);
+
+            assert_eq!(catalog.audio_inputs, expected);
+        }
+
+        #[test]
+        fn adds_audio_input_once_when_repeated() {
+            let mut catalog = ObsCatalog::default();
+
+            apply_catalog_update(&input_created("Mic", "wasapi_input_capture"), &mut catalog);
+            apply_catalog_update(&input_created("Mic", "wasapi_input_capture"), &mut catalog);
+
+            assert_eq!(catalog.audio_inputs, vec!["Mic"]);
+        }
+
+        #[test]
+        fn input_removal_purges_roster_and_scenes() {
+            let mut catalog = mic_in_two_scenes();
+
+            apply_catalog_update(
+                &ObsEvent::InputRemoved {
+                    id: input_id("Mic"),
+                },
+                &mut catalog,
+            );
+
+            assert_eq!(
+                (
+                    catalog.audio_inputs.clone(),
+                    source_names(&catalog, "Gameplay"),
+                    source_names(&catalog, "BRB")
+                ),
+                (
+                    vec!["Desktop Audio".to_owned()],
+                    vec!["Webcam".to_owned()],
+                    Vec::new()
+                )
+            );
+        }
+
+        #[test]
+        fn input_rename_follows_roster_and_scenes() {
+            let mut catalog = mic_in_two_scenes();
+
+            apply_catalog_update(
+                &ObsEvent::InputNameChanged {
+                    uuid: Default::default(),
+                    old_name: "Mic".to_owned(),
+                    new_name: "Studio Mic".to_owned(),
+                },
+                &mut catalog,
+            );
+
+            assert_eq!(
+                (
+                    catalog.audio_inputs.clone(),
+                    source_names(&catalog, "Gameplay"),
+                    source_names(&catalog, "BRB")
+                ),
+                (
+                    vec!["Studio Mic".to_owned(), "Desktop Audio".to_owned()],
+                    vec!["Studio Mic".to_owned(), "Webcam".to_owned()],
+                    vec!["Studio Mic".to_owned()]
+                )
+            );
+        }
+
+        #[test]
+        fn volume_change_sets_level_in_every_scene() {
+            let mut catalog = mic_in_two_scenes();
+
+            apply_catalog_update(
+                &ObsEvent::InputVolumeChanged {
+                    id: input_id("Mic"),
+                    mul: 0.25,
+                    db: -12.5,
+                },
+                &mut catalog,
+            );
+
+            let level = |scene: &str, source: &str| {
+                catalog.sources[scene]
+                    .iter()
+                    .find(|s| s.name == source)
+                    .and_then(|s| s.audio_db)
+            };
+            assert_eq!(
+                (
+                    level("Gameplay", "Mic"),
+                    level("BRB", "Mic"),
+                    level("Gameplay", "Webcam")
+                ),
+                (Some(-12.5), Some(-12.5), None)
+            );
+        }
+
+        #[rstest]
+        #[case::leaving_clears(false, None)]
+        #[case::entering_keeps(true, Some("BRB"))]
+        fn clears_preview_scene_only_when_leaving_studio_mode(
+            #[case] enabled: bool,
+            #[case] expected: Option<&str>,
+        ) {
+            let mut catalog = ObsCatalog {
+                current_preview_scene: Some("BRB".to_owned()),
+                ..ObsCatalog::default()
+            };
+
+            apply_catalog_update(&ObsEvent::StudioModeStateChanged { enabled }, &mut catalog);
+
+            assert_eq!(catalog.current_preview_scene.as_deref(), expected);
+        }
     }
 
-    #[test]
-    fn a_repeated_timestamp_keeps_the_last_bitrate_and_baseline() {
-        let mut snapshot = HealthSnapshot::default();
-        track_bitrate(&sending(0, 10), &mut snapshot);
-        track_bitrate(&sending(750_000, 11), &mut snapshot);
-
-        track_bitrate(&sending(900_000, 11), &mut snapshot);
-
-        assert_eq!(
-            (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
-            (Some(byte_sample(750_000, 11_000)), Some(6_000))
-        );
+    #[rstest]
+    #[case::six_mbps(byte_sample(0, 0), byte_sample(750_000, 1_000), Some(6_000))]
+    #[case::nothing_sent(byte_sample(100, 1_000), byte_sample(100, 3_000), Some(0))]
+    #[case::saturates(byte_sample(0, 0), byte_sample(u64::MAX, 1), Some(u32::MAX))]
+    #[case::byte_counter_back(byte_sample(1_000, 1_000), byte_sample(999, 2_000), None)]
+    #[case::clock_back(byte_sample(0, 2_000), byte_sample(1_000, 1_000), None)]
+    #[case::no_time(byte_sample(0, 1_000), byte_sample(1_000, 1_000), None)]
+    #[case::sub_millisecond(
+        byte_sample(0, 1_000),
+        StreamByteSample { bytes: 1_000, at: Duration::from_micros(1_000_500) },
+        None
+    )]
+    fn bitrate_between_computes_bits_per_millisecond(
+        #[case] previous: StreamByteSample,
+        #[case] current: StreamByteSample,
+        #[case] expected: Option<u32>,
+    ) {
+        assert_eq!(bitrate_between(previous, current), expected);
     }
 
-    #[test]
-    fn a_restarted_stream_clears_the_rate_and_measures_from_its_own_baseline() {
-        let mut snapshot = HealthSnapshot::default();
-        track_bitrate(&sending(0, 100), &mut snapshot);
-        track_bitrate(&sending(750_000, 101), &mut snapshot);
+    mod track_bitrate {
+        use super::*;
 
-        track_bitrate(&sending(1_000, 1), &mut snapshot);
-        assert_eq!(snapshot.bitrate_kbps, None);
+        #[test]
+        fn sets_baseline_on_first_sample() {
+            let mut snapshot = HealthSnapshot::default();
 
-        track_bitrate(&sending(376_000, 2), &mut snapshot);
-        assert_eq!(snapshot.bitrate_kbps, Some(3_000));
+            track_bitrate(&sending(5_000, 10), &mut snapshot);
+
+            assert_eq!(
+                (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
+                (Some(byte_sample(5_000, 10_000)), None)
+            );
+        }
+
+        #[test]
+        fn clears_bitrate_when_stream_is_inactive() {
+            let mut snapshot = HealthSnapshot::default();
+            track_bitrate(&sending(0, 10), &mut snapshot);
+            track_bitrate(&sending(750_000, 11), &mut snapshot);
+
+            track_bitrate(&stream_status(false, 0, 0, 0), &mut snapshot);
+
+            assert_eq!(
+                (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
+                (None, None)
+            );
+        }
+
+        #[test]
+        fn keeps_bitrate_when_timestamp_repeats() {
+            let mut snapshot = HealthSnapshot::default();
+            track_bitrate(&sending(0, 10), &mut snapshot);
+            track_bitrate(&sending(750_000, 11), &mut snapshot);
+
+            track_bitrate(&sending(900_000, 11), &mut snapshot);
+
+            assert_eq!(
+                (snapshot.stream_byte_sample, snapshot.bitrate_kbps),
+                (Some(byte_sample(750_000, 11_000)), Some(6_000))
+            );
+        }
+
+        #[test]
+        fn clears_rate_when_stream_restarts() {
+            let mut snapshot = HealthSnapshot::default();
+            track_bitrate(&sending(0, 100), &mut snapshot);
+            track_bitrate(&sending(750_000, 101), &mut snapshot);
+
+            track_bitrate(&sending(1_000, 1), &mut snapshot);
+
+            assert_eq!(snapshot.bitrate_kbps, None);
+        }
+
+        #[test]
+        fn measures_from_restarted_stream_baseline() {
+            let mut snapshot = HealthSnapshot::default();
+            track_bitrate(&sending(0, 100), &mut snapshot);
+            track_bitrate(&sending(750_000, 101), &mut snapshot);
+            track_bitrate(&sending(1_000, 1), &mut snapshot);
+
+            track_bitrate(&sending(376_000, 2), &mut snapshot);
+
+            assert_eq!(snapshot.bitrate_kbps, Some(3_000));
+        }
     }
 }

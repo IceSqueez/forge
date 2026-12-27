@@ -38,3 +38,64 @@ pub(super) fn source_name_matches(config: &TriggerConfig, event: &Event) -> bool
         None => true,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forge_events::EventSource;
+    use forge_types::Variant;
+    use rstest::rstest;
+    use serde_json::{Value, json};
+
+    fn config(source: Option<&str>) -> TriggerConfig {
+        source
+            .map(|source| {
+                (
+                    SOURCE_NAME_KEY.to_owned(),
+                    Variant::String(source.to_owned()),
+                )
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn event(payload: Value) -> Event {
+        Event::new(EventSource::Obs, "obs.audio.source_mute_changed", payload)
+    }
+
+    mod source_name_matches {
+        use super::*;
+
+        #[rstest]
+        #[case::unset_filter(None)]
+        #[case::empty_filter(Some(""))]
+        fn admits_any_source_when_filter_is_blank(#[case] filter: Option<&str>) {
+            assert!(source_name_matches(
+                &config(filter),
+                &event(json!({ "source_name": "Desktop" }))
+            ));
+        }
+
+        #[rstest]
+        #[case::same_source(json!({ "source_name": "Mic" }), true)]
+        #[case::other_source(json!({ "source_name": "Desktop" }), false)]
+        #[case::no_source_name(json!({}), false)]
+        fn admits_only_named_source(#[case] payload: Value, #[case] expected: bool) {
+            assert_eq!(
+                source_name_matches(&config(Some("Mic")), &event(payload)),
+                expected
+            );
+        }
+    }
+
+    mod condition_display {
+        use super::*;
+
+        #[rstest]
+        #[case::unset_filter(None, messages::CONDITION_ANY_SOURCE.into())]
+        #[case::named_source(Some("Mic"), messages::condition_source("Mic").into())]
+        fn describes_source_filter(#[case] source: Option<&str>, #[case] expected: UserText) {
+            assert_eq!(condition_display(&config(source)), expected);
+        }
+    }
+}

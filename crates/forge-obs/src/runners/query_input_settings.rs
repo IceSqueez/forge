@@ -111,7 +111,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_populates_kind_and_settings_object_from_sink() {
+    async fn execute_sets_kind_and_settings() {
         let config = BTreeMap::from([("source".to_owned(), Variant::String("Caption".to_owned()))]);
         let empty = ArgStack::new();
         let (telemetry, stack) = runner().execute(&config, &make_ctx(&empty)).await;

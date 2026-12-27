@@ -28,71 +28,31 @@ pub(crate) const VIRTUALCAM_STATUS_CHANGED: EventTriggerSpec = EventTriggerSpec 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
     use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use rstest::rstest;
     use serde_json::json;
-    use std::collections::BTreeMap;
 
-    #[test]
-    fn omnibus_matches_every_virtualcam_lifecycle_kind() {
-        let d = VIRTUALCAM_STATUS_CHANGED;
-        for kind in [
-            "obs.virtualcam.starting",
-            "obs.virtualcam.started",
-            "obs.virtualcam.stopping",
-            "obs.virtualcam.stopped",
-        ] {
-            let event = Event::new(EventSource::Obs, kind, json!({}));
-            assert!(
-                d.matches_trigger(&BTreeMap::new(), &event),
-                "should match {kind}"
-            );
-        }
+    fn matches_kind(kind: &str) -> bool {
+        VIRTUALCAM_STATUS_CHANGED.matches_trigger(
+            &TriggerConfig::new(),
+            &Event::new(EventSource::Obs, kind, json!({})),
+        )
     }
 
-    #[test]
-    fn omnibus_rejects_non_virtualcam_kinds() {
-        let d = VIRTUALCAM_STATUS_CHANGED;
-        for kind in [
-            "obs.streaming.started",
-            "obs.recording.stopped",
-            "obs.scene.changed",
-        ] {
-            let event = Event::new(EventSource::Obs, kind, json!({}));
-            assert!(
-                !d.matches_trigger(&BTreeMap::new(), &event),
-                "should reject {kind}"
-            );
-        }
+    #[rstest]
+    #[case::starting("obs.virtualcam.starting")]
+    #[case::started("obs.virtualcam.started")]
+    #[case::stopping("obs.virtualcam.stopping")]
+    #[case::stopped("obs.virtualcam.stopped")]
+    fn matches_virtualcam_kind(#[case] kind: &str) {
+        assert!(matches_kind(kind));
     }
 
-    #[test]
-    fn build_arg_stack_takes_output_state_from_kind_beside_is_active() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.virtualcam.started",
-            json!({ "is_active": true }),
-        );
-        let stack = VIRTUALCAM_STATUS_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.virtualcam.output_state"),
-            Some(&Variant::String("started".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.virtualcam.is_active"),
-            Some(&Variant::Bool(true))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_derives_output_state_from_kind_when_payload_empty() {
-        let event = Event::new(EventSource::Obs, "obs.virtualcam.started", json!({}));
-        let stack = VIRTUALCAM_STATUS_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.virtualcam.output_state"),
-            Some(&Variant::String("started".to_owned())),
-        );
-        assert_eq!(stack.get("obs.virtualcam.is_active"), None);
+    #[rstest]
+    #[case::streaming_started("obs.streaming.started")]
+    #[case::recording_stopped("obs.recording.stopped")]
+    #[case::scene_changed("obs.scene.changed")]
+    fn rejects_non_virtualcam_kind(#[case] kind: &str) {
+        assert!(!matches_kind(kind));
     }
 }

@@ -88,7 +88,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_populates_scene_names_and_current_from_sink() {
+    async fn execute_sets_scene_names_and_current() {
         let runner = QuerySceneListRunner::new(Arc::new(MockSink));
         let empty = ArgStack::new();
         let (telemetry, stack) = runner.execute(&BTreeMap::new(), &make_ctx(&empty)).await;

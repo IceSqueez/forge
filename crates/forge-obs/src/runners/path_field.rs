@@ -61,6 +61,7 @@ pub(crate) fn read_path(
 #[cfg(test)]
 mod tests {
     use forge_registry::TextPicker;
+    use rstest::rstest;
 
     use super::*;
 
@@ -91,75 +92,77 @@ mod tests {
         message.code().name()
     }
 
-    #[test]
-    fn a_home_relative_template_is_refused_because_obs_does_not_expand_it() {
-        for template in ["~/clips", "  ~/clips", "~"] {
+    mod check_template {
+        use super::*;
+
+        #[rstest]
+        #[case::tilde_slash("~/clips")]
+        #[case::padded("  ~/clips")]
+        #[case::bare_tilde("~")]
+        fn refuses_home_relative_template(#[case] template: &str) {
             let problem = check_template(&PATH, &config_with(template)).unwrap_err();
-            assert_eq!(refusal_name(&problem), "path_home_relative", "{template:?}");
+            assert_eq!(refusal_name(&problem), "path_home_relative");
+        }
+
+        #[test]
+        fn accepts_inner_tilde() {
+            assert!(check_template(&PATH, &config_with("/mnt/~clips")).is_ok());
         }
     }
 
-    #[test]
-    fn a_tilde_inside_a_template_is_an_ordinary_character() {
-        assert!(check_template(&PATH, &config_with("/mnt/~clips")).is_ok());
-    }
+    mod read_path {
+        use super::*;
 
-    #[test]
-    fn read_path_refuses_a_home_relative_template_before_resolving_it() {
-        let problem = resolve("~/%v%", "clips").unwrap_err();
+        #[test]
+        fn refuses_home_relative_template_before_resolving() {
+            let problem = resolve("~/%v%", "clips").unwrap_err();
 
-        assert_eq!(refusal_name(&problem), "path_home_relative");
-    }
+            assert_eq!(refusal_name(&problem), "path_home_relative");
+        }
 
-    #[test]
-    fn a_variable_that_adds_a_parent_segment_is_refused() {
-        for (template, value) in [
-            ("/clips/%v%", "../secrets"),
-            ("/clips/%v%", "a/../../secrets"),
-            (r"C:\clips\%v%", r"..\secrets"),
-            ("/clips/%v%", ".."),
-        ] {
+        #[rstest]
+        #[case::parent_segment("/clips/%v%", "../secrets")]
+        #[case::nested_parent_segments("/clips/%v%", "a/../../secrets")]
+        #[case::windows_parent_segment(r"C:\clips\%v%", r"..\secrets")]
+        #[case::bare_parent("/clips/%v%", "..")]
+        fn refuses_parent_segment_from_variable(#[case] template: &str, #[case] value: &str) {
             let problem = resolve(template, value).unwrap_err();
-            assert_eq!(
-                refusal_name(&problem),
-                "path_escapes_template",
-                "{template} with {value}"
-            );
+            assert_eq!(refusal_name(&problem), "path_escapes_template");
         }
-    }
 
-    #[test]
-    fn a_variable_that_opens_a_template_and_supplies_a_root_is_refused() {
-        for value in ["/etc", r"\\server\share", r"C:\Windows", "C:/Windows"] {
+        #[rstest]
+        #[case::unix_root("/etc")]
+        #[case::unc_share(r"\\server\share")]
+        #[case::windows_drive(r"C:\Windows")]
+        #[case::windows_drive_forward_slash("C:/Windows")]
+        fn refuses_root_from_leading_variable(#[case] value: &str) {
             let problem = resolve("%v%/clips", value).unwrap_err();
-            assert_eq!(refusal_name(&problem), "path_escapes_template", "{value}");
+            assert_eq!(refusal_name(&problem), "path_escapes_template");
         }
-    }
 
-    #[test]
-    fn paths_that_stay_inside_the_template_resolve_to_the_interpolated_text() {
-        for (template, value, expected) in [
-            ("/clips/%v%", "stream-01", "/clips/stream-01"),
-            ("/clips/%v%", "a..b", "/clips/a..b"),
-            ("/clips/%v%", "/nested", "/clips//nested"),
-            ("%v%/clips", "relative", "relative/clips"),
-        ] {
-            assert_eq!(
-                resolve(template, value).unwrap(),
-                expected,
-                "{template} with {value:?}"
-            );
+        #[rstest]
+        #[case::plain_name("/clips/%v%", "stream-01", "/clips/stream-01")]
+        #[case::inner_dots("/clips/%v%", "a..b", "/clips/a..b")]
+        #[case::leading_slash("/clips/%v%", "/nested", "/clips//nested")]
+        #[case::relative_template("%v%/clips", "relative", "relative/clips")]
+        fn resolves_contained_path(
+            #[case] template: &str,
+            #[case] value: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(resolve(template, value).unwrap(), expected);
         }
-    }
 
-    #[test]
-    fn a_parent_segment_the_author_typed_is_their_own_choice() {
-        for (template, value, expected) in [
-            ("/clips/../archive", "ignored", "/clips/../archive"),
-            ("../clips/%v%", "stream", "../clips/stream"),
-            ("../clips/%v%", "../more", "../clips/../more"),
-        ] {
-            assert_eq!(resolve(template, value).unwrap(), expected, "{template}");
+        #[rstest]
+        #[case::literal_parent("/clips/../archive", "ignored", "/clips/../archive")]
+        #[case::leading_parent("../clips/%v%", "stream", "../clips/stream")]
+        #[case::leading_parent_with_variable_parent("../clips/%v%", "../more", "../clips/../more")]
+        fn keeps_authored_parent_segment(
+            #[case] template: &str,
+            #[case] value: &str,
+            #[case] expected: &str,
+        ) {
+            assert_eq!(resolve(template, value).unwrap(), expected);
         }
     }
 }

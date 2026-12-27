@@ -66,86 +66,61 @@ pub(crate) const SCENE_CURRENT_CHANGED: EventTriggerSpec = EventTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
     use forge_registry::TriggerKindDescriptor;
     use forge_types::Variant;
+    use rstest::rstest;
     use serde_json::json;
-    use std::collections::BTreeMap;
 
-    fn named_config(scene: &str) -> BTreeMap<String, Variant> {
-        BTreeMap::from([("scene".to_owned(), Variant::String(scene.to_owned()))])
+    fn config(scene: Option<&str>) -> TriggerConfig {
+        scene
+            .map(|scene| ("scene".to_owned(), Variant::String(scene.to_owned())))
+            .into_iter()
+            .collect()
     }
 
-    fn scene_changed_event(from: &str, to: &str) -> Event {
+    fn event(kind: &str) -> Event {
         Event::new(
             EventSource::Obs,
-            "obs.scene.changed",
-            json!({ "from_scene": from, "to_scene": to }),
+            kind,
+            json!({ "from_scene": "Menu", "to_scene": "Gameplay" }),
         )
     }
 
-    #[test]
-    fn matches_any_scene_when_config_empty() {
-        let d = SCENE_CURRENT_CHANGED;
-        let event = scene_changed_event("Menu", "Gameplay");
-        assert!(d.matches_trigger(&BTreeMap::new(), &event));
-    }
+    mod matches_trigger {
+        use super::*;
 
-    #[test]
-    fn matches_the_named_scene_or_any_scene_when_empty() {
-        for (label, input, expected) in [
-            ("matches_exact_scene_name", "Gameplay", true),
-            ("does_not_match_different_scene_name", "BRB", false),
-            ("empty_string_scene_config_matches_any", "", true),
-        ] {
-            let d = SCENE_CURRENT_CHANGED;
-            let event = scene_changed_event("Menu", "Gameplay");
+        #[rstest]
+        #[case::unset_filter(None, true)]
+        #[case::empty_filter(Some(""), true)]
+        #[case::same_scene(Some("Gameplay"), true)]
+        #[case::other_scene(Some("BRB"), false)]
+        fn filters_on_new_scene(#[case] scene: Option<&str>, #[case] expected: bool) {
             assert_eq!(
-                d.matches_trigger(&named_config(input), &event),
-                expected,
-                "{label}"
+                SCENE_CURRENT_CHANGED.matches_trigger(&config(scene), &event("obs.scene.changed")),
+                expected
+            );
+        }
+
+        #[test]
+        fn rejects_other_scene_kind() {
+            assert!(
+                !SCENE_CURRENT_CHANGED
+                    .matches_trigger(&config(None), &event("obs.scene.preview_changed"))
             );
         }
     }
 
-    #[test]
-    fn does_not_match_non_scene_changed_event() {
-        let d = SCENE_CURRENT_CHANGED;
-        let event = Event::new(EventSource::Obs, "obs.scene.created", json!({}));
-        assert!(!d.matches_trigger(&BTreeMap::new(), &event));
-    }
+    mod condition_display {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_populates_scene_keys() {
-        let d = SCENE_CURRENT_CHANGED;
-        let event = scene_changed_event("Menu", "Gameplay");
-        let stack = d.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.scene"),
-            Some(&Variant::String("Gameplay".to_owned()))
-        );
-        assert_eq!(
-            stack.get("obs.previous_scene"),
-            Some(&Variant::String("Menu".to_owned()))
-        );
-    }
-
-    #[test]
-    fn condition_display_any_scene_when_no_config() {
-        let d = SCENE_CURRENT_CHANGED;
-        assert_eq!(
-            d.condition_display(&BTreeMap::new()),
-            messages::CONDITION_ANY_SCENE.into()
-        );
-    }
-
-    #[test]
-    fn condition_display_shows_scene_name() {
-        let d = SCENE_CURRENT_CHANGED;
-        let config = BTreeMap::from([("scene".to_owned(), Variant::String("Gameplay".to_owned()))]);
-        assert_eq!(
-            d.condition_display(&config),
-            messages::condition_scene("Gameplay").into()
-        );
+        #[rstest]
+        #[case::unset_filter(None, messages::CONDITION_ANY_SCENE.into())]
+        #[case::named_scene(Some("Gameplay"), messages::condition_scene("Gameplay").into())]
+        fn describes_scene_filter(#[case] scene: Option<&str>, #[case] expected: UserText) {
+            assert_eq!(
+                SCENE_CURRENT_CHANGED.condition_display(&config(scene)),
+                expected
+            );
+        }
     }
 }

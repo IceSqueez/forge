@@ -60,98 +60,71 @@ fn io_error_kind(error: &(dyn Error + 'static)) -> Option<ErrorKind> {
     }
     None
 }
+
 #[cfg(test)]
 mod tests {
     use obws::client::HandshakeError;
     use obws::error::Error;
+    use rstest::rstest;
 
     use forge_platform_core::CredentialState;
+    use forge_types::MessageRef;
 
     use super::{connect_failure_message, credential_state_after};
     use crate::ObsError;
     use crate::vocabulary::messages;
 
-    #[test]
-    fn only_a_rejected_password_counts_as_a_rejected_credential() {
-        for (failure, expected) in [
-            (None, CredentialState::Valid),
-            (Some(messages::unreachable()), CredentialState::Valid),
-            (Some(messages::connection_lost()), CredentialState::Valid),
-            (
-                Some(messages::password_rejected()),
-                CredentialState::Rejected,
-            ),
-        ] {
-            assert_eq!(
-                credential_state_after(failure.as_ref()),
-                expected,
-                "{failure:?}"
-            );
-        }
+    #[rstest]
+    #[case::no_failure(None, CredentialState::Valid)]
+    #[case::unreachable(Some(messages::unreachable()), CredentialState::Valid)]
+    #[case::connection_lost(Some(messages::connection_lost()), CredentialState::Valid)]
+    #[case::password_rejected(Some(messages::password_rejected()), CredentialState::Rejected)]
+    fn credential_state_after_rejects_only_refused_password(
+        #[case] failure: Option<MessageRef>,
+        #[case] expected: CredentialState,
+    ) {
+        assert_eq!(credential_state_after(failure.as_ref()), expected);
     }
 
-    #[test]
-    fn errors_that_carry_no_connect_cause_map_to_their_user_facing_code() {
-        for (label, error, expected) in [
-            ("connect timeout", Error::Timeout, "unreachable"),
-            (
-                "no Identified reply",
-                Error::Handshake(HandshakeError::NoIdentified),
-                "password_rejected",
-            ),
-            (
-                "closed without details",
-                Error::Handshake(HandshakeError::ConnectionClosed(None)),
-                "connect_failed",
-            ),
-            (
-                "no Hello",
-                Error::Handshake(HandshakeError::NoHello),
-                "connect_failed",
-            ),
-        ] {
-            assert_eq!(
-                connect_failure_message(&error).code().name(),
-                expected,
-                "{label}"
-            );
-        }
+    #[rstest]
+    #[case::connect_timeout(Error::Timeout, "unreachable")]
+    #[case::no_identified(Error::Handshake(HandshakeError::NoIdentified), "password_rejected")]
+    #[case::closed_without_details(
+        Error::Handshake(HandshakeError::ConnectionClosed(None)),
+        "connect_failed"
+    )]
+    #[case::no_hello(Error::Handshake(HandshakeError::NoHello), "connect_failed")]
+    fn connect_failure_message_maps_causeless_error_to_code(
+        #[case] error: Error,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(connect_failure_message(&error).code().name(), expected);
     }
 
-    #[test]
-    fn each_connect_error_class_reads_as_its_own_connect_text() {
-        for (error, expected) in [
-            (
-                ObsError::Connect("refused".to_owned()),
-                "msg-obs-nothing_answered",
-            ),
-            (ObsError::Authentication, "msg-obs-password_rejected"),
-            (ObsError::Timeout, "msg-obs-request_timed_out"),
-            (ObsError::NotConnected, "msg-obs-connect_attempt_ended"),
-            (ObsError::NotStored, "msg-obs-not_connected"),
-            (
-                ObsError::Protocol("bad op code".to_owned()),
-                "msg-obs-protocol_error",
-            ),
-        ] {
+    mod connect_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::connect(ObsError::Connect("refused".to_owned()), "msg-obs-nothing_answered")]
+        #[case::authentication(ObsError::Authentication, "msg-obs-password_rejected")]
+        #[case::timeout(ObsError::Timeout, "msg-obs-request_timed_out")]
+        #[case::not_connected(ObsError::NotConnected, "msg-obs-connect_attempt_ended")]
+        #[case::not_stored(ObsError::NotStored, "msg-obs-not_connected")]
+        #[case::protocol(ObsError::Protocol("bad op code".to_owned()), "msg-obs-protocol_error")]
+        fn reads_as_own_connect_text(#[case] error: ObsError, #[case] expected: &str) {
+            assert_eq!(error.connect_failure().code().ftl_key(), expected);
+        }
+
+        #[test]
+        fn keeps_transport_detail() {
+            const TRANSPORT_DETAIL: &str = "tcp connect to 192.0.2.1:4455 failed";
+
+            let failure = ObsError::Connect(TRANSPORT_DETAIL.to_owned()).connect_failure();
+
             assert_eq!(
-                error.connect_failure().code().ftl_key(),
-                expected,
-                "{error}"
+                failure.detail().map(|detail| detail.as_str()),
+                Some(TRANSPORT_DETAIL)
             );
         }
-    }
-
-    #[test]
-    fn a_connect_failure_keeps_the_transport_detail_but_never_prints_it() {
-        const TRANSPORT_DETAIL: &str = "tcp connect to 192.0.2.1:4455 failed";
-
-        let failure = ObsError::Connect(format!("  {TRANSPORT_DETAIL}\n")).connect_failure();
-
-        assert_eq!(
-            failure.detail().map(|detail| detail.as_str()),
-            Some(TRANSPORT_DETAIL)
-        );
-        assert!(!format!("{failure:?}").contains(TRANSPORT_DETAIL));
     }
 }

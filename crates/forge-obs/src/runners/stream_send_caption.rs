@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_sends_the_configured_caption() {
+    async fn execute_sends_configured_caption() {
         let sink = RecordingSink::new();
         let stack = ArgStack::new();
         let (tel, extra) = StreamSendCaptionRunner::new(sink.clone())

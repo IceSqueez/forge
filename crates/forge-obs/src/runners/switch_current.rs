@@ -88,7 +88,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn switching_to_the_scene_already_on_program_reports_success_without_setting_it() {
+    async fn skips_set_when_scene_is_on_program() {
         let sink = RecordingSink::new();
         let runner = SwitchCurrentSceneRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
         let stack = ArgStack::new();
@@ -102,7 +102,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn switching_to_a_scene_that_is_not_on_program_sets_it() {
+    async fn sets_scene_when_not_on_program() {
         let sink = RecordingSink::new();
         let runner = SwitchCurrentSceneRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
         let stack = ArgStack::new();
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_no_op_guard_compares_the_interpolated_scene_name() {
+    async fn compares_interpolated_scene_name() {
         let sink = RecordingSink::new();
         let runner = SwitchCurrentSceneRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
         let stack =
@@ -136,7 +136,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unreadable_program_scene_still_attempts_the_switch() {
+    async fn attempts_switch_when_program_read_fails() {
         let sink = RecordingSink::failing();
         let runner = SwitchCurrentSceneRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
         let stack = ArgStack::new();

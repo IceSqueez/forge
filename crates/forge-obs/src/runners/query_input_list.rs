@@ -80,7 +80,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_populates_input_names_from_sink() {
+    async fn execute_sets_input_names() {
         let runner = QueryInputListRunner::new(Arc::new(MockSink));
         let empty = ArgStack::new();
         let (telemetry, stack) = runner.execute(&BTreeMap::new(), &make_ctx(&empty)).await;

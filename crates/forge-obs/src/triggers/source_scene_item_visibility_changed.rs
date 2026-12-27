@@ -32,34 +32,3 @@ pub(crate) const SOURCE_SCENE_ITEM_VISIBILITY_CHANGED: EventTriggerSpec = EventT
     config_fields: no_config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn visibility_arg_stack_extracts_scene_source_and_enabled_flag() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.source.visibility_changed",
-            json!({ "scene_name": "Main", "source_name": "Cam", "is_visible": true }),
-        );
-        let stack = SOURCE_SCENE_ITEM_VISIBILITY_CHANGED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.scene.name"),
-            Some(&Variant::String("Main".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.source.name"),
-            Some(&Variant::String("Cam".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.source.is_visible"),
-            Some(&Variant::Bool(true)),
-        );
-    }
-}

@@ -144,81 +144,75 @@ mod tests {
         (feed, target)
     }
 
-    #[test]
-    fn a_connected_client_publishes_its_stats_and_stream_state() {
-        let (_feed, target) = feed(ConnectionState::Connected);
+    mod stream_output_feed {
+        use super::*;
 
-        assert_eq!(
-            (
-                subscribe_stats(&target)
-                    .current()
-                    .and_then(|stats| stats.bitrate_kbps),
-                subscribe(&target).is_active(),
-            ),
-            (Some(6_000), true)
-        );
-    }
+        #[test]
+        fn publishes_stats_when_connected() {
+            let (_feed, target) = feed(ConnectionState::Connected);
 
-    #[test]
-    fn a_disconnected_client_publishes_no_stats_whatever_its_last_snapshot_said() {
-        let (_feed, target) = feed(ConnectionState::Disconnected);
+            assert_eq!(
+                (
+                    subscribe_stats(&target)
+                        .current()
+                        .and_then(|stats| stats.bitrate_kbps),
+                    subscribe(&target).is_active(),
+                ),
+                (Some(6_000), true)
+            );
+        }
 
-        assert_eq!(
-            (
-                subscribe_stats(&target).current(),
-                subscribe(&target).is_active(),
-            ),
-            (None, false)
-        );
-    }
+        #[test]
+        fn publishes_no_stats_when_disconnected() {
+            let (_feed, target) = feed(ConnectionState::Disconnected);
 
-    #[test]
-    fn losing_the_connection_withdraws_the_published_stats() {
-        let state = Arc::new(AtomicConnectionState::new(ConnectionState::Connected));
-        let feed =
-            StreamOutputFeed::new(Arc::clone(&state), Arc::new(RwLock::new(live_snapshot())));
-        let target = new_stream_output_target();
-        feed.route_to(Arc::clone(&target));
+            assert_eq!(
+                (
+                    subscribe_stats(&target).current(),
+                    subscribe(&target).is_active(),
+                ),
+                (None, false)
+            );
+        }
 
-        state.store(ConnectionState::Disconnected);
-        feed.refresh();
+        #[test]
+        fn refresh_withdraws_stats_when_connection_drops() {
+            let state = Arc::new(AtomicConnectionState::new(ConnectionState::Connected));
+            let feed =
+                StreamOutputFeed::new(Arc::clone(&state), Arc::new(RwLock::new(live_snapshot())));
+            let target = new_stream_output_target();
+            feed.route_to(Arc::clone(&target));
 
-        assert_eq!(subscribe_stats(&target).current(), None);
-    }
+            state.store(ConnectionState::Disconnected);
+            feed.refresh();
 
-    #[test]
-    fn a_refresh_with_the_same_stats_wakes_no_watcher() {
-        let (feed, target) = feed(ConnectionState::Connected);
-        let mut stats = subscribe_stats(&target);
+            assert_eq!(subscribe_stats(&target).current(), None);
+        }
 
-        feed.refresh();
+        #[test]
+        fn refresh_wakes_no_watcher_when_stats_unchanged() {
+            let (feed, target) = feed(ConnectionState::Connected);
+            let mut stats = subscribe_stats(&target);
 
-        assert!(stats.changed().now_or_never().is_none());
-    }
+            feed.refresh();
 
-    #[tokio::test]
-    async fn the_stats_watch_carries_each_new_reading() {
-        let state = Arc::new(AtomicConnectionState::new(ConnectionState::Connected));
-        let health = Arc::new(RwLock::new(live_snapshot()));
-        let feed = StreamOutputFeed::new(state, Arc::clone(&health));
-        let target = new_stream_output_target();
-        feed.route_to(Arc::clone(&target));
-        let mut stats = subscribe_stats(&target);
+            assert!(stats.changed().now_or_never().is_none());
+        }
 
-        health.write().unwrap().bitrate_kbps = Some(3_000);
-        feed.refresh();
+        #[tokio::test]
+        async fn refresh_publishes_new_reading() {
+            let state = Arc::new(AtomicConnectionState::new(ConnectionState::Connected));
+            let health = Arc::new(RwLock::new(live_snapshot()));
+            let feed = StreamOutputFeed::new(state, Arc::clone(&health));
+            let target = new_stream_output_target();
+            feed.route_to(Arc::clone(&target));
+            let mut stats = subscribe_stats(&target);
 
-        let carried = stats.changed().await.flatten();
-        assert_eq!(carried.and_then(|stats| stats.bitrate_kbps), Some(3_000));
-    }
+            health.write().unwrap().bitrate_kbps = Some(3_000);
+            feed.refresh();
 
-    #[tokio::test]
-    async fn the_stats_watch_ends_when_its_target_is_gone() {
-        let target = new_stream_output_target();
-        let mut stats = subscribe_stats(&target);
-
-        drop(target);
-
-        assert_eq!(stats.changed().await, None);
+            let carried = stats.changed().await.flatten();
+            assert_eq!(carried.and_then(|stats| stats.bitrate_kbps), Some(3_000));
+        }
     }
 }

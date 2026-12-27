@@ -34,6 +34,7 @@ pub(crate) fn outcome<T>(result: &Result<T, ObsError>) -> SubActionOutcome {
 #[cfg(test)]
 mod tests {
     use forge_types::UserText;
+    use rstest::rstest;
 
     use super::*;
 
@@ -41,95 +42,95 @@ mod tests {
         ObsError::Payload(serde_json::from_str::<serde_json::Value>("{").unwrap_err())
     }
 
-    #[test]
-    fn every_obs_error_variant_maps_to_its_own_code_with_the_upstream_text_as_detail() {
-        let payload = payload_error();
-        let payload_source = match &payload {
-            ObsError::Payload(source) => source.to_string(),
-            _ => unreachable!(),
-        };
-        let cases: Vec<(ObsError, &str, Option<String>)> = vec![
-            (
-                ObsError::Connect("refused by peer".to_owned()),
-                "msg-obs-connect_failed",
-                Some("refused by peer".to_owned()),
-            ),
-            (ObsError::Authentication, "msg-obs-password_rejected", None),
-            (ObsError::NotConnected, "msg-obs-not_connected", None),
-            (ObsError::Timeout, "msg-obs-request_timed_out", None),
-            (
-                ObsError::Protocol("bad op code".to_owned()),
-                "msg-obs-protocol_error",
-                Some("bad op code".to_owned()),
-            ),
-            (payload, "msg-obs-payload_invalid", Some(payload_source)),
-            (
-                ObsError::StudioModeInactive,
-                "msg-obs-studio_mode_inactive",
-                None,
-            ),
-            (
-                ObsError::Request {
-                    request_type: "SetCurrentProgramScene".to_owned(),
-                    message: "ResourceNotFound".to_owned(),
-                },
-                "msg-obs-request_rejected",
-                Some("ResourceNotFound".to_owned()),
-            ),
-        ];
-
-        for (error, expected_key, expected_detail) in cases {
-            let message = message(&error);
-
-            assert_eq!(message.code().ftl_key(), expected_key, "{error}");
-            assert_eq!(
-                message.detail().map(|d| d.as_str().to_owned()),
-                expected_detail,
-                "{error}"
-            );
+    fn payload_detail() -> Option<String> {
+        match payload_error() {
+            ObsError::Payload(source) => Some(source.to_string()),
+            _ => None,
         }
     }
 
-    #[test]
-    fn a_rejected_request_names_the_request_type_as_an_argument_not_in_the_detail() {
-        let error = ObsError::Request {
-            request_type: "SetCurrentProgramScene".to_owned(),
-            message: "ResourceNotFound".to_owned(),
-        };
+    mod message {
+        use super::*;
 
-        let message = message(&error);
+        #[rstest]
+        #[case::connect(ObsError::Connect("refused by peer".to_owned()), "msg-obs-connect_failed", Some("refused by peer".to_owned()))]
+        #[case::authentication(ObsError::Authentication, "msg-obs-password_rejected", None)]
+        #[case::not_connected(ObsError::NotConnected, "msg-obs-not_connected", None)]
+        #[case::timeout(ObsError::Timeout, "msg-obs-request_timed_out", None)]
+        #[case::protocol(ObsError::Protocol("bad op code".to_owned()), "msg-obs-protocol_error", Some("bad op code".to_owned()))]
+        #[case::payload(payload_error(), "msg-obs-payload_invalid", payload_detail())]
+        #[case::studio_mode_inactive(
+            ObsError::StudioModeInactive,
+            "msg-obs-studio_mode_inactive",
+            None
+        )]
+        #[case::request(
+            ObsError::Request {
+                request_type: "SetCurrentProgramScene".to_owned(),
+                message: "ResourceNotFound".to_owned(),
+            },
+            "msg-obs-request_rejected",
+            Some("ResourceNotFound".to_owned())
+        )]
+        fn maps_error_to_code_with_upstream_detail(
+            #[case] error: ObsError,
+            #[case] key: &str,
+            #[case] detail: Option<String>,
+        ) {
+            let message = message(&error);
 
-        assert_eq!(
-            message.args().map(|(name, _)| name).collect::<Vec<_>>(),
-            vec!["request"]
-        );
-        assert!(
-            !message
-                .detail()
-                .unwrap()
-                .as_str()
-                .contains("SetCurrentProgramScene")
-        );
+            assert_eq!(
+                (
+                    message.code().ftl_key(),
+                    message.detail().map(|d| d.as_str().to_owned())
+                ),
+                (key.to_owned(), detail)
+            );
+        }
+
+        #[test]
+        fn names_request_type_as_argument_not_detail() {
+            let error = ObsError::Request {
+                request_type: "SetCurrentProgramScene".to_owned(),
+                message: "ResourceNotFound".to_owned(),
+            };
+
+            let message = message(&error);
+
+            assert_eq!(
+                message.args().map(|(name, _)| name).collect::<Vec<_>>(),
+                vec!["request"]
+            );
+            assert!(
+                !message
+                    .detail()
+                    .unwrap()
+                    .as_str()
+                    .contains("SetCurrentProgramScene")
+            );
+        }
+
+        #[test]
+        fn carries_no_arguments_for_rejected_password() {
+            assert_eq!(message(&ObsError::Authentication).args().count(), 0);
+        }
     }
 
-    #[test]
-    fn a_rejected_password_carries_no_detail_and_no_arguments_so_nothing_secret_can_ride_along() {
-        let message = message(&ObsError::Authentication);
+    mod outcome {
+        use super::*;
 
-        assert!(message.detail().is_none());
-        assert_eq!(message.args().count(), 0);
-    }
+        #[test]
+        fn fails_with_catalogued_message_on_error() {
+            assert!(matches!(
+                outcome::<()>(&Err(ObsError::Timeout)),
+                SubActionOutcome::Failed(UserText::Message(ref m))
+                    if m.code().ftl_key() == "msg-obs-request_timed_out"
+            ));
+        }
 
-    #[test]
-    fn a_failed_result_becomes_a_catalogued_failure_and_an_ok_result_succeeds() {
-        let failed_outcome = outcome::<()>(&Err(ObsError::Timeout));
-        let ok_outcome = outcome(&Ok(()));
-
-        assert!(matches!(
-            failed_outcome,
-            SubActionOutcome::Failed(UserText::Message(ref m))
-                if m.code().ftl_key() == "msg-obs-request_timed_out"
-        ));
-        assert_eq!(ok_outcome, SubActionOutcome::Success);
+        #[test]
+        fn succeeds_on_ok() {
+            assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
+        }
     }
 }

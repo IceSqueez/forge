@@ -285,51 +285,236 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_snapshot_replaces_the_catalog_and_the_item_ids_together() {
-        let mirror = ObsMirror::default();
-        mirror.remember_item("Old", 1, "Cam");
+    mod replace_snapshot {
+        use super::*;
 
-        let replaced = mirror.replace_snapshot(mirror.revision(), snapshot("Main", "Logo", 7));
+        #[test]
+        fn replaces_catalog_and_item_ids() {
+            let mirror = ObsMirror::default();
+            mirror.remember_item("Old", 1, "Cam");
 
-        assert!(replaced);
-        assert_eq!(
-            (
-                mirror.read(|catalog| catalog.current_scene.clone()),
-                mirror.item_id("Main", "Logo"),
-                mirror.item_id("Old", "Cam"),
-            ),
-            (Some("Main".to_owned()), Some(7), None)
-        );
+            let replaced = mirror.replace_snapshot(mirror.revision(), snapshot("Main", "Logo", 7));
+
+            assert!(replaced);
+            assert_eq!(
+                (
+                    mirror.read(|catalog| catalog.current_scene.clone()),
+                    mirror.item_id("Main", "Logo"),
+                    mirror.item_id("Old", "Cam"),
+                ),
+                (Some("Main".to_owned()), Some(7), None)
+            );
+        }
+
+        #[test]
+        fn discards_snapshot_older_than_live_change() {
+            let mirror = ObsMirror::default();
+            let started_at = mirror.revision();
+            mirror.record_input_volume("Mic", 0.0);
+
+            let replaced = mirror.replace_snapshot(started_at, snapshot("Main", "Logo", 7));
+
+            assert!(!replaced);
+            assert_eq!(mirror.read(|catalog| catalog.current_scene.clone()), None);
+            assert_eq!(mirror.item_id("Main", "Logo"), None);
+        }
     }
 
-    #[test]
-    fn a_snapshot_fetched_before_a_live_change_is_discarded() {
-        let mirror = ObsMirror::default();
-        let started_at = mirror.revision();
-        mirror.record_input_volume("Mic", 0.0);
+    mod reconcile {
+        use super::*;
 
-        let replaced = mirror.replace_snapshot(started_at, snapshot("Main", "Logo", 7));
+        #[test]
+        fn discards_topology_older_than_live_change() {
+            let mirror = ObsMirror::default();
+            let started_at = mirror.revision();
+            mirror.record_input_volume("Mic", 0.0);
+            let fetched = FetchedTopology {
+                scenes: vec!["Main".to_owned()],
+                audio_inputs: Vec::new(),
+                sources: HashMap::new(),
+                current_scene: None,
+                current_preview_scene: None,
+            };
 
-        assert!(!replaced);
-        assert_eq!(mirror.read(|catalog| catalog.current_scene.clone()), None);
-        assert_eq!(mirror.item_id("Main", "Logo"), None);
+            assert!(!mirror.reconcile(started_at, fetched, SceneItemIds::default()));
+            assert!(mirror.read(|catalog| catalog.scenes.is_empty()));
+        }
     }
 
-    #[test]
-    fn a_reconcile_fetched_before_a_live_change_is_discarded() {
-        let mirror = ObsMirror::default();
-        let started_at = mirror.revision();
-        mirror.record_input_volume("Mic", 0.0);
-        let fetched = FetchedTopology {
-            scenes: vec!["Main".to_owned()],
-            audio_inputs: Vec::new(),
-            sources: HashMap::new(),
-            current_scene: None,
-            current_preview_scene: None,
-        };
+    mod merge_reconciled_topology {
+        use rstest::rstest;
 
-        assert!(!mirror.reconcile(started_at, fetched, SceneItemIds::default()));
-        assert!(mirror.read(|catalog| catalog.scenes.is_empty()));
+        use super::*;
+
+        fn live_source(
+            name: &str,
+            visible: bool,
+            locked: bool,
+            audio_db: Option<f32>,
+            kind: Option<&str>,
+        ) -> SourceInfo {
+            SourceInfo {
+                name: name.to_owned(),
+                visible,
+                locked,
+                audio_db,
+                kind: kind.map(str::to_owned),
+            }
+        }
+
+        fn empty_fetch() -> FetchedTopology {
+            FetchedTopology {
+                scenes: Vec::new(),
+                audio_inputs: Vec::new(),
+                sources: HashMap::new(),
+                current_scene: None,
+                current_preview_scene: None,
+            }
+        }
+
+        type MergedRow = (bool, bool, Option<f32>, Option<&'static str>);
+
+        #[rstest]
+        #[case::fetched_kind_wins(
+            Some(live_source("Mic", false, true, Some(-7.5), Some("stale_kind"))),
+            Some("wasapi_input_capture"),
+            (false, true, Some(-7.5), Some("wasapi_input_capture"))
+        )]
+        #[case::live_kind_fallback(
+            Some(live_source("Mic", false, true, Some(-7.5), Some("wasapi_input_capture"))),
+            None,
+            (false, true, Some(-7.5), Some("wasapi_input_capture"))
+        )]
+        #[case::no_kind(
+            Some(live_source("Mic", true, false, None, None)),
+            None,
+            (true, false, None, None)
+        )]
+        #[case::new_source_defaults(None, Some("browser_source"), (true, false, None, Some("browser_source")))]
+        #[case::new_kindless_source_defaults(None, None, (true, false, None, None))]
+        fn merges_row(
+            #[case] live: Option<SourceInfo>,
+            #[case] fetched_kind: Option<&str>,
+            #[case] expected: MergedRow,
+        ) {
+            let mut catalog = ObsCatalog::default();
+            if let Some(row) = live {
+                catalog.sources.insert("Gameplay".to_owned(), vec![row]);
+            }
+
+            merge_reconciled_topology(
+                &mut catalog,
+                FetchedTopology {
+                    scenes: vec!["Gameplay".to_owned()],
+                    sources: HashMap::from([(
+                        "Gameplay".to_owned(),
+                        vec![("Mic".to_owned(), fetched_kind.map(str::to_owned))],
+                    )]),
+                    ..empty_fetch()
+                },
+            );
+
+            let merged = &catalog.sources["Gameplay"][0];
+            assert_eq!(
+                (
+                    merged.visible,
+                    merged.locked,
+                    merged.audio_db,
+                    merged.kind.as_deref()
+                ),
+                expected
+            );
+        }
+
+        #[test]
+        fn replaces_rosters() {
+            let mut catalog = ObsCatalog {
+                scenes: vec!["Gameplay".to_owned(), "Deleted".to_owned()],
+                audio_inputs: vec!["Old Mic".to_owned()],
+                sources: HashMap::from([
+                    (
+                        "Gameplay".to_owned(),
+                        vec![
+                            live_source("Mic", true, false, None, None),
+                            live_source("Removed Overlay", true, false, None, None),
+                        ],
+                    ),
+                    (
+                        "Deleted".to_owned(),
+                        vec![live_source("Webcam", true, false, None, None)],
+                    ),
+                ]),
+                ..ObsCatalog::default()
+            };
+
+            merge_reconciled_topology(
+                &mut catalog,
+                FetchedTopology {
+                    scenes: vec!["Gameplay".to_owned(), "Starting".to_owned()],
+                    audio_inputs: vec!["New Mic".to_owned()],
+                    sources: HashMap::from([(
+                        "Gameplay".to_owned(),
+                        vec![("Mic".to_owned(), None)],
+                    )]),
+                    ..empty_fetch()
+                },
+            );
+
+            let source_names: Vec<(&str, Vec<&str>)> = catalog
+                .sources
+                .iter()
+                .map(|(scene, rows)| {
+                    (
+                        scene.as_str(),
+                        rows.iter().map(|s| s.name.as_str()).collect(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                (
+                    catalog.scenes.clone(),
+                    catalog.audio_inputs.clone(),
+                    source_names
+                ),
+                (
+                    vec!["Gameplay".to_owned(), "Starting".to_owned()],
+                    vec!["New Mic".to_owned()],
+                    vec![("Gameplay", vec!["Mic"])]
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::changed(Some("Gameplay"), Some("BRB"))]
+        #[case::newly_set(None, Some("BRB"))]
+        #[case::cleared(Some("Gameplay"), None)]
+        fn takes_scene_pointers_from_fetch(
+            #[case] live: Option<&str>,
+            #[case] fetched: Option<&str>,
+        ) {
+            let owned = |v: Option<&str>| v.map(str::to_owned);
+            let mut catalog = ObsCatalog {
+                current_scene: owned(live),
+                current_preview_scene: owned(live),
+                ..ObsCatalog::default()
+            };
+
+            merge_reconciled_topology(
+                &mut catalog,
+                FetchedTopology {
+                    current_scene: owned(fetched),
+                    current_preview_scene: owned(fetched),
+                    ..empty_fetch()
+                },
+            );
+
+            assert_eq!(
+                (
+                    catalog.current_scene.as_deref(),
+                    catalog.current_preview_scene.as_deref()
+                ),
+                (fetched, fetched)
+            );
+        }
     }
 }

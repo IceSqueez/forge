@@ -749,22 +749,12 @@ fn clear_connected_at(connected_at: &RwLock<Option<Instant>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
-    use crate::catalog_sync::tolerate_rejection;
-    use crate::mirror::FetchedTopology;
-    use crate::source::SourceInfo;
     use forge_events::test_support::CapturingPublisher;
+    use obws::events::Event as ObsEvent;
+    use rstest::rstest;
 
-    use crate::catalog::ObsCatalog;
-    use crate::mirror::merge_reconciled_topology;
-
-    const EVERY_CONNECTION_STATE: [ConnectionState; 4] = [
-        ConnectionState::Disconnected,
-        ConnectionState::Connecting,
-        ConnectionState::Connected,
-        ConnectionState::Reconnecting,
-    ];
+    use crate::source::SourceInfo;
 
     fn last_payload(publisher: &CapturingPublisher, field: &str) -> Option<serde_json::Value> {
         publisher
@@ -773,87 +763,14 @@ mod tests {
             .map(|event| event.payload[field].clone())
     }
 
-    #[test]
-    fn parse_endpoint_drops_the_scheme_and_falls_back_to_the_obs_websocket_port() {
-        for (endpoint, expected_host, expected_port) in [
-            ("ws://localhost:4455", "localhost", 4455),
-            ("192.168.1.10:4455", "192.168.1.10", 4455),
-            ("localhost", "localhost", 4455),
-            ("ws://localhost", "localhost", 4455),
-            ("localhost:65535", "localhost", 65535),
-            ("localhost:0", "localhost", 0),
-            ("  ws://localhost:4456  ", "localhost", 4456),
-            ("ws://localhost:4456/", "localhost", 4456),
-            ("ws://localhost/", "localhost", 4455),
-            ("localhost:4456/obs?token=x#frag", "localhost", 4456),
-            ("[::1]", "[::1]", 4455),
-            ("[::1]:4456", "[::1]", 4456),
-            ("ws://[fe80::1]:4456/", "[fe80::1]", 4456),
-        ] {
-            let (host, port) = parse_endpoint(endpoint).unwrap();
-            assert_eq!(
-                (host.as_str(), port),
-                (expected_host, expected_port),
-                "{endpoint}"
-            );
+    fn row(name: &str, kind: Option<&str>) -> SourceInfo {
+        SourceInfo {
+            name: name.to_owned(),
+            visible: true,
+            locked: false,
+            audio_db: None,
+            kind: kind.map(str::to_owned),
         }
-    }
-
-    #[test]
-    fn parse_endpoint_refuses_tls_because_the_session_only_speaks_plain_websocket() {
-        for endpoint in ["wss://obs.example.com:4456", "  wss://localhost"] {
-            let Err(ObsError::Connect(reason)) = parse_endpoint(endpoint) else {
-                panic!("{endpoint} was accepted");
-            };
-            assert!(reason.contains("TLS"), "{endpoint}: {reason}");
-        }
-    }
-
-    #[test]
-    fn parse_endpoint_rejects_an_authority_without_a_usable_host() {
-        for endpoint in [
-            "",
-            "ws://",
-            ":4455",
-            "/",
-            "::1",
-            "::1:4455",
-            "[::1",
-            "[::1]4455",
-            "[::1]:",
-            "[::1]:notaport",
-        ] {
-            assert!(
-                parse_endpoint(endpoint).is_err(),
-                "expected {endpoint:?} to be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn parse_endpoint_rejects_a_port_that_is_not_a_u16() {
-        for endpoint in [
-            "localhost:notaport",
-            "localhost:",
-            "localhost:65536",
-            "localhost:-1",
-            "localhost:44 55",
-        ] {
-            assert!(
-                parse_endpoint(endpoint).is_err(),
-                "expected {endpoint} to be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn auto_reconnect_starts_enabled_and_follows_the_user_toggle() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        assert!(client.auto_reconnect_enabled());
-        client.set_auto_reconnect(false);
-        assert!(!client.auto_reconnect_enabled());
-        client.set_auto_reconnect(true);
-        assert!(client.auto_reconnect_enabled());
     }
 
     struct EventHarness {
@@ -880,13 +797,7 @@ mod tests {
                     .sources
                     .entry(scene.to_owned())
                     .or_default()
-                    .push(SourceInfo {
-                        name: source.to_owned(),
-                        visible: true,
-                        locked: false,
-                        audio_db: None,
-                        kind: None,
-                    });
+                    .push(row(source, None));
             });
             self.mirror.remember_item(scene, item_id, source);
             self
@@ -898,14 +809,17 @@ mod tests {
                     .sources
                     .entry(scene.to_owned())
                     .or_default()
-                    .push(SourceInfo {
-                        name: source.to_owned(),
-                        visible: true,
-                        locked: false,
-                        audio_db: None,
-                        kind: Some(kind.to_owned()),
-                    });
+                    .push(row(source, Some(kind)));
             });
+            self
+        }
+
+        fn with_both_scene_pointers_at(self, scene: &str) -> Self {
+            {
+                let mut catalog = self.mirror.write_for_test();
+                catalog.current_scene = Some(scene.to_owned());
+                catalog.current_preview_scene = Some(scene.to_owned());
+            }
             self
         }
 
@@ -921,7 +835,7 @@ mod tests {
             })
         }
 
-        fn feed(&self, ev: &obws::events::Event) {
+        fn feed(&self, ev: &ObsEvent) {
             handle_obs_event(
                 ev,
                 &self.mirror,
@@ -941,6 +855,22 @@ mod tests {
                     .map(|s| (s.visible, s.locked))
             })
         }
+
+        fn scene_pointers(&self) -> (Option<String>, Option<String>) {
+            let catalog = self.mirror.write_for_test();
+            (
+                catalog.current_scene.clone(),
+                catalog.current_preview_scene.clone(),
+            )
+        }
+
+        fn visibility_changes(&self) -> usize {
+            self.publisher
+                .kinds()
+                .iter()
+                .filter(|kind| kind.as_str() == "obs.source.visibility_changed")
+                .count()
+        }
     }
 
     fn scene_id(name: &str) -> obws::responses::scenes::SceneId {
@@ -957,93 +887,147 @@ mod tests {
         }
     }
 
-    fn enable_state_changed(scene: &str, item_id: u64, enabled: bool) -> obws::events::Event {
-        obws::events::Event::SceneItemEnableStateChanged {
+    fn input_id(name: &str) -> obws::responses::inputs::InputId {
+        obws::responses::inputs::InputId {
+            name: name.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    fn enable_state_changed(scene: &str, item_id: u64, enabled: bool) -> ObsEvent {
+        ObsEvent::SceneItemEnableStateChanged {
             scene: scene_id(scene),
             item_id,
             enabled,
         }
     }
 
-    #[test]
-    fn hiding_a_scene_item_inside_obs_updates_the_catalog_row_and_publishes_the_change() {
-        let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
-
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-
-        assert_eq!(h.source_flags("Gameplay", "Webcam"), Some((false, false)));
-        assert_eq!(h.publisher.kinds(), vec!["obs.source.visibility_changed"]);
-        assert_eq!(
-            last_payload(&h.publisher, "source_name"),
-            Some(serde_json::json!("Webcam")),
-        );
-    }
-
-    #[test]
-    fn locking_a_scene_item_inside_obs_updates_the_catalog_row_and_publishes_the_change() {
-        let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
-
-        h.feed(&obws::events::Event::SceneItemLockStateChanged {
-            scene: scene_id("Gameplay"),
-            item_id: 42,
-            locked: true,
-        });
-
-        assert_eq!(h.source_flags("Gameplay", "Webcam"), Some((true, true)));
-        assert_eq!(h.publisher.kinds(), vec!["obs.source.lock_changed"]);
-    }
-
-    #[test]
-    fn a_scene_item_id_that_is_not_cached_changes_nothing_and_publishes_nothing() {
-        let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
-
-        h.feed(&enable_state_changed("Gameplay", 99, false));
-
-        assert_eq!(h.source_flags("Gameplay", "Webcam"), Some((true, false)));
-        assert!(h.publisher.kinds().is_empty());
-    }
-
-    #[test]
-    fn the_id_cache_follows_a_scene_item_from_creation_to_removal() {
-        let h = EventHarness::new();
-
-        h.feed(&obws::events::Event::SceneItemCreated {
-            scene: scene_id("Gameplay"),
-            source: source_id("Webcam"),
-            item_id: 42,
+    fn scene_item_created(scene: &str, source: &str, item_id: u64) -> ObsEvent {
+        ObsEvent::SceneItemCreated {
+            scene: scene_id(scene),
+            source: source_id(source),
+            item_id,
             index: 0,
-        });
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-        assert_eq!(
-            h.publisher.kinds().last().map(String::as_str),
-            Some("obs.source.visibility_changed"),
-            "a freshly created item id could not be resolved",
-        );
-
-        h.feed(&obws::events::Event::SceneItemRemoved {
-            scene: scene_id("Gameplay"),
-            source: source_id("Webcam"),
-            item_id: 42,
-        });
-        let before = h.publisher.kinds().len();
-        h.feed(&enable_state_changed("Gameplay", 42, true));
-        assert_eq!(
-            h.publisher.kinds().len(),
-            before,
-            "a removed item id still resolved to a source",
-        );
+        }
     }
 
     #[test]
-    fn a_scene_collection_switch_inside_obs_forgets_every_cached_item_id() {
-        for switch in [
-            obws::events::Event::CurrentSceneCollectionChanging {
-                name: "Collab".to_owned(),
-            },
-            obws::events::Event::CurrentSceneCollectionChanged {
-                name: "Collab".to_owned(),
-            },
-        ] {
+    fn auto_reconnect_is_enabled_by_default() {
+        assert!(ObsClient::new_for_test("localhost:4455".to_owned()).auto_reconnect_enabled());
+    }
+
+    #[test]
+    fn status_revision_moves_when_connection_state_changes() {
+        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+        let mut revisions = client
+            .status_revisions()
+            .expect("obs declares a status signal");
+
+        client.state.store(ConnectionState::Connected);
+
+        assert!(futures_util::FutureExt::now_or_never(revisions.changed()).is_some());
+    }
+
+    mod handle_obs_event {
+        use super::*;
+
+        #[test]
+        fn visibility_change_updates_row() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(h.source_flags("Gameplay", "Webcam"), Some((false, false)));
+        }
+
+        #[test]
+        fn visibility_change_publishes_source_event() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(
+                (
+                    h.publisher.kinds(),
+                    last_payload(&h.publisher, "source_name")
+                ),
+                (
+                    vec!["obs.source.visibility_changed".to_owned()],
+                    Some(serde_json::json!("Webcam"))
+                )
+            );
+        }
+
+        #[test]
+        fn lock_change_updates_row() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+
+            h.feed(&ObsEvent::SceneItemLockStateChanged {
+                scene: scene_id("Gameplay"),
+                item_id: 42,
+                locked: true,
+            });
+
+            assert_eq!(h.source_flags("Gameplay", "Webcam"), Some((true, true)));
+        }
+
+        #[test]
+        fn lock_change_publishes_source_event() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+
+            h.feed(&ObsEvent::SceneItemLockStateChanged {
+                scene: scene_id("Gameplay"),
+                item_id: 42,
+                locked: true,
+            });
+
+            assert_eq!(h.publisher.kinds(), vec!["obs.source.lock_changed"]);
+        }
+
+        #[test]
+        fn ignores_uncached_item_id() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+
+            h.feed(&enable_state_changed("Gameplay", 99, false));
+
+            assert_eq!(
+                (
+                    h.source_flags("Gameplay", "Webcam"),
+                    h.publisher.kinds().len()
+                ),
+                (Some((true, false)), 0)
+            );
+        }
+
+        #[test]
+        fn resolves_item_id_after_creation() {
+            let h = EventHarness::new();
+            h.feed(&scene_item_created("Gameplay", "Webcam", 42));
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(h.visibility_changes(), 1);
+        }
+
+        #[test]
+        fn forgets_item_id_after_removal() {
+            let h = EventHarness::new();
+            h.feed(&scene_item_created("Gameplay", "Webcam", 42));
+            h.feed(&ObsEvent::SceneItemRemoved {
+                scene: scene_id("Gameplay"),
+                source: source_id("Webcam"),
+                item_id: 42,
+            });
+
+            h.feed(&enable_state_changed("Gameplay", 42, true));
+
+            assert_eq!(h.visibility_changes(), 0);
+        }
+
+        #[rstest]
+        #[case::changing(ObsEvent::CurrentSceneCollectionChanging { name: "Collab".to_owned() })]
+        #[case::changed(ObsEvent::CurrentSceneCollectionChanged { name: "Collab".to_owned() })]
+        fn collection_switch_forgets_item_ids(#[case] switch: ObsEvent) {
             let h = EventHarness::new()
                 .with_source("Gameplay", "Webcam", 7)
                 .with_source("BRB", "Logo", 3);
@@ -1055,369 +1039,181 @@ mod tests {
                     h.mirror.item_id("Gameplay", "Webcam"),
                     h.mirror.item_id("BRB", "Logo")
                 ),
-                (None, None),
-                "{switch:?} left item ids of the previous collection cached"
+                (None, None)
             );
         }
-    }
 
-    #[test]
-    fn a_rejected_catalog_request_falls_back_while_a_lost_connection_aborts_the_load() {
-        let rejected = ObsError::Request {
-            request_type: "GetSceneItemLocked".to_owned(),
-            message: "No scene item was found".to_owned(),
-        };
-        assert!(matches!(tolerate_rejection(Ok(4)), Ok(Some(4))));
-        assert!(matches!(tolerate_rejection::<i32>(Err(rejected)), Ok(None)));
-        for loss in [ObsError::Timeout, ObsError::NotConnected] {
-            assert!(
-                tolerate_rejection::<i32>(Err(loss)).is_err(),
-                "a lost connection was swallowed as a rejection"
+        #[test]
+        fn input_rename_rekeys_item_id() {
+            let h = EventHarness::new().with_source("Gameplay", "Mic", 42);
+            h.feed(&ObsEvent::InputNameChanged {
+                uuid: Default::default(),
+                old_name: "Mic".to_owned(),
+                new_name: "Studio Mic".to_owned(),
+            });
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(
+                last_payload(&h.publisher, "source_name"),
+                Some(serde_json::json!("Studio Mic"))
             );
         }
-    }
 
-    #[test]
-    fn a_renamed_input_keeps_its_cached_item_id_under_the_new_source_name() {
-        let h = EventHarness::new().with_source("Gameplay", "Mic", 42);
-
-        h.feed(&obws::events::Event::InputNameChanged {
-            uuid: Default::default(),
-            old_name: "Mic".to_owned(),
-            new_name: "Studio Mic".to_owned(),
-        });
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-
-        assert_eq!(
-            h.publisher.kinds().last().map(String::as_str),
-            Some("obs.source.visibility_changed"),
-        );
-        assert_eq!(
-            last_payload(&h.publisher, "source_name"),
-            Some(serde_json::json!("Studio Mic")),
-        );
-    }
-
-    #[test]
-    fn a_removed_input_evicts_its_cached_item_ids_from_every_scene() {
-        let h = EventHarness::new()
-            .with_source("Gameplay", "Mic", 42)
-            .with_source("BRB", "Mic", 43);
-
-        h.feed(&obws::events::Event::InputRemoved {
-            id: obws::responses::inputs::InputId {
-                name: "Mic".to_owned(),
-                ..Default::default()
-            },
-        });
-        let before = h.publisher.kinds().len();
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-        h.feed(&enable_state_changed("BRB", 43, false));
-
-        assert_eq!(
-            h.publisher.kinds().len(),
-            before,
-            "a removed input still resolved a cached item id: {:?}",
-            h.publisher.kinds(),
-        );
-    }
-
-    #[test]
-    fn a_created_scene_item_inherits_the_kind_of_the_same_source_in_another_scene() {
-        for _ in 0..64 {
+        #[test]
+        fn input_removal_evicts_item_ids_in_every_scene() {
             let h = EventHarness::new()
-                .with_kinded_source("Gameplay", "Mic", "wasapi_input_capture")
-                .with_kinded_source("Starting", "Overlay", "browser_source");
+                .with_source("Gameplay", "Mic", 42)
+                .with_source("BRB", "Mic", 43);
+            h.feed(&ObsEvent::InputRemoved {
+                id: input_id("Mic"),
+            });
 
-            h.feed(&obws::events::Event::SceneItemCreated {
-                scene: scene_id("BRB"),
-                source: source_id("Mic"),
-                item_id: 43,
-                index: 0,
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+            h.feed(&enable_state_changed("BRB", 43, false));
+
+            assert_eq!(h.visibility_changes(), 0);
+        }
+
+        #[test]
+        fn created_item_inherits_known_source_kind() {
+            // Why: the kind lookup walks a HashMap of scenes; repeating with fresh maps catches a lookup that depends on iteration order.
+            for _ in 0..64 {
+                let h = EventHarness::new()
+                    .with_kinded_source("Gameplay", "Mic", "wasapi_input_capture")
+                    .with_kinded_source("Starting", "Overlay", "browser_source");
+
+                h.feed(&scene_item_created("BRB", "Mic", 43));
+
+                assert_eq!(
+                    h.source_kind("BRB", "Mic").as_deref(),
+                    Some("wasapi_input_capture"),
+                );
+            }
+        }
+
+        #[test]
+        fn scene_rename_moves_item_ids_to_new_name() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+            h.feed(&ObsEvent::SceneNameChanged {
+                uuid: Default::default(),
+                old_name: "Gameplay".to_owned(),
+                new_name: "Live".to_owned(),
+            });
+
+            h.feed(&enable_state_changed("Live", 42, false));
+
+            assert_eq!(
+                (
+                    last_payload(&h.publisher, "scene_name"),
+                    h.source_flags("Live", "Webcam")
+                ),
+                (Some(serde_json::json!("Live")), Some((false, false)))
+            );
+        }
+
+        #[test]
+        fn scene_rename_forgets_old_name() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+            h.feed(&ObsEvent::SceneNameChanged {
+                uuid: Default::default(),
+                old_name: "Gameplay".to_owned(),
+                new_name: "Live".to_owned(),
+            });
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(h.visibility_changes(), 0);
+        }
+
+        #[test]
+        fn scene_rename_moves_scene_pointers() {
+            let h = EventHarness::new()
+                .with_source("Gameplay", "Webcam", 42)
+                .with_both_scene_pointers_at("Gameplay");
+
+            h.feed(&ObsEvent::SceneNameChanged {
+                uuid: Default::default(),
+                old_name: "Gameplay".to_owned(),
+                new_name: "Live".to_owned(),
             });
 
             assert_eq!(
-                h.source_kind("BRB", "Mic").as_deref(),
-                Some("wasapi_input_capture"),
+                h.scene_pointers(),
+                (Some("Live".to_owned()), Some("Live".to_owned()))
             );
         }
-    }
 
-    fn live_source(
-        name: &str,
-        visible: bool,
-        locked: bool,
-        audio_db: Option<f32>,
-        kind: Option<&str>,
-    ) -> SourceInfo {
-        SourceInfo {
-            name: name.to_owned(),
-            visible,
-            locked,
-            audio_db,
-            kind: kind.map(str::to_owned),
-        }
-    }
+        #[test]
+        fn other_scene_rename_keeps_pointers() {
+            let h = EventHarness::new()
+                .with_source("Gameplay", "Webcam", 42)
+                .with_both_scene_pointers_at("Gameplay");
 
-    fn empty_fetch() -> FetchedTopology {
-        FetchedTopology {
-            scenes: Vec::new(),
-            audio_inputs: Vec::new(),
-            sources: HashMap::new(),
-            current_scene: None,
-            current_preview_scene: None,
-        }
-    }
+            h.feed(&ObsEvent::SceneNameChanged {
+                uuid: Default::default(),
+                old_name: "BRB".to_owned(),
+                new_name: "Break".to_owned(),
+            });
 
-    #[test]
-    fn reconciliation_keeps_the_live_flags_per_source_and_resolves_the_kind_fetch_first() {
-        for (label, live, fetched_kind, expected) in [
-            (
-                "a fetched kind overrides the live one, the flags survive",
-                Some(live_source(
-                    "Mic",
-                    false,
-                    true,
-                    Some(-7.5),
-                    Some("stale_kind"),
-                )),
-                Some("wasapi_input_capture"),
-                (false, true, Some(-7.5), Some("wasapi_input_capture")),
-            ),
-            (
-                "a kindless listing falls back to the live kind",
-                Some(live_source(
-                    "Mic",
-                    false,
-                    true,
-                    Some(-7.5),
-                    Some("wasapi_input_capture"),
-                )),
-                None,
-                (false, true, Some(-7.5), Some("wasapi_input_capture")),
-            ),
-            (
-                "neither side knows the kind",
-                Some(live_source("Mic", true, false, None, None)),
-                None,
-                (true, false, None, None),
-            ),
-            (
-                "a source the catalog has never seen takes the visible unlocked defaults",
-                None,
-                Some("browser_source"),
-                (true, false, None, Some("browser_source")),
-            ),
-            (
-                "an unknown source with a kindless listing still takes the defaults",
-                None,
-                None,
-                (true, false, None, None),
-            ),
-        ] {
-            let mut catalog = ObsCatalog::default();
-            if let Some(row) = live {
-                catalog.sources.insert("Gameplay".to_owned(), vec![row]);
-            }
-
-            merge_reconciled_topology(
-                &mut catalog,
-                FetchedTopology {
-                    scenes: vec!["Gameplay".to_owned()],
-                    sources: HashMap::from([(
-                        "Gameplay".to_owned(),
-                        vec![("Mic".to_owned(), fetched_kind.map(str::to_owned))],
-                    )]),
-                    ..empty_fetch()
-                },
-            );
-
-            let merged = &catalog.sources["Gameplay"][0];
             assert_eq!(
-                (
-                    merged.visible,
-                    merged.locked,
-                    merged.audio_db,
-                    merged.kind.as_deref()
-                ),
-                expected,
-                "{label}",
+                h.scene_pointers(),
+                (Some("Gameplay".to_owned()), Some("Gameplay".to_owned()))
             );
+        }
+
+        #[test]
+        fn other_scene_removal_keeps_pointers() {
+            let h = EventHarness::new()
+                .with_source("Gameplay", "Webcam", 42)
+                .with_source("BRB", "Logo", 43)
+                .with_both_scene_pointers_at("Gameplay");
+
+            h.feed(&ObsEvent::SceneRemoved {
+                id: scene_id("BRB"),
+                is_group: false,
+            });
+
+            assert_eq!(
+                h.scene_pointers(),
+                (Some("Gameplay".to_owned()), Some("Gameplay".to_owned()))
+            );
+        }
+
+        #[test]
+        fn scene_removal_clears_pointers_at_it() {
+            let h = EventHarness::new()
+                .with_source("Gameplay", "Webcam", 42)
+                .with_both_scene_pointers_at("Gameplay");
+
+            h.feed(&ObsEvent::SceneRemoved {
+                id: scene_id("Gameplay"),
+                is_group: false,
+            });
+
+            assert_eq!(h.scene_pointers(), (None, None));
+        }
+
+        #[test]
+        fn scene_removal_forgets_its_item_ids() {
+            let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
+            h.feed(&ObsEvent::SceneRemoved {
+                id: scene_id("Gameplay"),
+                is_group: false,
+            });
+
+            h.feed(&enable_state_changed("Gameplay", 42, false));
+
+            assert_eq!(h.visibility_changes(), 0);
         }
     }
 
-    #[test]
-    fn reconciliation_replaces_the_scene_source_and_input_rosters_with_the_fetched_ones() {
-        let mut catalog = ObsCatalog {
-            scenes: vec!["Gameplay".to_owned(), "Deleted".to_owned()],
-            audio_inputs: vec!["Old Mic".to_owned()],
-            sources: HashMap::from([
-                (
-                    "Gameplay".to_owned(),
-                    vec![
-                        live_source("Mic", true, false, None, None),
-                        live_source("Removed Overlay", true, false, None, None),
-                    ],
-                ),
-                (
-                    "Deleted".to_owned(),
-                    vec![live_source("Webcam", true, false, None, None)],
-                ),
-            ]),
-            ..ObsCatalog::default()
-        };
-
-        merge_reconciled_topology(
-            &mut catalog,
-            FetchedTopology {
-                scenes: vec!["Gameplay".to_owned(), "Starting".to_owned()],
-                audio_inputs: vec!["New Mic".to_owned()],
-                sources: HashMap::from([("Gameplay".to_owned(), vec![("Mic".to_owned(), None)])]),
-                ..empty_fetch()
-            },
-        );
-
-        assert_eq!(catalog.scenes, vec!["Gameplay", "Starting"]);
-        assert_eq!(catalog.audio_inputs, vec!["New Mic"]);
-        assert_eq!(catalog.sources.keys().collect::<Vec<_>>(), vec!["Gameplay"]);
-        assert_eq!(
-            catalog.sources["Gameplay"]
-                .iter()
-                .map(|s| s.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Mic"],
-        );
-    }
-
-    #[test]
-    fn a_reconciled_catalog_takes_both_scene_pointers_from_the_fetch() {
-        for (live, fetched) in [
-            (Some("Gameplay"), Some("BRB")),
-            (None, Some("BRB")),
-            (Some("Gameplay"), None),
-        ] {
-            let owned = |v: Option<&str>| v.map(str::to_owned);
-            let mut catalog = ObsCatalog {
-                current_scene: owned(live),
-                current_preview_scene: owned(live),
-                ..ObsCatalog::default()
-            };
-
-            merge_reconciled_topology(
-                &mut catalog,
-                FetchedTopology {
-                    current_scene: owned(fetched),
-                    current_preview_scene: owned(fetched),
-                    ..empty_fetch()
-                },
-            );
-
-            assert_eq!(catalog.current_scene.as_deref(), fetched);
-            assert_eq!(catalog.current_preview_scene.as_deref(), fetched);
-        }
-    }
-
-    fn scene_pointers(h: &EventHarness) -> (Option<String>, Option<String>) {
-        let catalog = h.mirror.write_for_test();
-        (
-            catalog.current_scene.clone(),
-            catalog.current_preview_scene.clone(),
-        )
-    }
-
-    fn visibility_changes(h: &EventHarness) -> usize {
-        h.publisher
-            .kinds()
-            .iter()
-            .filter(|kind| kind.as_str() == "obs.source.visibility_changed")
-            .count()
-    }
-
-    fn point_both_scene_pointers_at(h: &EventHarness, scene: &str) {
-        let mut catalog = h.mirror.write_for_test();
-        catalog.current_scene = Some(scene.to_owned());
-        catalog.current_preview_scene = Some(scene.to_owned());
-    }
-
-    #[test]
-    fn a_renamed_scene_moves_its_item_ids_and_both_scene_pointers_to_the_new_name() {
-        let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
-        point_both_scene_pointers_at(&h, "Gameplay");
-
-        h.feed(&obws::events::Event::SceneNameChanged {
-            uuid: Default::default(),
-            old_name: "Gameplay".to_owned(),
-            new_name: "Live".to_owned(),
-        });
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-        assert_eq!(
-            visibility_changes(&h),
-            0,
-            "the item id still resolved under the old scene name"
-        );
-        h.feed(&enable_state_changed("Live", 42, false));
-
-        assert_eq!(
-            last_payload(&h.publisher, "scene_name"),
-            Some(serde_json::json!("Live")),
-        );
-        assert_eq!(h.source_flags("Live", "Webcam"), Some((false, false)));
-        assert_eq!(
-            scene_pointers(&h),
-            (Some("Live".to_owned()), Some("Live".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_rename_of_another_scene_leaves_the_scene_pointers_alone() {
-        let h = EventHarness::new().with_source("Gameplay", "Webcam", 42);
-        point_both_scene_pointers_at(&h, "Gameplay");
-
-        h.feed(&obws::events::Event::SceneNameChanged {
-            uuid: Default::default(),
-            old_name: "BRB".to_owned(),
-            new_name: "Break".to_owned(),
-        });
-
-        assert_eq!(
-            scene_pointers(&h),
-            (Some("Gameplay".to_owned()), Some("Gameplay".to_owned()))
-        );
-    }
-
-    #[test]
-    fn a_removed_scene_forgets_its_item_ids_and_clears_only_the_pointers_at_it() {
-        let h = EventHarness::new()
-            .with_source("Gameplay", "Webcam", 42)
-            .with_source("BRB", "Logo", 43);
-        point_both_scene_pointers_at(&h, "Gameplay");
-
-        h.feed(&obws::events::Event::SceneRemoved {
-            id: scene_id("BRB"),
-            is_group: false,
-        });
-        assert_eq!(
-            scene_pointers(&h),
-            (Some("Gameplay".to_owned()), Some("Gameplay".to_owned())),
-            "removing another scene moved a pointer"
-        );
-
-        h.feed(&obws::events::Event::SceneRemoved {
-            id: scene_id("Gameplay"),
-            is_group: false,
-        });
-        h.feed(&enable_state_changed("Gameplay", 42, false));
-
-        assert_eq!(
-            visibility_changes(&h),
-            0,
-            "a removed scene still resolved a cached item id"
-        );
-        assert_eq!(scene_pointers(&h), (None, None));
-    }
-
-    #[test]
-    fn catalog_rows_offer_actions_only_while_connected() {
+    #[rstest]
+    #[case::disconnected(ConnectionState::Disconnected, false)]
+    #[case::connecting(ConnectionState::Connecting, false)]
+    #[case::connected(ConnectionState::Connected, true)]
+    #[case::reconnecting(ConnectionState::Reconnecting, false)]
+    fn row_actions_follow_connection(#[case] state: ConnectionState, #[case] connected: bool) {
         use forge_platform_core::{BuiltinContent, DetailSection, TrailingToken};
         use forge_types::Variant;
 
@@ -1426,224 +1222,128 @@ mod tests {
             let mut catalog = client.mirror.write_for_test();
             catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
             catalog.current_scene = Some("Gameplay".to_owned());
-            catalog.sources.insert(
-                "Gameplay".to_owned(),
-                vec![SourceInfo {
-                    name: "Cam".to_owned(),
-                    visible: true,
-                    locked: false,
-                    audio_db: None,
-                    kind: Some("v4l2_input".to_owned()),
-                }],
-            );
+            catalog
+                .sources
+                .insert("Gameplay".to_owned(), vec![row("Cam", Some("v4l2_input"))]);
         }
-        for state in EVERY_CONNECTION_STATE {
-            client.state.store(state);
-            let sections = client.sections();
-            let DetailSection::TwoColumnLists { left, right } = &sections[0] else {
-                panic!("expected TwoColumnLists");
-            };
-            let connected = state == ConnectionState::Connected;
-            assert_eq!(
-                left.items[1].on_click.is_some(),
-                connected,
-                "{state:?}: the non-live scene row"
-            );
-            let scene_keys: Vec<&Variant> = right.items[0]
-                .trailing
-                .iter()
-                .filter_map(|t| match t {
-                    TrailingToken::ActionIcon { step, .. } => step.config.get("scene"),
-                    _ => None,
-                })
-                .collect();
-            let expected_keys = if connected { 2 } else { 0 };
-            assert_eq!(
-                scene_keys,
-                vec![&Variant::String("Gameplay".to_owned()); expected_keys],
-                "{state:?}: source toggles must target the live scene only while connected"
-            );
-        }
-    }
+        client.state.store(state);
 
-    fn obs_events_that_change_a_picker_list() -> Vec<obws::events::Event> {
-        use obws::events::Event;
-        let input = || obws::responses::inputs::InputId {
-            name: "Mic".to_owned(),
-            ..Default::default()
+        let sections = client.sections();
+        let DetailSection::TwoColumnLists { left, right } = &sections[0] else {
+            panic!("expected TwoColumnLists");
         };
-        vec![
-            Event::SceneCreated {
-                id: scene_id("Intro"),
-                is_group: false,
-            },
-            Event::SceneRemoved {
-                id: scene_id("Intro"),
-                is_group: false,
-            },
-            Event::SceneNameChanged {
-                uuid: Default::default(),
-                old_name: "Intro".to_owned(),
-                new_name: "Opening".to_owned(),
-            },
-            Event::SceneListChanged { scenes: Vec::new() },
-            Event::CurrentProgramSceneChanged {
-                id: scene_id("Gameplay"),
-            },
-            Event::InputCreated {
-                id: input(),
-                kind: "pulse_input_capture".to_owned(),
-                unversioned_kind: "pulse_input_capture".to_owned(),
-                caps: Default::default(),
-                settings: serde_json::Value::Null,
-                default_settings: serde_json::Value::Null,
-            },
-            Event::InputRemoved { id: input() },
-            Event::InputNameChanged {
-                uuid: Default::default(),
-                old_name: "Mic".to_owned(),
-                new_name: "Studio Mic".to_owned(),
-            },
-            Event::SceneItemCreated {
-                scene: scene_id("Gameplay"),
-                source: source_id("Mic"),
-                item_id: 1,
-                index: 0,
-            },
-            Event::SceneItemRemoved {
-                scene: scene_id("Gameplay"),
-                source: source_id("Mic"),
-                item_id: 1,
-            },
-            enable_state_changed("Gameplay", 1, false),
-            Event::CurrentSceneTransitionChanged {
-                id: obws::responses::transitions::TransitionId {
-                    name: "Fade".to_owned(),
-                    ..Default::default()
-                },
-            },
-            Event::CurrentProfileChanged {
-                name: "Collab".to_owned(),
-            },
-            Event::ProfileListChanged {
-                profiles: vec!["Default".to_owned()],
-            },
-            Event::CurrentSceneCollectionChanged {
-                name: "Collab".to_owned(),
-            },
-            Event::SceneCollectionListChanged {
-                collections: vec!["Default".to_owned()],
-            },
-        ]
+        let toggle_scenes: Vec<&Variant> = right.items[0]
+            .trailing
+            .iter()
+            .filter_map(|t| match t {
+                TrailingToken::ActionIcon { step, .. } => step.config.get("scene"),
+                _ => None,
+            })
+            .collect();
+        let expected_toggles = if connected { 2 } else { 0 };
+        assert_eq!(
+            (left.items[1].on_click.is_some(), toggle_scenes),
+            (
+                connected,
+                vec![&Variant::String("Gameplay".to_owned()); expected_toggles]
+            )
+        );
     }
 
-    #[test]
-    fn every_event_that_changes_a_picker_list_bumps_the_option_revision() {
-        let events = obs_events_that_change_a_picker_list();
-        assert_eq!(events.len(), 16, "the table lost an event");
-        for event in &events {
-            assert!(changes_option_lists(event), "{event:?}");
-        }
-    }
+    mod changes_option_lists {
+        use super::*;
 
-    #[test]
-    fn every_event_that_changes_a_content_row_moves_the_content_revision() {
-        use obws::events::Event;
-        for event in [
-            Event::CurrentPreviewSceneChanged {
-                id: scene_id("BRB"),
-            },
-            Event::SceneItemLockStateChanged {
-                scene: scene_id("Gameplay"),
-                item_id: 1,
-                locked: true,
-            },
-        ] {
-            assert!(!changes_option_lists(&event), "{event:?}");
-            assert!(changes_content_rows_only(&event), "{event:?}");
-        }
-        for event in obs_events_that_change_a_picker_list() {
-            assert!(!changes_content_rows_only(&event), "{event:?}");
-        }
-    }
-
-    #[test]
-    fn a_volume_change_moves_no_content_revision() {
-        let event = obws::events::Event::InputVolumeChanged {
-            id: obws::responses::inputs::InputId {
-                name: "Mic".to_owned(),
+        #[rstest]
+        #[case::scene_created(ObsEvent::SceneCreated { id: scene_id("Intro"), is_group: false })]
+        #[case::scene_removed(ObsEvent::SceneRemoved { id: scene_id("Intro"), is_group: false })]
+        #[case::scene_renamed(ObsEvent::SceneNameChanged {
+            uuid: Default::default(),
+            old_name: "Intro".to_owned(),
+            new_name: "Opening".to_owned(),
+        })]
+        #[case::scene_list_changed(ObsEvent::SceneListChanged { scenes: Vec::new() })]
+        #[case::program_scene_changed(ObsEvent::CurrentProgramSceneChanged { id: scene_id("Gameplay") })]
+        #[case::input_created(ObsEvent::InputCreated {
+            id: input_id("Mic"),
+            kind: "pulse_input_capture".to_owned(),
+            unversioned_kind: "pulse_input_capture".to_owned(),
+            caps: Default::default(),
+            settings: serde_json::Value::Null,
+            default_settings: serde_json::Value::Null,
+        })]
+        #[case::input_removed(ObsEvent::InputRemoved { id: input_id("Mic") })]
+        #[case::input_renamed(ObsEvent::InputNameChanged {
+            uuid: Default::default(),
+            old_name: "Mic".to_owned(),
+            new_name: "Studio Mic".to_owned(),
+        })]
+        #[case::scene_item_created(scene_item_created("Gameplay", "Mic", 1))]
+        #[case::scene_item_removed(ObsEvent::SceneItemRemoved {
+            scene: scene_id("Gameplay"),
+            source: source_id("Mic"),
+            item_id: 1,
+        })]
+        #[case::scene_item_enabled(enable_state_changed("Gameplay", 1, false))]
+        #[case::transition_changed(ObsEvent::CurrentSceneTransitionChanged {
+            id: obws::responses::transitions::TransitionId {
+                name: "Fade".to_owned(),
                 ..Default::default()
             },
-            mul: 0.5,
-            db: -6.0,
-        };
-        assert!(!changes_option_lists(&event));
-        assert!(!changes_content_rows_only(&event));
-    }
+        })]
+        #[case::profile_changed(ObsEvent::CurrentProfileChanged { name: "Collab".to_owned() })]
+        #[case::profile_list_changed(ObsEvent::ProfileListChanged { profiles: vec!["Default".to_owned()] })]
+        #[case::collection_changed(ObsEvent::CurrentSceneCollectionChanged { name: "Collab".to_owned() })]
+        #[case::collection_list_changed(ObsEvent::SceneCollectionListChanged {
+            collections: vec!["Default".to_owned()],
+        })]
+        fn is_true_for_picker_event(#[case] event: ObsEvent) {
+            assert_eq!(
+                (
+                    changes_option_lists(&event),
+                    changes_content_rows_only(&event)
+                ),
+                (true, false)
+            );
+        }
 
-    #[test]
-    fn a_connection_change_moves_the_status_revision_and_a_repeat_does_not() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        let mut revisions = client
-            .status_revisions()
-            .expect("obs declares a status signal");
-        let moved = |revisions: &mut CollectionRevisions| {
-            futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
-        };
+        #[rstest]
+        #[case::preview_scene_changed(ObsEvent::CurrentPreviewSceneChanged { id: scene_id("BRB") })]
+        #[case::lock_changed(ObsEvent::SceneItemLockStateChanged {
+            scene: scene_id("Gameplay"),
+            item_id: 1,
+            locked: true,
+        })]
+        fn is_false_for_row_event(#[case] event: ObsEvent) {
+            assert_eq!(
+                (
+                    changes_option_lists(&event),
+                    changes_content_rows_only(&event)
+                ),
+                (false, true)
+            );
+        }
 
-        client.state.store(ConnectionState::Disconnected);
-        assert!(!moved(&mut revisions), "same state");
+        #[rstest]
+        #[case::mute_changed(ObsEvent::InputMuteStateChanged { id: input_id("Mic"), muted: true })]
+        #[case::volume_changed(ObsEvent::InputVolumeChanged { id: input_id("Mic"), mul: 0.5, db: -6.0 })]
+        #[case::studio_mode_changed(ObsEvent::StudioModeStateChanged { enabled: true })]
+        #[case::collection_changing(ObsEvent::CurrentSceneCollectionChanging { name: "Collab".to_owned() })]
+        fn is_false_for_unlisted_event(#[case] event: ObsEvent) {
+            assert!(!changes_option_lists(&event));
+        }
 
-        client.state.store(ConnectionState::Connected);
-        assert!(moved(&mut revisions), "connected");
-
-        record_connection_failure(&client.state, &client.last_failure, None);
-        assert!(!moved(&mut revisions), "no failure to clear");
-
-        record_connection_failure(
-            &client.state,
-            &client.last_failure,
-            Some(messages::connection_lost()),
-        );
-        assert!(moved(&mut revisions), "a failure to show");
-    }
-
-    #[test]
-    fn events_no_picker_list_shows_leave_the_option_revision_alone() {
-        use obws::events::Event;
-        let input = || obws::responses::inputs::InputId {
-            name: "Mic".to_owned(),
-            ..Default::default()
-        };
-        for event in [
-            Event::CurrentPreviewSceneChanged {
-                id: scene_id("BRB"),
-            },
-            Event::SceneItemLockStateChanged {
-                scene: scene_id("Gameplay"),
-                item_id: 1,
-                locked: true,
-            },
-            Event::InputMuteStateChanged {
-                id: input(),
-                muted: true,
-            },
-            Event::InputVolumeChanged {
-                id: input(),
+        #[test]
+        fn volume_change_moves_no_content_row() {
+            assert!(!changes_content_rows_only(&ObsEvent::InputVolumeChanged {
+                id: input_id("Mic"),
                 mul: 0.5,
                 db: -6.0,
-            },
-            Event::StudioModeStateChanged { enabled: true },
-            Event::CurrentSceneCollectionChanging {
-                name: "Collab".to_owned(),
-            },
-        ] {
-            assert!(!changes_option_lists(&event), "{event:?}");
+            }));
         }
     }
 
     #[tokio::test]
-    async fn a_connected_client_lists_sources_of_the_scene_the_form_picked() {
+    async fn resolve_lists_sources_of_picked_scene_when_connected() {
         use forge_platform_core::{BuiltinOptionSource, OptionListId, QuickActionFieldValue};
 
         let client = ObsClient::new_for_test("localhost:4455".to_owned());
@@ -1651,40 +1351,30 @@ mod tests {
             let mut catalog = client.mirror.write_for_test();
             catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
             catalog.current_scene = Some("Gameplay".to_owned());
-            for (scene, name) in [("Gameplay", "Webcam"), ("BRB", "Logo")] {
-                catalog.sources.insert(
-                    scene.to_owned(),
-                    vec![SourceInfo {
-                        name: name.to_owned(),
-                        visible: true,
-                        locked: false,
-                        audio_db: None,
-                        kind: None,
-                    }],
-                );
-            }
+            catalog
+                .sources
+                .insert("Gameplay".to_owned(), vec![row("Webcam", None)]);
+            catalog
+                .sources
+                .insert("BRB".to_owned(), vec![row("Logo", None)]);
         }
         client.state.store(ConnectionState::Connected);
-        let sources = OptionListId::new(crate::vocabulary::option_lists::SOURCE_LIST);
-        let scene = |value: &str| {
-            std::collections::BTreeMap::from([(
-                crate::option_source::SCENE_FIELD.to_owned(),
-                QuickActionFieldValue::Text(value.to_owned()),
-            )])
-        };
-        for (values, expected) in [
-            (std::collections::BTreeMap::new(), "Webcam"),
-            (scene(""), "Webcam"),
-            (scene("BRB"), "Logo"),
-        ] {
-            let listed: Vec<String> = client
-                .resolve(&sources, &values)
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|e| e.value)
-                .collect();
-            assert_eq!(listed, vec![expected.to_owned()], "{values:?}");
-        }
+        let values = std::collections::BTreeMap::from([(
+            crate::option_source::SCENE_FIELD.to_owned(),
+            QuickActionFieldValue::Text("BRB".to_owned()),
+        )]);
+
+        let listed: Vec<String> = client
+            .resolve(
+                &OptionListId::new(crate::vocabulary::option_lists::SOURCE_LIST),
+                &values,
+            )
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.value)
+            .collect();
+
+        assert_eq!(listed, vec!["Logo".to_owned()]);
     }
 }

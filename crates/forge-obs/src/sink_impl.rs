@@ -506,14 +506,14 @@ mod tests {
     use crate::client::ObsClient;
 
     #[tokio::test]
-    async fn set_scene_returns_disconnected_when_not_connected() {
+    async fn set_scene_returns_not_connected_when_disconnected() {
         let client = ObsClient::new_for_test("localhost:4455".to_owned());
         let result = client.set_scene("Gameplay").await;
         assert!(matches!(result, Err(ObsError::NotConnected)));
     }
 
     #[test]
-    fn without_nulls_drops_null_keys_and_elements_at_every_depth_and_keeps_the_rest() {
+    fn without_nulls_drops_nulls_at_every_depth() {
         let input = serde_json::json!({
             "url": null,
             "width": 1920,

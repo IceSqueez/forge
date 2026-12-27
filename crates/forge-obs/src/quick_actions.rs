@@ -388,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn all_actions_disabled_when_disconnected() {
+    fn are_disabled_when_disconnected() {
         for action in &roster() {
             assert!(
                 !action.enabled,
@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn every_quick_action_merges_a_config_its_runner_accepts_once_blank_fields_are_filled() {
+    fn merged_config_passes_runner_validation() {
         let reg = registry();
         for action in &roster() {
             let kind_id = &action.subaction_template.kind_id;
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn every_required_field_left_blank_is_rejected_on_its_own_key() {
+    fn blank_required_field_is_rejected_on_its_key() {
         let reg = registry();
         for action in &roster() {
             let runner = reg.get(&action.subaction_template.kind_id).unwrap();
@@ -468,14 +468,21 @@ mod tests {
         }
     }
 
+    fn runner_keys(reg: &SubActionRegistry, kind_id: &str) -> BTreeSet<String> {
+        reg.get(kind_id)
+            .unwrap()
+            .default_config()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
     #[test]
-    fn every_quick_action_config_and_field_key_is_one_its_runner_reads() {
+    fn template_keys_are_read_by_runner() {
         let reg = registry();
         for action in &roster() {
             let kind_id = &action.subaction_template.kind_id;
-            let runner = reg.get(kind_id).unwrap();
-            let known: BTreeSet<String> = runner.default_config().keys().cloned().collect();
-
+            let known = runner_keys(&reg, kind_id);
             for key in action.subaction_template.config.keys() {
                 assert!(
                     known.contains(key),
@@ -483,6 +490,15 @@ mod tests {
                     action.label.code_or_text(),
                 );
             }
+        }
+    }
+
+    #[test]
+    fn field_keys_are_read_by_runner() {
+        let reg = registry();
+        for action in &roster() {
+            let kind_id = &action.subaction_template.kind_id;
+            let known = runner_keys(&reg, kind_id);
             for field in &action.fields {
                 assert!(
                     known.contains(&field.key),
@@ -495,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_stream_toggle_is_marked_destructive() {
+    fn marks_only_stream_toggle_destructive() {
         let destructive: Vec<String> = roster()
             .iter()
             .filter(|a| a.destructive)
@@ -505,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn every_action_belongs_to_one_of_the_five_screen_groups() {
+    fn use_only_screen_groups() {
         let expected = BTreeSet::from([
             labels::PROFILES.to_string(),
             labels::REPLAY_CAPTURE.to_string(),
@@ -513,17 +529,19 @@ mod tests {
             labels::SOURCES_AUDIO.to_string(),
             labels::STREAM_RECORD.to_string(),
         ]);
-        let actions = roster();
-        let groups: BTreeSet<String> = actions
+        let groups: BTreeSet<String> = roster()
             .iter()
             .filter_map(|a| a.group.as_ref())
             .map(|group| group.label.code_or_text())
             .collect();
         assert_eq!(groups, expected);
-        assert!(
-            actions.iter().all(|a| a.group.is_some()),
-            "every action must carry a group",
-        );
+    }
+
+    #[test]
+    fn every_action_carries_group() {
+        for action in &roster() {
+            assert!(action.group.is_some(), "{}", action.label.code_or_text());
+        }
     }
 
     fn option_list_fields(action: &QuickAction) -> Vec<(String, String)> {
@@ -539,93 +557,97 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn picker_fields_read_the_option_list_that_matches_the_runner_key() {
-        let expected: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::from([
-            ("obs.scene.switch_current", vec![("scene", SCENE_LIST)]),
-            ("obs.scene.set_preview", vec![("scene", SCENE_LIST)]),
-            (
-                "obs.scene.set_transition",
-                vec![("transition", TRANSITION_LIST)],
-            ),
-            (
-                "obs.source.set_visible",
-                vec![("scene", SCENE_LIST), ("source", SOURCE_LIST)],
-            ),
-            ("obs.audio.set_mute", vec![("source", INPUT_LIST)]),
-            ("obs.audio.set_volume", vec![("source", INPUT_LIST)]),
-            ("obs.filter.set_enabled", vec![("source", SOURCE_LIST)]),
-            ("obs.browser.refresh", vec![("source", SOURCE_LIST)]),
-            ("obs.media.restart", vec![("source", SOURCE_LIST)]),
-            ("obs.capture.screenshot", vec![("source", SOURCE_LIST)]),
-            ("obs.profile.switch", vec![("name", PROFILE_LIST)]),
-            (
-                "obs.collection.switch",
-                vec![("name", SCENE_COLLECTION_LIST)],
-            ),
-        ]);
-        let actual: BTreeMap<String, Vec<(String, String)>> = roster()
-            .iter()
-            .map(|a| (a.subaction_template.kind_id.clone(), option_list_fields(a)))
-            .filter(|(_, fields)| !fields.is_empty())
-            .collect();
-        let expected: BTreeMap<String, Vec<(String, String)>> = expected
-            .into_iter()
-            .map(|(kind, fields)| {
+    mod picker_fields {
+        use super::*;
+
+        #[test]
+        fn read_option_list_matching_runner_key() {
+            let expected: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::from([
+                ("obs.scene.switch_current", vec![("scene", SCENE_LIST)]),
+                ("obs.scene.set_preview", vec![("scene", SCENE_LIST)]),
                 (
-                    kind.to_owned(),
-                    fields
-                        .into_iter()
-                        .map(|(k, l)| (k.to_owned(), l.to_owned()))
-                        .collect(),
-                )
-            })
-            .collect();
-        assert_eq!(actual, expected);
-    }
-
-    #[test]
-    fn every_option_list_a_field_reads_is_declared_by_the_option_source() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        let declared: BTreeSet<String> = client
-            .option_lists()
-            .into_iter()
-            .map(|m| m.id.as_str().to_owned())
-            .collect();
-        for action in &client.actions() {
-            for (key, list) in option_list_fields(action) {
-                assert!(
-                    declared.contains(&list),
-                    "{}: field {key:?} reads undeclared list {list:?}",
-                    action.label.code_or_text(),
-                );
-            }
+                    "obs.scene.set_transition",
+                    vec![("transition", TRANSITION_LIST)],
+                ),
+                (
+                    "obs.source.set_visible",
+                    vec![("scene", SCENE_LIST), ("source", SOURCE_LIST)],
+                ),
+                ("obs.audio.set_mute", vec![("source", INPUT_LIST)]),
+                ("obs.audio.set_volume", vec![("source", INPUT_LIST)]),
+                ("obs.filter.set_enabled", vec![("source", SOURCE_LIST)]),
+                ("obs.browser.refresh", vec![("source", SOURCE_LIST)]),
+                ("obs.media.restart", vec![("source", SOURCE_LIST)]),
+                ("obs.capture.screenshot", vec![("source", SOURCE_LIST)]),
+                ("obs.profile.switch", vec![("name", PROFILE_LIST)]),
+                (
+                    "obs.collection.switch",
+                    vec![("name", SCENE_COLLECTION_LIST)],
+                ),
+            ]);
+            let actual: BTreeMap<String, Vec<(String, String)>> = roster()
+                .iter()
+                .map(|a| (a.subaction_template.kind_id.clone(), option_list_fields(a)))
+                .filter(|(_, fields)| !fields.is_empty())
+                .collect();
+            let expected: BTreeMap<String, Vec<(String, String)>> = expected
+                .into_iter()
+                .map(|(kind, fields)| {
+                    (
+                        kind.to_owned(),
+                        fields
+                            .into_iter()
+                            .map(|(k, l)| (k.to_owned(), l.to_owned()))
+                            .collect(),
+                    )
+                })
+                .collect();
+            assert_eq!(actual, expected);
         }
-    }
 
-    #[test]
-    fn a_dependent_list_gets_its_dependency_as_a_field_whenever_the_runner_reads_that_key() {
-        let registry = registry();
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        let lists = client.option_lists();
-        for action in &client.actions() {
-            for (key, list) in option_list_fields(action) {
-                let meta = lists.iter().find(|m| m.id.as_str() == list).unwrap();
-                for dependency in &meta.depends_on {
-                    let runner_reads_dependency = registry
-                        .get(&action.subaction_template.kind_id)
-                        .unwrap()
-                        .config_fields()
-                        .iter()
-                        .any(|field| field.key() == dependency.as_str());
-                    if !runner_reads_dependency {
-                        continue;
-                    }
+        #[test]
+        fn read_only_declared_lists() {
+            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+            let declared: BTreeSet<String> = client
+                .option_lists()
+                .into_iter()
+                .map(|m| m.id.as_str().to_owned())
+                .collect();
+            for action in &client.actions() {
+                for (key, list) in option_list_fields(action) {
                     assert!(
-                        action.fields.iter().any(|f| &f.key == dependency),
-                        "{}: {key:?} depends on {dependency:?} which the runner reads but no field sets",
+                        declared.contains(&list),
+                        "{}: field {key:?} reads undeclared list {list:?}",
                         action.label.code_or_text(),
                     );
+                }
+            }
+        }
+
+        #[test]
+        fn carry_dependency_field_when_runner_reads_it() {
+            let registry = registry();
+            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+            let lists = client.option_lists();
+            for action in &client.actions() {
+                for (key, list) in option_list_fields(action) {
+                    let meta = lists.iter().find(|m| m.id.as_str() == list).unwrap();
+                    for dependency in &meta.depends_on {
+                        let runner_reads_dependency = registry
+                            .get(&action.subaction_template.kind_id)
+                            .unwrap()
+                            .config_fields()
+                            .iter()
+                            .any(|field| field.key() == dependency.as_str());
+                        if !runner_reads_dependency {
+                            continue;
+                        }
+                        assert!(
+                            action.fields.iter().any(|f| &f.key == dependency),
+                            "{}: {key:?} depends on {dependency:?} which the runner reads but no field sets",
+                            action.label.code_or_text(),
+                        );
+                    }
                 }
             }
         }

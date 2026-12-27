@@ -89,7 +89,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_populates_stream_active_and_duration_from_sink() {
+    async fn execute_sets_active_and_duration() {
         let runner = QueryStreamStatusRunner::new(Arc::new(MockSink));
         let empty = ArgStack::new();
         let (telemetry, stack) = runner.execute(&BTreeMap::new(), &make_ctx(&empty)).await;

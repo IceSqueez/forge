@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_unanswered_request_times_out_exactly_when_its_deadline_elapses() {
+    async fn with_deadline_times_out_when_deadline_elapses() {
         let request = with_deadline(REQUEST_TIMEOUT, "GetStats", unanswered());
         tokio::pin!(request);
         assert!((&mut request).now_or_never().is_none(), "already timed out");

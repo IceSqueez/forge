@@ -268,26 +268,45 @@ impl ObsSink for SwitchableObsSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[tokio::test]
-    async fn an_empty_sink_refuses_scene_source_and_output_commands_as_disconnected() {
-        let sink = SwitchableObsSink::new();
+    enum Command {
+        SetScene,
+        SetSourceVisible,
+        SetSourceLocked,
+        SetInputMute,
+        StartRecord,
+        StopRecord,
+        StartStream,
+        StopStream,
+    }
 
-        let results: Vec<Result<(), ObsError>> = vec![
-            sink.set_scene("scene").await,
-            sink.set_source_visible("scene", "src", true).await,
-            sink.set_source_locked("scene", "src", true).await,
-            sink.set_input_mute("mic", true).await,
-            sink.start_record().await,
-            sink.stop_record().await,
-            sink.start_stream().await,
-            sink.stop_stream().await,
-        ];
-        for result in results {
-            assert!(
-                matches!(result, Err(ObsError::NotConnected)),
-                "expected NotConnected, got {result:?}",
-            );
+    async fn send(sink: &SwitchableObsSink, command: Command) -> Result<(), ObsError> {
+        match command {
+            Command::SetScene => sink.set_scene("scene").await,
+            Command::SetSourceVisible => sink.set_source_visible("scene", "src", true).await,
+            Command::SetSourceLocked => sink.set_source_locked("scene", "src", true).await,
+            Command::SetInputMute => sink.set_input_mute("mic", true).await,
+            Command::StartRecord => sink.start_record().await,
+            Command::StopRecord => sink.stop_record().await,
+            Command::StartStream => sink.start_stream().await,
+            Command::StopStream => sink.stop_stream().await,
         }
+    }
+
+    #[rstest]
+    #[case::set_scene(Command::SetScene)]
+    #[case::set_source_visible(Command::SetSourceVisible)]
+    #[case::set_source_locked(Command::SetSourceLocked)]
+    #[case::set_input_mute(Command::SetInputMute)]
+    #[case::start_record(Command::StartRecord)]
+    #[case::stop_record(Command::StopRecord)]
+    #[case::start_stream(Command::StartStream)]
+    #[case::stop_stream(Command::StopStream)]
+    #[tokio::test]
+    async fn empty_sink_returns_not_connected(#[case] command: Command) {
+        let result = send(&SwitchableObsSink::new(), command).await;
+
+        assert!(matches!(result, Err(ObsError::NotConnected)), "{result:?}");
     }
 }

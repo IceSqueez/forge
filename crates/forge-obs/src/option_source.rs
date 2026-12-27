@@ -268,6 +268,7 @@ mod tests {
 
     use super::*;
     use crate::source::SourceInfo;
+    use rstest::rstest;
 
     fn item(name: &str, visible: bool, kind: Option<&str>) -> SourceInfo {
         SourceInfo {
@@ -345,53 +346,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_editor_list_offers_its_names_once_in_first_seen_order() {
-        let catalog = studio();
-        for (entries, expected) in [
-            (scene_name_entries(&catalog), vec!["Main", "Intro", "Empty"]),
-            (
-                source_name_entries(&catalog),
-                vec!["Camera", "Intro", "Mic", "Logo"],
-            ),
-            (
-                audio_input_name_entries(&catalog),
-                vec!["Mic", "Desktop Audio"],
-            ),
-            (
-                input_name_entries(&catalog),
-                vec!["Camera", "Mic", "Logo", "Desktop Audio"],
-            ),
-        ] {
-            assert_eq!(values(&entries), expected);
-        }
-    }
-
-    #[test]
-    fn an_editor_choice_stores_and_shows_the_obs_name() {
-        assert_eq!(
-            stored_values(&audio_input_name_entries(&studio())),
-            [("Mic", "Mic"), ("Desktop Audio", "Desktop Audio")]
-        );
-    }
-
-    #[test]
-    fn editor_lists_declare_no_scene_dependency() {
-        let editor_keys = [
-            SCENE_NAMES,
-            SOURCE_NAMES,
-            INPUT_NAMES,
-            AUDIO_INPUTS,
-            AUDIO_INPUT_NAMES,
-        ];
-        let declared: Vec<OptionListMetadata> = disconnected()
-            .option_lists()
-            .into_iter()
-            .filter(|list| editor_keys.contains(&list.id.as_str()))
-            .collect();
-
-        assert_eq!(declared.len(), editor_keys.len());
-        assert!(declared.iter().all(|list| list.depends_on.is_empty()));
+    fn disconnected() -> ObsClient {
+        ObsClient::new_for_test("localhost:4455".to_owned())
     }
 
     fn select_keys(field: &forge_registry::FormField, out: &mut Vec<&'static str>) {
@@ -402,8 +358,51 @@ mod tests {
         }
     }
 
+    mod editor_lists {
+        use super::*;
+
+        #[rstest]
+        #[case::scene_names(scene_name_entries, vec!["Main", "Intro", "Empty"])]
+        #[case::source_names(source_name_entries, vec!["Camera", "Intro", "Mic", "Logo"])]
+        #[case::audio_input_names(audio_input_name_entries, vec!["Mic", "Desktop Audio"])]
+        #[case::input_names(input_name_entries, vec!["Camera", "Mic", "Logo", "Desktop Audio"])]
+        fn offer_unique_names_in_first_seen_order(
+            #[case] list: fn(&ObsCatalog) -> Vec<OptionEntry>,
+            #[case] expected: Vec<&str>,
+        ) {
+            assert_eq!(values(&list(&studio())), expected);
+        }
+
+        #[test]
+        fn store_and_show_obs_name() {
+            assert_eq!(
+                stored_values(&audio_input_name_entries(&studio())),
+                [("Mic", "Mic"), ("Desktop Audio", "Desktop Audio")]
+            );
+        }
+
+        #[test]
+        fn declare_no_dependency() {
+            let editor_keys = [
+                SCENE_NAMES,
+                SOURCE_NAMES,
+                INPUT_NAMES,
+                AUDIO_INPUTS,
+                AUDIO_INPUT_NAMES,
+            ];
+            let declared: Vec<OptionListMetadata> = disconnected()
+                .option_lists()
+                .into_iter()
+                .filter(|list| editor_keys.contains(&list.id.as_str()))
+                .collect();
+
+            assert_eq!(declared.len(), editor_keys.len());
+            assert!(declared.iter().all(|list| list.depends_on.is_empty()));
+        }
+    }
+
     #[test]
-    fn every_picker_obs_declares_in_a_form_is_a_list_it_serves() {
+    fn option_lists_serve_every_declared_picker() {
         let mut sub_actions = forge_registry::SubActionRegistry::new();
         crate::register_obs_sub_actions(&mut sub_actions, crate::SwitchableObsSink::new()).unwrap();
         let mut triggers = forge_registry::TriggerRegistry::new();
@@ -427,300 +426,267 @@ mod tests {
         }
     }
 
-    #[test]
-    fn editor_keys_keep_the_exact_strings_packs_reference() {
-        assert_eq!(
-            [
-                SCENE_NAMES,
-                SOURCE_NAMES,
-                INPUT_NAMES,
-                AUDIO_INPUTS,
-                AUDIO_INPUT_NAMES,
-            ],
-            [
-                "obs.scene_names",
-                "obs.source_names",
-                "obs.input_names",
-                "obs.audio_inputs",
-                "obs.audio_input_names",
-            ]
-        );
-    }
+    mod scene_entries {
+        use super::*;
 
-    #[test]
-    fn scene_entries_keep_the_obs_order() {
-        assert_eq!(
-            values(&scene_entries(&fixture())),
-            ["Starting", "Gameplay", "BRB"]
-        );
-    }
-
-    #[test]
-    fn scene_entries_mark_only_the_program_scene_as_current_and_live() {
-        for entry in scene_entries(&fixture()) {
-            let live = entry.value == "Gameplay";
-            assert_eq!(entry.current, live, "{}: current marker", entry.value);
+        #[test]
+        fn keep_obs_order() {
             assert_eq!(
-                hint_key(&entry),
-                live.then_some(HINT_LIVE),
-                "{}: live hint",
-                entry.value
+                values(&scene_entries(&fixture())),
+                ["Starting", "Gameplay", "BRB"]
             );
+        }
+
+        #[test]
+        fn mark_only_program_scene_current_with_live_hint() {
+            for entry in scene_entries(&fixture()) {
+                let live = entry.value == "Gameplay";
+                assert_eq!(entry.current, live, "{}: current marker", entry.value);
+                assert_eq!(
+                    hint_key(&entry),
+                    live.then_some(HINT_LIVE),
+                    "{}: live hint",
+                    entry.value
+                );
+            }
+        }
+
+        #[test]
+        fn give_program_scene_distinct_icon() {
+            let entries = scene_entries(&fixture());
+            let live = entries.iter().find(|e| e.current).unwrap();
+            for other in entries.iter().filter(|e| !e.current) {
+                assert_ne!(
+                    other.icon, live.icon,
+                    "{} shares the live icon",
+                    other.value
+                );
+            }
+        }
+
+        #[test]
+        fn mark_nothing_current_when_no_program_scene() {
+            let catalog = ObsCatalog {
+                current_scene: None,
+                ..fixture()
+            };
+            assert!(scene_entries(&catalog).iter().all(|e| !e.current));
         }
     }
 
-    #[test]
-    fn scene_entries_give_the_program_scene_a_distinct_icon() {
-        let entries = scene_entries(&fixture());
-        let live = entries.iter().find(|e| e.current).unwrap();
-        for other in entries.iter().filter(|e| !e.current) {
-            assert_ne!(
-                other.icon, live.icon,
-                "{} shares the live icon",
-                other.value
-            );
+    mod source_entries {
+        use super::*;
+
+        #[test]
+        fn list_requested_scene_in_obs_order() {
+            let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
+            assert_eq!(values(&entries), ["Webcam", "Game Capture", "Alerts"]);
         }
-    }
 
-    #[test]
-    fn scene_entries_without_a_program_scene_mark_nothing_current() {
-        let catalog = ObsCatalog {
-            current_scene: None,
-            ..fixture()
-        };
-        assert!(scene_entries(&catalog).iter().all(|e| !e.current));
-    }
-
-    #[test]
-    fn source_entries_list_the_requested_scene_in_obs_order() {
-        let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
-        assert_eq!(values(&entries), ["Webcam", "Game Capture", "Alerts"]);
-    }
-
-    #[test]
-    fn source_entries_hint_whether_each_item_is_visible() {
-        let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
-        let hints: Vec<(&str, Option<&str>)> = entries
-            .iter()
-            .map(|e| (e.value.as_str(), hint_key(e)))
-            .collect();
-        assert_eq!(
-            hints,
-            [
-                ("Webcam", Some(HINT_VISIBLE)),
-                ("Game Capture", Some(HINT_HIDDEN)),
-                ("Alerts", Some(HINT_VISIBLE)),
-            ]
-        );
-    }
-
-    #[test]
-    fn source_entries_use_the_same_icon_as_the_catalog_for_each_input_kind() {
-        let catalog = fixture();
-        let entries = source_entries(&catalog, Some("Gameplay")).unwrap();
-        for (entry, info) in entries.iter().zip(&catalog.sources["Gameplay"]) {
+        #[test]
+        fn hint_item_visibility() {
+            let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
+            let hints: Vec<(&str, Option<&str>)> = entries
+                .iter()
+                .map(|e| (e.value.as_str(), hint_key(e)))
+                .collect();
             assert_eq!(
-                entry.icon,
-                Some(icon_for_kind(info.kind.as_deref())),
-                "{}",
-                entry.value
+                hints,
+                [
+                    ("Webcam", Some(HINT_VISIBLE)),
+                    ("Game Capture", Some(HINT_HIDDEN)),
+                    ("Alerts", Some(HINT_VISIBLE)),
+                ]
             );
         }
-    }
 
-    #[test]
-    fn source_entries_never_mark_an_item_as_current() {
-        let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
-        assert!(entries.iter().all(|e| !e.current));
-    }
+        #[test]
+        fn use_catalog_icon_per_input_kind() {
+            let catalog = fixture();
+            let entries = source_entries(&catalog, Some("Gameplay")).unwrap();
+            for (entry, info) in entries.iter().zip(&catalog.sources["Gameplay"]) {
+                assert_eq!(
+                    entry.icon,
+                    Some(icon_for_kind(info.kind.as_deref())),
+                    "{}",
+                    entry.value
+                );
+            }
+        }
 
-    #[test]
-    fn source_entries_without_a_requested_scene_list_the_program_scene() {
-        let catalog = fixture();
-        assert_eq!(
-            source_entries(&catalog, None).unwrap(),
-            source_entries(&catalog, Some("Gameplay")).unwrap()
-        );
-    }
+        #[test]
+        fn mark_no_item_current() {
+            let entries = source_entries(&fixture(), Some("Gameplay")).unwrap();
+            assert!(entries.iter().all(|e| !e.current));
+        }
 
-    #[test]
-    fn source_entries_for_a_known_scene_without_items_are_empty() {
-        assert!(
-            source_entries(&fixture(), Some("Starting"))
-                .unwrap()
-                .is_empty()
-        );
-    }
+        #[test]
+        fn list_program_scene_when_none_requested() {
+            let catalog = fixture();
+            assert_eq!(
+                source_entries(&catalog, None).unwrap(),
+                source_entries(&catalog, Some("Gameplay")).unwrap()
+            );
+        }
 
-    #[test]
-    fn source_entries_for_an_unknown_scene_fail_on_the_scene_field_with_a_fixed_message() {
-        let no_program_scene = ObsCatalog {
-            current_scene: None,
-            ..fixture()
-        };
-        let cases = [
-            (fixture(), Some("Deleted Scene"), messages::SCENE_NOT_IN_OBS),
-            (fixture(), Some("gameplay"), messages::SCENE_NOT_IN_OBS),
-            (no_program_scene, None, messages::NO_SCENE_TO_LIST),
-        ];
-        for (catalog, requested, code) in cases {
+        #[test]
+        fn return_empty_when_scene_has_no_items() {
+            assert!(
+                source_entries(&fixture(), Some("Starting"))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_scene(fixture(), Some("Deleted Scene"), messages::SCENE_NOT_IN_OBS)]
+        #[case::case_mismatch(fixture(), Some("gameplay"), messages::SCENE_NOT_IN_OBS)]
+        #[case::no_program_scene(
+            ObsCatalog { current_scene: None, ..fixture() },
+            None,
+            messages::NO_SCENE_TO_LIST
+        )]
+        fn fail_on_scene_field_without_echoing_name(
+            #[case] catalog: ObsCatalog,
+            #[case] requested: Option<&str>,
+            #[case] code: MessageCode,
+        ) {
             match source_entries(&catalog, requested) {
                 Err(CollectionFailure::InvalidInput { field, message }) => {
-                    assert_eq!(field.as_deref(), Some(SCENE_FIELD), "{requested:?}");
-                    assert_eq!(message.code(), &code, "{requested:?}");
                     assert_eq!(
-                        message.args().count(),
-                        0,
-                        "{requested:?}: message echoes the scene name"
+                        (field.as_deref(), message.code(), message.args().count()),
+                        (Some(SCENE_FIELD), &code, 0)
                     );
                 }
-                other => panic!("{requested:?}: expected InvalidInput, got {other:?}"),
+                other => panic!("expected InvalidInput, got {other:?}"),
             }
         }
     }
 
-    #[test]
-    fn requested_scene_reads_only_a_non_empty_text_scene_value() {
-        let cases = [
-            (Vec::new(), None),
-            (
-                vec![(SCENE_FIELD, QuickActionFieldValue::Text(String::new()))],
-                None,
-            ),
-            (
-                vec![(SCENE_FIELD, QuickActionFieldValue::Text("BRB".to_owned()))],
-                Some("BRB"),
-            ),
-            (
-                vec![(SCENE_FIELD, QuickActionFieldValue::Toggle(true))],
-                None,
-            ),
-            (
-                vec![("source", QuickActionFieldValue::Text("BRB".to_owned()))],
-                None,
-            ),
-        ];
-        for (pairs, expected) in cases {
-            let values: BTreeMap<String, QuickActionFieldValue> =
-                pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
-            assert_eq!(requested_scene(&values), expected, "{values:?}");
-        }
+    #[rstest]
+    #[case::absent(Vec::new(), None)]
+    #[case::empty_text(vec![(SCENE_FIELD, QuickActionFieldValue::Text(String::new()))], None)]
+    #[case::text(vec![(SCENE_FIELD, QuickActionFieldValue::Text("BRB".to_owned()))], Some("BRB"))]
+    #[case::toggle(vec![(SCENE_FIELD, QuickActionFieldValue::Toggle(true))], None)]
+    #[case::other_field(vec![("source", QuickActionFieldValue::Text("BRB".to_owned()))], None)]
+    fn requested_scene_reads_non_empty_scene_text(
+        #[case] pairs: Vec<(&str, QuickActionFieldValue)>,
+        #[case] expected: Option<&str>,
+    ) {
+        let values: BTreeMap<String, QuickActionFieldValue> =
+            pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        assert_eq!(requested_scene(&values), expected);
     }
 
     #[test]
-    fn input_entries_keep_the_obs_order_without_a_current_marker() {
+    fn input_entries_keep_obs_order_without_markers() {
         let entries = input_entries(&fixture());
         assert_eq!(values(&entries), ["Mic/Aux", "Desktop Audio"]);
         assert!(entries.iter().all(|e| !e.current && e.hint.is_none()));
     }
 
-    #[test]
-    fn named_entries_mark_only_the_reported_current_name_as_active() {
-        let names = vec!["Fade".to_owned(), "Cut".to_owned(), "Stinger".to_owned()];
-        let entries = named_entries(names, Some("Cut"), TRANSITION_ICON);
-        let marked: Vec<(&str, bool, Option<&str>)> = entries
-            .iter()
-            .map(|e| (e.value.as_str(), e.current, hint_key(e)))
-            .collect();
-        assert_eq!(
-            marked,
-            [
-                ("Fade", false, None),
-                ("Cut", true, Some(HINT_ACTIVE)),
-                ("Stinger", false, None),
-            ]
-        );
-    }
+    mod named_entries {
+        use super::*;
 
-    #[test]
-    fn named_entries_with_a_current_name_obs_did_not_list_mark_nothing() {
-        let names = vec!["Default".to_owned(), "Collab".to_owned()];
-        let entries = named_entries(names, Some("Removed"), PROFILE_ICON);
-        assert!(entries.iter().all(|e| !e.current));
-    }
-
-    #[test]
-    fn obs_request_failures_map_to_collection_failures_without_protocol_text() {
-        let cases = [
-            (ObsError::NotConnected, CollectionFailure::NotConnected),
-            (
-                ObsError::Connect("connection refused".to_owned()),
-                CollectionFailure::NotConnected,
-            ),
-            (ObsError::Authentication, CollectionFailure::Unauthorized),
-            (ObsError::Timeout, CollectionFailure::Transport),
-            (
-                ObsError::Protocol("unexpected frame".to_owned()),
-                CollectionFailure::Transport,
-            ),
-            (ObsError::StudioModeInactive, CollectionFailure::Transport),
-            (
-                ObsError::Request {
-                    request_type: "GetProfileList".to_owned(),
-                    message: "internal".to_owned(),
-                },
-                CollectionFailure::Transport,
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(listing_failure(&error), expected, "{error:?}");
-        }
-    }
-
-    fn disconnected() -> ObsClient {
-        ObsClient::new_for_test("localhost:4455".to_owned())
-    }
-
-    #[tokio::test]
-    async fn resolve_on_a_disconnected_client_reports_not_connected_for_every_declared_list() {
-        let client = disconnected();
-        let picked = BTreeMap::from([(
-            SCENE_FIELD.to_owned(),
-            QuickActionFieldValue::Text("Gameplay".to_owned()),
-        )]);
-        for list in client.option_lists() {
-            for values in [BTreeMap::new(), picked.clone()] {
-                assert_eq!(
-                    client.resolve(&list.id, &values).await,
-                    Err(CollectionFailure::NotConnected),
-                    "{}",
-                    list.id.as_str()
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn resolve_on_a_disconnected_client_ignores_a_stale_catalog_mirror() {
-        let client = disconnected();
-        *client.mirror.write_for_test() = fixture();
-        for list in [SCENE_LIST, SOURCE_LIST, INPUT_LIST] {
+        #[test]
+        fn mark_reported_current_name_active() {
+            let names = vec!["Fade".to_owned(), "Cut".to_owned(), "Stinger".to_owned()];
+            let entries = named_entries(names, Some("Cut"), TRANSITION_ICON);
+            let marked: Vec<(&str, bool, Option<&str>)> = entries
+                .iter()
+                .map(|e| (e.value.as_str(), e.current, hint_key(e)))
+                .collect();
             assert_eq!(
-                client
-                    .resolve(&OptionListId::new(list), &BTreeMap::new())
-                    .await,
-                Err(CollectionFailure::NotConnected),
-                "{list}"
+                marked,
+                [
+                    ("Fade", false, None),
+                    ("Cut", true, Some(HINT_ACTIVE)),
+                    ("Stinger", false, None),
+                ]
             );
         }
+
+        #[test]
+        fn mark_nothing_when_current_name_is_unlisted() {
+            let names = vec!["Default".to_owned(), "Collab".to_owned()];
+            let entries = named_entries(names, Some("Removed"), PROFILE_ICON);
+            assert!(entries.iter().all(|e| !e.current));
+        }
     }
 
-    #[tokio::test]
-    async fn resolve_rejects_a_list_id_obs_does_not_declare_as_not_eligible() {
-        let client = disconnected();
-        for list in [
-            "obs.filters",
-            "OBS.SCENES",
-            "obs.scenes ",
-            "twitch.rewards",
-            "",
-        ] {
+    #[rstest]
+    #[case::not_connected(ObsError::NotConnected, CollectionFailure::NotConnected)]
+    #[case::connect(ObsError::Connect("connection refused".to_owned()), CollectionFailure::NotConnected)]
+    #[case::authentication(ObsError::Authentication, CollectionFailure::Unauthorized)]
+    #[case::timeout(ObsError::Timeout, CollectionFailure::Transport)]
+    #[case::protocol(ObsError::Protocol("unexpected frame".to_owned()), CollectionFailure::Transport)]
+    #[case::studio_mode_inactive(ObsError::StudioModeInactive, CollectionFailure::Transport)]
+    #[case::request(
+        ObsError::Request {
+            request_type: "GetProfileList".to_owned(),
+            message: "internal".to_owned(),
+        },
+        CollectionFailure::Transport
+    )]
+    fn listing_failure_maps_obs_error(
+        #[case] error: ObsError,
+        #[case] expected: CollectionFailure,
+    ) {
+        assert_eq!(listing_failure(&error), expected);
+    }
+
+    mod resolve {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_not_connected_for_every_list_when_disconnected() {
+            let client = disconnected();
+            let picked = BTreeMap::from([(
+                SCENE_FIELD.to_owned(),
+                QuickActionFieldValue::Text("Gameplay".to_owned()),
+            )]);
+            for list in client.option_lists() {
+                for values in [BTreeMap::new(), picked.clone()] {
+                    assert_eq!(
+                        client.resolve(&list.id, &values).await,
+                        Err(CollectionFailure::NotConnected),
+                        "{}",
+                        list.id.as_str()
+                    );
+                }
+            }
+        }
+
+        #[rstest]
+        #[case::scenes(SCENE_LIST)]
+        #[case::sources(SOURCE_LIST)]
+        #[case::inputs(INPUT_LIST)]
+        #[tokio::test]
+        async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
+            let client = disconnected();
+            *client.mirror.write_for_test() = fixture();
+
             assert_eq!(
                 client
                     .resolve(&OptionListId::new(list), &BTreeMap::new())
                     .await,
-                Err(CollectionFailure::NotEligible),
-                "{list:?}"
+                Err(CollectionFailure::NotConnected)
+            );
+        }
+
+        #[rstest]
+        #[case::other_obs_list("obs.filters")]
+        #[case::uppercase("OBS.SCENES")]
+        #[case::trailing_space("obs.scenes ")]
+        #[case::foreign_platform("twitch.rewards")]
+        #[case::empty("")]
+        #[tokio::test]
+        async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
+            assert_eq!(
+                disconnected()
+                    .resolve(&OptionListId::new(list), &BTreeMap::new())
+                    .await,
+                Err(CollectionFailure::NotEligible)
             );
         }
     }

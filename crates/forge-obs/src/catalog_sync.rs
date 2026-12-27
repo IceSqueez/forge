@@ -335,3 +335,36 @@ async fn reconcile_catalog_topology_once(
         fresh_ids,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+
+    mod tolerate_rejection {
+        use super::*;
+
+        #[test]
+        fn passes_success_through() {
+            assert!(matches!(tolerate_rejection(Ok(4)), Ok(Some(4))));
+        }
+
+        #[test]
+        fn turns_rejected_request_into_none() {
+            let rejected = ObsError::Request {
+                request_type: "GetSceneItemLocked".to_owned(),
+                message: "No scene item was found".to_owned(),
+            };
+
+            assert!(matches!(tolerate_rejection::<i32>(Err(rejected)), Ok(None)));
+        }
+
+        #[rstest]
+        #[case::timeout(ObsError::Timeout)]
+        #[case::not_connected(ObsError::NotConnected)]
+        fn keeps_connection_loss_as_error(#[case] loss: ObsError) {
+            assert!(tolerate_rejection::<i32>(Err(loss)).is_err());
+        }
+    }
+}

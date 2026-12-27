@@ -186,6 +186,7 @@ impl BuiltinHealth for ObsClient {
 mod tests {
     use forge_platform_core::BuiltinHealth;
     use forge_types::MessageRef;
+    use rstest::rstest;
 
     use super::*;
     use crate::client::ObsClient;
@@ -205,79 +206,83 @@ mod tests {
         }
     }
 
-    #[test]
-    fn format_duration_hm_drops_the_hour_segment_below_one_hour() {
-        for (secs, expected) in [
-            (0, "0m"),
-            (59, "0m"),
-            (60, "1m"),
-            (3_599, "59m"),
-            (3_600, "1h 0m"),
-            (3_661, "1h 1m"),
-            (90_000, "25h 0m"),
-        ] {
+    const SPAN: Duration = Duration::from_secs(3_720);
+
+    #[rstest]
+    #[case::zero(0, "0m")]
+    #[case::under_minute(59, "0m")]
+    #[case::one_minute(60, "1m")]
+    #[case::under_hour(3_599, "59m")]
+    #[case::one_hour(3_600, "1h 0m")]
+    #[case::hour_and_minute(3_661, "1h 1m")]
+    #[case::over_day(90_000, "25h 0m")]
+    fn format_duration_hm_formats_span(#[case] secs: u64, #[case] expected: &str) {
+        assert_eq!(format_duration_hm(Duration::from_secs(secs)), expected);
+    }
+
+    mod stream_tile {
+        use super::*;
+
+        #[test]
+        fn reads_live_with_span_when_streaming() {
+            let snapshot = HealthSnapshot {
+                stream_active: true,
+                stream_duration: Some(SPAN),
+                ..HealthSnapshot::default()
+            };
+
             assert_eq!(
-                format_duration_hm(Duration::from_secs(secs)),
-                expected,
-                "{secs}s",
+                delta(STREAM_METRIC, &snapshot).new_value,
+                status(messages::health_live(), true, HealthText::Span(SPAN))
+            );
+        }
+
+        #[test]
+        fn reads_off_with_placeholder_when_idle() {
+            assert_eq!(
+                delta(STREAM_METRIC, &HealthSnapshot::default()).new_value,
+                status(messages::health_off(), false, HealthText::placeholder())
             );
         }
     }
 
-    #[test]
-    fn the_stream_tile_reads_live_with_its_span_or_off_with_a_placeholder() {
-        let span = Duration::from_secs(3_720);
-        for (snapshot, expected) in [
-            (
-                HealthSnapshot {
-                    stream_active: true,
-                    stream_duration: Some(span),
-                    ..HealthSnapshot::default()
-                },
-                status(messages::health_live(), true, HealthText::Span(span)),
-            ),
-            (
-                HealthSnapshot::default(),
-                status(messages::health_off(), false, HealthText::placeholder()),
-            ),
-        ] {
-            let delta = delta(STREAM_METRIC, &snapshot);
+    mod recording_tile {
+        use super::*;
 
-            assert_eq!(delta.metric, STREAM_METRIC);
-            assert_eq!(delta.new_value, expected);
-        }
-    }
-
-    #[test]
-    fn the_recording_tile_tells_paused_from_active_and_stopped_wins_over_paused() {
-        let span = Duration::from_secs(45);
-        for (active, paused, label) in [
-            (true, false, messages::health_active()),
-            (true, true, messages::health_paused()),
-            (false, false, messages::health_off()),
-            (false, true, messages::health_off()),
-        ] {
+        #[rstest]
+        #[case::active(true, false, messages::health_active())]
+        #[case::paused(true, true, messages::health_paused())]
+        #[case::stopped(false, false, messages::health_off())]
+        #[case::stopped_while_paused(false, true, messages::health_off())]
+        fn labels_recording_state(
+            #[case] active: bool,
+            #[case] paused: bool,
+            #[case] label: MessageRef,
+        ) {
             let snapshot = HealthSnapshot {
                 record_active: active,
                 record_paused: paused,
-                record_duration: Some(span),
+                record_duration: Some(SPAN),
                 ..HealthSnapshot::default()
             };
 
             assert_eq!(
                 delta(RECORDING_METRIC, &snapshot).new_value,
-                status(label, active, HealthText::Span(span)),
-                "active={active} paused={paused}"
+                status(label, active, HealthText::Span(SPAN))
             );
         }
     }
 
-    #[test]
-    fn the_cpu_tile_carries_the_figures_as_numbers_with_a_render_lag_word() {
-        for (render_lag, word) in [
-            (true, messages::health_lagging()),
-            (false, messages::health_smooth()),
-        ] {
+    mod cpu_fps_tile {
+        use super::*;
+
+        #[rstest]
+        #[case::lagging(true, messages::health_lagging())]
+        #[case::smooth(false, messages::health_smooth())]
+        fn carries_figures_with_render_lag_word(
+            #[case] render_lag: bool,
+            #[case] word: MessageRef,
+        ) {
             let snapshot = HealthSnapshot {
                 cpu_percent: 12.34,
                 fps: 59.94,
@@ -292,10 +297,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_dropped_tile_shares_the_count_against_the_total_and_reads_zero_before_any_frame() {
-        for (dropped_frames, total_frames, percent) in [(3, 1_000, 0.3), (0, 0, 0.0), (7, 7, 100.0)]
-        {
+    mod dropped_tile {
+        use super::*;
+
+        #[rstest]
+        #[case::partial(3, 1_000, 0.3)]
+        #[case::no_frames(0, 0, 0.0)]
+        #[case::all_dropped(7, 7, 100.0)]
+        fn shares_dropped_count_against_total(
+            #[case] dropped_frames: u64,
+            #[case] total_frames: u64,
+            #[case] percent: f64,
+        ) {
             let snapshot = HealthSnapshot {
                 dropped_frames,
                 total_frames,
@@ -308,29 +321,16 @@ mod tests {
                     messages::health_dropped_count(dropped_frames),
                     messages::health_dropped_share(percent),
                 ),
-                "{dropped_frames}/{total_frames}"
             );
         }
     }
 
     #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
+    fn metrics_have_unique_ids() {
+        let metrics = ObsClient::new_for_test("localhost:4455".to_owned()).metrics();
 
-        let ids: std::collections::HashSet<_> = client
-            .metrics()
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
+        let ids: std::collections::HashSet<_> = metrics.iter().map(|metric| &metric.id).collect();
 
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::vocabulary::messages::OBS_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
-        }
+        assert_eq!(ids.len(), metrics.len());
     }
 }

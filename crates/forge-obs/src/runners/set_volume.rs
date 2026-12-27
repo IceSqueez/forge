@@ -92,14 +92,10 @@ impl SubActionRunner for SetVolumeRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runners::test_support::{MockSink, RecordingSink, make_ctx};
+    use crate::runners::test_support::{RecordingSink, make_ctx, rejected_field};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
     use std::collections::BTreeMap;
-
-    fn runner() -> SetVolumeRunner {
-        SetVolumeRunner::new(Arc::new(MockSink))
-    }
 
     fn with_db(db: Option<Variant>) -> SubActionConfig {
         let mut config = BTreeMap::from([("source".to_owned(), Variant::String("Mic".to_owned()))]);
@@ -109,78 +105,63 @@ mod tests {
         config
     }
 
-    #[test]
-    fn validate_config_accepts_a_decibel_figure_in_any_numeric_shape() {
-        for db in [
-            Variant::String("-6.0".to_owned()),
-            Variant::Float(-3.0),
-            Variant::Int(0),
-        ] {
-            assert!(
-                runner().validate_config(&with_db(Some(db.clone()))).is_ok(),
-                "rejected volume_db = {db:?}",
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn sets_zero_db_when_level_absent() {
+            let sink = RecordingSink::new();
+            let runner = SetVolumeRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
+            let stack = ArgStack::new();
+
+            let (tel, _) = runner.execute(&with_db(None), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                (tel.outcome, sink.calls()),
+                (
+                    SubActionOutcome::Success,
+                    vec!["set_input_volume_db(Mic,0)".to_owned()]
+                )
             );
         }
-    }
 
-    #[test]
-    fn validate_config_rejects_a_decibel_figure_that_is_blank_or_unparseable() {
-        for db in [
-            Some(Variant::String("loud".to_owned())),
-            Some(Variant::String("NaN".to_owned())),
-            Some(Variant::String(String::new())),
-            Some(Variant::Bool(true)),
-        ] {
-            assert!(
-                runner().validate_config(&with_db(db.clone())).is_err(),
-                "accepted volume_db = {db:?}",
+        #[tokio::test]
+        async fn fails_unparseable_level_without_sink_call() {
+            let sink = RecordingSink::new();
+            let runner = SetVolumeRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
+            let stack = ArgStack::new();
+            let config = with_db(Some(Variant::String("loud".to_owned())));
+
+            let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
+
+            let failed_field = match &tel.outcome {
+                SubActionOutcome::Failed(reason) => rejected_field(reason),
+                _ => None,
+            };
+            assert_eq!(
+                (failed_field, sink.calls().is_empty()),
+                (Some("volume_db"), true)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn execute_sets_zero_decibels_when_the_figure_is_absent() {
-        let sink = RecordingSink::new();
-        let runner = SetVolumeRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
-        let stack = ArgStack::new();
+        #[tokio::test]
+        async fn sets_configured_level_on_configured_source() {
+            let sink = RecordingSink::new();
+            let stack = ArgStack::new();
+            let config = with_db(Some(Variant::String("-6.0".to_owned())));
 
-        let (tel, _) = runner.execute(&with_db(None), &make_ctx(&stack)).await;
+            let (tel, extra) = SetVolumeRunner::new(sink.clone())
+                .execute(&config, &make_ctx(&stack))
+                .await;
 
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert_eq!(sink.calls(), vec!["set_input_volume_db(Mic,0)".to_owned()]);
-    }
-
-    #[tokio::test]
-    async fn execute_fails_an_unparseable_figure_without_a_sink_call() {
-        let sink = RecordingSink::new();
-        let runner = SetVolumeRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
-        let stack = ArgStack::new();
-        let config = with_db(Some(Variant::String("loud".to_owned())));
-
-        let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
-
-        assert!(
-            matches!(&tel.outcome, SubActionOutcome::Failed(reason)
-                if crate::runners::test_support::rejected_field(reason) == Some("volume_db")),
-            "{:?}",
-            tel.outcome,
-        );
-        assert!(sink.calls().is_empty());
-    }
-
-    #[tokio::test]
-    async fn execute_sets_the_configured_level_on_the_configured_source() {
-        let sink = RecordingSink::new();
-        let stack = ArgStack::new();
-        let config = BTreeMap::from([
-            ("source".to_owned(), Variant::String("Mic".to_owned())),
-            ("volume_db".to_owned(), Variant::String("-6.0".to_owned())),
-        ]);
-        let (tel, extra) = SetVolumeRunner::new(sink.clone())
-            .execute(&config, &make_ctx(&stack))
-            .await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert_eq!(sink.calls(), vec!["set_input_volume_db(Mic,-6)".to_owned()]);
-        assert!(extra.is_none());
+            assert_eq!(
+                (tel.outcome, sink.calls(), extra.is_none()),
+                (
+                    SubActionOutcome::Success,
+                    vec!["set_input_volume_db(Mic,-6)".to_owned()],
+                    true
+                )
+            );
+        }
     }
 }

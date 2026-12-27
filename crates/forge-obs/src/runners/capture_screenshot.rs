@@ -109,6 +109,7 @@ mod tests {
     use super::*;
     use crate::runners::test_support::{RecordingSink, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     async fn recorded_call(source: &str, path: &str) -> String {
@@ -123,36 +124,23 @@ mod tests {
         sink.calls().first().cloned().unwrap_or_default()
     }
 
+    #[rstest]
+    #[case::png("/tmp/shot.png", "png")]
+    #[case::jpg("/tmp/shot.jpg", "jpg")]
+    #[case::uppercase_jpeg("/tmp/shot.JPEG", "jpeg")]
+    #[case::dotted_name("/tmp/my.shot.bmp", "bmp")]
+    #[case::no_extension("/tmp/shot", "png")]
+    #[case::dotfile("/tmp/.png", "png")]
     #[tokio::test]
-    async fn screenshot_format_comes_from_the_lowercased_path_extension() {
-        for (path, expected_format) in [
-            ("/tmp/shot.png", "png"),
-            ("/tmp/shot.jpg", "jpg"),
-            ("/tmp/shot.JPEG", "jpeg"),
-            ("/tmp/my.shot.bmp", "bmp"),
-        ] {
-            let call = recorded_call("Cam", path).await;
-            assert_eq!(
-                call,
-                format!("save_source_screenshot(Cam,{path},{expected_format})"),
-            );
-        }
+    async fn derives_format_from_path_extension(#[case] path: &str, #[case] format: &str) {
+        assert_eq!(
+            recorded_call("Cam", path).await,
+            format!("save_source_screenshot(Cam,{path},{format})"),
+        );
     }
 
     #[tokio::test]
-    async fn screenshot_format_falls_back_to_png_when_the_path_carries_no_extension() {
-        for path in ["/tmp/shot", "/tmp/.png"] {
-            let call = recorded_call("Cam", path).await;
-            assert_eq!(
-                call,
-                format!("save_source_screenshot(Cam,{path},png)"),
-                "path {path:?}",
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn screenshot_path_and_source_are_interpolated_before_the_format_is_derived() {
+    async fn derives_format_after_interpolation() {
         let sink = RecordingSink::new();
         let runner = CaptureScreenshotRunner::new(Arc::clone(&sink) as Arc<dyn ObsSink>);
         let stack = ArgStack::new()

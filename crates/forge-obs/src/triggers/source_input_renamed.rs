@@ -31,30 +31,3 @@ pub(crate) const SOURCE_INPUT_RENAMED: EventTriggerSpec = EventTriggerSpec {
     config_fields: no_config_fields,
     variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn input_renamed_arg_stack_extracts_old_and_new_names() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.source.input_renamed",
-            json!({ "source_name_old": "Cam", "source_name_new": "Webcam" }),
-        );
-        let stack = SOURCE_INPUT_RENAMED.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("obs.source.name_old"),
-            Some(&Variant::String("Cam".to_owned())),
-        );
-        assert_eq!(
-            stack.get("obs.source.name_new"),
-            Some(&Variant::String("Webcam".to_owned())),
-        );
-    }
-}

@@ -94,64 +94,64 @@ fn rejection_reason(code: obws::responses::StatusCode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use obws::responses::StatusCode;
+    use rstest::rstest;
 
-    #[test]
-    fn request_errors_split_into_connection_loss_and_obs_rejections() {
-        for (error, expect_loss) in [
-            (obws::error::Error::Timeout, true),
-            (obws::error::Error::Disconnected, true),
-            (
-                obws::error::Error::Api {
-                    code: obws::responses::StatusCode::ResourceNotFound,
-                    message: Some("No source was found".to_owned()),
-                },
-                false,
-            ),
-        ] {
-            let mapped = map_request_error("GetSceneItemId", error);
-            assert_eq!(mapped.is_connection_loss(), expect_loss, "{mapped:?}");
-            if !expect_loss {
-                assert!(
-                    matches!(&mapped, ObsError::Request { request_type, .. } if request_type == "GetSceneItemId"),
-                    "a rejection lost its request type: {mapped:?}"
-                );
-            }
+    fn api(code: StatusCode, message: Option<&str>) -> obws::error::Error {
+        obws::error::Error::Api {
+            code,
+            message: message.map(str::to_owned),
         }
     }
 
-    #[test]
-    fn api_errors_show_the_obs_message_or_a_readable_reason_for_the_code() {
-        let api = |code, message: Option<&str>| obws::error::Error::Api {
-            code,
-            message: message.map(str::to_owned),
-        };
-        let studio = map_request_error(
-            "SetCurrentPreviewScene",
-            api(
-                obws::responses::StatusCode::StudioModeNotActive,
-                Some("Studio mode is not active."),
-            ),
-        );
-        assert_eq!(
-            studio.to_string(),
-            "Studio Mode is off in OBS - the preview scene exists only in Studio Mode. Turn it on first with the \"Set Studio Mode\" sub-action"
-        );
+    mod map_request_error {
+        use super::*;
 
-        for (message, expected) in [
-            (
-                Some("No source was found"),
-                "request failed: SetCurrentPreviewScene - No source was found",
-            ),
-            (
-                None,
-                "request failed: SetCurrentPreviewScene - not found in OBS",
-            ),
-        ] {
-            let mapped = map_request_error(
-                "SetCurrentPreviewScene",
-                api(obws::responses::StatusCode::ResourceNotFound, message),
+        #[rstest]
+        #[case::timeout(obws::error::Error::Timeout, true)]
+        #[case::disconnected(obws::error::Error::Disconnected, true)]
+        #[case::api_rejection(
+            api(StatusCode::ResourceNotFound, Some("No source was found")),
+            false
+        )]
+        fn classifies_connection_loss(#[case] error: obws::error::Error, #[case] expected: bool) {
+            assert_eq!(
+                map_request_error("GetSceneItemId", error).is_connection_loss(),
+                expected
             );
-            assert_eq!(mapped.to_string(), expected);
+        }
+
+        #[test]
+        fn keeps_request_type_on_rejection() {
+            let mapped = map_request_error(
+                "GetSceneItemId",
+                api(StatusCode::ResourceNotFound, Some("No source was found")),
+            );
+
+            assert!(
+                matches!(&mapped, ObsError::Request { request_type, .. } if request_type == "GetSceneItemId"),
+                "{mapped:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::studio_mode_off(
+            api(StatusCode::StudioModeNotActive, Some("Studio mode is not active.")),
+            "Studio Mode is off in OBS - the preview scene exists only in Studio Mode. Turn it on first with the \"Set Studio Mode\" sub-action"
+        )]
+        #[case::obs_message(
+            api(StatusCode::ResourceNotFound, Some("No source was found")),
+            "request failed: SetCurrentPreviewScene - No source was found"
+        )]
+        #[case::not_found_without_message(
+            api(StatusCode::ResourceNotFound, None),
+            "request failed: SetCurrentPreviewScene - not found in OBS"
+        )]
+        fn displays_readable_reason(#[case] error: obws::error::Error, #[case] expected: &str) {
+            assert_eq!(
+                map_request_error("SetCurrentPreviewScene", error).to_string(),
+                expected
+            );
         }
     }
 }

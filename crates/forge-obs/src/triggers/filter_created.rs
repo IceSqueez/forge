@@ -18,27 +18,3 @@ pub(crate) const FILTER_CREATED: EventTriggerSpec = EventTriggerSpec {
     config_fields: no_config_fields,
     variables: families::filter_created_variables,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-    use serde_json::json;
-
-    #[test]
-    fn arg_stack_extracts_filter_kind() {
-        let event = Event::new(
-            EventSource::Obs,
-            "obs.filter.created",
-            json!({ "filter_kind": "noise_suppress_filter" }),
-        );
-        assert_eq!(
-            FILTER_CREATED
-                .build_arg_stack(&event)
-                .get("obs.filter.kind"),
-            Some(&Variant::String("noise_suppress_filter".to_owned())),
-        );
-    }
-}

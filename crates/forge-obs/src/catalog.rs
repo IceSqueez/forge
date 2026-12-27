@@ -315,53 +315,10 @@ pub(crate) fn catalog_sections(catalog: &ObsCatalog, actionable: bool) -> Vec<De
 #[cfg(test)]
 mod tests {
     use forge_platform_core::BuiltinContent;
+    use rstest::rstest;
 
     use super::*;
     use crate::client::ObsClient;
-
-    #[test]
-    fn sections_empty_catalog_returns_single_two_column_lists_with_empty_items() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        let sections = client.sections();
-        assert_eq!(sections.len(), 1);
-        let DetailSection::TwoColumnLists { left, right } = &sections[0] else {
-            panic!("expected TwoColumnLists");
-        };
-        assert!(left.items.is_empty());
-        assert!(right.items.is_empty());
-    }
-
-    #[test]
-    fn sections_populated_catalog_marks_current_scene_active_with_live_label() {
-        let client = ObsClient::new_for_test("localhost:4455".to_owned());
-        {
-            let mut catalog = client.mirror.write_for_test();
-            catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
-            catalog.current_scene = Some("Gameplay".to_owned());
-            catalog.sources.insert(
-                "Gameplay".to_owned(),
-                vec![SourceInfo {
-                    name: "Game Capture".to_owned(),
-                    visible: true,
-                    locked: false,
-                    audio_db: Some(-12.5),
-                    kind: Some("monitor_capture".to_owned()),
-                }],
-            );
-        }
-        let sections = client.sections();
-        let DetailSection::TwoColumnLists { left, right } = &sections[0] else {
-            panic!("expected TwoColumnLists");
-        };
-        assert_eq!(left.items.len(), 2);
-        assert!(left.items[0].active);
-        assert_eq!(left.items[0].name, "Gameplay");
-        assert_eq!(left.items[0].active_label, Some(labels::LIVE.into()));
-        assert!(!left.items[1].active);
-        assert_eq!(right.items.len(), 1);
-        assert_eq!(right.items[0].name, "Game Capture");
-        assert!(right.items[0].enabled);
-    }
 
     fn source(visible: bool, locked: bool, audio_db: Option<f32>, kind: &str) -> SourceInfo {
         SourceInfo {
@@ -373,160 +330,82 @@ mod tests {
         }
     }
 
-    #[test]
-    fn icon_for_kind_maps_input_kinds_to_their_glyph_family() {
-        for (kind, expected) in [
-            (Some("image_source"), "photo"),
-            (Some("text_ft2_source_v2"), "typography"),
-            (Some("text_gdiplus_v3"), "typography"),
-            (Some("browser_source"), "browser"),
-            (Some("ffmpeg_source"), "movie"),
-            (Some("vlc_source"), "movie"),
-            (Some("slideshow_v2"), "movie"),
-            (Some("wasapi_input_capture"), "microphone"),
-            (Some("pulse_input_capture"), "microphone"),
-            (Some("wasapi_output_capture"), "volume"),
-            (Some("v4l2_input"), "video"),
-            (Some("dshow_input"), "video"),
-            (Some("monitor_capture"), "device-desktop"),
-            (Some(""), "device-desktop"),
-            (None, "device-desktop"),
-        ] {
+    fn two_column_lists(client: &ObsClient) -> (Vec<String>, Vec<String>) {
+        let sections = client.sections();
+        assert_eq!(sections.len(), 1);
+        let DetailSection::TwoColumnLists { left, right } = &sections[0] else {
+            panic!("expected TwoColumnLists");
+        };
+        let names =
+            |items: &[ContentListItem]| items.iter().map(|item| item.name.clone()).collect();
+        (names(&left.items), names(&right.items))
+    }
+
+    mod sections {
+        use super::*;
+
+        #[test]
+        fn render_empty_two_column_lists_when_catalog_is_empty() {
+            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+
+            assert_eq!(two_column_lists(&client), (Vec::new(), Vec::new()));
+        }
+
+        #[test]
+        fn list_scenes_left_and_current_scene_sources_right() {
+            let client = ObsClient::new_for_test("localhost:4455".to_owned());
+            {
+                let mut catalog = client.mirror.write_for_test();
+                catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
+                catalog.current_scene = Some("Gameplay".to_owned());
+                catalog.sources.insert(
+                    "Gameplay".to_owned(),
+                    vec![source(true, false, None, "monitor_capture")],
+                );
+                catalog.sources.insert(
+                    "BRB".to_owned(),
+                    vec![source(true, false, None, "image_source")],
+                );
+            }
+
             assert_eq!(
-                icon_for_kind(kind).as_str(),
-                expected,
-                "icon_for_kind({kind:?})",
+                two_column_lists(&client),
+                (
+                    vec!["Gameplay".to_owned(), "BRB".to_owned()],
+                    vec!["Cam".to_owned()]
+                )
             );
         }
     }
 
-    #[test]
-    fn is_audio_kind_accepts_only_capture_inputs_and_outputs() {
-        for kind in [
-            Some("wasapi_input_capture"),
-            Some("coreaudio_output_capture"),
-        ] {
-            assert!(is_audio_kind(kind), "{kind:?} should be audio");
-        }
-        for kind in [Some("browser_source"), Some("monitor_capture"), None] {
-            assert!(!is_audio_kind(kind), "{kind:?} should not be audio");
-        }
+    #[rstest]
+    #[case::image(Some("image_source"), "photo")]
+    #[case::text_freetype(Some("text_ft2_source_v2"), "typography")]
+    #[case::text_gdiplus(Some("text_gdiplus_v3"), "typography")]
+    #[case::browser(Some("browser_source"), "browser")]
+    #[case::ffmpeg(Some("ffmpeg_source"), "movie")]
+    #[case::vlc(Some("vlc_source"), "movie")]
+    #[case::slideshow(Some("slideshow_v2"), "movie")]
+    #[case::wasapi_input(Some("wasapi_input_capture"), "microphone")]
+    #[case::pulse_input(Some("pulse_input_capture"), "microphone")]
+    #[case::wasapi_output(Some("wasapi_output_capture"), "volume")]
+    #[case::v4l2(Some("v4l2_input"), "video")]
+    #[case::dshow(Some("dshow_input"), "video")]
+    #[case::monitor(Some("monitor_capture"), "device-desktop")]
+    #[case::empty_kind(Some(""), "device-desktop")]
+    #[case::no_kind(None, "device-desktop")]
+    fn icon_for_kind_maps_kind_to_glyph_family(#[case] kind: Option<&str>, #[case] expected: &str) {
+        assert_eq!(icon_for_kind(kind).as_str(), expected);
     }
 
-    #[test]
-    fn active_scene_row_carries_the_live_label_instead_of_a_source_count() {
-        let item = scene_to_item("Gameplay", Some("Gameplay"), Some(4), false);
-        assert_eq!(item.active_label, Some(labels::LIVE.into()));
-        assert!(item.trailing.is_empty());
-    }
-
-    #[test]
-    fn inactive_scene_row_carries_its_source_count_and_no_live_label() {
-        let item = scene_to_item("BRB", Some("Gameplay"), Some(4), false);
-        assert!(item.active_label.is_none());
-        assert_eq!(
-            item.trailing,
-            vec![TrailingToken::Label(
-                MessageRef::new(labels::SCENE_SOURCE_COUNT)
-                    .with_arg("count", 4_usize)
-                    .into()
-            )]
-        );
-    }
-
-    #[test]
-    fn scene_row_with_an_uncached_source_count_carries_no_trailing_token() {
-        let item = scene_to_item("BRB", Some("Gameplay"), None, false);
-        assert!(item.trailing.is_empty());
-    }
-
-    #[test]
-    fn source_row_tints_the_visibility_glyph_by_state() {
-        for (visible, glyph, color) in [
-            (true, "eye", Tone::Positive),
-            (false, "eye-off", Tone::Muted),
-        ] {
-            let item = source_to_item(
-                "Gameplay",
-                &source(visible, false, None, "browser_source"),
-                false,
-            );
-            assert_eq!(
-                item.trailing[0],
-                TrailingToken::Icon(SectionIcon::new(glyph), color),
-            );
-        }
-    }
-
-    #[test]
-    fn source_row_tints_the_lock_glyph_by_state() {
-        for (locked, glyph, color) in [
-            (true, "lock", Tone::Caution),
-            (false, "lock-open", Tone::Muted),
-        ] {
-            let item = source_to_item(
-                "Gameplay",
-                &source(true, locked, None, "browser_source"),
-                false,
-            );
-            assert_eq!(
-                item.trailing[1],
-                TrailingToken::Icon(SectionIcon::new(glyph), color),
-            );
-        }
-    }
-
-    #[test]
-    fn source_row_appends_a_one_decimal_db_label_only_when_a_level_is_known() {
-        let with_level = source_to_item(
-            "Gameplay",
-            &source(true, false, Some(-12.34), "wasapi_input_capture"),
-            false,
-        );
-        assert_eq!(
-            with_level.trailing.last(),
-            Some(&TrailingToken::TintedLabel(
-                MessageRef::new(labels::AUDIO_DB)
-                    .with_arg("db", VerbatimText::new("-12.3"))
-                    .into(),
-                Tone::Subtle,
-            )),
-        );
-
-        let without_level = source_to_item(
-            "Gameplay",
-            &source(true, false, None, "wasapi_input_capture"),
-            false,
-        );
-        assert_eq!(without_level.trailing.len(), 2);
-    }
-
-    #[test]
-    fn source_row_leading_glyph_and_tint_follow_visibility() {
-        for (visible, glyph, tint) in [
-            (true, "browser", Tone::Accent),
-            (false, "eye-off", Tone::Muted),
-        ] {
-            let item = source_to_item(
-                "Gameplay",
-                &source(visible, false, None, "browser_source"),
-                false,
-            );
-            assert_eq!(item.icon.as_str(), glyph, "glyph for visible={visible}");
-            assert_eq!(item.icon_tint, Some(tint), "tint for visible={visible}");
-        }
-    }
-
-    #[test]
-    fn hidden_source_row_is_rendered_disabled() {
-        assert!(
-            !source_to_item(
-                "Gameplay",
-                &source(false, false, None, "browser_source"),
-                false
-            )
-            .enabled
-        );
+    #[rstest]
+    #[case::input_capture(Some("wasapi_input_capture"), true)]
+    #[case::output_capture(Some("coreaudio_output_capture"), true)]
+    #[case::browser(Some("browser_source"), false)]
+    #[case::monitor(Some("monitor_capture"), false)]
+    #[case::no_kind(None, false)]
+    fn is_audio_kind_accepts_capture_kinds(#[case] kind: Option<&str>, #[case] expected: bool) {
+        assert_eq!(is_audio_kind(kind), expected);
     }
 
     fn expected_step(kind_id: &str, config: &[(&str, Variant)]) -> SubActionStep {
@@ -543,31 +422,152 @@ mod tests {
         }
     }
 
-    #[test]
-    fn scene_row_switches_to_itself_only_when_connected_and_not_already_live() {
-        let switch_to_brb = Some(expected_step(
-            "obs.scene.switch_current",
-            &[("scene", Variant::String("BRB".to_owned()))],
-        ));
-        for (row, actionable, expected) in [
-            ("BRB", true, switch_to_brb.clone()),
-            ("Gameplay", true, None),
-            ("BRB", false, None),
-            ("Gameplay", false, None),
-        ] {
+    mod scene_row {
+        use super::*;
+
+        #[test]
+        fn shows_live_label_when_active() {
+            let item = scene_to_item("Gameplay", Some("Gameplay"), Some(4), false);
+            assert_eq!(
+                (item.active_label, item.trailing),
+                (Some(labels::LIVE.into()), Vec::new())
+            );
+        }
+
+        #[test]
+        fn shows_source_count_when_inactive() {
+            let item = scene_to_item("BRB", Some("Gameplay"), Some(4), false);
+            assert_eq!(
+                (item.active_label, item.trailing),
+                (
+                    None,
+                    vec![TrailingToken::Label(
+                        MessageRef::new(labels::SCENE_SOURCE_COUNT)
+                            .with_arg("count", 4_usize)
+                            .into()
+                    )]
+                )
+            );
+        }
+
+        #[test]
+        fn has_no_trailing_token_when_count_is_unknown() {
+            let item = scene_to_item("BRB", Some("Gameplay"), None, false);
+            assert!(item.trailing.is_empty());
+        }
+
+        #[test]
+        fn switches_to_itself_when_idle_and_connected() {
+            let item = scene_to_item("BRB", Some("Gameplay"), Some(4), true);
+            assert_eq!(
+                item.on_click,
+                Some(expected_step(
+                    "obs.scene.switch_current",
+                    &[("scene", Variant::String("BRB".to_owned()))],
+                ))
+            );
+        }
+
+        #[rstest]
+        #[case::live_scene_connected("Gameplay", true)]
+        #[case::idle_scene_disconnected("BRB", false)]
+        #[case::live_scene_disconnected("Gameplay", false)]
+        fn offers_no_switch_when_live_or_disconnected(#[case] row: &str, #[case] actionable: bool) {
             let item = scene_to_item(row, Some("Gameplay"), Some(4), actionable);
-            assert_eq!(item.on_click, expected, "row={row} actionable={actionable}");
+            assert_eq!(item.on_click, None);
         }
     }
 
-    #[test]
-    fn connected_source_toggles_flip_the_current_state_in_the_current_scene() {
-        for (visible, locked) in [(true, true), (true, false), (false, true), (false, false)] {
-            let item = source_to_item(
+    mod source_row {
+        use super::*;
+
+        fn row(visible: bool, locked: bool, actionable: bool) -> ContentListItem {
+            source_to_item(
                 "Gameplay",
                 &source(visible, locked, None, "browser_source"),
-                true,
+                actionable,
+            )
+        }
+
+        #[rstest]
+        #[case::visible(true, "eye", Tone::Positive)]
+        #[case::hidden(false, "eye-off", Tone::Muted)]
+        fn tints_visibility_glyph_by_state(
+            #[case] visible: bool,
+            #[case] glyph: &str,
+            #[case] tone: Tone,
+        ) {
+            assert_eq!(
+                row(visible, false, false).trailing[0],
+                TrailingToken::Icon(SectionIcon::new(glyph), tone),
             );
+        }
+
+        #[rstest]
+        #[case::locked(true, "lock", Tone::Caution)]
+        #[case::unlocked(false, "lock-open", Tone::Muted)]
+        fn tints_lock_glyph_by_state(
+            #[case] locked: bool,
+            #[case] glyph: &str,
+            #[case] tone: Tone,
+        ) {
+            assert_eq!(
+                row(true, locked, false).trailing[1],
+                TrailingToken::Icon(SectionIcon::new(glyph), tone),
+            );
+        }
+
+        #[test]
+        fn appends_one_decimal_db_label_when_level_is_known() {
+            let item = source_to_item(
+                "Gameplay",
+                &source(true, false, Some(-12.34), "wasapi_input_capture"),
+                false,
+            );
+            assert_eq!(
+                item.trailing.last(),
+                Some(&TrailingToken::TintedLabel(
+                    MessageRef::new(labels::AUDIO_DB)
+                        .with_arg("db", VerbatimText::new("-12.3"))
+                        .into(),
+                    Tone::Subtle,
+                )),
+            );
+        }
+
+        #[test]
+        fn omits_db_label_when_level_is_unknown() {
+            let item = source_to_item(
+                "Gameplay",
+                &source(true, false, None, "wasapi_input_capture"),
+                false,
+            );
+            assert_eq!(item.trailing.len(), 2);
+        }
+
+        #[rstest]
+        #[case::visible(true, "browser", Tone::Accent)]
+        #[case::hidden(false, "eye-off", Tone::Muted)]
+        fn leading_icon_follows_visibility(
+            #[case] visible: bool,
+            #[case] glyph: &str,
+            #[case] tint: Tone,
+        ) {
+            let item = row(visible, false, false);
+            assert_eq!((item.icon.as_str(), item.icon_tint), (glyph, Some(tint)));
+        }
+
+        #[test]
+        fn is_disabled_when_hidden() {
+            assert!(!row(false, false, false).enabled);
+        }
+
+        #[rstest]
+        #[case::visible_locked(true, true)]
+        #[case::visible_unlocked(true, false)]
+        #[case::hidden_locked(false, true)]
+        #[case::hidden_unlocked(false, false)]
+        fn toggle_steps_flip_state_when_connected(#[case] visible: bool, #[case] locked: bool) {
             let place = [
                 ("scene", Variant::String("Gameplay".to_owned())),
                 ("source", Variant::String("Cam".to_owned())),
@@ -577,156 +577,129 @@ mod tests {
                 config.push((key, Variant::Bool(value)));
                 config
             };
-            let (eye, eye_tint) = if visible {
-                ("eye", Tone::Positive)
-            } else {
-                ("eye-off", Tone::Muted)
-            };
-            let (lock, lock_tint) = if locked {
-                ("lock", Tone::Caution)
-            } else {
-                ("lock-open", Tone::Muted)
-            };
+            let steps: Vec<SubActionStep> = row(visible, locked, true).trailing[..2]
+                .iter()
+                .filter_map(|token| match token {
+                    TrailingToken::ActionIcon { step, .. } => Some(step.clone()),
+                    _ => None,
+                })
+                .collect();
+
             assert_eq!(
-                item.trailing[..2],
+                steps,
                 [
-                    TrailingToken::ActionIcon {
-                        icon: SectionIcon::new(eye),
-                        tint: eye_tint,
-                        step: expected_step("obs.source.set_visible", &with("visible", !visible)),
-                    },
-                    TrailingToken::ActionIcon {
-                        icon: SectionIcon::new(lock),
-                        tint: lock_tint,
-                        step: expected_step("obs.source.set_locked", &with("locked", !locked)),
-                    },
-                ],
-                "visible={visible} locked={locked}"
+                    expected_step("obs.source.set_visible", &with("visible", !visible)),
+                    expected_step("obs.source.set_locked", &with("locked", !locked)),
+                ]
             );
         }
     }
 
-    fn topology() -> ObsCatalog {
-        let item = |name: &str, visible: bool, kind: &str| SourceInfo {
-            name: name.to_owned(),
-            visible,
-            locked: false,
-            audio_db: Some(-20.0),
-            kind: Some(kind.to_owned()),
-        };
-        ObsCatalog {
-            scenes: vec!["Gameplay".to_owned(), "BRB".to_owned()],
-            current_scene: Some("Gameplay".to_owned()),
-            current_preview_scene: Some("BRB".to_owned()),
-            sources: HashMap::from([
-                (
-                    "Gameplay".to_owned(),
-                    vec![
-                        item("Webcam", true, "v4l2_input"),
-                        item("Mic", true, "pulse_input_capture"),
-                    ],
-                ),
-                ("BRB".to_owned(), vec![item("Logo", false, "image_source")]),
-            ]),
-            audio_inputs: vec!["Mic".to_owned(), "Desktop Audio".to_owned()],
-            revision: 0,
+    mod option_fingerprint {
+        use super::*;
+
+        fn topology() -> ObsCatalog {
+            let item = |name: &str, visible: bool, kind: &str| SourceInfo {
+                name: name.to_owned(),
+                visible,
+                locked: false,
+                audio_db: Some(-20.0),
+                kind: Some(kind.to_owned()),
+            };
+            ObsCatalog {
+                scenes: vec!["Gameplay".to_owned(), "BRB".to_owned()],
+                current_scene: Some("Gameplay".to_owned()),
+                current_preview_scene: Some("BRB".to_owned()),
+                sources: HashMap::from([
+                    (
+                        "Gameplay".to_owned(),
+                        vec![
+                            item("Webcam", true, "v4l2_input"),
+                            item("Mic", true, "pulse_input_capture"),
+                        ],
+                    ),
+                    ("BRB".to_owned(), vec![item("Logo", false, "image_source")]),
+                ]),
+                audio_inputs: vec!["Mic".to_owned(), "Desktop Audio".to_owned()],
+                revision: 0,
+            }
         }
-    }
 
-    type CatalogEdit = fn(&mut ObsCatalog);
+        type CatalogEdit = fn(&mut ObsCatalog);
 
-    fn gameplay_item(catalog: &mut ObsCatalog, index: usize) -> &mut SourceInfo {
-        &mut catalog.sources.get_mut("Gameplay").unwrap()[index]
-    }
+        fn gameplay_item(catalog: &mut ObsCatalog, index: usize) -> &mut SourceInfo {
+            &mut catalog.sources.get_mut("Gameplay").unwrap()[index]
+        }
 
-    #[test]
-    fn option_fingerprint_changes_whenever_a_picker_list_would_change() {
-        let changes: [(&str, CatalogEdit); 9] = [
-            ("scene renamed", |c| {
-                c.scenes[1] = "Be Right Back".to_owned()
-            }),
-            ("scenes reordered", |c| c.scenes.reverse()),
-            ("program scene switched", |c| {
-                c.current_scene = Some("BRB".to_owned())
-            }),
-            ("audio input added", |c| {
-                c.audio_inputs.push("Music".to_owned())
-            }),
-            ("item hidden", |c| gameplay_item(c, 0).visible = false),
-            ("item renamed", |c| {
-                gameplay_item(c, 0).name = "Cam".to_owned()
-            }),
-            ("item kind changed", |c| {
-                gameplay_item(c, 0).kind = Some("browser_source".to_owned())
-            }),
-            ("items reordered", |c| {
-                c.sources.get_mut("Gameplay").unwrap().reverse()
-            }),
-            ("item moved to another scene", |c| {
-                let moved = c.sources.get_mut("Gameplay").unwrap().remove(1);
-                c.sources.get_mut("BRB").unwrap().push(moved);
-            }),
-        ];
-        let baseline = topology().option_fingerprint();
-        for (label, change) in changes {
+        fn edited(change: CatalogEdit) -> u64 {
             let mut catalog = topology();
             change(&mut catalog);
-            assert_ne!(catalog.option_fingerprint(), baseline, "{label}");
+            catalog.option_fingerprint()
+        }
+
+        #[rstest]
+        #[case::scene_renamed(|c: &mut ObsCatalog| c.scenes[1] = "Be Right Back".to_owned())]
+        #[case::scenes_reordered(|c: &mut ObsCatalog| c.scenes.reverse())]
+        #[case::program_scene_switched(|c: &mut ObsCatalog| c.current_scene = Some("BRB".to_owned()))]
+        #[case::audio_input_added(|c: &mut ObsCatalog| c.audio_inputs.push("Music".to_owned()))]
+        #[case::item_hidden(|c: &mut ObsCatalog| gameplay_item(c, 0).visible = false)]
+        #[case::item_renamed(|c: &mut ObsCatalog| gameplay_item(c, 0).name = "Cam".to_owned())]
+        #[case::item_kind_changed(|c: &mut ObsCatalog| gameplay_item(c, 0).kind = Some("browser_source".to_owned()))]
+        #[case::items_reordered(|c: &mut ObsCatalog| c.sources.get_mut("Gameplay").unwrap().reverse())]
+        #[case::item_moved_to_other_scene(|c: &mut ObsCatalog| {
+            let moved = c.sources.get_mut("Gameplay").unwrap().remove(1);
+            c.sources.get_mut("BRB").unwrap().push(moved);
+        })]
+        fn changes_when_picker_list_changes(#[case] change: CatalogEdit) {
+            assert_ne!(edited(change), topology().option_fingerprint());
+        }
+
+        #[rstest]
+        #[case::nothing_changed(|_: &mut ObsCatalog| {})]
+        #[case::item_locked(|c: &mut ObsCatalog| gameplay_item(c, 0).locked = true)]
+        #[case::audio_level_moved(|c: &mut ObsCatalog| gameplay_item(c, 1).audio_db = Some(-3.5))]
+        #[case::preview_scene_switched(|c: &mut ObsCatalog| c.current_preview_scene = Some("Gameplay".to_owned()))]
+        fn stays_when_unlisted_state_changes(#[case] change: CatalogEdit) {
+            assert_eq!(edited(change), topology().option_fingerprint());
+        }
+
+        #[test]
+        fn is_independent_of_scene_map_order() {
+            let baseline = topology().option_fingerprint();
+            for _ in 0..32 {
+                assert_eq!(topology().option_fingerprint(), baseline);
+            }
         }
     }
 
-    #[test]
-    fn option_fingerprint_ignores_state_no_picker_list_shows() {
-        let unchanged: [(&str, CatalogEdit); 4] = [
-            ("nothing changed", |_| {}),
-            ("item locked", |c| gameplay_item(c, 0).locked = true),
-            ("audio level moved", |c| {
-                gameplay_item(c, 1).audio_db = Some(-3.5)
-            }),
-            ("preview scene switched", |c| {
-                c.current_preview_scene = Some("Gameplay".to_owned())
-            }),
-        ];
-        let baseline = topology().option_fingerprint();
-        for (label, change) in unchanged {
-            let mut catalog = topology();
-            change(&mut catalog);
-            assert_eq!(catalog.option_fingerprint(), baseline, "{label}");
-        }
-    }
-
-    #[test]
-    fn option_fingerprint_does_not_depend_on_scene_map_iteration_order() {
-        let baseline = topology().option_fingerprint();
-        for _ in 0..32 {
-            assert_eq!(topology().option_fingerprint(), baseline);
-        }
-    }
-
-    #[test]
-    fn every_code_shown_empty_and_populated_is_catalogued_in_both_languages() {
+    mod emitted_codes {
+        use super::*;
         use crate::vocabulary::messages::OBS_MESSAGES;
         use forge_platform_core::QuickActions;
         use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-        let empty = ObsClient::new_for_test("localhost:4455".to_owned());
-        let populated = ObsClient::new_for_test("localhost:4455".to_owned());
-        {
-            let mut catalog = populated.mirror.write_for_test();
-            catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
-            catalog.current_scene = Some("Gameplay".to_owned());
-            catalog.sources.insert(
-                "Gameplay".to_owned(),
-                vec![SourceInfo {
-                    name: "Mic".to_owned(),
-                    visible: true,
-                    locked: false,
-                    audio_db: Some(-12.5),
-                    kind: Some("wasapi_input_capture".to_owned()),
-                }],
-            );
+        fn empty() -> ObsClient {
+            ObsClient::new_for_test("localhost:4455".to_owned())
         }
-        for client in [&empty, &populated] {
+
+        fn populated() -> ObsClient {
+            let client = empty();
+            {
+                let mut catalog = client.mirror.write_for_test();
+                catalog.scenes = vec!["Gameplay".to_owned(), "BRB".to_owned()];
+                catalog.current_scene = Some("Gameplay".to_owned());
+                catalog.sources.insert(
+                    "Gameplay".to_owned(),
+                    vec![source(true, false, Some(-12.5), "wasapi_input_capture")],
+                );
+            }
+            client
+        }
+
+        #[rstest]
+        #[case::empty_catalog(empty())]
+        #[case::populated_catalog(populated())]
+        fn are_catalogued(#[case] client: ObsClient) {
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());

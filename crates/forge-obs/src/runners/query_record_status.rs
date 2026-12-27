@@ -93,26 +93,38 @@ mod tests {
     use forge_types::SubActionOutcome;
     use std::collections::BTreeMap;
 
-    #[tokio::test]
-    async fn execute_preserves_false_pause_flag_and_omits_absent_output_path() {
+    async fn queried() -> ArgStack {
         let runner = QueryRecordStatusRunner::new(Arc::new(MockSink));
         let empty = ArgStack::new();
         let (telemetry, stack) = runner.execute(&BTreeMap::new(), &make_ctx(&empty)).await;
-
         assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        let stack = stack.unwrap();
-        assert_eq!(
-            stack.get("obs.record.is_active"),
-            Some(&Variant::Bool(true))
-        );
-        assert_eq!(
-            stack.get("obs.record.is_paused"),
-            Some(&Variant::Bool(false))
-        );
-        assert_eq!(
-            stack.get("obs.record.duration_ms"),
-            Some(&Variant::Int(12_000)),
-        );
-        assert_eq!(stack.get("obs.record.output_path"), None);
+        stack.unwrap()
+    }
+
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn sets_status_fields() {
+            let stack = queried().await;
+
+            assert_eq!(
+                [
+                    stack.get("obs.record.is_active"),
+                    stack.get("obs.record.is_paused"),
+                    stack.get("obs.record.duration_ms"),
+                ],
+                [
+                    Some(&Variant::Bool(true)),
+                    Some(&Variant::Bool(false)),
+                    Some(&Variant::Int(12_000)),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn omits_absent_output_path() {
+            assert_eq!(queried().await.get("obs.record.output_path"), None);
+        }
     }
 }

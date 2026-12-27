@@ -95,7 +95,7 @@ mod tests {
         ids.item_id(scene, source).is_none() && ids.source_name(scene, item_id as u64).is_none()
     }
 
-    fn two_scenes_sharing_a_source() -> SceneItemIds {
+    fn two_scenes_sharing_source() -> SceneItemIds {
         let mut ids = SceneItemIds::default();
         ids.insert("Gameplay", 1, "Mic");
         ids.insert("Gameplay", 2, "Webcam");
@@ -103,104 +103,136 @@ mod tests {
         ids
     }
 
-    #[test]
-    fn an_inserted_item_resolves_from_its_name_and_from_its_id() {
-        let ids = two_scenes_sharing_a_source();
+    mod insert {
+        use super::*;
 
-        assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
-        assert!(forgets(&ids, "BRB", 2, "Webcam"));
-    }
+        #[test]
+        fn resolves_item_by_name_and_id_within_its_scene() {
+            let ids = two_scenes_sharing_source();
 
-    #[test]
-    fn an_item_id_past_the_signed_range_resolves_to_nothing() {
-        let ids = two_scenes_sharing_a_source();
-
-        assert_eq!(ids.source_name("Gameplay", u64::MAX), None);
-    }
-
-    #[test]
-    fn reinserting_an_id_under_a_new_source_retires_the_old_name() {
-        let mut ids = two_scenes_sharing_a_source();
-
-        ids.insert("Gameplay", 2, "Replay");
-
-        assert!(resolves(&ids, "Gameplay", 2, "Replay"));
-        assert_eq!(ids.item_id("Gameplay", "Webcam"), None);
-    }
-
-    #[test]
-    fn removing_an_item_keeps_the_same_source_in_other_scenes() {
-        let mut ids = two_scenes_sharing_a_source();
-
-        ids.remove_item("Gameplay", 1);
-
-        assert!(forgets(&ids, "Gameplay", 1, "Mic"));
-        assert!(resolves(&ids, "BRB", 1, "Mic"));
-    }
-
-    #[test]
-    fn removing_a_source_clears_it_from_every_scene_and_leaves_the_rest() {
-        let mut ids = two_scenes_sharing_a_source();
-
-        ids.remove_source("Mic");
-
-        assert!(forgets(&ids, "Gameplay", 1, "Mic"));
-        assert!(forgets(&ids, "BRB", 1, "Mic"));
-        assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
-    }
-
-    #[test]
-    fn renaming_a_source_rekeys_both_directions_in_every_scene() {
-        let mut ids = two_scenes_sharing_a_source();
-
-        ids.rename_source("Mic", "Studio Mic");
-
-        for scene in ["Gameplay", "BRB"] {
-            assert!(resolves(&ids, scene, 1, "Studio Mic"), "{scene}");
-            assert_eq!(ids.item_id(scene, "Mic"), None, "{scene}");
+            assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
+            assert!(forgets(&ids, "BRB", 2, "Webcam"));
         }
-        assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
+
+        #[test]
+        fn retires_old_name_when_id_is_reused() {
+            let mut ids = two_scenes_sharing_source();
+
+            ids.insert("Gameplay", 2, "Replay");
+
+            assert!(resolves(&ids, "Gameplay", 2, "Replay"));
+            assert_eq!(ids.item_id("Gameplay", "Webcam"), None);
+        }
     }
 
-    #[test]
-    fn removing_a_scene_keeps_the_other_scenes() {
-        let mut ids = two_scenes_sharing_a_source();
+    mod source_name {
+        use super::*;
 
-        ids.remove_scene("Gameplay");
+        #[test]
+        fn returns_none_when_id_exceeds_i64() {
+            let ids = two_scenes_sharing_source();
 
-        assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
-        assert!(resolves(&ids, "BRB", 1, "Mic"));
+            assert_eq!(ids.source_name("Gameplay", u64::MAX), None);
+        }
     }
 
-    #[test]
-    fn renaming_a_scene_moves_every_item_and_leaves_the_other_scenes() {
-        let mut ids = two_scenes_sharing_a_source();
+    mod remove_item {
+        use super::*;
 
-        ids.rename_scene("Gameplay", "Live");
+        #[test]
+        fn keeps_same_source_in_other_scenes() {
+            let mut ids = two_scenes_sharing_source();
 
-        assert!(resolves(&ids, "Live", 1, "Mic"));
-        assert!(resolves(&ids, "Live", 2, "Webcam"));
-        assert!(forgets(&ids, "Gameplay", 1, "Mic"));
-        assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
-        assert!(resolves(&ids, "BRB", 1, "Mic"));
+            ids.remove_item("Gameplay", 1);
+
+            assert!(forgets(&ids, "Gameplay", 1, "Mic"));
+            assert!(resolves(&ids, "BRB", 1, "Mic"));
+        }
     }
 
-    #[test]
-    fn renaming_a_scene_onto_itself_keeps_its_items() {
-        let mut ids = two_scenes_sharing_a_source();
+    mod remove_source {
+        use super::*;
 
-        ids.rename_scene("Gameplay", "Gameplay");
+        #[test]
+        fn clears_source_from_every_scene() {
+            let mut ids = two_scenes_sharing_source();
 
-        assert!(resolves(&ids, "Gameplay", 1, "Mic"));
+            ids.remove_source("Mic");
+
+            assert!(forgets(&ids, "Gameplay", 1, "Mic"));
+            assert!(forgets(&ids, "BRB", 1, "Mic"));
+            assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
+        }
     }
 
-    #[test]
-    fn clearing_forgets_every_scene() {
-        let mut ids = two_scenes_sharing_a_source();
+    mod rename_source {
+        use super::*;
 
-        ids.clear();
+        #[test]
+        fn rekeys_both_directions_in_every_scene() {
+            let mut ids = two_scenes_sharing_source();
 
-        assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
-        assert!(forgets(&ids, "BRB", 1, "Mic"));
+            ids.rename_source("Mic", "Studio Mic");
+
+            for scene in ["Gameplay", "BRB"] {
+                assert!(resolves(&ids, scene, 1, "Studio Mic"), "{scene}");
+                assert_eq!(ids.item_id(scene, "Mic"), None, "{scene}");
+            }
+            assert!(resolves(&ids, "Gameplay", 2, "Webcam"));
+        }
+    }
+
+    mod remove_scene {
+        use super::*;
+
+        #[test]
+        fn keeps_other_scenes() {
+            let mut ids = two_scenes_sharing_source();
+
+            ids.remove_scene("Gameplay");
+
+            assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
+            assert!(resolves(&ids, "BRB", 1, "Mic"));
+        }
+    }
+
+    mod rename_scene {
+        use super::*;
+
+        #[test]
+        fn moves_every_item_to_new_name() {
+            let mut ids = two_scenes_sharing_source();
+
+            ids.rename_scene("Gameplay", "Live");
+
+            assert!(resolves(&ids, "Live", 1, "Mic"));
+            assert!(resolves(&ids, "Live", 2, "Webcam"));
+            assert!(forgets(&ids, "Gameplay", 1, "Mic"));
+            assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
+            assert!(resolves(&ids, "BRB", 1, "Mic"));
+        }
+
+        #[test]
+        fn keeps_items_when_name_is_unchanged() {
+            let mut ids = two_scenes_sharing_source();
+
+            ids.rename_scene("Gameplay", "Gameplay");
+
+            assert!(resolves(&ids, "Gameplay", 1, "Mic"));
+        }
+    }
+
+    mod clear {
+        use super::*;
+
+        #[test]
+        fn forgets_every_scene() {
+            let mut ids = two_scenes_sharing_source();
+
+            ids.clear();
+
+            assert!(forgets(&ids, "Gameplay", 2, "Webcam"));
+            assert!(forgets(&ids, "BRB", 1, "Mic"));
+        }
     }
 }

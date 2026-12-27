@@ -10,6 +10,7 @@ use axum::response::Response;
 use axum::routing::get;
 use forge_emulator::EmulatorError;
 use forge_emulator::harness::overlay::{OverlayPage, PageEndpoint};
+use rstest::rstest;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -182,107 +183,126 @@ async fn first_frame(page: &OverlayPage) -> Value {
     })
 }
 
-#[tokio::test]
-async fn a_page_presents_the_credential_its_own_config_document_carries() {
-    let stub = Stub::start(Behaviour::Accept, Some(default_document())).await;
+mod open {
+    use super::*;
 
-    let page = stub.open().await.expect("forge accepted the page");
+    #[tokio::test]
+    async fn presents_config_credential() {
+        let stub = Stub::start(Behaviour::Accept, Some(default_document())).await;
 
-    let (config_origin, socket_origin, credential) = stub.seen();
-    assert_eq!(page.identity(), IDENTITY);
-    assert_eq!(credential.as_deref(), Some(CREDENTIAL));
-    let origin = stub.endpoint.origin();
-    assert_eq!(
-        (config_origin.as_deref(), socket_origin.as_deref()),
-        (Some(origin.as_str()), Some(origin.as_str())),
-        "a page forge would serve is always same-origin; a client that omits Origin never exercises the check"
-    );
-}
+        let page = stub.open().await.expect("forge accepted the page");
 
-#[tokio::test]
-async fn a_content_frame_is_recorded_exactly_as_it_came_off_the_wire() {
-    let stub = Stub::start(Behaviour::AnswerThenDeliver, Some(default_document())).await;
-    let page = stub.open().await.expect("forge accepted the page");
+        let (_, _, credential) = stub.seen();
+        assert_eq!(page.identity(), IDENTITY);
+        assert_eq!(credential.as_deref(), Some(CREDENTIAL));
+    }
 
-    let frame = first_frame(&page).await;
+    #[tokio::test]
+    async fn sends_endpoint_origin() {
+        let stub = Stub::start(Behaviour::Accept, Some(default_document())).await;
 
-    assert_eq!(
-        frame,
-        serde_json::from_str::<Value>(CONTENT).unwrap(),
-        "a report is only evidence while the frame reaches it unaltered"
-    );
-}
+        stub.open().await.expect("forge accepted the page");
 
-#[tokio::test]
-async fn taken_frames_are_handed_over_once_and_the_page_starts_empty_again() {
-    let stub = Stub::start(Behaviour::AnswerThenDeliver, Some(default_document())).await;
-    let page = stub.open().await.expect("forge accepted the page");
-    first_frame(&page).await;
+        let (config_origin, socket_origin, _) = stub.seen();
+        let origin = stub.endpoint.origin();
+        assert_eq!(
+            (config_origin.as_deref(), socket_origin.as_deref()),
+            (Some(origin.as_str()), Some(origin.as_str())),
+            "a page forge would serve is always same-origin; a client that omits Origin never exercises the check"
+        );
+    }
 
-    let taken = page.take_frames();
-
-    assert_eq!(taken.len(), 1);
-    assert!(page.is_empty());
-    assert!(page.take_frames().is_empty());
-}
-
-#[tokio::test]
-async fn content_delivered_before_the_credential_is_answered_is_still_recorded() {
-    let stub = Stub::start(Behaviour::DeliverThenAnswer, Some(default_document())).await;
-    let page = stub.open().await.expect("forge accepted the page");
-
-    let frame = first_frame(&page).await;
-
-    assert_eq!(
-        frame["content"]["headline"],
-        json!("alice raised an alert"),
-        "forge replays retained content from inside the credential check, so a page that only starts listening afterwards would miss a replay"
-    );
-}
-
-#[tokio::test]
-async fn a_page_that_cannot_be_opened_says_which_half_of_the_contract_failed() {
-    for (behaviour, document, expected, label) in [
-        (
-            Behaviour::Accept,
-            None,
-            "answered 404",
-            "an overlay whose files were never written",
-        ),
-        (
-            Behaviour::Accept,
-            Some(json!({ "overlayId": IDENTITY, "config": {} }).to_string()),
-            "carries no page credential",
-            "a config document that names no credential",
-        ),
-        (
-            Behaviour::Accept,
-            Some(json!({ "credential": "", "config": {} }).to_string()),
-            "carries no page credential",
-            "a config document whose credential is empty",
-        ),
-        (
-            Behaviour::Refuse,
-            Some(default_document()),
-            "invalid credential",
-            "a credential forge no longer honours",
-        ),
-    ] {
+    #[rstest]
+    #[case::unwritten_overlay_files(Behaviour::Accept, None, "answered 404")]
+    #[case::config_without_credential(
+        Behaviour::Accept,
+        Some(json!({ "overlayId": IDENTITY, "config": {} }).to_string()),
+        "carries no page credential"
+    )]
+    #[case::config_with_empty_credential(
+        Behaviour::Accept,
+        Some(json!({ "credential": "", "config": {} }).to_string()),
+        "carries no page credential"
+    )]
+    #[case::credential_no_longer_honoured(
+        Behaviour::Refuse,
+        Some(default_document()),
+        "invalid credential"
+    )]
+    #[tokio::test]
+    async fn names_failed_half_when_refused(
+        #[case] behaviour: Behaviour,
+        #[case] document: Option<String>,
+        #[case] expected: &str,
+    ) {
         let stub = Stub::start(behaviour, document).await;
 
         let refusal = stub.open().await;
 
         let rendered = match &refusal {
             Err(e) => e.to_string(),
-            Ok(_) => panic!("{label}: the page opened anyway"),
+            Ok(_) => panic!("the page opened anyway"),
         };
         assert!(
             rendered.contains(expected),
-            "{label}: `{rendered}` does not say `{expected}`"
+            "`{rendered}` does not say `{expected}`"
         );
         assert!(
             rendered.contains(IDENTITY),
-            "{label}: `{rendered}` does not name the overlay"
+            "`{rendered}` does not name the overlay"
+        );
+    }
+}
+
+mod frames {
+    use super::*;
+
+    #[tokio::test]
+    async fn records_raw_frame() {
+        let stub = Stub::start(Behaviour::AnswerThenDeliver, Some(default_document())).await;
+        let page = stub.open().await.expect("forge accepted the page");
+
+        let frame = first_frame(&page).await;
+
+        assert_eq!(
+            frame,
+            serde_json::from_str::<Value>(CONTENT).unwrap(),
+            "a report is only evidence while the frame reaches it unaltered"
+        );
+    }
+
+    #[tokio::test]
+    async fn take_returns_frames_once() {
+        let stub = Stub::start(Behaviour::AnswerThenDeliver, Some(default_document())).await;
+        let page = stub.open().await.expect("forge accepted the page");
+        first_frame(&page).await;
+
+        assert_eq!(page.take_frames().len(), 1);
+        assert!(page.take_frames().is_empty());
+    }
+
+    #[tokio::test]
+    async fn take_empties_page() {
+        let stub = Stub::start(Behaviour::AnswerThenDeliver, Some(default_document())).await;
+        let page = stub.open().await.expect("forge accepted the page");
+        first_frame(&page).await;
+
+        page.take_frames();
+
+        assert!(page.is_empty());
+    }
+
+    #[tokio::test]
+    async fn records_content_delivered_before_credential_answer() {
+        let stub = Stub::start(Behaviour::DeliverThenAnswer, Some(default_document())).await;
+        let page = stub.open().await.expect("forge accepted the page");
+
+        let frame = first_frame(&page).await;
+
+        assert_eq!(
+            frame["content"]["headline"],
+            json!("alice raised an alert"),
+            "forge replays retained content from inside the credential check, so a page that only starts listening afterwards would miss a replay"
         );
     }
 }

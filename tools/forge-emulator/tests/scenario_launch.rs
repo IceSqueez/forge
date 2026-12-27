@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use forge_emulator::EmulatorError;
 use forge_emulator::harness::launch::DEFAULT_LOG_DIRECTIVES;
-use forge_emulator::harness::run::{RunOptions, ScenarioVerdict, StepStatus, run_scenario};
+use forge_emulator::harness::run::{
+    RunOptions, ScenarioOutcome, ScenarioVerdict, StepStatus, run_scenario,
+};
 use forge_emulator::harness::scenario::{Scenario, parse_scenario};
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -63,50 +65,70 @@ async fn read_pid(file: &Path) -> u32 {
     .unwrap()
 }
 
-#[tokio::test]
-async fn stop_while_forge_boots_interrupts_the_run_and_leaves_no_forge_running() {
-    let root = tempfile::tempdir().unwrap();
-    let pid_file = root.path().join("forge.pid");
-    let stub = format!("echo $$ > '{}'\nexec sleep 600", pid_file.display());
-    let options = options(&root, &stub);
-    let booted = read_pid(&pid_file);
+mod stop_during_boot {
+    use super::*;
 
-    let outcome = timeout(
-        DEADLINE,
-        run_scenario(&chat_scenario(), options, async {
-            booted.await;
-        }),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    async fn stop_once_booted(root: &TempDir) -> (ScenarioOutcome, PathBuf) {
+        let pid_file = root.path().join("forge.pid");
+        let stub = format!("echo $$ > '{}'\nexec sleep 600", pid_file.display());
+        let options = options(root, &stub);
+        let booted = read_pid(&pid_file);
 
-    assert_eq!(outcome.verdict, ScenarioVerdict::Interrupted);
-    let statuses: Vec<StepStatus> = outcome.steps.iter().map(|step| step.status).collect();
-    assert_eq!(statuses, [StepStatus::Interrupted, StepStatus::NotRun]);
-    let pid = timeout(DEADLINE, read_pid(&pid_file)).await.unwrap();
-    assert!(
-        wait_until_gone(pid, DEADLINE).await,
-        "forge stub {pid} survived the interrupted run"
-    );
+        let outcome = timeout(
+            DEADLINE,
+            run_scenario(&chat_scenario(), options, async {
+                booted.await;
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        (outcome, pid_file)
+    }
+
+    #[tokio::test]
+    async fn interrupts_run() {
+        let root = tempfile::tempdir().unwrap();
+        let (outcome, _) = stop_once_booted(&root).await;
+
+        assert_eq!(outcome.verdict, ScenarioVerdict::Interrupted);
+        let statuses: Vec<StepStatus> = outcome.steps.iter().map(|step| step.status).collect();
+        assert_eq!(statuses, [StepStatus::Interrupted, StepStatus::NotRun]);
+    }
+
+    #[tokio::test]
+    async fn leaves_no_forge_running() {
+        let root = tempfile::tempdir().unwrap();
+        let (_, pid_file) = stop_once_booted(&root).await;
+
+        let pid = timeout(DEADLINE, read_pid(&pid_file)).await.unwrap();
+        assert!(
+            wait_until_gone(pid, DEADLINE).await,
+            "forge stub {pid} survived the interrupted run"
+        );
+    }
 }
 
-#[tokio::test]
-async fn forge_exiting_during_boot_is_a_launch_error_not_a_scenario_outcome() {
-    let root = tempfile::tempdir().unwrap();
-    let options = options(&root, "echo 'boot failed' >&2\nexit 9");
+mod boot_exit {
+    use super::*;
 
-    let failure = timeout(
-        DEADLINE,
-        run_scenario(&chat_scenario(), options, std::future::pending()),
-    )
-    .await
-    .unwrap();
+    #[tokio::test]
+    async fn is_launch_error() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options(&root, "echo 'boot failed' >&2\nexit 9");
 
-    assert!(
-        matches!(&failure, Err(EmulatorError::ForgeExited { code: Some(9), stderr_tail, .. })
-            if stderr_tail.contains("boot failed")),
-        "got {:?}",
-        failure.map(|outcome| outcome.verdict)
-    );
+        let failure = timeout(
+            DEADLINE,
+            run_scenario(&chat_scenario(), options, std::future::pending()),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            matches!(&failure, Err(EmulatorError::ForgeExited { code: Some(9), stderr_tail, .. })
+                if stderr_tail.contains("boot failed")),
+            "got {:?}",
+            failure.map(|outcome| outcome.verdict)
+        );
+    }
 }

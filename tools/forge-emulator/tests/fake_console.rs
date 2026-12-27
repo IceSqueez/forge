@@ -8,6 +8,7 @@ use forge_emulator::fakes::console::{
 use forge_emulator::fakes::donatello::{DonatesFault, FakeDonatello, FakeDonatelloConfig};
 use forge_emulator::fakes::monobank::{FakeJar, FakeMonobank, FakeMonobankConfig};
 use forge_emulator::vocabulary::{FAKE_DONATELLO_TOKEN, FAKE_MONOBANK_TOKEN};
+use rstest::rstest;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdout, Command};
@@ -52,198 +53,203 @@ async fn jar_statement(base_url: &str, jar: &str) -> Value {
         .unwrap()
 }
 
-#[test]
-fn donatello_commands_parse_into_what_the_fake_should_do() {
-    let cases = [
-        ("", None),
-        ("   ", None),
-        ("donate Alice 50", Some(donate("Alice", "50", None))),
-        (
-            "  donate Bob 12.5 keep it up  ",
-            Some(donate("Bob", "12.5", Some("keep it up"))),
-        ),
-        (
-            "fail 429",
-            Some(DonatelloCommand::Fail(DonatesFault::TooManyRequests {
-                retry_after_secs: None,
-            })),
-        ),
-        (
-            "fail 429 30",
-            Some(DonatelloCommand::Fail(DonatesFault::TooManyRequests {
-                retry_after_secs: Some(30),
-            })),
-        ),
-        (
-            "fail 503",
-            Some(DonatelloCommand::Fail(DonatesFault::ServerError {
-                status: reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16(),
-            })),
-        ),
-        (
-            "fail malformed",
-            Some(DonatelloCommand::Fail(DonatesFault::MalformedJson)),
-        ),
-        (
-            "profile incomplete",
-            Some(DonatelloCommand::Profile { complete: false }),
-        ),
-        (
-            "profile complete",
-            Some(DonatelloCommand::Profile { complete: true }),
-        ),
-    ];
+fn fail(fault: DonatesFault) -> Option<DonatelloCommand> {
+    Some(DonatelloCommand::Fail(fault))
+}
 
-    for (line, expected) in cases {
-        assert_eq!(parse_donatello_command(line), Ok(expected), "{line:?}");
+fn top_up(amount_minor: i64, sender: &str, comment: Option<&str>) -> MonobankCommand {
+    MonobankCommand::TopUp {
+        jar: JAR.to_owned(),
+        amount_minor,
+        sender: sender.to_owned(),
+        comment: comment.map(str::to_owned),
     }
 }
 
-#[test]
-fn donatello_commands_the_fake_cannot_act_on_are_refused() {
-    for line in [
-        "donate Alice",
-        "donate Alice fifty",
-        "donate Alice 0",
-        "donate Alice -5",
-        "donate Alice NaN",
-        "fail 200",
-        "fail 600",
-        "fail teapot",
-        "fail 503 30",
-        "fail 429 soon",
-        "profile maybe",
-        "tip Alice 50",
-    ] {
-        assert!(
-            parse_donatello_command(line).is_err(),
-            "{line:?} was accepted"
+mod donatello {
+    use super::*;
+
+    #[rstest]
+    #[case::empty("", None)]
+    #[case::blank("   ", None)]
+    #[case::donate_without_message("donate Alice 50", Some(donate("Alice", "50", None)))]
+    #[case::donate_with_message(
+        "  donate Bob 12.5 keep it up  ",
+        Some(donate("Bob", "12.5", Some("keep it up")))
+    )]
+    #[case::rate_limit("fail 429", fail(DonatesFault::TooManyRequests { retry_after_secs: None }))]
+    #[case::rate_limit_with_retry_after(
+        "fail 429 30",
+        fail(DonatesFault::TooManyRequests { retry_after_secs: Some(30) })
+    )]
+    #[case::server_error(
+        "fail 503",
+        fail(DonatesFault::ServerError {
+            status: reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16(),
+        })
+    )]
+    #[case::malformed("fail malformed", fail(DonatesFault::MalformedJson))]
+    #[case::profile_incomplete(
+        "profile incomplete",
+        Some(DonatelloCommand::Profile { complete: false })
+    )]
+    #[case::profile_complete("profile complete", Some(DonatelloCommand::Profile { complete: true }))]
+    fn parses(#[case] line: &str, #[case] expected: Option<DonatelloCommand>) {
+        assert_eq!(parse_donatello_command(line), Ok(expected));
+    }
+
+    #[rstest]
+    #[case::donate_without_amount("donate Alice")]
+    #[case::donate_word_amount("donate Alice fifty")]
+    #[case::donate_zero("donate Alice 0")]
+    #[case::donate_negative("donate Alice -5")]
+    #[case::donate_nan("donate Alice NaN")]
+    #[case::fail_success_status("fail 200")]
+    #[case::fail_out_of_range_status("fail 600")]
+    #[case::fail_unknown_fault("fail teapot")]
+    #[case::fail_retry_after_on_server_error("fail 503 30")]
+    #[case::fail_word_retry_after("fail 429 soon")]
+    #[case::profile_unknown_state("profile maybe")]
+    #[case::unknown_verb("tip Alice 50")]
+    fn refuses(#[case] line: &str) {
+        assert!(parse_donatello_command(line).is_err());
+    }
+
+    #[tokio::test]
+    async fn mints_fresh_id_per_donation() {
+        let fake = FakeDonatello::start(FakeDonatelloConfig::default())
+            .await
+            .unwrap();
+        let mut console = DonatelloConsole::new(&fake);
+
+        console.apply(donate("Alice", "50", None)).unwrap();
+        console.apply(donate("Alice", "50", None)).unwrap();
+
+        let page = donations(fake.base_url()).await;
+        let ids: Vec<&str> = page["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["pubId"].as_str().unwrap())
+            .collect();
+        assert!(ids.len() == 2 && ids[0] != ids[1], "{page}");
+        fake.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn serves_typed_message() {
+        let fake = FakeDonatello::start(FakeDonatelloConfig::default())
+            .await
+            .unwrap();
+        let mut console = DonatelloConsole::new(&fake);
+
+        console
+            .apply(donate("Alice", "50", Some("hello there")))
+            .unwrap();
+
+        let page = donations(fake.base_url()).await;
+        assert_eq!(
+            (
+                &page["content"][0]["clientName"],
+                &page["content"][0]["message"]
+            ),
+            (&Value::from("Alice"), &Value::from("hello there")),
+            "{page}"
         );
+        fake.shutdown().await;
     }
 }
 
-#[test]
-fn monobank_top_ups_parse_with_an_optional_comment() {
-    let cases = [
-        ("", None),
-        (
-            "top-up jar-main 5000 Olena",
-            Some(MonobankCommand::TopUp {
-                jar: JAR.to_owned(),
-                amount_minor: 5000,
-                sender: "Olena".to_owned(),
-                comment: None,
-            }),
-        ),
-        (
-            "top-up jar-main 1 Taras for the stream",
-            Some(MonobankCommand::TopUp {
-                jar: JAR.to_owned(),
-                amount_minor: 1,
-                sender: "Taras".to_owned(),
-                comment: Some("for the stream".to_owned()),
-            }),
-        ),
-    ];
+mod monobank {
+    use super::*;
 
-    for (line, expected) in cases {
-        assert_eq!(parse_monobank_command(line), Ok(expected), "{line:?}");
-    }
-}
-
-#[test]
-fn monobank_top_ups_without_a_positive_whole_amount_or_a_sender_are_refused() {
-    for line in [
-        "top-up jar-main 0 Olena",
-        "top-up jar-main -100 Olena",
-        "top-up jar-main 12.5 Olena",
-        "top-up jar-main 5000",
-        "donate jar-main 5000 Olena",
-    ] {
-        assert!(
-            parse_monobank_command(line).is_err(),
-            "{line:?} was accepted"
-        );
-    }
-}
-
-#[test]
-fn a_jar_spec_names_its_id_and_falls_back_to_the_id_as_title() {
-    let cases = [
-        ("jar-main=Stream jar", "jar-main", "Stream jar"),
-        ("jar-main", "jar-main", "jar-main"),
-        ("jar-main=", "jar-main", "jar-main"),
-    ];
-
-    for (spec, id, title) in cases {
-        let jar = parse_jar(spec).unwrap();
-        assert_eq!((jar.id.as_str(), jar.title.as_str()), (id, title), "{spec}");
-    }
-    assert!(parse_jar("=Stream jar").is_err());
-}
-
-#[tokio::test]
-async fn a_console_donation_is_served_with_a_fresh_id_each_time() {
-    let fake = FakeDonatello::start(FakeDonatelloConfig::default())
+    async fn serving_fake() -> (FakeMonobank, Vec<FakeJar>) {
+        let jars = vec![FakeJar::new(JAR, "Stream jar")];
+        let fake = FakeMonobank::start(FakeMonobankConfig {
+            jars: jars.clone(),
+            ..FakeMonobankConfig::default()
+        })
         .await
         .unwrap();
-    let mut console = DonatelloConsole::new(&fake);
+        (fake, jars)
+    }
 
-    console
-        .apply(donate("Alice", "50", Some("hello there")))
-        .unwrap();
-    console.apply(donate("Alice", "50", None)).unwrap();
+    #[rstest]
+    #[case::empty("", None)]
+    #[case::without_comment("top-up jar-main 5000 Olena", Some(top_up(5000, "Olena", None)))]
+    #[case::with_comment(
+        "top-up jar-main 1 Taras for the stream",
+        Some(top_up(1, "Taras", Some("for the stream")))
+    )]
+    fn parses_top_up(#[case] line: &str, #[case] expected: Option<MonobankCommand>) {
+        assert_eq!(parse_monobank_command(line), Ok(expected));
+    }
 
-    let page = donations(fake.base_url()).await;
-    let items = page["content"].as_array().unwrap();
-    let ids: Vec<&str> = items
-        .iter()
-        .map(|item| item["pubId"].as_str().unwrap())
-        .collect();
-    assert_eq!(items.len(), 2, "{page}");
-    assert_ne!(ids[0], ids[1], "two donations share one id");
-    assert!(
-        items
-            .iter()
-            .any(|item| item["message"] == "hello there" && item["clientName"] == "Alice"),
-        "{page}"
-    );
-    fake.shutdown().await;
+    #[rstest]
+    #[case::zero_amount("top-up jar-main 0 Olena")]
+    #[case::negative_amount("top-up jar-main -100 Olena")]
+    #[case::fractional_amount("top-up jar-main 12.5 Olena")]
+    #[case::missing_sender("top-up jar-main 5000")]
+    #[case::unknown_verb("donate jar-main 5000 Olena")]
+    fn refuses_top_up(#[case] line: &str) {
+        assert!(parse_monobank_command(line).is_err());
+    }
+
+    #[tokio::test]
+    async fn lands_top_up_in_served_jar() {
+        let (fake, jars) = serving_fake().await;
+        let mut console = MonobankConsole::new(&fake, &jars);
+
+        console
+            .apply(top_up(5000, "Olena", Some("for the stream")))
+            .unwrap();
+
+        let items = jar_statement(fake.base_url(), JAR).await;
+        let items = items.as_array().unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| (&item["amount"], &item["comment"]))
+                .collect::<Vec<_>>(),
+            [(&Value::from(5000), &Value::from("for the stream"))]
+        );
+        fake.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn refuses_unserved_jar() {
+        let (fake, jars) = serving_fake().await;
+        let mut console = MonobankConsole::new(&fake, &jars);
+
+        let refused = console.apply(MonobankCommand::TopUp {
+            jar: "jar-unknown".to_owned(),
+            amount_minor: 100,
+            sender: "Olena".to_owned(),
+            comment: None,
+        });
+
+        assert!(refused.is_err());
+        fake.shutdown().await;
+    }
 }
 
-#[tokio::test]
-async fn a_console_top_up_lands_only_in_a_jar_the_fake_serves() {
-    let jars = vec![FakeJar::new(JAR, "Stream jar")];
-    let fake = FakeMonobank::start(FakeMonobankConfig {
-        jars: jars.clone(),
-        ..FakeMonobankConfig::default()
-    })
-    .await
-    .unwrap();
-    let mut console = MonobankConsole::new(&fake, &jars);
+mod jar_spec {
+    use super::*;
 
-    let refused = console.apply(MonobankCommand::TopUp {
-        jar: "jar-unknown".to_owned(),
-        amount_minor: 100,
-        sender: "Olena".to_owned(),
-        comment: None,
-    });
-    console
-        .apply(MonobankCommand::TopUp {
-            jar: JAR.to_owned(),
-            amount_minor: 5000,
-            sender: "Olena".to_owned(),
-            comment: Some("for the stream".to_owned()),
-        })
-        .unwrap();
+    #[rstest]
+    #[case::titled("jar-main=Stream jar", "Stream jar")]
+    #[case::untitled("jar-main", "jar-main")]
+    #[case::empty_title("jar-main=", "jar-main")]
+    fn parses_title(#[case] spec: &str, #[case] title: &str) {
+        let jar = parse_jar(spec).unwrap();
 
-    assert!(refused.is_err(), "a top-up into an unknown jar was taken");
-    let items = jar_statement(fake.base_url(), JAR).await;
-    let items = items.as_array().unwrap();
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0]["amount"], 5000);
-    assert_eq!(items[0]["comment"], "for the stream");
-    fake.shutdown().await;
+        assert_eq!((jar.id.as_str(), jar.title.as_str()), (JAR, title));
+    }
+
+    #[test]
+    fn rejects_empty_id() {
+        assert!(parse_jar("=Stream jar").is_err());
+    }
 }
 
 struct Running {
@@ -290,37 +296,70 @@ impl Running {
     }
 }
 
-#[tokio::test]
-async fn fake_donatello_mode_prints_its_address_and_serves_donations_typed_on_stdin() {
-    let mut fake = Running::start(&["fake-donatello"]).await;
-    let base_url = Running::value_of(
-        &fake.line().await,
-        forge_donatello::endpoint_surfaces::DONATELLO_API.env_var(),
-    );
-    let token = Running::value_of(&fake.line().await, "DONATELLO_TOKEN");
+mod donatello_mode {
+    use super::*;
 
-    let ack = fake.send("donate Alice 50 hello there").await;
+    #[tokio::test]
+    async fn prints_token() {
+        let mut fake = Running::start(&["fake-donatello"]).await;
+        fake.line().await;
 
-    assert_eq!(token, FAKE_DONATELLO_TOKEN);
-    assert!(ack.starts_with("ok "), "{ack}");
-    let page = donations(&base_url).await;
-    assert_eq!(page["content"][0]["clientName"], "Alice", "{page}");
+        let token = Running::value_of(&fake.line().await, "DONATELLO_TOKEN");
+
+        assert_eq!(token, FAKE_DONATELLO_TOKEN);
+    }
+
+    #[tokio::test]
+    async fn serves_stdin_donations() {
+        let mut fake = Running::start(&["fake-donatello"]).await;
+        let base_url = Running::value_of(
+            &fake.line().await,
+            forge_donatello::endpoint_surfaces::DONATELLO_API.env_var(),
+        );
+        fake.line().await;
+
+        let ack = fake.send("donate Alice 50 hello there").await;
+
+        let page = donations(&base_url).await;
+        assert!(
+            ack.starts_with("ok ") && page["content"][0]["clientName"] == "Alice",
+            "{ack} {page}"
+        );
+    }
 }
 
-#[tokio::test]
-async fn fake_monobank_mode_prints_its_address_and_jars_and_serves_typed_top_ups() {
-    let mut fake = Running::start(&["fake-monobank", "--jar", "jar-main=Stream jar"]).await;
-    let base_url = Running::value_of(
-        &fake.line().await,
-        forge_monobank::endpoint_surfaces::MONOBANK_API.env_var(),
-    );
-    let token = Running::value_of(&fake.line().await, "MONOBANK_TOKEN");
-    let jar = Running::value_of(&fake.line().await, "MONOBANK_JAR");
+mod monobank_mode {
+    use super::*;
 
-    let ack = fake.send("top-up jar-main 5000 Olena").await;
+    const ARGS: [&str; 3] = ["fake-monobank", "--jar", "jar-main=Stream jar"];
 
-    assert_eq!((token.as_str(), jar.as_str()), (FAKE_MONOBANK_TOKEN, JAR));
-    assert!(ack.starts_with("ok "), "{ack}");
-    let items = jar_statement(&base_url, JAR).await;
-    assert_eq!(items[0]["amount"], 5000, "{items}");
+    #[tokio::test]
+    async fn prints_token_with_jar() {
+        let mut fake = Running::start(&ARGS).await;
+        fake.line().await;
+
+        let token = Running::value_of(&fake.line().await, "MONOBANK_TOKEN");
+        let jar = Running::value_of(&fake.line().await, "MONOBANK_JAR");
+
+        assert_eq!((token.as_str(), jar.as_str()), (FAKE_MONOBANK_TOKEN, JAR));
+    }
+
+    #[tokio::test]
+    async fn serves_stdin_top_ups() {
+        let mut fake = Running::start(&ARGS).await;
+        let base_url = Running::value_of(
+            &fake.line().await,
+            forge_monobank::endpoint_surfaces::MONOBANK_API.env_var(),
+        );
+        fake.line().await;
+        fake.line().await;
+
+        let ack = fake.send("top-up jar-main 5000 Olena").await;
+
+        let items = jar_statement(&base_url, JAR).await;
+        assert!(
+            ack.starts_with("ok ") && items[0]["amount"] == 5000,
+            "{ack} {items}"
+        );
+    }
 }

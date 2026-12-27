@@ -40,6 +40,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::support;
+use rstest::rstest;
 use support::http_status;
 
 use support::LOOPBACK;
@@ -563,45 +564,7 @@ fn ping_chat(expect: Value) -> Value {
     })
 }
 
-#[tokio::test]
-async fn scenario_whose_every_expectation_holds_passes_each_step_in_order() {
-    let harness = Harness::with(COOPERATIVE).twitch().start().await;
-    let scenario = twitch_scenario(json!([
-        ready(),
-        subscribed(),
-        ping_chat(json!([
-            { "event": { "name": "chat", "source": "twitch", "kind": "chat.message",
-                         "payload": { "/message": { "equals": "!ping" }, "/user/login": { "equals": "alice" } },
-                         "within_ms": 5000 } },
-            { "event": { "name": "started", "source": "core", "kind": "action.start",
-                         "payload": { "/action_name": { "equals": "Ping" } }, "within_ms": 5000 } },
-            { "caused_by": { "effect": "started", "cause": "chat" } },
-            { "event_absent": { "kind": "trigger.blocked", "window_ms": 50 } },
-            { "twitch_no_unexpected_requests": {} }
-        ])),
-        {
-            "do": { "run_action": { "action": "Ping", "args": { "x": 1 } } },
-            "expect": [ { "event": { "kind": "action.start", "within_ms": 5000 } } ]
-        },
-        {
-            "do": { "set_global": { "name": "mood", "value": "calm" } },
-            "expect": [ { "event": { "kind": "global.set", "payload": { "/key": { "equals": "mood" } }, "within_ms": 5000 } } ]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed; 5], "{steps:#?}");
-    assert!(
-        matches!(&steps[3].action, Some(ActionReport::Done(ActionDetail::ActionRun { action_id, .. }))
-            if *action_id == harness.ping),
-        "{:?}",
-        steps[3].action
-    );
-}
-
-#[tokio::test]
-async fn a_failed_expectation_fails_its_step_and_later_steps_never_run() {
+async fn run_unanswered_ping() -> (Vec<StepOutcome>, Vec<String>) {
     let mut harness = Harness::with(Behaviour {
         runs_commands: false,
         ..COOPERATIVE
@@ -619,64 +582,12 @@ async fn a_failed_expectation_fails_its_step_and_later_steps_never_run() {
         ])),
         { "do": { "run_action": { "action": "Ping" } } }
     ]));
-
     let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        statuses(&steps),
-        [
-            StepStatus::Passed,
-            StepStatus::Passed,
-            StepStatus::Failed,
-            StepStatus::NotRun
-        ]
-    );
-    assert_eq!(
-        verdicts(&steps[2]),
-        [
-            Verdict::Passed,
-            Verdict::Failed(FailureCause::NotObserved {
-                needed: 1,
-                observed: 0
-            }),
-            Verdict::Failed(FailureCause::UnresolvedName {
-                name: "started".to_owned()
-            }),
-        ]
-    );
-    assert!(!harness.forge.requested().iter().any(|m| m == "doAction"));
+    let requested = harness.forge.requested();
+    (steps, requested)
 }
 
-#[tokio::test]
-async fn session_reconnect_completes_once_forge_opens_the_successor_session() {
-    let harness = Harness::with(COOPERATIVE).twitch().start().await;
-    let scenario = twitch_scenario(json!([
-        ready(),
-        subscribed(),
-        {
-            "do": { "session_reconnect": { "within_ms": 5000 } },
-            "expect": [ { "twitch_subscription": { "type": CHAT, "within_ms": 5000 } } ]
-        },
-        ping_chat(json!([ { "event": { "kind": "chat.message", "within_ms": 5000 } } ]))
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed; 4], "{steps:#?}");
-    let Some(ActionReport::Done(ActionDetail::TwitchSubscribed { session_ids })) = &steps[1].action
-    else {
-        panic!("{:?}", steps[1].action);
-    };
-    assert!(
-        matches!(&steps[2].action, Some(ActionReport::Done(ActionDetail::SessionReconnected { from_session, to_session }))
-            if session_ids == std::slice::from_ref(from_session) && to_session != from_session),
-        "{:?}",
-        steps[2].action
-    );
-}
-
-#[tokio::test]
-async fn crowd_delivers_every_planned_message_to_forge() {
+async fn run_crowd() -> (Vec<StepOutcome>, usize) {
     let harness = Harness::with(COOPERATIVE).twitch().start().await;
     let scenario = twitch_scenario(json!([
         ready(),
@@ -695,20 +606,10 @@ async fn crowd_delivers_every_planned_message_to_forge() {
             .filter(|entry| matches!(&entry.observation, Observation::Event(event) if event.kind == "chat.message"))
             .count()
     });
-    assert_eq!(
-        (verdicts(&steps[2]), delivered),
-        (vec![Verdict::Passed], 10),
-        "{:#?}",
-        steps[2]
-    );
-    assert!(matches!(
-        steps[2].action,
-        Some(ActionReport::Done(ActionDetail::CrowdSent { messages: 10 }))
-    ));
+    (steps, delivered)
 }
 
-#[tokio::test]
-async fn refused_run_action_fails_the_step_without_evaluating_its_expectations() {
+async fn run_refused_action() -> Vec<StepOutcome> {
     let harness = Harness::with(Behaviour {
         refuses_actions: true,
         ..COOPERATIVE
@@ -726,142 +627,10 @@ async fn refused_run_action_fails_the_step_without_evaluating_its_expectations()
             }
         ]),
     );
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed, StepStatus::Failed]);
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. }) if reason.contains("action not found")),
-        "{:?}",
-        steps[1].action
-    );
-    assert_eq!(verdicts(&steps[1]), [Verdict::NotEvaluated]);
+    harness.run(&scenario).await
 }
 
-#[tokio::test]
-async fn a_server_drop_notice_inside_the_window_fails_an_absence_check() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = scenario(
-        json!({}),
-        json!({}),
-        json!([{
-            "do": { "forge_ready": { "within_ms": 1000 } },
-            "expect": [ { "event_absent": { "kind": "trigger.blocked", "window_ms": 300 } } ]
-        }]),
-    );
-    harness.forge.pushes.send(json!({ "dropped": 2 })).unwrap();
-    harness
-        .journal
-        .wait_until(Instant::now() + DEADLINE, |view| !view.entries.is_empty())
-        .await;
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[0]),
-        [Verdict::Failed(FailureCause::StreamGap {
-            dropped: 2,
-            undecodable: 0
-        })]
-    );
-}
-
-#[tokio::test]
-async fn stop_interrupts_the_running_step_and_skips_the_rest() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = scenario(
-        json!({ "chat_commands": [{ "phrase": "!ping", "action_name": "Ping" }] }),
-        json!({}),
-        json!([
-            ready(),
-            {
-                "do": { "run_action": { "action": "Ping" } },
-                "expect": [ { "event": { "kind": "custom.never", "within_ms": 120000 } } ]
-            },
-            { "do": { "pause": { "ms": 1, "reason": "must not run" } } }
-        ]),
-    );
-    let second_step_acted = harness
-        .journal
-        .wait_until(Instant::now() + DEADLINE, |view| {
-            view.entries.iter().any(|entry| {
-            matches!(&entry.observation, Observation::Event(event) if event.kind == "action.start")
-        })
-        });
-
-    let steps = timeout(
-        DEADLINE,
-        execute_steps(&scenario, &harness.session(), second_step_acted),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        statuses(&steps),
-        [
-            StepStatus::Passed,
-            StepStatus::Interrupted,
-            StepStatus::NotRun
-        ],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn events_published_before_a_step_starts_never_satisfy_its_expectations() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = scenario(
-        json!({}),
-        json!({}),
-        json!([
-            {
-                "do": { "forge_ready": { "within_ms": 1000 } },
-                "expect": [ { "event": { "kind": "custom.early", "within_ms": 5000 } } ]
-            },
-            {
-                "do": { "pause": { "ms": 1, "reason": "separates the steps" } },
-                "expect": [ { "event": { "kind": "custom.early", "within_ms": http_status::OK } } ]
-            }
-        ]),
-    );
-    harness
-        .forge
-        .publish(&Event::new(EventSource::Server, "custom.early", json!({})));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::NotObserved {
-            needed: 1,
-            observed: 0
-        })]
-    );
-}
-
-#[tokio::test]
-async fn forge_closing_the_control_connection_ends_waiting_expectations_as_a_closed_stream() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = scenario(
-        json!({}),
-        json!({}),
-        json!([{
-            "do": { "forge_ready": { "within_ms": 1000 } },
-            "expect": [ { "event": { "kind": "custom.never", "within_ms": 60000 } } ]
-        }]),
-    );
-    harness.forge.pushes.send(Value::Null).unwrap();
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[0]),
-        [Verdict::Failed(FailureCause::StreamClosed)]
-    );
-}
-
-#[tokio::test]
-async fn twitch_event_delivers_its_notification_to_the_session_subscribed_to_that_type() {
+async fn run_subscriber_event() -> Vec<StepOutcome> {
     let harness = Harness::with(COOPERATIVE).twitch().start().await;
     let scenario = twitch_scenario(json!([
         ready(),
@@ -880,46 +649,7 @@ async fn twitch_event_delivers_its_notification_to_the_session_subscribed_to_tha
             } }]
         }
     ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed; 3]);
-    assert!(
-        matches!(
-            steps[2].action.as_ref(),
-            Some(ActionReport::Done(ActionDetail::TwitchEventDelivered {
-                subscription_type,
-                sessions,
-            })) if subscription_type == SUBSCRIBE && *sessions == 1
-        ),
-        "got {:?}",
-        steps[2].action
-    );
-}
-
-#[tokio::test]
-async fn twitch_event_no_session_holds_fails_the_step_naming_the_live_subscriptions() {
-    let harness = Harness::with(COOPERATIVE).twitch().start().await;
-    let scenario = unvalidated_scenario(json!([
-        ready(),
-        awaiting(SUBSCRIBE),
-        { "do": { "twitch_event": { "subscription_type": "channel.raid", "event": {} } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        statuses(&steps),
-        [StepStatus::Passed, StepStatus::Passed, StepStatus::Failed]
-    );
-    let Some(ActionReport::Failed { reason, .. }) = steps[2].action.as_ref() else {
-        panic!("expected a failed action, got {:?}", steps[2].action);
-    };
-    assert!(
-        reason.contains("`channel.raid`")
-            && reason.contains(&format!("live subscriptions: {CHAT}, {SUBSCRIBE}")),
-        "{reason}"
-    );
+    harness.run(&scenario).await
 }
 
 const GO_LIVE: &str = "go-live";
@@ -964,25 +694,7 @@ fn role_ping_post(within_ms: u64) -> Value {
     } })
 }
 
-#[tokio::test]
-async fn discord_post_passes_on_a_post_with_the_expected_mention_parse_in_any_order() {
-    let (harness, url) = harness_with_discord().await;
-    post_to_webhook(
-        &url,
-        json!({ "content": "<@&42> we are live", "allowed_mentions": { "parse": ["users", "roles"] } }),
-    )
-    .await;
-    let scenario = discord_scenario(json!([
-        { "do": { "forge_ready": { "within_ms": 1000 } }, "expect": [role_ping_post(1000)] }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(verdicts(&steps[0]), [Verdict::Passed], "{steps:#?}");
-}
-
-#[tokio::test]
-async fn discord_post_with_a_different_mention_parse_fails_and_shows_what_arrived() {
+async fn run_users_only_post() -> Vec<StepOutcome> {
     let (harness, url) = harness_with_discord().await;
     post_to_webhook(
         &url,
@@ -992,56 +704,7 @@ async fn discord_post_with_a_different_mention_parse_fails_and_shows_what_arrive
     let scenario = discord_scenario(json!([
         { "do": { "forge_ready": { "within_ms": 1000 } }, "expect": [role_ping_post(50)] }
     ]));
-
-    let steps = harness.run(&scenario).await;
-
-    let expectation = &steps[0].expectations[0];
-    assert_eq!(
-        expectation.verdict,
-        Verdict::Failed(FailureCause::NoDiscordPost { observed: 1 })
-    );
-    assert!(
-        matches!(&expectation.evidence, forge_emulator::harness::run::Evidence::Discord(posts)
-            if posts[0].mention_parse() == Some(vec!["users".to_owned()])),
-        "{:?}",
-        expectation.evidence
-    );
-}
-
-#[tokio::test]
-async fn a_discord_post_made_before_a_step_starts_never_satisfies_its_expectations() {
-    let (harness, url) = harness_with_discord().await;
-    post_to_webhook(
-        &url,
-        json!({ "content": "<@&42> we are live", "allowed_mentions": { "parse": ["users", "roles"] } }),
-    )
-    .await;
-    let scenario = discord_scenario(json!([
-        ready(),
-        { "do": { "pause": { "ms": 1, "reason": "nothing posts now" } }, "expect": [role_ping_post(50)] }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::NoDiscordPost { observed: 0 })]
-    );
-}
-
-#[tokio::test]
-async fn discord_post_without_a_fake_discord_fails_as_unrunnable() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = discord_scenario(json!([
-        { "do": { "forge_ready": { "within_ms": 1000 } }, "expect": [role_ping_post(50)] }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[0]),
-        [Verdict::Failed(FailureCause::NoFakeDiscord)]
-    );
+    harness.run(&scenario).await
 }
 
 const OBS_PASSWORD: &str = "obs-runner-secret";
@@ -1078,36 +741,7 @@ async fn forge_obs_client(harness: &Harness, password: &str) -> forge_obs::ObsCl
     .unwrap()
 }
 
-#[tokio::test]
-async fn obs_online_lets_a_retrying_forge_identify_and_read_the_scene_list() {
-    let harness = harness_with_obs(false).await;
-    let _forge = forge_obs_client(&harness, OBS_PASSWORD).await;
-    let scenario = obs_scenario(
-        false,
-        json!([
-            ready(),
-            {
-                "do": { "obs_online": {} },
-                "expect": [
-                    { "obs_auth": { "accepted": true, "within_ms": 10000 } },
-                    { "obs_request": { "request_type": "GetSceneList", "code": 100, "within_ms": 10000 } }
-                ]
-            },
-            { "do": { "obs_identified": { "within_ms": 1000 } } }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        statuses(&steps),
-        [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn obs_restart_is_followed_by_forge_identifying_again() {
+async fn run_obs_restart() -> Vec<StepOutcome> {
     let harness = harness_with_obs(true).await;
     let _forge = forge_obs_client(&harness, OBS_PASSWORD).await;
     let scenario = obs_scenario(
@@ -1121,120 +755,7 @@ async fn obs_restart_is_followed_by_forge_identifying_again() {
             }
         ]),
     );
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        statuses(&steps),
-        [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
-        "{steps:#?}"
-    );
-    assert!(
-        matches!(
-            &steps[2].action,
-            Some(ActionReport::Done(ActionDetail::ObsRestarted {
-                closed_sessions: 1
-            }))
-        ),
-        "{:?}",
-        steps[2].action
-    );
-}
-
-#[tokio::test]
-async fn obs_auth_rejected_passes_when_forge_offers_the_wrong_password() {
-    let harness = harness_with_obs(false).await;
-    let _forge = forge_obs_client(&harness, "not-the-password").await;
-    let scenario = obs_scenario(
-        false,
-        json!([
-            ready(),
-            {
-                "do": { "obs_online": {} },
-                "expect": [{ "obs_auth": { "accepted": false, "within_ms": 10000 } }]
-            }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(verdicts(&steps[1]), [Verdict::Passed], "{steps:#?}");
-}
-
-#[tokio::test]
-async fn an_obs_studio_change_no_session_receives_fails_its_step() {
-    let harness = harness_with_obs(true).await;
-    let scenario = obs_scenario(
-        true,
-        json!([ready(), { "do": { "obs_scene_switch": { "scene": "BRB" } } }]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("no identified OBS session")),
-        "{:?}",
-        steps[1].action
-    );
-}
-
-#[tokio::test]
-async fn an_obs_request_made_before_a_step_starts_never_satisfies_its_expectations() {
-    let harness = harness_with_obs(true).await;
-    let _forge = forge_obs_client(&harness, OBS_PASSWORD).await;
-    harness
-        .obs
-        .as_ref()
-        .unwrap()
-        .wait_for("the catalog load", DEADLINE, |ledger| {
-            ledger
-                .requests
-                .iter()
-                .any(|request| request.request_type == "GetSceneList")
-                .then_some(())
-        })
-        .await
-        .unwrap();
-    let scenario = obs_scenario(
-        true,
-        json!([
-            ready(),
-            {
-                "do": { "pause": { "ms": 1, "reason": "forge already loaded its catalog" } },
-                "expect": [{ "obs_request": { "request_type": "GetSceneList", "within_ms": 50 } }]
-            }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(
-            verdicts(&steps[1]).as_slice(),
-            [Verdict::Failed(FailureCause::NoObsRequest { .. })]
-        ),
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn obs_checks_without_a_fake_obs_fail_as_unrunnable() {
-    let harness = Harness::with(COOPERATIVE).start().await;
-    let scenario = obs_scenario(
-        true,
-        json!([{
-            "do": { "forge_ready": { "within_ms": 1000 } },
-            "expect": [{ "obs_auth": { "accepted": true, "within_ms": 50 } }]
-        }]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[0]),
-        [Verdict::Failed(FailureCause::NoFakeObs)]
-    );
+    harness.run(&scenario).await
 }
 
 const JAR: &str = "jar-stream";
@@ -1284,113 +805,12 @@ async fn donatello_list(harness: &Harness) -> Response {
         .unwrap()
 }
 
-#[tokio::test]
-async fn a_donatello_donation_step_lists_the_gift_on_the_next_read() {
-    let harness = harness_with_donations().await;
-    let scenario = donation_scenario(json!([
-        ready(),
-        { "do": { "donatello_donation": { "id": "dl-1", "donor": "Olena", "amount": "150" } } }
-    ]));
-
-    harness.run(&scenario).await;
-
-    let page: Value = donatello_list(&harness).await.json().await.unwrap();
-    assert_eq!(page["content"][0]["pubId"], json!("dl-1"), "{page}");
-}
-
-#[tokio::test]
-async fn a_monobank_top_up_step_lands_in_the_seeded_jar() {
-    let harness = harness_with_donations().await;
-    let scenario = donation_scenario(json!([
-        ready(),
-        { "do": { "monobank_top_up": { "id": "ml-1", "sender": "Taras", "amount_minor": 2500 } } }
-    ]));
-    let from = OffsetDateTime::now_utc().unix_timestamp() - 60;
-
-    harness.run(&scenario).await;
-
-    let fake = harness.monobank.as_ref().unwrap();
-    let to = OffsetDateTime::now_utc().unix_timestamp() + 60;
-    let items: Value = reqwest::Client::new()
-        .get(format!(
-            "{}/personal/statement/{JAR}/{from}/{to}",
-            fake.base_url()
-        ))
-        .header("X-Token", FAKE_MONOBANK_TOKEN)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(items[0]["id"], json!("ml-1"), "{items}");
-}
-
 fn donatello_only_scenario(steps: Value) -> Scenario {
     scenario(
         json!({ "donatello": {} }),
         json!({ "donatello": {} }),
         steps,
     )
-}
-
-#[tokio::test]
-async fn donations_polled_fails_when_no_list_is_read_after_the_step_begins() {
-    let harness = harness_with_donatello().await;
-    donatello_list(&harness).await;
-    let scenario = donatello_only_scenario(json!([
-        ready(),
-        { "do": { "donations_polled": { "within_ms": http_status::OK } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed, StepStatus::Failed]);
-}
-
-#[tokio::test]
-async fn donations_polled_passes_once_every_service_serves_a_list() {
-    let harness = harness_with_donatello().await;
-    let base_url = harness.donatello.as_ref().unwrap().base_url().to_owned();
-    let poller = tokio::spawn(async move {
-        loop {
-            let _ = reqwest::Client::new()
-                .get(format!("{base_url}/donates?page=0&size=20"))
-                .header("X-Token", FAKE_DONATELLO_TOKEN)
-                .send()
-                .await;
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    });
-    let scenario = donatello_only_scenario(json!([
-        ready(),
-        { "do": { "donations_polled": { "within_ms": 5000 } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-    poller.abort();
-
-    assert_eq!(statuses(&steps), [StepStatus::Passed, StepStatus::Passed]);
-}
-
-#[tokio::test]
-async fn forge_restart_fails_on_a_forge_the_emulator_did_not_launch() {
-    let harness = harness_with_donations().await;
-    let scenario = donation_scenario(json!([
-        ready(),
-        { "do": { "forge_restart": { "within_ms": 1000 } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(
-            &steps[1].action,
-            Some(ActionReport::Failed { reason, .. }) if reason.contains("cannot be restarted")
-        ),
-        "{:?}",
-        steps[1].action
-    );
 }
 
 const VTUBE_TOKEN: &str = "vtube-runner-token";
@@ -1427,153 +847,6 @@ async fn forge_vtube_client(harness: &Harness, token: &str) -> Arc<forge_vtube::
     )
     .await
     .unwrap()
-}
-
-#[tokio::test]
-async fn vtube_online_lets_a_retrying_forge_authenticate_and_subscribe() {
-    let harness = harness_with_vtube(false).await;
-    let forge = forge_vtube_client(&harness, VTUBE_TOKEN).await;
-    let scenario = vtube_scenario(
-        false,
-        json!([
-            ready(),
-            {
-                "do": { "vtube_online": {} },
-                "expect": [
-                    { "vtube_auth": { "accepted": true, "within_ms": 10000 } },
-                    {
-                        "vtube_request": {
-                            "message_type": "EventSubscriptionRequest",
-                            "data": { "/eventName": { "equals": "ItemEvent" } },
-                            "succeeded": true,
-                            "within_ms": 10000
-                        }
-                    }
-                ]
-            },
-            { "do": { "vtube_authenticated": { "within_ms": 1000 } } }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-    forge.shutdown().await;
-
-    assert_eq!(
-        statuses(&steps),
-        [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn vtube_auth_rejected_passes_when_forge_offers_a_revoked_token() {
-    let harness = harness_with_vtube(false).await;
-    let forge = forge_vtube_client(&harness, "a-revoked-token").await;
-    let scenario = vtube_scenario(
-        false,
-        json!([
-            ready(),
-            {
-                "do": { "vtube_online": {} },
-                "expect": [
-                    { "vtube_auth": { "accepted": false, "within_ms": 10000 } },
-                    { "vtube_auth": { "accepted": true, "within_ms": 50 } }
-                ]
-            }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-    forge.shutdown().await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [
-            Verdict::Passed,
-            Verdict::Failed(FailureCause::NoVTubeAuth { sessions: 1 })
-        ],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn vtube_request_expectations_tell_answered_requests_from_refused_ones() {
-    let harness = harness_with_vtube(true).await;
-    let forge = forge_vtube_client(&harness, VTUBE_TOKEN).await;
-    let poll = |within_ms: u64, answer: Value| {
-        let mut request =
-            json!({ "message_type": "ExpressionStateRequest", "within_ms": within_ms });
-        request
-            .as_object_mut()
-            .unwrap()
-            .extend(answer.as_object().unwrap().clone());
-        json!({ "vtube_request": request })
-    };
-    let scenario = vtube_scenario(
-        true,
-        json!([
-            ready(),
-            { "do": { "vtube_authenticated": { "within_ms": 10000 } } },
-            {
-                "do": { "pause": { "ms": 10, "reason": "let the expression poll run" } },
-                "expect": [poll(15000, json!({ "succeeded": true })), poll(50, json!({ "error_id": 601 }))]
-            }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-    forge.shutdown().await;
-
-    assert!(
-        matches!(
-            verdicts(&steps[2]).as_slice(),
-            [
-                Verdict::Passed,
-                Verdict::Failed(FailureCause::NoVTubeRequest { .. })
-            ]
-        ),
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn a_vtube_studio_change_no_session_receives_fails_its_step() {
-    let harness = harness_with_vtube(true).await;
-    let scenario = vtube_scenario(
-        true,
-        json!([ready(), { "do": { "vtube_hotkey": { "hotkey": "Wave" } } }]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("no authenticated VTube Studio session")),
-        "{:?}",
-        steps[1].action
-    );
-}
-
-#[tokio::test]
-async fn a_vtube_expression_change_passes_without_a_listening_session() {
-    let harness = harness_with_vtube(true).await;
-    let scenario = vtube_scenario(
-        true,
-        json!([
-            ready(),
-            { "do": { "vtube_expression": { "file": "Blush.exp3.json", "active": true } } }
-        ]),
-    );
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(
-            steps[1].action,
-            Some(ActionReport::Done(ActionDetail::VTubeStateChanged))
-        ),
-        "{steps:#?}"
-    );
 }
 
 fn kick_scenario(steps: Value) -> Scenario {
@@ -1651,150 +924,6 @@ async fn forge_kick_echo(fake: &FakeKick) -> forge_platform_kick::KickChatHandle
     handle
 }
 
-#[tokio::test]
-async fn kick_chat_reaches_a_joined_forge_and_its_reply_satisfies_kick_request() {
-    let harness = harness_with_kick().await;
-    let forge = forge_kick_echo(harness.kick.as_ref().unwrap()).await;
-    let scenario = kick_scenario(json!([
-        ready(),
-        { "do": { "kick_chat_joined": { "within_ms": 10000 } } },
-        {
-            "do": { "kick_chat": { "sender": { "user_id": 7, "username": "alice" }, "text": "hi" } },
-            "expect": [
-                {
-                    "kick_request": {
-                        "method": "POST",
-                        "path": "/public/v1/chat",
-                        "body": { "/content": { "equals": "echo hi" } },
-                        "status": 200,
-                        "within_ms": 10000
-                    }
-                },
-                { "kick_request_count": { "path": "/public/v1/chat", "min": 1, "max": 1 } },
-                { "kick_no_unexpected_requests": {} }
-            ]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-    forge.shutdown();
-
-    assert_eq!(
-        verdicts(&steps[2]),
-        [Verdict::Passed, Verdict::Passed, Verdict::Passed],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn kick_request_fails_when_forge_sends_nothing_in_the_window() {
-    let harness = harness_with_kick().await;
-    let scenario = kick_scenario(json!([
-        ready(),
-        {
-            "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
-            "expect": [
-                { "kick_request": { "path": "/public/v1/chat", "within_ms": 100 } }
-            ]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::NoKickRequest { observed: 0 })],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn kick_chat_fails_its_step_when_no_connection_joined() {
-    let harness = harness_with_kick().await;
-    let scenario = kick_scenario(json!([
-        ready(),
-        { "do": { "kick_chat": { "sender": { "user_id": 7, "username": "alice" }, "text": "hi" } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("no live Kick chat connection")),
-        "{:?}",
-        steps[1].action
-    );
-}
-
-#[tokio::test]
-async fn kick_no_unexpected_requests_fails_after_an_unmodeled_call() {
-    let harness = harness_with_kick().await;
-    let fake = harness.kick.as_ref().unwrap();
-    let users = format!(
-        "{}/users",
-        kick_endpoints(fake).base_url(forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API)
-    );
-    reqwest::get(&users).await.unwrap();
-    let scenario = kick_scenario(json!([
-        ready(),
-        {
-            "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
-            "expect": [{ "kick_no_unexpected_requests": {} }]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::UnexpectedKickRequests {
-            count: 1
-        })],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn kick_channel_polled_passes_once_a_polling_forge_reads_the_channel() {
-    let harness = harness_with_kick().await;
-    let fake = harness.kick.as_ref().unwrap();
-    let channel = forge_platform_kick::KickChannel::new(kick_api(&kick_endpoints(fake)));
-    let token = fake.access_token();
-    let poller = tokio::spawn(async move {
-        loop {
-            channel.get_channel(&token).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    });
-    let scenario = kick_scenario(json!([
-        ready(),
-        { "do": { "kick_channel_polled": { "within_ms": 5000 } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-    poller.abort();
-
-    assert_eq!(steps[1].status, StepStatus::Passed, "{steps:#?}");
-}
-
-#[tokio::test]
-async fn kick_channel_polled_fails_when_forge_never_reads_the_channel() {
-    let harness = harness_with_kick().await;
-    let scenario = kick_scenario(json!([
-        ready(),
-        { "do": { "kick_channel_polled": { "within_ms": 100 } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("a Kick channel poll")),
-        "{:?}",
-        steps[1].action
-    );
-}
-
 fn youtube_scenario(steps: Value) -> Scenario {
     scenario(
         json!({ "youtube": {} }),
@@ -1848,142 +977,1173 @@ async fn forge_youtube_echo(fake: &FakeYouTube) -> EchoForge {
     EchoForge { echo }
 }
 
-#[tokio::test]
-async fn youtube_chat_reaches_a_polling_forge_and_its_reply_satisfies_youtube_request() {
-    let harness = harness_with_youtube(true).await;
-    let forge = forge_youtube_echo(harness.youtube.as_ref().unwrap()).await;
-    let scenario = youtube_scenario(json!([
-        ready(),
-        { "do": { "youtube_chat_polled": { "within_ms": 10000 } } },
-        {
-            "do": {
-                "youtube_chat": {
-                    "author": { "channel_id": "UCaliceViewer00000000001", "display_name": "Alice" },
-                    "text": "!hi"
-                }
+mod run {
+    use super::*;
+
+    #[tokio::test]
+    async fn passes_each_step_when_expectations_hold() {
+        let harness = Harness::with(COOPERATIVE).twitch().start().await;
+        let scenario = twitch_scenario(json!([
+            ready(),
+            subscribed(),
+            ping_chat(json!([
+                { "event": { "name": "chat", "source": "twitch", "kind": "chat.message",
+                             "payload": { "/message": { "equals": "!ping" }, "/user/login": { "equals": "alice" } },
+                             "within_ms": 5000 } },
+                { "event": { "name": "started", "source": "core", "kind": "action.start",
+                             "payload": { "/action_name": { "equals": "Ping" } }, "within_ms": 5000 } },
+                { "caused_by": { "effect": "started", "cause": "chat" } },
+                { "event_absent": { "kind": "trigger.blocked", "window_ms": 50 } },
+                { "twitch_no_unexpected_requests": {} }
+            ])),
+            {
+                "do": { "run_action": { "action": "Ping", "args": { "x": 1 } } },
+                "expect": [ { "event": { "kind": "action.start", "within_ms": 5000 } } ]
             },
-            "expect": [
-                {
-                    "youtube_request": {
-                        "method": "POST",
-                        "path": "/youtube/v3/liveChat/messages",
-                        "body": { "/snippet/textMessageDetails/messageText": { "equals": "echo !hi" } },
-                        "status": 200,
-                        "within_ms": 10000
-                    }
-                },
-                { "youtube_request_count": { "method": "POST", "path": "/youtube/v3/liveChat/messages", "min": 1, "max": 1 } },
-                { "youtube_no_unexpected_requests": {} }
-            ]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-    drop(forge);
-
-    assert_eq!(
-        verdicts(&steps[2]),
-        [Verdict::Passed, Verdict::Passed, Verdict::Passed],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn youtube_request_fails_when_forge_sends_nothing_in_the_window() {
-    let harness = harness_with_youtube(true).await;
-    let scenario = youtube_scenario(json!([
-        ready(),
-        {
-            "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
-            "expect": [
-                { "youtube_request": { "path": "/youtube/v3/liveChat/messages", "within_ms": 100 } }
-            ]
-        }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::NoYouTubeRequest {
-            observed: 0
-        })],
-        "{steps:#?}"
-    );
-}
-
-#[tokio::test]
-async fn youtube_chat_polled_fails_naming_the_build_time_client_when_forge_never_polls() {
-    let harness = harness_with_youtube(true).await;
-    let scenario = youtube_scenario(json!([
-        ready(),
-        { "do": { "youtube_chat_polled": { "within_ms": 100 } } }
-    ]));
-
-    let steps = harness.run(&scenario).await;
-
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("FORGE_YOUTUBE_CLIENT_ID")),
-        "{:?}",
-        steps[1].action
-    );
-}
-
-#[tokio::test]
-async fn youtube_chat_fails_its_step_while_the_broadcast_is_offline() {
-    let harness = harness_with_youtube(false).await;
-    let scenario = youtube_scenario(json!([
-        ready(),
-        {
-            "do": {
-                "youtube_chat": {
-                    "author": { "channel_id": "UCaliceViewer00000000001", "display_name": "Alice" },
-                    "text": "hi"
-                }
+            {
+                "do": { "set_global": { "name": "mood", "value": "calm" } },
+                "expect": [ { "event": { "kind": "global.set", "payload": { "/key": { "equals": "mood" } }, "within_ms": 5000 } } ]
             }
-        }
-    ]));
+        ]));
 
-    let steps = harness.run(&scenario).await;
+        let steps = harness.run(&scenario).await;
 
-    assert!(
-        matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
-            if reason.contains("is not live")),
-        "{:?}",
-        steps[1].action
-    );
+        assert_eq!(statuses(&steps), [StepStatus::Passed; 5], "{steps:#?}");
+    }
 }
 
-#[tokio::test]
-async fn youtube_no_unexpected_requests_fails_after_an_unmodeled_call() {
-    let harness = harness_with_youtube(true).await;
-    let fake = harness.youtube.as_ref().unwrap();
-    reqwest::Client::new()
-        .put(format!(
-            "{}/videos",
-            youtube_endpoints(fake)
-                .base_url(forge_platform_youtube::endpoint_surfaces::YOUTUBE_DATA_API)
-        ))
-        .bearer_auth(fake.access_token())
-        .send()
+mod failure {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_step_leaving_later_steps_not_run() {
+        let (steps, _) = run_unanswered_ping().await;
+
+        assert_eq!(
+            statuses(&steps),
+            [
+                StepStatus::Passed,
+                StepStatus::Passed,
+                StepStatus::Failed,
+                StepStatus::NotRun
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_unobserved_event() {
+        let (steps, _) = run_unanswered_ping().await;
+
+        assert_eq!(
+            verdicts(&steps[2])[1],
+            Verdict::Failed(FailureCause::NotObserved {
+                needed: 1,
+                observed: 0
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn leaves_dependent_causation_unresolved() {
+        let (steps, _) = run_unanswered_ping().await;
+
+        assert_eq!(
+            verdicts(&steps[2])[2],
+            Verdict::Failed(FailureCause::UnresolvedName {
+                name: "started".to_owned()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn never_sends_later_actions() {
+        let (_, requested) = run_unanswered_ping().await;
+
+        assert!(!requested.iter().any(|m| m == "doAction"), "{requested:?}");
+    }
+}
+
+mod run_action {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_seeded_action_id() {
+        let harness = Harness::with(COOPERATIVE).start().await;
+        let scenario = scenario(
+            json!({ "chat_commands": [{ "phrase": "!ping", "action_name": "Ping" }] }),
+            json!({}),
+            json!([ready(), { "do": { "run_action": { "action": "Ping", "args": { "x": 1 } } } }]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Done(ActionDetail::ActionRun { action_id, .. }))
+                if *action_id == harness.ping),
+            "{:?}",
+            steps[1].action
+        );
+    }
+
+    #[tokio::test]
+    async fn refusal_fails_step_with_forge_reason() {
+        let steps = run_refused_action().await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. }) if reason.contains("action not found")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+
+    #[tokio::test]
+    async fn refusal_leaves_expectations_unevaluated() {
+        let steps = run_refused_action().await;
+
+        assert_eq!(verdicts(&steps[1]), [Verdict::NotEvaluated]);
+    }
+}
+
+mod twitch {
+    use super::*;
+
+    #[tokio::test]
+    async fn session_reconnect_completes_on_successor_session() {
+        let harness = Harness::with(COOPERATIVE).twitch().start().await;
+        let scenario = twitch_scenario(json!([
+            ready(),
+            subscribed(),
+            {
+                "do": { "session_reconnect": { "within_ms": 5000 } },
+                "expect": [ { "twitch_subscription": { "type": CHAT, "within_ms": 5000 } } ]
+            },
+            ping_chat(json!([ { "event": { "kind": "chat.message", "within_ms": 5000 } } ]))
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(statuses(&steps), [StepStatus::Passed; 4], "{steps:#?}");
+        let Some(ActionReport::Done(ActionDetail::TwitchSubscribed { session_ids })) =
+            &steps[1].action
+        else {
+            panic!("{:?}", steps[1].action);
+        };
+        assert!(
+            matches!(&steps[2].action, Some(ActionReport::Done(ActionDetail::SessionReconnected { from_session, to_session }))
+                if session_ids == std::slice::from_ref(from_session) && to_session != from_session),
+            "{:?}",
+            steps[2].action
+        );
+    }
+
+    #[tokio::test]
+    async fn event_reaches_subscribed_session() {
+        let steps = run_subscriber_event().await;
+
+        assert_eq!(statuses(&steps), [StepStatus::Passed; 3], "{steps:#?}");
+    }
+
+    #[tokio::test]
+    async fn event_reports_delivering_session_count() {
+        let steps = run_subscriber_event().await;
+
+        assert!(
+            matches!(
+                steps[2].action.as_ref(),
+                Some(ActionReport::Done(ActionDetail::TwitchEventDelivered {
+                    subscription_type,
+                    sessions,
+                })) if subscription_type == SUBSCRIBE && *sessions == 1
+            ),
+            "got {:?}",
+            steps[2].action
+        );
+    }
+
+    #[tokio::test]
+    async fn event_without_subscribed_session_fails_naming_live_subscriptions() {
+        let harness = Harness::with(COOPERATIVE).twitch().start().await;
+        let scenario = unvalidated_scenario(json!([
+            ready(),
+            awaiting(SUBSCRIBE),
+            { "do": { "twitch_event": { "subscription_type": "channel.raid", "event": {} } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            statuses(&steps),
+            [StepStatus::Passed, StepStatus::Passed, StepStatus::Failed]
+        );
+        let Some(ActionReport::Failed { reason, .. }) = steps[2].action.as_ref() else {
+            panic!("expected a failed action, got {:?}", steps[2].action);
+        };
+        assert!(
+            reason.contains("`channel.raid`")
+                && reason.contains(&format!("live subscriptions: {CHAT}, {SUBSCRIBE}")),
+            "{reason}"
+        );
+    }
+}
+
+mod crowd {
+    use super::*;
+
+    #[tokio::test]
+    async fn delivers_every_planned_message() {
+        let (steps, delivered) = run_crowd().await;
+
+        assert_eq!(
+            (verdicts(&steps[2]), delivered),
+            (vec![Verdict::Passed], 10),
+            "{:#?}",
+            steps[2]
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_sent_count() {
+        let (steps, _) = run_crowd().await;
+
+        assert!(
+            matches!(
+                steps[2].action,
+                Some(ActionReport::Done(ActionDetail::CrowdSent { messages: 10 }))
+            ),
+            "{:?}",
+            steps[2].action
+        );
+    }
+}
+
+mod event_absent {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_on_drop_notice_in_window() {
+        let harness = Harness::with(COOPERATIVE).start().await;
+        let scenario = scenario(
+            json!({}),
+            json!({}),
+            json!([{
+                "do": { "forge_ready": { "within_ms": 1000 } },
+                "expect": [ { "event_absent": { "kind": "trigger.blocked", "window_ms": 300 } } ]
+            }]),
+        );
+        harness.forge.pushes.send(json!({ "dropped": 2 })).unwrap();
+        harness
+            .journal
+            .wait_until(Instant::now() + DEADLINE, |view| !view.entries.is_empty())
+            .await;
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[0]),
+            [Verdict::Failed(FailureCause::StreamGap {
+                dropped: 2,
+                undecodable: 0
+            })]
+        );
+    }
+}
+
+mod stop {
+    use super::*;
+
+    #[tokio::test]
+    async fn interrupts_running_step_leaving_rest_not_run() {
+        let harness = Harness::with(COOPERATIVE).start().await;
+        let scenario = scenario(
+            json!({ "chat_commands": [{ "phrase": "!ping", "action_name": "Ping" }] }),
+            json!({}),
+            json!([
+                ready(),
+                {
+                    "do": { "run_action": { "action": "Ping" } },
+                    "expect": [ { "event": { "kind": "custom.never", "within_ms": 120000 } } ]
+                },
+                { "do": { "pause": { "ms": 1, "reason": "must not run" } } }
+            ]),
+        );
+        let second_step_acted = harness
+            .journal
+            .wait_until(Instant::now() + DEADLINE, |view| {
+                view.entries.iter().any(|entry| {
+                matches!(&entry.observation, Observation::Event(event) if event.kind == "action.start")
+            })
+            });
+
+        let steps = timeout(
+            DEADLINE,
+            execute_steps(&scenario, &harness.session(), second_step_acted),
+        )
         .await
         .unwrap();
-    let scenario = youtube_scenario(json!([
-        ready(),
-        {
-            "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
-            "expect": [{ "youtube_no_unexpected_requests": {} }]
-        }
-    ]));
 
-    let steps = harness.run(&scenario).await;
+        assert_eq!(
+            statuses(&steps),
+            [
+                StepStatus::Passed,
+                StepStatus::Interrupted,
+                StepStatus::NotRun
+            ],
+            "{steps:#?}"
+        );
+    }
+}
 
-    assert_eq!(
-        verdicts(&steps[1]),
-        [Verdict::Failed(FailureCause::UnexpectedYouTubeRequests {
-            count: 1
-        })],
-        "{steps:#?}"
-    );
+mod window {
+    use super::*;
+
+    #[tokio::test]
+    async fn ignores_event_published_before_step() {
+        let harness = Harness::with(COOPERATIVE).start().await;
+        let scenario = scenario(
+            json!({}),
+            json!({}),
+            json!([
+                {
+                    "do": { "forge_ready": { "within_ms": 1000 } },
+                    "expect": [ { "event": { "kind": "custom.early", "within_ms": 5000 } } ]
+                },
+                {
+                    "do": { "pause": { "ms": 1, "reason": "separates the steps" } },
+                    "expect": [ { "event": { "kind": "custom.early", "within_ms": http_status::OK } } ]
+                }
+            ]),
+        );
+        harness
+            .forge
+            .publish(&Event::new(EventSource::Server, "custom.early", json!({})));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::NotObserved {
+                needed: 1,
+                observed: 0
+            })]
+        );
+    }
+
+    #[tokio::test]
+    async fn ignores_discord_post_made_before_step() {
+        let (harness, url) = harness_with_discord().await;
+        post_to_webhook(
+            &url,
+            json!({ "content": "<@&42> we are live", "allowed_mentions": { "parse": ["users", "roles"] } }),
+        )
+        .await;
+        let scenario = discord_scenario(json!([
+            ready(),
+            { "do": { "pause": { "ms": 1, "reason": "nothing posts now" } }, "expect": [role_ping_post(50)] }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::NoDiscordPost { observed: 0 })]
+        );
+    }
+
+    #[tokio::test]
+    async fn ignores_obs_request_made_before_step() {
+        let harness = harness_with_obs(true).await;
+        let _forge = forge_obs_client(&harness, OBS_PASSWORD).await;
+        harness
+            .obs
+            .as_ref()
+            .unwrap()
+            .wait_for("the catalog load", DEADLINE, |ledger| {
+                ledger
+                    .requests
+                    .iter()
+                    .any(|request| request.request_type == "GetSceneList")
+                    .then_some(())
+            })
+            .await
+            .unwrap();
+        let scenario = obs_scenario(
+            true,
+            json!([
+                ready(),
+                {
+                    "do": { "pause": { "ms": 1, "reason": "forge already loaded its catalog" } },
+                    "expect": [{ "obs_request": { "request_type": "GetSceneList", "within_ms": 50 } }]
+                }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(
+                verdicts(&steps[1]).as_slice(),
+                [Verdict::Failed(FailureCause::NoObsRequest { .. })]
+            ),
+            "{steps:#?}"
+        );
+    }
+}
+
+mod control_close {
+    use super::*;
+
+    #[tokio::test]
+    async fn ends_waits_as_closed_stream() {
+        let harness = Harness::with(COOPERATIVE).start().await;
+        let scenario = scenario(
+            json!({}),
+            json!({}),
+            json!([{
+                "do": { "forge_ready": { "within_ms": 1000 } },
+                "expect": [ { "event": { "kind": "custom.never", "within_ms": 60000 } } ]
+            }]),
+        );
+        harness.forge.pushes.send(Value::Null).unwrap();
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[0]),
+            [Verdict::Failed(FailureCause::StreamClosed)]
+        );
+    }
+}
+
+mod discord {
+    use super::*;
+
+    #[tokio::test]
+    async fn post_passes_with_mention_parse_in_any_order() {
+        let (harness, url) = harness_with_discord().await;
+        post_to_webhook(
+            &url,
+            json!({ "content": "<@&42> we are live", "allowed_mentions": { "parse": ["users", "roles"] } }),
+        )
+        .await;
+        let scenario = discord_scenario(json!([
+            { "do": { "forge_ready": { "within_ms": 1000 } }, "expect": [role_ping_post(1000)] }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(verdicts(&steps[0]), [Verdict::Passed], "{steps:#?}");
+    }
+
+    #[tokio::test]
+    async fn post_fails_on_other_mention_parse() {
+        let steps = run_users_only_post().await;
+
+        assert_eq!(
+            steps[0].expectations[0].verdict,
+            Verdict::Failed(FailureCause::NoDiscordPost { observed: 1 })
+        );
+    }
+
+    #[tokio::test]
+    async fn post_shows_arrived_post_as_evidence() {
+        let steps = run_users_only_post().await;
+
+        let evidence = &steps[0].expectations[0].evidence;
+        assert!(
+            matches!(evidence, forge_emulator::harness::run::Evidence::Discord(posts)
+                if posts[0].mention_parse() == Some(vec!["users".to_owned()])),
+            "{evidence:?}"
+        );
+    }
+}
+
+mod missing_fake {
+    use super::*;
+
+    #[rstest]
+    #[case::discord(
+        discord_scenario(json!([
+            { "do": { "forge_ready": { "within_ms": 1000 } }, "expect": [role_ping_post(50)] }
+        ])),
+        FailureCause::NoFakeDiscord,
+    )]
+    #[case::obs(
+        obs_scenario(
+            true,
+            json!([{
+                "do": { "forge_ready": { "within_ms": 1000 } },
+                "expect": [{ "obs_auth": { "accepted": true, "within_ms": 50 } }]
+            }]),
+        ),
+        FailureCause::NoFakeObs,
+    )]
+    #[tokio::test]
+    async fn fails_check_as_unrunnable(#[case] scenario: Scenario, #[case] cause: FailureCause) {
+        let harness = Harness::with(COOPERATIVE).start().await;
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(verdicts(&steps[0]), [Verdict::Failed(cause)]);
+    }
+}
+
+mod obs {
+    use super::*;
+
+    #[tokio::test]
+    async fn online_lets_retrying_client_identify() {
+        let harness = harness_with_obs(false).await;
+        let _forge = forge_obs_client(&harness, OBS_PASSWORD).await;
+        let scenario = obs_scenario(
+            false,
+            json!([
+                ready(),
+                {
+                    "do": { "obs_online": {} },
+                    "expect": [
+                        { "obs_auth": { "accepted": true, "within_ms": 10000 } },
+                        { "obs_request": { "request_type": "GetSceneList", "code": 100, "within_ms": 10000 } }
+                    ]
+                },
+                { "do": { "obs_identified": { "within_ms": 1000 } } }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            statuses(&steps),
+            [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn restart_is_followed_by_reidentify() {
+        let steps = run_obs_restart().await;
+
+        assert_eq!(
+            statuses(&steps),
+            [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn restart_reports_closed_sessions() {
+        let steps = run_obs_restart().await;
+
+        assert!(
+            matches!(
+                &steps[2].action,
+                Some(ActionReport::Done(ActionDetail::ObsRestarted {
+                    closed_sessions: 1
+                }))
+            ),
+            "{:?}",
+            steps[2].action
+        );
+    }
+
+    #[tokio::test]
+    async fn auth_rejected_passes_on_wrong_password() {
+        let harness = harness_with_obs(false).await;
+        let _forge = forge_obs_client(&harness, "not-the-password").await;
+        let scenario = obs_scenario(
+            false,
+            json!([
+                ready(),
+                {
+                    "do": { "obs_online": {} },
+                    "expect": [{ "obs_auth": { "accepted": false, "within_ms": 10000 } }]
+                }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(verdicts(&steps[1]), [Verdict::Passed], "{steps:#?}");
+    }
+}
+
+mod no_listener {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_obs_scene_switch() {
+        let harness = harness_with_obs(true).await;
+        let scenario = obs_scenario(
+            true,
+            json!([ready(), { "do": { "obs_scene_switch": { "scene": "BRB" } } }]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("no identified OBS session")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_vtube_hotkey() {
+        let harness = harness_with_vtube(true).await;
+        let scenario = vtube_scenario(
+            true,
+            json!([ready(), { "do": { "vtube_hotkey": { "hotkey": "Wave" } } }]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("no authenticated VTube Studio session")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_kick_chat() {
+        let harness = harness_with_kick().await;
+        let scenario = kick_scenario(json!([
+            ready(),
+            { "do": { "kick_chat": { "sender": { "user_id": 7, "username": "alice" }, "text": "hi" } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("no live Kick chat connection")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+}
+
+mod donations {
+    use super::*;
+
+    #[tokio::test]
+    async fn donatello_gift_is_listed_on_next_read() {
+        let harness = harness_with_donations().await;
+        let scenario = donation_scenario(json!([
+            ready(),
+            { "do": { "donatello_donation": { "id": "dl-1", "donor": "Olena", "amount": "150" } } }
+        ]));
+
+        harness.run(&scenario).await;
+
+        let page: Value = donatello_list(&harness).await.json().await.unwrap();
+        assert_eq!(page["content"][0]["pubId"], json!("dl-1"), "{page}");
+    }
+
+    #[tokio::test]
+    async fn monobank_top_up_lands_in_seeded_jar() {
+        let harness = harness_with_donations().await;
+        let scenario = donation_scenario(json!([
+            ready(),
+            { "do": { "monobank_top_up": { "id": "ml-1", "sender": "Taras", "amount_minor": 2500 } } }
+        ]));
+        let from = OffsetDateTime::now_utc().unix_timestamp() - 60;
+
+        harness.run(&scenario).await;
+
+        let fake = harness.monobank.as_ref().unwrap();
+        let to = OffsetDateTime::now_utc().unix_timestamp() + 60;
+        let items: Value = reqwest::Client::new()
+            .get(format!(
+                "{}/personal/statement/{JAR}/{from}/{to}",
+                fake.base_url()
+            ))
+            .header("X-Token", FAKE_MONOBANK_TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(items[0]["id"], json!("ml-1"), "{items}");
+    }
+
+    #[tokio::test]
+    async fn polled_fails_without_read_after_step_start() {
+        let harness = harness_with_donatello().await;
+        donatello_list(&harness).await;
+        let scenario = donatello_only_scenario(json!([
+            ready(),
+            { "do": { "donations_polled": { "within_ms": http_status::OK } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(statuses(&steps), [StepStatus::Passed, StepStatus::Failed]);
+    }
+
+    #[tokio::test]
+    async fn polled_passes_once_every_service_serves_list() {
+        let harness = harness_with_donatello().await;
+        let base_url = harness.donatello.as_ref().unwrap().base_url().to_owned();
+        let poller = tokio::spawn(async move {
+            loop {
+                let _ = reqwest::Client::new()
+                    .get(format!("{base_url}/donates?page=0&size=20"))
+                    .header("X-Token", FAKE_DONATELLO_TOKEN)
+                    .send()
+                    .await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let scenario = donatello_only_scenario(json!([
+            ready(),
+            { "do": { "donations_polled": { "within_ms": 5000 } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+        poller.abort();
+
+        assert_eq!(statuses(&steps), [StepStatus::Passed, StepStatus::Passed]);
+    }
+}
+
+mod forge_restart {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_on_attached_forge() {
+        let harness = harness_with_donations().await;
+        let scenario = donation_scenario(json!([
+            ready(),
+            { "do": { "forge_restart": { "within_ms": 1000 } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(
+                &steps[1].action,
+                Some(ActionReport::Failed { reason, .. }) if reason.contains("cannot be restarted")
+            ),
+            "{:?}",
+            steps[1].action
+        );
+    }
+}
+
+mod vtube {
+    use super::*;
+
+    #[tokio::test]
+    async fn online_lets_retrying_client_authenticate() {
+        let harness = harness_with_vtube(false).await;
+        let forge = forge_vtube_client(&harness, VTUBE_TOKEN).await;
+        let scenario = vtube_scenario(
+            false,
+            json!([
+                ready(),
+                {
+                    "do": { "vtube_online": {} },
+                    "expect": [
+                        { "vtube_auth": { "accepted": true, "within_ms": 10000 } },
+                        {
+                            "vtube_request": {
+                                "message_type": "EventSubscriptionRequest",
+                                "data": { "/eventName": { "equals": "ItemEvent" } },
+                                "succeeded": true,
+                                "within_ms": 10000
+                            }
+                        }
+                    ]
+                },
+                { "do": { "vtube_authenticated": { "within_ms": 1000 } } }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+        forge.shutdown().await;
+
+        assert_eq!(
+            statuses(&steps),
+            [StepStatus::Passed, StepStatus::Passed, StepStatus::Passed],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoked_token_satisfies_only_rejected_auth_check() {
+        let harness = harness_with_vtube(false).await;
+        let forge = forge_vtube_client(&harness, "a-revoked-token").await;
+        let scenario = vtube_scenario(
+            false,
+            json!([
+                ready(),
+                {
+                    "do": { "vtube_online": {} },
+                    "expect": [
+                        { "vtube_auth": { "accepted": false, "within_ms": 10000 } },
+                        { "vtube_auth": { "accepted": true, "within_ms": 50 } }
+                    ]
+                }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+        forge.shutdown().await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [
+                Verdict::Passed,
+                Verdict::Failed(FailureCause::NoVTubeAuth { sessions: 1 })
+            ],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn request_check_fails_on_error_id_never_answered() {
+        let harness = harness_with_vtube(true).await;
+        let forge = forge_vtube_client(&harness, VTUBE_TOKEN).await;
+        let poll = |within_ms: u64, answer: Value| {
+            let mut request =
+                json!({ "message_type": "ExpressionStateRequest", "within_ms": within_ms });
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(answer.as_object().unwrap().clone());
+            json!({ "vtube_request": request })
+        };
+        let scenario = vtube_scenario(
+            true,
+            json!([
+                ready(),
+                { "do": { "vtube_authenticated": { "within_ms": 10000 } } },
+                {
+                    "do": { "pause": { "ms": 10, "reason": "let the expression poll run" } },
+                    "expect": [poll(15000, json!({ "succeeded": true })), poll(50, json!({ "error_id": 601 }))]
+                }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+        forge.shutdown().await;
+
+        assert!(
+            matches!(
+                verdicts(&steps[2]).as_slice(),
+                [
+                    Verdict::Passed,
+                    Verdict::Failed(FailureCause::NoVTubeRequest { .. })
+                ]
+            ),
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn expression_change_passes_without_listening_session() {
+        let harness = harness_with_vtube(true).await;
+        let scenario = vtube_scenario(
+            true,
+            json!([
+                ready(),
+                { "do": { "vtube_expression": { "file": "Blush.exp3.json", "active": true } } }
+            ]),
+        );
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(
+                steps[1].action,
+                Some(ActionReport::Done(ActionDetail::VTubeStateChanged))
+            ),
+            "{steps:#?}"
+        );
+    }
+}
+
+mod kick {
+    use super::*;
+
+    #[tokio::test]
+    async fn reply_satisfies_request_checks() {
+        let harness = harness_with_kick().await;
+        let forge = forge_kick_echo(harness.kick.as_ref().unwrap()).await;
+        let scenario = kick_scenario(json!([
+            ready(),
+            { "do": { "kick_chat_joined": { "within_ms": 10000 } } },
+            {
+                "do": { "kick_chat": { "sender": { "user_id": 7, "username": "alice" }, "text": "hi" } },
+                "expect": [
+                    {
+                        "kick_request": {
+                            "method": "POST",
+                            "path": "/public/v1/chat",
+                            "body": { "/content": { "equals": "echo hi" } },
+                            "status": 200,
+                            "within_ms": 10000
+                        }
+                    },
+                    { "kick_request_count": { "path": "/public/v1/chat", "min": 1, "max": 1 } },
+                    { "kick_no_unexpected_requests": {} }
+                ]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+        forge.shutdown();
+
+        assert_eq!(
+            verdicts(&steps[2]),
+            [Verdict::Passed, Verdict::Passed, Verdict::Passed],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn channel_polled_passes_on_channel_read() {
+        let harness = harness_with_kick().await;
+        let fake = harness.kick.as_ref().unwrap();
+        let channel = forge_platform_kick::KickChannel::new(kick_api(&kick_endpoints(fake)));
+        let token = fake.access_token();
+        let poller = tokio::spawn(async move {
+            loop {
+                channel.get_channel(&token).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let scenario = kick_scenario(json!([
+            ready(),
+            { "do": { "kick_channel_polled": { "within_ms": 5000 } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+        poller.abort();
+
+        assert_eq!(steps[1].status, StepStatus::Passed, "{steps:#?}");
+    }
+
+    #[tokio::test]
+    async fn channel_polled_fails_without_channel_read() {
+        let harness = harness_with_kick().await;
+        let scenario = kick_scenario(json!([
+            ready(),
+            { "do": { "kick_channel_polled": { "within_ms": 100 } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("a Kick channel poll")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+}
+
+mod silent_forge {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_kick_request() {
+        let harness = harness_with_kick().await;
+        let scenario = kick_scenario(json!([
+            ready(),
+            {
+                "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
+                "expect": [
+                    { "kick_request": { "path": "/public/v1/chat", "within_ms": 100 } }
+                ]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::NoKickRequest { observed: 0 })],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_youtube_request() {
+        let harness = harness_with_youtube(true).await;
+        let scenario = youtube_scenario(json!([
+            ready(),
+            {
+                "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
+                "expect": [
+                    { "youtube_request": { "path": "/youtube/v3/liveChat/messages", "within_ms": 100 } }
+                ]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::NoYouTubeRequest {
+                observed: 0
+            })],
+            "{steps:#?}"
+        );
+    }
+}
+
+mod unmodeled_call {
+    use super::*;
+
+    #[tokio::test]
+    async fn fails_kick_no_unexpected_requests() {
+        let harness = harness_with_kick().await;
+        let fake = harness.kick.as_ref().unwrap();
+        let users = format!(
+            "{}/users",
+            kick_endpoints(fake).base_url(forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API)
+        );
+        reqwest::get(&users).await.unwrap();
+        let scenario = kick_scenario(json!([
+            ready(),
+            {
+                "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
+                "expect": [{ "kick_no_unexpected_requests": {} }]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::UnexpectedKickRequests {
+                count: 1
+            })],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn fails_youtube_no_unexpected_requests() {
+        let harness = harness_with_youtube(true).await;
+        let fake = harness.youtube.as_ref().unwrap();
+        reqwest::Client::new()
+            .put(format!(
+                "{}/videos",
+                youtube_endpoints(fake)
+                    .base_url(forge_platform_youtube::endpoint_surfaces::YOUTUBE_DATA_API)
+            ))
+            .bearer_auth(fake.access_token())
+            .send()
+            .await
+            .unwrap();
+        let scenario = youtube_scenario(json!([
+            ready(),
+            {
+                "do": { "pause": { "ms": 10, "reason": "give forge a moment" } },
+                "expect": [{ "youtube_no_unexpected_requests": {} }]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert_eq!(
+            verdicts(&steps[1]),
+            [Verdict::Failed(FailureCause::UnexpectedYouTubeRequests {
+                count: 1
+            })],
+            "{steps:#?}"
+        );
+    }
+}
+
+mod youtube {
+    use super::*;
+
+    #[tokio::test]
+    async fn reply_satisfies_request_checks() {
+        let harness = harness_with_youtube(true).await;
+        let forge = forge_youtube_echo(harness.youtube.as_ref().unwrap()).await;
+        let scenario = youtube_scenario(json!([
+            ready(),
+            { "do": { "youtube_chat_polled": { "within_ms": 10000 } } },
+            {
+                "do": {
+                    "youtube_chat": {
+                        "author": { "channel_id": "UCaliceViewer00000000001", "display_name": "Alice" },
+                        "text": "!hi"
+                    }
+                },
+                "expect": [
+                    {
+                        "youtube_request": {
+                            "method": "POST",
+                            "path": "/youtube/v3/liveChat/messages",
+                            "body": { "/snippet/textMessageDetails/messageText": { "equals": "echo !hi" } },
+                            "status": 200,
+                            "within_ms": 10000
+                        }
+                    },
+                    { "youtube_request_count": { "method": "POST", "path": "/youtube/v3/liveChat/messages", "min": 1, "max": 1 } },
+                    { "youtube_no_unexpected_requests": {} }
+                ]
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+        drop(forge);
+
+        assert_eq!(
+            verdicts(&steps[2]),
+            [Verdict::Passed, Verdict::Passed, Verdict::Passed],
+            "{steps:#?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_polled_fails_naming_build_time_client() {
+        let harness = harness_with_youtube(true).await;
+        let scenario = youtube_scenario(json!([
+            ready(),
+            { "do": { "youtube_chat_polled": { "within_ms": 100 } } }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("FORGE_YOUTUBE_CLIENT_ID")),
+            "{:?}",
+            steps[1].action
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_fails_while_broadcast_offline() {
+        let harness = harness_with_youtube(false).await;
+        let scenario = youtube_scenario(json!([
+            ready(),
+            {
+                "do": {
+                    "youtube_chat": {
+                        "author": { "channel_id": "UCaliceViewer00000000001", "display_name": "Alice" },
+                        "text": "hi"
+                    }
+                }
+            }
+        ]));
+
+        let steps = harness.run(&scenario).await;
+
+        assert!(
+            matches!(&steps[1].action, Some(ActionReport::Failed { reason, .. })
+                if reason.contains("is not live")),
+            "{:?}",
+            steps[1].action
+        );
+    }
 }

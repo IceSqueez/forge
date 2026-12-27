@@ -10,8 +10,7 @@ const WAIT: Duration = Duration::from_secs(30);
 const POLL_STEP: Duration = Duration::from_millis(10);
 const BROADCASTER: &str = "12826";
 
-#[tokio::test]
-async fn forge_loads_an_empty_emote_catalog_from_the_fake_providers() {
+async fn followed_until_shown() -> (FakeEmotes, bool) {
     let fake = FakeEmotes::start().await.unwrap();
     let emotes = ChannelEmotes::new(&endpoints_from(&fake.endpoint_overrides())).unwrap();
     let follower = tokio::spawn(emotes.follow(BROADCASTER.to_owned()));
@@ -27,30 +26,47 @@ async fn forge_loads_an_empty_emote_catalog_from_the_fake_providers() {
     .await
     .unwrap();
     follower.abort();
+    (fake, catalog.is_empty())
+}
 
-    assert!(catalog.is_empty());
-    let mut answered: Vec<(String, u16)> = fake
-        .requests()
-        .into_iter()
-        .map(|request| (request.path, request.status))
-        .collect();
-    answered.sort();
-    assert_eq!(
-        answered,
-        [
-            ("/7tv/v3/emote-sets/global".to_owned(), http_status::OK),
-            (
-                "/7tv/v3/users/twitch/12826".to_owned(),
-                http_status::NOT_FOUND
-            ),
-            ("/bttv/3/cached/emotes/global".to_owned(), http_status::OK),
-            (
-                "/bttv/3/cached/users/twitch/12826".to_owned(),
-                http_status::NOT_FOUND
-            ),
-            ("/ffz/v1/room/id/12826".to_owned(), http_status::NOT_FOUND),
-            ("/ffz/v1/set/global".to_owned(), http_status::OK),
-        ]
-    );
-    fake.shutdown().await;
+mod forge_catalog {
+    use super::*;
+
+    #[tokio::test]
+    async fn loads_empty_from_fake_providers() {
+        let (fake, empty) = followed_until_shown().await;
+
+        assert!(empty);
+        fake.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn fake_answers_each_provider_path() {
+        let (fake, _) = followed_until_shown().await;
+
+        let mut answered: Vec<(String, u16)> = fake
+            .requests()
+            .into_iter()
+            .map(|request| (request.path, request.status))
+            .collect();
+        answered.sort();
+        assert_eq!(
+            answered,
+            [
+                ("/7tv/v3/emote-sets/global".to_owned(), http_status::OK),
+                (
+                    "/7tv/v3/users/twitch/12826".to_owned(),
+                    http_status::NOT_FOUND
+                ),
+                ("/bttv/3/cached/emotes/global".to_owned(), http_status::OK),
+                (
+                    "/bttv/3/cached/users/twitch/12826".to_owned(),
+                    http_status::NOT_FOUND
+                ),
+                ("/ffz/v1/room/id/12826".to_owned(), http_status::NOT_FOUND),
+                ("/ffz/v1/set/global".to_owned(), http_status::OK),
+            ]
+        );
+        fake.shutdown().await;
+    }
 }

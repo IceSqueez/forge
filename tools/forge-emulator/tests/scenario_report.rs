@@ -21,6 +21,7 @@ use forge_emulator::harness::scenario::Scenario;
 use forge_emulator::vocabulary::REDACTED;
 use forge_events::{Event, EventSource};
 use forge_types::{DataOrigin, EventId};
+use rstest::rstest;
 use serde_json::{Value, json};
 use time::macros::datetime;
 
@@ -269,7 +270,6 @@ fn log_record(fields: &[(&str, &str)]) -> LogRecord {
 }
 
 struct Case {
-    label: &'static str,
     step: usize,
     expectation: usize,
     cause: FailureCause,
@@ -280,54 +280,99 @@ struct Case {
     details: Vec<&'static str>,
 }
 
-fn assert_cases(cases: Vec<Case>) {
-    let scenario = scenario();
-    for case in cases {
-        let steps = one_failure(
-            &scenario,
-            case.step,
-            case.expectation,
-            case.cause,
-            case.evidence,
-        );
-        let bug = only_bug(&scenario, &outcome(&scenario, steps));
-        assert_eq!(bug.step, Some(case.step), "{}", case.label);
-        assert_eq!(bug.expectation, Some(case.expectation), "{}", case.label);
-        assert_eq!(bug.title, case.title, "{}", case.label);
-        assert_eq!(bug.expected, case.expected, "{}", case.label);
-        assert_eq!(bug.actual, case.actual, "{}", case.label);
-        assert_eq!(bug.details, case.details, "{}", case.label);
-    }
-}
-
-#[test]
-fn chat_expectation_failure_tells_the_viewer_story_and_pins_the_matcher() {
+fn assert_case(case: Case) {
     let scenario = scenario();
     let steps = one_failure(
         &scenario,
-        STEP_CHAT,
-        EXPECT_CHAT,
-        FailureCause::NotObserved {
-            needed: 1,
-            observed: 0,
-        },
-        Evidence::Events(EventEvidence::default()),
+        case.step,
+        case.expectation,
+        case.cause,
+        case.evidence,
     );
     let bug = only_bug(&scenario, &outcome(&scenario, steps));
-    assert_eq!(bug.story, ALICE);
     assert_eq!(
-        bug.matcher.as_deref(),
-        Some(
-            r#"{"event":{"name":"chat","source":"twitch","kind":"chat.message","payload":{"/message":{"equals":"!ping"},"/user/login":{"equals":"alice"}},"count":{"at_least":1},"within_ms":2000}}"#
+        (
+            bug.step,
+            bug.expectation,
+            bug.title.as_str(),
+            bug.expected.as_str(),
+            bug.actual.as_str(),
+            bug.details
+        ),
+        (
+            Some(case.step),
+            Some(case.expectation),
+            case.title,
+            case.expected,
+            case.actual,
+            case.details
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
         )
     );
 }
 
-#[test]
-fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
-    assert_cases(vec![
-        Case {
-            label: "not observed, one late match, two near misses",
+const SUBSCRIPTIONS: &str = "/helix/eventsub/subscriptions";
+
+fn chat_cause() -> JournaledEvent {
+    at(1000, chat_event(CHAT_ID, "!ping"))
+}
+
+fn command_link() -> JournaledEvent {
+    at(
+        1010,
+        caused(
+            event(
+                COMMAND_ID,
+                EventSource::Core,
+                "command.matched",
+                json!({ "command": "!ping" }),
+            ),
+            CHAT_ID,
+        ),
+    )
+}
+
+mod bug {
+    use super::*;
+
+    fn chat_bug() -> BugEntry {
+        let scenario = scenario();
+        let steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_CHAT,
+            FailureCause::NotObserved {
+                needed: 1,
+                observed: 0,
+            },
+            Evidence::Events(EventEvidence::default()),
+        );
+        only_bug(&scenario, &outcome(&scenario, steps))
+    }
+
+    #[test]
+    fn tells_viewer_story() {
+        assert_eq!(chat_bug().story, ALICE);
+    }
+
+    #[test]
+    fn pins_matcher() {
+        assert_eq!(
+            chat_bug().matcher.as_deref(),
+            Some(
+                r#"{"event":{"name":"chat","source":"twitch","kind":"chat.message","payload":{"/message":{"equals":"!ping"},"/user/login":{"equals":"alice"}},"count":{"at_least":1},"within_ms":2000}}"#
+            )
+        );
+    }
+}
+
+mod event_bug {
+    use super::*;
+
+    #[rstest]
+    #[case::late_match_with_near_misses(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CHAT,
             cause: FailureCause::NotObserved {
@@ -364,9 +409,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
                 "1 matching event arrived after the deadline, the first at +2350 ms, 250 ms late",
                 "closest near miss: `chat.message` at +1200 ms differs at `/message` (wanted equals \"!ping\", got \"!pong\") (1 other `chat.message` event(s) also missed)",
             ],
-        },
-        Case {
-            label: "not observed, nothing of the kind at all",
+        })]
+    #[case::nothing_of_kind(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CHAT,
             cause: FailureCause::NotObserved {
@@ -378,9 +422,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
             expected: "forge publishes `chat.message` from twitch for this message where `/user/login` equals \"alice\" within 2s",
             actual: "forge published no matching `chat.message` within 2s",
             details: vec!["no `chat.message` event arrived at all"],
-        },
-        Case {
-            label: "near miss on source",
+        })]
+    #[case::near_miss_on_source(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CHAT,
             cause: FailureCause::NotObserved {
@@ -408,9 +451,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
             details: vec![
                 "closest near miss: `chat.message` at +800 ms differs at source (wanted twitch, got youtube)",
             ],
-        },
-        Case {
-            label: "wrong count in a crowd",
+        })]
+    #[case::wrong_count_in_crowd(Case {
             step: STEP_CROWD,
             expectation: EXPECT_CHAT,
             cause: FailureCause::WrongCount {
@@ -439,9 +481,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
             expected: "action `Dice` starts exactly 4 times within 3s",
             actual: "forge published 5 matching `action.start` for `Dice` within 3s, expected exactly 4",
             details: vec!["matches arrived at +100 ms, +200 ms, +300 ms, +400 ms, +500 ms, 1 more"],
-        },
-        Case {
-            label: "present when it must be absent",
+        })]
+    #[case::present_when_absent_expected(Case {
             step: STEP_CHAT,
             expectation: EXPECT_NOT_BLOCKED,
             cause: FailureCause::Present { observed: 1 },
@@ -462,9 +503,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
             expected: "forge publishes no `trigger.blocked` within 2s",
             actual: "forge published at least 1 event matching `trigger.blocked` within 2s",
             details: vec!["they arrived at +900 ms"],
-        },
-        Case {
-            label: "stream gap",
+        })]
+    #[case::stream_gap(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CHAT,
             cause: FailureCause::StreamGap {
@@ -495,9 +535,8 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
                 "at +700 ms the server reported 3 events dropped",
                 "at +750 ms an undecodable frame (expected value): `not json`",
             ],
-        },
-        Case {
-            label: "stream closed",
+        })]
+    #[case::stream_closed(Case {
             step: STEP_CHAT,
             expectation: EXPECT_STARTED,
             cause: FailureCause::StreamClosed,
@@ -506,44 +545,32 @@ fn event_stream_failures_spell_out_counts_near_misses_and_gaps() {
             expected: "action `Ping` starts exactly once within 2s",
             actual: "the control connection closed before the window ended, after 0 matching event(s)",
             details: Vec::new(),
-        },
-    ]);
+        })]
+    fn describes(#[case] case: Case) {
+        assert_case(case);
+    }
 }
 
-#[test]
-fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
-    let chat = at(1000, chat_event(CHAT_ID, "!ping"));
-    let command = at(
-        1010,
-        caused(
-            event(
-                COMMAND_ID,
-                EventSource::Core,
-                "command.matched",
-                json!({ "command": "!ping" }),
-            ),
-            CHAT_ID,
-        ),
-    );
-    assert_cases(vec![
-        Case {
-            label: "unresolved name",
+mod causation_bug {
+    use super::*;
+
+    #[rstest]
+    #[case::unresolved_name(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CAUSED,
             cause: FailureCause::UnresolvedName {
                 name: "started".to_owned(),
             },
             evidence: Evidence::Causation(CausationEvidence {
-                cause: Some(chat.clone()),
+                cause: Some(chat_cause()),
                 ..CausationEvidence::default()
             }),
             title: "No event named `started` to check causation",
             expected: "the event named `started` is directly caused by the event named `chat`",
             actual: "no event was recorded under the name `started`: the expectation naming it did not pass, or it allows more than one match",
             details: Vec::new(),
-        },
-        Case {
-            label: "caused by an intermediate event",
+        })]
+    #[case::intermediate_cause(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CAUSED,
             cause: FailureCause::WrongCause {
@@ -558,8 +585,8 @@ fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
                         COMMAND_ID,
                     ),
                 )),
-                cause: Some(chat.clone()),
-                chain: vec![command.clone(), chat.clone()],
+                cause: Some(chat_cause()),
+                chain: vec![command_link(), chat_cause()],
             }),
             title: "`started` not caused by `chat`",
             expected: "the event named `started` is directly caused by the event named `chat`",
@@ -567,9 +594,8 @@ fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
             details: vec![
                 "observed ancestry, nearest first: `action.start` `01J8ZQ0000000000000000STRT` <- `command.matched` `01J8ZQ00000000000000000CMD` <- `chat.message` `01J8ZQ0000000000000000CHAT`",
             ],
-        },
-        Case {
-            label: "caused by an event the run never subscribed to",
+        })]
+    #[case::unsubscribed_cause(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CAUSED,
             cause: FailureCause::WrongCause {
@@ -584,7 +610,7 @@ fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
                         COMMAND_ID,
                     ),
                 )),
-                cause: Some(chat.clone()),
+                cause: Some(chat_cause()),
                 chain: Vec::new(),
             }),
             title: "`started` not caused by `chat`",
@@ -593,9 +619,8 @@ fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
             details: vec![
                 "its cause is not among the events this run subscribed to, so the ancestry is unknown",
             ],
-        },
-        Case {
-            label: "no cause at all",
+        })]
+    #[case::no_cause(Case {
             step: STEP_CHAT,
             expectation: EXPECT_CAUSED,
             cause: FailureCause::WrongCause {
@@ -607,23 +632,24 @@ fn causation_failures_name_the_actual_cause_and_the_observed_ancestry() {
                     1020,
                     event(START_ID, EventSource::Core, "action.start", json!({})),
                 )),
-                cause: Some(chat),
+                cause: Some(chat_cause()),
                 chain: Vec::new(),
             }),
             title: "`started` not caused by `chat`",
             expected: "the event named `started` is directly caused by the event named `chat`",
             actual: "`started` (`action.start` `01J8ZQ0000000000000000STRT`) carries no cause; expected `chat` (`01J8ZQ0000000000000000CHAT`)",
             details: Vec::new(),
-        },
-    ]);
+        })]
+    fn describes(#[case] case: Case) {
+        assert_case(case);
+    }
 }
 
-#[test]
-fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
-    let subscriptions = "/helix/eventsub/subscriptions";
-    assert_cases(vec![
-        Case {
-            label: "no subscription",
+mod ledger_bug {
+    use super::*;
+
+    #[rstest]
+    #[case::no_subscription(Case {
             step: STEP_CHAT,
             expectation: EXPECT_SUBSCRIPTION,
             cause: FailureCause::NoSubscription,
@@ -631,19 +657,19 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
                 requests: vec![
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::CONFLICT,
                         CredentialCheck::Accepted,
                     ),
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::UNAUTHORIZED,
                         CredentialCheck::WrongBearer,
                     ),
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::UNAUTHORIZED,
                         CredentialCheck::MissingBearer,
                     ),
@@ -672,9 +698,8 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
                 "subscription-creation requests: 3, answered 401 (2), 409 (1)",
                 "2 requests failed the fake's credential check",
             ],
-        },
-        Case {
-            label: "unmodeled requests",
+        })]
+    #[case::unmodeled_requests(Case {
             step: STEP_CHAT,
             expectation: EXPECT_NO_UNMODELED,
             cause: FailureCause::UnexpectedRequests { count: 2 },
@@ -709,9 +734,8 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
                 "`GET /helix/moderation/banned?broadcaster_id=100000001` answered 404",
                 "`DELETE /helix/chat/messages` answered 404 (no client id)",
             ],
-        },
-        Case {
-            label: "request count above the maximum",
+        })]
+    #[case::request_count_above_maximum(Case {
             step: STEP_CHAT,
             expectation: EXPECT_SUBSCRIPTION_COUNT,
             cause: FailureCause::RequestCountOutOfRange {
@@ -723,19 +747,19 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
                 requests: vec![
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::ACCEPTED,
                         CredentialCheck::Accepted,
                     ),
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::CONFLICT,
                         CredentialCheck::Accepted,
                     ),
                     request(
                         "POST",
-                        subscriptions,
+                        SUBSCRIPTIONS,
                         http_status::CONFLICT,
                         CredentialCheck::Accepted,
                     ),
@@ -746,9 +770,8 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
             expected: "forge sends between 1 and 2 `POST /helix/eventsub/subscriptions` request(s) over the whole run so far",
             actual: "forge sent 3 `POST /helix/eventsub/subscriptions` request(s), allowed between 1 and 2",
             details: vec!["answered 202 (1), 409 (2)"],
-        },
-        Case {
-            label: "no fake Twitch",
+        })]
+    #[case::no_fake_twitch(Case {
             step: STEP_CHAT,
             expectation: EXPECT_NO_UNMODELED,
             cause: FailureCause::NoFakeTwitch,
@@ -757,15 +780,17 @@ fn fake_twitch_ledger_failures_summarise_sessions_requests_and_statuses() {
             expected: "forge sends the fake Twitch only requests it models, over the whole run so far",
             actual: "the run has no fake Twitch (the scenario needs both `fixture.twitch` and `fakes.twitch`), so the check could not run",
             details: Vec::new(),
-        },
-    ]);
+        })]
+    fn describes(#[case] case: Case) {
+        assert_case(case);
+    }
 }
 
-#[test]
-fn log_failures_show_the_closest_line_or_the_files_read() {
-    assert_cases(vec![
-        Case {
-            label: "closest line differs",
+mod log_bug {
+    use super::*;
+
+    #[rstest]
+    #[case::closest_line_differs(Case {
             step: STEP_CHAT,
             expectation: EXPECT_LOG,
             cause: FailureCause::NoLogLine,
@@ -780,9 +805,8 @@ fn log_failures_show_the_closest_line_or_the_files_read() {
             details: vec![
                 "closest line on `forge::trigger` differs at `reason` (wanted \"permission\", got \"cooldown\") (1 other line(s) on the target also missed)",
             ],
-        },
-        Case {
-            label: "nothing on the target",
+        })]
+    #[case::nothing_on_target(Case {
             step: STEP_CHAT,
             expectation: EXPECT_LOG,
             cause: FailureCause::NoLogLine,
@@ -797,9 +821,8 @@ fn log_failures_show_the_closest_line_or_the_files_read() {
             details: vec![
                 "forge logged nothing on `forge::trigger` in the window; files read: `forge.log.2026-09-13`",
             ],
-        },
-        Case {
-            label: "log unreadable",
+        })]
+    #[case::log_unreadable(Case {
             step: STEP_CHAT,
             expectation: EXPECT_LOG,
             cause: FailureCause::LogUnreadable {
@@ -810,51 +833,59 @@ fn log_failures_show_the_closest_line_or_the_files_read() {
             expected: "forge logs a line on target `forge::trigger` with `reason` = \"permission\" within 500 ms",
             actual: "forge's log could not be read: Permission denied (os error 13)",
             details: Vec::new(),
-        },
-    ]);
+        })]
+    fn describes(#[case] case: Case) {
+        assert_case(case);
+    }
 }
 
-#[test]
-fn a_failed_step_action_becomes_a_bug_told_from_that_step_actor() {
-    let scenario = scenario();
-    for (step, story, title, expected) in [
-        (
-            STEP_SUBSCRIBED,
-            "As the streamer I connect forge to Twitch and wait up to 5s for its `channel.chat.message` subscription(s)",
-            "Twitch subscriptions not established",
-            "forge holds a live EventSub subscription of each type `channel.chat.message` within 5s",
-        ),
-        (
-            STEP_CHAT,
-            ALICE,
-            "Chat message not delivered to forge",
-            "the fake Twitch delivers the message to forge's EventSub session",
-        ),
-        (
-            STEP_CROWD,
-            "As a crowd of 4 Twitch viewers I send 8 messages in chat, 4 of them commands (`!dice`), 50 ms apart",
-            "Crowd not delivered to forge",
-            "the fake Twitch delivers all 8 messages to forge's EventSub session",
-        ),
-        (
-            STEP_RUN_ACTION,
-            "As the streamer I run action `Ping` with arguments `{\"x\":1}`",
-            "Action `Ping` could not be run",
-            "forge accepts the request to run action `Ping`",
-        ),
-        (
-            STEP_RECONNECT,
-            "As Twitch I ask forge to reconnect its EventSub session and wait up to 4s for the successor",
-            "forge did not reconnect its EventSub session",
-            "forge opens a successor EventSub session within 4s",
-        ),
-        (
-            STEP_SET_GLOBAL,
-            "As the streamer I set persisted global `mood` to `\"calm\"`",
-            "Global `mood` could not be set",
-            "forge accepts setting global `mood`",
-        ),
-    ] {
+mod action_bug {
+    use super::*;
+
+    #[rstest]
+    #[case::subscribed(
+        STEP_SUBSCRIBED,
+        "As the streamer I connect forge to Twitch and wait up to 5s for its `channel.chat.message` subscription(s)",
+        "Twitch subscriptions not established",
+        "forge holds a live EventSub subscription of each type `channel.chat.message` within 5s"
+    )]
+    #[case::chat(
+        STEP_CHAT,
+        ALICE,
+        "Chat message not delivered to forge",
+        "the fake Twitch delivers the message to forge's EventSub session"
+    )]
+    #[case::crowd(
+        STEP_CROWD,
+        "As a crowd of 4 Twitch viewers I send 8 messages in chat, 4 of them commands (`!dice`), 50 ms apart",
+        "Crowd not delivered to forge",
+        "the fake Twitch delivers all 8 messages to forge's EventSub session"
+    )]
+    #[case::run_action(
+        STEP_RUN_ACTION,
+        "As the streamer I run action `Ping` with arguments `{\"x\":1}`",
+        "Action `Ping` could not be run",
+        "forge accepts the request to run action `Ping`"
+    )]
+    #[case::reconnect(
+        STEP_RECONNECT,
+        "As Twitch I ask forge to reconnect its EventSub session and wait up to 4s for the successor",
+        "forge did not reconnect its EventSub session",
+        "forge opens a successor EventSub session within 4s"
+    )]
+    #[case::set_global(
+        STEP_SET_GLOBAL,
+        "As the streamer I set persisted global `mood` to `\"calm\"`",
+        "Global `mood` could not be set",
+        "forge accepts setting global `mood`"
+    )]
+    fn tells_story_of_failed_step(
+        #[case] step: usize,
+        #[case] story: &str,
+        #[case] title: &str,
+        #[case] expected: &str,
+    ) {
+        let scenario = scenario();
         let mut steps = all_passed(&scenario);
         steps[step].status = StepStatus::Failed;
         steps[step].action = Some(ActionReport::Failed {
@@ -864,102 +895,118 @@ fn a_failed_step_action_becomes_a_bug_told_from_that_step_actor() {
         for expectation in &mut steps[step].expectations {
             expectation.verdict = Verdict::NotEvaluated;
         }
+
         let bug = only_bug(&scenario, &outcome(&scenario, steps));
+
         assert_eq!(
-            (bug.step, bug.expectation),
-            (Some(step), None),
-            "step {step}"
-        );
-        assert_eq!(bug.story, story, "step {step}");
-        assert_eq!(bug.title, title, "step {step}");
-        assert_eq!(bug.expected, expected, "step {step}");
-        assert_eq!(
-            bug.actual, "timed out waiting for a successor EventSub session",
-            "step {step}"
+            (
+                bug.step,
+                bug.expectation,
+                bug.story.as_str(),
+                bug.title.as_str(),
+                bug.expected.as_str(),
+                bug.actual.as_str()
+            ),
+            (
+                Some(step),
+                None,
+                story,
+                title,
+                expected,
+                "timed out waiting for a successor EventSub session"
+            )
         );
     }
 }
 
-#[test]
-fn forge_exiting_during_an_otherwise_passing_run_is_its_own_bug() {
-    let scenario = scenario();
-    let mut outcome = outcome(&scenario, all_passed(&scenario));
-    outcome.verdict = ScenarioVerdict::Failed;
-    let forge = outcome.forge.as_mut().unwrap();
-    forge.exited_during_run = true;
-    forge.exit = Some(ForgeExit {
-        status: "signal: 11 (SIGSEGV)".to_owned(),
-        code: None,
-        forced: false,
-    });
+mod forge_exit {
+    use super::*;
 
-    assert_eq!(
-        bug_entries(&scenario, &outcome),
-        [BugEntry {
-            step: None,
-            expectation: None,
-            title: "forge exited during the run".to_owned(),
-            story: "As the streamer I run scenario `ping reaches forge` with forge open".to_owned(),
-            expected: "forge keeps running until the emulator shuts it down".to_owned(),
-            matcher: None,
-            actual: "forge exited on its own during the run (signal: 11 (SIGSEGV))".to_owned(),
-            details: Vec::new(),
-        }]
-    );
+    #[test]
+    fn files_own_bug_in_passing_run() {
+        let scenario = scenario();
+        let mut outcome = outcome(&scenario, all_passed(&scenario));
+        outcome.verdict = ScenarioVerdict::Failed;
+        let forge = outcome.forge.as_mut().unwrap();
+        forge.exited_during_run = true;
+        forge.exit = Some(ForgeExit {
+            status: "signal: 11 (SIGSEGV)".to_owned(),
+            code: None,
+            forced: false,
+        });
+
+        assert_eq!(
+            bug_entries(&scenario, &outcome),
+            [BugEntry {
+                step: None,
+                expectation: None,
+                title: "forge exited during the run".to_owned(),
+                story: "As the streamer I run scenario `ping reaches forge` with forge open"
+                    .to_owned(),
+                expected: "forge keeps running until the emulator shuts it down".to_owned(),
+                matcher: None,
+                actual: "forge exited on its own during the run (signal: 11 (SIGSEGV))".to_owned(),
+                details: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn is_noted_on_bugs_in_failing_run() {
+        let scenario = scenario();
+        let steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_CHAT,
+            FailureCause::StreamClosed,
+            Evidence::Events(EventEvidence::default()),
+        );
+        let mut outcome = outcome(&scenario, steps);
+        let forge = outcome.forge.as_mut().unwrap();
+        forge.exited_during_run = true;
+        forge.exit = Some(ForgeExit {
+            status: "exit status: 101".to_owned(),
+            code: Some(101),
+            forced: false,
+        });
+
+        let bug = only_bug(&scenario, &outcome);
+        assert_eq!(
+            bug.details,
+            ["forge exited on its own during the run (exit status: 101)"]
+        );
+    }
 }
 
-#[test]
-fn forge_exiting_during_a_failing_run_is_noted_on_every_bug_instead() {
-    let scenario = scenario();
-    let steps = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_CHAT,
-        FailureCause::StreamClosed,
-        Evidence::Events(EventEvidence::default()),
-    );
-    let mut outcome = outcome(&scenario, steps);
-    let forge = outcome.forge.as_mut().unwrap();
-    forge.exited_during_run = true;
-    forge.exit = Some(ForgeExit {
-        status: "exit status: 101".to_owned(),
-        code: Some(101),
-        forced: false,
-    });
+mod failed {
+    use super::*;
 
-    let bug = only_bug(&scenario, &outcome);
-    assert_eq!(
-        bug.details,
-        ["forge exited on its own during the run (exit status: 101)"]
-    );
-}
-
-#[test]
-fn failed_run_renders_each_bug_as_story_expected_actual_with_evidence() {
-    let scenario = scenario();
-    let steps = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_CHAT,
-        FailureCause::NotObserved {
-            needed: 1,
-            observed: 0,
-        },
-        Evidence::Events(EventEvidence {
-            near_misses: vec![NearMiss {
-                event: at(1200, chat_event(START_ID, "!pong")),
-                mismatched: vec!["/message".to_owned()],
-            }],
-            ..EventEvidence::default()
-        }),
-    );
-    let report = RunReport::new(context(), &scenario, &outcome(&scenario, steps)).unwrap();
-    let markdown = report.to_markdown();
-    let start = markdown.find("### Bug 1").unwrap();
-    let end = markdown.find("## forge output").unwrap();
-    assert_eq!(
-        &markdown[start..end],
-        r#"### Bug 1: No `chat.message` after chat message "!ping"
+    #[test]
+    fn renders_bug_story_with_evidence() {
+        let scenario = scenario();
+        let steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_CHAT,
+            FailureCause::NotObserved {
+                needed: 1,
+                observed: 0,
+            },
+            Evidence::Events(EventEvidence {
+                near_misses: vec![NearMiss {
+                    event: at(1200, chat_event(START_ID, "!pong")),
+                    mismatched: vec!["/message".to_owned()],
+                }],
+                ..EventEvidence::default()
+            }),
+        );
+        let report = RunReport::new(context(), &scenario, &outcome(&scenario, steps)).unwrap();
+        let markdown = report.to_markdown();
+        let start = markdown.find("### Bug 1").unwrap();
+        let end = markdown.find("## forge output").unwrap();
+        assert_eq!(
+            &markdown[start..end],
+            r#"### Bug 1: No `chat.message` after chat message "!ping"
 
 As a Twitch viewer `alice` (shown as `Alice Doe`) with badges moderator, subscriber (12 months) I send "!ping" in chat.
 
@@ -982,127 +1029,169 @@ Matcher (step 2, expectation 0):
 - forge stderr and log tails: see [forge output](#forge-output)
 
 "#
-    );
-}
-
-#[test]
-fn passed_run_report_is_a_summary_without_bugs_or_forge_output() {
-    let scenario = scenario();
-    let report = RunReport::new(
-        context(),
-        &scenario,
-        &outcome(&scenario, all_passed(&scenario)),
-    )
-    .unwrap();
-    let markdown = report.to_markdown();
-
-    assert!(markdown.starts_with("# Scenario `ping reaches forge`: passed\n\n> A viewer command runs its action exactly once.\n"), "{markdown}");
-    assert!(
-        markdown.contains("| forge | version `0.5.1`, pid 4242, 1 launch attempt |"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("| 2 | `chat` | passed | +200 ms | +205 ms | 8/8 passed |"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains(
-            "```sh\nforge-emulator scenario run /home/qa/scenarios/ping.json --forge /home/qa/forge/target/debug/forge\n```"
-        ),
-        "{markdown}"
-    );
-    assert!(!markdown.contains("## Bugs"), "{markdown}");
-    assert!(!markdown.contains("## forge output"), "{markdown}");
-}
-
-#[test]
-fn interrupted_run_report_judges_nothing_a_bug() {
-    let scenario = scenario();
-    let mut steps = all_passed(&scenario);
-    steps[STEP_CHAT].status = StepStatus::Interrupted;
-    for expectation in &mut steps[STEP_CHAT].expectations {
-        expectation.verdict = Verdict::NotEvaluated;
+        );
     }
-    let mut outcome = outcome(&scenario, steps);
-    outcome.verdict = ScenarioVerdict::Interrupted;
-    let report = RunReport::new(context(), &scenario, &outcome).unwrap();
-
-    assert!(report.bugs.is_empty(), "{:#?}", report.bugs);
-    assert!(
-        report
-            .to_markdown()
-            .contains("The run was interrupted, so nothing was judged a bug."),
-        "{}",
-        report.to_markdown()
-    );
 }
 
-#[test]
-fn verdict_line_names_the_scenario_and_counts_bugs() {
-    let scenario = scenario();
-    let failing = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_CHAT,
-        FailureCause::StreamClosed,
-        Evidence::None,
-    );
-    let mut interrupted = outcome(&scenario, all_passed(&scenario));
-    interrupted.verdict = ScenarioVerdict::Interrupted;
-    for (outcome, expected) in [
-        (
-            outcome(&scenario, all_passed(&scenario)),
-            "scenario `ping reaches forge`: passed",
-        ),
-        (
-            outcome(&scenario, failing),
-            "scenario `ping reaches forge`: FAILED, 1 bug",
-        ),
-        (interrupted, "scenario `ping reaches forge`: interrupted"),
-    ] {
-        let report = RunReport::new(context(), &scenario, &outcome).unwrap();
+mod passed {
+    use super::*;
+
+    fn passed_markdown() -> String {
+        let scenario = scenario();
+        RunReport::new(
+            context(),
+            &scenario,
+            &outcome(&scenario, all_passed(&scenario)),
+        )
+        .unwrap()
+        .to_markdown()
+    }
+
+    #[test]
+    fn opens_with_verdict_heading_over_purpose() {
+        let markdown = passed_markdown();
+        assert!(
+            markdown.starts_with("# Scenario `ping reaches forge`: passed\n\n> A viewer command runs its action exactly once.\n"),
+            "{markdown}"
+        );
+    }
+
+    #[rstest]
+    #[case::forge_row("| forge | version `0.5.1`, pid 4242, 1 launch attempt |")]
+    #[case::step_row("| 2 | `chat` | passed | +200 ms | +205 ms | 8/8 passed |")]
+    #[case::repro_command(
+        "```sh\nforge-emulator scenario run /home/qa/scenarios/ping.json --forge /home/qa/forge/target/debug/forge\n```"
+    )]
+    fn renders_summary_line(#[case] line: &str) {
+        let markdown = passed_markdown();
+        assert!(markdown.contains(line), "{markdown}");
+    }
+
+    #[rstest]
+    #[case::bugs("## Bugs")]
+    #[case::forge_output("## forge output")]
+    fn omits_section(#[case] heading: &str) {
+        let markdown = passed_markdown();
+        assert!(!markdown.contains(heading), "{markdown}");
+    }
+}
+
+mod interrupted {
+    use super::*;
+
+    fn interrupted_report() -> RunReport {
+        let scenario = scenario();
+        let mut steps = all_passed(&scenario);
+        steps[STEP_CHAT].status = StepStatus::Interrupted;
+        for expectation in &mut steps[STEP_CHAT].expectations {
+            expectation.verdict = Verdict::NotEvaluated;
+        }
+        let mut outcome = outcome(&scenario, steps);
+        outcome.verdict = ScenarioVerdict::Interrupted;
+        RunReport::new(context(), &scenario, &outcome).unwrap()
+    }
+
+    #[test]
+    fn files_no_bugs() {
+        let report = interrupted_report();
+        assert!(report.bugs.is_empty(), "{:#?}", report.bugs);
+    }
+
+    #[test]
+    fn renders_interrupted_note() {
+        let markdown = interrupted_report().to_markdown();
+        assert!(
+            markdown.contains("The run was interrupted, so nothing was judged a bug."),
+            "{markdown}"
+        );
+    }
+}
+
+mod verdict_line {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    enum RunEnd {
+        Passed,
+        Failed,
+        Interrupted,
+    }
+
+    #[rstest]
+    #[case::passed(RunEnd::Passed, "scenario `ping reaches forge`: passed")]
+    #[case::failed(RunEnd::Failed, "scenario `ping reaches forge`: FAILED, 1 bug")]
+    #[case::interrupted(RunEnd::Interrupted, "scenario `ping reaches forge`: interrupted")]
+    fn renders(#[case] end: RunEnd, #[case] expected: &str) {
+        let scenario = scenario();
+        let run = match end {
+            RunEnd::Passed => outcome(&scenario, all_passed(&scenario)),
+            RunEnd::Failed => outcome(
+                &scenario,
+                one_failure(
+                    &scenario,
+                    STEP_CHAT,
+                    EXPECT_CHAT,
+                    FailureCause::StreamClosed,
+                    Evidence::None,
+                ),
+            ),
+            RunEnd::Interrupted => {
+                let mut interrupted = outcome(&scenario, all_passed(&scenario));
+                interrupted.verdict = ScenarioVerdict::Interrupted;
+                interrupted
+            }
+        };
+
+        let report = RunReport::new(context(), &scenario, &run).unwrap();
+
         assert_eq!(report.verdict_line(), expected);
     }
 }
 
-#[test]
-fn repro_command_reruns_the_same_file_and_binary_with_a_non_default_log_filter() {
-    let scenario = scenario();
-    let outcome = outcome(&scenario, all_passed(&scenario));
-    for (scenario_file, log, expected) in [
-        (
-            "/home/qa/scenarios/ping.json",
-            DEFAULT_LOG_DIRECTIVES,
-            "forge-emulator scenario run /home/qa/scenarios/ping.json --forge /home/qa/forge/target/debug/forge",
-        ),
-        (
-            "/home/qa/my scenarios/ping.json",
-            "info,forge::trigger=trace",
-            "forge-emulator scenario run '/home/qa/my scenarios/ping.json' --forge /home/qa/forge/target/debug/forge --log info,forge::trigger=trace",
-        ),
-    ] {
+mod repro_command {
+    use super::*;
+
+    #[rstest]
+    #[case::default_filter(
+        "/home/qa/scenarios/ping.json",
+        DEFAULT_LOG_DIRECTIVES,
+        "forge-emulator scenario run /home/qa/scenarios/ping.json --forge /home/qa/forge/target/debug/forge"
+    )]
+    #[case::quoted_path_with_filter(
+        "/home/qa/my scenarios/ping.json",
+        "info,forge::trigger=trace",
+        "forge-emulator scenario run '/home/qa/my scenarios/ping.json' --forge /home/qa/forge/target/debug/forge --log info,forge::trigger=trace"
+    )]
+    fn renders(#[case] scenario_file: &str, #[case] log: &str, #[case] expected: &str) {
+        let scenario = scenario();
+        let outcome = outcome(&scenario, all_passed(&scenario));
         let run = RunContext {
             scenario_file: PathBuf::from(scenario_file),
             log_directives: log.to_owned(),
             ..context()
         };
+
         let report = RunReport::new(run, &scenario, &outcome).unwrap();
+
         assert_eq!(report.repro_command(), expected);
     }
 }
 
-#[test]
-fn forge_output_tails_are_bounded_to_the_last_twenty_lines_each_clipped() {
-    let scenario = scenario();
-    let steps = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_CHAT,
-        FailureCause::StreamClosed,
-        Evidence::None,
-    );
-    for (lines, omitted_note) in [(20, false), (21, true)] {
-        let mut outcome = outcome(&scenario, steps.clone());
+mod forge_output {
+    use super::*;
+
+    const TAIL_LIMIT: usize = 20;
+
+    fn stderr_section(lines: usize) -> String {
+        let scenario = scenario();
+        let steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_CHAT,
+            FailureCause::StreamClosed,
+            Evidence::None,
+        );
+        let mut outcome = outcome(&scenario, steps);
         let forge = outcome.forge.as_mut().unwrap();
         forge.stderr_tail = (1..=lines).map(|n| format!("stderr line {n}")).collect();
         forge.stderr_tail.push("x".repeat(401));
@@ -1110,163 +1199,229 @@ fn forge_output_tails_are_bounded_to_the_last_twenty_lines_each_clipped() {
         let markdown = RunReport::new(context(), &scenario, &outcome)
             .unwrap()
             .to_markdown();
-        let stderr =
-            &markdown[markdown.find("### stderr").unwrap()..markdown.find("### log file").unwrap()];
+        markdown[markdown.find("### stderr").unwrap()..markdown.find("### log file").unwrap()]
+            .to_owned()
+    }
 
-        assert!(!stderr.contains("stderr line 1\n"), "{stderr}");
+    #[rstest]
+    #[case::at_limit(TAIL_LIMIT)]
+    #[case::one_over_limit(TAIL_LIMIT + 1)]
+    fn keeps_newest_lines(#[case] lines: usize) {
+        let stderr = stderr_section(lines);
         assert!(
-            stderr.contains(&format!("stderr line {lines}\n")),
+            !stderr.contains("stderr line 1\n")
+                && stderr.contains(&format!("stderr line {lines}\n")),
             "{stderr}"
         );
+    }
+
+    #[rstest]
+    #[case::at_limit(TAIL_LIMIT, false)]
+    #[case::one_over_limit(TAIL_LIMIT + 1, true)]
+    fn notes_omitted_lines(#[case] lines: usize, #[case] omitted_note: bool) {
+        let stderr = stderr_section(lines);
+        assert_eq!(
+            stderr.contains("1 line earlier in `report.json`"),
+            omitted_note,
+            "{stderr}"
+        );
+    }
+
+    #[test]
+    fn clips_long_line() {
+        let stderr = stderr_section(TAIL_LIMIT);
         assert!(
             stderr.contains(&format!("{}...\n", "x".repeat(400))),
             "{stderr}"
         );
+    }
+}
+
+mod json {
+    use super::*;
+
+    fn causation_report() -> RunReport {
+        let scenario = scenario();
+        let steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_CAUSED,
+            FailureCause::WrongCause {
+                expected: id(CHAT_ID),
+                actual: Some(id(COMMAND_ID)),
+            },
+            Evidence::Causation(CausationEvidence {
+                effect: Some(at(
+                    1020,
+                    caused(
+                        event(START_ID, EventSource::Core, "action.start", json!({})),
+                        COMMAND_ID,
+                    ),
+                )),
+                cause: Some(at(1000, chat_event(CHAT_ID, "!ping"))),
+                chain: Vec::new(),
+            }),
+        );
+        RunReport::new(context(), &scenario, &outcome(&scenario, steps)).unwrap()
+    }
+
+    #[test]
+    fn round_trips() {
+        let json = causation_report().to_json().unwrap();
+
+        let back: RunReport = serde_json::from_str(&json).unwrap();
+
+        assert_eq!(back.to_json().unwrap(), json);
+    }
+
+    #[test]
+    fn re_renders_same_markdown() {
+        let report = causation_report();
+
+        let back: RunReport = serde_json::from_str(&report.to_json().unwrap()).unwrap();
+
+        assert_eq!(back.to_markdown(), report.to_markdown());
+    }
+}
+
+mod write {
+    use super::*;
+
+    fn passed_report() -> RunReport {
+        let scenario = scenario();
+        RunReport::new(
+            context(),
+            &scenario,
+            &outcome(&scenario, all_passed(&scenario)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn writes_markdown_into_run_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = passed_report();
+
+        let files = write_report(&report, dir.path()).unwrap();
+
         assert_eq!(
-            stderr.contains("1 line earlier in `report.json`"),
-            omitted_note,
-            "{lines} lines: {stderr}"
+            (
+                files.markdown.as_path(),
+                std::fs::read_to_string(&files.markdown).unwrap()
+            ),
+            (
+                dir.path().join(MARKDOWN_FILE).as_path(),
+                report.to_markdown()
+            )
+        );
+    }
+
+    #[test]
+    fn writes_json_into_run_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = passed_report();
+
+        write_report(&report, dir.path()).unwrap();
+
+        let written: RunReport =
+            serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(written.to_json().unwrap(), report.to_json().unwrap());
+    }
+
+    #[test]
+    fn names_unwritable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("never-created");
+        let scenario = scenario();
+        let report = RunReport::new(
+            context(),
+            &scenario,
+            &outcome(&scenario, all_passed(&scenario)),
+        )
+        .unwrap();
+
+        let refusal = write_report(&report, &missing);
+
+        assert!(
+            matches!(&refusal, Err(EmulatorError::ReportWrite { path, .. }) if path.starts_with(&missing)),
+            "{refusal:?}"
         );
     }
 }
 
-#[test]
-fn json_report_round_trips_and_re_renders_the_same_markdown() {
-    let scenario = scenario();
-    let steps = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_CAUSED,
-        FailureCause::WrongCause {
-            expected: id(CHAT_ID),
-            actual: Some(id(COMMAND_ID)),
-        },
-        Evidence::Causation(CausationEvidence {
-            effect: Some(at(
-                1020,
-                caused(
-                    event(START_ID, EventSource::Core, "action.start", json!({})),
-                    COMMAND_ID,
-                ),
-            )),
-            cause: Some(at(1000, chat_event(CHAT_ID, "!ping"))),
-            chain: Vec::new(),
-        }),
-    );
-    let report = RunReport::new(context(), &scenario, &outcome(&scenario, steps)).unwrap();
+mod redaction {
+    use super::*;
 
-    let json = report.to_json().unwrap();
-    let back: RunReport = serde_json::from_str(&json).unwrap();
+    #[derive(Clone, Copy)]
+    enum Rendering {
+        Json,
+        Markdown,
+    }
 
-    assert_eq!(back.to_json().unwrap(), json);
-    assert_eq!(back.to_markdown(), report.to_markdown());
-}
-
-#[test]
-fn write_report_puts_both_files_in_the_run_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let scenario = scenario();
-    let report = RunReport::new(
-        context(),
-        &scenario,
-        &outcome(&scenario, all_passed(&scenario)),
-    )
-    .unwrap();
-
-    let files = write_report(&report, dir.path()).unwrap();
-
-    assert_eq!(files.markdown, dir.path().join(MARKDOWN_FILE));
-    assert_eq!(
-        std::fs::read_to_string(&files.markdown).unwrap(),
-        report.to_markdown()
-    );
-    let written: RunReport =
-        serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap())
+    #[rstest]
+    #[case::json(Rendering::Json)]
+    #[case::markdown(Rendering::Markdown)]
+    #[tokio::test]
+    async fn omits_seeded_tokens(#[case] rendering: Rendering) {
+        let fixture = Fixture::chat_command_mvp();
+        let data = tempfile::tempdir().unwrap();
+        let seeded = seed(Path::new(EMULATOR), data.path(), &fixture)
+            .await
             .unwrap();
-    assert_eq!(written.to_json().unwrap(), report.to_json().unwrap());
-}
+        let bearer = seeded.server.bearer_token.clone();
+        let access = fixture.twitch.clone().unwrap().access_token;
 
-#[test]
-fn write_report_into_a_missing_directory_names_the_file_it_could_not_write() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("never-created");
-    let scenario = scenario();
-    let report = RunReport::new(
-        context(),
-        &scenario,
-        &outcome(&scenario, all_passed(&scenario)),
-    )
-    .unwrap();
-
-    let refusal = write_report(&report, &missing);
-
-    assert!(
-        matches!(&refusal, Err(EmulatorError::ReportWrite { path, .. }) if path.starts_with(&missing)),
-        "{refusal:?}"
-    );
-}
-
-#[tokio::test]
-async fn neither_seeded_token_appears_in_any_rendered_report() {
-    let fixture = Fixture::chat_command_mvp();
-    let data = tempfile::tempdir().unwrap();
-    let seeded = seed(Path::new(EMULATOR), data.path(), &fixture)
-        .await
-        .unwrap();
-    let bearer = seeded.server.bearer_token.clone();
-    let access = fixture.twitch.clone().unwrap().access_token;
-
-    let mut scenario = scenario();
-    scenario.fixture = fixture.clone();
-    scenario.purpose = format!("purpose mentioning {access}");
-    let mut steps = one_failure(
-        &scenario,
-        STEP_CHAT,
-        EXPECT_SUBSCRIPTION,
-        FailureCause::NoSubscription,
-        Evidence::Ledger(LedgerExcerpt {
-            requests: vec![RecordedRequest {
-                query: vec![("token".to_owned(), bearer.clone())],
-                body: Some(json!({ "authorization": format!("Bearer {access}") })),
-                ..request(
-                    "POST",
-                    "/helix/eventsub/subscriptions",
-                    http_status::UNAUTHORIZED,
-                    CredentialCheck::WrongBearer,
-                )
-            }],
-            ..LedgerExcerpt::default()
-        }),
-    );
-    steps[STEP_CHAT].expectations[EXPECT_CHAT].verdict =
-        Verdict::Failed(FailureCause::NotObserved {
-            needed: 1,
-            observed: 0,
-        });
-    steps[STEP_CHAT].expectations[EXPECT_CHAT].evidence = Evidence::Events(EventEvidence {
-        near_misses: vec![NearMiss {
-            event: at(1200, chat_event(START_ID, &format!("leaked {bearer}"))),
-            mismatched: vec!["/message".to_owned()],
-        }],
-        ..EventEvidence::default()
-    });
-    let mut outcome = outcome(&scenario, steps);
-    outcome.redactions = Redactions::for_run(&fixture, Some(&seeded));
-    let forge = outcome.forge.as_mut().unwrap();
-    forge.stderr_tail = vec![format!("auth token={bearer}")];
-    forge.log_tail = vec![format!("DEBUG forge::twitch: access {access}")];
-
-    let report = RunReport::new(context(), &scenario, &outcome).unwrap();
-    let json = report.to_json().unwrap();
-    let markdown = report.to_markdown();
-
-    for (label, rendered) in [("json", &json), ("markdown", &markdown)] {
-        assert!(!rendered.contains(&bearer), "{label} carries the bearer");
-        assert!(
-            !rendered.contains(&access),
-            "{label} carries the access token"
+        let mut scenario = scenario();
+        scenario.fixture = fixture.clone();
+        scenario.purpose = format!("purpose mentioning {access}");
+        let mut steps = one_failure(
+            &scenario,
+            STEP_CHAT,
+            EXPECT_SUBSCRIPTION,
+            FailureCause::NoSubscription,
+            Evidence::Ledger(LedgerExcerpt {
+                requests: vec![RecordedRequest {
+                    query: vec![("token".to_owned(), bearer.clone())],
+                    body: Some(json!({ "authorization": format!("Bearer {access}") })),
+                    ..request(
+                        "POST",
+                        "/helix/eventsub/subscriptions",
+                        http_status::UNAUTHORIZED,
+                        CredentialCheck::WrongBearer,
+                    )
+                }],
+                ..LedgerExcerpt::default()
+            }),
         );
-        assert!(rendered.contains(REDACTED), "{label} redacted nothing");
+        steps[STEP_CHAT].expectations[EXPECT_CHAT].verdict =
+            Verdict::Failed(FailureCause::NotObserved {
+                needed: 1,
+                observed: 0,
+            });
+        steps[STEP_CHAT].expectations[EXPECT_CHAT].evidence = Evidence::Events(EventEvidence {
+            near_misses: vec![NearMiss {
+                event: at(1200, chat_event(START_ID, &format!("leaked {bearer}"))),
+                mismatched: vec!["/message".to_owned()],
+            }],
+            ..EventEvidence::default()
+        });
+        let mut outcome = outcome(&scenario, steps);
+        outcome.redactions = Redactions::for_run(&fixture, Some(&seeded));
+        let forge = outcome.forge.as_mut().unwrap();
+        forge.stderr_tail = vec![format!("auth token={bearer}")];
+        forge.log_tail = vec![format!("DEBUG forge::twitch: access {access}")];
+
+        let report = RunReport::new(context(), &scenario, &outcome).unwrap();
+
+        let rendered = match rendering {
+            Rendering::Json => report.to_json().unwrap(),
+            Rendering::Markdown => report.to_markdown(),
+        };
+
+        assert!(!rendered.contains(&bearer), "carries the bearer");
+        assert!(!rendered.contains(&access), "carries the access token");
+        assert!(rendered.contains(REDACTED), "redacted nothing");
     }
 }
 
@@ -1326,98 +1481,132 @@ fn overlay_bug(cause: FailureCause, evidence: Evidence) -> (Scenario, ScenarioOu
     (scenario, outcome, bug)
 }
 
-#[test]
-fn a_tagged_content_value_is_filed_as_the_field_bug_with_the_raw_frame_as_evidence() {
-    let (_, _, bug) = overlay_bug(
-        FailureCause::TaggedOverlayValue {
-            pointers: vec!["/headline".to_owned()],
-        },
-        tagged_evidence(),
-    );
+mod overlay_bug {
+    use super::*;
 
-    assert_eq!(
-        bug.title,
-        "Overlay `Alert Box` received tagged values after chat message \"!alert\""
-    );
-    assert_eq!(
-        bug.story,
-        "As a Twitch viewer `alice` I send \"!alert\" in chat"
-    );
-    assert_eq!(
-        bug.expected,
-        "the page for overlay `Alert Box` receives a content frame carrying `headline` = \"alice raised an alert\" as plain values within 5s"
-    );
-    assert_eq!(
-        bug.actual,
-        "the content frame carries tagged Variant JSON at `/headline`; a page renders that as `[object Object]`"
-    );
-    assert_eq!(
-        bug.details,
-        [
-            "closest frame differs at `headline`",
-            "at +1800 ms the page received `{\"headline\":{\"type\":\"string\",\"value\":\"alice raised an alert\"}}`",
-        ],
-        "a reader must see the frame the page had to render, verbatim"
-    );
-}
+    fn tagged_bug() -> BugEntry {
+        let (_, _, bug) = overlay_bug(
+            FailureCause::TaggedOverlayValue {
+                pointers: vec!["/headline".to_owned()],
+            },
+            tagged_evidence(),
+        );
+        bug
+    }
 
-#[test]
-fn a_page_that_received_nothing_is_told_apart_from_one_that_received_the_wrong_thing() {
-    let (_, _, silent) = overlay_bug(
-        FailureCause::NoOverlayContent { observed: 0 },
+    #[test]
+    fn titles_tagged_value() {
+        assert_eq!(
+            tagged_bug().title,
+            "Overlay `Alert Box` received tagged values after chat message \"!alert\""
+        );
+    }
+
+    #[test]
+    fn tells_viewer_story() {
+        assert_eq!(
+            tagged_bug().story,
+            "As a Twitch viewer `alice` I send \"!alert\" in chat"
+        );
+    }
+
+    #[test]
+    fn expects_plain_values() {
+        assert_eq!(
+            tagged_bug().expected,
+            "the page for overlay `Alert Box` receives a content frame carrying `headline` = \"alice raised an alert\" as plain values within 5s"
+        );
+    }
+
+    #[test]
+    fn explains_tagged_json() {
+        assert_eq!(
+            tagged_bug().actual,
+            "the content frame carries tagged Variant JSON at `/headline`; a page renders that as `[object Object]`"
+        );
+    }
+
+    #[test]
+    fn quotes_raw_frame() {
+        assert_eq!(
+            tagged_bug().details,
+            [
+                "closest frame differs at `headline`",
+                "at +1800 ms the page received `{\"headline\":{\"type\":\"string\",\"value\":\"alice raised an alert\"}}`",
+            ],
+            "a reader must see the frame the page had to render, verbatim"
+        );
+    }
+
+    #[rstest]
+    #[case::no_frames(
+        0,
         Evidence::Overlay(OverlayEvidence {
             overlay: "Alert Box".to_owned(),
             ..OverlayEvidence::default()
         }),
-    );
-    let (_, _, wrong) = overlay_bug(
-        FailureCause::NoOverlayContent { observed: 2 },
-        tagged_evidence(),
-    );
-
-    assert_eq!(
-        silent.actual,
         "the page for `Alert Box` received no content frame within 5s"
-    );
-    assert_eq!(
-        wrong.actual,
-        "the page for `Alert Box` received 2 content frames within 5s, none carrying those values"
-    );
-}
-
-#[test]
-fn content_expected_on_a_page_the_run_never_opened_is_reported_as_the_harness_gap_it_is() {
-    let (_, _, bug) = overlay_bug(
-        FailureCause::NoOverlayPage {
-            overlay: "Alert Box".to_owned(),
-        },
-        Evidence::None,
-    );
-
-    assert_eq!(
-        bug.actual,
-        "no page is open for overlay `Alert Box`, so forge had nowhere to deliver content"
-    );
-}
-
-#[test]
-fn the_markdown_report_carries_every_content_frame_the_page_received() {
-    let (scenario, outcome, _) = overlay_bug(
-        FailureCause::TaggedOverlayValue {
-            pointers: vec!["/headline".to_owned()],
-        },
+    )]
+    #[case::wrong_frames(
+        2,
         tagged_evidence(),
-    );
-    let report = RunReport::new(context(), &scenario, &outcome).unwrap();
+        "the page for `Alert Box` received 2 content frames within 5s, none carrying those values"
+    )]
+    fn tells_received_frames_apart(
+        #[case] observed: usize,
+        #[case] evidence: Evidence,
+        #[case] actual: &str,
+    ) {
+        let (_, _, bug) = overlay_bug(FailureCause::NoOverlayContent { observed }, evidence);
+        assert_eq!(bug.actual, actual);
+    }
 
-    let markdown = report.to_markdown();
+    #[test]
+    fn reports_unopened_page() {
+        let (_, _, bug) = overlay_bug(
+            FailureCause::NoOverlayPage {
+                overlay: "Alert Box".to_owned(),
+            },
+            Evidence::None,
+        );
 
-    assert!(
-        markdown.contains("content frames the page for `Alert Box` received: 1"),
-        "{markdown}"
-    );
-    assert!(
-        markdown.contains("tagged Variant JSON at: `/headline`"),
-        "{markdown}"
-    );
+        assert_eq!(
+            bug.actual,
+            "no page is open for overlay `Alert Box`, so forge had nowhere to deliver content"
+        );
+    }
+}
+
+mod overlay_evidence {
+    use super::*;
+
+    fn tagged_markdown() -> String {
+        let (scenario, outcome, _) = overlay_bug(
+            FailureCause::TaggedOverlayValue {
+                pointers: vec!["/headline".to_owned()],
+            },
+            tagged_evidence(),
+        );
+        RunReport::new(context(), &scenario, &outcome)
+            .unwrap()
+            .to_markdown()
+    }
+
+    #[test]
+    fn counts_frames() {
+        let markdown = tagged_markdown();
+        assert!(
+            markdown.contains("content frames the page for `Alert Box` received: 1"),
+            "{markdown}"
+        );
+    }
+
+    #[test]
+    fn names_tagged_pointers() {
+        let markdown = tagged_markdown();
+        assert!(
+            markdown.contains("tagged Variant JSON at: `/headline`"),
+            "{markdown}"
+        );
+    }
 }

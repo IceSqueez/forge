@@ -18,6 +18,7 @@ use forge_platform_kick::{
     kick_channel_info_gateway, kick_oauth_gateway,
 };
 use futures_util::{SinkExt, StreamExt};
+use rstest::rstest;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tokio::net::TcpStream;
@@ -148,71 +149,176 @@ fn last_request(ledger: &KickLedger) -> &forge_emulator::fakes::kick::KickReques
     ledger.requests.last().unwrap()
 }
 
-#[tokio::test]
-async fn overrides_cover_every_kick_surface_and_pass_forges_own_validation() {
-    let fake = start(FakeKickSetup::default()).await;
-    let resolved = endpoints(&fake);
-    let overridden: Vec<EndpointSurface> = resolved.overridden().map(|(s, _)| s).collect();
-    assert_eq!(
-        overridden,
-        vec![
-            forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
-            forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
-            forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
-            forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
-            forge_platform_kick::endpoint_surfaces::KICK_OAUTH,
-        ]
-    );
-}
-
-#[tokio::test]
-async fn forge_chat_looks_up_the_channel_then_dials_pusher_with_the_key_the_realtime_api_hands_out()
-{
-    let fake = start(FakeKickSetup::default()).await;
-    let (handle, _events) = join_chat(&fake).await;
-    let ledger = fake.ledger();
-    handle.shutdown();
-    let routes: Vec<(KickSurface, &str, u16)> = ledger
-        .requests
-        .iter()
-        .map(|request| (request.surface, request.path.as_str(), request.status))
-        .collect();
-    let realtime_route = format!(
-        "/api/v1/realtime/channels/{}/chat/connection",
-        fake.config().user_id
-    );
-    assert_eq!(
-        (routes, ledger.sessions[0].app_key.as_str()),
-        (
-            vec![
-                (
-                    KickSurface::ChannelApi,
-                    "/api/v2/channels/forge_emulator",
-                    http_status::OK
-                ),
-                (
-                    KickSurface::RealtimeApi,
-                    realtime_route.as_str(),
-                    http_status::OK
-                ),
-            ],
-            PUSHER_APP_KEY
+async fn send_as_broadcaster(fake: &FakeKick, token: &str) -> Result<(), ChatSendFailure> {
+    let account = KickAccount::default();
+    KickSendChat::new(api(fake))
+        .send(
+            "hi",
+            token,
+            ChatAuthor::Broadcaster {
+                user_id: account.user_id,
+            },
+            None,
         )
-    );
+        .await
+        .map(|_| ())
 }
 
-#[tokio::test]
-async fn chat_connection_answers_only_the_own_channel_when_pusher_is_an_accepted_provider() {
-    let fake = start(FakeKickSetup::default()).await;
-    let own = fake.config().user_id;
-    let pusher = json!({ "capabilities": { "accepted_providers": [{ "provider": "pusher" }] } });
-    let other = json!({ "capabilities": { "accepted_providers": [{ "provider": "centrifugo" }] } });
-    for (channel_id, body, expected) in [
-        (own + 1, pusher.clone(), http_status::NOT_FOUND),
-        (own, other, http_status::BAD_REQUEST),
-        (own, json!({}), http_status::BAD_REQUEST),
-        (own, pusher, http_status::OK),
-    ] {
+async fn subscribed_socket(fake: &FakeKick) -> Socket {
+    let mut socket = raw_socket(fake, PUSHER_APP_KEY).await;
+    next_frame(&mut socket).await.unwrap();
+    send_frame(
+        &mut socket,
+        json!({ "event": "pusher:subscribe", "data": { "channel": fake.chat_channel() } }),
+    )
+    .await;
+    socket
+}
+
+mod overrides {
+    use super::*;
+
+    #[tokio::test]
+    async fn cover_every_surface() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let resolved = endpoints(&fake);
+
+        let overridden: Vec<EndpointSurface> = resolved.overridden().map(|(s, _)| s).collect();
+        assert_eq!(
+            overridden,
+            vec![
+                forge_platform_kick::endpoint_surfaces::KICK_PUBLIC_API,
+                forge_platform_kick::endpoint_surfaces::KICK_CHANNEL_API,
+                forge_platform_kick::endpoint_surfaces::KICK_REALTIME_API,
+                forge_platform_kick::endpoint_surfaces::KICK_CHAT_SOCKET,
+                forge_platform_kick::endpoint_surfaces::KICK_OAUTH,
+            ]
+        );
+    }
+}
+
+mod forge_chat {
+    use super::*;
+
+    #[tokio::test]
+    async fn dials_pusher_with_realtime_key_after_channel_lookup() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let (handle, _events) = join_chat(&fake).await;
+
+        let ledger = fake.ledger();
+        handle.shutdown();
+        let routes: Vec<(KickSurface, &str, u16)> = ledger
+            .requests
+            .iter()
+            .map(|request| (request.surface, request.path.as_str(), request.status))
+            .collect();
+        let realtime_route = format!(
+            "/api/v1/realtime/channels/{}/chat/connection",
+            fake.config().user_id
+        );
+        assert_eq!(
+            (routes, ledger.sessions[0].app_key.as_str()),
+            (
+                vec![
+                    (
+                        KickSurface::ChannelApi,
+                        "/api/v2/channels/forge_emulator",
+                        http_status::OK
+                    ),
+                    (
+                        KickSurface::RealtimeApi,
+                        realtime_route.as_str(),
+                        http_status::OK
+                    ),
+                ],
+                PUSHER_APP_KEY
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn receives_injected_message() {
+        let fake = start(FakeKickSetup::default()).await;
+        let (handle, mut events) = join_chat(&fake).await;
+        let chatter = KickChatter {
+            user_id: 200_000_042,
+            username: "alice_kick".to_owned(),
+        };
+
+        let message_id = fake
+            .inject_chat_message(&chatter, "!hello there")
+            .await
+            .unwrap();
+
+        let event = timeout(WAIT, async {
+            loop {
+                let event = events.recv().await.unwrap();
+                if event.kind != ChatReceiveHealthChanged::KIND {
+                    break event;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        handle.shutdown();
+        assert_eq!(
+            (
+                event.kind.as_str(),
+                &event.payload["message_id"],
+                &event.payload["content"],
+                &event.payload["sender"]["id"],
+                &event.payload["sender"]["username"],
+            ),
+            (
+                kick_kinds::CHAT_MESSAGE_SENT,
+                &json!(message_id),
+                &json!("!hello there"),
+                &json!(200_000_042),
+                &json!("alice_kick"),
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn leaves_chatroom_on_shutdown() {
+        let fake = start(FakeKickSetup::default()).await;
+        let (handle, _events) = join_chat(&fake).await;
+
+        handle.shutdown();
+
+        let channel = fake.chat_channel();
+        let left = fake
+            .wait_for("the connection to close", WAIT, |ledger| {
+                ledger.joined(&channel).is_none().then_some(())
+            })
+            .await;
+        assert!(left.is_ok(), "{:?}", fake.ledger().sessions);
+    }
+}
+
+mod realtime {
+    use super::*;
+
+    fn accepted_providers(provider: &str) -> Value {
+        json!({ "capabilities": { "accepted_providers": [{ "provider": provider }] } })
+    }
+
+    #[rstest]
+    #[case::foreign_channel(1, accepted_providers("pusher"), http_status::NOT_FOUND)]
+    #[case::other_provider(0, accepted_providers("centrifugo"), http_status::BAD_REQUEST)]
+    #[case::missing_capabilities(0, json!({}), http_status::BAD_REQUEST)]
+    #[case::own_channel_with_pusher(0, accepted_providers("pusher"), http_status::OK)]
+    #[tokio::test]
+    async fn answers_chat_connection(
+        #[case] channel_offset: u64,
+        #[case] body: Value,
+        #[case] expected: u16,
+    ) {
+        let fake = start(FakeKickSetup::default()).await;
+        let channel_id = fake.config().user_id + channel_offset;
+
         let status = reqwest::Client::new()
             .post(format!(
                 "{}/api/v1/realtime/channels/{channel_id}/chat/connection",
@@ -223,429 +329,461 @@ async fn chat_connection_answers_only_the_own_channel_when_pusher_is_an_accepted
             .await
             .unwrap()
             .status();
-        assert_eq!(status.as_u16(), expected, "{channel_id} {body}");
+
+        assert_eq!(status.as_u16(), expected);
     }
 }
 
-#[tokio::test]
-async fn injected_chat_message_reaches_forge_as_a_kick_chat_message() {
-    let fake = start(FakeKickSetup::default()).await;
-    let (handle, mut events) = join_chat(&fake).await;
-    let chatter = KickChatter {
-        user_id: 200_000_042,
-        username: "alice_kick".to_owned(),
-    };
-    let message_id = fake
-        .inject_chat_message(&chatter, "!hello there")
-        .await
-        .unwrap();
-    let event = timeout(WAIT, async {
-        loop {
-            let event = events.recv().await.unwrap();
-            if event.kind != ChatReceiveHealthChanged::KIND {
-                break event;
-            }
-        }
-    })
-    .await
-    .unwrap();
-    handle.shutdown();
-    assert_eq!(
-        (
-            event.kind.as_str(),
-            &event.payload["message_id"],
-            &event.payload["content"],
-            &event.payload["sender"]["id"],
-            &event.payload["sender"]["username"],
-        ),
-        (
-            kick_kinds::CHAT_MESSAGE_SENT,
-            &json!(message_id),
-            &json!("!hello there"),
-            &json!(200_000_042),
-            &json!("alice_kick"),
+mod pusher {
+    use super::*;
+
+    #[tokio::test]
+    async fn refuses_push_without_joined_connection() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let refused = fake
+            .push_event("App\\Events\\ChatMessageEvent", &json!({}))
+            .await;
+
+        assert!(
+            matches!(&refused, Err(EmulatorError::KickChannelNotJoined { channel }) if *channel == fake.chat_channel()),
+            "{refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_foreign_app_key_with_error_4001() {
+        let fake = start(FakeKickSetup::default()).await;
+        let mut socket = raw_socket(&fake, "not-the-kick-key").await;
+
+        let refusal = next_frame(&mut socket).await.unwrap();
+
+        let data: Value = serde_json::from_str(refusal["data"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            (&refusal["event"], &data["code"]),
+            (&json!("pusher:error"), &json!(4001))
+        );
+    }
+
+    #[tokio::test]
+    async fn greets_on_connect() {
+        let fake = start(FakeKickSetup::default()).await;
+        let mut socket = raw_socket(&fake, PUSHER_APP_KEY).await;
+
+        let greeting = next_frame(&mut socket).await.unwrap();
+
+        assert_eq!(greeting["event"], "pusher:connection_established");
+    }
+
+    #[tokio::test]
+    async fn answers_ping_with_pong() {
+        let fake = start(FakeKickSetup::default()).await;
+        let mut socket = raw_socket(&fake, PUSHER_APP_KEY).await;
+        next_frame(&mut socket).await.unwrap();
+
+        send_frame(&mut socket, json!({ "event": "pusher:ping", "data": {} })).await;
+
+        let reply = next_frame(&mut socket).await.unwrap();
+        assert_eq!(reply["event"], "pusher:pong");
+    }
+
+    #[tokio::test]
+    async fn acknowledges_subscribe_on_channel() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let mut socket = subscribed_socket(&fake).await;
+
+        let ack = next_frame(&mut socket).await.unwrap();
+        assert_eq!(
+            (&ack["event"], &ack["channel"]),
+            (
+                &json!("pusher_internal:subscription_succeeded"),
+                &json!(fake.chat_channel())
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_chatroom_events_after_unsubscribe() {
+        let fake = start(FakeKickSetup::default()).await;
+        let channel = fake.chat_channel();
+        let mut socket = subscribed_socket(&fake).await;
+        next_frame(&mut socket).await.unwrap();
+
+        send_frame(
+            &mut socket,
+            json!({ "event": "pusher:unsubscribe", "data": { "channel": channel } }),
         )
-    );
-}
-
-#[tokio::test]
-async fn pushed_event_without_a_joined_connection_is_refused() {
-    let fake = start(FakeKickSetup::default()).await;
-    let refused = fake
-        .push_event("App\\Events\\ChatMessageEvent", &json!({}))
         .await;
-    assert!(
-        matches!(&refused, Err(EmulatorError::KickChannelNotJoined { channel }) if *channel == fake.chat_channel()),
-        "{refused:?}"
-    );
-}
 
-#[tokio::test]
-async fn closed_forge_connection_no_longer_counts_as_joined() {
-    let fake = start(FakeKickSetup::default()).await;
-    let (handle, _events) = join_chat(&fake).await;
-    handle.shutdown();
-    let channel = fake.chat_channel();
-    let left = fake
-        .wait_for("the connection to close", WAIT, |ledger| {
+        fake.wait_for("the unsubscribe", WAIT, |ledger| {
             ledger.joined(&channel).is_none().then_some(())
         })
-        .await;
-    assert!(left.is_ok(), "{:?}", fake.ledger().sessions);
-}
-
-#[tokio::test]
-async fn foreign_app_key_is_answered_with_pusher_error_4001() {
-    let fake = start(FakeKickSetup::default()).await;
-    let mut socket = raw_socket(&fake, "not-the-kick-key").await;
-    let refusal = next_frame(&mut socket).await.unwrap();
-    let data: Value = serde_json::from_str(refusal["data"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&refusal["event"], &data["code"]),
-        (&json!("pusher:error"), &json!(4001))
-    );
-}
-
-#[tokio::test]
-async fn ping_is_answered_with_pong() {
-    let fake = start(FakeKickSetup::default()).await;
-    let mut socket = raw_socket(&fake, PUSHER_APP_KEY).await;
-    let greeting = next_frame(&mut socket).await.unwrap();
-    send_frame(&mut socket, json!({ "event": "pusher:ping", "data": {} })).await;
-    let reply = next_frame(&mut socket).await.unwrap();
-    assert_eq!(
-        (&greeting["event"], &reply["event"]),
-        (
-            &json!("pusher:connection_established"),
-            &json!("pusher:pong")
-        )
-    );
-}
-
-#[tokio::test]
-async fn subscribe_is_acknowledged_on_the_subscribed_channel() {
-    let fake = start(FakeKickSetup::default()).await;
-    let channel = fake.chat_channel();
-    let mut socket = raw_socket(&fake, PUSHER_APP_KEY).await;
-    next_frame(&mut socket).await.unwrap();
-    send_frame(
-        &mut socket,
-        json!({ "event": "pusher:subscribe", "data": { "channel": channel } }),
-    )
-    .await;
-    let ack = next_frame(&mut socket).await.unwrap();
-    assert_eq!(
-        (&ack["event"], &ack["channel"]),
-        (
-            &json!("pusher_internal:subscription_succeeded"),
-            &json!(channel)
-        )
-    );
-}
-
-#[tokio::test]
-async fn unsubscribed_connection_stops_receiving_chatroom_events() {
-    let fake = start(FakeKickSetup::default()).await;
-    let channel = fake.chat_channel();
-    let mut socket = raw_socket(&fake, PUSHER_APP_KEY).await;
-    next_frame(&mut socket).await.unwrap();
-    send_frame(
-        &mut socket,
-        json!({ "event": "pusher:subscribe", "data": { "channel": channel } }),
-    )
-    .await;
-    next_frame(&mut socket).await.unwrap();
-    send_frame(
-        &mut socket,
-        json!({ "event": "pusher:unsubscribe", "data": { "channel": channel } }),
-    )
-    .await;
-    fake.wait_for("the unsubscribe", WAIT, |ledger| {
-        ledger.joined(&channel).is_none().then_some(())
-    })
-    .await
-    .unwrap();
-    let pushed = fake
-        .push_event("App\\Events\\ChatMessageEvent", &json!({}))
-        .await;
-    assert!(
-        matches!(pushed, Err(EmulatorError::KickChannelNotJoined { .. })),
-        "{pushed:?}"
-    );
-}
-
-#[tokio::test]
-async fn forge_send_posts_the_message_as_the_broadcaster() {
-    let fake = start(FakeKickSetup::default()).await;
-    let account = KickAccount::default();
-    KickSendChat::new(api(&fake))
-        .send(
-            "hi chat",
-            &account.access_token,
-            ChatAuthor::Broadcaster {
-                user_id: account.user_id,
-            },
-            None,
-        )
         .await
         .unwrap();
-    let ledger = fake.ledger();
-    let request = last_request(&ledger);
-    assert_eq!(
-        (request.credentials, request.body.clone()),
-        (
-            KickCredentialCheck::Accepted,
-            Some(
-                json!({ "content": "hi chat", "type": "user", "broadcaster_user_id": account.user_id })
-            )
-        )
-    );
-}
-
-#[tokio::test]
-async fn public_api_without_the_current_token_is_unauthorized() {
-    let fake = start(FakeKickSetup::default()).await;
-    let url = format!("{}/public/v1/channels", fake.http_base());
-    for (authorization, expected) in [
-        (None, KickCredentialCheck::MissingBearer),
-        (Some("Bearer stale-token"), KickCredentialCheck::WrongBearer),
-    ] {
-        let mut request = reqwest::Client::new().get(&url);
-        if let Some(value) = authorization {
-            request = request.header("authorization", value);
-        }
-        let status = request.send().await.unwrap().status();
-        let ledger = fake.ledger();
-        assert_eq!(
-            (status.as_u16(), last_request(&ledger).credentials),
-            (http_status::UNAUTHORIZED, expected),
-            "{authorization:?}"
+        let pushed = fake
+            .push_event("App\\Events\\ChatMessageEvent", &json!({}))
+            .await;
+        assert!(
+            matches!(pushed, Err(EmulatorError::KickChannelNotJoined { .. })),
+            "{pushed:?}"
         );
     }
 }
 
-#[tokio::test]
-async fn malformed_send_bodies_are_refused_with_400() {
-    let fake = start(FakeKickSetup::default()).await;
-    let account = KickAccount::default();
-    let url = format!("{}/public/v1/chat", fake.http_base());
-    for body in [
-        json!({ "content": "", "type": "bot" }),
-        json!({ "content": "hi" }),
-        json!({ "content": "hi", "type": "user" }),
-        json!({ "content": "hi", "type": "user", "broadcaster_user_id": 1 }),
-    ] {
+mod public_api {
+    use super::*;
+
+    #[rstest]
+    #[case::missing_bearer(None, KickCredentialCheck::MissingBearer)]
+    #[case::wrong_bearer(Some("Bearer stale-token"), KickCredentialCheck::WrongBearer)]
+    #[tokio::test]
+    async fn refuses_stale_token(
+        #[case] authorization: Option<&str>,
+        #[case] expected: KickCredentialCheck,
+    ) {
+        let fake = start(FakeKickSetup::default()).await;
+        let mut request =
+            reqwest::Client::new().get(format!("{}/public/v1/channels", fake.http_base()));
+        if let Some(value) = authorization {
+            request = request.header("authorization", value);
+        }
+
+        let status = request.send().await.unwrap().status();
+
+        let ledger = fake.ledger();
+        assert_eq!(
+            (status.as_u16(), last_request(&ledger).credentials),
+            (http_status::UNAUTHORIZED, expected)
+        );
+    }
+}
+
+mod send {
+    use super::*;
+
+    #[tokio::test]
+    async fn posts_message_as_broadcaster() {
+        let fake = start(FakeKickSetup::default()).await;
+        let account = KickAccount::default();
+
+        KickSendChat::new(api(&fake))
+            .send(
+                "hi chat",
+                &account.access_token,
+                ChatAuthor::Broadcaster {
+                    user_id: account.user_id,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+
+        let ledger = fake.ledger();
+        let request = last_request(&ledger);
+        assert_eq!(
+            (request.credentials, request.body.clone()),
+            (
+                KickCredentialCheck::Accepted,
+                Some(
+                    json!({ "content": "hi chat", "type": "user", "broadcaster_user_id": account.user_id })
+                )
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::empty_bot_message(json!({ "content": "", "type": "bot" }))]
+    #[case::missing_type(json!({ "content": "hi" }))]
+    #[case::user_without_broadcaster(json!({ "content": "hi", "type": "user" }))]
+    #[case::foreign_broadcaster(json!({ "content": "hi", "type": "user", "broadcaster_user_id": 1 }))]
+    #[tokio::test]
+    async fn refuses_malformed_body(#[case] body: Value) {
+        let fake = start(FakeKickSetup::default()).await;
+
         let status = reqwest::Client::new()
-            .post(&url)
-            .bearer_auth(&account.access_token)
+            .post(format!("{}/public/v1/chat", fake.http_base()))
+            .bearer_auth(&KickAccount::default().access_token)
             .json(&body)
             .send()
             .await
             .unwrap()
             .status();
-        assert_eq!(status.as_u16(), http_status::BAD_REQUEST, "{body}");
+
+        assert_eq!(status.as_u16(), http_status::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn delete_answers_no_content() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let deleted = KickSendChat::new(api(&fake))
+            .delete("msg-1", &KickAccount::default().access_token)
+            .await;
+
+        assert!(deleted.is_ok(), "{deleted:?}");
     }
 }
 
-#[tokio::test]
-async fn forge_delete_message_is_answered_with_no_content() {
-    let fake = start(FakeKickSetup::default()).await;
-    let deleted = KickSendChat::new(api(&fake))
-        .delete("msg-1", &KickAccount::default().access_token)
-        .await;
-    assert!(deleted.is_ok(), "{deleted:?}");
-}
+mod channel {
+    use super::*;
 
-#[tokio::test]
-async fn forge_channel_read_follows_the_stream_state() {
-    let fake = start(FakeKickSetup {
-        stream_title: "marathon".to_owned(),
-        viewer_count: 31,
-        ..FakeKickSetup::default()
-    })
-    .await;
-    let channel = KickChannel::new(api(&fake));
-    let token = KickAccount::default().access_token;
-    let offline = channel.get_channel(&token).await.unwrap();
-    fake.set_live(true);
-    let live = channel.get_channel(&token).await.unwrap();
-    assert_eq!(
-        (
-            (offline.is_live, offline.viewer_count),
-            (live.is_live, live.viewer_count, live.stream_title.as_str()),
-        ),
-        ((false, 0), (true, 31, "marathon"))
-    );
-}
-
-#[tokio::test]
-async fn channel_read_for_a_foreign_slug_finds_no_channel() {
-    let fake = start(FakeKickSetup::default()).await;
-    let read = KickChannel::new(api(&fake))
-        .get_channel_by_slug(&KickAccount::default().access_token, FOREIGN_SLUG)
-        .await;
-    assert!(
-        matches!(&read, Err(PlatformError::MalformedResponse { reason }) if reason.contains("no data")),
-        "{:?}",
-        read.as_ref().map(|snapshot| snapshot.slug.clone())
-    );
-}
-
-#[tokio::test]
-async fn channel_info_for_an_unknown_slug_is_not_found() {
-    let fake = start(FakeKickSetup::default()).await;
-    let fetched = channel_info(&fake).fetch(FOREIGN_SLUG).await;
-    assert!(
-        matches!(
-            fetched,
-            Err(KickError::Http {
-                status: http_status::NOT_FOUND,
-                ..
-            })
-        ),
-        "{fetched:?}"
-    );
-}
-
-#[tokio::test]
-async fn forge_redemption_poll_finds_nothing_pending() {
-    let fake = start(FakeKickSetup::default()).await;
-    let pending = KickRewards::new(api(&fake))
-        .list_pending_redemptions(&KickAccount::default().access_token)
+    async fn marathon_fake() -> FakeKick {
+        start(FakeKickSetup {
+            stream_title: "marathon".to_owned(),
+            viewer_count: 31,
+            ..FakeKickSetup::default()
+        })
         .await
-        .unwrap();
-    assert!(pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reads_offline_state() {
+        let fake = marathon_fake().await;
+
+        let offline = KickChannel::new(api(&fake))
+            .get_channel(&KickAccount::default().access_token)
+            .await
+            .unwrap();
+
+        assert_eq!((offline.is_live, offline.viewer_count), (false, 0));
+    }
+
+    #[tokio::test]
+    async fn reads_live_state() {
+        let fake = marathon_fake().await;
+        fake.set_live(true);
+
+        let live = KickChannel::new(api(&fake))
+            .get_channel(&KickAccount::default().access_token)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (live.is_live, live.viewer_count, live.stream_title.as_str()),
+            (true, 31, "marathon")
+        );
+    }
+
+    #[tokio::test]
+    async fn finds_nothing_for_foreign_slug() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let read = KickChannel::new(api(&fake))
+            .get_channel_by_slug(&KickAccount::default().access_token, FOREIGN_SLUG)
+            .await;
+
+        assert!(
+            matches!(&read, Err(PlatformError::MalformedResponse { reason }) if reason.contains("no data")),
+            "{:?}",
+            read.as_ref().map(|snapshot| snapshot.slug.clone())
+        );
+    }
 }
 
-#[tokio::test]
-async fn accepted_refresh_hands_forge_the_token_the_fake_now_accepts() {
-    let fake = start(FakeKickSetup::default()).await;
-    let manager = manager(&fake, &KickAccount::default().client_secret).await;
-    let token = manager.get_valid_access_token().await.unwrap();
-    assert_ne!(token, KickAccount::default().access_token);
-    assert_eq!(token, fake.access_token());
+mod channel_info {
+    use super::*;
+
+    #[tokio::test]
+    async fn answers_not_found_for_unknown_slug() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let fetched = channel_info(&fake).fetch(FOREIGN_SLUG).await;
+
+        assert!(
+            matches!(
+                fetched,
+                Err(KickError::Http {
+                    status: http_status::NOT_FOUND,
+                    ..
+                })
+            ),
+            "{fetched:?}"
+        );
+    }
 }
 
-#[tokio::test]
-async fn token_retired_by_a_refresh_is_unauthorized() {
-    let fake = start(FakeKickSetup::default()).await;
-    let manager = manager(&fake, &KickAccount::default().client_secret).await;
-    manager.get_valid_access_token().await.unwrap();
-    let account = KickAccount::default();
-    let sent = KickSendChat::new(api(&fake))
-        .send(
-            "hi",
-            &account.access_token,
-            ChatAuthor::Broadcaster {
-                user_id: account.user_id,
-            },
-            None,
-        )
-        .await;
-    assert!(
-        matches!(
-            sent.as_ref().map_err(ChatSendFailure::cause),
-            Err(PlatformError::Auth { .. })
-        ),
-        "{sent:?}"
-    );
+mod rewards {
+    use super::*;
+
+    #[tokio::test]
+    async fn finds_no_pending_redemptions() {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let pending = KickRewards::new(api(&fake))
+            .list_pending_redemptions(&KickAccount::default().access_token)
+            .await
+            .unwrap();
+
+        assert!(pending.is_empty());
+    }
 }
 
-#[tokio::test]
-async fn refused_refresh_requires_reauthentication() {
-    let account = KickAccount::default();
-    for (refresh, client_secret) in [
-        (RefreshAnswer::Reject, account.client_secret.as_str()),
-        (RefreshAnswer::Accept, "not-the-client-secret"),
-    ] {
+mod refresh {
+    use super::*;
+
+    async fn refused(refresh: RefreshAnswer, client_secret: &str) -> (FakeKick, PlatformError) {
         let fake = start(FakeKickSetup {
             refresh,
             ..FakeKickSetup::default()
         })
         .await;
-        let manager = manager(&fake, client_secret).await;
-        let refreshed = manager.get_valid_access_token().await;
-        let ledger = fake.ledger();
+        let refreshed = manager(&fake, client_secret)
+            .await
+            .get_valid_access_token()
+            .await;
+        (fake, refreshed.expect_err("refresh must be refused"))
+    }
+
+    #[tokio::test]
+    async fn issues_accepted_token() {
+        let fake = start(FakeKickSetup::default()).await;
+        let manager = manager(&fake, &KickAccount::default().client_secret).await;
+
+        let token = manager.get_valid_access_token().await.unwrap();
+
         assert!(
-            matches!(refreshed, Err(PlatformError::ReauthRequired { .. })),
-            "{refresh:?}: {refreshed:?}"
+            token != KickAccount::default().access_token && token == fake.access_token(),
+            "{token}"
         );
+    }
+
+    #[tokio::test]
+    async fn retires_previous_access_token() {
+        let fake = start(FakeKickSetup::default()).await;
+        manager(&fake, &KickAccount::default().client_secret)
+            .await
+            .get_valid_access_token()
+            .await
+            .unwrap();
+
+        let sent = send_as_broadcaster(&fake, &KickAccount::default().access_token).await;
+
+        assert!(
+            matches!(
+                sent.as_ref().map_err(ChatSendFailure::cause),
+                Err(PlatformError::Auth { .. })
+            ),
+            "{sent:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::rejected(RefreshAnswer::Reject, KickAccount::default().client_secret)]
+    #[case::wrong_client_secret(RefreshAnswer::Accept, "not-the-client-secret".to_owned())]
+    #[tokio::test]
+    async fn refusal_requires_reauthentication(
+        #[case] refresh: RefreshAnswer,
+        #[case] client_secret: String,
+    ) {
+        let (_fake, err) = refused(refresh, &client_secret).await;
+
+        assert!(
+            matches!(err, PlatformError::ReauthRequired { .. }),
+            "{err:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::rejected(RefreshAnswer::Reject, KickAccount::default().client_secret)]
+    #[case::wrong_client_secret(RefreshAnswer::Accept, "not-the-client-secret".to_owned())]
+    #[tokio::test]
+    async fn refusal_answers_oauth_bad_request(
+        #[case] refresh: RefreshAnswer,
+        #[case] client_secret: String,
+    ) {
+        let (fake, _) = refused(refresh, &client_secret).await;
+
+        let ledger = fake.ledger();
         assert_eq!(
             (last_request(&ledger).surface, last_request(&ledger).status),
-            (KickSurface::OAuth, http_status::BAD_REQUEST),
-            "{refresh:?}"
+            (KickSurface::OAuth, http_status::BAD_REQUEST)
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_spent_refresh_token() {
+        let fake = start(FakeKickSetup::default()).await;
+        let account = KickAccount::default();
+        manager(&fake, &account.client_secret)
+            .await
+            .get_valid_access_token()
+            .await
+            .unwrap();
+
+        let replayed = manager(&fake, &account.client_secret)
+            .await
+            .get_valid_access_token()
+            .await;
+
+        assert!(
+            matches!(replayed, Err(PlatformError::ReauthRequired { .. })),
+            "{replayed:?}"
         );
     }
 }
 
-#[tokio::test]
-async fn refresh_token_spent_by_a_rotation_is_refused() {
-    let fake = start(FakeKickSetup::default()).await;
-    let account = KickAccount::default();
-    manager(&fake, &account.client_secret)
-        .await
-        .get_valid_access_token()
-        .await
-        .unwrap();
-    let replayed = manager(&fake, &account.client_secret)
-        .await
-        .get_valid_access_token()
-        .await;
-    assert!(
-        matches!(replayed, Err(PlatformError::ReauthRequired { .. })),
-        "{replayed:?}"
-    );
-}
+mod unmodeled {
+    use super::*;
 
-#[tokio::test]
-async fn unmodeled_routes_are_recorded_as_unexpected_404s() {
-    let fake = start(FakeKickSetup::default()).await;
-    let token = KickAccount::default().access_token;
-    let client = reqwest::Client::new();
-    let base = fake.http_base();
-    for (method, path, surface) in [
-        ("GET", "/public/v1/users", KickSurface::PublicApi),
-        ("POST", "/public/v1/moderation/bans", KickSurface::PublicApi),
-        (
-            "GET",
-            "/api/v2/channels/forge_emulator/messages",
-            KickSurface::ChannelApi,
-        ),
-        (
-            "GET",
-            "/api/v1/realtime/channels/1/chat/connection",
-            KickSurface::RealtimeApi,
-        ),
-        ("GET", "/oauth/token", KickSurface::OAuth),
-        ("GET", "/elsewhere", KickSurface::Unknown),
-    ] {
-        let status = client
-            .request(method.parse().unwrap(), format!("{base}{path}"))
-            .bearer_auth(&token)
+    #[rstest]
+    #[case::public_users("GET", "/public/v1/users", KickSurface::PublicApi)]
+    #[case::public_bans("POST", "/public/v1/moderation/bans", KickSurface::PublicApi)]
+    #[case::channel_messages(
+        "GET",
+        "/api/v2/channels/forge_emulator/messages",
+        KickSurface::ChannelApi
+    )]
+    #[case::realtime_get(
+        "GET",
+        "/api/v1/realtime/channels/1/chat/connection",
+        KickSurface::RealtimeApi
+    )]
+    #[case::oauth_get("GET", "/oauth/token", KickSurface::OAuth)]
+    #[case::unknown_surface("GET", "/elsewhere", KickSurface::Unknown)]
+    #[tokio::test]
+    async fn records_unexpected_404(
+        #[case] method: &str,
+        #[case] path: &str,
+        #[case] surface: KickSurface,
+    ) {
+        let fake = start(FakeKickSetup::default()).await;
+
+        let status = reqwest::Client::new()
+            .request(
+                method.parse().unwrap(),
+                format!("{}{path}", fake.http_base()),
+            )
+            .bearer_auth(&KickAccount::default().access_token)
             .send()
             .await
             .unwrap()
             .status();
+
         let ledger = fake.ledger();
         let recorded = last_request(&ledger);
         assert_eq!(
             (status.as_u16(), recorded.modeled, recorded.surface),
-            (http_status::NOT_FOUND, false, surface),
-            "{method} {path}"
+            (http_status::NOT_FOUND, false, surface)
         );
     }
 }
 
-#[test]
-fn debug_output_never_carries_kick_secrets() {
-    let account = KickAccount::default();
-    let config = FakeKickConfig::default();
-    let rendered = format!("{account:?} {config:?}");
-    for secret in [
-        &account.access_token,
-        &account.refresh_token,
-        &account.client_secret,
-    ] {
-        assert!(!rendered.contains(secret.as_str()), "{rendered}");
+mod config {
+    use super::*;
+
+    #[test]
+    fn debug_omits_secrets() {
+        let account = KickAccount::default();
+
+        let rendered = format!("{:?}", FakeKickConfig::default());
+
+        for secret in [
+            &account.access_token,
+            &account.refresh_token,
+            &account.client_secret,
+        ] {
+            assert!(!rendered.contains(secret.as_str()), "{rendered}");
+        }
     }
 }

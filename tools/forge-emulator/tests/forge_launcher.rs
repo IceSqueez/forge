@@ -39,83 +39,106 @@ fn seeded(run_root: &Path, attempt: u32) -> bool {
         .exists()
 }
 
-#[tokio::test]
-async fn lost_port_race_relaunches_on_a_freshly_seeded_directory() {
-    let root = tempfile::tempdir().unwrap();
-    let stub = format!(
+fn second_boot_stub() -> String {
+    format!(
         r#"run="$FORGE_DATA_DIR/../.."
 if [ -e "$run/first.pid" ]; then echo 'second boot' >&2; exit 9; fi
 echo $$ > "$run/first.pid"
 echo '{BIND_FAILURE_LINE}'
 exec sleep 600"#
-    );
-    let options = options(&root, &stub, 3);
-    let failure = timeout(DEADLINE, launch_forge(&options)).await.unwrap();
-
-    assert!(
-        matches!(&failure, Err(EmulatorError::ForgeExited { code: Some(9), stderr_tail, .. })
-            if stderr_tail.contains("second boot")),
-        "got {:?}",
-        failure.map(|launched| launched.attempts)
-    );
-    assert!(seeded(&options.run_root, 1) && seeded(&options.run_root, 2));
-    assert!(!options.run_root.join("attempt-3").exists());
-    let first: u32 = std::fs::read_to_string(options.run_root.join("first.pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    assert!(process_is_gone(first), "first attempt's forge survived");
+    )
 }
 
-#[tokio::test]
-async fn port_race_lost_on_every_attempt_stops_at_the_attempt_bound() {
-    let root = tempfile::tempdir().unwrap();
-    let options = options(
-        &root,
-        &format!("echo '{BIND_FAILURE_LINE}'\nexec sleep 600"),
-        2,
-    );
-    let failure = timeout(DEADLINE, launch_forge(&options)).await.unwrap();
+mod port_race {
+    use super::*;
 
-    assert!(
-        matches!(failure, Err(EmulatorError::ServerPortTaken { attempts: 2 })),
-        "got {:?}",
-        failure.map(|launched| launched.attempts)
-    );
-    assert!(seeded(&options.run_root, 2));
-    assert!(!options.run_root.join("attempt-3").exists());
+    #[tokio::test]
+    async fn relaunches_on_fresh_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options(&root, &second_boot_stub(), 3);
+        let failure = timeout(DEADLINE, launch_forge(&options)).await.unwrap();
+
+        assert!(
+            matches!(&failure, Err(EmulatorError::ForgeExited { code: Some(9), stderr_tail, .. })
+                if stderr_tail.contains("second boot")),
+            "got {:?}",
+            failure.map(|launched| launched.attempts)
+        );
+        assert!(seeded(&options.run_root, 1) && seeded(&options.run_root, 2));
+        assert!(!options.run_root.join("attempt-3").exists());
+    }
+
+    #[tokio::test]
+    async fn kills_first_attempt() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options(&root, &second_boot_stub(), 3);
+        let failure = timeout(DEADLINE, launch_forge(&options)).await.unwrap();
+        assert!(
+            failure.is_err(),
+            "the stub's second boot must fail the launch"
+        );
+
+        let first: u32 = std::fs::read_to_string(options.run_root.join("first.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(process_is_gone(first), "first attempt's forge survived");
+    }
+
+    #[tokio::test]
+    async fn stops_at_attempt_bound() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options(
+            &root,
+            &format!("echo '{BIND_FAILURE_LINE}'\nexec sleep 600"),
+            2,
+        );
+        let failure = timeout(DEADLINE, launch_forge(&options)).await.unwrap();
+
+        assert!(
+            matches!(failure, Err(EmulatorError::ServerPortTaken { attempts: 2 })),
+            "got {:?}",
+            failure.map(|launched| launched.attempts)
+        );
+        assert!(seeded(&options.run_root, 2));
+        assert!(!options.run_root.join("attempt-3").exists());
+    }
 }
 
-#[tokio::test]
-async fn a_run_root_inside_the_live_data_directory_is_refused_before_anything_is_created() {
-    let root = tempfile::tempdir().unwrap();
-    let live_data = root.path().join("live");
-    std::fs::create_dir_all(&live_data).unwrap();
-    let mut options = options(&root, "exit 0", 1);
-    options.run_root = live_data.join("run");
-    options.live.data_dir = live_data;
+mod refusal {
+    use super::*;
 
-    let failure = launch_forge(&options).await;
+    #[tokio::test]
+    async fn refuses_run_root_inside_live_data_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let live_data = root.path().join("live");
+        std::fs::create_dir_all(&live_data).unwrap();
+        let mut options = options(&root, "exit 0", 1);
+        options.run_root = live_data.join("run");
+        options.live.data_dir = live_data;
 
-    assert!(
-        matches!(failure, Err(EmulatorError::LiveDataDir { .. })),
-        "got {:?}",
-        failure.map(|launched| launched.attempts)
-    );
-    assert!(!options.run_root.exists());
-}
+        let failure = launch_forge(&options).await;
 
-#[tokio::test]
-async fn zero_launch_attempts_is_refused_before_anything_is_seeded() {
-    let root = tempfile::tempdir().unwrap();
-    let options = options(&root, "exit 0", 0);
-    let failure = launch_forge(&options).await;
+        assert!(
+            matches!(failure, Err(EmulatorError::LiveDataDir { .. })),
+            "got {:?}",
+            failure.map(|launched| launched.attempts)
+        );
+        assert!(!options.run_root.exists());
+    }
 
-    assert!(
-        matches!(failure, Err(EmulatorError::InvalidLaunch { .. })),
-        "got {:?}",
-        failure.map(|launched| launched.attempts)
-    );
-    assert!(!options.run_root.exists());
+    #[tokio::test]
+    async fn refuses_zero_attempts_before_seeding() {
+        let root = tempfile::tempdir().unwrap();
+        let options = options(&root, "exit 0", 0);
+        let failure = launch_forge(&options).await;
+
+        assert!(
+            matches!(failure, Err(EmulatorError::InvalidLaunch { .. })),
+            "got {:?}",
+            failure.map(|launched| launched.attempts)
+        );
+        assert!(!options.run_root.exists());
+    }
 }

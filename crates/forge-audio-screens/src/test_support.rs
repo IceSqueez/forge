@@ -1,15 +1,4 @@
-use forge_speak_queue::SpeakError;
 use forge_speech_types::{AliasState, VoiceAlias};
-use forge_tts_core::TtsError;
-use forge_ui_base::RepoFailure;
-
-pub fn tts_failure(error: TtsError) -> RepoFailure {
-    crate::audio_failure::tts_failure(error)
-}
-
-pub fn speak_failure(error: SpeakError) -> RepoFailure {
-    crate::audio_failure::speak_failure(error)
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AliasShape {

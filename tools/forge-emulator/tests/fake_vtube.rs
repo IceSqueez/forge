@@ -10,11 +10,10 @@ use forge_emulator::fakes::vtube::{
     TokenCheck, VTubeLedger, hotkey_id, model_id,
 };
 use forge_events::{Event, EventPublisher};
-use forge_storage::{CredentialId, CredentialsRepo};
+use forge_storage::CredentialsRepo;
 use forge_vtube::{
     AngleRelativeTo, FadeMode, ItemLoad, ItemMove, ItemPin, ItemPlacement, ModelMove, ModelTint,
-    SizeRelativeTo, VTUBE_CREDENTIAL_ID, VTubeClient, VTubeConfig, VTubeSink, VertexPinType,
-    probe_connection,
+    SizeRelativeTo, VTubeClient, VTubeConfig, VTubeSink, VertexPinType, probe_connection,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -245,7 +244,7 @@ async fn forge_with_a_stored_token_authenticates_and_subscribes_to_every_event_i
 }
 
 #[tokio::test]
-async fn forge_with_a_revoked_token_reports_auth_required_and_forgets_the_token() {
+async fn forge_with_a_revoked_token_reports_auth_required_and_forgets_only_the_token() {
     let fake = start().await;
     let forge = forge_with_token(&fake, "a-revoked-token").await;
 
@@ -259,13 +258,13 @@ async fn forge_with_a_revoked_token_reports_auth_required_and_forgets_the_token(
         fake.ledger().sessions[0].authentication,
         TokenCheck::Rejected
     );
-    assert!(
-        forge
-            .credentials
-            .load(&CredentialId::new(VTUBE_CREDENTIAL_ID))
-            .await
-            .unwrap()
-            .is_none()
+    let saved = forge_vtube::credentials::load(&*forge.credentials)
+        .await
+        .unwrap()
+        .expect("the endpoint stays stored");
+    assert_eq!(
+        (saved.token.expose(), saved.host.as_str(), saved.port),
+        ("", support::LOOPBACK, fake.port())
     );
     forge.client.shutdown().await;
 }

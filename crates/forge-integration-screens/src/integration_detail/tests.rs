@@ -37,20 +37,36 @@ fn sign_out_over(
         );
     }
     routes.register(
-        forge_obs::OBS_INTEGRATION.id,
+        forge_types::IntegrationId::new("obs"),
         SignOutRoute::obs(
             Arc::clone(&credentials),
             ObsInstallSeed::new(forge_obs::SwitchableObsSink::new(), Default::default()),
         ),
     );
     routes.register(
-        forge_vtube::VTUBE_INTEGRATION.id,
+        forge_types::IntegrationId::new("vtube"),
         SignOutRoute::vtube(
             credentials,
             VTubeInstallSeed::new(forge_vtube::SwitchableVTubeSink::new(), Default::default()),
         ),
     );
     routes.over(slots)
+}
+
+fn twitch_device_code_ports(credentials: Arc<dyn CredentialsRepo>) -> PreConnectionPorts {
+    let publisher: Arc<dyn EventPublisher> = Arc::new(forge_events::test_support::NullPublisher);
+    let sign_in = forge_platform_twitch::TwitchAssembly::new(
+        &mut forge_registry::SubActionRegistry::new(),
+        credentials,
+        &publisher,
+        &forge_platform_core::PlatformEndpoints::default(),
+        "client".to_owned(),
+    )
+    .expect("the assembly builds offline")
+    .device_code_sign_in();
+    forge_host::test_support::PreConnectionStandIns::default()
+        .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in)
+        .ports()
 }
 
 struct DeclaredActions(Vec<QuickAction>);
@@ -195,7 +211,9 @@ mod quick_action_bridge {
 
     use super::action;
     use super::*;
-    use crate::test_support::{NullEventLogRepo, StubHistory, runtime, test_backend};
+    use crate::test_support::{
+        NullEventLogRepo, ScriptedSetup, StubHistory, runtime, test_backend,
+    };
     use crate::twitch_bot_presence::TwitchBotPresence;
     use crate::twitch_bot_section::StreamerSignInRequested;
     use forge_components::Presentation;
@@ -426,23 +444,9 @@ mod quick_action_bridge {
         open_detail_signing_in_with(cx, rt, object, sign_out, PreConnectionPorts::default())
     }
 
-    pub(super) fn obs_setup_ports(credentials: Arc<dyn CredentialsRepo>) -> PreConnectionPorts {
-        let (backend, _writes) = test_backend();
-        let bus = EventBus::new(
-            Arc::new(NullEventLogRepo),
-            forge_bus::EventBusConfig::default(),
-        );
-        let setup = forge_obs::ObsSetup::new(
-            credentials,
-            backend.settings_repo(),
-            bus as Arc<dyn EventPublisher>,
-            Arc::new(ObsInstallSeed::new(
-                forge_obs::SwitchableObsSink::new(),
-                Default::default(),
-            )),
-        );
+    pub(super) fn setup_ports(id: &str, setup: Arc<ScriptedSetup>) -> PreConnectionPorts {
         forge_host::test_support::PreConnectionStandIns::default()
-            .setup(forge_obs::OBS_INTEGRATION.id, Arc::new(setup))
+            .setup(IntegrationId::new(id), setup)
             .ports()
     }
 
@@ -915,8 +919,18 @@ mod quick_action_bridge {
         let _enter = rt.enter();
         let mut object = ShiftingActions::for_integration("twitch", "x").object();
         object.control = Some(Arc::new(LiveControl));
-        let view = open_detail(cx, &rt, object);
         let (backend, _writes) = test_backend();
+        let view = open_detail_signing_in_with(
+            cx,
+            &rt,
+            object,
+            sign_out_over(
+                backend.credentials_repo(),
+                PlatformCredentialManagers::default(),
+                Arc::new(NoSlots),
+            ),
+            twitch_device_code_ports(backend.credentials_repo()),
+        );
         let bus = EventBus::new(
             Arc::new(NullEventLogRepo),
             forge_bus::EventBusConfig::default(),
@@ -966,11 +980,13 @@ mod sign_out {
 
     use super::super::banners::{CREDENTIAL_RECOVERY_SELECTOR, CredentialRecovery};
     use super::quick_action_bridge::{
-        LiveControl, ShiftingActions, obs_setup_ports, open_detail_over,
-        open_detail_signing_in_with, open_detail_with,
+        LiveControl, ShiftingActions, open_detail_over, open_detail_signing_in_with,
+        open_detail_with, setup_ports,
     };
     use super::*;
-    use crate::test_support::{click_selector, error_toasts, open_under_root, pump, runtime};
+    use crate::test_support::{
+        ScriptedSetup, click_selector, error_toasts, open_under_root, pump, runtime,
+    };
     use forge_components::ToastKind;
     use forge_components::Toasts;
     use forge_host::declarations;
@@ -1424,7 +1440,13 @@ mod sign_out {
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
     ) -> ErasingDetail {
-        erasing_detail_over(cx, rt, actions, Arc::new(NoStoredRows))
+        erasing_detail_over(
+            cx,
+            rt,
+            actions,
+            Arc::new(NoStoredRows),
+            PreConnectionPorts::default(),
+        )
     }
 
     fn erasing_detail_over(
@@ -1432,6 +1454,7 @@ mod sign_out {
         rt: &tokio::runtime::Runtime,
         actions: &Arc<ShiftingActions>,
         stored: Arc<dyn forge_host::test_support::StoredPlatformData>,
+        pre_connection: PreConnectionPorts,
     ) -> ErasingDetail {
         cx.update(|cx| cx.set_global(Toasts::new()));
         let credentials = ScriptedCredentials::new(false, None);
@@ -1454,7 +1477,7 @@ mod sign_out {
         });
         let mut object = actions.object();
         object.control = Some(Arc::new(LiveControl));
-        let view = open_detail_over(cx, rt, object, sign_out);
+        let view = open_detail_signing_in_with(cx, rt, object, sign_out, pre_connection);
         ErasingDetail {
             view,
             credentials,
@@ -1540,6 +1563,7 @@ mod sign_out {
             &rt,
             &ShiftingActions::for_integration("youtube", "x"),
             Arc::new(LockedStoredRows),
+            PreConnectionPorts::default(),
         );
 
         detail.view.update(cx, |this, cx| {
@@ -1607,8 +1631,14 @@ mod sign_out {
     fn a_streamer_sign_in_request_from_the_bot_card_keeps_the_twitch_data(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
-        let detail = erasing_detail(cx, &rt, &ShiftingActions::for_integration("twitch", "x"));
         let (backend, _writes) = crate::test_support::test_backend();
+        let detail = erasing_detail_over(
+            cx,
+            &rt,
+            &ShiftingActions::for_integration("twitch", "x"),
+            Arc::new(NoStoredRows),
+            twitch_device_code_ports(backend.credentials_repo()),
+        );
         let bot = crate::test_support::default_twitch_bot(
             backend.credentials_repo(),
             EventBus::new(
@@ -1643,7 +1673,7 @@ mod sign_out {
     fn the_recovery_button_opens_the_flow_the_page_can_finish(cx: &mut TestAppContext) {
         let rt = runtime();
         let _enter = rt.enter();
-        for (id, offers_settings, state, connect_flow, signed_out, settings_modal, deletes) in [
+        for (id, offers_settings, state, connect_flow, signed_out, settings_open, deletes) in [
             (
                 "twitch",
                 false,
@@ -1673,14 +1703,18 @@ mod sign_out {
             let mut object = actions.object();
             object.control = Some(Arc::new(LiveControl));
             cx.update(|cx| cx.set_global(Toasts::new()));
-            let repo = Arc::clone(&credentials) as Arc<dyn CredentialsRepo>;
             let sign_out = sign_out_over(
-                Arc::clone(&repo),
+                Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
                 PlatformCredentialManagers::default(),
                 Arc::new(NoSlots),
             );
-            let view =
-                open_detail_signing_in_with(cx, &rt, object, sign_out, obs_setup_ports(repo));
+            let view = open_detail_signing_in_with(
+                cx,
+                &rt,
+                object,
+                sign_out,
+                setup_ports("obs", ScriptedSetup::committing([])),
+            );
             let events = Rc::new(RefCell::new(0));
             let counted = Rc::clone(&events);
             let _sub = cx.update(|cx| {
@@ -1700,10 +1734,10 @@ mod sign_out {
                 (
                     view.read_with(vcx, |this, _| this.sign_in.connect.is_some()),
                     *events.borrow(),
-                    view.read_with(vcx, |this, _| this.modals.obs_settings_modal.is_some()),
+                    view.read_with(vcx, |this, _| this.sign_in.setup.is_some()),
                     credentials.deletes.load(Ordering::SeqCst),
                 ),
-                (connect_flow, signed_out, settings_modal, deletes),
+                (connect_flow, signed_out, settings_open, deletes),
                 "{id}"
             );
         }
@@ -2085,38 +2119,320 @@ mod detail_lifetime {
     }
 }
 
-mod donation_settings_attachment {
-    use gpui::TestAppContext;
+mod twitch_bot_attachment {
+    use std::sync::Arc;
 
-    use super::quick_action_bridge::{ShiftingActions, open_detail_with};
-    use crate::test_support::{ScriptedSetup, runtime, test_backend};
+    use forge_events::EventPublisher;
+    use forge_host::PreConnectionPorts;
+    use gpui::{AppContext as _, TestAppContext};
 
-    fn attached_for(id: &str, cx: &mut TestAppContext) -> bool {
+    use super::quick_action_bridge::{ShiftingActions, open_detail_signing_in_with};
+    use super::{NoSlots, sign_out_over, twitch_device_code_ports};
+    use crate::test_support::{default_twitch_bot, quiet_bus, runtime, test_backend};
+    use crate::twitch_bot_presence::TwitchBotPresence;
+    use forge_host::test_support::PlatformCredentialManagers;
+
+    fn attached(cx: &mut TestAppContext, with_device_code_port: bool) -> bool {
         let rt = runtime();
         let _enter = rt.enter();
         let (backend, _writes) = test_backend();
-        let object = ShiftingActions::for_integration(id, "x").object();
-        let view = open_detail_with(cx, &rt, object, backend.credentials_repo());
+        let credentials = backend.credentials_repo();
+        let pre_connection = if with_device_code_port {
+            twitch_device_code_ports(Arc::clone(&credentials))
+        } else {
+            PreConnectionPorts::default()
+        };
+        let view = open_detail_signing_in_with(
+            cx,
+            &rt,
+            ShiftingActions::for_integration("twitch", "x").object(),
+            sign_out_over(
+                Arc::clone(&credentials),
+                PlatformCredentialManagers::default(),
+                Arc::new(NoSlots),
+            ),
+            pre_connection,
+        );
+        let bot = default_twitch_bot(credentials, quiet_bus(&rt) as Arc<dyn EventPublisher>);
+        let presence = cx.new(|_| TwitchBotPresence::default());
 
-        view.update(cx, |detail, cx| {
-            detail.attach_donation_settings(ScriptedSetup::committing([]), cx);
+        view.update(cx, |detail, cx| detail.attach_twitch_bot(bot, presence, cx));
+
+        view.read_with(cx, |detail, _| detail.sign_in.twitch_bot.is_some())
+    }
+
+    #[gpui::test]
+    fn attaches_when_device_code_sign_in_is_registered(cx: &mut TestAppContext) {
+        assert!(attached(cx, true));
+    }
+
+    #[gpui::test]
+    fn stays_detached_without_device_code_sign_in(cx: &mut TestAppContext) {
+        assert!(!attached(cx, false));
+    }
+}
+
+mod setup_link {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use forge_components::Toasts;
+    use forge_platform_core::{
+        HeaderAction, QuickActionField, QuickActionFieldKind, SecretReveal, SetupDeclaration,
+        SetupField, SetupSecret, StoredSetup,
+    };
+    use forge_types::VerbatimText;
+    use gpui::{Entity, TestAppContext};
+    use rstest::rstest;
+
+    use super::quick_action_bridge::{
+        LiveControl, ShiftingActions, open_detail_signing_in_with, setup_ports,
+    };
+    use super::{NoSlots, sign_out_over};
+    use crate::integration_detail::IntegrationDetail;
+    use crate::setup_page::{SetupCommitted, SetupPageEvent};
+    use crate::test_support::{
+        LaidOutText, ScriptedSetup, open_under_root, pump, runtime, settle_until, shown_texts,
+        test_backend,
+    };
+    use forge_host::test_support::PlatformCredentialManagers;
+
+    const SCRIPTED: &str = "scripted";
+    const TOKEN: &str = "token";
+
+    fn token_declaration() -> SetupDeclaration {
+        SetupDeclaration {
+            fields: vec![SetupField {
+                field: QuickActionField {
+                    key: TOKEN.to_owned(),
+                    label: VerbatimText::new(TOKEN).into(),
+                    kind: QuickActionFieldKind::Text,
+                    default: None,
+                    placeholder: None,
+                    hint: None,
+                    required: true,
+                    reads_current: false,
+                },
+                secret: Some(SetupSecret {
+                    reveal: SecretReveal::PresenceOnly,
+                    blank_keeps_stored: false,
+                }),
+                link: None,
+            }],
+            ..SetupDeclaration::default()
+        }
+    }
+
+    fn token_stored() -> StoredSetup {
+        StoredSetup {
+            stored_secrets: [TOKEN.to_owned()].into(),
+            ..StoredSetup::default()
+        }
+    }
+
+    fn opened(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+        actions: &Arc<ShiftingActions>,
+        live: bool,
+        setup: ScriptedSetup,
+    ) -> Entity<IntegrationDetail> {
+        cx.update(|cx| cx.set_global(Toasts::new()));
+        let mut object = actions.object();
+        if live {
+            object.control = Some(Arc::new(LiveControl));
+        }
+        let (backend, _writes) = test_backend();
+        let detail = open_detail_signing_in_with(
+            cx,
+            rt,
+            object,
+            sign_out_over(
+                backend.credentials_repo(),
+                PlatformCredentialManagers::default(),
+                Arc::new(NoSlots),
+            ),
+            setup_ports(SCRIPTED, setup.shared()),
+        );
+        cx.run_until_parked();
+        pump(rt);
+        cx.run_until_parked();
+        detail
+    }
+
+    fn configured(
+        cx: &mut TestAppContext,
+        rt: &tokio::runtime::Runtime,
+    ) -> Entity<IntegrationDetail> {
+        opened(
+            cx,
+            rt,
+            &ShiftingActions::for_integration(SCRIPTED, "x"),
+            true,
+            ScriptedSetup::declaring(token_declaration()).storing(token_stored()),
+        )
+    }
+
+    fn open_settings(cx: &mut TestAppContext, detail: &Entity<IntegrationDetail>) {
+        let shown = detail.clone();
+        let (_, vcx) = open_under_root(cx, |_| shown.clone());
+        vcx.update(|window, cx| {
+            detail.update(cx, |detail, cx| {
+                detail.on_header_action(HeaderAction::Settings, window, cx);
+            });
+        });
+        vcx.run_until_parked();
+    }
+
+    fn setup_open(cx: &mut TestAppContext, detail: &Entity<IntegrationDetail>) -> bool {
+        detail.read_with(cx, |detail, _| detail.sign_in.setup.is_some())
+    }
+
+    fn emit_from_page(
+        cx: &mut TestAppContext,
+        detail: &Entity<IntegrationDetail>,
+        emit: fn(&mut gpui::Context<crate::setup_page::SetupPage>),
+    ) {
+        let page = detail.read_with(cx, |detail, _| {
+            detail.sign_in.setup.as_ref().map(|link| link.page.clone())
+        });
+        let Some(page) = page else {
+            panic!("the setup page is not open");
+        };
+        page.update(cx, |_, cx| emit(cx));
+        cx.run_until_parked();
+    }
+
+    #[rstest]
+    #[case::required_secret_missing(StoredSetup::default(), true)]
+    #[case::required_secret_stored(token_stored(), false)]
+    fn opening_detail_opens_setup_only_when_unconfigured(
+        #[case] stored: StoredSetup,
+        #[case] expected: bool,
+    ) {
+        let mut cx = TestAppContext::single();
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = opened(
+            &mut cx,
+            &rt,
+            &ShiftingActions::for_integration(SCRIPTED, "x"),
+            false,
+            ScriptedSetup::declaring(token_declaration()).storing(stored),
+        );
+
+        assert_eq!(setup_open(&mut cx, &detail), expected);
+    }
+
+    #[gpui::test]
+    fn settings_header_action_opens_setup(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = configured(cx, &rt);
+
+        open_settings(cx, &detail);
+
+        assert!(setup_open(cx, &detail));
+    }
+
+    #[gpui::test]
+    fn closed_setup_returns_to_detail(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = configured(cx, &rt);
+        open_settings(cx, &detail);
+
+        emit_from_page(cx, &detail, |cx| cx.emit(SetupPageEvent::Closed));
+
+        assert!(!setup_open(cx, &detail));
+    }
+
+    #[gpui::test]
+    fn committed_setup_closes_page(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = configured(cx, &rt);
+        open_settings(cx, &detail);
+
+        emit_from_page(cx, &detail, |cx| cx.emit(SetupCommitted));
+
+        assert!(!setup_open(cx, &detail));
+    }
+
+    #[gpui::test]
+    fn committed_setup_is_announced_by_detail(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = configured(cx, &rt);
+        open_settings(cx, &detail);
+        let announced = Rc::new(Cell::new(false));
+        let seen = Rc::clone(&announced);
+        let _subscription =
+            cx.update(|cx| cx.subscribe(&detail, move |_, _: &SetupCommitted, _| seen.set(true)));
+
+        emit_from_page(cx, &detail, |cx| cx.emit(SetupCommitted));
+
+        assert!(announced.get());
+    }
+
+    #[gpui::test]
+    fn disconnect_from_settings_asks_to_confirm(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let _enter = rt.enter();
+        let detail = configured(cx, &rt);
+        open_settings(cx, &detail);
+
+        emit_from_page(cx, &detail, |cx| {
+            cx.emit(SetupPageEvent::DisconnectRequested)
         });
 
-        view.read_with(cx, |detail, _| detail.sign_in.donation_settings.is_some())
+        assert!(detail.read_with(cx, |detail, _| {
+            detail.modals.pending_disconnect.is_pending()
+        }));
     }
 
-    #[gpui::test]
-    fn attaches_for_donation_integration(cx: &mut TestAppContext) {
-        assert!(attached_for("donatello", cx));
+    fn shown_settings(live: bool, header_disconnect: bool) -> Arc<LaidOutText> {
+        shown_texts(move |cx| {
+            let actions = ShiftingActions::for_integration(SCRIPTED, "x");
+            if header_disconnect {
+                actions.offer_header_action(HeaderAction::Disconnect);
+            }
+            let rt = runtime();
+            let _enter = rt.enter();
+            let detail = opened(
+                cx,
+                &rt,
+                &actions,
+                live,
+                ScriptedSetup::declaring(token_declaration()).storing(token_stored()),
+            );
+            settle_until(cx, &rt, |cx| {
+                detail.read_with(cx, |detail, _| detail.shown.header_actions.len())
+                    == usize::from(header_disconnect)
+            });
+            open_settings(cx, &detail);
+        })
     }
 
-    #[gpui::test]
-    fn stays_detached_for_obs_settings_modal(cx: &mut TestAppContext) {
-        assert!(!attached_for("obs", cx));
-    }
+    #[rstest]
+    #[case::live_without_header_disconnect(true, false, true)]
+    #[case::header_offers_disconnect(true, true, false)]
+    #[case::not_live(false, false, false)]
+    fn settings_offer_disconnect_only_when_header_lacks_it(
+        #[case] live: bool,
+        #[case] header_disconnect: bool,
+        #[case] offered: bool,
+    ) {
+        let texts = shown_settings(live, header_disconnect);
 
-    #[gpui::test]
-    fn stays_detached_for_vtube_connect_form(cx: &mut TestAppContext) {
-        assert!(!attached_for("vtube", cx));
+        crate::test_support::install_language(forge_storage::Language::En);
+        assert_eq!(
+            texts.shows(&forge_components::tr!(
+                "integration_setup_disconnect_hint",
+                service = SCRIPTED
+            )),
+            offered
+        );
     }
 }

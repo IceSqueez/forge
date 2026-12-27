@@ -41,12 +41,10 @@ test-support = []
 async-trait = { workspace = true }
 forge-audience-state = { path = "../forge-audience-state" }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
-forge-donatello = { path = "../forge-donatello" }
 forge-events = { path = "../forge-events", features = ["test-support"] }
 forge-host = { path = "../forge-host", features = ["test-support"] }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle", features = ["test-support"] }
 forge-integration-presence = { path = "../forge-integration-presence", features = ["test-support"] }
-forge-monobank = { path = "../forge-monobank" }
 forge-net = { path = "../forge-net" }
 forge-obs = { path = "../forge-obs" }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }

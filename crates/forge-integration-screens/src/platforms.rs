@@ -125,7 +125,7 @@ mod tests {
     fn the_connected_tally_counts_only_enabled_integrations() {
         let mut connectivity = PlatformConnectivity::default();
         connectivity.set_connected(&PlatformId::Twitch.integration_id(), true);
-        connectivity.set_connected(&forge_obs::OBS_INTEGRATION.id, true);
+        connectivity.set_connected(&IntegrationId::from_static("obs"), true);
         let enabled = |on: Vec<IntegrationId>| move |integ: &IntegrationId| on.contains(integ);
 
         for (on, expected, case) in [
@@ -161,10 +161,10 @@ mod tests {
         let twitch = PlatformId::Twitch.integration_id();
         let youtube = PlatformId::YouTube.integration_id();
         let kick = PlatformId::Kick.integration_id();
-        let obs = forge_obs::OBS_INTEGRATION.id;
-        let vtube = forge_vtube::VTUBE_INTEGRATION.id;
-        let donatello = forge_donatello::DONATELLO_INTEGRATION.id;
-        let monobank = forge_monobank::MONOBANK_INTEGRATION.id;
+        let obs = IntegrationId::from_static("obs");
+        let vtube = IntegrationId::from_static("vtube");
+        let donatello = IntegrationId::from_static("donatello");
+        let monobank = IntegrationId::from_static("monobank");
         let discord = forge_discord::DISCORD_INTEGRATION.id;
         let midi = IntegrationId::from_static("midi");
         let hotkey = IntegrationId::from_static("hotkey");
@@ -318,7 +318,7 @@ mod tests {
 
             assert!(changed, "{case}");
             assert_eq!(
-                connectivity.is_connected(&forge_obs::OBS_INTEGRATION.id),
+                connectivity.is_connected(&IntegrationId::from_static("obs")),
                 connected,
                 "{case}"
             );

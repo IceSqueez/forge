@@ -3,6 +3,8 @@ mod form;
 mod live;
 mod page;
 mod targets;
+#[cfg(test)]
+mod tests;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};

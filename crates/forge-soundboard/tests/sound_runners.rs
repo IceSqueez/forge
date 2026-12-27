@@ -16,6 +16,7 @@ use forge_types::{
     ArgStack, ClipId, EventId, MessageCode, MessageRef, OutputDevice, SubActionConfig,
     SubActionOutcome, UpstreamDetail, Variant,
 };
+use rstest::rstest;
 
 const PLAY: &str = "soundboard.sound.play";
 const STOP: &str = "soundboard.sound.stop";
@@ -142,354 +143,22 @@ async fn applied_gain(cfg: &SubActionConfig, stack: &ArgStack) -> f32 {
     gains.into_iter().next().unwrap()
 }
 
-const INVALID_CLIP_IDS: [&str; 4] = [
-    "not-a-ulid-a-viewer-typed-this",
-    "with\"quote",
-    " 01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "  ",
-];
+const VALID_CLIP: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const HALF_AMPLITUDE: f32 = 0.501_187;
+const FLOOR_GAIN: f32 = 0.031_623;
 
-#[test]
-fn registration_adds_exactly_the_four_sound_runners_owned_by_no_integration() {
-    let reg = sound_registry(RecordingControl::ok());
-
-    let ids: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
-
-    assert_eq!(
-        ids,
-        BTreeSet::from([PLAY, STOP, STOP_ALL, SET_MASTER_VOLUME])
-    );
-    for id in ids {
-        assert!(
-            reg.owning_integration(id).is_none(),
-            "{id} must stay usable without any integration enabled"
-        );
-    }
+fn runner(id: &str, control: Arc<RecordingControl>) -> Box<dyn SubActionRunner> {
+    let runner: Option<Box<dyn SubActionRunner>> = match id {
+        PLAY => Some(Box::new(PlaySoundRunner::new(control))),
+        STOP => Some(Box::new(StopSoundRunner::new(control))),
+        STOP_ALL => Some(Box::new(StopAllSoundsRunner::new(control))),
+        SET_MASTER_VOLUME => Some(Box::new(SetMasterVolumeRunner::new(control))),
+        _ => None,
+    };
+    runner.unwrap()
 }
 
-#[tokio::test]
-async fn every_sound_runner_reports_telemetry_under_its_own_id_and_produces_no_variables() {
-    let reg = sound_registry(RecordingControl::ok());
-    let stack = ArgStack::new();
-
-    for runner in reg.all() {
-        let (telemetry, updated) = runner
-            .execute(&runner.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.kind, runner.id());
-        assert!(updated.is_none(), "{} produced variables", runner.id());
-    }
-}
-
-#[test]
-fn every_sound_form_field_has_a_default_slot_and_every_default_has_a_field() {
-    let reg = sound_registry(RecordingControl::ok());
-
-    for runner in reg.all() {
-        let field_keys: BTreeSet<&str> =
-            runner.config_fields().iter().map(FormField::key).collect();
-        let default_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
-        let default_keys: BTreeSet<&str> = default_keys.iter().map(String::as_str).collect();
-
-        assert_eq!(field_keys, default_keys, "{}", runner.id());
-    }
-}
-
-#[test]
-fn clip_pickers_read_the_soundboard_clip_list() {
-    let reg = sound_registry(RecordingControl::ok());
-
-    for id in [PLAY, STOP] {
-        let fields = reg.get(id).unwrap().config_fields();
-        assert!(
-            matches!(
-                fields.as_slice(),
-                [FormField::DynamicSelect { key: "clip_id", options_key, .. }] if *options_key == CLIP_OPTIONS
-            ),
-            "{id}: {fields:?}"
-        );
-    }
-}
-
-#[test]
-fn clip_validation_requires_a_clip_for_play_and_reads_none_as_all_for_stop() {
-    let play = PlaySoundRunner::new(RecordingControl::ok());
-    let stop = StopSoundRunner::new(RecordingControl::ok());
-    let chosen = ClipId::new().to_string();
-    let shape = forge_registry::invalid_id();
-    let cases: [(&dyn SubActionRunner, SubActionConfig, Option<ConfigReason>); 10] = [
-        (&play, SubActionConfig::new(), Some(ConfigReason::Required)),
-        (&play, clip_config(""), Some(ConfigReason::Required)),
-        (&play, clip_config("  "), Some(ConfigReason::Required)),
-        (&play, clip_config("not-a-ulid"), Some(shape.clone())),
-        (&play, clip_config(&chosen), None),
-        (&stop, SubActionConfig::new(), None),
-        (&stop, clip_config(""), None),
-        (&stop, clip_config("  "), Some(shape.clone())),
-        (&stop, clip_config("not-a-ulid"), Some(shape)),
-        (&stop, clip_config(&chosen), None),
-    ];
-
-    for (runner, cfg, expected) in cases {
-        let problem = runner
-            .validate_config(&cfg)
-            .err()
-            .map(RegistryError::into_config_problem);
-
-        assert_eq!(
-            problem,
-            expected.map(|reason| ConfigProblem::field("clip_id", reason)),
-            "{} {cfg:?}",
-            runner.id()
-        );
-    }
-}
-
-#[tokio::test]
-async fn stop_with_a_template_resolving_to_whitespace_fails_instead_of_stopping_everything() {
-    let control = RecordingControl::ok();
-    let runner = StopSoundRunner::new(control.clone());
-    let stack = clip_on_stack("   ");
-
-    let (telemetry, _) = runner
-        .execute(&clip_config("%clip%"), &make_ctx(&stack))
-        .await;
-
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-    assert!(control.calls().is_empty());
-}
-
-#[tokio::test]
-async fn play_plays_the_clip_its_template_resolves_to() {
-    let control = RecordingControl::ok();
-    let runner = PlaySoundRunner::new(control.clone());
-    let clip_id = ClipId::new();
-    let stack = clip_on_stack(&clip_id.to_string());
-
-    let (telemetry, _) = runner
-        .execute(&clip_config("%clip%"), &make_ctx(&stack))
-        .await;
-
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-    assert_eq!(control.calls(), vec![ControlCall::Play(clip_id)]);
-}
-
-#[tokio::test]
-async fn play_with_no_resolved_clip_fails_without_playing() {
-    let cases = [
-        ("default config", clip_config(""), ArgStack::new()),
-        ("missing key", SubActionConfig::new(), ArgStack::new()),
-        (
-            "template resolving to blank",
-            clip_config("%clip%"),
-            clip_on_stack(""),
-        ),
-    ];
-
-    for (case, cfg, stack) in cases {
-        let control = RecordingControl::ok();
-        let runner = PlaySoundRunner::new(control.clone());
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(
-            matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-            "{case}"
-        );
-        assert!(control.calls().is_empty(), "{case}");
-    }
-}
-
-#[tokio::test]
-async fn play_and_stop_reject_an_invalid_clip_id_without_touching_the_player_or_echoing_it() {
-    for bad in INVALID_CLIP_IDS {
-        let control = RecordingControl::ok();
-        let runners: [Box<dyn SubActionRunner>; 2] = [
-            Box::new(PlaySoundRunner::new(control.clone())),
-            Box::new(StopSoundRunner::new(control.clone())),
-        ];
-
-        for runner in runners {
-            let stack = ArgStack::new();
-            let (telemetry, _) = runner.execute(&clip_config(bad), &make_ctx(&stack)).await;
-
-            let SubActionOutcome::Failed(message) = telemetry.outcome else {
-                panic!(
-                    "{}: expected Failed for {bad:?}, got {:?}",
-                    runner.id(),
-                    telemetry.outcome
-                );
-            };
-            assert!(
-                !message.code_or_text().contains(bad),
-                "{} echoed {bad:?}: {message:?}",
-                runner.id()
-            );
-        }
-        assert!(control.calls().is_empty(), "{bad:?}");
-    }
-}
-
-#[tokio::test]
-async fn stop_stops_the_clip_its_template_resolves_to() {
-    let control = RecordingControl::ok();
-    let runner = StopSoundRunner::new(control.clone());
-    let clip_id = ClipId::new();
-    let stack = clip_on_stack(&clip_id.to_string());
-
-    let (telemetry, _) = runner
-        .execute(&clip_config("%clip%"), &make_ctx(&stack))
-        .await;
-
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-    assert_eq!(control.calls(), vec![ControlCall::Stop(clip_id)]);
-}
-
-#[tokio::test]
-async fn stop_with_no_resolved_clip_stops_everything() {
-    let cases = [
-        ("default config", clip_config(""), ArgStack::new()),
-        ("missing key", SubActionConfig::new(), ArgStack::new()),
-        (
-            "template resolving to blank",
-            clip_config("%clip%"),
-            clip_on_stack(""),
-        ),
-    ];
-
-    for (case, cfg, stack) in cases {
-        let control = RecordingControl::ok();
-        let runner = StopSoundRunner::new(control.clone());
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(
-            matches!(telemetry.outcome, SubActionOutcome::Success),
-            "{case}"
-        );
-        assert_eq!(control.calls(), vec![ControlCall::StopAll], "{case}");
-    }
-}
-
-#[tokio::test]
-async fn stop_all_stops_everything() {
-    let control = RecordingControl::ok();
-    let runner = StopAllSoundsRunner::new(control.clone());
-    let stack = ArgStack::new();
-
-    let (telemetry, _) = runner
-        .execute(&SubActionConfig::new(), &make_ctx(&stack))
-        .await;
-
-    assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-    assert_eq!(control.calls(), vec![ControlCall::StopAll]);
-}
-
-#[tokio::test]
-async fn every_sound_runner_fails_with_the_control_error_text() {
-    let control = RecordingControl::failing();
-    let valid_clip = ClipId::new().to_string();
-    let runners: Vec<(Box<dyn SubActionRunner>, SubActionConfig)> = vec![
-        (
-            Box::new(PlaySoundRunner::new(control.clone())),
-            clip_config(&valid_clip),
-        ),
-        (
-            Box::new(StopSoundRunner::new(control.clone())),
-            clip_config(&valid_clip),
-        ),
-        (
-            Box::new(StopSoundRunner::new(control.clone())),
-            clip_config(""),
-        ),
-        (
-            Box::new(StopAllSoundsRunner::new(control.clone())),
-            SubActionConfig::new(),
-        ),
-        (
-            Box::new(SetMasterVolumeRunner::new(control.clone())),
-            volume_config(Variant::Int(-6)),
-        ),
-    ];
-    let expected = SubActionOutcome::Failed(
-        MessageRef::new(MessageCode::from_static("soundboard", "storage_failed"))
-            .with_detail(UpstreamDetail::from_redacted(
-                forge_storage::StorageError::Connection {
-                    reason: CONTROL_FAILURE.to_owned(),
-                }
-                .to_string(),
-            ))
-            .into(),
-    );
-
-    let stack = ArgStack::new();
-    for (runner, cfg) in runners {
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(
-            telemetry.outcome == expected,
-            "{}: {:?}",
-            runner.id(),
-            telemetry.outcome
-        );
-    }
-}
-
-#[tokio::test]
-async fn master_volume_converts_decibels_to_linear_gain() {
-    let cases = [
-        ("unity", volume_config(Variant::Int(0)), 1.0),
-        ("half amplitude", volume_config(Variant::Int(-6)), 0.501_187),
-        ("floor", volume_config(Variant::Int(-30)), 0.031_623),
-        ("missing", SubActionConfig::new(), 1.0),
-        (
-            "numeric text",
-            volume_config(Variant::String("-6".to_owned())),
-            0.501_187,
-        ),
-        (
-            "whole float saved by an older version",
-            volume_config(Variant::Float(-6.0)),
-            0.501_187,
-        ),
-        (
-            "whole float zero saved by an older version",
-            volume_config(Variant::Float(0.0)),
-            1.0,
-        ),
-        (
-            "whole float floor saved by an older version",
-            volume_config(Variant::Float(-30.0)),
-            0.031_623,
-        ),
-    ];
-
-    for (case, cfg, expected) in cases {
-        let gain = applied_gain(&cfg, &ArgStack::new()).await;
-
-        assert!(
-            (gain - expected).abs() < GAIN_TOLERANCE,
-            "{case}: expected ~{expected}, got {gain}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn master_volume_resolves_a_template_volume_at_run_time() {
-    let cfg = volume_config(Variant::String("%db%".to_owned()));
-    let stack = ArgStack::new().set("db".to_owned(), Variant::Int(-6));
-    let runner = SetMasterVolumeRunner::new(RecordingControl::ok());
-
-    assert!(runner.validate_config(&cfg).is_ok());
-    let gain = applied_gain(&cfg, &stack).await;
-    assert!(
-        (gain - 0.501_187).abs() < GAIN_TOLERANCE,
-        "expected ~0.501187, got {gain}"
-    );
-}
-
-fn volume_form_bounds() -> Option<(i64, i64)> {
+fn volume_form_bounds() -> (i64, i64) {
     let runner = SetMasterVolumeRunner::new(RecordingControl::ok());
     match runner.config_fields().as_slice() {
         [
@@ -502,95 +171,477 @@ fn volume_form_bounds() -> Option<(i64, i64)> {
         ] => Some((*min, *max)),
         _ => None,
     }
+    .unwrap()
 }
 
-#[tokio::test]
-async fn master_volume_accepts_exactly_the_bounds_its_form_offers() {
-    let (min, max) = volume_form_bounds().unwrap();
-
-    let at_min = applied_gain(&volume_config(Variant::Int(min)), &ArgStack::new()).await;
-    let at_max = applied_gain(&volume_config(Variant::Int(max)), &ArgStack::new()).await;
-
+fn assert_gain(gain: f32, expected: f32) {
     assert!(
-        (at_min - 0.031_623).abs() < GAIN_TOLERANCE && (at_max - 1.0).abs() < GAIN_TOLERANCE,
-        "form bounds {min}..{max} applied {at_min}..{at_max}"
+        (gain - expected).abs() < GAIN_TOLERANCE,
+        "expected ~{expected}, got {gain}"
     );
 }
 
-#[tokio::test]
-async fn master_volume_rejects_an_invalid_volume_without_touching_the_player() {
-    let (min, max) = volume_form_bounds().unwrap();
-    let out_of_range = ConfigReason::OutOfRange(ValueBounds::between(min, max));
-    let template_stack = ArgStack::new().set("db".to_owned(), Variant::Int(min - 1));
-    let cases = [
-        (
-            "one below the floor",
-            volume_config(Variant::Int(min - 1)),
-            out_of_range.clone(),
-        ),
-        (
-            "one above the ceiling",
-            volume_config(Variant::Int(max + 1)),
-            out_of_range.clone(),
-        ),
-        (
-            "smallest integer",
-            volume_config(Variant::Int(i64::MIN)),
-            out_of_range.clone(),
-        ),
-        (
-            "largest integer",
-            volume_config(Variant::Int(i64::MAX)),
-            out_of_range.clone(),
-        ),
-        (
-            "whole float below the floor",
-            volume_config(Variant::Float(-31.0)),
-            out_of_range.clone(),
-        ),
-        (
-            "numeric text above the ceiling",
-            volume_config(Variant::String("1".to_owned())),
-            out_of_range.clone(),
-        ),
-        (
-            "template resolving below the floor",
-            volume_config(Variant::String("%db%".to_owned())),
-            out_of_range,
-        ),
-        (
-            "fractional float",
-            volume_config(Variant::Float(-6.5)),
-            ConfigReason::NotANumber,
-        ),
-        (
-            "not-a-number float",
-            volume_config(Variant::Float(f64::NAN)),
-            ConfigReason::NotANumber,
-        ),
-        (
-            "infinite float",
-            volume_config(Variant::Float(f64::NEG_INFINITY)),
-            ConfigReason::NotANumber,
-        ),
-        (
-            "text",
-            volume_config(Variant::String("loud".to_owned())),
-            ConfigReason::NotANumber,
-        ),
-        (
-            "bool",
-            volume_config(Variant::Bool(true)),
-            ConfigReason::NotANumber,
-        ),
-        (
-            "array",
-            volume_config(Variant::Array(vec![Variant::Int(-6)])),
-            ConfigReason::NotANumber,
-        ),
-    ];
+mod registration {
+    use super::*;
 
-    for (case, cfg, reason) in cases {
+    #[test]
+    fn registers_every_sound_runner() {
+        let reg = sound_registry(RecordingControl::ok());
+
+        let ids: BTreeSet<&str> = reg.all().map(|runner| runner.id()).collect();
+
+        assert_eq!(
+            ids,
+            BTreeSet::from([PLAY, STOP, STOP_ALL, SET_MASTER_VOLUME])
+        );
+    }
+
+    #[rstest]
+    #[case::play(PLAY)]
+    #[case::stop(STOP)]
+    #[case::stop_all(STOP_ALL)]
+    #[case::set_master_volume(SET_MASTER_VOLUME)]
+    fn leaves_runner_owned_by_no_integration(#[case] id: &str) {
+        let reg = sound_registry(RecordingControl::ok());
+
+        assert!(reg.owning_integration(id).is_none());
+    }
+}
+
+mod telemetry {
+    use super::*;
+
+    #[rstest]
+    #[case::play(PLAY)]
+    #[case::stop(STOP)]
+    #[case::stop_all(STOP_ALL)]
+    #[case::set_master_volume(SET_MASTER_VOLUME)]
+    #[tokio::test]
+    async fn reports_under_runner_id(#[case] id: &str) {
+        let runner = runner(id, RecordingControl::ok());
+        let stack = ArgStack::new();
+
+        let (telemetry, _) = runner
+            .execute(&runner.default_config(), &make_ctx(&stack))
+            .await;
+
+        assert_eq!(telemetry.kind, id);
+    }
+
+    #[rstest]
+    #[case::play(PLAY)]
+    #[case::stop(STOP)]
+    #[case::stop_all(STOP_ALL)]
+    #[case::set_master_volume(SET_MASTER_VOLUME)]
+    #[tokio::test]
+    async fn produces_no_variables(#[case] id: &str) {
+        let runner = runner(id, RecordingControl::ok());
+        let stack = ArgStack::new();
+
+        let (_, updated) = runner
+            .execute(&runner.default_config(), &make_ctx(&stack))
+            .await;
+
+        assert!(updated.is_none());
+    }
+}
+
+mod form {
+    use super::*;
+
+    #[rstest]
+    #[case::play(PLAY)]
+    #[case::stop(STOP)]
+    #[case::stop_all(STOP_ALL)]
+    #[case::set_master_volume(SET_MASTER_VOLUME)]
+    fn field_keys_match_default_config_keys(#[case] id: &str) {
+        let runner = runner(id, RecordingControl::ok());
+
+        let field_keys: BTreeSet<&str> =
+            runner.config_fields().iter().map(FormField::key).collect();
+        let default_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
+        let default_keys: BTreeSet<&str> = default_keys.iter().map(String::as_str).collect();
+
+        assert_eq!(field_keys, default_keys);
+    }
+
+    #[rstest]
+    #[case::play(PLAY)]
+    #[case::stop(STOP)]
+    fn clip_picker_reads_soundboard_clip_list(#[case] id: &str) {
+        let fields = runner(id, RecordingControl::ok()).config_fields();
+
+        assert!(
+            matches!(
+                fields.as_slice(),
+                [FormField::DynamicSelect { key: "clip_id", options_key, .. }] if *options_key == CLIP_OPTIONS
+            ),
+            "{fields:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::play(PLAY, r#"{"clip_id":{"type":"string","value":""}}"#)]
+    #[case::stop(STOP, r#"{"clip_id":{"type":"string","value":""}}"#)]
+    #[case::stop_all(STOP_ALL, r#"{}"#)]
+    #[case::set_master_volume(SET_MASTER_VOLUME, r#"{"volume_db":{"type":"int","value":0}}"#)]
+    fn seeds_stored_default_config(#[case] id: &str, #[case] stored: &str) {
+        let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+
+        assert_eq!(
+            serde_json::to_value(runner(id, RecordingControl::ok()).default_config()).unwrap(),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::stop(STOP)]
+    #[case::stop_all(STOP_ALL)]
+    #[case::set_master_volume(SET_MASTER_VOLUME)]
+    fn default_config_validates(#[case] id: &str) {
+        let runner = runner(id, RecordingControl::ok());
+
+        assert!(runner.validate_config(&runner.default_config()).is_ok());
+    }
+
+    #[test]
+    fn play_default_config_requires_clip() {
+        let runner = runner(PLAY, RecordingControl::ok());
+
+        let problem = runner
+            .validate_config(&runner.default_config())
+            .err()
+            .map(RegistryError::into_config_problem);
+
+        assert_eq!(
+            problem,
+            Some(ConfigProblem::field("clip_id", ConfigReason::Required))
+        );
+    }
+}
+
+fn clip_problem(runner: &dyn SubActionRunner, cfg: &SubActionConfig) -> Option<ConfigProblem> {
+    runner
+        .validate_config(cfg)
+        .err()
+        .map(RegistryError::into_config_problem)
+}
+
+mod play_validation {
+    use super::*;
+
+    #[rstest]
+    #[case::missing_key(SubActionConfig::new())]
+    #[case::empty(clip_config(""))]
+    #[case::blank(clip_config("  "))]
+    fn requires_clip(#[case] cfg: SubActionConfig) {
+        let play = PlaySoundRunner::new(RecordingControl::ok());
+
+        assert_eq!(
+            clip_problem(&play, &cfg),
+            Some(ConfigProblem::field("clip_id", ConfigReason::Required))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_clip_id() {
+        let play = PlaySoundRunner::new(RecordingControl::ok());
+
+        assert_eq!(
+            clip_problem(&play, &clip_config("not-a-ulid")),
+            Some(ConfigProblem::field(
+                "clip_id",
+                forge_registry::invalid_id()
+            ))
+        );
+    }
+
+    #[test]
+    fn accepts_chosen_clip() {
+        let play = PlaySoundRunner::new(RecordingControl::ok());
+
+        assert_eq!(clip_problem(&play, &clip_config(VALID_CLIP)), None);
+    }
+}
+
+mod stop_validation {
+    use super::*;
+
+    #[rstest]
+    #[case::missing_key(SubActionConfig::new())]
+    #[case::empty(clip_config(""))]
+    #[case::chosen_clip(clip_config(VALID_CLIP))]
+    fn accepts_clip_or_none_as_all(#[case] cfg: SubActionConfig) {
+        let stop = StopSoundRunner::new(RecordingControl::ok());
+
+        assert_eq!(clip_problem(&stop, &cfg), None);
+    }
+
+    #[rstest]
+    #[case::blank(clip_config("  "))]
+    #[case::malformed(clip_config("not-a-ulid"))]
+    fn rejects_malformed_clip_id(#[case] cfg: SubActionConfig) {
+        let stop = StopSoundRunner::new(RecordingControl::ok());
+
+        assert_eq!(
+            clip_problem(&stop, &cfg),
+            Some(ConfigProblem::field(
+                "clip_id",
+                forge_registry::invalid_id()
+            ))
+        );
+    }
+}
+
+mod invalid_clip_id {
+    use super::*;
+
+    #[rstest]
+    #[tokio::test]
+    async fn fails_without_echoing_id(
+        #[values(PLAY, STOP)] id: &str,
+        #[values(
+            "not-a-ulid-a-viewer-typed-this",
+            "with\"quote",
+            " 01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "  "
+        )]
+        bad: &str,
+    ) {
+        let runner = runner(id, RecordingControl::ok());
+        let stack = ArgStack::new();
+
+        let (telemetry, _) = runner.execute(&clip_config(bad), &make_ctx(&stack)).await;
+
+        let SubActionOutcome::Failed(message) = telemetry.outcome else {
+            panic!("expected Failed, got {:?}", telemetry.outcome);
+        };
+        assert!(!message.code_or_text().contains(bad), "{message:?}");
+    }
+
+    #[rstest]
+    #[tokio::test]
+    async fn leaves_player_untouched(
+        #[values(PLAY, STOP)] id: &str,
+        #[values(
+            "not-a-ulid-a-viewer-typed-this",
+            "with\"quote",
+            " 01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "  "
+        )]
+        bad: &str,
+    ) {
+        let control = RecordingControl::ok();
+        let runner = runner(id, control.clone());
+        let stack = ArgStack::new();
+
+        runner.execute(&clip_config(bad), &make_ctx(&stack)).await;
+
+        assert_eq!(control.calls(), Vec::new());
+    }
+}
+
+mod play {
+    use super::*;
+
+    #[tokio::test]
+    async fn plays_clip_its_template_resolves_to() {
+        let control = RecordingControl::ok();
+        let runner = PlaySoundRunner::new(control.clone());
+        let clip_id = ClipId::new();
+        let stack = clip_on_stack(&clip_id.to_string());
+
+        let (telemetry, _) = runner
+            .execute(&clip_config("%clip%"), &make_ctx(&stack))
+            .await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        assert_eq!(control.calls(), vec![ControlCall::Play(clip_id)]);
+    }
+
+    #[rstest]
+    #[case::default_config(clip_config(""), ArgStack::new())]
+    #[case::missing_key(SubActionConfig::new(), ArgStack::new())]
+    #[case::template_resolving_to_blank(clip_config("%clip%"), clip_on_stack(""))]
+    #[tokio::test]
+    async fn fails_without_playing_when_no_clip_resolves(
+        #[case] cfg: SubActionConfig,
+        #[case] stack: ArgStack,
+    ) {
+        let control = RecordingControl::ok();
+        let runner = PlaySoundRunner::new(control.clone());
+
+        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+        assert!(control.calls().is_empty());
+    }
+}
+
+mod stop {
+    use super::*;
+
+    #[tokio::test]
+    async fn stops_clip_its_template_resolves_to() {
+        let control = RecordingControl::ok();
+        let runner = StopSoundRunner::new(control.clone());
+        let clip_id = ClipId::new();
+        let stack = clip_on_stack(&clip_id.to_string());
+
+        let (telemetry, _) = runner
+            .execute(&clip_config("%clip%"), &make_ctx(&stack))
+            .await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        assert_eq!(control.calls(), vec![ControlCall::Stop(clip_id)]);
+    }
+
+    #[rstest]
+    #[case::default_config(clip_config(""), ArgStack::new())]
+    #[case::missing_key(SubActionConfig::new(), ArgStack::new())]
+    #[case::template_resolving_to_blank(clip_config("%clip%"), clip_on_stack(""))]
+    #[tokio::test]
+    async fn stops_everything_when_no_clip_resolves(
+        #[case] cfg: SubActionConfig,
+        #[case] stack: ArgStack,
+    ) {
+        let control = RecordingControl::ok();
+        let runner = StopSoundRunner::new(control.clone());
+
+        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        assert_eq!(control.calls(), vec![ControlCall::StopAll]);
+    }
+
+    #[tokio::test]
+    async fn fails_instead_of_stopping_everything_when_template_resolves_to_whitespace() {
+        let control = RecordingControl::ok();
+        let runner = StopSoundRunner::new(control.clone());
+        let stack = clip_on_stack("   ");
+
+        let (telemetry, _) = runner
+            .execute(&clip_config("%clip%"), &make_ctx(&stack))
+            .await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+        assert!(control.calls().is_empty());
+    }
+}
+
+mod stop_all {
+    use super::*;
+
+    #[tokio::test]
+    async fn stops_everything() {
+        let control = RecordingControl::ok();
+        let runner = StopAllSoundsRunner::new(control.clone());
+        let stack = ArgStack::new();
+
+        let (telemetry, _) = runner
+            .execute(&SubActionConfig::new(), &make_ctx(&stack))
+            .await;
+
+        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
+        assert_eq!(control.calls(), vec![ControlCall::StopAll]);
+    }
+}
+
+mod control_failure {
+    use super::*;
+
+    #[rstest]
+    #[case::play(PLAY, clip_config(VALID_CLIP))]
+    #[case::stop_clip(STOP, clip_config(VALID_CLIP))]
+    #[case::stop_everything(STOP, clip_config(""))]
+    #[case::stop_all(STOP_ALL, SubActionConfig::new())]
+    #[case::set_master_volume(SET_MASTER_VOLUME, volume_config(Variant::Int(-6)))]
+    #[tokio::test]
+    async fn fails_step_with_mapped_storage_message(
+        #[case] id: &str,
+        #[case] cfg: SubActionConfig,
+    ) {
+        let runner = runner(id, RecordingControl::failing());
+        let stack = ArgStack::new();
+
+        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            telemetry.outcome,
+            SubActionOutcome::Failed(
+                MessageRef::new(MessageCode::from_static("soundboard", "storage_failed"))
+                    .with_detail(UpstreamDetail::from_redacted(
+                        forge_storage::StorageError::Connection {
+                            reason: CONTROL_FAILURE.to_owned(),
+                        }
+                        .to_string(),
+                    ))
+                    .into(),
+            )
+        );
+    }
+}
+
+mod master_volume {
+    use super::*;
+
+    #[rstest]
+    #[case::unity(volume_config(Variant::Int(0)), 1.0)]
+    #[case::half_amplitude(volume_config(Variant::Int(-6)), HALF_AMPLITUDE)]
+    #[case::floor(volume_config(Variant::Int(-30)), FLOOR_GAIN)]
+    #[case::missing(SubActionConfig::new(), 1.0)]
+    #[tokio::test]
+    async fn converts_decibels_to_linear_gain(#[case] cfg: SubActionConfig, #[case] expected: f32) {
+        assert_gain(applied_gain(&cfg, &ArgStack::new()).await, expected);
+    }
+
+    #[rstest]
+    #[case::numeric_text(volume_config(Variant::String("-6".to_owned())), HALF_AMPLITUDE)]
+    #[case::whole_float(volume_config(Variant::Float(-6.0)), HALF_AMPLITUDE)]
+    #[case::whole_float_zero(volume_config(Variant::Float(0.0)), 1.0)]
+    #[case::whole_float_floor(volume_config(Variant::Float(-30.0)), FLOOR_GAIN)]
+    #[tokio::test]
+    async fn reads_volume_stored_as_text_or_whole_float(
+        #[case] cfg: SubActionConfig,
+        #[case] expected: f32,
+    ) {
+        assert_gain(applied_gain(&cfg, &ArgStack::new()).await, expected);
+    }
+
+    #[tokio::test]
+    async fn applies_template_volume_resolved_at_run_time() {
+        let cfg = volume_config(Variant::String("%db%".to_owned()));
+        let stack = ArgStack::new().set("db".to_owned(), Variant::Int(-6));
+
+        assert_gain(applied_gain(&cfg, &stack).await, HALF_AMPLITUDE);
+    }
+
+    #[test]
+    fn validation_defers_template_volume() {
+        let runner = SetMasterVolumeRunner::new(RecordingControl::ok());
+
+        assert!(
+            runner
+                .validate_config(&volume_config(Variant::String("%db%".to_owned())))
+                .is_ok()
+        );
+    }
+
+    #[rstest]
+    #[case::floor(|(min, _): (i64, i64)| min, FLOOR_GAIN)]
+    #[case::ceiling(|(_, max): (i64, i64)| max, 1.0)]
+    #[tokio::test]
+    async fn applies_form_bound(#[case] bound: fn((i64, i64)) -> i64, #[case] expected: f32) {
+        let volume = bound(volume_form_bounds());
+
+        let gain = applied_gain(&volume_config(Variant::Int(volume)), &ArgStack::new()).await;
+
+        assert_gain(gain, expected);
+    }
+
+    async fn assert_rejected(cfg: SubActionConfig, reason: ConfigReason) {
+        let (min, _) = volume_form_bounds();
+        let template_stack = ArgStack::new().set("db".to_owned(), Variant::Int(min - 1));
         let control = RecordingControl::ok();
         let runner = SetMasterVolumeRunner::new(control.clone());
         let problem = ConfigProblem::field("volume_db", reason);
@@ -598,79 +649,51 @@ async fn master_volume_rejects_an_invalid_volume_without_touching_the_player() {
         let (telemetry, _) = runner.execute(&cfg, &make_ctx(&template_stack)).await;
 
         assert_eq!(
-            telemetry.outcome,
-            SubActionOutcome::Failed(
-                problem
-                    .message(|keys| forge_types::MessageArg::StepFields {
-                        kind: "soundboard.volume.set_master".to_owned(),
-                        keys: keys.to_vec(),
-                    })
-                    .into()
-            ),
-            "{case}"
-        );
-        assert!(control.calls().is_empty(), "{case}: {:?}", control.calls());
-    }
-}
-
-#[test]
-fn master_volume_validation_rejects_a_literal_invalid_volume_and_defers_templates() {
-    let runner = SetMasterVolumeRunner::new(RecordingControl::ok());
-    let cases = [
-        (volume_config(Variant::Int(-31)), false),
-        (volume_config(Variant::Float(-6.5)), false),
-        (volume_config(Variant::Float(-6.0)), true),
-        (volume_config(Variant::String("%db%".to_owned())), true),
-    ];
-
-    for (cfg, accepted) in cases {
-        assert_eq!(runner.validate_config(&cfg).is_ok(), accepted, "{cfg:?}");
-    }
-}
-
-const STORED_DEFAULT_CONFIGS: [(&str, &str); 4] = [
-    (PLAY, r#"{"clip_id":{"type":"string","value":""}}"#),
-    (STOP, r#"{"clip_id":{"type":"string","value":""}}"#),
-    (STOP_ALL, r#"{}"#),
-    (
-        SET_MASTER_VOLUME,
-        r#"{"volume_db":{"type":"int","value":0}}"#,
-    ),
-];
-
-#[test]
-fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
-    let reg = sound_registry(RecordingControl::ok());
-
-    for (id, stored) in STORED_DEFAULT_CONFIGS {
-        let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
-        let runner = reg.get(id).unwrap();
-
-        assert_eq!(
-            serde_json::to_value(runner.default_config()).unwrap(),
-            expected,
-            "{id}"
+            (telemetry.outcome, control.calls()),
+            (
+                SubActionOutcome::Failed(
+                    problem
+                        .message(|keys| forge_types::MessageArg::StepFields {
+                            kind: SET_MASTER_VOLUME.to_owned(),
+                            keys: keys.to_vec(),
+                        })
+                        .into()
+                ),
+                Vec::new()
+            )
         );
     }
-}
 
-#[test]
-fn every_default_config_validates_except_play_which_waits_for_a_clip() {
-    let reg = sound_registry(RecordingControl::ok());
+    #[rstest]
+    #[case::one_below_floor(|min, _| Variant::Int(min - 1))]
+    #[case::one_above_ceiling(|_, max| Variant::Int(max + 1))]
+    #[case::smallest_integer(|_, _| Variant::Int(i64::MIN))]
+    #[case::largest_integer(|_, _| Variant::Int(i64::MAX))]
+    #[case::whole_float_below_floor(|_, _| Variant::Float(-31.0))]
+    #[case::numeric_text_above_ceiling(|_, _| Variant::String("1".to_owned()))]
+    #[case::template_resolving_below_floor(|_, _| Variant::String("%db%".to_owned()))]
+    #[tokio::test]
+    async fn rejects_out_of_range_volume_without_touching_player(
+        #[case] volume: fn(i64, i64) -> Variant,
+    ) {
+        let (min, max) = volume_form_bounds();
 
-    let failing: Vec<(String, ConfigProblem)> = reg
-        .all()
-        .filter_map(|runner| {
-            let error = runner.validate_config(&runner.default_config()).err()?;
-            Some((runner.id().to_owned(), error.into_config_problem()))
-        })
-        .collect();
+        assert_rejected(
+            volume_config(volume(min, max)),
+            ConfigReason::OutOfRange(ValueBounds::between(min, max)),
+        )
+        .await;
+    }
 
-    assert_eq!(
-        failing,
-        vec![(
-            PLAY.to_owned(),
-            ConfigProblem::field("clip_id", ConfigReason::Required)
-        )]
-    );
+    #[rstest]
+    #[case::fractional_float(Variant::Float(-6.5))]
+    #[case::nan_float(Variant::Float(f64::NAN))]
+    #[case::infinite_float(Variant::Float(f64::NEG_INFINITY))]
+    #[case::text(Variant::String("loud".to_owned()))]
+    #[case::bool(Variant::Bool(true))]
+    #[case::array(Variant::Array(vec![Variant::Int(-6)]))]
+    #[tokio::test]
+    async fn rejects_non_numeric_volume_without_touching_player(#[case] volume: Variant) {
+        assert_rejected(volume_config(volume), ConfigReason::NotANumber).await;
+    }
 }

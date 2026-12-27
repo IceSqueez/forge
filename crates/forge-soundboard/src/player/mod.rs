@@ -759,297 +759,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn play_emits_started_and_finished_and_calls_sink() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 2205);
-        let clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-
-        let (factory, play_count, _last_buf) = CountingFactory::new();
-        let (event_sink, events) = RecordingEventSink::new();
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(factory),
-            Arc::new(event_sink),
-            unadopted_library(Some(clip)),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        player.play(clip_id, None).await.unwrap();
-
-        assert_eq!(*play_count.lock().unwrap(), 1, "sink must be called once");
-
-        wait_until_finished(&events, clip_id, 1).await;
-
-        let recorded = events.lock().unwrap();
-        assert_eq!(recorded.len(), 2);
-        assert!(matches!(
-            recorded[0],
-            AudioEvent::PlaybackStarted {
-                clip_id: Some(_),
-                ..
-            }
-        ));
-        assert!(matches!(
-            recorded[1],
-            AudioEvent::PlaybackFinished {
-                clip_id: Some(_),
-                ..
-            }
-        ));
-    }
-
-    #[tokio::test]
-    async fn play_applies_clip_volume_to_samples() {
-        let samples = vec![0, 200, -200, 12_000, -12_000];
-        let baseline = capture_played_samples(&samples, 1.0, None).await;
-        let out = capture_played_samples(&samples, 0.5, None).await;
-        assert_proportional(&baseline, &out, 0.5);
-    }
-
-    #[tokio::test]
-    async fn master_volume_defaults_to_unity() {
-        let samples = vec![0, 100, -100, 12_000, -12_000];
-        let default_master = capture_played_samples(&samples, 1.0, None).await;
-        let explicit_unity = capture_played_samples(&samples, 1.0, Some(1.0)).await;
-        assert_eq!(default_master, explicit_unity);
-    }
-
-    #[tokio::test]
-    async fn master_volume_scales_samples_by_linear_gain() {
-        let samples = vec![0, 200, -200, 12_000, -12_000];
-        let baseline = capture_played_samples(&samples, 1.0, None).await;
-        let out = capture_played_samples(&samples, 1.0, Some(0.5)).await;
-        assert_proportional(&baseline, &out, 0.5);
-    }
-
-    #[tokio::test]
-    async fn master_gain_multiplies_with_clip_volume() {
-        let samples = vec![0, 400, -400, 8_000, -8_000];
-        let baseline = capture_played_samples(&samples, 1.0, None).await;
-        let out = capture_played_samples(&samples, 0.5, Some(0.5)).await;
-        assert_proportional(&baseline, &out, 0.25);
-    }
-
-    #[tokio::test]
-    async fn master_volume_clamps_gain_above_ceiling() {
-        let samples = vec![100, -100, 4_000, -4_000];
-        let baseline = capture_played_samples(&samples, 1.0, None).await;
-        let out = capture_played_samples(&samples, 1.0, Some(10.0)).await;
-        assert_proportional(&baseline, &out, 1.0);
-    }
-
-    #[tokio::test]
-    async fn clip_volume_clamps_gain_above_ceiling() {
-        let samples = vec![100, -100, 4_000, -4_000];
-        let baseline = capture_played_samples(&samples, 1.0, None).await;
-        let out = capture_played_samples(&samples, 10.0, None).await;
-        assert_proportional(&baseline, &out, 1.0);
-    }
-
-    #[tokio::test]
-    async fn master_volume_clamps_negative_gain_to_silence() {
-        let samples = vec![12_000, -12_000, 5_000];
-        let out = capture_played_samples(&samples, 1.0, Some(-1.0)).await;
-        assert!(
-            out.iter().all(|&s| s == 0),
-            "negative master gain must produce silence, got {out:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn play_returns_clip_not_found_when_repo_returns_none() {
-        let clip_id = ClipId::new();
-        let (factory, _count, _buf) = CountingFactory::new();
-        let (event_sink, events) = RecordingEventSink::new();
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(factory),
-            Arc::new(event_sink),
-            unadopted_library(None),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        let err = player.play(clip_id, None).await.unwrap_err();
-        assert!(
-            matches!(err, SoundboardError::ClipNotFound(_)),
-            "expected ClipNotFound, got {:?}",
-            err
-        );
-        assert!(
-            events.lock().unwrap().is_empty(),
-            "no events must be emitted on ClipNotFound"
-        );
-    }
-
-    #[tokio::test]
-    async fn play_overrides_device_when_specified() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-        clip.output_device = OutputDevice::Default;
-
-        let received_device: Arc<Mutex<Option<OutputDevice>>> = Arc::new(Mutex::new(None));
-        let received_device_clone = Arc::clone(&received_device);
-
-        struct DeviceCapturingFactory {
-            captured: Arc<Mutex<Option<OutputDevice>>>,
-        }
-
-        #[async_trait]
-        impl AudioSinkFactory for DeviceCapturingFactory {
-            async fn build(&self, device: &OutputDevice) -> Result<Arc<dyn AudioSink>, AudioError> {
-                *self.captured.lock().unwrap() = Some(device.clone());
-                Ok(Arc::new(forge_audio::NullSink))
-            }
-        }
-
-        let (event_sink, _events) = RecordingEventSink::new();
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(DeviceCapturingFactory {
-                captured: received_device_clone,
-            }),
-            Arc::new(event_sink),
-            unadopted_library(Some(clip)),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        let override_dev = OutputDevice::ByName {
-            name: "Speakers".to_string(),
-        };
-        player
-            .play(clip_id, Some(override_dev.clone()))
-            .await
-            .unwrap();
-
-        let captured = received_device.lock().unwrap();
-        assert_eq!(*captured, Some(override_dev));
-    }
-
-    #[tokio::test]
-    async fn play_reports_a_missing_source_when_neither_copy_of_the_clip_resolves() {
-        let clip_id = ClipId::new();
-        let clip = make_stored_clip(clip_id, PathBuf::from("/forge-qa/never-written.wav"));
-        let (event_sink, _events) = RecordingEventSink::new();
-        let (factory, play_count, _last_buf) = CountingFactory::new();
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(factory),
-            Arc::new(event_sink),
-            unadopted_library(Some(clip)),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        let error = player.play(clip_id, None).await.unwrap_err();
-
-        assert!(
-            matches!(error, SoundboardError::SourceMissing(ref name) if name == "test clip"),
-            "a clip with no readable source did not name itself: {error:?}"
-        );
-        assert_eq!(*play_count.lock().unwrap(), 0);
-    }
-
-    #[tokio::test]
-    async fn play_names_the_clip_in_the_failure_it_emits_for_a_missing_source() {
-        let clip_id = ClipId::new();
-        let clip = make_stored_clip(clip_id, PathBuf::from("/forge-qa/never-written.wav"));
-        let (event_sink, events) = RecordingEventSink::new();
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(CountingFactory::new().0),
-            Arc::new(event_sink),
-            unadopted_library(Some(clip)),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        assert!(player.play(clip_id, None).await.is_err());
-
-        let recorded = events.lock().unwrap();
-        let [AudioEvent::PlaybackFailed { error, .. }] = recorded.as_slice() else {
-            panic!("expected a single PlaybackFailed, got {recorded:?}");
-        };
-        assert!(
-            error.contains("test clip"),
-            "the emitted failure does not name the clip: {error}"
-        );
-    }
-
-    #[tokio::test]
-    async fn play_schedules_the_import_of_a_clip_that_is_not_in_the_managed_library_yet() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-        let (event_sink, _events) = RecordingEventSink::new();
-        let (library, imports) = counted_unadopted_library(Some(clip));
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(CountingFactory::new().0),
-            Arc::new(event_sink),
-            library,
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        player.play(clip_id, None).await.unwrap();
-        tokio::time::timeout(BACKGROUND_HANG_GUARD, async {
-            while imports.load(Ordering::Relaxed) == 0 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the import was never scheduled");
-
-        assert_eq!(imports.load(Ordering::Relaxed), 1);
-    }
-
-    #[tokio::test]
-    async fn play_reports_playback_failed_when_no_output_device_can_be_built() {
-        struct NoDeviceFactory;
-
-        #[async_trait]
-        impl AudioSinkFactory for NoDeviceFactory {
-            async fn build(
-                &self,
-                _device: &OutputDevice,
-            ) -> Result<Arc<dyn AudioSink>, AudioError> {
-                Err(AudioError::NoDefaultDevice)
-            }
-        }
-
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-        let (event_sink, events) = RecordingEventSink::new();
-
-        let player = SoundboardPlayer::with_settings(
-            Arc::new(NoDeviceFactory),
-            Arc::new(event_sink),
-            unadopted_library(Some(clip)),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        );
-
-        let error = player.play(clip_id, None).await.unwrap_err();
-
-        assert!(
-            matches!(error, SoundboardError::Audio(AudioError::NoDefaultDevice)),
-            "a sink that cannot be built did not surface as an audio failure: {error:?}"
-        );
-        let recorded = events.lock().unwrap();
-        assert!(
-            matches!(
-                recorded.as_slice(),
-                [AudioEvent::PlaybackFailed { clip_id: Some(id), .. }] if *id == clip_id
-            ),
-            "expected a single PlaybackFailed for the clip, got {recorded:?}"
-        );
-    }
-
     const PRIMARY_DEVICE_ID: &str = "speakers";
     const OVERLAY_LEG: &str = "overlay";
 
@@ -1152,127 +861,6 @@ mod tests {
             fan_out_settings(),
             Arc::new(forge_storage::test_support::MemorySettings::new()),
         )
-    }
-
-    #[tokio::test]
-    async fn the_installed_route_selects_which_legs_receive_the_clip() {
-        for (route, expected_devices, expected_legs) in [
-            (
-                AudioRoute::Local,
-                &["speakers", "default"][..],
-                &["device:speakers", "device:default"][..],
-            ),
-            (AudioRoute::Overlay, &[][..], &["overlay"][..]),
-            (
-                AudioRoute::Both,
-                &["speakers", "default"][..],
-                &["device:speakers", "device:default", "overlay"][..],
-            ),
-        ] {
-            let clip_id = ClipId::new();
-            let tmp = make_wav_tempfile(22_050, 1, 100);
-            let log = LegLog::new();
-            let (factory, built) = LoggingFactory::new(&log, &[]);
-            let player =
-                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
-            player.install_route(ClipRoute::new(route, Some(overlay_sink(&log))));
-
-            player.play(clip_id, None).await.unwrap();
-
-            assert_eq!(
-                built_labels(&built),
-                labels(expected_devices),
-                "route {route} asked the sink factory for the wrong devices"
-            );
-            assert_eq!(
-                log.fed(),
-                labels(expected_legs),
-                "route {route} fed the wrong legs, in the wrong order"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_failing_primary_device_degrades_to_the_installed_overlay_leg() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let log = LegLog::new();
-        let (factory, _built) = LoggingFactory::new(&log, &[0, 1]);
-        let player = fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
-        player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay_sink(&log))));
-
-        let played = player.play(clip_id, None).await;
-
-        assert!(
-            played.is_ok(),
-            "an overlay leg must keep the clip playing when no device sink builds: {played:?}"
-        );
-        assert_eq!(log.fed(), labels(&["overlay"]));
-    }
-
-    #[tokio::test]
-    async fn a_failing_secondary_fan_out_sink_still_plays_on_the_primary_device() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let log = LegLog::new();
-        let (factory, _built) = LoggingFactory::new(&log, &[1]);
-        let player = fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
-
-        let played = player.play(clip_id, None).await;
-
-        assert!(
-            played.is_ok(),
-            "a secondary fan-out failure must not fail the clip: {played:?}"
-        );
-        assert_eq!(log.fed(), labels(&["device:speakers"]));
-    }
-
-    #[tokio::test]
-    async fn a_route_installed_after_a_clip_started_reaches_only_the_next_clip() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let log = LegLog::new();
-        let (factory, _built) = LoggingFactory::new(&log, &[]);
-        let player = fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
-
-        player.play(clip_id, None).await.unwrap();
-        assert_eq!(
-            log.fed(),
-            labels(&["device:speakers", "device:default"]),
-            "a clip started before the install must stay on the device legs"
-        );
-
-        player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay_sink(&log))));
-        player.play(clip_id, None).await.unwrap();
-
-        assert_eq!(
-            log.fed(),
-            labels(&[
-                "device:speakers",
-                "device:default",
-                "device:speakers",
-                "device:default",
-                "overlay",
-            ]),
-            "the overlay leg must reach the next clip, and only that one"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_overlay_route_with_no_installed_leg_fails_the_clip_with_no_route() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, 100);
-        let log = LegLog::new();
-        let (factory, _built) = LoggingFactory::new(&log, &[]);
-        let player = fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
-        player.install_route(ClipRoute::new(AudioRoute::Overlay, None));
-
-        let error = player.play(clip_id, None).await.unwrap_err();
-
-        assert!(
-            matches!(error, SoundboardError::Audio(AudioError::NoRoute)),
-            "a misconfigured overlay route did not surface as NoRoute: {error:?}"
-        );
     }
 
     const EVENT_DEADLINE: Duration = Duration::from_secs(30);
@@ -1510,140 +1098,7 @@ mod tests {
         (probed, saved)
     }
 
-    #[tokio::test]
-    async fn the_probed_duration_is_written_onto_an_edit_made_during_the_probe() {
-        let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
-        let before = make_stored_clip(ClipId::new(), tmp.path().to_path_buf());
-        let edited = StoredClip {
-            name: "renamed while probing".to_owned(),
-            volume: 0.25,
-            ..before.clone()
-        };
-
-        let (probed, saved) = probe_with_an_edit_landing(before, Some(edited)).await;
-
-        assert_eq!(saved.len(), 1);
-        assert_eq!(saved[0].name, "renamed while probing");
-        assert!((saved[0].volume - 0.25).abs() < f32::EPSILON);
-        assert_eq!(saved[0].duration_secs, probed);
-        assert!(probed.is_some());
-    }
-
-    #[tokio::test]
-    async fn a_probed_duration_never_lands_on_a_clip_that_changed_underneath_it() {
-        let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
-        let before = make_stored_clip(ClipId::new(), tmp.path().to_path_buf());
-
-        for (case, after) in [
-            ("the clip was deleted", None),
-            (
-                "the clip now points at another file",
-                Some(StoredClip {
-                    file_path: PathBuf::from("/elsewhere/other.wav"),
-                    ..before.clone()
-                }),
-            ),
-            (
-                "a duration was recorded meanwhile",
-                Some(StoredClip {
-                    duration_secs: Some(9.0),
-                    ..before.clone()
-                }),
-            ),
-        ] {
-            let (_, saved) = probe_with_an_edit_landing(before.clone(), after).await;
-
-            assert!(saved.is_empty(), "{case}: wrote {saved:?}");
-        }
-    }
-
     const FAR_LONGER_THAN_THE_HANG_GUARD_MS: u64 = 3_600_000;
-
-    #[tokio::test]
-    async fn ending_a_play_ends_its_watcher_instead_of_waiting_out_the_clip() {
-        let stop: fn(&PlayControl) = |control| {
-            control.claim_finish_on_stop();
-        };
-        let abandon: fn(&PlayControl) = PlayControl::abandon;
-
-        for (end_play, watcher_parks_first) in [
-            (stop, true),
-            (stop, false),
-            (abandon, true),
-            (abandon, false),
-        ] {
-            let control = Arc::new(PlayControl::default());
-            let (event_sink, _) = RecordingEventSink::new();
-            let watcher = tokio::spawn(watch_single(
-                Reservation {
-                    clip_id: ClipId::new(),
-                    play_id: 1,
-                    label: "long clip".to_owned(),
-                    control: Arc::clone(&control),
-                },
-                PlayReporter {
-                    active: ActiveRegistry::default(),
-                    event_sink: Arc::new(event_sink),
-                },
-                ControlledPlayback::new(PlaybackControl::new(), std::future::pending()),
-                FAR_LONGER_THAN_THE_HANG_GUARD_MS,
-            ));
-            if watcher_parks_first {
-                tokio::task::yield_now().await;
-            }
-
-            end_play(&control);
-
-            let ended = tokio::time::timeout(BACKGROUND_HANG_GUARD, watcher).await;
-            assert!(
-                matches!(ended, Ok(Ok(()))),
-                "parked first: {watcher_parks_first}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_device_that_refuses_to_open_fails_the_play_and_reports_it_for_the_clip() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (player, events) = player_over(
-            Arc::new(SingleSinkFactory(Arc::new(RefusingDevice))),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-
-        let played = player.play(clip_id, None).await;
-
-        assert!(
-            matches!(played, Err(SoundboardError::Audio(AudioError::Host(_)))),
-            "a refused device open was not returned to the caller: {played:?}"
-        );
-        let recorded = events.lock().unwrap();
-        assert!(
-            matches!(
-                recorded.as_slice(),
-                [AudioEvent::PlaybackFailed { clip_id: Some(id), clip_label: Some(label), .. }]
-                    if *id == clip_id && label == "test clip"
-            ),
-            "expected exactly one PlaybackFailed naming the clip and no PlaybackStarted, got {recorded:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_main_device_that_refuses_to_open_stops_the_overlay_leg_that_already_started() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (overlay, mut commands) = overlay_page(None);
-        let (player, _events) = player_over(
-            Arc::new(SingleSinkFactory(Arc::new(RefusingDevice))),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay)));
-
-        let played = player.play(clip_id, None).await;
-
-        assert!(played.is_err(), "the main leg failure must fail the play");
-        wait_for_stop_of(&mut commands, "clip-1").await;
-    }
 
     struct UnpluggableDevice {
         opened: Arc<std::sync::atomic::AtomicUsize>,
@@ -1663,33 +1118,6 @@ mod tests {
                 },
             ))
         }
-    }
-
-    #[tokio::test]
-    async fn a_device_lost_mid_play_ends_a_looped_clip_with_a_failure() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
-        let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-        clip.loop_playback = true;
-        let unplug = Arc::new(tokio::sync::Notify::new());
-        let device = UnpluggableDevice {
-            opened: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            unplug: Arc::clone(&unplug),
-        };
-        let (player, events) = player_over(Arc::new(SingleSinkFactory(Arc::new(device))), clip);
-
-        player.play(clip_id, None).await.unwrap();
-        assert_eq!(started_count(&events), 1);
-        unplug.notify_one();
-
-        wait_for_event(&events, |event| {
-            matches!(
-                event,
-                AudioEvent::PlaybackFailed { clip_id: Some(id), clip_label: Some(label), error, .. }
-                    if *id == clip_id && label == "test clip" && error.contains(UNPLUGGED)
-            )
-        })
-        .await;
     }
 
     struct GatedFactory {
@@ -1720,52 +1148,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_stop_while_the_clip_is_still_being_prepared_keeps_it_from_playing() {
-        for stop_all in [false, true] {
-            let clip_id = ClipId::new();
-            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-            let entered = Arc::new(tokio::sync::Notify::new());
-            let release = Arc::new(tokio::sync::Notify::new());
-            let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let factory = GatedFactory {
-                entered: Arc::clone(&entered),
-                release: Arc::clone(&release),
-                opened: Arc::clone(&opened),
-            };
-            let (player, events) = player_over(
-                Arc::new(factory),
-                make_stored_clip(clip_id, tmp.path().to_path_buf()),
-            );
-            let player = Arc::new(player);
-
-            let playing = tokio::spawn({
-                let player = Arc::clone(&player);
-                async move { player.play(clip_id, None).await }
-            });
-            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
-                .await
-                .unwrap();
-            if stop_all {
-                player.stop_all();
-            } else {
-                player.stop(clip_id);
-            }
-            release.notify_one();
-            let played = playing.await.unwrap();
-
-            assert!(
-                matches!(played, Ok(PlayOutcome::StoppedBeforeStart)),
-                "a play stopped before it started must say so: {played:?}"
-            );
-            let recorded = events.lock().unwrap();
-            assert!(
-                opened.load(Ordering::SeqCst) == 0 && recorded.is_empty(),
-                "stop_all={stop_all}: a clip stopped before it started reached the device or reported {recorded:?}"
-            );
-        }
-    }
-
     struct GatedRefusingFactory {
         entered: Arc<tokio::sync::Notify>,
         release: Arc<tokio::sync::Notify>,
@@ -1778,80 +1160,6 @@ mod tests {
             self.release.notified().await;
             Err(AudioError::NoDefaultDevice)
         }
-    }
-
-    #[tokio::test]
-    async fn a_stop_while_preparing_a_clip_whose_device_then_fails_reports_it_stopped_not_failed() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let factory = GatedRefusingFactory {
-            entered: Arc::clone(&entered),
-            release: Arc::clone(&release),
-        };
-        let (player, events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        let player = Arc::new(player);
-        let playing = tokio::spawn({
-            let player = Arc::clone(&player);
-            async move { player.play(clip_id, None).await }
-        });
-        tokio::time::timeout(EVENT_DEADLINE, entered.notified())
-            .await
-            .unwrap();
-
-        player.stop(clip_id);
-        release.notify_one();
-        let played = playing.await.unwrap();
-
-        let failures = events
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|event| matches!(event, AudioEvent::PlaybackFailed { .. }))
-            .count();
-        assert!(
-            matches!(played, Ok(PlayOutcome::StoppedBeforeStart)) && failures == 0,
-            "a stopped play whose device failed afterwards was reported as {played:?} with {failures} failures"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stop_while_the_clip_is_being_delivered_reports_it_stopped_before_start() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let (overlay, _commands) = overlay_page(Some(DeliveryGate {
-            at_delivery: 1,
-            entered: Arc::clone(&entered),
-            release: Arc::clone(&release),
-        }));
-        let (player, events) = player_over(
-            Arc::new(CountingFactory::new().0),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        player.install_route(ClipRoute::new(AudioRoute::Overlay, Some(overlay)));
-        let player = Arc::new(player);
-        let playing = tokio::spawn({
-            let player = Arc::clone(&player);
-            async move { player.play(clip_id, None).await }
-        });
-        tokio::time::timeout(EVENT_DEADLINE, entered.notified())
-            .await
-            .unwrap();
-
-        player.stop(clip_id);
-        release.notify_one();
-        let played = playing.await.unwrap();
-
-        assert!(
-            matches!(played, Ok(PlayOutcome::StoppedBeforeStart)) && started_count(&events) == 0,
-            "a play stopped during delivery was reported as {played:?}"
-        );
     }
 
     struct StopOnStart {
@@ -1875,138 +1183,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_stop_landing_between_the_start_event_and_the_started_mark_finishes_the_play_exactly_once()
-     {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let slot = Arc::new(std::sync::OnceLock::new());
-        let events: SharedEvents = Arc::new(Mutex::new(Vec::new()));
-        let player = Arc::new(SoundboardPlayer::with_settings(
-            Arc::new(CountingFactory::new().0),
-            Arc::new(StopOnStart {
-                player: Arc::clone(&slot),
-                events: Arc::clone(&events),
-            }),
-            unadopted_library(Some(make_stored_clip(clip_id, tmp.path().to_path_buf()))),
-            SoundboardSettingsHandle::default(),
-            Arc::new(forge_storage::test_support::MemorySettings::new()),
-        ));
-        slot.set(Arc::downgrade(&player)).unwrap();
-
-        let played = player.play(clip_id, None).await;
-
-        let recorded = events.lock().unwrap();
-        assert!(
-            matches!(played, Ok(PlayOutcome::Started))
-                && matches!(
-                    recorded.as_slice(),
-                    [
-                        AudioEvent::PlaybackStarted { play_id: started, .. },
-                        AudioEvent::PlaybackFinished { play_id: finished, .. },
-                    ] if started == finished
-                ),
-            "a clip stopped between its start event and its started mark reported {played:?} with {recorded:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn disabling_the_board_while_a_clip_is_prepared_still_reports_it_started() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let factory = GatedFactory {
-            entered: Arc::clone(&entered),
-            release: Arc::clone(&release),
-            opened: Arc::clone(&opened),
-        };
-        let (player, _events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        let player = Arc::new(player);
-        let playing = tokio::spawn({
-            let player = Arc::clone(&player);
-            async move { player.play(clip_id, None).await }
-        });
-        tokio::time::timeout(EVENT_DEADLINE, entered.notified())
-            .await
-            .unwrap();
-
-        player.update_settings(|settings| settings.enabled = false);
-        release.notify_one();
-        let played = playing.await.unwrap();
-
-        assert!(
-            matches!(played, Ok(PlayOutcome::Started)) && opened.load(Ordering::SeqCst) == 1,
-            "a clip that passed the board gate was reported as {played:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_stop_at_a_loop_cycle_boundary_stops_the_pass_that_was_starting() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
-        clip.loop_playback = true;
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let (overlay, mut commands) = overlay_page(Some(DeliveryGate {
-            at_delivery: 2,
-            entered: Arc::clone(&entered),
-            release: Arc::clone(&release),
-        }));
-        let (player, _events) = player_over(Arc::new(CountingFactory::new().0), clip);
-        player.install_route(ClipRoute::new(AudioRoute::Overlay, Some(overlay)));
-
-        player.play(clip_id, None).await.unwrap();
-        tokio::time::timeout(EVENT_DEADLINE, entered.notified())
-            .await
-            .unwrap();
-        player.stop(clip_id);
-        release.notify_one();
-
-        wait_for_stop_of(&mut commands, "clip-2").await;
-    }
-
     const LOOP_CYCLE_MS: u64 = 60_000;
     const STOP_AFTER: Duration = Duration::from_millis(40);
-
-    #[tokio::test(start_paused = true)]
-    async fn a_loop_cycle_ends_at_the_stop_instead_of_waiting_out_the_cycle() {
-        let control = PlayControl::default();
-        let started = tokio::time::Instant::now();
-
-        tokio::join!(wait_cycle(&control, LOOP_CYCLE_MS), async {
-            tokio::time::sleep(STOP_AFTER).await;
-            control.claim_finish_on_stop();
-        });
-
-        assert_eq!(started.elapsed(), STOP_AFTER);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_unstopped_loop_cycle_lasts_exactly_its_length() {
-        let control = PlayControl::default();
-        let started = tokio::time::Instant::now();
-
-        wait_cycle(&control, LOOP_CYCLE_MS).await;
-
-        assert_eq!(started.elapsed(), Duration::from_millis(LOOP_CYCLE_MS));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_stop_before_the_cycle_starts_skips_the_wait() {
-        let control = PlayControl::default();
-        control.claim_finish_on_stop();
-        let started = tokio::time::Instant::now();
-
-        wait_cycle(&control, LOOP_CYCLE_MS).await;
-
-        assert_eq!(started.elapsed(), Duration::ZERO);
-    }
 
     const SUB_ACTION_VOLUME: f32 = 0.25;
 
@@ -2024,84 +1202,6 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn the_set_master_volume_sub_action_persists_through_the_installed_settings_store() {
-        let store = Arc::new(MemorySettings::new());
-        let player = idle_player_storing_in(Arc::clone(&store) as Arc<dyn SettingsRepo>);
-
-        SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
-            .await
-            .unwrap();
-
-        let persisted =
-            forge_storage::read_setting(store.as_ref(), &crate::settings::MASTER_VOLUME)
-                .await
-                .unwrap();
-        assert!(
-            (persisted - SUB_ACTION_VOLUME).abs() < f32::EPSILON,
-            "the sub-action volume did not reach the store: {persisted}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_master_volume_above_ceiling_persists_the_same_clamped_gain_the_live_setting_holds() {
-        let store = Arc::new(MemorySettings::new());
-        let player = idle_player_storing_in(Arc::clone(&store) as Arc<dyn SettingsRepo>);
-
-        SoundboardControl::set_master_volume(&player, 10.0)
-            .await
-            .unwrap();
-
-        let persisted =
-            forge_storage::read_setting(store.as_ref(), &crate::settings::MASTER_VOLUME)
-                .await
-                .unwrap();
-        let live = player.settings_handle().load().master_volume;
-        assert_eq!(
-            (persisted, live),
-            (1.0, 1.0),
-            "persisted and live master volume must both clamp to unity"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_sub_action_volume_survives_a_later_edit_of_another_soundboard_setting() {
-        let player = idle_player();
-
-        SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
-            .await
-            .unwrap();
-        player.update_settings(|settings| settings.also_headphones = true);
-
-        let volume = player.settings_handle().load().master_volume;
-        assert!(
-            (volume - SUB_ACTION_VOLUME).abs() < f32::EPSILON,
-            "editing another setting undid the sub-action volume: {volume}"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_unsaved_master_volume_reports_the_storage_reason_verbatim() {
-        let store = MemorySettings::new();
-        store.fail_writes(true);
-        let player = idle_player_storing_in(Arc::new(store) as Arc<dyn SettingsRepo>);
-
-        let error = SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(error, SoundboardError::MasterVolumeNotSaved(_)),
-            "{error:?}"
-        );
-        assert_eq!(
-            error.to_string(),
-            StorageError::Connection {
-                reason: INJECTED_FAILURE_REASON.to_owned()
-            }
-            .to_string()
-        );
-    }
     struct GatedToggle {
         player: Arc<SoundboardPlayer>,
         clip_id: ClipId,
@@ -2162,123 +1262,6 @@ mod tests {
                 .unwrap()
                 .unwrap()
         }
-    }
-
-    #[tokio::test]
-    async fn a_toggle_of_an_idle_clip_starts_it() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (factory, played, _) = CountingFactory::new();
-        let (player, _events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-
-        let toggled = player.toggle(clip_id, None).await.unwrap();
-
-        assert_eq!((toggled, *played.lock().unwrap()), (ClipToggle::Started, 1));
-    }
-
-    #[tokio::test]
-    async fn a_second_toggle_while_the_clip_is_starting_stops_it_before_it_reaches_the_device() {
-        let rig = GatedToggle::new();
-        let starting = rig.start_held_at_the_device().await;
-
-        let second = rig.player.toggle(rig.clip_id, None).await.unwrap();
-        let first = rig.finish(starting).await;
-
-        assert_eq!(
-            (first, second, rig.opened.load(Ordering::SeqCst)),
-            (ClipToggle::Started, ClipToggle::Stopped, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_toggle_after_the_clip_finished_starts_it_again() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (factory, played, _) = CountingFactory::new();
-        let (player, events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        player.toggle(clip_id, None).await.unwrap();
-        wait_for_event(&events, |event| {
-            matches!(event, AudioEvent::PlaybackFinished { .. })
-        })
-        .await;
-
-        let again = player.toggle(clip_id, None).await.unwrap();
-
-        assert_eq!((again, *played.lock().unwrap()), (ClipToggle::Started, 2));
-    }
-
-    #[tokio::test]
-    async fn a_toggle_with_the_soundboard_disabled_leaves_an_idle_clip_silent() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (factory, played, _) = CountingFactory::new();
-        let (player, _events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        player.update_settings(|settings| settings.enabled = false);
-
-        let toggled = player.toggle(clip_id, None).await.unwrap();
-
-        assert_eq!((toggled, *played.lock().unwrap()), (ClipToggle::Ignored, 0));
-    }
-
-    #[tokio::test]
-    async fn a_toggle_with_the_soundboard_disabled_still_stops_a_clip_already_starting() {
-        let rig = GatedToggle::new();
-        let starting = rig.start_held_at_the_device().await;
-        rig.player
-            .update_settings(|settings| settings.enabled = false);
-
-        let second = rig.player.toggle(rig.clip_id, None).await.unwrap();
-        rig.finish(starting).await;
-
-        assert_eq!(
-            (second, rig.opened.load(Ordering::SeqCst)),
-            (ClipToggle::Stopped, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_play_with_the_soundboard_disabled_reports_it_and_stays_off_the_device() {
-        let clip_id = ClipId::new();
-        let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
-        let (factory, played, _) = CountingFactory::new();
-        let (player, events) = player_over(
-            Arc::new(factory),
-            make_stored_clip(clip_id, tmp.path().to_path_buf()),
-        );
-        player.update_settings(|settings| settings.enabled = false);
-
-        let outcome = player.play(clip_id, None).await;
-
-        assert!(
-            matches!(outcome, Ok(PlayOutcome::BoardDisabled))
-                && *played.lock().unwrap() == 0
-                && events.lock().unwrap().is_empty(),
-            "a disabled board reported {outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_toggle_of_a_clip_the_library_does_not_hold_reports_it_not_found() {
-        let (player, _events) = player_over(
-            Arc::new(CountingFactory::new().0),
-            make_stored_clip(ClipId::new(), PathBuf::from("/clips/other.wav")),
-        );
-
-        let outcome = player.toggle(ClipId::new(), None).await;
-
-        assert!(
-            matches!(outcome, Err(SoundboardError::ClipNotFound(_))),
-            "got {outcome:?}"
-        );
     }
 
     const LONG_CLIP_FRAMES: usize = 22_050 * 10;
@@ -2423,130 +1406,1191 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn two_overlapping_plays_of_one_clip_each_finish_once_under_their_own_play_id() {
-        let horn = shelved(SHORT_CLIP_FRAMES, false);
-        let (player, events) = shelf_player(counting_factory(), &[&horn]);
+    mod play {
+        use super::*;
 
-        player.play(horn.id, None).await.unwrap();
-        player.play(horn.id, None).await.unwrap();
-        wait_until_finished(&events, horn.id, 2).await;
-        player.stop_all();
+        struct PlayedClip {
+            clip_id: ClipId,
+            opened: SharedCount,
+            events: SharedEvents,
+            _player: SoundboardPlayer,
+            _source: tempfile::NamedTempFile,
+        }
 
-        let started = sorted(started_plays(&events, horn.id));
-        assert!(
-            started.len() == 2
-                && started[0] != started[1]
-                && sorted(finished_plays(&events, horn.id)) == started,
-            "overlapping plays reported {:?}",
-            events.lock().unwrap()
-        );
-    }
+        async fn play_tenth_of_second_clip() -> PlayedClip {
+            let clip_id = ClipId::new();
+            let source = make_wav_tempfile(22_050, 1, 2205);
+            let (factory, opened, _last_buf) = CountingFactory::new();
+            let (player, events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, source.path().to_path_buf()),
+            );
+            player.play(clip_id, None).await.unwrap();
+            PlayedClip {
+                clip_id,
+                opened,
+                events,
+                _player: player,
+                _source: source,
+            }
+        }
 
-    #[tokio::test]
-    async fn a_stopped_play_is_not_finished_again_when_its_natural_end_passes() {
-        let horn = shelved(SHORT_CLIP_FRAMES, false);
-        let sentinel = shelved(QUARTER_SECOND_OF_FRAMES, false);
-        let (player, events) = shelf_player(counting_factory(), &[&horn, &sentinel]);
+        async fn play_through(
+            factory: Arc<dyn AudioSinkFactory>,
+        ) -> (Result<PlayOutcome, SoundboardError>, SharedEvents, ClipId) {
+            let clip_id = ClipId::new();
+            let source = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (player, events) = player_over(
+                factory,
+                make_stored_clip(clip_id, source.path().to_path_buf()),
+            );
+            let played = player.play(clip_id, None).await;
+            (played, events, clip_id)
+        }
 
-        player.play(horn.id, None).await.unwrap();
-        player.stop(horn.id);
-        player.play(sentinel.id, None).await.unwrap();
-        wait_until_finished(&events, sentinel.id, 1).await;
+        struct NoDeviceFactory;
 
-        assert_eq!(
-            finished_plays(&events, horn.id),
-            started_plays(&events, horn.id),
-            "{:?}",
-            events.lock().unwrap()
-        );
-    }
+        #[async_trait]
+        impl AudioSinkFactory for NoDeviceFactory {
+            async fn build(
+                &self,
+                _device: &OutputDevice,
+            ) -> Result<Arc<dyn AudioSink>, AudioError> {
+                Err(AudioError::NoDefaultDevice)
+            }
+        }
 
-    #[tokio::test]
-    async fn a_stopped_loop_finishes_exactly_once_after_its_loop_task_winds_down() {
-        let drone = shelved(SHORT_CLIP_FRAMES, true);
-        let sentinel = shelved(SHORT_CLIP_FRAMES, false);
-        let (player, events) = shelf_player(counting_factory(), &[&drone, &sentinel]);
+        fn is_single_failure_for(recorded: &[AudioEvent], clip_id: ClipId) -> bool {
+            matches!(
+                recorded,
+                [AudioEvent::PlaybackFailed { clip_id: Some(id), clip_label: Some(label), .. }]
+                    if *id == clip_id && label == "test clip"
+            )
+        }
 
-        player.play(drone.id, None).await.unwrap();
-        player.stop(drone.id);
-        player.play(sentinel.id, None).await.unwrap();
-        wait_until_finished(&events, sentinel.id, 1).await;
+        #[tokio::test]
+        async fn opens_sink_once() {
+            let played = play_tenth_of_second_clip().await;
 
-        assert_eq!(
-            finished_plays(&events, drone.id),
-            started_plays(&events, drone.id),
-            "{:?}",
-            events.lock().unwrap()
-        );
-    }
+            assert_eq!(*played.opened.lock().unwrap(), 1);
+        }
 
-    #[tokio::test]
-    async fn stop_all_finishes_every_running_play_of_every_clip_once() {
-        let horn = shelved(LONG_CLIP_FRAMES, false);
-        let drone = shelved(LONG_CLIP_FRAMES, true);
-        let (player, events) = shelf_player(counting_factory(), &[&horn, &drone]);
-        player.play(horn.id, None).await.unwrap();
-        player.play(horn.id, None).await.unwrap();
-        player.play(drone.id, None).await.unwrap();
+        #[tokio::test]
+        async fn emits_started_then_finished() {
+            let played = play_tenth_of_second_clip().await;
 
-        player.stop_all();
+            wait_until_finished(&played.events, played.clip_id, 1).await;
 
-        for clip in [&horn, &drone] {
-            let started = sorted(started_plays(&events, clip.id));
-            assert_eq!(
-                sorted(finished_plays(&events, clip.id)),
-                started,
-                "{:?}",
+            let recorded = played.events.lock().unwrap();
+            assert!(
+                matches!(
+                    recorded.as_slice(),
+                    [
+                        AudioEvent::PlaybackStarted {
+                            clip_id: Some(_),
+                            ..
+                        },
+                        AudioEvent::PlaybackFinished {
+                            clip_id: Some(_),
+                            ..
+                        },
+                    ]
+                ),
+                "{recorded:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_clip_not_found_when_library_lacks_clip() {
+            let clip_id = ClipId::new();
+            let (factory, _count, _buf) = CountingFactory::new();
+            let (event_sink, events) = RecordingEventSink::new();
+
+            let player = SoundboardPlayer::with_settings(
+                Arc::new(factory),
+                Arc::new(event_sink),
+                unadopted_library(None),
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            );
+
+            let err = player.play(clip_id, None).await.unwrap_err();
+            assert!(
+                matches!(err, SoundboardError::ClipNotFound(_)),
+                "expected ClipNotFound, got {:?}",
+                err
+            );
+            assert!(
+                events.lock().unwrap().is_empty(),
+                "no events must be emitted on ClipNotFound"
+            );
+        }
+
+        #[tokio::test]
+        async fn uses_override_device_when_specified() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
+            clip.output_device = OutputDevice::Default;
+
+            let received_device: Arc<Mutex<Option<OutputDevice>>> = Arc::new(Mutex::new(None));
+            let received_device_clone = Arc::clone(&received_device);
+
+            struct DeviceCapturingFactory {
+                captured: Arc<Mutex<Option<OutputDevice>>>,
+            }
+
+            #[async_trait]
+            impl AudioSinkFactory for DeviceCapturingFactory {
+                async fn build(
+                    &self,
+                    device: &OutputDevice,
+                ) -> Result<Arc<dyn AudioSink>, AudioError> {
+                    *self.captured.lock().unwrap() = Some(device.clone());
+                    Ok(Arc::new(forge_audio::NullSink))
+                }
+            }
+
+            let (event_sink, _events) = RecordingEventSink::new();
+            let player = SoundboardPlayer::with_settings(
+                Arc::new(DeviceCapturingFactory {
+                    captured: received_device_clone,
+                }),
+                Arc::new(event_sink),
+                unadopted_library(Some(clip)),
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            );
+
+            let override_dev = OutputDevice::ByName {
+                name: "Speakers".to_string(),
+            };
+            player
+                .play(clip_id, Some(override_dev.clone()))
+                .await
+                .unwrap();
+
+            let captured = received_device.lock().unwrap();
+            assert_eq!(*captured, Some(override_dev));
+        }
+
+        #[tokio::test]
+        async fn returns_source_missing_when_no_copy_resolves() {
+            let clip_id = ClipId::new();
+            let clip = make_stored_clip(clip_id, PathBuf::from("/forge-qa/never-written.wav"));
+            let (event_sink, _events) = RecordingEventSink::new();
+            let (factory, play_count, _last_buf) = CountingFactory::new();
+
+            let player = SoundboardPlayer::with_settings(
+                Arc::new(factory),
+                Arc::new(event_sink),
+                unadopted_library(Some(clip)),
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            );
+
+            let error = player.play(clip_id, None).await.unwrap_err();
+
+            assert!(
+                matches!(error, SoundboardError::SourceMissing(ref name) if name == "test clip"),
+                "a clip with no readable source did not name itself: {error:?}"
+            );
+            assert_eq!(*play_count.lock().unwrap(), 0);
+        }
+
+        #[tokio::test]
+        async fn emits_failure_naming_clip_when_source_missing() {
+            let clip_id = ClipId::new();
+            let clip = make_stored_clip(clip_id, PathBuf::from("/forge-qa/never-written.wav"));
+            let (event_sink, events) = RecordingEventSink::new();
+
+            let player = SoundboardPlayer::with_settings(
+                Arc::new(CountingFactory::new().0),
+                Arc::new(event_sink),
+                unadopted_library(Some(clip)),
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            );
+
+            assert!(player.play(clip_id, None).await.is_err());
+
+            let recorded = events.lock().unwrap();
+            let [AudioEvent::PlaybackFailed { error, .. }] = recorded.as_slice() else {
+                panic!("expected a single PlaybackFailed, got {recorded:?}");
+            };
+            assert!(
+                error.contains("test clip"),
+                "the emitted failure does not name the clip: {error}"
+            );
+        }
+
+        #[tokio::test]
+        async fn schedules_import_when_clip_not_managed_yet() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
+            let (event_sink, _events) = RecordingEventSink::new();
+            let (library, imports) = counted_unadopted_library(Some(clip));
+
+            let player = SoundboardPlayer::with_settings(
+                Arc::new(CountingFactory::new().0),
+                Arc::new(event_sink),
+                library,
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            );
+
+            player.play(clip_id, None).await.unwrap();
+            tokio::time::timeout(BACKGROUND_HANG_GUARD, async {
+                while imports.load(Ordering::Relaxed) == 0 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the import was never scheduled");
+
+            assert_eq!(imports.load(Ordering::Relaxed), 1);
+        }
+
+        #[tokio::test]
+        async fn returns_audio_error_when_no_output_device_builds() {
+            let (played, _events, _clip_id) = play_through(Arc::new(NoDeviceFactory)).await;
+
+            assert!(
+                matches!(
+                    played,
+                    Err(SoundboardError::Audio(AudioError::NoDefaultDevice))
+                ),
+                "{played:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn emits_one_failure_naming_clip_when_no_output_device_builds() {
+            let (_played, events, clip_id) = play_through(Arc::new(NoDeviceFactory)).await;
+
+            let recorded = events.lock().unwrap();
+            assert!(is_single_failure_for(&recorded, clip_id), "{recorded:?}");
+        }
+
+        #[tokio::test]
+        async fn returns_host_error_when_device_refuses_to_open() {
+            let (played, _events, _clip_id) =
+                play_through(Arc::new(SingleSinkFactory(Arc::new(RefusingDevice)))).await;
+
+            assert!(
+                matches!(played, Err(SoundboardError::Audio(AudioError::Host(_)))),
+                "{played:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn emits_one_failure_naming_clip_when_device_refuses_to_open() {
+            let (_played, events, clip_id) =
+                play_through(Arc::new(SingleSinkFactory(Arc::new(RefusingDevice)))).await;
+
+            let recorded = events.lock().unwrap();
+            assert!(is_single_failure_for(&recorded, clip_id), "{recorded:?}");
+        }
+
+        #[tokio::test]
+        async fn ends_looped_clip_with_failure_when_device_lost_mid_play() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
+            let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
+            clip.loop_playback = true;
+            let unplug = Arc::new(tokio::sync::Notify::new());
+            let device = UnpluggableDevice {
+                opened: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                unplug: Arc::clone(&unplug),
+            };
+            let (player, events) = player_over(Arc::new(SingleSinkFactory(Arc::new(device))), clip);
+
+            player.play(clip_id, None).await.unwrap();
+            assert_eq!(started_count(&events), 1);
+            unplug.notify_one();
+
+            wait_for_event(&events, |event| {
+                matches!(
+                    event,
+                    AudioEvent::PlaybackFailed { clip_id: Some(id), clip_label: Some(label), error, .. }
+                        if *id == clip_id && label == "test clip" && error.contains(UNPLUGGED)
+                )
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn reports_started_when_board_disabled_during_preparation() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let factory = GatedFactory {
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+                opened: Arc::clone(&opened),
+            };
+            let (player, _events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            let player = Arc::new(player);
+            let playing = tokio::spawn({
+                let player = Arc::clone(&player);
+                async move { player.play(clip_id, None).await }
+            });
+            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
+                .await
+                .unwrap();
+
+            player.update_settings(|settings| settings.enabled = false);
+            release.notify_one();
+            let played = playing.await.unwrap();
+
+            assert!(
+                matches!(played, Ok(PlayOutcome::Started)) && opened.load(Ordering::SeqCst) == 1,
+                "a clip that passed the board gate was reported as {played:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_board_disabled_without_reaching_device_when_soundboard_off() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (factory, played, _) = CountingFactory::new();
+            let (player, events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            player.update_settings(|settings| settings.enabled = false);
+
+            let outcome = player.play(clip_id, None).await;
+
+            assert!(
+                matches!(outcome, Ok(PlayOutcome::BoardDisabled))
+                    && *played.lock().unwrap() == 0
+                    && events.lock().unwrap().is_empty(),
+                "a disabled board reported {outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn finishes_overlapping_plays_once_each_under_own_play_id() {
+            let horn = shelved(SHORT_CLIP_FRAMES, false);
+            let (player, events) = shelf_player(counting_factory(), &[&horn]);
+
+            player.play(horn.id, None).await.unwrap();
+            player.play(horn.id, None).await.unwrap();
+            wait_until_finished(&events, horn.id, 2).await;
+            player.stop_all();
+
+            let started = sorted(started_plays(&events, horn.id));
+            assert!(
+                started.len() == 2
+                    && started[0] != started[1]
+                    && sorted(finished_plays(&events, horn.id)) == started,
+                "overlapping plays reported {:?}",
                 events.lock().unwrap()
             );
         }
     }
 
-    #[tokio::test]
-    async fn stopping_again_after_stop_all_reports_nothing_more() {
-        let horn = shelved(LONG_CLIP_FRAMES, false);
-        let (player, events) = shelf_player(counting_factory(), &[&horn]);
-        player.play(horn.id, None).await.unwrap();
-        player.stop_all();
-        let reported = events.lock().unwrap().len();
+    mod gain {
+        use super::*;
+        use rstest::rstest;
 
-        player.stop(horn.id);
-        player.stop_all();
+        #[rstest]
+        #[case::clip_volume(0.5, None, 0.5)]
+        #[case::master_volume(1.0, Some(0.5), 0.5)]
+        #[case::master_times_clip_volume(0.5, Some(0.5), 0.25)]
+        #[case::master_above_ceiling(1.0, Some(10.0), 1.0)]
+        #[case::clip_above_ceiling(10.0, None, 1.0)]
+        #[tokio::test]
+        async fn scales_samples_by_effective_gain(
+            #[case] clip_volume: f32,
+            #[case] master_gain: Option<f32>,
+            #[case] factor: f32,
+        ) {
+            let samples = [0, 400, -400, 8_000, -8_000];
+            let baseline = capture_played_samples(&samples, 1.0, None).await;
 
-        assert_eq!(events.lock().unwrap().len(), reported);
+            let out = capture_played_samples(&samples, clip_volume, master_gain).await;
+
+            assert_proportional(&baseline, &out, factor);
+        }
+
+        #[tokio::test]
+        async fn master_volume_defaults_to_unity() {
+            let samples = vec![0, 100, -100, 12_000, -12_000];
+            let default_master = capture_played_samples(&samples, 1.0, None).await;
+            let explicit_unity = capture_played_samples(&samples, 1.0, Some(1.0)).await;
+            assert_eq!(default_master, explicit_unity);
+        }
+
+        #[tokio::test]
+        async fn clamps_negative_master_volume_to_silence() {
+            let samples = vec![12_000, -12_000, 5_000];
+            let out = capture_played_samples(&samples, 1.0, Some(-1.0)).await;
+            assert!(
+                out.iter().all(|&s| s == 0),
+                "negative master gain must produce silence, got {out:?}"
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_failed_play_never_reports_a_finish_even_when_stopped_afterwards() {
-        let horn = shelved(LONG_CLIP_FRAMES, false);
-        let unplug = Arc::new(tokio::sync::Notify::new());
-        let device = UnpluggableDevice {
-            opened: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            unplug: Arc::clone(&unplug),
-        };
-        let (player, events) =
-            shelf_player(Arc::new(SingleSinkFactory(Arc::new(device))), &[&horn]);
-        player.play(horn.id, None).await.unwrap();
-        unplug.notify_one();
-        wait_for_event(&events, |event| {
-            matches!(event, AudioEvent::PlaybackFailed { .. })
-        })
-        .await;
+    mod route {
+        use super::*;
+        use rstest::rstest;
 
-        player.stop(horn.id);
-        player.stop_all();
+        #[rstest]
+        #[case::local(
+            AudioRoute::Local,
+            &["speakers", "default"],
+            &["device:speakers", "device:default"]
+        )]
+        #[case::overlay(AudioRoute::Overlay, &[], &["overlay"])]
+        #[case::both(
+            AudioRoute::Both,
+            &["speakers", "default"],
+            &["device:speakers", "device:default", "overlay"]
+        )]
+        #[tokio::test]
+        async fn feeds_legs_selected_by_installed_route(
+            #[case] route: AudioRoute,
+            #[case] expected_devices: &[&str],
+            #[case] expected_legs: &[&str],
+        ) {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let log = LegLog::new();
+            let (factory, built) = LoggingFactory::new(&log, &[]);
+            let player =
+                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
+            player.install_route(ClipRoute::new(route, Some(overlay_sink(&log))));
 
-        let recorded = events.lock().unwrap();
-        assert!(
-            matches!(
-                recorded.as_slice(),
-                [
-                    AudioEvent::PlaybackStarted { play_id: started, .. },
-                    AudioEvent::PlaybackFailed { play_id: failed, .. },
-                ] if started == failed
-            ),
-            "{recorded:?}"
-        );
+            player.play(clip_id, None).await.unwrap();
+
+            assert_eq!(
+                (built_labels(&built), log.fed()),
+                (labels(expected_devices), labels(expected_legs))
+            );
+        }
+
+        #[tokio::test]
+        async fn degrades_to_overlay_leg_when_device_sinks_fail() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let log = LegLog::new();
+            let (factory, _built) = LoggingFactory::new(&log, &[0, 1]);
+            let player =
+                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
+            player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay_sink(&log))));
+
+            let played = player.play(clip_id, None).await;
+
+            assert!(
+                played.is_ok(),
+                "an overlay leg must keep the clip playing when no device sink builds: {played:?}"
+            );
+            assert_eq!(log.fed(), labels(&["overlay"]));
+        }
+
+        #[tokio::test]
+        async fn plays_on_primary_when_secondary_fan_out_sink_fails() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let log = LegLog::new();
+            let (factory, _built) = LoggingFactory::new(&log, &[1]);
+            let player =
+                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
+
+            let played = player.play(clip_id, None).await;
+
+            assert!(
+                played.is_ok(),
+                "a secondary fan-out failure must not fail the clip: {played:?}"
+            );
+            assert_eq!(log.fed(), labels(&["device:speakers"]));
+        }
+
+        #[tokio::test]
+        async fn installed_route_reaches_only_next_clip() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let log = LegLog::new();
+            let (factory, _built) = LoggingFactory::new(&log, &[]);
+            let player =
+                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
+
+            player.play(clip_id, None).await.unwrap();
+            assert_eq!(
+                log.fed(),
+                labels(&["device:speakers", "device:default"]),
+                "a clip started before the install must stay on the device legs"
+            );
+
+            player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay_sink(&log))));
+            player.play(clip_id, None).await.unwrap();
+
+            assert_eq!(
+                log.fed(),
+                labels(&[
+                    "device:speakers",
+                    "device:default",
+                    "device:speakers",
+                    "device:default",
+                    "overlay",
+                ]),
+                "the overlay leg must reach the next clip, and only that one"
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_with_no_route_when_overlay_leg_missing() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, 100);
+            let log = LegLog::new();
+            let (factory, _built) = LoggingFactory::new(&log, &[]);
+            let player =
+                fan_out_player(factory, make_stored_clip(clip_id, tmp.path().to_path_buf()));
+            player.install_route(ClipRoute::new(AudioRoute::Overlay, None));
+
+            let error = player.play(clip_id, None).await.unwrap_err();
+
+            assert!(
+                matches!(error, SoundboardError::Audio(AudioError::NoRoute)),
+                "a misconfigured overlay route did not surface as NoRoute: {error:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn stops_started_overlay_leg_when_main_device_refuses_to_open() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (overlay, mut commands) = overlay_page(None);
+            let (player, _events) = player_over(
+                Arc::new(SingleSinkFactory(Arc::new(RefusingDevice))),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            player.install_route(ClipRoute::new(AudioRoute::Both, Some(overlay)));
+
+            let played = player.play(clip_id, None).await;
+
+            assert!(played.is_err(), "the main leg failure must fail the play");
+            wait_for_stop_of(&mut commands, "clip-1").await;
+        }
+    }
+
+    mod probe {
+        use super::*;
+        use rstest::rstest;
+
+        #[tokio::test]
+        async fn writes_duration_onto_edit_made_during_probe() {
+            let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
+            let before = make_stored_clip(ClipId::new(), tmp.path().to_path_buf());
+            let edited = StoredClip {
+                name: "renamed while probing".to_owned(),
+                volume: 0.25,
+                ..before.clone()
+            };
+
+            let (probed, saved) = probe_with_an_edit_landing(before, Some(edited)).await;
+
+            assert_eq!(saved.len(), 1);
+            assert_eq!(saved[0].name, "renamed while probing");
+            assert!((saved[0].volume - 0.25).abs() < f32::EPSILON);
+            assert_eq!(saved[0].duration_secs, probed);
+            assert!(probed.is_some());
+        }
+
+        #[rstest]
+        #[case::clip_deleted(|_: &StoredClip| None)]
+        #[case::clip_points_at_other_file(|before: &StoredClip| Some(StoredClip {
+            file_path: PathBuf::from("/elsewhere/other.wav"),
+            ..before.clone()
+        }))]
+        #[case::duration_recorded_meanwhile(|before: &StoredClip| Some(StoredClip {
+            duration_secs: Some(9.0),
+            ..before.clone()
+        }))]
+        #[tokio::test]
+        async fn skips_write_when_clip_changed_during_probe(
+            #[case] edit: fn(&StoredClip) -> Option<StoredClip>,
+        ) {
+            let tmp = make_wav_tempfile(22_050, 1, ONE_SECOND_OF_FRAMES);
+            let before = make_stored_clip(ClipId::new(), tmp.path().to_path_buf());
+            let after = edit(&before);
+
+            let (_, saved) = probe_with_an_edit_landing(before, after).await;
+
+            assert!(saved.is_empty(), "wrote {saved:?}");
+        }
+    }
+
+    mod watcher {
+        use super::*;
+        use rstest::rstest;
+
+        fn stop_play(control: &PlayControl) {
+            control.claim_finish_on_stop();
+        }
+
+        #[rstest]
+        #[case::stop_after_watcher_parks(stop_play, true)]
+        #[case::stop_before_watcher_parks(stop_play, false)]
+        #[case::abandon_after_watcher_parks(PlayControl::abandon, true)]
+        #[case::abandon_before_watcher_parks(PlayControl::abandon, false)]
+        #[tokio::test]
+        async fn ends_when_play_ends_instead_of_waiting_out_clip(
+            #[case] end_play: fn(&PlayControl),
+            #[case] watcher_parks_first: bool,
+        ) {
+            let control = Arc::new(PlayControl::default());
+            let (event_sink, _) = RecordingEventSink::new();
+            let watcher = tokio::spawn(watch_single(
+                Reservation {
+                    clip_id: ClipId::new(),
+                    play_id: 1,
+                    label: "long clip".to_owned(),
+                    control: Arc::clone(&control),
+                },
+                PlayReporter {
+                    active: ActiveRegistry::default(),
+                    event_sink: Arc::new(event_sink),
+                },
+                ControlledPlayback::new(PlaybackControl::new(), std::future::pending()),
+                FAR_LONGER_THAN_THE_HANG_GUARD_MS,
+            ));
+            if watcher_parks_first {
+                tokio::task::yield_now().await;
+            }
+
+            end_play(&control);
+
+            let ended = tokio::time::timeout(BACKGROUND_HANG_GUARD, watcher).await;
+            assert!(matches!(ended, Ok(Ok(()))));
+        }
+    }
+
+    mod stop {
+        use super::*;
+        use rstest::rstest;
+
+        fn stop_clip(player: &SoundboardPlayer, clip_id: ClipId) {
+            player.stop(clip_id);
+        }
+
+        fn stop_everything(player: &SoundboardPlayer, _clip_id: ClipId) {
+            player.stop_all();
+        }
+
+        #[rstest]
+        #[case::stop(stop_clip)]
+        #[case::stop_all(stop_everything)]
+        #[tokio::test]
+        async fn keeps_clip_off_device_when_stopped_during_preparation(
+            #[case] stop: fn(&SoundboardPlayer, ClipId),
+        ) {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let factory = GatedFactory {
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+                opened: Arc::clone(&opened),
+            };
+            let (player, events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            let player = Arc::new(player);
+
+            let playing = tokio::spawn({
+                let player = Arc::clone(&player);
+                async move { player.play(clip_id, None).await }
+            });
+            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
+                .await
+                .unwrap();
+            stop(&player, clip_id);
+            release.notify_one();
+            let played = playing.await.unwrap();
+
+            let recorded = events.lock().unwrap();
+            assert!(
+                matches!(played, Ok(PlayOutcome::StoppedBeforeStart))
+                    && opened.load(Ordering::SeqCst) == 0
+                    && recorded.is_empty(),
+                "outcome {played:?}, recorded {recorded:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_stopped_not_failed_when_device_fails_after_stop() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let factory = GatedRefusingFactory {
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            };
+            let (player, events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            let player = Arc::new(player);
+            let playing = tokio::spawn({
+                let player = Arc::clone(&player);
+                async move { player.play(clip_id, None).await }
+            });
+            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
+                .await
+                .unwrap();
+
+            player.stop(clip_id);
+            release.notify_one();
+            let played = playing.await.unwrap();
+
+            let failures = events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|event| matches!(event, AudioEvent::PlaybackFailed { .. }))
+                .count();
+            assert!(
+                matches!(played, Ok(PlayOutcome::StoppedBeforeStart)) && failures == 0,
+                "a stopped play whose device failed afterwards was reported as {played:?} with {failures} failures"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_stopped_before_start_when_stopped_during_delivery() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let (overlay, _commands) = overlay_page(Some(DeliveryGate {
+                at_delivery: 1,
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            }));
+            let (player, events) = player_over(
+                Arc::new(CountingFactory::new().0),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            player.install_route(ClipRoute::new(AudioRoute::Overlay, Some(overlay)));
+            let player = Arc::new(player);
+            let playing = tokio::spawn({
+                let player = Arc::clone(&player);
+                async move { player.play(clip_id, None).await }
+            });
+            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
+                .await
+                .unwrap();
+
+            player.stop(clip_id);
+            release.notify_one();
+            let played = playing.await.unwrap();
+
+            assert!(
+                matches!(played, Ok(PlayOutcome::StoppedBeforeStart))
+                    && started_count(&events) == 0,
+                "a play stopped during delivery was reported as {played:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn finishes_play_once_when_stop_lands_between_start_event_and_started_mark() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let slot = Arc::new(std::sync::OnceLock::new());
+            let events: SharedEvents = Arc::new(Mutex::new(Vec::new()));
+            let player = Arc::new(SoundboardPlayer::with_settings(
+                Arc::new(CountingFactory::new().0),
+                Arc::new(StopOnStart {
+                    player: Arc::clone(&slot),
+                    events: Arc::clone(&events),
+                }),
+                unadopted_library(Some(make_stored_clip(clip_id, tmp.path().to_path_buf()))),
+                SoundboardSettingsHandle::default(),
+                Arc::new(forge_storage::test_support::MemorySettings::new()),
+            ));
+            slot.set(Arc::downgrade(&player)).unwrap();
+
+            let played = player.play(clip_id, None).await;
+
+            let recorded = events.lock().unwrap();
+            assert!(
+                matches!(played, Ok(PlayOutcome::Started))
+                    && matches!(
+                        recorded.as_slice(),
+                        [
+                            AudioEvent::PlaybackStarted { play_id: started, .. },
+                            AudioEvent::PlaybackFinished { play_id: finished, .. },
+                        ] if started == finished
+                    ),
+                "a clip stopped between its start event and its started mark reported {played:?} with {recorded:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn stops_loop_pass_starting_at_cycle_boundary() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let mut clip = make_stored_clip(clip_id, tmp.path().to_path_buf());
+            clip.loop_playback = true;
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let (overlay, mut commands) = overlay_page(Some(DeliveryGate {
+                at_delivery: 2,
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            }));
+            let (player, _events) = player_over(Arc::new(CountingFactory::new().0), clip);
+            player.install_route(ClipRoute::new(AudioRoute::Overlay, Some(overlay)));
+
+            player.play(clip_id, None).await.unwrap();
+            tokio::time::timeout(EVENT_DEADLINE, entered.notified())
+                .await
+                .unwrap();
+            player.stop(clip_id);
+            release.notify_one();
+
+            wait_for_stop_of(&mut commands, "clip-2").await;
+        }
+
+        #[tokio::test]
+        async fn finishes_stopped_play_once_when_natural_end_passes() {
+            let horn = shelved(SHORT_CLIP_FRAMES, false);
+            let sentinel = shelved(QUARTER_SECOND_OF_FRAMES, false);
+            let (player, events) = shelf_player(counting_factory(), &[&horn, &sentinel]);
+
+            player.play(horn.id, None).await.unwrap();
+            player.stop(horn.id);
+            player.play(sentinel.id, None).await.unwrap();
+            wait_until_finished(&events, sentinel.id, 1).await;
+
+            assert_eq!(
+                finished_plays(&events, horn.id),
+                started_plays(&events, horn.id),
+                "{:?}",
+                events.lock().unwrap()
+            );
+        }
+
+        #[tokio::test]
+        async fn finishes_stopped_loop_once_after_loop_task_winds_down() {
+            let drone = shelved(SHORT_CLIP_FRAMES, true);
+            let sentinel = shelved(SHORT_CLIP_FRAMES, false);
+            let (player, events) = shelf_player(counting_factory(), &[&drone, &sentinel]);
+
+            player.play(drone.id, None).await.unwrap();
+            player.stop(drone.id);
+            player.play(sentinel.id, None).await.unwrap();
+            wait_until_finished(&events, sentinel.id, 1).await;
+
+            assert_eq!(
+                finished_plays(&events, drone.id),
+                started_plays(&events, drone.id),
+                "{:?}",
+                events.lock().unwrap()
+            );
+        }
+
+        #[tokio::test]
+        async fn stop_all_finishes_every_running_play_once() {
+            let horn = shelved(LONG_CLIP_FRAMES, false);
+            let drone = shelved(LONG_CLIP_FRAMES, true);
+            let (player, events) = shelf_player(counting_factory(), &[&horn, &drone]);
+            player.play(horn.id, None).await.unwrap();
+            player.play(horn.id, None).await.unwrap();
+            player.play(drone.id, None).await.unwrap();
+
+            player.stop_all();
+
+            for clip in [&horn, &drone] {
+                let started = sorted(started_plays(&events, clip.id));
+                assert_eq!(
+                    sorted(finished_plays(&events, clip.id)),
+                    started,
+                    "{:?}",
+                    events.lock().unwrap()
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn repeated_stop_after_stop_all_reports_nothing() {
+            let horn = shelved(LONG_CLIP_FRAMES, false);
+            let (player, events) = shelf_player(counting_factory(), &[&horn]);
+            player.play(horn.id, None).await.unwrap();
+            player.stop_all();
+            let reported = events.lock().unwrap().len();
+
+            player.stop(horn.id);
+            player.stop_all();
+
+            assert_eq!(events.lock().unwrap().len(), reported);
+        }
+
+        #[tokio::test]
+        async fn reports_no_finish_for_failed_play_stopped_afterwards() {
+            let horn = shelved(LONG_CLIP_FRAMES, false);
+            let unplug = Arc::new(tokio::sync::Notify::new());
+            let device = UnpluggableDevice {
+                opened: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                unplug: Arc::clone(&unplug),
+            };
+            let (player, events) =
+                shelf_player(Arc::new(SingleSinkFactory(Arc::new(device))), &[&horn]);
+            player.play(horn.id, None).await.unwrap();
+            unplug.notify_one();
+            wait_for_event(&events, |event| {
+                matches!(event, AudioEvent::PlaybackFailed { .. })
+            })
+            .await;
+
+            player.stop(horn.id);
+            player.stop_all();
+
+            let recorded = events.lock().unwrap();
+            assert!(
+                matches!(
+                    recorded.as_slice(),
+                    [
+                        AudioEvent::PlaybackStarted { play_id: started, .. },
+                        AudioEvent::PlaybackFailed { play_id: failed, .. },
+                    ] if started == failed
+                ),
+                "{recorded:?}"
+            );
+        }
+    }
+
+    mod wait_cycle {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_at_stop_instead_of_waiting_out_cycle() {
+            let control = PlayControl::default();
+            let started = tokio::time::Instant::now();
+
+            tokio::join!(wait_cycle(&control, LOOP_CYCLE_MS), async {
+                tokio::time::sleep(STOP_AFTER).await;
+                control.claim_finish_on_stop();
+            });
+
+            assert_eq!(started.elapsed(), STOP_AFTER);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn lasts_exactly_its_length_when_not_stopped() {
+            let control = PlayControl::default();
+            let started = tokio::time::Instant::now();
+
+            wait_cycle(&control, LOOP_CYCLE_MS).await;
+
+            assert_eq!(started.elapsed(), Duration::from_millis(LOOP_CYCLE_MS));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skips_wait_when_stopped_before_cycle_starts() {
+            let control = PlayControl::default();
+            control.claim_finish_on_stop();
+            let started = tokio::time::Instant::now();
+
+            wait_cycle(&control, LOOP_CYCLE_MS).await;
+
+            assert_eq!(started.elapsed(), Duration::ZERO);
+        }
+    }
+
+    mod master_volume {
+        use super::*;
+
+        #[tokio::test]
+        async fn persists_through_installed_settings_store() {
+            let store = Arc::new(MemorySettings::new());
+            let player = idle_player_storing_in(Arc::clone(&store) as Arc<dyn SettingsRepo>);
+
+            SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
+                .await
+                .unwrap();
+
+            let persisted =
+                forge_storage::read_setting(store.as_ref(), &crate::settings::MASTER_VOLUME)
+                    .await
+                    .unwrap();
+            assert!(
+                (persisted - SUB_ACTION_VOLUME).abs() < f32::EPSILON,
+                "the sub-action volume did not reach the store: {persisted}"
+            );
+        }
+
+        #[tokio::test]
+        async fn persists_same_clamped_gain_as_live_setting_when_above_ceiling() {
+            let store = Arc::new(MemorySettings::new());
+            let player = idle_player_storing_in(Arc::clone(&store) as Arc<dyn SettingsRepo>);
+
+            SoundboardControl::set_master_volume(&player, 10.0)
+                .await
+                .unwrap();
+
+            let persisted =
+                forge_storage::read_setting(store.as_ref(), &crate::settings::MASTER_VOLUME)
+                    .await
+                    .unwrap();
+            let live = player.settings_handle().load().master_volume;
+            assert_eq!(
+                (persisted, live),
+                (1.0, 1.0),
+                "persisted and live master volume must both clamp to unity"
+            );
+        }
+
+        #[tokio::test]
+        async fn survives_later_edit_of_another_setting() {
+            let player = idle_player();
+
+            SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
+                .await
+                .unwrap();
+            player.update_settings(|settings| settings.also_headphones = true);
+
+            let volume = player.settings_handle().load().master_volume;
+            assert!(
+                (volume - SUB_ACTION_VOLUME).abs() < f32::EPSILON,
+                "editing another setting undid the sub-action volume: {volume}"
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_storage_reason_verbatim_when_save_fails() {
+            let store = MemorySettings::new();
+            store.fail_writes(true);
+            let player = idle_player_storing_in(Arc::new(store) as Arc<dyn SettingsRepo>);
+
+            let error = SoundboardControl::set_master_volume(&player, SUB_ACTION_VOLUME)
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(error, SoundboardError::MasterVolumeNotSaved(_)),
+                "{error:?}"
+            );
+            assert_eq!(
+                error.to_string(),
+                StorageError::Connection {
+                    reason: INJECTED_FAILURE_REASON.to_owned()
+                }
+                .to_string()
+            );
+        }
+    }
+
+    mod toggle {
+        use super::*;
+
+        #[tokio::test]
+        async fn starts_idle_clip() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (factory, played, _) = CountingFactory::new();
+            let (player, _events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+
+            let toggled = player.toggle(clip_id, None).await.unwrap();
+
+            assert_eq!((toggled, *played.lock().unwrap()), (ClipToggle::Started, 1));
+        }
+
+        #[tokio::test]
+        async fn second_toggle_stops_starting_clip_before_it_reaches_device() {
+            let rig = GatedToggle::new();
+            let starting = rig.start_held_at_the_device().await;
+
+            let second = rig.player.toggle(rig.clip_id, None).await.unwrap();
+            let first = rig.finish(starting).await;
+
+            assert_eq!(
+                (first, second, rig.opened.load(Ordering::SeqCst)),
+                (ClipToggle::Started, ClipToggle::Stopped, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn starts_clip_again_after_it_finished() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (factory, played, _) = CountingFactory::new();
+            let (player, events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            player.toggle(clip_id, None).await.unwrap();
+            wait_for_event(&events, |event| {
+                matches!(event, AudioEvent::PlaybackFinished { .. })
+            })
+            .await;
+
+            let again = player.toggle(clip_id, None).await.unwrap();
+
+            assert_eq!((again, *played.lock().unwrap()), (ClipToggle::Started, 2));
+        }
+
+        #[tokio::test]
+        async fn ignores_idle_clip_when_soundboard_disabled() {
+            let clip_id = ClipId::new();
+            let tmp = make_wav_tempfile(22_050, 1, SHORT_CLIP_FRAMES);
+            let (factory, played, _) = CountingFactory::new();
+            let (player, _events) = player_over(
+                Arc::new(factory),
+                make_stored_clip(clip_id, tmp.path().to_path_buf()),
+            );
+            player.update_settings(|settings| settings.enabled = false);
+
+            let toggled = player.toggle(clip_id, None).await.unwrap();
+
+            assert_eq!((toggled, *played.lock().unwrap()), (ClipToggle::Ignored, 0));
+        }
+
+        #[tokio::test]
+        async fn stops_starting_clip_when_soundboard_disabled() {
+            let rig = GatedToggle::new();
+            let starting = rig.start_held_at_the_device().await;
+            rig.player
+                .update_settings(|settings| settings.enabled = false);
+
+            let second = rig.player.toggle(rig.clip_id, None).await.unwrap();
+            rig.finish(starting).await;
+
+            assert_eq!(
+                (second, rig.opened.load(Ordering::SeqCst)),
+                (ClipToggle::Stopped, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_clip_not_found_when_library_lacks_clip() {
+            let (player, _events) = player_over(
+                Arc::new(CountingFactory::new().0),
+                make_stored_clip(ClipId::new(), PathBuf::from("/clips/other.wav")),
+            );
+
+            let outcome = player.toggle(ClipId::new(), None).await;
+
+            assert!(
+                matches!(outcome, Err(SoundboardError::ClipNotFound(_))),
+                "got {outcome:?}"
+            );
+        }
     }
 }

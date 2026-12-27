@@ -127,8 +127,9 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use forge_audio::RemoteFailure;
-    use forge_storage::StorageError;
+    use forge_storage::{MediaRefusal, StorageError};
     use forge_types::MessageArg;
+    use rstest::rstest;
 
     use super::*;
 
@@ -160,247 +161,256 @@ mod tests {
         }
     }
 
-    fn every_audio_error_with_its_code() -> Vec<(AudioError, &'static str)> {
+    fn verbatim(text: &str) -> MessageArg {
+        MessageArg::Verbatim(VerbatimText::new(text))
+    }
+
+    fn every_audio_error() -> Vec<AudioError> {
         vec![
-            (AudioError::NoDefaultDevice, "soundboard.no_output_device"),
-            (AudioError::Host("h".into()), "soundboard.audio_host_failed"),
-            (
-                AudioError::DeviceLost("d".into()),
-                "soundboard.audio_device_lost",
-            ),
-            (
-                AudioError::Resample("r".into()),
-                "soundboard.audio_conversion_failed",
-            ),
-            (
-                AudioError::Decode("x".into()),
-                "soundboard.audio_decode_failed",
-            ),
-            (AudioError::ClipTooLong, "soundboard.clip_too_long"),
-            (
-                AudioError::Io(std::io::Error::other("io")),
-                "soundboard.audio_io_failed",
-            ),
-            (
-                AudioError::JoinFailed("j".into()),
-                "soundboard.playback_task_failed",
-            ),
-            (AudioError::NoRoute, "soundboard.no_audio_route"),
-            (
-                AudioError::UnknownRoute("r".into()),
-                "soundboard.audio_route_unknown",
-            ),
-            (
-                AudioError::AllRoutesFailed("a".into()),
-                "soundboard.audio_routes_failed",
-            ),
-            (
-                AudioError::NoRemoteListener {
-                    destination: "ov".into(),
-                },
-                "soundboard.no_overlay_listener",
-            ),
+            AudioError::NoDefaultDevice,
+            AudioError::Host("h".into()),
+            AudioError::DeviceLost("d".into()),
+            AudioError::Resample("r".into()),
+            AudioError::Decode("x".into()),
+            AudioError::ClipTooLong,
+            AudioError::Io(std::io::Error::other("io")),
+            AudioError::JoinFailed("j".into()),
+            AudioError::NoRoute,
+            AudioError::UnknownRoute("r".into()),
+            AudioError::AllRoutesFailed("a".into()),
+            AudioError::NoRemoteListener {
+                destination: "ov".into(),
+            },
         ]
     }
 
-    fn every_step_error_with_its_code() -> Vec<(SoundboardError, &'static str)> {
+    fn every_step_error() -> Vec<SoundboardError> {
         vec![
-            (
-                SoundboardError::ClipNotFound("c".into()),
-                "soundboard.clip_not_found",
-            ),
-            (
-                SoundboardError::SourceMissing("c".into()),
-                "soundboard.source_missing",
-            ),
-            (
-                SoundboardError::SourceNotLocal("c".into()),
-                "soundboard.source_not_local",
-            ),
-            (
-                SoundboardError::ImportRefused(forge_storage::MediaRefusal::Unsupported {
-                    label: "clip".to_owned(),
-                }),
-                "soundboard.import_refused",
-            ),
-            (
-                SoundboardError::MasterVolumeNotSaved(storage_error()),
-                "soundboard.master_volume_not_saved",
-            ),
-            (
-                SoundboardError::Storage(storage_error()),
-                "soundboard.storage_failed",
-            ),
-            (
-                SoundboardError::TaskFailed,
-                "soundboard.playback_task_failed",
-            ),
+            SoundboardError::ClipNotFound("c".into()),
+            SoundboardError::SourceMissing("c".into()),
+            SoundboardError::SourceNotLocal("c".into()),
+            SoundboardError::ImportRefused(MediaRefusal::Unsupported {
+                label: "clip".to_owned(),
+            }),
+            SoundboardError::MasterVolumeNotSaved(storage_error()),
+            SoundboardError::Storage(storage_error()),
+            SoundboardError::TaskFailed,
         ]
-    }
-
-    #[test]
-    fn a_remote_failure_keeps_the_message_of_its_own_cause() {
-        let failure = RemoteFailure::PageRefused("autoplay blocked".into());
-
-        assert_eq!(
-            audio_failure(&AudioError::RemoteDestination(failure.clone())),
-            failure.message()
-        );
-    }
-
-    #[test]
-    fn every_audio_error_maps_to_its_own_code() {
-        for (error, expected) in every_audio_error_with_its_code() {
-            assert_eq!(
-                audio_failure(&error).code().to_string(),
-                expected,
-                "{error:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_soundboard_error_maps_to_its_own_code() {
-        for (error, expected) in every_step_error_with_its_code() {
-            assert_eq!(failure(&error).code().to_string(), expected, "{error:?}");
-        }
-    }
-
-    #[test]
-    fn an_audio_error_wrapped_in_a_soundboard_error_maps_exactly_as_the_bare_audio_error() {
-        for (error, _) in every_audio_error_with_its_code() {
-            let bare = audio_failure(&error);
-
-            assert_eq!(failure(&SoundboardError::Audio(error)), bare);
-        }
-    }
-
-    #[test]
-    fn clip_and_route_and_destination_are_carried_as_verbatim_arguments() {
-        let verbatim = |text: &str| MessageArg::Verbatim(VerbatimText::new(text));
-
-        assert_eq!(
-            failure(&SoundboardError::ClipNotFound("kick".into())).arg("clip"),
-            Some(&verbatim("kick"))
-        );
-        assert_eq!(
-            failure(&SoundboardError::SourceMissing("kick".into())).arg("clip"),
-            Some(&verbatim("kick"))
-        );
-        assert_eq!(
-            audio_failure(&AudioError::UnknownRoute("main".into())).arg("route"),
-            Some(&verbatim("main"))
-        );
-        assert_eq!(
-            audio_failure(&AudioError::NoRemoteListener {
-                destination: "ov".into()
-            })
-            .arg("destination"),
-            Some(&verbatim("ov"))
-        );
-    }
-
-    #[test]
-    fn upstream_text_is_carried_as_detail_for_the_errors_that_have_it() {
-        for (error, detail) in [
-            (AudioError::Host("host-text".into()), "host-text"),
-            (AudioError::Decode("decode-text".into()), "decode-text"),
-            (
-                AudioError::AllRoutesFailed("routes-text".into()),
-                "routes-text",
-            ),
-            (AudioError::Io(std::io::Error::other("io-text")), "io-text"),
-        ] {
-            let mapped = audio_failure(&error);
-
-            assert_eq!(mapped.detail().map(|d| d.as_str()), Some(detail));
-            assert_eq!(mapped.args().count(), 0);
-        }
-        assert_eq!(
-            failure(&SoundboardError::Storage(storage_error()))
-                .detail()
-                .map(|d| d.as_str()),
-            Some(storage_error().to_string().as_str())
-        );
-    }
-
-    #[test]
-    fn errors_with_no_upstream_text_carry_no_detail() {
-        assert!(
-            audio_failure(&AudioError::NoDefaultDevice)
-                .detail()
-                .is_none()
-        );
-        assert!(audio_failure(&AudioError::NoRoute).detail().is_none());
-        assert!(
-            failure(&SoundboardError::ClipNotFound("c".into()))
-                .detail()
-                .is_none()
-        );
     }
 
     fn every_constructor() -> Vec<MessageRef> {
-        every_audio_error_with_its_code()
+        every_audio_error()
             .iter()
-            .map(|(error, _)| audio_failure(error))
-            .chain(
-                every_step_error_with_its_code()
-                    .iter()
-                    .map(|(error, _)| failure(error)),
-            )
+            .map(audio_failure)
+            .chain(every_step_error().iter().map(failure))
             .chain(std::iter::once(MessageRef::new(AUDIO_REMOTE_FAILED)))
             .collect()
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(SOUNDBOARD_MESSAGES.en_ftl);
-        let uk = ftl_variables(SOUNDBOARD_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                SOUNDBOARD_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
+    mod audio_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::no_default_device(AudioError::NoDefaultDevice, "soundboard.no_output_device")]
+        #[case::host(AudioError::Host("h".into()), "soundboard.audio_host_failed")]
+        #[case::device_not_found(
+            AudioError::DeviceNotFound { id: "hw:9".into() },
+            "soundboard.audio_host_failed"
+        )]
+        #[case::no_input_device(AudioError::NoInputDevice, "soundboard.audio_host_failed")]
+        #[case::unsupported_sample_format(
+            AudioError::UnsupportedSampleFormat("i8".into()),
+            "soundboard.audio_host_failed"
+        )]
+        #[case::device_lost(AudioError::DeviceLost("d".into()), "soundboard.audio_device_lost")]
+        #[case::resample(AudioError::Resample("r".into()), "soundboard.audio_conversion_failed")]
+        #[case::decode(AudioError::Decode("x".into()), "soundboard.audio_decode_failed")]
+        #[case::clip_too_long(AudioError::ClipTooLong, "soundboard.clip_too_long")]
+        #[case::io(
+            AudioError::Io(std::io::Error::other("io")),
+            "soundboard.audio_io_failed"
+        )]
+        #[case::join_failed(AudioError::JoinFailed("j".into()), "soundboard.playback_task_failed")]
+        #[case::no_route(AudioError::NoRoute, "soundboard.no_audio_route")]
+        #[case::unknown_route(AudioError::UnknownRoute("r".into()), "soundboard.audio_route_unknown")]
+        #[case::all_routes_failed(
+            AudioError::AllRoutesFailed("a".into()),
+            "soundboard.audio_routes_failed"
+        )]
+        #[case::no_remote_listener(
+            AudioError::NoRemoteListener { destination: "ov".into() },
+            "soundboard.no_overlay_listener"
+        )]
+        fn maps_error_to_its_code(#[case] error: AudioError, #[case] code: &str) {
+            assert_eq!(audio_failure(&error).code().to_string(), code);
+        }
+
+        #[test]
+        fn remote_failure_keeps_message_of_its_cause() {
+            let failure = RemoteFailure::PageRefused("autoplay blocked".into());
+
+            assert_eq!(
+                audio_failure(&AudioError::RemoteDestination(failure.clone())),
+                failure.message()
             );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
-            }
+        }
+
+        #[test]
+        fn carries_route_as_verbatim_argument() {
+            assert_eq!(
+                audio_failure(&AudioError::UnknownRoute("main".into())).arg("route"),
+                Some(&verbatim("main"))
+            );
+        }
+
+        #[test]
+        fn carries_destination_as_verbatim_argument() {
+            assert_eq!(
+                audio_failure(&AudioError::NoRemoteListener {
+                    destination: "ov".into()
+                })
+                .arg("destination"),
+                Some(&verbatim("ov"))
+            );
+        }
+
+        #[rstest]
+        #[case::host(AudioError::Host("host-text".into()), "host-text")]
+        #[case::decode(AudioError::Decode("decode-text".into()), "decode-text")]
+        #[case::all_routes_failed(AudioError::AllRoutesFailed("routes-text".into()), "routes-text")]
+        #[case::io(AudioError::Io(std::io::Error::other("io-text")), "io-text")]
+        fn carries_upstream_text_as_detail(#[case] error: AudioError, #[case] detail: &str) {
+            assert_eq!(
+                audio_failure(&error).detail().map(|d| d.as_str()),
+                Some(detail)
+            );
+        }
+
+        #[rstest]
+        #[case::host(AudioError::Host("host-text".into()))]
+        #[case::decode(AudioError::Decode("decode-text".into()))]
+        #[case::all_routes_failed(AudioError::AllRoutesFailed("routes-text".into()))]
+        #[case::io(AudioError::Io(std::io::Error::other("io-text")))]
+        fn keeps_upstream_text_out_of_arguments(#[case] error: AudioError) {
+            assert_eq!(audio_failure(&error).args().count(), 0);
+        }
+
+        #[rstest]
+        #[case::no_default_device(AudioError::NoDefaultDevice)]
+        #[case::no_route(AudioError::NoRoute)]
+        fn carries_no_detail_when_error_has_no_upstream_text(#[case] error: AudioError) {
+            assert!(audio_failure(&error).detail().is_none());
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = SOUNDBOARD_MESSAGES.codes.iter().cloned().collect();
-        assert_eq!(produced, catalogued);
-    }
+    mod failure {
+        use super::*;
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(SOUNDBOARD_MESSAGES.en_ftl),
-            ftl_variables(SOUNDBOARD_MESSAGES.uk_ftl)
-        );
-    }
+        #[rstest]
+        #[case::clip_not_found(SoundboardError::ClipNotFound("c".into()), "soundboard.clip_not_found")]
+        #[case::source_missing(SoundboardError::SourceMissing("c".into()), "soundboard.source_missing")]
+        #[case::source_not_local(
+            SoundboardError::SourceNotLocal("c".into()),
+            "soundboard.source_not_local"
+        )]
+        #[case::import_refused(
+            SoundboardError::ImportRefused(MediaRefusal::Unsupported { label: "clip".to_owned() }),
+            "soundboard.import_refused"
+        )]
+        #[case::master_volume_not_saved(
+            SoundboardError::MasterVolumeNotSaved(storage_error()),
+            "soundboard.master_volume_not_saved"
+        )]
+        #[case::storage(SoundboardError::Storage(storage_error()), "soundboard.storage_failed")]
+        #[case::task_failed(SoundboardError::TaskFailed, "soundboard.playback_task_failed")]
+        fn maps_error_to_its_code(#[case] error: SoundboardError, #[case] code: &str) {
+            assert_eq!(failure(&error).code().to_string(), code);
+        }
 
-    #[test]
-    fn upstream_cause_text_is_never_an_argument() {
-        for message in every_constructor() {
-            assert!(
-                message.args().all(|(_, value)| matches!(
-                    value,
-                    MessageArg::Verbatim(text) if !text.as_str().is_empty()
-                )),
-                "{message:?}"
+        #[test]
+        fn maps_wrapped_audio_error_exactly_as_bare_audio_error() {
+            let bare = audio_failure(&AudioError::UnknownRoute("main".into()));
+
+            assert_eq!(
+                failure(&SoundboardError::Audio(AudioError::UnknownRoute(
+                    "main".into()
+                ))),
+                bare
             );
+        }
+
+        #[rstest]
+        #[case::clip_not_found(SoundboardError::ClipNotFound("kick".into()))]
+        #[case::source_missing(SoundboardError::SourceMissing("kick".into()))]
+        fn carries_clip_as_verbatim_argument(#[case] error: SoundboardError) {
+            assert_eq!(failure(&error).arg("clip"), Some(&verbatim("kick")));
+        }
+
+        #[test]
+        fn carries_storage_error_text_as_detail() {
+            assert_eq!(
+                failure(&SoundboardError::Storage(storage_error()))
+                    .detail()
+                    .map(|d| d.as_str()),
+                Some(storage_error().to_string().as_str())
+            );
+        }
+
+        #[test]
+        fn carries_no_detail_for_clip_not_found() {
+            assert!(
+                failure(&SoundboardError::ClipNotFound("c".into()))
+                    .detail()
+                    .is_none()
+            );
+        }
+    }
+
+    mod catalog {
+        use super::*;
+
+        #[test]
+        fn localizes_every_constructor_with_its_variables() {
+            let en = ftl_variables(SOUNDBOARD_MESSAGES.en_ftl);
+            let uk = ftl_variables(SOUNDBOARD_MESSAGES.uk_ftl);
+            for message in every_constructor() {
+                let code = message.code();
+                assert!(
+                    SOUNDBOARD_MESSAGES.codes.contains(code),
+                    "{code} not catalogued"
+                );
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+                for (language, ftl) in [("en", &en), ("uk", &uk)] {
+                    let used = ftl
+                        .get(&code.ftl_key())
+                        .unwrap_or_else(|| panic!("{code} missing in {language}"));
+                    assert_eq!(used, &passed, "{code} variables in {language}");
+                }
+            }
+        }
+
+        #[test]
+        fn every_catalogued_code_has_constructor() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> =
+                SOUNDBOARD_MESSAGES.codes.iter().cloned().collect();
+            assert_eq!(produced, catalogued);
+        }
+
+        #[test]
+        fn upstream_cause_text_is_never_argument() {
+            for message in every_constructor() {
+                assert!(
+                    message.args().all(|(_, value)| matches!(
+                        value,
+                        MessageArg::Verbatim(text) if !text.as_str().is_empty()
+                    )),
+                    "{message:?}"
+                );
+            }
         }
     }
 }

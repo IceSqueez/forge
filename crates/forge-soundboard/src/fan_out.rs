@@ -10,37 +10,33 @@ pub(crate) fn fan_out_targets(primary: &OutputDevice, also_headphones: bool) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::fan_out_targets;
     use forge_types::OutputDevice;
+    use rstest::rstest;
 
-    #[test]
-    fn fan_out_adds_default_only_for_non_default_primary_with_headphones() {
-        let by_id = OutputDevice::ById { id: "dev-1".into() };
-        let by_name = OutputDevice::ByName {
+    use super::fan_out_targets;
+
+    fn by_id() -> OutputDevice {
+        OutputDevice::ById { id: "dev-1".into() }
+    }
+
+    fn by_name() -> OutputDevice {
+        OutputDevice::ByName {
             name: "Speakers".into(),
-        };
-        let cases = [
-            (OutputDevice::Default, false, vec![OutputDevice::Default]),
-            (OutputDevice::Default, true, vec![OutputDevice::Default]),
-            (by_id.clone(), false, vec![by_id.clone()]),
-            (
-                by_id.clone(),
-                true,
-                vec![by_id.clone(), OutputDevice::Default],
-            ),
-            (by_name.clone(), false, vec![by_name.clone()]),
-            (
-                by_name.clone(),
-                true,
-                vec![by_name.clone(), OutputDevice::Default],
-            ),
-        ];
-        for (primary, headphones, expected) in cases {
-            assert_eq!(
-                fan_out_targets(&primary, headphones),
-                expected,
-                "{primary:?} headphones={headphones}"
-            );
         }
+    }
+
+    #[rstest]
+    #[case::default_without_headphones(OutputDevice::Default, false, vec![OutputDevice::Default])]
+    #[case::default_with_headphones(OutputDevice::Default, true, vec![OutputDevice::Default])]
+    #[case::by_id_without_headphones(by_id(), false, vec![by_id()])]
+    #[case::by_id_with_headphones(by_id(), true, vec![by_id(), OutputDevice::Default])]
+    #[case::by_name_without_headphones(by_name(), false, vec![by_name()])]
+    #[case::by_name_with_headphones(by_name(), true, vec![by_name(), OutputDevice::Default])]
+    fn adds_default_device_only_for_non_default_primary_with_headphones(
+        #[case] primary: OutputDevice,
+        #[case] headphones: bool,
+        #[case] expected: Vec<OutputDevice>,
+    ) {
+        assert_eq!(fan_out_targets(&primary, headphones), expected);
     }
 }

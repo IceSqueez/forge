@@ -197,42 +197,60 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_listener_is_woken_by_update_and_reads_the_new_settings() {
-        let handle = SoundboardSettingsHandle::default();
-        let mut listener = handle.changes();
-
-        handle.update(|settings| settings.master_volume = 0.25);
-
-        assert!(listener.changed().await);
-        assert_eq!(handle.load().master_volume, 0.25);
+    async fn save_every_setting(store: &MemorySettings) {
+        save_enabled(store, false).await.unwrap();
+        save_output_device(store, Some("hw:2,0".to_owned()))
+            .await
+            .unwrap();
+        save_master_volume(store, 0.75).await.unwrap();
+        save_also_headphones(store, true).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn changes_end_once_every_settings_handle_is_gone() {
-        let handle = SoundboardSettingsHandle::default();
-        let mut listener = handle.changes();
-
-        drop(handle);
-
-        assert!(!listener.changed().await);
-    }
-
-    #[tokio::test]
-    async fn saved_soundboard_settings_store_their_golden_strings_and_load_back() {
+    async fn store_with_cleared_output_device() -> MemorySettings {
         let store = MemorySettings::new();
-        save_enabled(&store, false).await.unwrap();
         save_output_device(&store, Some("hw:2,0".to_owned()))
             .await
             .unwrap();
-        save_master_volume(&store, 0.75).await.unwrap();
-        save_also_headphones(&store, true).await.unwrap();
+        save_output_device(&store, None).await.unwrap();
+        store
+    }
 
-        let loaded = load_soundboard_settings(&store).await;
+    mod changes {
+        use super::*;
 
-        assert_eq!(
-            (golden_rows(&store), loaded),
-            (
+        #[tokio::test]
+        async fn update_wakes_listener_with_new_settings() {
+            let handle = SoundboardSettingsHandle::default();
+            let mut listener = handle.changes();
+
+            handle.update(|settings| settings.master_volume = 0.25);
+
+            assert!(listener.changed().await);
+            assert_eq!(handle.load().master_volume, 0.25);
+        }
+
+        #[tokio::test]
+        async fn end_when_every_handle_is_dropped() {
+            let handle = SoundboardSettingsHandle::default();
+            let mut listener = handle.changes();
+
+            drop(handle);
+
+            assert!(!listener.changed().await);
+        }
+    }
+
+    mod save {
+        use super::*;
+
+        #[tokio::test]
+        async fn writes_golden_strings() {
+            let store = MemorySettings::new();
+
+            save_every_setting(&store).await;
+
+            assert_eq!(
+                golden_rows(&store),
                 BTreeMap::from(
                     [
                         ("soundboard.also_headphones", "true"),
@@ -241,67 +259,76 @@ mod tests {
                         ("soundboard.output_device", "hw:2,0"),
                     ]
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                ),
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn clearing_output_device_deletes_its_row() {
+            let store = store_with_cleared_output_device().await;
+
+            assert_eq!(golden_rows(&store), BTreeMap::new());
+        }
+    }
+
+    mod load {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn reads_back_saved_settings() {
+            let store = MemorySettings::new();
+            save_every_setting(&store).await;
+
+            assert_eq!(
+                load_soundboard_settings(&store).await,
                 SoundboardSettings {
                     enabled: false,
                     output_device_id: Some("hw:2,0".to_owned()),
                     master_volume: 0.75,
                     also_headphones: true,
-                },
-            )
-        );
-    }
+                }
+            );
+        }
 
-    #[tokio::test]
-    async fn clearing_the_output_device_deletes_its_row_and_loads_the_default_device() {
-        let store = MemorySettings::new();
-        save_output_device(&store, Some("hw:2,0".to_owned()))
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn returns_default_device_when_output_device_cleared() {
+            let store = store_with_cleared_output_device().await;
 
-        save_output_device(&store, None).await.unwrap();
+            assert_eq!(
+                load_soundboard_settings(&store).await.output_device(),
+                OutputDevice::Default
+            );
+        }
 
-        assert_eq!(
-            (
-                golden_rows(&store),
-                load_soundboard_settings(&store).await.output_device()
-            ),
-            (BTreeMap::new(), OutputDevice::Default)
-        );
-    }
+        #[tokio::test]
+        async fn returns_defaults_with_soundboard_off_when_store_unreadable() {
+            let store = MemorySettings::new();
+            store.seed(&ENABLED, &true).unwrap();
+            store.fail_reads(true);
 
-    #[tokio::test]
-    async fn an_unreadable_store_loads_the_default_settings_with_the_soundboard_off() {
-        let store = MemorySettings::new();
-        store.seed(&ENABLED, &true).unwrap();
-        store.fail_reads(true);
+            assert_eq!(
+                load_soundboard_settings(&store).await,
+                SoundboardSettings {
+                    enabled: false,
+                    ..SoundboardSettings::default()
+                }
+            );
+        }
 
-        let loaded = load_soundboard_settings(&store).await;
-
-        assert_eq!(
-            loaded,
-            SoundboardSettings {
-                enabled: false,
-                ..SoundboardSettings::default()
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn one_unreadable_key_keeps_the_soundboard_off_though_its_switch_is_stored_on() {
-        for key in [
-            ENABLED.name(),
-            OUTPUT_DEVICE.name(),
-            MASTER_VOLUME.name(),
-            ALSO_HEADPHONES.name(),
-        ] {
+        #[rstest]
+        #[case::enabled(ENABLED.name())]
+        #[case::output_device(OUTPUT_DEVICE.name())]
+        #[case::master_volume(MASTER_VOLUME.name())]
+        #[case::also_headphones(ALSO_HEADPHONES.name())]
+        #[tokio::test]
+        async fn keeps_soundboard_off_when_one_key_unreadable(#[case] key: &str) {
             let store = MemorySettings::new();
             store.seed(&ENABLED, &true).unwrap();
             store.fail_reads_for(key);
 
-            let loaded = load_soundboard_settings(&store).await;
-
-            assert!(!loaded.enabled, "{key}");
+            assert!(!load_soundboard_settings(&store).await.enabled);
         }
     }
 }

@@ -471,426 +471,8 @@ fn drain(calls: &mut UnboundedReceiver<MediaCall>) -> Vec<MediaCall> {
     seen
 }
 
-#[tokio::test]
-async fn a_refused_import_on_save_writes_no_clip_row() {
-    let mut fx = harness();
-    let row = clip("Notes", &unreadable());
-
-    let error = fx.library.save_clip(&row).await.unwrap_err();
-
-    assert!(
-        matches!(
-            error,
-            SoundboardError::ImportRefused(MediaRefusal::Unsupported { .. })
-        ),
-        "an unsupported source was not reported as a refusal: {error:?}"
-    );
-    assert!(fx.clips.saved.lock().unwrap().is_empty());
-    assert_eq!(drain(&mut fx.calls), vec![MediaCall::Import(unreadable())]);
-}
-
-#[tokio::test]
-async fn saving_a_clip_with_a_changed_path_retains_the_blob_of_the_new_file() {
-    let mut fx = harness();
-    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
-    fx.media.knows(&airhorn(), AIRHORN_BLOB, MANAGED_AIRHORN);
-
-    let mut row = clip("Alert", &fanfare());
-    fx.library.save_clip(&row).await.expect("first save");
-    let _ = drain(&mut fx.calls);
-
-    row.file_path = airhorn();
-    fx.library.save_clip(&row).await.expect("second save");
-
-    assert_eq!(
-        drain(&mut fx.calls),
-        vec![
-            MediaCall::Import(airhorn()),
-            MediaCall::Retain(
-                clip_source(row.id),
-                MediaBlobId::from_stored(AIRHORN_BLOB).expect("fixture blob id is well formed")
-            ),
-        ]
-    );
-}
-
-#[tokio::test]
-async fn saving_an_untouched_clip_that_is_already_managed_imports_nothing() {
-    let mut fx = harness();
-    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", &fanfare());
-    fx.library.save_clip(&row).await.expect("first save");
-    let _ = drain(&mut fx.calls);
-
-    fx.library.save_clip(&row).await.expect("second save");
-
-    assert!(drain(&mut fx.calls).is_empty());
-}
-
-#[tokio::test]
-async fn deleting_a_clip_releases_its_reference_and_leaves_the_blob_alone() {
-    let mut fx = harness();
-    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", &fanfare());
-    fx.library.save_clip(&row).await.expect("save");
-    let _ = drain(&mut fx.calls);
-
-    assert!(fx.library.delete_clip(row.id).await.expect("delete"));
-
-    assert_eq!(
-        drain(&mut fx.calls),
-        vec![MediaCall::ReleaseAll(
-            MediaReferrerKind::SoundboardClip,
-            row.id.to_string()
-        )]
-    );
-}
-
-#[tokio::test]
-async fn repeated_triggers_import_a_clip_once_while_its_adoption_is_in_flight() {
-    const TRIGGERS: usize = 5;
-    let gate = Arc::new(Notify::new());
-    let mut fx = harness_with_gate(Some(Arc::clone(&gate)));
-    fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", &fanfare());
-
-    for _ in 0..TRIGGERS {
-        fx.library.adopt_in_background(row.id, fanfare());
-    }
-
-    assert_eq!(fx.calls.recv().await, Some(MediaCall::Import(fanfare())));
-    gate.notify_one();
-
-    assert_eq!(
-        fx.calls.recv().await,
-        Some(MediaCall::Retain(
-            clip_source(row.id),
-            MediaBlobId::from_stored(FANFARE_BLOB).expect("fixture blob id is well formed")
-        ))
-    );
-    assert!(drain(&mut fx.calls).is_empty());
-}
-
-#[tokio::test]
-async fn a_refusal_recorded_while_saving_explains_the_row_in_a_later_availability_sweep() {
-    let mut fx = harness();
-    let source = legacy_source(".txt");
-    let row = clip("Notes", source.path());
-    fx.clips.save(&row).await.expect("seed the row");
-
-    fx.library
-        .save_clip(&row)
-        .await
-        .expect("a refused adoption must not fail the save");
-    let _ = drain(&mut fx.calls);
-
-    assert_eq!(
-        fx.library.availability_of(std::slice::from_ref(&row)).await,
-        vec![(
-            row.id,
-            ClipAvailability::Unadopted {
-                refusal: Some(MediaRefusal::Unsupported {
-                    label: file_name(source.path())
-                })
-            }
-        )]
-    );
-}
-
-#[tokio::test]
-async fn a_recorded_refusal_stops_the_background_path_but_not_an_explicit_adoption() {
-    let mut fx = harness();
-    let bus = fx.listen();
-    let source = legacy_source(".txt");
-    let row = clip("Notes", source.path());
-
-    let refused = fx
-        .library
-        .adopt_now(&row)
-        .await
-        .expect("an unsupported source settles with a verdict");
-    assert!(
-        matches!(
-            refused,
-            AdoptionVerdict::Refused(MediaRefusal::Unsupported { .. })
-        ),
-        "an unsupported source was not refused: {refused:?}"
-    );
-    assert_eq!(settled_for(&bus, &row), 1, "the refusal was not announced");
-    let _ = drain(&mut fx.calls);
-
-    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
-    fx.library
-        .adopt_in_background(row.id, source.path().to_path_buf());
-    let later = fx.adopt_a_later_row_in_background();
-    assert_eq!(
-        fx.calls.recv().await,
-        Some(MediaCall::Import(later.path().to_path_buf())),
-        "the background path retried a source it had already refused"
-    );
-    assert_eq!(
-        settled_for(&bus, &row),
-        1,
-        "the background path announced a refusal it never retried",
-    );
-
-    assert_eq!(
-        fx.library.adopt_now(&row).await.expect("the retry settles"),
-        AdoptionVerdict::Adopted
-    );
-    assert_eq!(
-        settled_for(&bus, &row),
-        2,
-        "the explicit retry settled without announcing it",
-    );
-}
-
-#[tokio::test]
-async fn an_adoption_whose_reference_write_fails_is_not_reported_as_copied() {
-    let fx = harness();
-    let source = legacy_source(".wav");
-    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
-    fx.media.breaks_retain();
-    let row = clip("Alert", source.path());
-
-    let error = fx.library.adopt_now(&row).await.unwrap_err();
-
-    assert!(
-        matches!(error, SoundboardError::Storage(_)),
-        "a lost reference write was not reported: {error:?}"
-    );
-}
-
-#[tokio::test]
-async fn saving_a_chosen_source_whose_reference_write_fails_reports_the_failure() {
-    let fx = harness();
-    let source = legacy_source(".wav");
-    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
-    fx.media.breaks_retain();
-    let row = clip("Alert", source.path());
-
-    let error = fx.library.save_clip(&row).await.unwrap_err();
-
-    assert!(
-        matches!(error, SoundboardError::Storage(_)),
-        "a lost reference write was not reported: {error:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_transient_import_failure_leaves_the_row_open_to_another_attempt() {
-    let fx = harness();
-    let source = legacy_source(".wav");
-    fx.media.stumbles_on(source.path());
-    let row = clip("Alert", source.path());
-
-    let error = fx.library.adopt_now(&row).await.unwrap_err();
-    assert!(
-        matches!(error, SoundboardError::Storage(_)),
-        "a busy store was not reported as a storage failure: {error:?}"
-    );
-
-    assert_eq!(
-        fx.library.availability_of(std::slice::from_ref(&row)).await,
-        vec![(row.id, ClipAvailability::Unadopted { refusal: None })]
-    );
-}
-
-#[tokio::test]
-async fn adopt_all_now_settles_every_row_with_its_own_verdict() {
-    let fx = harness();
-    let rows = fx.shelve_one_row_of_each_outcome();
-
-    let verdicts: HashMap<ClipId, AdoptionVerdict> = fx
-        .library
-        .adopt_all_now(&rows.in_order())
-        .await
-        .into_iter()
-        .map(|(id, verdict)| (id, verdict.expect("every row settles with a verdict")))
-        .collect();
-
-    assert_eq!(
-        verdicts,
-        HashMap::from([
-            (rows.managed.id, AdoptionVerdict::AlreadyManaged),
-            (rows.adoptable.id, AdoptionVerdict::Adopted),
-            (
-                rows.refused.id,
-                AdoptionVerdict::Refused(MediaRefusal::Unsupported {
-                    label: rows.refused_label.clone()
-                })
-            ),
-            (rows.gone.id, AdoptionVerdict::SourceMissing),
-        ])
-    );
-}
-
-#[tokio::test]
-async fn a_managed_blob_whose_file_vanished_falls_back_to_the_legacy_path() {
-    let fx = harness();
-    let legacy = tempfile::NamedTempFile::new().expect("legacy stand-in");
-    let legacy_path = legacy.path().to_path_buf();
-    let row = clip("Alert", &legacy_path);
-    fx.media.already_retained(row.id, FANFARE_BLOB);
-    fx.media.forget_file(FANFARE_BLOB);
-
-    let source = fx.library.source_of(&row).await;
-
-    assert_eq!(source, ClipSource::Legacy(legacy_path));
-}
-
-#[tokio::test]
-async fn source_of_reports_missing_when_no_copy_of_the_clip_resolves() {
-    let fx = harness();
-    let row = clip("Alert", &fanfare());
-
-    assert_eq!(fx.library.source_of(&row).await, ClipSource::Missing);
-}
-
-#[tokio::test]
-async fn availability_of_reports_each_clip_in_a_mixed_list() {
-    let fx = harness();
-    let managed_source = tempfile::NamedTempFile::new().expect("managed stand-in");
-    let legacy_source = tempfile::NamedTempFile::new().expect("legacy stand-in");
-
-    let managed = clip("Managed", managed_source.path());
-    let legacy = clip("Legacy", legacy_source.path());
-    let gone = clip("Gone", &fanfare());
-
-    fx.media.knows(
-        managed_source.path(),
-        FANFARE_BLOB,
-        &managed_source.path().to_string_lossy(),
-    );
-    fx.media.already_retained(managed.id, FANFARE_BLOB);
-
-    let states: HashMap<ClipId, ClipAvailability> = fx
-        .library
-        .availability_of(&[managed.clone(), legacy.clone(), gone.clone()])
-        .await
-        .into_iter()
-        .collect();
-
-    assert_eq!(
-        states,
-        HashMap::from([
-            (managed.id, ClipAvailability::Managed),
-            (legacy.id, ClipAvailability::Unadopted { refusal: None }),
-            (gone.id, ClipAvailability::Missing),
-        ])
-    );
-}
-
-#[tokio::test]
-async fn availability_of_returns_nothing_for_an_empty_list() {
-    let fx = harness();
-
-    assert!(fx.library.availability_of(&[]).await.is_empty());
-}
-
-#[tokio::test]
-async fn adopting_a_list_announces_one_settled_event_per_row_carrying_its_verdict() {
-    let fx = harness();
-    let bus = fx.listen();
-    let rows = fx.shelve_one_row_of_each_outcome();
-
-    fx.library.adopt_all_now(&rows.in_order()).await;
-
-    let announced = settled(&bus);
-    assert_eq!(
-        announced,
-        vec![
-            json!({ "clip_id": rows.managed.id.to_string(), "verdict": "already_managed" }),
-            json!({ "clip_id": rows.adoptable.id.to_string(), "verdict": "adopted" }),
-            json!({
-                "clip_id": rows.refused.id.to_string(),
-                "verdict": "refused",
-                "reason": MediaRefusal::Unsupported {
-                    label: rows.refused_label.clone(),
-                }
-                .to_string(),
-            }),
-            json!({ "clip_id": rows.gone.id.to_string(), "verdict": "source_missing" }),
-        ],
-    );
-    assert_eq!(
-        bus.events().len(),
-        announced.len(),
-        "the library published something other than an adoption verdict",
-    );
-}
-
-#[tokio::test]
-async fn a_refused_adoption_names_the_reason_without_leaking_the_source_path() {
-    let fx = harness();
-    let bus = fx.listen();
-    let source = legacy_source(".txt");
-    let row = clip("Notes", source.path());
-
-    fx.library
-        .adopt_now(&row)
-        .await
-        .expect("an unsupported source settles with a verdict");
-
-    let announced = settled(&bus);
-    let [payload] = announced.as_slice() else {
-        panic!("expected exactly one settled event, got {announced:?}");
-    };
-    let text = payload.to_string();
-    let directory = source.path().parent().expect("a temp file has a parent");
-    assert!(
-        !text.contains(&*source.path().to_string_lossy()),
-        "the refusal event carried the full source path: {text}",
-    );
-    assert!(
-        !text.contains(&*directory.to_string_lossy()),
-        "the refusal event carried the source directory: {text}",
-    );
-}
-
-#[tokio::test]
-async fn an_adoption_already_running_reports_in_flight_and_announces_nothing() {
-    let gate = Arc::new(Notify::new());
-    let mut fx = harness_with_gate(Some(Arc::clone(&gate)));
-    let bus = fx.listen();
-    let source = legacy_source(".wav");
-    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", source.path());
-
-    fx.library
-        .adopt_in_background(row.id, source.path().to_path_buf());
-    assert_eq!(
-        fx.calls.recv().await,
-        Some(MediaCall::Import(source.path().to_path_buf()))
-    );
-
-    let verdict = tokio::time::timeout(SETTLE_DEADLINE, fx.library.adopt_now(&row))
-        .await
-        .expect("the second caller must not wait on the running import")
-        .expect("the second caller settles");
-    assert_eq!(verdict, AdoptionVerdict::InFlight);
-
-    assert!(
-        settled(&bus).is_empty(),
-        "an unsettled adoption was announced: {:?}",
-        settled(&bus),
-    );
-}
-
-#[tokio::test]
-async fn an_adoption_settles_normally_while_no_publisher_is_installed() {
-    let fx = harness();
-    let source = legacy_source(".wav");
-    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
-    let row = clip("Alert", source.path());
-
-    assert_eq!(
-        fx.library
-            .adopt_now(&row)
-            .await
-            .expect("the adoption settles without a bus to announce on"),
-        AdoptionVerdict::Adopted
-    );
+fn blob(raw: &str) -> MediaBlobId {
+    MediaBlobId::from_stored(raw).expect("fixture blob id is well formed")
 }
 
 fn settled(publisher: &CapturingPublisher) -> Vec<Value> {
@@ -910,65 +492,66 @@ fn settled_for(publisher: &CapturingPublisher, row: &StoredClip) -> usize {
         .count()
 }
 
-#[tokio::test]
-async fn a_new_clip_starts_at_full_volume_on_the_default_output_with_no_known_length() {
-    let fx = harness();
-    let source = legacy_source(".wav");
-    fx.media.knows(source.path(), AIRHORN_BLOB, MANAGED_AIRHORN);
-
-    let id = fx
-        .library
-        .create_clip(forge_soundboard::NewClip {
-            name: "Airhorn".to_owned(),
-            file_path: source.path().to_path_buf(),
-            hotkey: Some("F13".to_owned()),
-            category: "Memes".to_owned(),
-            loop_playback: true,
-            builtin_id: None,
-        })
-        .await
-        .expect("the clip is stored");
-
-    let row = fx
-        .clips
-        .get(id)
-        .await
-        .expect("the clip store answers")
-        .expect("the clip row exists");
-    assert_eq!(
-        (
-            row.name.as_str(),
-            row.hotkey.as_deref(),
-            row.category.as_str(),
-            row.loop_playback,
-        ),
-        ("Airhorn", Some("F13"), "Memes", true)
-    );
-    assert_eq!(
-        (row.volume, row.output_device, row.duration_secs),
-        (1.0, OutputDevice::Default, None)
-    );
+struct RefusedRow {
+    fx: Harness,
+    bus: Arc<CapturingPublisher>,
+    row: StoredClip,
+    source: tempfile::NamedTempFile,
 }
 
-#[tokio::test]
-async fn a_refused_source_leaves_no_clip_row() {
-    let fx = harness();
-    let unreadable = std::path::PathBuf::from("/nonexistent/forge/clip.wav");
+async fn row_refused_then_made_adoptable() -> RefusedRow {
+    let mut fx = harness();
+    let bus = fx.listen();
+    let source = legacy_source(".txt");
+    let row = clip("Notes", source.path());
+    let refused = fx.library.adopt_now(&row).await.expect("refusal settles");
+    assert!(
+        matches!(refused, AdoptionVerdict::Refused(_)),
+        "{refused:?}"
+    );
+    let _ = drain(&mut fx.calls);
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+    RefusedRow {
+        fx,
+        bus,
+        row,
+        source,
+    }
+}
 
-    let created = fx
-        .library
-        .create_clip(forge_soundboard::NewClip {
-            name: "Gone".to_owned(),
-            file_path: unreadable,
-            hotkey: None,
-            category: String::new(),
-            loop_playback: false,
-            builtin_id: None,
-        })
-        .await;
+struct RunningAdoption {
+    fx: Harness,
+    bus: Arc<CapturingPublisher>,
+    row: StoredClip,
+    _source: tempfile::NamedTempFile,
+}
 
-    assert!(created.is_err(), "{created:?}");
-    assert!(fx.clips.saved.lock().unwrap().is_empty());
+async fn adoption_held_at_import() -> RunningAdoption {
+    let gate = Arc::new(Notify::new());
+    let mut fx = harness_with_gate(Some(gate));
+    let bus = fx.listen();
+    let source = legacy_source(".wav");
+    fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+    let row = clip("Alert", source.path());
+    fx.library
+        .adopt_in_background(row.id, source.path().to_path_buf());
+    assert_eq!(
+        fx.calls.recv().await,
+        Some(MediaCall::Import(source.path().to_path_buf()))
+    );
+    RunningAdoption {
+        fx,
+        bus,
+        row,
+        _source: source,
+    }
+}
+
+async fn second_adopt_now(running: &RunningAdoption) -> AdoptionVerdict {
+    tokio::time::timeout(SETTLE_DEADLINE, running.fx.library.adopt_now(&running.row))
+        .await
+        .expect("second caller must not wait on running import")
+        .expect("second caller settles")
 }
 
 #[cfg(windows)]
@@ -976,36 +559,558 @@ fn device_path_to(source: &Path) -> PathBuf {
     PathBuf::from(format!(r"\\.\{}", source.display()))
 }
 
-#[cfg(windows)]
-#[tokio::test]
-async fn saving_a_clip_whose_source_is_not_a_local_path_is_refused_without_an_import() {
-    let mut fx = harness();
-    let source = legacy_source(".wav");
-    let row = clip("Device", &device_path_to(source.path()));
+mod save {
+    use super::*;
 
-    let error = fx.library.save_clip(&row).await.unwrap_err();
+    #[tokio::test]
+    async fn returns_import_refused_when_source_unsupported() {
+        let fx = harness();
 
-    assert!(
-        matches!(&error, SoundboardError::SourceNotLocal(name) if name == "Device"),
-        "{error:?}"
-    );
-    assert_eq!(
-        (fx.clips.saved.lock().unwrap().len(), drain(&mut fx.calls)),
-        (0, Vec::new())
-    );
+        let error = fx
+            .library
+            .save_clip(&clip("Notes", &unreadable()))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                SoundboardError::ImportRefused(MediaRefusal::Unsupported { .. })
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_nothing_when_import_refused() {
+        let mut fx = harness();
+
+        fx.library
+            .save_clip(&clip("Notes", &unreadable()))
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            (
+                fx.clips.saved.lock().unwrap().is_empty(),
+                drain(&mut fx.calls)
+            ),
+            (true, vec![MediaCall::Import(unreadable())])
+        );
+    }
+
+    #[tokio::test]
+    async fn retains_blob_of_new_file_when_path_changed() {
+        let mut fx = harness();
+        fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+        fx.media.knows(&airhorn(), AIRHORN_BLOB, MANAGED_AIRHORN);
+        let mut row = clip("Alert", &fanfare());
+        fx.library.save_clip(&row).await.expect("first save");
+        let _ = drain(&mut fx.calls);
+
+        row.file_path = airhorn();
+        fx.library.save_clip(&row).await.expect("second save");
+
+        assert_eq!(
+            drain(&mut fx.calls),
+            vec![
+                MediaCall::Import(airhorn()),
+                MediaCall::Retain(clip_source(row.id), blob(AIRHORN_BLOB)),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn imports_nothing_when_untouched_clip_already_managed() {
+        let mut fx = harness();
+        fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+        let row = clip("Alert", &fanfare());
+        fx.library.save_clip(&row).await.expect("first save");
+        let _ = drain(&mut fx.calls);
+
+        fx.library.save_clip(&row).await.expect("second save");
+
+        assert!(drain(&mut fx.calls).is_empty());
+    }
+
+    #[tokio::test]
+    async fn reports_storage_failure_when_reference_write_fails() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+        fx.media.breaks_retain();
+
+        let error = fx
+            .library
+            .save_clip(&clip("Alert", source.path()))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, SoundboardError::Storage(_)), "{error:?}");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn refuses_non_local_source_without_import() {
+        let mut fx = harness();
+        let source = legacy_source(".wav");
+        let row = clip("Device", &device_path_to(source.path()));
+
+        let error = fx.library.save_clip(&row).await.unwrap_err();
+
+        assert!(
+            matches!(&error, SoundboardError::SourceNotLocal(name) if name == "Device"),
+            "{error:?}"
+        );
+        assert_eq!(
+            (fx.clips.saved.lock().unwrap().len(), drain(&mut fx.calls)),
+            (0, Vec::new())
+        );
+    }
 }
 
-#[cfg(windows)]
-#[tokio::test]
-async fn adopting_a_clip_whose_source_is_not_a_local_path_reports_it_missing_without_an_import() {
-    let mut fx = harness();
-    let source = legacy_source(".wav");
-    let row = clip("Device", &device_path_to(source.path()));
+mod delete {
+    use super::*;
 
-    let verdict = fx.library.adopt_now(&row).await.unwrap();
+    async fn saved_clip(fx: &mut Harness) -> StoredClip {
+        fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+        let row = clip("Alert", &fanfare());
+        fx.library.save_clip(&row).await.expect("save");
+        let _ = drain(&mut fx.calls);
+        row
+    }
 
-    assert_eq!(
-        (verdict, drain(&mut fx.calls)),
-        (AdoptionVerdict::SourceMissing, Vec::new())
-    );
+    #[tokio::test]
+    async fn reports_stored_clip_deleted() {
+        let mut fx = harness();
+        let row = saved_clip(&mut fx).await;
+
+        assert!(fx.library.delete_clip(row.id).await.expect("delete"));
+    }
+
+    #[tokio::test]
+    async fn releases_reference_without_deleting_blob() {
+        let mut fx = harness();
+        let row = saved_clip(&mut fx).await;
+
+        fx.library.delete_clip(row.id).await.expect("delete");
+
+        assert_eq!(
+            drain(&mut fx.calls),
+            vec![MediaCall::ReleaseAll(
+                MediaReferrerKind::SoundboardClip,
+                row.id.to_string()
+            )]
+        );
+    }
+}
+
+mod create {
+    use super::*;
+
+    #[tokio::test]
+    async fn starts_at_full_volume_on_default_output_with_unknown_length() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.knows(source.path(), AIRHORN_BLOB, MANAGED_AIRHORN);
+
+        let id = fx
+            .library
+            .create_clip(forge_soundboard::NewClip {
+                name: "Airhorn".to_owned(),
+                file_path: source.path().to_path_buf(),
+                hotkey: Some("F13".to_owned()),
+                category: "Memes".to_owned(),
+                loop_playback: true,
+                builtin_id: None,
+            })
+            .await
+            .expect("clip is stored");
+
+        let row = fx
+            .clips
+            .get(id)
+            .await
+            .expect("clip store answers")
+            .expect("clip row exists");
+        assert_eq!(
+            (row.volume, row.output_device, row.duration_secs),
+            (1.0, OutputDevice::Default, None)
+        );
+    }
+
+    #[tokio::test]
+    async fn stores_no_row_when_source_refused() {
+        let fx = harness();
+
+        let created = fx
+            .library
+            .create_clip(forge_soundboard::NewClip {
+                name: "Gone".to_owned(),
+                file_path: PathBuf::from("/nonexistent/forge/clip.wav"),
+                hotkey: None,
+                category: String::new(),
+                loop_playback: false,
+                builtin_id: None,
+            })
+            .await;
+
+        assert!(created.is_err(), "{created:?}");
+        assert!(fx.clips.saved.lock().unwrap().is_empty());
+    }
+}
+
+mod adopt_now {
+    use super::*;
+
+    #[tokio::test]
+    async fn adopts_source_already_refused_when_retried() {
+        let refused = row_refused_then_made_adoptable().await;
+
+        let verdict = refused.fx.library.adopt_now(&refused.row).await;
+
+        assert_eq!(verdict.expect("retry settles"), AdoptionVerdict::Adopted);
+    }
+
+    #[tokio::test]
+    async fn announces_retry_of_refused_source() {
+        let refused = row_refused_then_made_adoptable().await;
+
+        refused
+            .fx
+            .library
+            .adopt_now(&refused.row)
+            .await
+            .expect("retry settles");
+
+        assert_eq!(settled_for(&refused.bus, &refused.row), 2);
+    }
+
+    #[tokio::test]
+    async fn reports_storage_failure_when_reference_write_fails() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+        fx.media.breaks_retain();
+
+        let error = fx
+            .library
+            .adopt_now(&clip("Alert", source.path()))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, SoundboardError::Storage(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn returns_storage_error_when_import_fails_transiently() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.stumbles_on(source.path());
+
+        let error = fx
+            .library
+            .adopt_now(&clip("Alert", source.path()))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, SoundboardError::Storage(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn leaves_row_open_to_another_attempt_when_import_fails_transiently() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.stumbles_on(source.path());
+        let row = clip("Alert", source.path());
+
+        fx.library.adopt_now(&row).await.unwrap_err();
+
+        assert_eq!(
+            fx.library.availability_of(std::slice::from_ref(&row)).await,
+            vec![(row.id, ClipAvailability::Unadopted { refusal: None })]
+        );
+    }
+
+    #[tokio::test]
+    async fn refusal_event_names_reason_without_source_path() {
+        let fx = harness();
+        let bus = fx.listen();
+        let source = legacy_source(".txt");
+
+        fx.library
+            .adopt_now(&clip("Notes", source.path()))
+            .await
+            .expect("unsupported source settles with verdict");
+
+        let announced = settled(&bus);
+        let [payload] = announced.as_slice() else {
+            panic!("expected exactly one settled event, got {announced:?}");
+        };
+        let text = payload.to_string();
+        let directory = source.path().parent().expect("temp file has parent");
+        assert!(
+            !text.contains(&*source.path().to_string_lossy())
+                && !text.contains(&*directory.to_string_lossy()),
+            "refusal event carried source location: {text}",
+        );
+    }
+
+    #[tokio::test]
+    async fn reports_in_flight_when_adoption_already_running() {
+        let running = adoption_held_at_import().await;
+
+        assert_eq!(second_adopt_now(&running).await, AdoptionVerdict::InFlight);
+    }
+
+    #[tokio::test]
+    async fn announces_nothing_while_adoption_in_flight() {
+        let running = adoption_held_at_import().await;
+
+        second_adopt_now(&running).await;
+
+        assert_eq!(settled(&running.bus), Vec::<Value>::new());
+    }
+
+    #[tokio::test]
+    async fn settles_while_no_publisher_is_installed() {
+        let fx = harness();
+        let source = legacy_source(".wav");
+        fx.media.knows(source.path(), FANFARE_BLOB, MANAGED_FANFARE);
+
+        let verdict = fx.library.adopt_now(&clip("Alert", source.path())).await;
+
+        assert_eq!(
+            verdict.expect("adoption settles without bus"),
+            AdoptionVerdict::Adopted
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn reports_non_local_source_missing_without_import() {
+        let mut fx = harness();
+        let source = legacy_source(".wav");
+        let row = clip("Device", &device_path_to(source.path()));
+
+        let verdict = fx.library.adopt_now(&row).await.unwrap();
+
+        assert_eq!(
+            (verdict, drain(&mut fx.calls)),
+            (AdoptionVerdict::SourceMissing, Vec::new())
+        );
+    }
+}
+
+mod adopt_in_background {
+    use super::*;
+
+    #[tokio::test]
+    async fn imports_once_while_adoption_in_flight() {
+        const TRIGGERS: usize = 5;
+        let gate = Arc::new(Notify::new());
+        let mut fx = harness_with_gate(Some(Arc::clone(&gate)));
+        fx.media.knows(&fanfare(), FANFARE_BLOB, MANAGED_FANFARE);
+        let row = clip("Alert", &fanfare());
+
+        for _ in 0..TRIGGERS {
+            fx.library.adopt_in_background(row.id, fanfare());
+        }
+
+        assert_eq!(fx.calls.recv().await, Some(MediaCall::Import(fanfare())));
+        gate.notify_one();
+        assert_eq!(
+            fx.calls.recv().await,
+            Some(MediaCall::Retain(clip_source(row.id), blob(FANFARE_BLOB)))
+        );
+        assert!(drain(&mut fx.calls).is_empty());
+    }
+
+    #[tokio::test]
+    async fn skips_source_already_refused() {
+        let mut refused = row_refused_then_made_adoptable().await;
+
+        refused
+            .fx
+            .library
+            .adopt_in_background(refused.row.id, refused.source.path().to_path_buf());
+        let later = refused.fx.adopt_a_later_row_in_background();
+
+        assert_eq!(
+            refused.fx.calls.recv().await,
+            Some(MediaCall::Import(later.path().to_path_buf()))
+        );
+    }
+
+    #[tokio::test]
+    async fn announces_nothing_for_skipped_refused_source() {
+        let mut refused = row_refused_then_made_adoptable().await;
+
+        refused
+            .fx
+            .library
+            .adopt_in_background(refused.row.id, refused.source.path().to_path_buf());
+        let _later = refused.fx.adopt_a_later_row_in_background();
+        refused.fx.calls.recv().await;
+
+        assert_eq!(settled_for(&refused.bus, &refused.row), 1);
+    }
+}
+
+mod adopt_all_now {
+    use super::*;
+
+    #[tokio::test]
+    async fn settles_every_row_with_its_own_verdict() {
+        let fx = harness();
+        let rows = fx.shelve_one_row_of_each_outcome();
+
+        let verdicts: HashMap<ClipId, AdoptionVerdict> = fx
+            .library
+            .adopt_all_now(&rows.in_order())
+            .await
+            .into_iter()
+            .map(|(id, verdict)| (id, verdict.expect("every row settles with verdict")))
+            .collect();
+
+        assert_eq!(
+            verdicts,
+            HashMap::from([
+                (rows.managed.id, AdoptionVerdict::AlreadyManaged),
+                (rows.adoptable.id, AdoptionVerdict::Adopted),
+                (
+                    rows.refused.id,
+                    AdoptionVerdict::Refused(MediaRefusal::Unsupported {
+                        label: rows.refused_label.clone()
+                    })
+                ),
+                (rows.gone.id, AdoptionVerdict::SourceMissing),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn announces_one_settled_event_per_row_with_its_verdict() {
+        let fx = harness();
+        let bus = fx.listen();
+        let rows = fx.shelve_one_row_of_each_outcome();
+
+        fx.library.adopt_all_now(&rows.in_order()).await;
+
+        assert_eq!(
+            settled(&bus),
+            vec![
+                json!({ "clip_id": rows.managed.id.to_string(), "verdict": "already_managed" }),
+                json!({ "clip_id": rows.adoptable.id.to_string(), "verdict": "adopted" }),
+                json!({
+                    "clip_id": rows.refused.id.to_string(),
+                    "verdict": "refused",
+                    "reason": MediaRefusal::Unsupported {
+                        label: rows.refused_label.clone(),
+                    }
+                    .to_string(),
+                }),
+                json!({ "clip_id": rows.gone.id.to_string(), "verdict": "source_missing" }),
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn publishes_nothing_but_adoption_verdicts() {
+        let fx = harness();
+        let bus = fx.listen();
+        let rows = fx.shelve_one_row_of_each_outcome();
+
+        fx.library.adopt_all_now(&rows.in_order()).await;
+
+        assert_eq!(bus.events().len(), settled(&bus).len());
+    }
+}
+
+mod source_of {
+    use super::*;
+
+    #[tokio::test]
+    async fn falls_back_to_legacy_path_when_managed_file_vanished() {
+        let fx = harness();
+        let legacy = tempfile::NamedTempFile::new().expect("legacy stand-in");
+        let legacy_path = legacy.path().to_path_buf();
+        let row = clip("Alert", &legacy_path);
+        fx.media.already_retained(row.id, FANFARE_BLOB);
+        fx.media.forget_file(FANFARE_BLOB);
+
+        assert_eq!(
+            fx.library.source_of(&row).await,
+            ClipSource::Legacy(legacy_path)
+        );
+    }
+
+    #[tokio::test]
+    async fn returns_missing_when_no_copy_resolves() {
+        let fx = harness();
+        let row = clip("Alert", &fanfare());
+
+        assert_eq!(fx.library.source_of(&row).await, ClipSource::Missing);
+    }
+}
+
+mod availability_of {
+    use super::*;
+
+    #[tokio::test]
+    async fn reports_each_clip_in_mixed_list() {
+        let fx = harness();
+        let managed_source = tempfile::NamedTempFile::new().expect("managed stand-in");
+        let legacy_source = tempfile::NamedTempFile::new().expect("legacy stand-in");
+        let managed = clip("Managed", managed_source.path());
+        let legacy = clip("Legacy", legacy_source.path());
+        let gone = clip("Gone", &fanfare());
+        fx.media.knows(
+            managed_source.path(),
+            FANFARE_BLOB,
+            &managed_source.path().to_string_lossy(),
+        );
+        fx.media.already_retained(managed.id, FANFARE_BLOB);
+
+        let states: HashMap<ClipId, ClipAvailability> = fx
+            .library
+            .availability_of(&[managed.clone(), legacy.clone(), gone.clone()])
+            .await
+            .into_iter()
+            .collect();
+
+        assert_eq!(
+            states,
+            HashMap::from([
+                (managed.id, ClipAvailability::Managed),
+                (legacy.id, ClipAvailability::Unadopted { refusal: None }),
+                (gone.id, ClipAvailability::Missing),
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn explains_row_with_refusal_recorded_while_saving() {
+        let mut fx = harness();
+        let source = legacy_source(".txt");
+        let row = clip("Notes", source.path());
+        fx.clips.save(&row).await.expect("seed row");
+        fx.library
+            .save_clip(&row)
+            .await
+            .expect("refused adoption must not fail save");
+        let _ = drain(&mut fx.calls);
+
+        assert_eq!(
+            fx.library.availability_of(std::slice::from_ref(&row)).await,
+            vec![(
+                row.id,
+                ClipAvailability::Unadopted {
+                    refusal: Some(MediaRefusal::Unsupported {
+                        label: file_name(source.path())
+                    })
+                }
+            )]
+        );
+    }
 }

@@ -148,83 +148,76 @@ fn bound(combo: &str, clips: &[ClipId]) -> ClipBindings {
     ClipBindings::from([(combo.to_owned(), clips.to_vec())])
 }
 
-#[test]
-fn pressed_combo_answers_only_a_hotkey_press_that_names_its_combo() {
-    for (source, kind, payload, expected) in [
-        (
-            EventSource::Hotkey,
-            event_kinds::GLOBAL_PRESSED,
-            json!({ "combo": "F9" }),
-            Some("F9"),
-        ),
-        (
-            EventSource::Hotkey,
-            event_kinds::GLOBAL_RELEASED,
-            json!({ "combo": "F9" }),
-            None,
-        ),
-        (
-            EventSource::Midi,
-            event_kinds::GLOBAL_PRESSED,
-            json!({ "combo": "F9" }),
-            None,
-        ),
-        (
-            EventSource::Hotkey,
-            event_kinds::GLOBAL_PRESSED,
-            json!({}),
-            None,
-        ),
-        (
-            EventSource::Hotkey,
-            event_kinds::GLOBAL_PRESSED,
-            json!({ "combo": 9 }),
-            None,
-        ),
-    ] {
-        let event = Event::new(source, kind, payload.clone());
+mod pressed_combo {
+    use rstest::rstest;
+    use serde_json::Value;
 
-        assert_eq!(
-            pressed_combo(&event),
-            expected,
-            "{source:?} {kind} {payload}"
+    use super::*;
+
+    #[test]
+    fn returns_combo_of_hotkey_press() {
+        let event = Event::new(
+            EventSource::Hotkey,
+            event_kinds::GLOBAL_PRESSED,
+            json!({ "combo": "F9" }),
         );
+
+        assert_eq!(pressed_combo(&event), Some("F9"));
+    }
+
+    #[rstest]
+    #[case::release(EventSource::Hotkey, event_kinds::GLOBAL_RELEASED, json!({ "combo": "F9" }))]
+    #[case::other_source(EventSource::Midi, event_kinds::GLOBAL_PRESSED, json!({ "combo": "F9" }))]
+    #[case::missing_combo(EventSource::Hotkey, event_kinds::GLOBAL_PRESSED, json!({}))]
+    #[case::non_text_combo(EventSource::Hotkey, event_kinds::GLOBAL_PRESSED, json!({ "combo": 9 }))]
+    fn returns_none_when_event_is_not_hotkey_press_naming_combo(
+        #[case] source: EventSource,
+        #[case] kind: &'static str,
+        #[case] payload: Value,
+    ) {
+        let event = Event::new(source, kind, payload);
+
+        assert_eq!(pressed_combo(&event), None);
     }
 }
 
-#[tokio::test]
-async fn a_press_toggles_every_clip_bound_to_the_combo_and_no_other() {
-    let first = ClipId::new();
-    let second = ClipId::new();
-    let elsewhere = ClipId::new();
-    let mut bindings = bound("F9", &[first, second]);
-    bindings.insert("F10".to_owned(), vec![elsewhere]);
-    let mut dispatching = Dispatching::start(bindings);
+mod press {
+    use super::*;
 
-    dispatching.press("F9");
-    dispatching.press("F10");
+    #[tokio::test]
+    async fn toggles_every_clip_bound_to_pressed_combo() {
+        let first = ClipId::new();
+        let second = ClipId::new();
+        let elsewhere = ClipId::new();
+        let mut bindings = bound("F9", &[first, second]);
+        bindings.insert("F10".to_owned(), vec![elsewhere]);
+        let mut dispatching = Dispatching::start(bindings);
 
-    let mut toggled = [
-        dispatching.next_toggled().await,
-        dispatching.next_toggled().await,
-        dispatching.next_toggled().await,
-    ];
-    toggled.sort();
-    let mut expected = [first, second, elsewhere];
-    expected.sort();
-    assert_eq!(toggled, expected);
-}
+        dispatching.press("F9");
+        dispatching.press("F10");
 
-#[tokio::test]
-async fn a_press_follows_the_latest_published_bindings() {
-    let before = ClipId::new();
-    let after = ClipId::new();
-    let mut dispatching = Dispatching::start(bound("F9", &[before]));
+        let mut toggled = [
+            dispatching.next_toggled().await,
+            dispatching.next_toggled().await,
+            dispatching.next_toggled().await,
+        ];
+        toggled.sort();
+        let mut expected = [first, second, elsewhere];
+        expected.sort();
+        assert_eq!(toggled, expected);
+    }
 
-    dispatching
-        .bindings
-        .send_replace(Arc::new(bound("F9", &[after])));
-    dispatching.press("F9");
+    #[tokio::test]
+    async fn follows_latest_published_bindings() {
+        let before = ClipId::new();
+        let after = ClipId::new();
+        let mut dispatching = Dispatching::start(bound("F9", &[before]));
 
-    assert_eq!(dispatching.next_toggled().await, after);
+        dispatching
+            .bindings
+            .send_replace(Arc::new(bound("F9", &[after])));
+        dispatching.press("F9");
+
+        assert_eq!(dispatching.next_toggled().await, after);
+    }
 }

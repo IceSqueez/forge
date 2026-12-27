@@ -460,7 +460,7 @@ impl ClipLibrary {
 
 #[cfg(test)]
 mod tests {
-    use forge_storage::{MediaFormat, MediaKind};
+    use rstest::rstest;
 
     use super::*;
 
@@ -472,116 +472,113 @@ mod tests {
         PathBuf::from(raw)
     }
 
-    #[test]
-    fn choose_source_prefers_the_managed_copy_and_falls_back_to_the_legacy_path() {
-        for (managed, legacy, expected) in [
-            (
-                Some(path(MANAGED)),
-                Some(path(LEGACY)),
-                ClipSource::Managed(path(MANAGED)),
-            ),
-            (
-                Some(path(MANAGED)),
-                None,
-                ClipSource::Managed(path(MANAGED)),
-            ),
-            (None, Some(path(LEGACY)), ClipSource::Legacy(path(LEGACY))),
-            (None, None, ClipSource::Missing),
-        ] {
-            assert_eq!(choose_source(managed.clone(), legacy.clone()), expected);
+    mod choose_source {
+        use super::*;
+
+        #[rstest]
+        #[case::managed_over_legacy(
+            Some(MANAGED),
+            Some(LEGACY),
+            ClipSource::Managed(path(MANAGED))
+        )]
+        #[case::managed_alone(Some(MANAGED), None, ClipSource::Managed(path(MANAGED)))]
+        #[case::legacy_fallback(None, Some(LEGACY), ClipSource::Legacy(path(LEGACY)))]
+        #[case::neither(None, None, ClipSource::Missing)]
+        fn prefers_managed_copy_over_legacy_path(
+            #[case] managed: Option<&str>,
+            #[case] legacy: Option<&str>,
+            #[case] expected: ClipSource,
+        ) {
+            assert_eq!(choose_source(managed.map(path), legacy.map(path)), expected);
         }
     }
 
-    #[test]
-    fn a_source_that_resolves_nowhere_is_the_only_unplayable_one() {
-        for (source, playable) in [
-            (ClipSource::Managed(path(MANAGED)), true),
-            (ClipSource::Legacy(path(LEGACY)), true),
-            (ClipSource::Missing, false),
-        ] {
-            assert_eq!(
-                source.availability(None).is_playable(),
-                playable,
-                "{source:?}"
-            );
+    mod availability {
+        use super::*;
+
+        #[rstest]
+        #[case::managed(ClipSource::Managed(path(MANAGED)), true)]
+        #[case::legacy(ClipSource::Legacy(path(LEGACY)), true)]
+        #[case::missing(ClipSource::Missing, false)]
+        fn only_missing_source_is_unplayable(#[case] source: ClipSource, #[case] playable: bool) {
+            assert_eq!(source.availability(None).is_playable(), playable);
         }
     }
 
-    #[test]
-    fn plan_source_imports_what_the_user_named_and_adopts_only_an_untouched_row() {
-        for (previous, next, resolvable, expected) in [
-            (None, LEGACY, false, SourcePlan::ImportChosen),
-            (None, LEGACY, true, SourcePlan::ImportChosen),
-            (Some(OTHER_LEGACY), LEGACY, true, SourcePlan::ImportChosen),
-            (Some(OTHER_LEGACY), LEGACY, false, SourcePlan::ImportChosen),
-            (Some(LEGACY), LEGACY, false, SourcePlan::ImportAdopted),
-            (Some(LEGACY), LEGACY, true, SourcePlan::Keep),
-        ] {
+    mod plan_source {
+        use super::*;
+
+        #[rstest]
+        #[case::new_row_unresolvable(None, false)]
+        #[case::new_row_resolvable(None, true)]
+        #[case::changed_path_resolvable(Some(OTHER_LEGACY), true)]
+        #[case::changed_path_unresolvable(Some(OTHER_LEGACY), false)]
+        fn imports_chosen_file_when_user_named_new_path(
+            #[case] previous: Option<&str>,
+            #[case] resolvable: bool,
+        ) {
             let previous = previous.map(path);
+
             assert_eq!(
-                plan_source(previous.as_deref(), &path(next), resolvable),
-                expected,
-                "previous {previous:?} next {next} resolvable {resolvable}"
+                plan_source(previous.as_deref(), &path(LEGACY), resolvable),
+                SourcePlan::ImportChosen
+            );
+        }
+
+        #[test]
+        fn adopts_untouched_row_when_it_resolves_nowhere() {
+            assert_eq!(
+                plan_source(Some(&path(LEGACY)), &path(LEGACY), false),
+                SourcePlan::ImportAdopted
+            );
+        }
+
+        #[test]
+        fn keeps_untouched_row_when_it_resolves() {
+            assert_eq!(
+                plan_source(Some(&path(LEGACY)), &path(LEGACY), true),
+                SourcePlan::Keep
             );
         }
     }
 
-    #[test]
-    fn only_an_admission_refusal_is_final_and_it_carries_the_reason_verbatim() {
-        for (error, expected) in [
-            (
-                StorageError::MediaRefused(MediaRefusal::Unsupported {
-                    label: "notes.txt".to_owned(),
-                }),
-                Some(MediaRefusal::Unsupported {
-                    label: "notes.txt".to_owned(),
-                }),
-            ),
-            (
-                StorageError::MediaRefused(MediaRefusal::TypeMismatch {
-                    label: "logo.mp3".to_owned(),
-                    claimed: MediaFormat::Mp3,
-                    detected: MediaFormat::Png,
-                }),
-                Some(MediaRefusal::TypeMismatch {
-                    label: "logo.mp3".to_owned(),
-                    claimed: MediaFormat::Mp3,
-                    detected: MediaFormat::Png,
-                }),
-            ),
-            (
-                StorageError::MediaRefused(MediaRefusal::TooLarge {
-                    label: "huge.wav".to_owned(),
-                    size: 2,
-                    limit: 1,
-                    kind: MediaKind::Audio,
-                }),
-                Some(MediaRefusal::TooLarge {
-                    label: "huge.wav".to_owned(),
-                    size: 2,
-                    limit: 1,
-                    kind: MediaKind::Audio,
-                }),
-            ),
-            (
-                StorageError::NotFound {
-                    key: "sha256-abc".to_owned(),
-                },
-                None,
-            ),
-            (StorageError::MediaReferenced { referrer_count: 1 }, None),
-            (
-                StorageError::Connection {
-                    reason: "disk is busy".to_owned(),
-                },
-                None,
-            ),
-            (
-                StorageError::Io(std::io::Error::other("device went away")),
-                None,
-            ),
-        ] {
-            assert_eq!(final_refusal(&error), expected, "{error}");
+    mod final_refusal {
+        use forge_storage::{MediaFormat, MediaKind};
+
+        use super::*;
+
+        #[rstest]
+        #[case::unsupported(MediaRefusal::Unsupported {
+            label: "notes.txt".to_owned(),
+        })]
+        #[case::type_mismatch(MediaRefusal::TypeMismatch {
+            label: "logo.mp3".to_owned(),
+            claimed: MediaFormat::Mp3,
+            detected: MediaFormat::Png,
+        })]
+        #[case::too_large(MediaRefusal::TooLarge {
+            label: "huge.wav".to_owned(),
+            size: 2,
+            limit: 1,
+            kind: MediaKind::Audio,
+        })]
+        fn returns_admission_refusal_verbatim(#[case] refusal: MediaRefusal) {
+            let error = StorageError::MediaRefused(refusal.clone());
+
+            assert_eq!(final_refusal(&error), Some(refusal));
+        }
+
+        #[rstest]
+        #[case::not_found(StorageError::NotFound {
+            key: "sha256-abc".to_owned(),
+        })]
+        #[case::referenced(StorageError::MediaReferenced { referrer_count: 1 })]
+        #[case::connection(StorageError::Connection {
+            reason: "disk is busy".to_owned(),
+        })]
+        #[case::io(StorageError::Io(std::io::Error::other("device went away")))]
+        fn returns_none_when_error_is_not_admission_refusal(#[case] error: StorageError) {
+            assert_eq!(final_refusal(&error), None);
         }
     }
 }

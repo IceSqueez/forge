@@ -4,7 +4,7 @@ use crate::integration_quick_actions::outline_icon_button;
 use crate::notice_line::notice_line;
 use forge_components::design_rems;
 use forge_components::{
-    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, Radius, Spacing, badge,
+    ActivePresentation, Density, FONT_XS, ForgePalette, Icon, KeyActivated, Radius, Spacing, badge,
     platform_hero, radius, scaled, spacing, status_dot, tr,
 };
 use forge_events::ConnectionState;
@@ -268,11 +268,13 @@ impl IntegrationDetail {
             HeaderAction::Settings => Icon::Settings,
         };
         let hover_border = palette.border_input;
+        let ring = palette.text_primary;
         outline_icon_button(("header-action", idx), glyph, label, text_color, cx)
             .when(!signing_out, |button| {
                 button
                     .cursor_pointer()
                     .hover(move |s| s.border_color(hover_border))
+                    .key_activated(ring)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.on_header_action(action.clone(), window, cx)
                     }))

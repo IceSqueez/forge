@@ -3901,6 +3901,7 @@ name = "forge-test-support"
 version = "0.7.9"
 dependencies = [
  "forge-types",
+ "rstest",
  "serde_json",
  "time",
  "tokio",

@@ -18,4 +18,5 @@ tracing = { workspace = true }
 time = { workspace = true }
 
 [dev-dependencies]
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

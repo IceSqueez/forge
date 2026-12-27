@@ -610,7 +610,6 @@ mod tests {
                 on_click: None,
             }]
             .into(),
-            footer: None,
         }
     }
 

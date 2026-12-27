@@ -407,7 +407,6 @@ mod quick_action_bridge {
                 level: forge_platform_core::BannerLevel::Info,
                 title: VerbatimText::new(*self.banner.lock_recover()).into(),
                 body: VerbatimText::new("").into(),
-                cta: None,
             }]
         }
 
@@ -2477,6 +2476,54 @@ mod setup_link {
                 service = SCRIPTED
             )),
             offered
+        );
+    }
+
+    fn shown_header(setup_owner: &'static str) -> Arc<LaidOutText> {
+        shown_texts(move |cx| {
+            let actions = ShiftingActions::for_integration(SCRIPTED, "x");
+            actions.offer_header_action(HeaderAction::Settings);
+            let rt = runtime();
+            let _enter = rt.enter();
+            let (backend, _writes) = test_backend();
+            let detail = open_detail_signing_in_with(
+                cx,
+                &rt,
+                actions.object(),
+                sign_out_over(
+                    backend.credentials_repo(),
+                    PlatformCredentialManagers::default(),
+                    Arc::new(NoSlots),
+                ),
+                setup_ports(
+                    setup_owner,
+                    ScriptedSetup::declaring(token_declaration())
+                        .storing(token_stored())
+                        .shared(),
+                ),
+            );
+            settle_until(cx, &rt, |cx| {
+                detail.read_with(cx, |detail, _| detail.shown.header_actions.len()) == 1
+            });
+            let shown = detail.clone();
+            let (_, vcx) = open_under_root(cx, |_| shown.clone());
+            vcx.run_until_parked();
+        })
+    }
+
+    #[rstest]
+    #[case::setup_page_declared(SCRIPTED, true)]
+    #[case::no_setup_page("other", false)]
+    fn settings_header_action_shows_only_with_setup_page(
+        #[case] setup_owner: &'static str,
+        #[case] shown: bool,
+    ) {
+        let texts = shown_header(setup_owner);
+
+        crate::test_support::install_language(forge_storage::Language::En);
+        assert_eq!(
+            texts.shows(&forge_components::tr!("widget_header_action_settings")),
+            shown
         );
     }
 }

@@ -55,7 +55,6 @@ fn list(title: &str, items: Vec<ContentListItem>) -> ContentList {
         row_spacing: RowSpacing::Standard,
         refreshable: false,
         items: items.into(),
-        footer: None,
     }
 }
 

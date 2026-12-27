@@ -1,6 +1,5 @@
 use std::time::Instant;
 
-use forge_audience_state::{segments_fingerprint, text_fingerprint};
 use forge_events::{
     ChatReceiveHealthChanged, ChatSendFailed, ChatSent, CorrelatedChatSendAttempt, Event,
     FailedDelivery, TypedEvent,
@@ -9,6 +8,7 @@ use forge_types::{ChatPayload, EventId, PlatformId};
 use serde::Deserialize;
 
 use super::facts::{DispatchFact, LineVerdict, ObservedLine, OutcomeFact};
+use super::line_text::{segments_fingerprint, text_fingerprint};
 use super::model::{EchoBoundsOf, OwnMessageModel};
 
 pub(crate) struct OwnMessages {

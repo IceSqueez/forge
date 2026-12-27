@@ -2,6 +2,7 @@ mod blanket_guard;
 mod bus_facts;
 mod facts;
 mod healthy_receive_clock;
+mod line_text;
 mod model;
 mod open_send;
 mod platform_echoes;

@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use forge_events::{ChatSent, Event, TypedEvent};
+use forge_events::Event;
 use forge_net::TaskOwner;
 use forge_registry::{TriggerKindDescriptor, effective_config};
 use forge_storage::CatalogChanges;
-use forge_types::{PlatformScope, Shared, TriggerInstanceId, UserBadge};
+use forge_types::{AuthorAccount, ChatPayload, PlatformScope, Shared, TriggerInstanceId};
+use serde::Deserialize;
 use tokio::time::Instant;
 use tracing::warn;
 
 use crate::catalog::{Catalog, CatalogSnapshot};
 use crate::triggers::{TIMER_TICK_KIND, TimerSchedule, TimerTickDescriptor};
-use forge_audience_state::OwnChatEchoes;
 use forge_audience_state::StreamLiveHandle;
 use forge_audience_state::{ChatRecord, ChatRecordMapper};
 use forge_bus::EventBus;
@@ -23,7 +23,6 @@ struct ArmedTimer {
     schedule: TimerSchedule,
     scope: PlatformScope,
     next_fire: Instant,
-    counting_since: Instant,
     chat_messages: u32,
 }
 
@@ -33,14 +32,12 @@ impl ArmedTimer {
             schedule,
             scope,
             next_fire: now + schedule.interval(),
-            counting_since: now,
             chat_messages: 0,
         }
     }
 
     fn restart(&mut self, now: Instant) {
         self.next_fire = now + self.schedule.interval();
-        self.counting_since = now;
         self.chat_messages = 0;
     }
 
@@ -56,7 +53,6 @@ struct TimerScheduler {
     armed: HashMap<TriggerInstanceId, ArmedTimer>,
     live: bool,
     chat: ChatRecordMapper,
-    own_echoes: OwnChatEchoes,
     bot_accounts: Shared<Vec<String>>,
 }
 
@@ -76,7 +72,6 @@ pub fn spawn_timer_scheduler(
         catalog,
         armed: HashMap::new(),
         chat: ChatRecordMapper::default(),
-        own_echoes: OwnChatEchoes::default(),
         bot_accounts,
     };
     let tasks = TaskOwner::new();
@@ -159,24 +154,13 @@ impl TimerScheduler {
         if self.armed.is_empty() || event.replay {
             return;
         }
-        let now = Instant::now();
-        if event.kind == ChatSent::KIND {
-            self.retract_own_message(event, now);
-            return;
-        }
         let Some(ChatRecord::Row(row)) = self.chat.map(event) else {
             return;
         };
-        if row.is_event {
-            return;
-        }
-        if row.badges.contains(&UserBadge::Broadcaster)
+        if row.is_event
             || row.is_from_bot(&self.bot_accounts.load())
+            || reported_author_account(event) != Some(AuthorAccount::Other)
         {
-            self.own_echoes.note_uncounted_row(&row, now.into_std());
-            return;
-        }
-        if self.own_echoes.is_own_echo(&row, now.into_std()) {
             return;
         }
         let platform = event.source.to_platform_id();
@@ -184,29 +168,6 @@ impl TimerScheduler {
             .values_mut()
             .filter(|timer| timer.scope.matches(platform))
             .for_each(|timer| timer.chat_messages = timer.chat_messages.saturating_add(1));
-    }
-
-    fn retract_own_message(&mut self, event: &Event, now: Instant) {
-        let Some(source) = event.source.to_platform_id() else {
-            return;
-        };
-        let Some(sent) = ChatSent::from_event(event) else {
-            return;
-        };
-        let Some(counted_at) = self
-            .own_echoes
-            .record_sent(source, &sent.message, now.into_std())
-        else {
-            return;
-        };
-        let platform = event.source.to_platform_id();
-        self.armed
-            .values_mut()
-            .filter(|timer| {
-                timer.scope.matches(platform)
-                    && timer.counting_since <= Instant::from_std(counted_at)
-            })
-            .for_each(|timer| timer.chat_messages = timer.chat_messages.saturating_sub(1));
     }
 
     fn fire_due(&mut self) {
@@ -245,6 +206,13 @@ fn armed_set(
             )
         })
         .collect()
+}
+
+fn reported_author_account(event: &Event) -> Option<AuthorAccount> {
+    let chat = event.payload.get(ChatPayload::KEY)?;
+    ChatPayload::deserialize(chat)
+        .ok()
+        .map(|payload| payload.author_account)
 }
 
 async fn sleep_until_due(next_fire: Option<Instant>) {

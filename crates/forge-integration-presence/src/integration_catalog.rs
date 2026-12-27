@@ -278,6 +278,13 @@ mod tests {
     }
 
     #[rstest]
+    #[case::midi("midi")]
+    #[case::hotkey("hotkey")]
+    fn connection_roster_leaves_out_input_device(#[case] id: &'static str) {
+        assert!(!connection_roster().contains(&IntegrationId::from_static(id)));
+    }
+
+    #[rstest]
     #[case::twitch("twitch", Some("T"), Icon::Broadcast, FORGE_DEFAULT.platform_twitch)]
     #[case::youtube("youtube", Some("Y"), Icon::Broadcast, FORGE_DEFAULT.platform_youtube)]
     #[case::kick("kick", Some("K"), Icon::Broadcast, FORGE_DEFAULT.platform_kick)]

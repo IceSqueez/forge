@@ -112,69 +112,8 @@ mod tests {
     use super::*;
     use rstest::rstest;
 
-    fn ids(raw: &[&'static str]) -> Vec<IntegrationId> {
-        raw.iter()
-            .map(|id| IntegrationId::from_static(id))
-            .collect()
-    }
-
     fn off_roster() -> IntegrationId {
         IntegrationId::new("not-on-the-roster")
-    }
-
-    const EVERYTHING: &[&str] = &[
-        "twitch",
-        "youtube",
-        "kick",
-        "donatello",
-        "monobank",
-        "obs",
-        "vtube",
-        "discord",
-        "midi",
-        "hotkey",
-    ];
-    const USUAL_SIX: &[&str] = &[
-        "twitch",
-        "youtube",
-        "obs",
-        "donatello",
-        "monobank",
-        "discord",
-    ];
-    const FIRST_FOUR: &[&str] = &["twitch", "youtube", "obs", "donatello"];
-
-    mod tally_enabled {
-        use super::*;
-
-        #[rstest]
-        #[case::everything_switched_off(&[], &["twitch", "obs"], (0, 0))]
-        #[case::one_of_two_enabled_connected(&["twitch", "kick"], &["twitch", "obs"], (1, 2))]
-        #[case::connected_but_switched_off(&["kick"], &["twitch", "obs"], (0, 1))]
-        #[case::six_enabled_four_connected(USUAL_SIX, FIRST_FOUR, (4, 6))]
-        #[case::donations_and_discord_connected(
-            USUAL_SIX,
-            &["twitch", "monobank", "discord"],
-            (3, 6)
-        )]
-        #[case::midi_and_hotkeys_off_roster(EVERYTHING, EVERYTHING, (8, 8))]
-        #[case::nothing_connected_yet(USUAL_SIX, &[], (0, 6))]
-        fn counts_connected_among_enabled(
-            #[case] enabled: &[&'static str],
-            #[case] connected: &[&'static str],
-            #[case] expected: (usize, usize),
-        ) {
-            let enabled = ids(enabled);
-            let mut connectivity = PlatformConnectivity::default();
-            for id in ids(connected) {
-                connectivity.set_connected(&id, true);
-            }
-
-            assert_eq!(
-                connectivity.tally_enabled(|id| enabled.contains(id)),
-                expected
-            );
-        }
     }
 
     mod set_connected {

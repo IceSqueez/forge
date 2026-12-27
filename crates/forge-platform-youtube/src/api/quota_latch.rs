@@ -50,11 +50,14 @@ impl QuotaLatch {
         let Some(reset_at) = self.exhausted_until() else {
             return;
         };
+        let mut until_rx = self.subscribe();
         let remaining = reset_at
             .duration_since(SystemTime::now())
             .unwrap_or_default();
-        tokio::time::sleep(remaining + QUOTA_RESET_WAKE_MARGIN).await;
-        self.release(reset_at);
+        tokio::select! {
+            () = tokio::time::sleep(remaining + QUOTA_RESET_WAKE_MARGIN) => self.release(reset_at),
+            _ = until_rx.wait_for(Option::is_none) => {}
+        }
     }
 
     pub(crate) fn subscribe(&self) -> watch::Receiver<Option<SystemTime>> {

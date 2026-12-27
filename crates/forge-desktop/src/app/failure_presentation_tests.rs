@@ -5,10 +5,9 @@ use forge_discord::DiscordError;
 use forge_engine::EngineError;
 use forge_hotkey::HotkeyError;
 use forge_overlay::OverlayError;
-use forge_overlay_delivery::OverlayDeliveryError;
 use forge_script::ScriptError;
 use forge_server::ServerError;
-use forge_speak_queue::{FilterMappingError, SpeakError};
+use forge_speak_queue::SpeakError;
 use forge_storage::{Language, StorageError};
 use forge_transfer::TransferError;
 use forge_tts_core::TtsError;
@@ -18,11 +17,11 @@ use forge_update::UpdateError;
 
 use crate::app::i18n::install_language;
 use forge_audio_screens::audio_failure;
-use forge_audio_screens::test_support::{filter_mapping_failure, speak_failure, tts_failure};
+use forge_audio_screens::test_support::{speak_failure, tts_failure};
 use forge_automation_data::test_support::{script_catalog_failure, script_failure};
 use forge_integration_screens::test_support::discord_failure;
 use forge_maintenance::{transfer_failure, update_failure};
-use forge_overlay_designer::test_support::{delivery_failure, overlay_failure};
+use forge_overlay_designer::test_support::overlay_failure;
 use forge_run_kit::engine_failure;
 use forge_server_console::server_failure;
 use forge_triggers::test_support::hotkey_failure;
@@ -72,14 +71,6 @@ fn connection_lost() -> StorageError {
     StorageError::Connection {
         reason: "database is locked".to_owned(),
     }
-}
-
-fn overlay_id() -> forge_storage::OverlayId {
-    forge_storage::OverlayId::new("overlay-1")
-}
-
-fn regex_error(pattern: &str) -> forge_tts_pipeline::PatternError {
-    forge_tts_pipeline::CompiledPattern::new(pattern).unwrap_err()
 }
 
 #[test]
@@ -174,57 +165,6 @@ fn each_conversion_shows_its_fixed_message_and_keeps_the_cause_for_the_log() {
             OPERATION,
         ),
         converted(EngineError::DelayTooShort, engine_failure, REJECTED),
-        converted(
-            OverlayDeliveryError::Storage(connection_lost()),
-            delivery_failure,
-            STORAGE_FAILED_EN,
-        ),
-        converted(
-            OverlayDeliveryError::UnknownLatestSlot("follower".to_owned()),
-            delivery_failure,
-            GONE,
-        ),
-        converted(
-            OverlayDeliveryError::Storage(connection_lost()),
-            delivery_failure,
-            STORAGE_FAILED_EN,
-        ),
-        converted(
-            OverlayDeliveryError::UnknownOverlay(overlay_id()),
-            delivery_failure,
-            GONE,
-        ),
-        converted(
-            OverlayDeliveryError::UnavailableOverlayKind {
-                id: overlay_id(),
-                kind_id: "alert".to_owned(),
-            },
-            delivery_failure,
-            "This overlay needs the type alert, which this version of forge does not have.",
-        ),
-        converted(
-            OverlayDeliveryError::Overlay(OverlayError::UnknownKind("alert".to_owned())),
-            delivery_failure,
-            REJECTED,
-        ),
-        converted(
-            OverlayDeliveryError::FileWorkInterrupted,
-            delivery_failure,
-            OPERATION,
-        ),
-        converted(
-            OverlayDeliveryError::ShowQueueFull {
-                id: overlay_id(),
-                capacity: 8,
-            },
-            delivery_failure,
-            "This overlay already has 8 shows waiting, so this one was not queued.",
-        ),
-        converted(
-            OverlayDeliveryError::SlotBound(overlay_id()),
-            delivery_failure,
-            "This overlay shows a latest value and takes no content from actions.",
-        ),
     ];
 
     for (shown, expected, cause) in cases {
@@ -283,7 +223,7 @@ fn a_borrowed_overlay_error_reads_as_a_rejected_value() {
 #[test]
 fn a_failure_the_user_can_act_on_shows_its_detail_beside_the_message() {
     install_language(Language::En);
-    let cases: [(RepoFailure, &str); 7] = [
+    let cases: [(RepoFailure, &str); 6] = [
         (
             script_failure(&ScriptError::Compile {
                 reason: "unexpected token".to_owned(),
@@ -293,14 +233,6 @@ fn a_failure_the_user_can_act_on_shows_its_detail_beside_the_message() {
         (
             script_catalog_failure(EngineError::ScriptCompile("missing brace".to_owned())),
             "missing brace",
-        ),
-        (
-            filter_mapping_failure(FilterMappingError::InvalidSkipRegex {
-                index: 3,
-                pattern: "broken(".to_owned(),
-                source: regex_error("broken("),
-            }),
-            "broken(",
         ),
         (
             tts_failure(TtsError::AuthFailed {

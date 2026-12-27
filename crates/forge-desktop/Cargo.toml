@@ -83,10 +83,7 @@ unic-langid = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
-forge-tts-pipeline = { path = "../forge-tts-pipeline" }
-forge-overlay-delivery = { path = "../forge-overlay-delivery" }
 forge-speech-types = { path = "../forge-speech-types" }
-forge-monobank = { path = "../forge-monobank" }
 ulid = { workspace = true }
 forge-types = { path = "../forge-types", features = ["test-support"] }
 forge-awake = { path = "../forge-awake", features = ["test-support"] }
@@ -107,7 +104,6 @@ forge-triggers = { path = "../forge-triggers", features = ["test-support"] }
 forge-audience-screens = { path = "../forge-audience-screens", features = ["test-support"] }
 forge-overlay-designer = { path = "../forge-overlay-designer", features = ["test-support"] }
 forge-integration-screens = { path = "../forge-integration-screens", features = ["test-support"] }
-forge-speech-dispatch = { path = "../forge-speech-dispatch" }
 flate2 = { workspace = true }
 fluent = { workspace = true }
 forge-hotkey = { path = "../forge-hotkey", features = ["test-support"] }

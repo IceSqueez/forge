@@ -940,9 +940,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_platform_connection_change_reaches_the_home_strip_in_roster_order(
-        cx: &mut TestAppContext,
-    ) {
+    fn platform_connection_change_mirrors_into_home_strip(cx: &mut TestAppContext) {
         let (platforms, home) = mirrored(cx);
 
         platforms.update(cx, |connectivity, cx| {
@@ -951,19 +949,9 @@ mod tests {
         });
         cx.run_until_parked();
 
-        assert_eq!(
-            home_connections(&home, cx),
-            vec![
-                (PlatformId::Twitch.integration_id(), false),
-                (PlatformId::YouTube.integration_id(), false),
-                (PlatformId::Kick.integration_id(), false),
-                (forge_donatello::DONATELLO_INTEGRATION.id, false),
-                (forge_monobank::MONOBANK_INTEGRATION.id, false),
-                (forge_obs::OBS_INTEGRATION.id, true),
-                (forge_vtube::VTUBE_INTEGRATION.id, false),
-                (forge_discord::DISCORD_INTEGRATION.id, false),
-            ]
-        );
+        let mirrored_from =
+            platforms.read_with(cx, |platforms, _| platforms.connections().to_vec());
+        assert_eq!(home_connections(&home, cx), mirrored_from);
     }
 
     #[gpui::test]

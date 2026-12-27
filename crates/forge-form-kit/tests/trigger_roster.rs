@@ -28,4 +28,28 @@ mod every_registered_trigger_kind {
 
         assert!(chipless.is_empty(), "kinds without a chip: {chipless:?}");
     }
+
+    #[test]
+    fn carries_search_text_as_card_keywords() {
+        let registry = every_registered_trigger();
+
+        let (groups, _) = build_kind_groups(&registry, &forge_components::FORGE_DEFAULT);
+
+        let carried: std::collections::HashMap<String, String> = groups
+            .iter()
+            .flat_map(|group| group.items.iter())
+            .map(|item| (item.id.to_string(), item.keywords.to_string()))
+            .collect();
+        let mismatched: Vec<&str> = registry
+            .all()
+            .filter(|descriptor| {
+                carried
+                    .get(&format!("kind-{}", descriptor.id()))
+                    .map(String::as_str)
+                    != Some(descriptor.search_text())
+            })
+            .map(|descriptor| descriptor.id())
+            .collect();
+        assert_eq!(mismatched, Vec::<&str>::new());
+    }
 }

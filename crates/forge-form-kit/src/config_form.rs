@@ -523,6 +523,20 @@ mod tests {
         }
     }
 
+    const COOLDOWN_KEY: &str = "cooldown_seconds";
+
+    fn optional_duration_spec() -> FormField {
+        FormField::Optional {
+            key: COOLDOWN_KEY,
+            label: "Cooldown",
+            inner: Box::new(FormField::Duration {
+                key: COOLDOWN_KEY,
+                label: "Cooldown",
+                bounds: forge_registry::DurationBounds::in_seconds(0, i64::MAX),
+            }),
+        }
+    }
+
     fn same_key_amount_spec() -> FormField {
         FormField::Optional {
             key: AMOUNT_KEY,
@@ -1033,6 +1047,9 @@ mod tests {
                 (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
             ])
         )]
+        #[case::zero_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(0))]))]
+        #[case::hour_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(3_600))]))]
+        #[case::odd_duration(optional_duration_spec(), config(&[(COOLDOWN_KEY, Variant::Int(90))]))]
         fn opens_on_keeping_stored_value_through_untouched_save(
             #[case] spec: FormField,
             #[case] stored: FieldConfig,
@@ -1053,6 +1070,7 @@ mod tests {
                 (AMOUNT_UNIT_KEY, Variant::String("minutes".into())),
             ]
         )]
+        #[case::duration(optional_duration_spec(), vec![(COOLDOWN_KEY, Variant::Int(3_600))])]
         fn switched_off_removes_own_keys_without_toggle(
             #[case] spec: FormField,
             #[case] gated: Vec<(&str, Variant)>,
@@ -1074,14 +1092,17 @@ mod tests {
         }
 
         #[rstest]
-        #[case::stored_true(Variant::Bool(true))]
-        #[case::stored_false(Variant::Bool(false))]
-        fn holding_toggle_opens_off_saving_without_key(#[case] stored: Variant) {
+        fn holding_toggle_opens_off_saving_without_key(
+            #[values(
+                optional_integer_spec(NOTE_KEY),
+                optional_text_spec(DEVICE_KEY),
+                optional_duration_spec()
+            )]
+            spec: FormField,
+            #[values(true, false)] stored: bool,
+        ) {
             assert_eq!(
-                untouched(
-                    &optional_integer_spec(NOTE_KEY),
-                    &config(&[(NOTE_KEY, stored)])
-                ),
+                untouched(&spec, &config(&[(spec.key(), Variant::Bool(stored))])),
                 (false, FieldConfig::new())
             );
         }
@@ -1327,6 +1348,27 @@ mod tests {
                     Some(&Variant::Int(saved_amount))
                 )
             );
+        }
+
+        #[rstest]
+        #[case::at_fallback_unit_max("120", false)]
+        #[case::over_fallback_unit_max("121", true)]
+        fn unknown_unit_bounds_amount_by_first_unit(#[case] typed: &str, #[case] flagged: bool) {
+            let mut cx = single_cx();
+            let cx = &mut cx;
+            let (_host, fields) = build(
+                cx,
+                &unit_amount_spec(),
+                &FieldConfig::new(),
+                &stored_unit(Some("weeks")),
+                "",
+            );
+            type_amount(cx, &fields, typed);
+
+            let flagged_now =
+                cx.update(|cx| fields.iter().any(|field| field.flag_unit_amount_bound(cx)));
+
+            assert_eq!(flagged_now, flagged);
         }
 
         #[gpui::test]

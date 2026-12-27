@@ -48,7 +48,7 @@ struct QueuedChatSend {
     intent: ChatSendIntent,
     sender: SenderPreference,
     caused_by: EventId,
-    automated: bool,
+    origin: SendOrigin,
 }
 
 struct RouteTarget {
@@ -157,18 +157,11 @@ fn spawn_chat_send_worker(
                 intent,
                 sender,
                 caused_by,
-                automated,
+                origin,
             } = request;
             let transcript = route.transcript(&message, &intent);
-            let pending = automated
-                .then(|| {
-                    transcript.correlated_attempt(
-                        SendOrigin::Automation,
-                        sender.fixed_role(),
-                        caused_by,
-                    )
-                })
-                .flatten()
+            let pending = transcript
+                .correlated_attempt(origin, sender.fixed_role(), caused_by)
                 .map(|attempt| {
                     bus.publish(attempt);
                     PendingOutcome::armed(&bus, &route, caused_by)
@@ -270,7 +263,7 @@ pub fn spawn_chat_send_router(
                 intent,
                 sender,
                 caused_by,
-                automated: event.caused_by.is_some(),
+                origin: request.origin,
             };
             if tx.try_send(queued).is_err() {
                 bus.publish(route.failed(

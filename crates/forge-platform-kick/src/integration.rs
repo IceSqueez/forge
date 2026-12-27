@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use forge_platform_core::{
-    BanListScope, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
+    BanListScope, BotSendEcho, CatalogLabel, ChatEchoBounds, ChatLimits, ConnectionAffordance,
     ConnectionStripMark, IntegrationCatalogGroup, IntegrationCategory, IntegrationDeclaration,
     IntegrationIdentity, IntegrationNotice, IntegrationTint, NoticeKind, NoticeSegment,
     NoticeSurface, SignInRoute, SignInTexts, TileMark,
@@ -68,7 +68,8 @@ pub const KICK_CHAT_LIMITS: ChatLimits = ChatLimits {
     replies_to_messages: false,
     follow_lookup: false,
     ban_list: BanListScope::SeenByForge,
-    echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND),
+    echo: ChatEchoBounds::over_gateway(CHAT_ECHO_BOUND)
+        .echoing_bot_sends_as(BotSendEcho::BotOrStreamerAccount),
 };
 
 #[cfg(test)]

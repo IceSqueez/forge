@@ -5,21 +5,22 @@ use std::time::Duration;
 
 use forge_events::{CommandMatched, Event, EventSource, TRIGGER_BLOCKED_KIND, TypedEvent};
 use forge_net::TaskOwner;
+use forge_platform_core::ChatEchoBounds;
 use forge_registry::{
     COMMAND_PHRASE_KEY, ChatTriggerFamily, TriggerKindDescriptor, TriggerRegistry,
     effective_config, ignores_bot_messages, kind_matches_prefix,
 };
 use forge_types::{
-    ArgStack, COMMAND_TAIL_VARIABLE, ChatPayload, EventId, PermissionRung, SynthesisHint,
-    TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
+    ArgStack, COMMAND_TAIL_VARIABLE, ChatPayload, EventId, PermissionRung, PlatformId,
+    SynthesisHint, TriggerConfig, TriggerInstance, TriggerInstanceId, Variant,
 };
 use serde::Deserialize;
 use serde_json::json;
 use tracing::{Level, debug, enabled, trace, warn};
 
 use crate::catalog::{Catalog, CatalogSnapshot};
-use crate::chat_authorship::{ChatAuthor, ChatAuthorship};
 use crate::cooldown::{CooldownKey, CooldownMap};
+use crate::own_messages::{LineVerdict, OwnMessages};
 use crate::{EngineTunables, QueueAdmission, QueueSchedulerHandle, SchedulerRequest};
 use forge_bus::CriticalSubscription;
 use forge_bus::EventBus;
@@ -43,7 +44,7 @@ pub(crate) struct TriggerEvaluator {
     subscription: CriticalSubscription,
     cooldowns: CooldownMap,
     resolved: ResolvedBindings,
-    authorship: ChatAuthorship,
+    own_messages: OwnMessages,
 }
 
 #[derive(Default)]
@@ -60,6 +61,7 @@ impl TriggerEvaluator {
         catalog: Arc<Catalog>,
         scheduler: QueueSchedulerHandle,
         config: EngineTunables,
+        echo_bounds_of: fn(PlatformId) -> ChatEchoBounds,
     ) -> TriggerEvaluatorHandle {
         let subscription = bus.subscribe_critical(TRIGGER_EVALUATOR);
         let evaluator = Self {
@@ -70,7 +72,7 @@ impl TriggerEvaluator {
             subscription,
             cooldowns: CooldownMap::new(config.max_cooldown_entries),
             resolved: ResolvedBindings::default(),
-            authorship: ChatAuthorship::default(),
+            own_messages: OwnMessages::new(echo_bounds_of),
         };
         let tasks = TaskOwner::new();
         let stop = tasks.clone();
@@ -100,7 +102,7 @@ impl TriggerEvaluator {
     }
 
     async fn handle(&mut self, event: &Event) {
-        self.authorship.observe(event);
+        self.own_messages.observe(event, observed_now());
         let catalog = match self.catalog.current().await {
             Ok(catalog) => catalog,
             Err(e) => {
@@ -254,10 +256,10 @@ impl TriggerEvaluator {
 
         let effective = effective_config(&descriptor.default_config(), &instance.overrides);
         let author = match chat_family {
-            Some(_) => self.authorship.author_of(event),
-            None => ChatAuthor::Audience,
+            Some(_) => self.own_messages.verdict_of(event, observed_now()),
+            None => LineVerdict::Genuine,
         };
-        if author.may_be_forge() && ignores_bot_messages(&effective) {
+        if author.is_forge_line() && ignores_bot_messages(&effective) {
             log_rejected(instance, event, is_command, Rejection::BotAuthor);
             return None;
         }
@@ -284,11 +286,10 @@ impl TriggerEvaluator {
         }
 
         if chat_family.is_some() {
-            let resolved = match author {
-                ChatAuthor::Forge | ChatAuthor::PossiblyForge | ChatAuthor::ConcurrentWithForge => {
-                    PermissionRung::Everyone
-                }
-                ChatAuthor::Audience => resolve_rung(event),
+            let resolved = if author.is_genuine() {
+                resolve_rung(event)
+            } else {
+                PermissionRung::Everyone
             };
             if resolved < instance.permission_rung {
                 self.publish_blocked(
@@ -487,6 +488,10 @@ impl BlockReason {
     }
 }
 
+fn observed_now() -> std::time::Instant {
+    tokio::time::Instant::now().into_std()
+}
+
 fn resolve_rung(event: &Event) -> PermissionRung {
     event
         .payload
@@ -523,8 +528,9 @@ pub fn spawn_trigger_evaluator(
     catalog: Arc<Catalog>,
     scheduler: QueueSchedulerHandle,
     config: EngineTunables,
+    echo_bounds_of: fn(PlatformId) -> ChatEchoBounds,
 ) -> TriggerEvaluatorHandle {
-    TriggerEvaluator::spawn(bus, registry, catalog, scheduler, config)
+    TriggerEvaluator::spawn(bus, registry, catalog, scheduler, config, echo_bounds_of)
 }
 
 #[cfg(test)]

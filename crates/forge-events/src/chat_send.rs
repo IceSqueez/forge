@@ -38,6 +38,8 @@ pub struct ChatSendRequest {
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,
+    #[serde(default, skip_serializing_if = "SendOrigin::is_automation")]
+    pub origin: SendOrigin,
 }
 
 impl TypedEvent for ChatSendRequest {

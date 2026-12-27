@@ -90,8 +90,7 @@ pub use trigger_instance::TriggerInstance;
 pub use unified_chat::{
     AUTHOR_IS_CONNECTED_BOT_FIELD, AuthorAccount, BadgeImage, ChatEventDetail,
     ChatModerationAction, ChatModerationPayload, ChatPayload, ChatReply, ChatSegment, ChatViewer,
-    ChatViewerProfile, ModerationMarks, UnifiedChatRow, UserBadge, UserRemoval,
-    authored_by_connected_bot, is_bot_account,
+    ChatViewerProfile, ModerationMarks, UnifiedChatRow, UserBadge, UserRemoval, is_bot_account,
 };
 pub use variant::{
     MAX_COLLECTION_LEN as VARIANT_MAX_COLLECTION_LEN, MAX_DEPTH as VARIANT_MAX_DEPTH, Variant,

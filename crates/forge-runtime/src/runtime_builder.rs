@@ -3,10 +3,11 @@ use std::sync::Arc;
 use forge_events::EventPublisher;
 use forge_net::TaskOwner;
 use forge_overlay::OverlayKindRegistry;
+use forge_platform_core::ChatEchoBounds;
 use forge_registry::{OsPorts, RegistryError, SubActionRegistry, TriggerRegistry};
 use forge_script::SpeakRequester;
 use forge_storage::{ActionRepo, CatalogRevision, DataProvider};
-use forge_types::{LatestValueReader, Queue, WallClock};
+use forge_types::{LatestValueReader, PlatformId, Queue, WallClock};
 
 use forge_bus::DateNamesHandle;
 use forge_bus::EventBus;
@@ -46,6 +47,7 @@ pub struct RuntimeWiringParts {
     pub paths: AppPaths,
     pub config: EngineTunables,
     pub os: OsPorts,
+    pub chat_echo_bounds: fn(PlatformId) -> ChatEchoBounds,
 }
 
 pub struct RuntimeWiring {
@@ -65,6 +67,7 @@ pub struct RuntimeWiring {
     paths: AppPaths,
     config: EngineTunables,
     os: OsPorts,
+    chat_echo_bounds: fn(PlatformId) -> ChatEchoBounds,
 }
 
 impl RuntimeWiring {
@@ -83,6 +86,7 @@ impl RuntimeWiring {
             paths,
             config,
             os,
+            chat_echo_bounds,
         } = parts;
         let (scheduler, scheduler_start) = QueueScheduler::reserve();
         let (scheduled_runs, scheduled_runs_start) =
@@ -132,6 +136,7 @@ impl RuntimeWiring {
             paths,
             config,
             os,
+            chat_echo_bounds,
         }
     }
 
@@ -204,6 +209,7 @@ impl RuntimeWiring {
             paths: _,
             config,
             os: _,
+            chat_echo_bounds,
         } = self;
         let sub_action_registry = Arc::new(sub_actions);
         let trigger_registry = Arc::new(triggers);
@@ -240,6 +246,7 @@ impl RuntimeWiring {
             Arc::clone(&catalog),
             scheduler.clone(),
             config,
+            chat_echo_bounds,
         );
         let scheduled_runs_worker = ScheduledRunsWorker {
             start: scheduled_runs_start,

@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use forge_events::{
-    ActionDone, ActionSkipped, ActionStarted, CommandMatched, DeliveryLane, Event, EventSource,
-    SubActionDone, SubActionRun, TRIGGER_BLOCKED_KIND, TypedEvent,
+    ActionDone, ActionSkipped, ActionStarted, ChatReceiveHealthChanged, CommandMatched,
+    DeliveryLane, Event, EventSource, SubActionDone, SubActionRun, TRIGGER_BLOCKED_KIND,
+    TypedEvent,
 };
 use forge_registry::{TriggerRegistry, kind_matches_prefix};
 use tokio::sync::mpsc::{self, error::TrySendError};
@@ -56,7 +57,7 @@ impl LaneTable {
     }
 
     pub(crate) fn lane_of(&self, event: &Event) -> DeliveryLane {
-        if is_run_telemetry(event) {
+        if is_run_telemetry(event) || event.kind == ChatReceiveHealthChanged::KIND {
             return DeliveryLane::Bulk;
         }
         let declared_bulk = self.declared.iter().any(|rule| {

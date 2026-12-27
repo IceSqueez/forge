@@ -109,6 +109,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
         paths: paths.clone(),
         config: forge_engine::EngineTunables::default(),
         os: crate::os_adapters::system_os_ports(),
+        chat_echo_bounds: |platform| crate::integration_catalog::chat_limits(platform).echo,
     });
     if let Err(e) = wiring
         .scripts()

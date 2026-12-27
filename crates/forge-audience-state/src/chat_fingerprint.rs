@@ -4,7 +4,7 @@ const EMOTE_MARKUP_OPEN: &str = "[emote:";
 const EMOTE_MARKUP_ID_END: char = ':';
 const EMOTE_MARKUP_CLOSE: char = ']';
 
-pub(crate) fn text_fingerprint(text: &str) -> String {
+pub fn text_fingerprint(text: &str) -> String {
     without_emote_markup(text)
         .chars()
         .filter(|c| !c.is_whitespace())
@@ -12,7 +12,7 @@ pub(crate) fn text_fingerprint(text: &str) -> String {
         .collect()
 }
 
-pub(crate) fn segments_fingerprint(segments: &[ChatSegment]) -> String {
+pub fn segments_fingerprint(segments: &[ChatSegment]) -> String {
     let mut text = String::new();
     for segment in segments {
         match segment {

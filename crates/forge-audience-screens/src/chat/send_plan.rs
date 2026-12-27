@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use forge_events::{
     ChatSendFailed, ChatSendRequest, ChatSent, Delivery, Event, EventSource, EventSubscription,
-    FailedDelivery, TypedEvent,
+    FailedDelivery, SendOrigin, TypedEvent,
 };
 use forge_host::chat_limits;
 use forge_platform_core::SenderPreference;
@@ -131,6 +131,7 @@ impl SendPlan {
                     sender: twitch_sender
                         .filter(|_| reaches_twitch)
                         .map(|sender| sender.as_str().to_owned()),
+                    origin: SendOrigin::Operator,
                     ..ChatSendRequest::default()
                 }
                 .into_event(EventSource::Core, None)

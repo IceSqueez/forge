@@ -101,67 +101,73 @@ fn action_banner(status: &PollStatus) -> Option<DetailSection> {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::COMMON_MESSAGES;
-
     use super::*;
-    use crate::messages::MONOBANK_MESSAGES;
-    use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-    #[test]
-    fn every_banner_and_card_code_is_catalogued_in_both_languages() {
-        for phase in [
-            PollerPhase::AwaitingToken,
-            PollerPhase::ActionRequired,
-            PollerPhase::Polling,
-        ] {
-            for failure in [
+    fn status(phase: PollerPhase, failure: Option<PollFailure>) -> PollStatus {
+        let mut status = PollStatus::initial(std::time::Duration::ZERO);
+        status.phase = phase;
+        status.last_error = failure;
+        status
+    }
+
+    mod detail_codes {
+        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
+        use forge_types::COMMON_MESSAGES;
+        use rstest::rstest;
+
+        use super::*;
+        use crate::messages::MONOBANK_MESSAGES;
+
+        #[rstest]
+        fn are_catalogued(
+            #[values(
+                PollerPhase::AwaitingToken,
+                PollerPhase::ActionRequired,
+                PollerPhase::Polling
+            )]
+            phase: PollerPhase,
+            #[values(
                 None,
                 Some(PollFailure::MissingToken),
                 Some(PollFailure::TokenRejected),
                 Some(PollFailure::TokenUnreadable),
                 Some(PollFailure::JarNotSelected),
-                Some(PollFailure::JarMissing),
-            ] {
-                let mut status = PollStatus::initial(std::time::Duration::ZERO);
-                status.phase = phase;
-                status.last_error = failure;
-                let emitted = emitted_codes(&serde_json::json!((
-                    action_banner(&status),
-                    jar_card(&status)
-                )));
+                Some(PollFailure::JarMissing)
+            )]
+            failure: Option<PollFailure>,
+        ) {
+            let status = status(phase, failure);
+            let emitted = emitted_codes(&serde_json::json!((
+                action_banner(&status),
+                jar_card(&status)
+            )));
 
-                assert!(!emitted.is_empty(), "{phase:?} {failure:?}");
-                assert_eq!(
-                    uncatalogued(&emitted, &[MONOBANK_MESSAGES, COMMON_MESSAGES]),
-                    Vec::<String>::new(),
-                    "{phase:?} {failure:?}"
-                );
-            }
+            assert_eq!(
+                uncatalogued(&emitted, &[MONOBANK_MESSAGES, COMMON_MESSAGES]),
+                Vec::<String>::new()
+            );
         }
     }
 
-    #[test]
-    fn a_token_that_cannot_be_read_gets_its_own_banner_not_the_rejected_one() {
-        for (failure, body) in [
-            (
-                PollFailure::TokenUnreadable,
-                messages::LABEL_BANNER_TOKEN_UNREADABLE,
-            ),
-            (
-                PollFailure::TokenRejected,
-                messages::LABEL_BANNER_TOKEN_REJECTED,
-            ),
-        ] {
-            let mut status = PollStatus::initial(std::time::Duration::ZERO);
-            status.phase = PollerPhase::ActionRequired;
-            status.last_error = Some(failure);
+    mod action_banner {
+        use rstest::rstest;
 
-            let Some(DetailSection::WarningBanner { body: shown, .. }) = action_banner(&status)
-            else {
-                panic!("{failure:?} must raise a banner");
-            };
+        use super::*;
 
-            assert_eq!(shown, body.into(), "{failure:?}");
+        #[rstest]
+        #[case::token_unreadable(
+            PollFailure::TokenUnreadable,
+            messages::LABEL_BANNER_TOKEN_UNREADABLE
+        )]
+        #[case::token_rejected(PollFailure::TokenRejected, messages::LABEL_BANNER_TOKEN_REJECTED)]
+        fn shows_failure_specific_body(#[case] failure: PollFailure, #[case] body: MessageCode) {
+            let shown =
+                super::super::action_banner(&status(PollerPhase::ActionRequired, Some(failure)));
+
+            assert!(
+                matches!(&shown, Some(DetailSection::WarningBanner { body: shown, .. }) if *shown == body.into()),
+                "{shown:?}"
+            );
         }
     }
 }

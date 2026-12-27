@@ -67,7 +67,7 @@ fn donor_name(counter_name: Option<&str>, description: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::{Donation, DonationOrigin, Donor, IntegrationId};
+    use forge_types::{Donation, DonationOrigin, IntegrationId};
     use serde_json::{Value, json};
 
     use super::donation_from_item;
@@ -109,123 +109,138 @@ mod tests {
         normalize(overrides).unwrap().unwrap()
     }
 
-    #[test]
-    fn minor_units_become_micros_in_the_iso_numeric_currency() {
-        for (amount, currency, micros, code) in [
-            (1, 980, 10_000, "UAH"),
-            (10_000, 980, 100_000_000, "UAH"),
-            (12_345, 840, 123_450_000, "USD"),
-            (99, 978, 990_000, "EUR"),
-        ] {
+    mod amount {
+        use rstest::rstest;
+        use serde_json::json;
+
+        use super::{donation, normalize};
+
+        #[rstest]
+        #[case::one_kopiyka(1, 980, 10_000, "UAH")]
+        #[case::uah(10_000, 980, 100_000_000, "UAH")]
+        #[case::usd(12_345, 840, 123_450_000, "USD")]
+        #[case::eur(99, 978, 990_000, "EUR")]
+        fn converts_minor_units_to_micros_in_iso_currency(
+            #[case] amount: i64,
+            #[case] currency: i64,
+            #[case] micros: u64,
+            #[case] code: &str,
+        ) {
             let donation = donation(json!({ "amount": amount, "currencyCode": currency }));
             assert_eq!(
                 (
                     donation.amount.micros(),
                     donation.amount.currency().as_str()
                 ),
-                (micros, code),
-                "amount {amount} currency {currency}"
+                (micros, code)
+            );
+        }
+
+        #[rstest]
+        #[case::zero(0)]
+        #[case::minus_one(-1)]
+        #[case::outgoing(-10_000)]
+        #[case::min_i64(i64::MIN)]
+        fn non_positive_is_skipped(#[case] amount: i64) {
+            assert!(matches!(normalize(json!({ "amount": amount })), Ok(None)));
+        }
+    }
+
+    mod occurred_at {
+        use serde_json::json;
+
+        use super::{OCCURRED_UNIX, donation};
+
+        #[test]
+        fn equals_transaction_unix_time() {
+            assert_eq!(
+                donation(json!({})).occurred_at.unix_timestamp(),
+                OCCURRED_UNIX
             );
         }
     }
 
-    #[test]
-    fn zero_and_outgoing_amounts_are_skipped_not_rejected() {
-        for amount in [0, -1, -10_000, i64::MIN] {
-            assert!(
-                matches!(normalize(json!({ "amount": amount })), Ok(None)),
-                "amount {amount}"
-            );
-        }
-    }
+    mod donation_from_item {
+        use rstest::rstest;
+        use serde_json::{Value, json};
 
-    #[test]
-    fn occurred_at_is_the_transaction_unix_time() {
-        assert_eq!(
-            donation(json!({})).occurred_at.unix_timestamp(),
-            OCCURRED_UNIX
-        );
-    }
+        use super::{COMMENT, DONOR_NAME, normalize};
+        use crate::error::MonobankError;
 
-    #[test]
-    fn unreadable_items_are_rejected_naming_the_transaction() {
-        for overrides in [
-            json!({ "currencyCode": 643 }),
-            json!({ "currencyCode": 0 }),
-            json!({ "time": i64::MAX }),
-            json!({ "amount": i64::MAX }),
-        ] {
-            let error = normalize(overrides.clone()).unwrap_err();
+        #[rstest]
+        #[case::rub_currency(json!({ "currencyCode": 643 }))]
+        #[case::zero_currency(json!({ "currencyCode": 0 }))]
+        #[case::time_overflow(json!({ "time": i64::MAX }))]
+        #[case::amount_overflow(json!({ "amount": i64::MAX }))]
+        fn rejects_unreadable_item_naming_id(#[case] overrides: Value) {
+            let error = normalize(overrides).unwrap_err();
             assert!(
                 matches!(&error, MonobankError::InvalidDonation { donation_id, .. } if donation_id == "TX-1"),
-                "overrides {overrides}: {error:?}"
+                "{error:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::display(|e: &MonobankError| e.to_string())]
+        #[case::debug(|e: &MonobankError| format!("{e:?}"))]
+        fn rejection_omits_donor_name_and_comment(#[case] render: fn(&MonobankError) -> String) {
+            let error = normalize(json!({ "currencyCode": 643 })).unwrap_err();
+            let rendered = render(&error);
+            assert!(
+                !rendered.contains(DONOR_NAME) && !rendered.contains(COMMENT),
+                "{rendered}"
             );
         }
     }
 
-    #[test]
-    fn rejection_never_echoes_the_donor_name_or_comment() {
-        let error = normalize(json!({ "currencyCode": 643 })).unwrap_err();
-        for rendered in [error.to_string(), format!("{error:?}")] {
-            assert!(!rendered.contains(DONOR_NAME), "{rendered}");
-            assert!(!rendered.contains(COMMENT), "{rendered}");
-        }
-    }
+    mod donor {
+        use forge_types::Donor;
+        use rstest::rstest;
+        use serde_json::{Value, json};
 
-    #[test]
-    fn donor_prefers_the_counter_name_then_the_description_without_the_sender_prefix() {
-        for (counter_name, description, donor) in [
-            (
-                json!("Олена"),
-                json!("Від: Петро"),
-                Donor::Named("Олена".to_owned()),
-            ),
-            (
-                json!("  Олена  "),
-                json!(null),
-                Donor::Named("Олена".to_owned()),
-            ),
-            (
-                json!("   "),
-                json!("Від: Петро"),
-                Donor::Named("Петро".to_owned()),
-            ),
-            (
-                json!(null),
-                json!("Від: Петро"),
-                Donor::Named("Петро".to_owned()),
-            ),
-            (
-                json!(null),
-                json!("  Від:Петро "),
-                Donor::Named("Петро".to_owned()),
-            ),
-            (json!(null), json!("Поповнення банки"), Donor::Anonymous),
-            (json!(null), json!("Від: "), Donor::Anonymous),
-            (json!(""), json!(""), Donor::Anonymous),
-            (json!(null), json!(null), Donor::Anonymous),
-        ] {
+        use super::donation;
+
+        fn named(name: &str) -> Donor {
+            Donor::Named(name.to_owned())
+        }
+
+        #[rstest]
+        #[case::counter_name_wins(json!("Олена"), json!("Від: Петро"), named("Олена"))]
+        #[case::counter_name_trimmed(json!("  Олена  "), json!(null), named("Олена"))]
+        #[case::blank_counter_name_falls_back(json!("   "), json!("Від: Петро"), named("Петро"))]
+        #[case::null_counter_name_falls_back(json!(null), json!("Від: Петро"), named("Петро"))]
+        #[case::unspaced_prefix(json!(null), json!("  Від:Петро "), named("Петро"))]
+        #[case::no_sender_prefix_is_anonymous(json!(null), json!("Поповнення банки"), Donor::Anonymous)]
+        #[case::empty_sender_is_anonymous(json!(null), json!("Від: "), Donor::Anonymous)]
+        #[case::empty_both_is_anonymous(json!(""), json!(""), Donor::Anonymous)]
+        #[case::null_both_is_anonymous(json!(null), json!(null), Donor::Anonymous)]
+        fn resolves_name(
+            #[case] counter_name: Value,
+            #[case] description: Value,
+            #[case] expected: Donor,
+        ) {
             let donation = donation(json!({
-                "counterName": counter_name.clone(),
-                "description": description.clone(),
+                "counterName": counter_name,
+                "description": description,
             }));
-            assert_eq!(
-                donation.donor, donor,
-                "counterName {counter_name} description {description}"
-            );
+            assert_eq!(donation.donor, expected);
         }
     }
 
-    #[test]
-    fn comment_becomes_the_trimmed_message_and_blank_or_absent_becomes_none() {
-        for (comment, message) in [
-            (json!(" дякую! "), Some("дякую!")),
-            (json!(""), None),
-            (json!(" \n "), None),
-            (json!(null), None),
-        ] {
-            let donation = donation(json!({ "comment": comment.clone() }));
-            assert_eq!(donation.message.as_deref(), message, "comment {comment}");
+    mod message {
+        use rstest::rstest;
+        use serde_json::{Value, json};
+
+        use super::donation;
+
+        #[rstest]
+        #[case::trimmed(json!(" дякую! "), Some("дякую!"))]
+        #[case::empty_is_none(json!(""), None)]
+        #[case::blank_is_none(json!(" \n "), None)]
+        #[case::null_is_none(json!(null), None)]
+        fn normalizes_comment(#[case] comment: Value, #[case] expected: Option<&str>) {
+            let donation = donation(json!({ "comment": comment }));
+            assert_eq!(donation.message.as_deref(), expected);
         }
     }
 }

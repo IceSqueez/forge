@@ -41,7 +41,6 @@ pub(crate) fn stored_bundle(creds: &MemoryCredentials) -> Option<Value> {
 }
 
 pub(crate) const LATER_ARRIVAL_ID: &str = "LATER-ARRIVAL";
-const REFERENCE_POLLS: usize = 8;
 pub(crate) const CLIENT_INFO: &str = "/personal/client-info";
 pub(crate) const STATEMENT_PREFIX: &str = "/personal/statement/";
 
@@ -272,10 +271,6 @@ impl Bank {
             })
             .collect()
     }
-
-    pub(crate) fn request_count(&self) -> usize {
-        self.state.lock().unwrap().paths.len()
-    }
 }
 
 impl Respond for Bank {
@@ -353,11 +348,7 @@ impl Harness {
     }
 
     pub(crate) async fn ticking(bank: Bank) -> Self {
-        Self::ticking_with_creds(bank, creds_with(TOKEN, Some(JAR))).await
-    }
-
-    pub(crate) async fn ticking_with_creds(bank: Bank, creds: Arc<MemoryCredentials>) -> Self {
-        Self::with_timing(bank, creds, ticking_timing()).await
+        Self::with_timing(bank, creds_with(TOKEN, Some(JAR)), ticking_timing()).await
     }
 
     async fn with_timing(
@@ -410,11 +401,6 @@ impl Harness {
         self.poll_now().await;
         let next = self.next().await.expect("the later arrival");
         assert_eq!(next.donation_id, LATER_ARRIVAL_ID);
-    }
-
-    pub(crate) async fn outlast_several_ticks() {
-        let reference = Self::ticking(Bank::new(&[JAR])).await;
-        reference.wait_for_statement_calls(REFERENCE_POLLS).await;
     }
 
     pub(crate) async fn wait_for(&self, what: &str, probe: impl Fn(&PollStatus) -> bool) {

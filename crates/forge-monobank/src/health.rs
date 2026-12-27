@@ -32,27 +32,35 @@ pub(crate) fn metrics(status: &PollStatus) -> [HealthMetric; 4] {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    mod metrics {
+        use crate::health::metrics;
+        use crate::messages::MONOBANK_MESSAGES;
+        use crate::status::PollStatus;
 
-    use super::*;
+        #[test]
+        fn ids_are_catalogued() {
+            let status = PollStatus::initial(std::time::Duration::ZERO);
 
-    #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let status = crate::status::PollStatus::initial(std::time::Duration::ZERO);
+            let uncatalogued: Vec<_> = metrics(&status)
+                .into_iter()
+                .map(|metric| metric.id)
+                .filter(|id| !MONOBANK_MESSAGES.codes.contains(id.label().code()))
+                .collect();
 
-        let ids: HashSet<_> = metrics(&status)
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
+            assert!(uncatalogued.is_empty(), "{uncatalogued:?}");
+        }
 
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::messages::MONOBANK_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
+        #[test]
+        fn ids_are_unique() {
+            let status = PollStatus::initial(std::time::Duration::ZERO);
+            let ids: Vec<_> = metrics(&status)
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
+
+            let unique: std::collections::HashSet<_> = ids.iter().collect();
+
+            assert_eq!(unique.len(), ids.len());
         }
     }
 }

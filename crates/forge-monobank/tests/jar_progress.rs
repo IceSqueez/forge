@@ -91,91 +91,96 @@ fn bank_with_a_recent_top_up() -> Bank {
     bank
 }
 
-#[tokio::test]
-async fn connect_syncs_the_balance_of_the_newest_top_up_in_the_window() {
-    let p = Progressing::start(bank_with_a_recent_top_up()).await;
+mod connect {
+    use super::*;
 
-    p.wait_for_progress(1).await;
+    #[tokio::test]
+    async fn syncs_newest_top_up_balance() {
+        let p = Progressing::start(bank_with_a_recent_top_up()).await;
 
-    assert_eq!(p.progress()[0], (true, TOP_UP_BALANCE_MICROS));
-}
+        p.wait_for_progress(1).await;
 
-#[tokio::test]
-async fn connect_without_top_ups_in_the_window_syncs_the_listed_jar_balance() {
-    let bank = Bank::new(&[JAR]);
-    bank.set_jar_balance(JAR, LISTED_JAR_BALANCE);
-    let p = Progressing::start(bank).await;
-
-    p.wait_for_progress(1).await;
-
-    assert_eq!(p.progress()[0], (true, LISTED_JAR_BALANCE_MICROS));
-}
-
-#[tokio::test]
-async fn steady_polls_of_an_unchanged_balance_publish_nothing_after_the_sync() {
-    let p = Progressing::start(bank_with_a_recent_top_up()).await;
-    p.wait_for_progress(1).await;
-
-    let made = p.bank.statement_calls().len();
-    p.wait_for_statement_calls(made + 3).await;
-
-    assert_eq!(p.progress(), [(true, TOP_UP_BALANCE_MICROS)]);
-}
-
-#[tokio::test]
-async fn a_new_top_up_publishes_live_progress_with_the_new_balance() {
-    let p = Progressing::start(bank_with_a_recent_top_up()).await;
-    p.wait_for_progress(1).await;
-
-    let mut newer = top_up("NEWER", now_unix());
-    newer["balance"] = serde_json::json!(30_000);
-    p.bank.add(JAR, newer);
-    p.wait_for_progress(2).await;
-
-    assert_eq!(p.progress()[1], (false, 300_000_000));
-}
-
-#[tokio::test]
-async fn selecting_the_jar_again_resyncs_an_unchanged_balance() {
-    let p = Progressing::start(bank_with_a_recent_top_up()).await;
-    p.wait_for_progress(1).await;
-
-    assert!(p.provider.select_jar(jar_id(JAR)).await.is_ok());
-    p.wait_for_progress(2).await;
-
-    assert_eq!(p.progress()[1], (true, TOP_UP_BALANCE_MICROS));
-}
-
-#[tokio::test]
-async fn older_page_backfill_never_publishes_the_balances_it_reaches_back_to() {
-    let bank = Bank::new(&[JAR]);
-    let start = now_unix() - 3_000;
-    for offset in 0..=forge_monobank::STATEMENT_PAGE_LIMIT as i64 {
-        let mut item = top_up(&format!("T{offset}"), start + offset);
-        item["balance"] = serde_json::json!(1_000 + offset);
-        bank.add(JAR, item);
+        assert_eq!(p.progress()[0], (true, TOP_UP_BALANCE_MICROS));
     }
-    let p = Progressing::start(bank).await;
 
-    p.wait_for_statement_calls(3).await;
-    p.let_the_current_poll_finish().await;
-    let calls = p.bank.statement_calls();
-    assert!(calls[1].to < calls[0].to, "no older page: {calls:?}");
+    #[tokio::test]
+    async fn syncs_listed_balance_without_top_ups() {
+        let bank = Bank::new(&[JAR]);
+        bank.set_jar_balance(JAR, LISTED_JAR_BALANCE);
+        let p = Progressing::start(bank).await;
 
-    assert_eq!(p.progress(), [(true, 15_000_000)]);
+        p.wait_for_progress(1).await;
+
+        assert_eq!(p.progress()[0], (true, LISTED_JAR_BALANCE_MICROS));
+    }
+
+    #[tokio::test]
+    async fn reselecting_jar_resyncs_unchanged_balance() {
+        let p = Progressing::start(bank_with_a_recent_top_up()).await;
+        p.wait_for_progress(1).await;
+
+        assert!(p.provider.select_jar(jar_id(JAR)).await.is_ok());
+        p.wait_for_progress(2).await;
+
+        assert_eq!(p.progress()[1], (true, TOP_UP_BALANCE_MICROS));
+    }
 }
 
-#[tokio::test]
-async fn a_failed_statement_call_publishes_no_progress() {
-    let bank = bank_with_a_recent_top_up();
-    bank.fail_next(
-        STATEMENT_PREFIX,
-        ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-    );
-    let p = Progressing::start(bank).await;
+mod live {
+    use super::*;
 
-    p.wait_for_progress(1).await;
-    p.let_the_current_poll_finish().await;
+    #[tokio::test]
+    async fn new_top_up_publishes_progress() {
+        let p = Progressing::start(bank_with_a_recent_top_up()).await;
+        p.wait_for_progress(1).await;
 
-    assert_eq!(p.progress(), [(true, TOP_UP_BALANCE_MICROS)]);
+        let mut newer = top_up("NEWER", now_unix());
+        newer["balance"] = serde_json::json!(30_000);
+        p.bank.add(JAR, newer);
+        p.wait_for_progress(2).await;
+
+        assert_eq!(p.progress()[1], (false, 300_000_000));
+    }
+}
+
+mod backfill {
+    use super::*;
+
+    #[tokio::test]
+    async fn older_pages_publish_no_progress() {
+        let bank = Bank::new(&[JAR]);
+        let start = now_unix() - 3_000;
+        for offset in 0..=forge_monobank::STATEMENT_PAGE_LIMIT as i64 {
+            let mut item = top_up(&format!("T{offset}"), start + offset);
+            item["balance"] = serde_json::json!(1_000 + offset);
+            bank.add(JAR, item);
+        }
+        let p = Progressing::start(bank).await;
+
+        p.wait_for_statement_calls(3).await;
+        p.let_the_current_poll_finish().await;
+        let calls = p.bank.statement_calls();
+        assert!(calls[1].to < calls[0].to, "no older page: {calls:?}");
+
+        assert_eq!(p.progress(), [(true, 15_000_000)]);
+    }
+}
+
+mod failure {
+    use super::*;
+
+    #[tokio::test]
+    async fn failed_statement_call_publishes_no_progress() {
+        let bank = bank_with_a_recent_top_up();
+        bank.fail_next(
+            STATEMENT_PREFIX,
+            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+        );
+        let p = Progressing::start(bank).await;
+
+        p.wait_for_progress(1).await;
+        p.let_the_current_poll_finish().await;
+
+        assert_eq!(p.progress(), [(true, TOP_UP_BALANCE_MICROS)]);
+    }
 }

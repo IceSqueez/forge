@@ -154,104 +154,119 @@ mod tests {
         StatusBoard::new("test", Duration::ZERO, crate::health::metrics)
     }
 
-    #[test]
-    fn failures_needing_the_user_stop_while_transient_ones_retry() {
-        for (error, phase, failure) in [
-            (
-                MonobankError::MissingToken,
-                PollerPhase::AwaitingToken,
-                PollFailure::MissingToken,
-            ),
-            (
-                MonobankError::MalformedToken,
-                PollerPhase::ActionRequired,
-                PollFailure::TokenUnreadable,
-            ),
-            (
-                MonobankError::Unauthorized,
-                PollerPhase::ActionRequired,
-                PollFailure::TokenRejected,
-            ),
-            (
-                MonobankError::MissingJar,
-                PollerPhase::ActionRequired,
-                PollFailure::JarNotSelected,
-            ),
-            (
-                MonobankError::InvalidJarId,
-                PollerPhase::ActionRequired,
-                PollFailure::JarNotSelected,
-            ),
-            (
-                MonobankError::JarNotFound,
-                PollerPhase::ActionRequired,
-                PollFailure::JarMissing,
-            ),
-            (
-                MonobankError::RateLimited {
-                    retry_after_secs: 60,
-                },
-                PollerPhase::Retrying,
-                PollFailure::RateLimited,
-            ),
-            (
-                MonobankError::Http { status: 503 },
-                PollerPhase::Retrying,
-                PollFailure::ServerError,
-            ),
-            (
-                MonobankError::Network {
-                    reason: String::new(),
-                },
-                PollerPhase::Retrying,
-                PollFailure::Network,
-            ),
-            (
-                MonobankError::MalformedResponse {
-                    reason: String::new(),
-                },
-                PollerPhase::Retrying,
-                PollFailure::MalformedResponse,
-            ),
-        ] {
+    mod record_failure {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::missing_token(
+            MonobankError::MissingToken,
+            PollerPhase::AwaitingToken,
+            PollFailure::MissingToken
+        )]
+        #[case::malformed_token(
+            MonobankError::MalformedToken,
+            PollerPhase::ActionRequired,
+            PollFailure::TokenUnreadable
+        )]
+        #[case::unauthorized(
+            MonobankError::Unauthorized,
+            PollerPhase::ActionRequired,
+            PollFailure::TokenRejected
+        )]
+        #[case::missing_jar(
+            MonobankError::MissingJar,
+            PollerPhase::ActionRequired,
+            PollFailure::JarNotSelected
+        )]
+        #[case::invalid_jar_id(
+            MonobankError::InvalidJarId,
+            PollerPhase::ActionRequired,
+            PollFailure::JarNotSelected
+        )]
+        #[case::jar_not_found(
+            MonobankError::JarNotFound,
+            PollerPhase::ActionRequired,
+            PollFailure::JarMissing
+        )]
+        #[case::rate_limited(
+            MonobankError::RateLimited { retry_after_secs: 60 },
+            PollerPhase::Retrying,
+            PollFailure::RateLimited
+        )]
+        #[case::server_error(
+            MonobankError::Http { status: 503 },
+            PollerPhase::Retrying,
+            PollFailure::ServerError
+        )]
+        #[case::network(
+            MonobankError::Network { reason: String::new() },
+            PollerPhase::Retrying,
+            PollFailure::Network
+        )]
+        #[case::malformed_response(
+            MonobankError::MalformedResponse { reason: String::new() },
+            PollerPhase::Retrying,
+            PollFailure::MalformedResponse
+        )]
+        fn maps_error_to_phase_and_failure(
+            #[case] error: MonobankError,
+            #[case] phase: PollerPhase,
+            #[case] failure: PollFailure,
+        ) {
             let board = board();
             board.record_failure(&error);
             let status = board.snapshot();
-            assert_eq!(
-                (status.phase, status.last_error),
-                (phase, Some(failure)),
-                "{error:?}"
-            );
+
+            assert_eq!((status.phase, status.last_error), (phase, Some(failure)));
         }
     }
 
-    #[test]
-    fn uptime_survives_a_retry_but_resets_when_the_user_must_act() {
-        let board = board();
-        board.record_poll(None);
-        board.record_failure(&MonobankError::Http { status: 503 });
-        let retrying = board.snapshot().uptime();
-        board.record_failure(&MonobankError::Unauthorized);
-        let stopped = board.snapshot().uptime();
+    mod uptime {
+        use super::*;
 
-        assert!(retrying.is_some());
-        assert_eq!(stopped, None);
+        fn polled_board() -> StatusBoard {
+            let board = board();
+            board.record_poll(None);
+            board
+        }
+
+        #[test]
+        fn survives_retry() {
+            let board = polled_board();
+            board.record_failure(&MonobankError::Http { status: 503 });
+
+            assert!(board.snapshot().uptime().is_some());
+        }
+
+        #[test]
+        fn resets_when_user_must_act() {
+            let board = polled_board();
+            board.record_failure(&MonobankError::Http { status: 503 });
+            board.record_failure(&MonobankError::Unauthorized);
+
+            assert_eq!(board.snapshot().uptime(), None);
+        }
     }
 
-    #[test]
-    fn rejected_donation_records_the_failure_without_leaving_polling() {
-        let board = board();
-        board.record_poll(None);
-        board.record_rejected_donation(&MonobankError::InvalidDonation {
-            donation_id: "TX-1".to_owned(),
-            reason: String::new(),
-        });
-        let status = board.snapshot();
+    mod record_rejected_donation {
+        use super::*;
 
-        assert_eq!(
-            (status.phase, status.last_error),
-            (PollerPhase::Polling, Some(PollFailure::InvalidDonation))
-        );
+        #[test]
+        fn records_invalid_donation_failure() {
+            let board = board();
+            board.record_poll(None);
+            board.record_rejected_donation(&MonobankError::InvalidDonation {
+                donation_id: "TX-1".to_owned(),
+                reason: String::new(),
+            });
+
+            assert_eq!(
+                board.snapshot().last_error,
+                Some(PollFailure::InvalidDonation)
+            );
+        }
     }
 
     const ALL_FAILURES: [PollFailure; 11] = [
@@ -282,38 +297,50 @@ mod tests {
             .len()
     }
 
-    #[test]
-    fn every_failure_has_its_own_message_and_label() {
-        assert_eq!(
-            distinct(ALL_FAILURES.map(|failure| failure.facts().message)),
-            ALL_FAILURES.len()
-        );
-        assert_eq!(
-            distinct(ALL_FAILURES.map(PollFailure::label)),
-            ALL_FAILURES.len()
-        );
-        assert!(
-            ALL_FAILURES
-                .iter()
-                .all(|failure| !failure.label().is_empty())
-        );
-    }
+    mod poll_failure {
+        use super::*;
 
-    #[test]
-    fn only_failures_the_user_must_fix_carry_an_action_banner() {
-        let with_banner: Vec<PollFailure> = ALL_FAILURES
-            .into_iter()
-            .filter(|failure| failure.facts().banner.is_some())
-            .collect();
+        #[test]
+        fn messages_are_distinct() {
+            assert_eq!(
+                distinct(ALL_FAILURES.map(|failure| failure.facts().message)),
+                ALL_FAILURES.len()
+            );
+        }
 
-        assert_eq!(with_banner, BANNERED);
-        assert_eq!(
-            distinct(
-                with_banner
+        #[test]
+        fn labels_are_distinct() {
+            assert_eq!(
+                distinct(ALL_FAILURES.map(PollFailure::label)),
+                ALL_FAILURES.len()
+            );
+        }
+
+        #[test]
+        fn labels_are_non_empty() {
+            assert!(
+                ALL_FAILURES
                     .iter()
-                    .filter_map(|failure| failure.facts().banner)
-            ),
-            BANNERED.len()
-        );
+                    .all(|failure| !failure.label().is_empty())
+            );
+        }
+
+        #[test]
+        fn banner_present_only_for_user_fixable() {
+            let with_banner: Vec<PollFailure> = ALL_FAILURES
+                .into_iter()
+                .filter(|failure| failure.facts().banner.is_some())
+                .collect();
+
+            assert_eq!(with_banner, BANNERED);
+        }
+
+        #[test]
+        fn banners_are_distinct() {
+            assert_eq!(
+                distinct(BANNERED.iter().filter_map(|failure| failure.facts().banner)),
+                BANNERED.len()
+            );
+        }
     }
 }

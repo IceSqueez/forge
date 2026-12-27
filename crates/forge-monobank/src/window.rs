@@ -115,127 +115,138 @@ mod tests {
         coverage
     }
 
-    #[test]
-    fn first_window_looks_back_over_the_history_horizon() {
-        let window = planner().next(&Coverage::default(), NOW);
-        assert_eq!(
-            window,
-            StatementWindow {
-                from_unix: NOW - HOUR,
-                to_unix: NOW,
-                origin: DonationOrigin::History,
-                advances_coverage: true,
-            }
-        );
-    }
+    mod planner {
+        use rstest::rstest;
 
-    #[test]
-    fn later_windows_are_live_and_overlap_the_covered_edge() {
-        let window = planner().next(&covered_until(NOW - 60), NOW);
-        assert_eq!(
-            (window.from_unix, window.to_unix, window.origin),
-            (NOW - 60 - 300, NOW, DonationOrigin::Live)
-        );
-    }
+        use super::*;
 
-    #[test]
-    fn window_never_spans_more_than_the_bank_allows() {
-        let second = Duration::from_secs(1);
-        let longest = Duration::from_secs(LONGEST_WINDOW_SECS.unsigned_abs());
-        for (lookback, from) in [
-            (longest - second, NOW - LONGEST_WINDOW_SECS + 1),
-            (longest, NOW - LONGEST_WINDOW_SECS),
-            (longest + second, NOW - LONGEST_WINDOW_SECS),
-            (Duration::from_secs(40 * 86_400), NOW - LONGEST_WINDOW_SECS),
-            (Duration::MAX, NOW - LONGEST_WINDOW_SECS),
-        ] {
+        #[test]
+        fn first_window_looks_back_over_history_horizon() {
+            let window = planner().next(&Coverage::default(), NOW);
+            assert_eq!(
+                window,
+                StatementWindow {
+                    from_unix: NOW - HOUR,
+                    to_unix: NOW,
+                    origin: DonationOrigin::History,
+                    advances_coverage: true,
+                }
+            );
+        }
+
+        #[test]
+        fn later_window_is_live_overlapping_covered_edge() {
+            let window = planner().next(&covered_until(NOW - 60), NOW);
+            assert_eq!(
+                (window.from_unix, window.to_unix, window.origin),
+                (NOW - 60 - 300, NOW, DonationOrigin::Live)
+            );
+        }
+
+        fn longest() -> Duration {
+            Duration::from_secs(LONGEST_WINDOW_SECS.unsigned_abs())
+        }
+
+        #[rstest]
+        #[case::just_under_cap(longest() - Duration::from_secs(1), NOW - LONGEST_WINDOW_SECS + 1)]
+        #[case::at_cap(longest(), NOW - LONGEST_WINDOW_SECS)]
+        #[case::just_over_cap(longest() + Duration::from_secs(1), NOW - LONGEST_WINDOW_SECS)]
+        #[case::forty_days(Duration::from_secs(40 * 86_400), NOW - LONGEST_WINDOW_SECS)]
+        #[case::duration_max(Duration::MAX, NOW - LONGEST_WINDOW_SECS)]
+        fn window_span_is_capped(#[case] lookback: Duration, #[case] from: i64) {
             let planner = WindowPlanner {
                 history_lookback: lookback,
                 ..planner()
             };
+            assert_eq!(planner.next(&Coverage::default(), NOW).from_unix, from);
+        }
+
+        #[test]
+        fn live_window_after_long_idle_is_capped() {
+            let window = planner().next(&covered_until(NOW - 40 * DAY), NOW);
+            assert_eq!(window.from_unix, NOW - LONGEST_WINDOW_SECS);
+        }
+
+        #[test]
+        fn covered_edge_ahead_of_clock_yields_empty_window() {
+            let window = planner().next(&covered_until(NOW + HOUR), NOW);
+            assert_eq!((window.from_unix, window.to_unix), (NOW, NOW));
+        }
+
+        #[test]
+        fn full_page_schedules_older_remainder() {
+            let planner = planner();
+            let mut coverage = Coverage::default();
+            let first = planner.next(&coverage, NOW);
+            coverage.record(first, STATEMENT_PAGE_LIMIT, Some(NOW - 600));
+
             assert_eq!(
-                planner.next(&Coverage::default(), NOW).from_unix,
-                from,
-                "{lookback:?}"
+                planner.next(&coverage, NOW + 60),
+                StatementWindow {
+                    from_unix: first.from_unix,
+                    to_unix: NOW - 600,
+                    origin: DonationOrigin::History,
+                    advances_coverage: false,
+                }
             );
         }
-    }
 
-    #[test]
-    fn live_window_after_a_long_idle_is_clamped_to_the_longest_window() {
-        let window = planner().next(&covered_until(NOW - 40 * DAY), NOW);
-        assert_eq!(window.from_unix, NOW - LONGEST_WINDOW_SECS);
-    }
+        #[test]
+        fn short_page_schedules_no_older_page() {
+            let planner = planner();
+            let mut coverage = Coverage::default();
+            let first = planner.next(&coverage, NOW);
+            coverage.record(first, STATEMENT_PAGE_LIMIT - 1, Some(NOW - 600));
 
-    #[test]
-    fn covered_edge_ahead_of_the_clock_never_yields_an_inverted_window() {
-        let window = planner().next(&covered_until(NOW + HOUR), NOW);
-        assert_eq!((window.from_unix, window.to_unix), (NOW, NOW));
-    }
+            assert_eq!(
+                planner.next(&coverage, NOW + 60).origin,
+                DonationOrigin::Live
+            );
+        }
 
-    #[test]
-    fn full_page_schedules_the_older_remainder_ending_at_its_oldest_item() {
-        let planner = planner();
-        let mut coverage = Coverage::default();
-        let first = planner.next(&coverage, NOW);
-        coverage.record(first, STATEMENT_PAGE_LIMIT, Some(NOW - 600));
-
-        assert_eq!(
-            planner.next(&coverage, NOW + 60),
-            StatementWindow {
-                from_unix: first.from_unix,
-                to_unix: NOW - 600,
-                origin: DonationOrigin::History,
-                advances_coverage: false,
-            }
-        );
-    }
-
-    #[test]
-    fn page_below_the_limit_schedules_no_older_page() {
-        let planner = planner();
-        let mut coverage = Coverage::default();
-        let first = planner.next(&coverage, NOW);
-        coverage.record(first, STATEMENT_PAGE_LIMIT - 1, Some(NOW - 600));
-
-        assert_eq!(
-            planner.next(&coverage, NOW + 60).origin,
-            DonationOrigin::Live
-        );
-    }
-
-    #[test]
-    fn full_page_whose_oldest_item_sits_on_a_window_edge_stops_paging() {
-        let planner = planner();
-        for oldest in [NOW - HOUR, NOW] {
+        #[rstest]
+        #[case::lower_edge(NOW - HOUR)]
+        #[case::upper_edge(NOW)]
+        fn full_page_on_window_edge_stops_paging(#[case] oldest: i64) {
+            let planner = planner();
             let mut coverage = Coverage::default();
             let first = planner.next(&coverage, NOW);
             coverage.record(first, STATEMENT_PAGE_LIMIT, Some(oldest));
-            assert!(
-                planner.next(&coverage, NOW + 60).advances_coverage,
-                "oldest {oldest}"
+
+            assert!(planner.next(&coverage, NOW + 60).advances_coverage);
+        }
+
+        fn backfill(planner: &WindowPlanner) -> (Coverage, StatementWindow, Vec<i64>) {
+            let mut coverage = Coverage::default();
+            let mut window = planner.next(&coverage, NOW);
+            let mut uppers = vec![window.to_unix];
+            for oldest in [NOW - 600, NOW - 1_200, NOW - 1_800] {
+                coverage.record(window, STATEMENT_PAGE_LIMIT, Some(oldest));
+                window = planner.next(&coverage, NOW + 60);
+                uppers.push(window.to_unix);
+            }
+            (coverage, window, uppers)
+        }
+
+        #[test]
+        fn backfill_lowers_upper_bound_each_page() {
+            let (_, _, uppers) = backfill(&planner());
+
+            assert_eq!(uppers, [NOW, NOW - 600, NOW - 1_200, NOW - 1_800]);
+        }
+
+        #[test]
+        fn backfill_end_resumes_live_from_covered_edge() {
+            let planner = planner();
+            let (mut coverage, window, _) = backfill(&planner);
+            coverage.record(window, 10, Some(NOW - 3_000));
+
+            let resumed = planner.next(&coverage, NOW + 120);
+
+            assert_eq!(
+                (resumed.from_unix, resumed.origin),
+                (NOW - 300, DonationOrigin::Live)
             );
         }
-    }
-
-    #[test]
-    fn backfill_pages_strictly_lower_the_upper_bound_then_resume_live_from_the_covered_edge() {
-        let planner = planner();
-        let mut coverage = Coverage::default();
-        let mut window = planner.next(&coverage, NOW);
-        let mut uppers = vec![window.to_unix];
-        for oldest in [NOW - 600, NOW - 1_200, NOW - 1_800] {
-            coverage.record(window, STATEMENT_PAGE_LIMIT, Some(oldest));
-            window = planner.next(&coverage, NOW + 60);
-            uppers.push(window.to_unix);
-        }
-        coverage.record(window, 10, Some(NOW - 3_000));
-        let resumed = planner.next(&coverage, NOW + 120);
-
-        assert_eq!(uppers, [NOW, NOW - 600, NOW - 1_200, NOW - 1_800]);
-        assert_eq!(
-            (resumed.from_unix, resumed.origin),
-            (NOW - 300, DonationOrigin::Live)
-        );
     }
 }

@@ -176,142 +176,169 @@ mod tests {
         }
     }
 
-    #[test]
-    fn newest_balance_reads_the_item_with_the_latest_time_whatever_the_listing_order() {
-        let items = [
-            item(100, 1_000),
-            item(300, 3_000),
-            json!({ "balance": 9_000, "currencyCode": UAH }),
-            item(200, 2_000),
-        ];
+    mod newest_balance {
+        use rstest::rstest;
 
-        assert_eq!(newest_balance(&items), Some(uah(3_000)));
+        use super::*;
+
+        #[test]
+        fn reads_latest_time_regardless_of_order() {
+            let items = [
+                item(100, 1_000),
+                item(300, 3_000),
+                json!({ "balance": 9_000, "currencyCode": UAH }),
+                item(200, 2_000),
+            ];
+
+            assert_eq!(newest_balance(&items), Some(uah(3_000)));
+        }
+
+        #[test]
+        fn time_tie_takes_first_listed() {
+            let items = [item(300, 1_000), item(300, 2_000), item(100, 5_000)];
+
+            assert_eq!(newest_balance(&items), Some(uah(1_000)));
+        }
+
+        #[test]
+        fn reads_minor_units_in_item_currency() {
+            let items = [json!({ "time": 1, "balance": 1_234, "currencyCode": USD })];
+
+            assert_eq!(newest_balance(&items), Some(money(USD, 1_234)));
+        }
+
+        #[rstest]
+        #[case::missing_balance(json!({ "time": 200, "currencyCode": UAH }))]
+        #[case::negative_balance(json!({ "time": 200, "balance": -1, "currencyCode": UAH }))]
+        #[case::string_balance(json!({ "time": 200, "balance": "5000", "currencyCode": UAH }))]
+        #[case::unknown_currency(json!({ "time": 200, "balance": 5_000, "currencyCode": 643 }))]
+        #[case::missing_currency(json!({ "time": 200, "balance": 5_000 }))]
+        fn is_none_when_newest_balance_unusable(#[case] newest: Value) {
+            assert_eq!(newest_balance(&[newest, item(100, 5_000)]), None);
+        }
+
+        #[test]
+        fn is_none_for_empty_items() {
+            assert_eq!(newest_balance(&[]), None);
+        }
     }
 
-    #[test]
-    fn newest_balance_on_a_time_tie_takes_the_first_listed_item() {
-        let items = [item(300, 1_000), item(300, 2_000), item(100, 5_000)];
+    mod tracker {
+        use rstest::rstest;
 
-        assert_eq!(newest_balance(&items), Some(uah(1_000)));
-    }
+        use super::*;
 
-    #[test]
-    fn newest_balance_is_read_in_minor_units_of_the_item_currency() {
-        let items = [json!({ "time": 1, "balance": 1_234, "currencyCode": USD })];
+        fn synced_at(minor_units: u64) -> JarProgressTracker {
+            let mut tracker = connected(None);
+            tracker.observe(Some(uah(minor_units))).unwrap();
+            tracker
+        }
 
-        assert_eq!(newest_balance(&items), Some(money(USD, 1_234)));
-    }
+        #[test]
+        fn publishes_nothing_before_connect() {
+            let mut tracker = JarProgressTracker::default();
 
-    #[test]
-    fn newest_balance_is_absent_when_the_newest_item_carries_no_usable_balance() {
-        let older = item(100, 5_000);
-        for newest in [
-            json!({ "time": 200, "currencyCode": UAH }),
-            json!({ "time": 200, "balance": -1, "currencyCode": UAH }),
-            json!({ "time": 200, "balance": "5000", "currencyCode": UAH }),
-            json!({ "time": 200, "balance": 5_000, "currencyCode": 643 }),
-            json!({ "time": 200, "balance": 5_000 }),
-        ] {
+            assert_eq!(tracker.observe(Some(uah(5_000))), None);
+        }
+
+        #[test]
+        fn first_observation_syncs_newest_balance() {
+            let mut tracker = connected(Some(uah(1)));
+
+            let first = tracker.observe(Some(uah(5_000))).unwrap();
+
             assert_eq!(
-                newest_balance(&[newest.clone(), older.clone()]),
-                None,
-                "{newest}"
+                (first.is_synced, first.balance(), first.goal()),
+                (true, uah(5_000), Some(uah(100_000)))
             );
         }
-        assert_eq!(newest_balance(&[]), None);
-    }
 
-    #[test]
-    fn tracker_publishes_nothing_before_a_jar_is_connected() {
-        let mut tracker = JarProgressTracker::default();
+        #[test]
+        fn first_observation_without_items_syncs_listed_balance() {
+            let mut tracker = connected(Some(uah(4_200)));
 
-        assert_eq!(tracker.observe(Some(uah(5_000))), None);
-    }
+            let first = tracker.observe(None).unwrap();
 
-    #[test]
-    fn first_observation_after_connect_is_a_sync_with_the_newest_balance() {
-        let mut tracker = connected(Some(uah(1)));
+            assert_eq!((first.is_synced, first.balance()), (true, uah(4_200)));
+        }
 
-        let first = tracker.observe(Some(uah(5_000))).unwrap();
+        #[test]
+        fn sync_stays_pending_without_any_balance() {
+            let mut tracker = connected(None);
 
-        assert_eq!(
-            (first.is_synced, first.balance(), first.goal()),
-            (true, uah(5_000), Some(uah(100_000)))
-        );
-    }
+            assert_eq!(tracker.observe(None), None);
+        }
 
-    #[test]
-    fn first_observation_without_window_items_syncs_the_listed_jar_balance() {
-        let mut tracker = connected(Some(uah(4_200)));
+        #[test]
+        fn pending_sync_completes_on_later_balance() {
+            let mut tracker = connected(None);
+            tracker.observe(None);
 
-        let first = tracker.observe(None).unwrap();
+            assert!(tracker.observe(Some(uah(700))).unwrap().is_synced);
+        }
 
-        assert_eq!((first.is_synced, first.balance()), (true, uah(4_200)));
-    }
+        #[rstest]
+        #[case::unchanged_balance(Some(uah(5_000)))]
+        #[case::missing_balance(None)]
+        fn publishes_nothing_after_sync(#[case] later: Option<MoneyAmount>) {
+            let mut tracker = synced_at(5_000);
 
-    #[test]
-    fn first_observation_with_no_balance_anywhere_keeps_the_sync_pending() {
-        let mut tracker = connected(None);
+            assert_eq!(tracker.observe(later), None);
+        }
 
-        assert_eq!(tracker.observe(None), None);
-        assert!(tracker.observe(Some(uah(700))).unwrap().is_synced);
-    }
+        #[test]
+        fn unchanged_balance_after_missing_one_publishes_nothing() {
+            let mut tracker = synced_at(5_000);
+            tracker.observe(None);
 
-    #[test]
-    fn an_unchanged_or_missing_balance_after_the_sync_never_publishes() {
-        let mut tracker = connected(None);
-        tracker.observe(Some(uah(5_000))).unwrap();
+            assert_eq!(tracker.observe(Some(uah(5_000))), None);
+        }
 
-        for later in [Some(uah(5_000)), None, Some(uah(5_000))] {
-            assert_eq!(tracker.observe(later.clone()), None, "{later:?}");
+        #[test]
+        fn changed_balance_publishes_live_progress() {
+            let mut tracker = synced_at(5_000);
+
+            let changed = tracker.observe(Some(uah(4_000))).unwrap();
+
+            assert_eq!((changed.is_synced, changed.balance()), (false, uah(4_000)));
+        }
+
+        #[test]
+        fn reconnect_resyncs_unchanged_balance() {
+            let mut tracker = synced_at(5_000);
+
+            tracker.connected(jar(None));
+            let resynced = tracker.observe(Some(uah(5_000))).unwrap();
+
+            assert_eq!((resynced.is_synced, resynced.balance()), (true, uah(5_000)));
+        }
+
+        #[test]
+        fn goal_in_other_currency_is_dropped() {
+            let mut tracker = connected(None);
+
+            let first = tracker.observe(Some(money(USD, 5_000))).unwrap();
+
+            assert_eq!((first.goal(), first.percent()), (None, 0.0));
         }
     }
 
-    #[test]
-    fn a_changed_balance_after_the_sync_publishes_live_progress() {
-        let mut tracker = connected(None);
-        tracker.observe(Some(uah(5_000))).unwrap();
+    mod percent {
+        use rstest::rstest;
 
-        let changed = tracker.observe(Some(uah(4_000))).unwrap();
+        use super::*;
 
-        assert_eq!((changed.is_synced, changed.balance()), (false, uah(4_000)));
-    }
-
-    #[test]
-    fn a_new_session_forces_a_fresh_sync_of_an_unchanged_balance() {
-        let mut tracker = connected(None);
-        tracker.observe(Some(uah(5_000))).unwrap();
-
-        tracker.connected(jar(None));
-        let resynced = tracker.observe(Some(uah(5_000))).unwrap();
-
-        assert_eq!((resynced.is_synced, resynced.balance()), (true, uah(5_000)));
-    }
-
-    #[test]
-    fn a_goal_in_another_currency_than_the_balance_is_left_out() {
-        let mut tracker = connected(None);
-
-        let first = tracker.observe(Some(money(USD, 5_000))).unwrap();
-
-        assert_eq!((first.goal(), first.percent()), (None, 0.0));
-    }
-
-    #[test]
-    fn percent_is_the_balance_share_of_the_goal_and_zero_without_a_goal() {
-        for (balance, goal, expected) in [
-            (25_000_000, Some(100_000_000), 25.0),
-            (100_000_000, Some(100_000_000), 100.0),
-            (150_000_000, Some(100_000_000), 150.0),
-            (0, Some(100_000_000), 0.0),
-            (25_000_000, None, 0.0),
-            (25_000_000, Some(0), 0.0),
-        ] {
+        #[rstest]
+        #[case::quarter(25_000_000, Some(100_000_000), 25.0)]
+        #[case::full(100_000_000, Some(100_000_000), 100.0)]
+        #[case::over_goal(150_000_000, Some(100_000_000), 150.0)]
+        #[case::empty_balance(0, Some(100_000_000), 0.0)]
+        #[case::no_goal_is_zero(25_000_000, None, 0.0)]
+        #[case::zero_goal_is_zero(25_000_000, Some(0), 0.0)]
+        fn of_goal(#[case] balance: u64, #[case] goal: Option<u64>, #[case] expected: f64) {
             let percent = progress(balance, goal).percent();
-            assert!(
-                (percent - expected).abs() < 1e-9,
-                "{balance} of {goal:?}: {percent}"
-            );
+
+            assert!((percent - expected).abs() < 1e-9, "{percent}");
         }
     }
 }

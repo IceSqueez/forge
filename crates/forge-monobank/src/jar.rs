@@ -158,106 +158,108 @@ mod tests {
         MonobankJar::from_wire(serde_json::from_value::<JarWire>(raw).unwrap())
     }
 
-    #[test]
-    fn jar_id_accepts_path_safe_identifiers_and_trims_them() {
-        for (raw, id) in [
-            ("jar-AbC_123", "jar-AbC_123"),
-            ("  abc123 \n", "abc123"),
-            ("A", "A"),
-        ] {
+    mod jar_id {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::mixed_chars("jar-AbC_123", "jar-AbC_123")]
+        #[case::padded_is_trimmed("  abc123 \n", "abc123")]
+        #[case::single_char("A", "A")]
+        fn parses_path_safe_id(#[case] raw: &str, #[case] expected: &str) {
             assert_eq!(
                 JarId::parse(raw).ok().as_ref().map(JarId::as_str),
-                Some(id),
-                "raw {raw:?}"
+                Some(expected)
             );
         }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::slash_inside("a/b")]
+        #[case::slash_only("/")]
+        #[case::parent("..")]
+        #[case::parent_prefix("../x")]
+        #[case::inner_space("a b")]
+        #[case::encoded_slash("a%2Fb")]
+        #[case::query("a?b")]
+        #[case::fragment("a#b")]
+        #[case::dot("a.b")]
+        #[case::non_ascii("банка")]
+        #[case::backslash("a\\b")]
+        fn rejects_path_unsafe_id(#[case] raw: &str) {
+            assert!(matches!(
+                JarId::parse(raw),
+                Err(MonobankError::InvalidJarId)
+            ));
+        }
     }
 
-    #[test]
-    fn jar_id_rejects_anything_that_could_escape_the_statement_path() {
-        for raw in [
-            "",
-            "   ",
-            "a/b",
-            "/",
-            "..",
-            "../x",
-            "a b",
-            "a%2Fb",
-            "a?b",
-            "a#b",
-            "a.b",
-            "банка",
-            "a\\b",
-        ] {
-            assert!(
-                matches!(JarId::parse(raw), Err(MonobankError::InvalidJarId)),
-                "raw {raw:?}"
+    mod from_wire {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn drops_jar_with_unsafe_id() {
+            assert_eq!(jar(json!({ "id": "../personal" })), None);
+        }
+
+        #[test]
+        fn goal_reads_minor_units_in_jar_currency() {
+            let jar = jar(json!({})).unwrap();
+            assert_eq!(
+                jar.goal
+                    .map(|goal| (goal.micros(), goal.currency().as_str().to_owned())),
+                Some((10_000_000_000, "UAH".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn jar_with_an_unsafe_id_is_dropped_from_the_listing() {
-        assert_eq!(jar(json!({ "id": "../personal" })), None);
-    }
-
-    #[test]
-    fn jar_goal_is_read_in_minor_units_of_the_jar_currency() {
-        let jar = jar(json!({})).unwrap();
-        assert_eq!(
-            jar.goal
-                .map(|goal| (goal.micros(), goal.currency().as_str().to_owned())),
-            Some((10_000_000_000, "UAH".to_owned()))
-        );
-    }
-
-    #[test]
-    fn jar_without_a_positive_goal_or_known_currency_has_no_goal() {
-        for overrides in [
-            json!({ "goal": 0 }),
-            json!({ "goal": -5 }),
-            json!({ "goal": null }),
-            json!({ "currencyCode": 643 }),
-            json!({ "currencyCode": null }),
-        ] {
-            assert_eq!(jar(overrides.clone()).unwrap().goal, None, "{overrides}");
+        #[rstest]
+        #[case::zero_goal(json!({ "goal": 0 }))]
+        #[case::negative_goal(json!({ "goal": -5 }))]
+        #[case::null_goal(json!({ "goal": null }))]
+        #[case::unknown_currency(json!({ "currencyCode": 643 }))]
+        #[case::null_currency(json!({ "currencyCode": null }))]
+        fn goal_is_none(#[case] overrides: Value) {
+            assert_eq!(jar(overrides).unwrap().goal, None);
         }
-    }
 
-    #[test]
-    fn jar_balance_is_read_in_minor_units_and_an_empty_jar_keeps_a_zero_balance() {
-        for (balance, micros) in [(2_500, 25_000_000), (0, 0)] {
+        #[rstest]
+        #[case::funded(2_500, 25_000_000)]
+        #[case::empty_is_zero(0, 0)]
+        fn balance_reads_minor_units(#[case] balance: i64, #[case] micros: u64) {
             let jar = jar(json!({ "balance": balance })).unwrap();
             assert_eq!(
                 jar.balance
                     .map(|balance| (balance.micros(), balance.currency().as_str().to_owned())),
-                Some((micros, "UAH".to_owned())),
-                "balance {balance}"
+                Some((micros, "UAH".to_owned()))
             );
         }
-    }
 
-    #[test]
-    fn jar_without_a_usable_balance_or_known_currency_has_no_balance() {
-        for overrides in [
-            json!({ "balance": -1 }),
-            json!({ "balance": null }),
-            json!({ "currencyCode": 643 }),
-        ] {
-            assert_eq!(jar(overrides.clone()).unwrap().balance, None, "{overrides}");
+        #[rstest]
+        #[case::negative_balance(json!({ "balance": -1 }))]
+        #[case::null_balance(json!({ "balance": null }))]
+        #[case::unknown_currency(json!({ "currencyCode": 643 }))]
+        fn balance_is_none(#[case] overrides: Value) {
+            assert_eq!(jar(overrides).unwrap().balance, None);
         }
-    }
 
-    #[test]
-    fn jar_with_an_unknown_currency_is_listed_without_a_currency() {
-        let jar = jar(json!({ "currencyCode": 643 })).unwrap();
-        assert_eq!((jar.id.as_str(), jar.currency), ("jar-AbC_123", None));
-    }
+        #[test]
+        fn unknown_currency_keeps_jar_without_currency() {
+            let jar = jar(json!({ "currencyCode": 643 })).unwrap();
+            assert_eq!((jar.id.as_str(), jar.currency), ("jar-AbC_123", None));
+        }
 
-    #[test]
-    fn blank_title_and_send_id_are_absent() {
-        let jar = jar(json!({ "title": "   ", "sendId": " " })).unwrap();
-        assert_eq!((jar.title, jar.send_id), (None, None));
+        #[test]
+        fn blank_title_is_none() {
+            assert_eq!(jar(json!({ "title": "   " })).unwrap().title, None);
+        }
+
+        #[test]
+        fn blank_send_id_is_none() {
+            assert_eq!(jar(json!({ "sendId": " " })).unwrap().send_id, None);
+        }
     }
 }

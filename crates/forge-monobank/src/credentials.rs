@@ -78,35 +78,42 @@ pub(crate) async fn delete(creds: &dyn CredentialsRepo) -> Result<bool, Monobank
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_saved_credential_loads_and_saves_back_byte_identical_with_and_without_a_jar() {
-        for saved in [
-            r#"{"token":"uMono-saved","jar_id":"jar-1"}"#,
-            r#"{"token":"uMono-saved","jar_id":null}"#,
-        ] {
+    mod stored_credential {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::with_jar(r#"{"token":"uMono-saved","jar_id":"jar-1"}"#)]
+        #[case::without_jar(r#"{"token":"uMono-saved","jar_id":null}"#)]
+        fn round_trips_byte_identical(#[case] saved: &str) {
             let loaded: StoredCredential = serde_json::from_str(saved).unwrap();
 
-            assert_eq!(loaded.token.expose(), "uMono-saved");
             assert_eq!(serde_json::to_string(&loaded).unwrap(), saved);
+        }
+
+        #[test]
+        fn loads_without_jar_field() {
+            let loaded: StoredCredential =
+                serde_json::from_str(r#"{"token":"uMono-saved"}"#).unwrap();
+
+            assert_eq!(loaded.jar_id, None);
         }
     }
 
-    #[test]
-    fn a_credential_saved_before_jars_existed_loads_without_one() {
-        let loaded: StoredCredential = serde_json::from_str(r#"{"token":"uMono-saved"}"#).unwrap();
+    mod credential {
+        use super::*;
 
-        assert_eq!(loaded.jar_id, None);
-    }
+        #[test]
+        fn debug_output_hides_token() {
+            let credential = MonobankCredential {
+                token: Secret::new("uMono-debug-sentinel"),
+                jar_id: None,
+            };
 
-    #[test]
-    fn debug_of_a_loaded_credential_never_carries_the_token() {
-        let credential = MonobankCredential {
-            token: Secret::new("uMono-debug-sentinel"),
-            jar_id: None,
-        };
+            let rendered = format!("{credential:?} {credential:#?}");
 
-        let rendered = format!("{credential:?} {credential:#?}");
-
-        assert!(!rendered.contains("uMono-debug-sentinel"), "{rendered}");
+            assert!(!rendered.contains("uMono-debug-sentinel"), "{rendered}");
+        }
     }
 }

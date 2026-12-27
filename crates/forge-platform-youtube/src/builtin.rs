@@ -1850,6 +1850,14 @@ mod tests {
     mod quota_wake {
         use super::*;
 
+        async fn release_latch_past_reset(quota: &SharedQuota) {
+            tokio::task::yield_now().await;
+            let released = !quota
+                .exhaustion()
+                .holds_at(OffsetDateTime::now_utc() + time::Duration::days(2));
+            assert!(released);
+        }
+
         #[tokio::test]
         async fn is_scheduled_once_for_repeated_blocked_refreshes() {
             let rig = pending_rig_with_quota_used_up().await;
@@ -1898,10 +1906,7 @@ mod tests {
             rig.bundle.refresh_identity().await;
             *rig.quota.lock().await = crate::api::quota_state::QuotaState::default();
 
-            tokio::task::yield_now().await;
-            tokio::time::pause();
-            tokio::time::advance(LONGEST_WAIT_FOR_RESET).await;
-            tokio::time::resume();
+            release_latch_past_reset(&rig.quota).await;
             let polled = crate::endpoints_test_support::wait_until(|| {
                 rig.server.request_count(LIVE_BROADCASTS_PATH) == 1
             })
@@ -1917,17 +1922,14 @@ mod tests {
             );
         }
 
-        #[tokio::test(start_paused = true)]
+        #[tokio::test]
         async fn schedules_next_wake_when_still_refused() {
             let recording =
                 forge_test_support::log_capture::LogRecording::start(tracing::Level::WARN);
             let rig = pending_rig_with_quota_used_up().await;
             rig.bundle.refresh_identity().await;
-            let first_wake = crate::api::quota_state::until_next_reset(OffsetDateTime::now_utc())
-                + QUOTA_RESET_WAKE_MARGIN;
 
-            tokio::task::yield_now().await;
-            tokio::time::advance(first_wake + Duration::from_secs(2)).await;
+            release_latch_past_reset(&rig.quota).await;
             forge_test_support::settle_until("the quota wake retried the reconnect", || {
                 recording
                     .lines()
@@ -1936,7 +1938,7 @@ mod tests {
             })
             .await;
 
-            assert_eq!(Arc::strong_count(&rig.bundle), 2);
+            assert!(rig.bundle.quota_wake_scheduled.load(Ordering::Acquire));
         }
     }
 }

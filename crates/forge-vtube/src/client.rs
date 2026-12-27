@@ -1606,4 +1606,20 @@ pub(crate) mod tests {
             );
         }
     }
+
+    mod send_json_request {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_not_connected_when_disconnected() {
+            let result = VTubeClient::new_for_test("ws://127.0.0.1:8001/")
+                .send_json_request("TestRequest", serde_json::json!({}))
+                .await;
+
+            assert!(
+                matches!(result, Err(VTubeError::NotConnected)),
+                "got {result:?}"
+            );
+        }
+    }
 }

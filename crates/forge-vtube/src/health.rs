@@ -430,21 +430,4 @@ mod tests {
             assert_eq!(rx.try_recv().unwrap().new_value, no_model());
         }
     }
-
-    mod send_json_request {
-        use super::*;
-        use crate::error::VTubeError;
-
-        #[tokio::test]
-        async fn returns_not_connected_when_disconnected() {
-            let result = client()
-                .send_json_request("TestRequest", serde_json::json!({}))
-                .await;
-
-            assert!(
-                matches!(result, Err(VTubeError::NotConnected)),
-                "got {result:?}"
-            );
-        }
-    }
 }

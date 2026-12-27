@@ -347,10 +347,16 @@ mod tests {
     use crate::home_stats::HomeStats;
     use crate::test_support::{install_presentation, pump, runtime};
     use forge_components::Toasts;
+    use forge_events::SenderRole;
     use forge_events::{ChatSendFailed, ChatSendRequest, ChatSent, FailedDelivery, TypedEvent};
     use forge_integration_lifecycle::{LifecycleState, LifecycleStates};
     use forge_integration_presence::IntegrationLifecycle;
-    use forge_platform_core::SENDER_FIELD;
+    use forge_platform_core::test_support::{
+        ScriptedAccountRoles, connected_as, role_status, scripted_role,
+    };
+    use forge_platform_core::{
+        AccountRoleId, AccountRoleState, AccountRolesSnapshot, SENDER_FIELD,
+    };
     use forge_ui_base::platform_display_name;
 
     fn mount<'a>(
@@ -737,34 +743,50 @@ mod tests {
         assert!(reach.connected.is_empty());
     }
 
+    const BOT_ROLE: &str = "bot";
+
+    fn bot_roles(
+        sends_as: Option<SenderRole>,
+        state: AccountRoleState,
+    ) -> Arc<ScriptedAccountRoles> {
+        ScriptedAccountRoles::declaring([scripted_role(BOT_ROLE, sends_as)])
+            .starting_at(AccountRolesSnapshot {
+                roles: [(AccountRoleId::new(BOT_ROLE), role_status(state))]
+                    .into_iter()
+                    .collect(),
+                sender: None,
+            })
+            .shared()
+    }
+
+    fn attach_roles(
+        composer: &Entity<ChatComposer>,
+        vcx: &mut VisualTestContext,
+        roles: &Arc<ScriptedAccountRoles>,
+    ) {
+        vcx.update(|_window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_account_roles(roles.as_ref(), cx)
+            });
+        });
+    }
+
     fn attach_bot(
         composer: &Entity<ChatComposer>,
         vcx: &mut VisualTestContext,
         login: Option<&str>,
-    ) -> Entity<BotPresence> {
-        let connected = login.is_some();
-        vcx.update(|_window, cx| {
-            let presence = cx.new(|_| {
-                let mut presence = BotPresence::default();
-                presence.set_connected(connected);
-                presence
-            });
-            composer.update(cx, |composer, cx| {
-                composer.set_bot_presence(presence.clone(), cx);
-            });
-            presence
-        })
+    ) -> Arc<ScriptedAccountRoles> {
+        let roles = bot_roles(Some(SenderRole::Bot), bot_state(login));
+        attach_roles(composer, vcx, &roles);
+        roles
     }
 
-    fn set_bot(presence: &Entity<BotPresence>, vcx: &mut VisualTestContext, login: Option<&str>) {
-        let connected = login.is_some();
-        vcx.update(|_window, cx| {
-            presence.update(cx, |presence, cx| {
-                if presence.set_connected(connected) {
-                    cx.notify();
-                }
-            });
-        });
+    fn bot_state(login: Option<&str>) -> AccountRoleState {
+        login.map_or(AccountRoleState::Absent, connected_as)
+    }
+
+    fn set_bot(roles: &ScriptedAccountRoles, vcx: &mut VisualTestContext, login: Option<&str>) {
+        roles.set_status(BOT_ROLE, role_status(bot_state(login)));
         vcx.run_until_parked();
     }
 
@@ -924,5 +946,20 @@ mod tests {
         let back = sent_sender(&composer, vcx, &rt, &bus);
 
         assert_eq!((while_out, back.as_deref()), (None, Some("bot")));
+    }
+
+    #[gpui::test]
+    fn sender_follows_bot_signing_in_after_attach(cx: &mut TestAppContext) {
+        let rt = runtime();
+        let (composer, vcx) = mount(cx, &rt, &[PlatformId::Twitch.integration_id()]);
+        let bus = connected_bus(&composer, vcx);
+        let roles = attach_bot(&composer, vcx, None);
+
+        set_bot(&roles, vcx, Some("forgebot"));
+
+        assert_eq!(
+            sent_sender(&composer, vcx, &rt, &bus).as_deref(),
+            Some("streamer")
+        );
     }
 }

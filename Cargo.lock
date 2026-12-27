@@ -2549,6 +2549,7 @@ dependencies = [
  "forge-types",
  "forge-ui-base",
  "gpui",
+ "rstest",
  "serde",
  "serde_json",
  "tempfile",

@@ -5,7 +5,7 @@ use forge_events::EventPublisher;
 use forge_host::IntegrationSignOut;
 use forge_host::test_support::PlatformCredentialManagers;
 use forge_host::test_support::{SignOutRoute, SignOutRoutes, SlotRebuild};
-use forge_host::{ObsInstallSeed, VTubeInstallSeed};
+use forge_host::{ObsInstallSeed, PreConnectionPorts, VTubeInstallSeed};
 use forge_platform_core::CollectionId;
 use forge_platform_core::QuickAction;
 use forge_platform_core::{
@@ -424,7 +424,14 @@ mod quick_action_bridge {
         credentials: Arc<dyn CredentialsRepo>,
         sign_out: IntegrationSignOut,
     ) -> Entity<IntegrationDetail> {
-        open_detail_signing_in_with(cx, rt, object, credentials, sign_out, None)
+        open_detail_signing_in_with(
+            cx,
+            rt,
+            object,
+            credentials,
+            sign_out,
+            PreConnectionPorts::default(),
+        )
     }
 
     pub(super) fn open_detail_signing_in_with(
@@ -433,7 +440,7 @@ mod quick_action_bridge {
         object: BuiltinObject,
         credentials: Arc<dyn CredentialsRepo>,
         sign_out: IntegrationSignOut,
-        twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
+        pre_connection: PreConnectionPorts,
     ) -> Entity<IntegrationDetail> {
         cx.update(|cx| {
             cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy));
@@ -455,12 +462,8 @@ mod quick_action_bridge {
                     history: Arc::new(StubHistory),
                     trigger_registry: Arc::new(TriggerRegistry::new()),
                     bus: Arc::clone(&bus) as Arc<dyn EventPublisher>,
-                    twitch_slot: None,
-                    kick_slot: None,
-                    youtube_slot: None,
-                    twitch_sign_in,
-                    youtube_sign_in: None,
-                    kick_sign_in: None,
+                    slot: None,
+                    pre_connection,
                     obs_install_seed: ObsInstallSeed::new(
                         forge_obs::SwitchableObsSink::new(),
                         Default::default(),

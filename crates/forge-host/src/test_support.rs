@@ -11,6 +11,7 @@ mod idle_supervisor;
 mod logs;
 pub mod pack_fixture;
 mod platform_events;
+mod pre_connection;
 mod pumps;
 mod runtime_doubles;
 mod schedules;
@@ -69,6 +70,7 @@ pub use logs::{console_line, signal_fields};
 pub use platform_events::{
     chat_platform_triggers, twitch_permanent_ban, twitch_sender_fallback_warning, twitch_unban,
 };
+pub use pre_connection::PreConnectionStandIns;
 pub use pumps::{
     alive_tasks, paused_runtime, pump, pump_until, run_until_tasks_park, runtime,
     wait_until_worker_drains_to, worker_runtime,

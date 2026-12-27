@@ -775,7 +775,8 @@ mod tests {
     };
     use crate::test_support::{LaidOutText, shown_texts};
     use forge_components::Toasts;
-    use forge_host::test_support::LiveConnection;
+    use forge_host::test_support::{LiveConnection, PreConnectionStandIns};
+    use forge_host::{ObsInstallSeed, VTubeInstallSeed};
     use forge_integration_lifecycle::LifecycleStates;
     use forge_types::MessageCode;
 
@@ -856,14 +857,7 @@ mod tests {
             sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
             triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
             rt_handle: rt.handle().clone(),
-            obs_install_seed: ObsInstallSeed::new(
-                forge_obs::SwitchableObsSink::new(),
-                Default::default(),
-            ),
-            vtube_install_seed: VTubeInstallSeed::new(
-                forge_vtube::SwitchableVTubeSink::new(),
-                Default::default(),
-            ),
+            pre_connection: PreConnectionPorts::default(),
         };
         let view = cx.update(|cx| {
             let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
@@ -1204,14 +1198,7 @@ mod tests {
             sub_actions: Arc::new(owned_sub_actions(&[])),
             triggers: Arc::new(owned_triggers(&[])),
             rt_handle: rt.handle().clone(),
-            obs_install_seed: ObsInstallSeed::new(
-                forge_obs::SwitchableObsSink::new(),
-                Default::default(),
-            ),
-            vtube_install_seed: VTubeInstallSeed::new(
-                forge_vtube::SwitchableVTubeSink::new(),
-                Default::default(),
-            ),
+            pre_connection: PreConnectionPorts::default(),
         };
         let focus = declaration_of(&kick()).map(|declaration| declaration.category);
         assert_eq!(
@@ -1313,8 +1300,10 @@ mod tests {
                 sub_actions: Arc::new(owned_sub_actions(&[])),
                 triggers: Arc::new(owned_triggers(&[])),
                 rt_handle: rt.handle().clone(),
-                obs_install_seed,
-                vtube_install_seed,
+                pre_connection: PreConnectionStandIns::default()
+                    .connect_failures(obs(), Arc::new(obs_install_seed))
+                    .connect_failures(vtube(), Arc::new(vtube_install_seed))
+                    .ports(),
             };
             install_presentation(cx);
             let states = LifecycleStates::from(running.map(|id| (id, LifecycleState::Running)));

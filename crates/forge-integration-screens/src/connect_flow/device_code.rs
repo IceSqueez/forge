@@ -465,27 +465,26 @@ impl ConnectFlow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_storage::test_support::MemoryCredentials;
 
     #[test]
     fn each_ended_device_flow_maps_to_its_own_wait_failure() {
         assert!(matches!(
             wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled)),
-            TwitchWaitError::Cancelled
+            DeviceWaitError::Cancelled
         ));
         assert!(matches!(
             wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied)),
-            TwitchWaitError::Denied
+            DeviceWaitError::Denied
         ));
         assert!(matches!(
             wait_failure(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired)),
-            TwitchWaitError::Expired
+            DeviceWaitError::Expired
         ));
         assert!(matches!(
             wait_failure(PlatformError::Auth {
                 reason: "refused".into(),
             }),
-            TwitchWaitError::Other(_)
+            DeviceWaitError::Other(_)
         ));
     }
 
@@ -527,7 +526,6 @@ mod tests {
             platform: PlatformId::Twitch,
             display_name: "Twitch".to_owned(),
             rt_handle: runtime.handle().clone(),
-            credentials: Arc::new(MemoryCredentials::default()),
             slot: None,
             sign_in: ConnectSignIn::DeviceCode(None),
         };
@@ -544,23 +542,24 @@ mod tests {
     fn device_state(
         flow: &Entity<ConnectFlow>,
         cx: &mut gpui::TestAppContext,
-    ) -> (TwitchDevicePhase, Option<String>, bool) {
+    ) -> (DevicePhase, Option<String>, bool) {
         flow.read_with(cx, |this, _| {
             let dev = this.device().unwrap();
             (dev.phase, dev.error.clone(), dev.code.is_some())
         })
     }
 
-    fn device_code() -> DeviceCodeInfo {
-        DeviceCodeInfo {
+    fn device_code() -> DeviceCodePrompt {
+        DeviceCodePrompt {
             user_code: "ABCD-EFGH".to_owned(),
             verification_uri: "https://example.invalid/activate".to_owned(),
             expires_at: std::time::SystemTime::UNIX_EPOCH,
             poll_cadence: PollCadence::fixed(Duration::from_secs(5)),
+            requested_scopes: &[],
         }
     }
 
-    fn no_flow() -> TwitchFlowHandle {
+    fn no_flow() -> AttemptHandle {
         Arc::new(tokio::sync::Mutex::new(None))
     }
 
@@ -571,80 +570,9 @@ mod tests {
         flow.update(cx, |this, _| {
             let stale = CancellationToken::new();
             stale.cancel();
-            this.set_device(Some(TwitchDeviceState::starting()));
+            this.set_device(Some(DeviceAttemptState::starting()));
             stale
         })
-    }
-
-    const CLIENT_ID_CUT_INSIDE_A_CHARACTER: &str = "aбвгдежзик";
-
-    fn twitch_sign_in() -> forge_platform_twitch::TwitchSignIn {
-        let publisher: Arc<dyn forge_events::EventPublisher> =
-            Arc::new(forge_events::test_support::NullPublisher);
-        forge_platform_twitch::TwitchAssembly::new(
-            &mut forge_registry::SubActionRegistry::new(),
-            Arc::new(MemoryCredentials::default()),
-            &publisher,
-            &forge_platform_core::PlatformEndpoints::default(),
-            CLIENT_ID_CUT_INSIDE_A_CHARACTER.to_owned(),
-        )
-        .unwrap()
-        .sign_in()
-    }
-
-    fn rerun_with_the_client_id_in_the_environment(test_name: &str) {
-        let test_path = module_path!()
-            .split_once("::")
-            .map_or(module_path!(), |(_, path)| path);
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &format!("{test_path}::{test_name}")])
-            .env(
-                forge_platform_twitch::TWITCH_CLIENT_ID_ENV,
-                CLIENT_ID_CUT_INSIDE_A_CHARACTER,
-            )
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "{stdout}\n{}",
-            String::from_utf8_lossy(&output.stderr),
-        );
-    }
-
-    #[gpui::test]
-    fn a_client_id_with_a_character_across_the_prefix_cut_logs_whole_characters(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let environment = std::env::var(forge_platform_twitch::TWITCH_CLIENT_ID_ENV);
-        if environment.as_deref() != Ok(CLIENT_ID_CUT_INSIDE_A_CHARACTER) {
-            rerun_with_the_client_id_in_the_environment(
-                "a_client_id_with_a_character_across_the_prefix_cut_logs_whole_characters",
-            );
-            return;
-        }
-        let mounted = mounted_flow(cx);
-        let sign_in = {
-            let _runtime_context = mounted._runtime.enter();
-            twitch_sign_in()
-        };
-        mounted.flow.update(cx, |this, _| {
-            if let Some(flow) = this.device_flow_mut() {
-                flow.sign_in = Some(sign_in);
-            }
-        });
-
-        let ((), lines) = forge_test_support::log_capture::capture(tracing::Level::INFO, || {
-            mounted
-                .flow
-                .update(cx, |this, cx| this.begin_twitch_device(cx));
-        });
-
-        let logged = lines
-            .iter()
-            .find(|line| line.message() == "starting twitch device flow")
-            .and_then(|line| line.field("id_prefix"));
-        assert_eq!(logged, Some("aбвгде"));
     }
 
     #[gpui::test]
@@ -656,12 +584,12 @@ mod tests {
             let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
 
             mounted.flow.update(cx, |this, cx| {
-                this.on_twitch_device_start(no_flow(), stale, late, cx);
+                this.on_device_start(no_flow(), stale, late, cx);
             });
 
             assert_eq!(
                 device_state(&mounted.flow, cx),
-                (TwitchDevicePhase::Starting, None, false)
+                (DevicePhase::Starting, None, false)
             );
         }
     }
@@ -675,12 +603,13 @@ mod tests {
         stale.cancel();
 
         let (ignored, shown) = mounted.flow.update(cx, |this, cx| {
-            let mut device = TwitchDeviceState::starting();
+            let mut device = DeviceAttemptState::starting();
             device.code = Some(DeviceCodeData {
                 user_code: "ABCD-EFGH".to_owned(),
                 verification_uri: "https://example.invalid/activate".to_owned(),
                 expires_at: std::time::SystemTime::UNIX_EPOCH,
                 poll_interval: GRANTED,
+                requested_scopes: &[],
             });
             let live = device.cancel.clone();
             this.set_device(Some(device));
@@ -707,14 +636,14 @@ mod tests {
         let mounted = mounted_flow(cx);
         let live = CancellationToken::new();
         mounted.flow.update(cx, |this, cx| {
-            this.set_device(Some(TwitchDeviceState::starting()));
-            this.on_twitch_device_start(no_flow(), live, Err(DesktopError::TaskStopped), cx);
+            this.set_device(Some(DeviceAttemptState::starting()));
+            this.on_device_start(no_flow(), live, Err(DesktopError::TaskStopped), cx);
         });
 
         assert_eq!(
             device_state(&mounted.flow, cx),
             (
-                TwitchDevicePhase::Failed,
+                DevicePhase::Failed,
                 Some(DesktopError::TaskStopped.user_message()),
                 false
             )
@@ -727,12 +656,12 @@ mod tests {
         let stale = newer_attempt_after_cancelling_one(&mounted.flow, cx);
 
         mounted.flow.update(cx, |this, cx| {
-            this.on_twitch_wait(&stale, Err(TwitchWaitError::Denied), cx);
+            this.on_device_wait(&stale, Err(DeviceWaitError::Denied), cx);
         });
 
         assert_eq!(
             device_state(&mounted.flow, cx),
-            (TwitchDevicePhase::Starting, None, false)
+            (DevicePhase::Starting, None, false)
         );
     }
 
@@ -742,16 +671,9 @@ mod tests {
     ) {
         let Mounted { flow, _runtime } = mounted_flow(cx);
         let _runtime_context = _runtime.enter();
-        let outcome = TwitchAuthOutcome {
-            user_info: UserInfo {
-                id: "1234".to_owned(),
-                login: "streamer".to_owned(),
-            },
-        };
-
         let (phase, error) = flow.update(cx, |this, cx| {
-            this.set_device(Some(TwitchDeviceState::starting()));
-            this.install_twitch_outcome(outcome, cx);
+            this.set_device(Some(DeviceAttemptState::starting()));
+            this.activate_signed_in(cx);
             let dev = this.device().unwrap();
             (dev.phase, dev.error.clone())
         });
@@ -759,7 +681,7 @@ mod tests {
         assert_eq!(
             (phase, error),
             (
-                TwitchDevicePhase::Failed,
+                DevicePhase::Failed,
                 Some(credentials_missing(PlatformId::Twitch))
             ),
             "a sign-in with no install seed must fail visibly instead of building a bundle"

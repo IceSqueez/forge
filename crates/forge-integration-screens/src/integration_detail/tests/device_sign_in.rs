@@ -17,7 +17,7 @@ use crate::test_support::{
     FORMAT_ISOLATES, LaidOutText, nav_log, open_under_root, press_the_last_tab_stop,
     press_the_tab_stop_from_the_end, pump, runtime, shown_texts_watching, test_backend,
 };
-use forge_host::test_support::PlatformCredentialManagers;
+use forge_host::test_support::{PlatformCredentialManagers, PreConnectionStandIns};
 
 const FIRST_CODE: &str = "WDJBMKHT";
 const SECOND_CODE: &str = "QPRZXLNV";
@@ -92,7 +92,7 @@ impl TwitchOAuth {
 fn twitch_sign_in_at(
     server: &MockServer,
     credentials: Arc<dyn forge_storage::CredentialsRepo>,
-) -> forge_platform_twitch::TwitchSignIn {
+) -> Arc<dyn forge_platform_core::DeviceCodeSignIn> {
     let base = server.uri();
     let endpoints = PlatformEndpoints::resolve(&[TWITCH_OAUTH], |variable| {
         (variable == TWITCH_OAUTH.env_var()).then(|| OsString::from(base.clone()))
@@ -107,7 +107,7 @@ fn twitch_sign_in_at(
         "client".to_owned(),
     )
     .unwrap()
-    .sign_in()
+    .device_code_sign_in()
 }
 
 struct SignInPage<'a> {
@@ -159,7 +159,9 @@ fn twitch_sign_in_page(oauth: TwitchOAuth, interact: impl FnOnce(&mut SignInPage
             ShiftingActions::for_integration("twitch", "x").object(),
             credentials,
             sign_out,
-            Some(sign_in),
+            PreConnectionStandIns::default()
+                .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in)
+                .ports(),
         );
         let navigations = cx.update(|cx| nav_log(&detail, cx));
         let (_, vcx) = open_under_root(cx, |_| detail.clone());

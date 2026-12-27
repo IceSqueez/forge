@@ -204,6 +204,8 @@ mod tests {
             CollectionField {
                 field: field(TITLE, QuickActionFieldKind::Text, true),
                 max_chars: Some(TITLE_LIMIT),
+                secret: None,
+                access: forge_platform_core::CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: field(
@@ -215,10 +217,14 @@ mod tests {
                     true,
                 ),
                 max_chars: None,
+                secret: None,
+                access: forge_platform_core::CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: field(INPUT, QuickActionFieldKind::Toggle, false),
                 max_chars: None,
+                secret: None,
+                access: forge_platform_core::CollectionFieldAccess::Editable,
             },
         ]
     }
@@ -342,6 +348,8 @@ mod tests {
                     ..field(TITLE, QuickActionFieldKind::Text, true)
                 },
                 max_chars: None,
+                secret: None,
+                access: forge_platform_core::CollectionFieldAccess::Editable,
             },
             CollectionField {
                 field: QuickActionField {
@@ -349,6 +357,8 @@ mod tests {
                     ..field(INPUT, QuickActionFieldKind::Toggle, false)
                 },
                 max_chars: None,
+                secret: None,
+                access: forge_platform_core::CollectionFieldAccess::Editable,
             },
         ];
         cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));

@@ -91,6 +91,9 @@ impl BuiltinCollections for DeclaredCollections {
                 capacity: None,
                 fields: Vec::new(),
                 toggles: Vec::new(),
+                operations: Vec::new(),
+                texts: None,
+                item_choices: None,
             })
             .collect()
     }

@@ -76,6 +76,9 @@ impl FakeCollections {
             capacity: None,
             fields: Vec::new(),
             toggles: Vec::new(),
+            operations: Vec::new(),
+            texts: None,
+            item_choices: None,
         }
     }
 

@@ -319,17 +319,14 @@ mod leftover_machine_install {
 
     use super::*;
 
-    enum Scenario {
-        PerUserCopy,
-        MachineCopy,
-        NoMachineCopy,
+    struct MachineInstall {
+        dir: tempfile::TempDir,
+        program_files: PathBuf,
+        install_dir: PathBuf,
+        empty_root: PathBuf,
     }
 
-    #[rstest]
-    #[case::per_user_copy(Scenario::PerUserCopy)]
-    #[case::machine_copy(Scenario::MachineCopy)]
-    #[case::no_machine_copy(Scenario::NoMachineCopy)]
-    fn reported_only_when_running_elsewhere(#[case] scenario: Scenario) {
+    fn machine_install() -> MachineInstall {
         let dir = tempfile::tempdir().unwrap();
         let program_files = dir.path().join("Program Files");
         let install_dir = program_files.join("Forge");
@@ -337,22 +334,53 @@ mod leftover_machine_install {
         std::fs::write(install_dir.join("bin").join("forge.exe"), b"").unwrap();
         let empty_root = dir.path().join("Program Files (x86)");
         std::fs::create_dir_all(&empty_root).unwrap();
-        let (root, executable, expected) = match scenario {
-            Scenario::PerUserCopy => (
-                program_files,
-                dir.path().join("Local").join("forge.exe"),
-                Some(install_dir),
-            ),
-            Scenario::MachineCopy => (
-                program_files,
-                install_dir.join("bin").join("forge.exe"),
-                None,
-            ),
-            Scenario::NoMachineCopy => (empty_root, dir.path().join("forge.exe"), None),
-        };
+        MachineInstall {
+            dir,
+            program_files,
+            install_dir,
+            empty_root,
+        }
+    }
+
+    fn leftover_for(root: PathBuf, executable: PathBuf) -> Option<PathBuf> {
         let mut environment = env(executable);
         environment.program_files = vec![root];
+        leftover_machine_install(&environment)
+    }
 
-        assert_eq!(leftover_machine_install(&environment), expected);
+    #[test]
+    fn reported_when_running_from_per_user_copy() {
+        let fixture = machine_install();
+
+        let leftover = leftover_for(
+            fixture.program_files.clone(),
+            fixture.dir.path().join("Local").join("forge.exe"),
+        );
+
+        assert_eq!(leftover, Some(fixture.install_dir));
+    }
+
+    #[test]
+    fn absent_when_running_from_machine_copy() {
+        let fixture = machine_install();
+
+        let leftover = leftover_for(
+            fixture.program_files.clone(),
+            fixture.install_dir.join("bin").join("forge.exe"),
+        );
+
+        assert_eq!(leftover, None);
+    }
+
+    #[test]
+    fn absent_when_no_machine_copy_exists() {
+        let fixture = machine_install();
+
+        let leftover = leftover_for(
+            fixture.empty_root.clone(),
+            fixture.dir.path().join("forge.exe"),
+        );
+
+        assert_eq!(leftover, None);
     }
 }

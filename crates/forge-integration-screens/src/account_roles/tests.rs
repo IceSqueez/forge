@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,8 +21,8 @@ use rstest::rstest;
 use super::{AccountRolesLaunch, AccountRolesView, PrimarySignInRequested, RoleTask};
 use crate::connect_flow::ConnectFlowEvent;
 use crate::test_support::{
-    LaidOutText, in_test_app, install_language, install_presentation, open_under_root, pump,
-    runtime, settle_until, shown_texts, shown_texts_watching,
+    ClickArea, LaidOutText, click_until, in_test_app, install_language, install_presentation,
+    open_under_root, pump, runtime, settle_until, shown_texts, shown_texts_watching,
 };
 use forge_test_support::HANG_GUARD;
 
@@ -675,5 +676,86 @@ mod rendering {
         });
 
         assert!(shown.shows(text), "{text}: {:?}", shown.lines());
+    }
+}
+
+mod operation_buttons {
+    use super::*;
+
+    const HELPER: &str = "helper";
+    const ANNOUNCE: &str = "announce";
+    const VIP: &str = "vip";
+
+    fn needs(operations: &[&str]) -> AccountRoleStatus {
+        AccountRoleStatus {
+            state: connected_as(BOT_ACCOUNT),
+            remediations: operations
+                .iter()
+                .map(|operation| AccountRoleRemediation {
+                    operation: (*operation).to_owned(),
+                    note: verbatim(REMEDIATION_NOTE),
+                })
+                .collect(),
+        }
+    }
+
+    fn operated(roles: &ScriptedAccountRoles) -> BTreeSet<(String, String)> {
+        roles
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                RoleCall::Operation(role, operation) => Some((role.to_string(), operation)),
+                RoleCall::SignOut(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stay_separately_clickable_when_roles_declare_different_operation_counts() {
+        in_test_app(|cx| {
+            install_presentation(cx);
+            let mut bot = bot_role();
+            bot.operations.push(scripted_operation(VIP));
+            let mut helper = scripted_role(HELPER, None);
+            helper.operations.push(scripted_operation(ANNOUNCE));
+            let mounted = mount(
+                cx,
+                ScriptedAccountRoles::declaring([bot, helper])
+                    .runs(MODERATE, Ok(()))
+                    .runs(VIP, Ok(()))
+                    .runs(ANNOUNCE, Ok(())),
+            );
+            mounted.roles.set_status(BOT, needs(&[MODERATE, VIP]));
+            mounted.roles.set_status(HELPER, needs(&[ANNOUNCE]));
+            cx.run_until_parked();
+            let view = mounted.view.clone();
+            let (_, vcx) = open_under_root(cx, |_| view);
+            vcx.run_until_parked();
+            let every_button: BTreeSet<(String, String)> =
+                [(BOT, MODERATE), (BOT, VIP), (HELPER, ANNOUNCE)]
+                    .into_iter()
+                    .map(|(role, operation)| (role.to_owned(), operation.to_owned()))
+                    .collect();
+            let cards = ClickArea {
+                x: 0.0..1920.0,
+                y: 0.0..400.0,
+                step_x: 24.0,
+                step_y: 10.0,
+            };
+
+            let _enter = mounted.rt.enter();
+            click_until(vcx, &cards, |vcx| {
+                settle_until(vcx, &mounted.rt, |cx| {
+                    mounted.read(cx, |view| {
+                        view.progress
+                            .values()
+                            .all(|progress| progress.busy.is_none())
+                    })
+                });
+                operated(&mounted.roles) == every_button
+            });
+
+            assert_eq!(operated(&mounted.roles), every_button);
+        });
     }
 }

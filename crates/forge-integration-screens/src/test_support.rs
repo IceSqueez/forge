@@ -34,9 +34,9 @@ mod fixtures {
     pub(crate) use forge_storage::test_support::{link, seed_action, seed_trigger, trigger_of};
     pub(crate) use forge_test_support::{action_running, toggled_step};
     pub(crate) use forge_ui_base::test_support::{
-        ClickArea, FORMAT_ISOLATES, click_grid, click_selector, error_toasts, in_test_app,
-        install_presentation, nav_log, open_under_root, quiet_bus, settle_paused_runtime_work,
-        settle_runtime_work, settle_until, settle_until_tasks_drain_to,
+        ClickArea, FORMAT_ISOLATES, click_grid, click_selector, click_until, error_toasts,
+        in_test_app, install_presentation, nav_log, open_under_root, quiet_bus,
+        settle_paused_runtime_work, settle_runtime_work, settle_until, settle_until_tasks_drain_to,
     };
 
     use crate::locale_fragment;

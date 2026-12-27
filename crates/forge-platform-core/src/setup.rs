@@ -95,15 +95,6 @@ pub struct SetupLiveSetting {
     pub marker: Option<SetupMarker>,
 }
 
-impl From<QuickActionField> for SetupLiveSetting {
-    fn from(field: QuickActionField) -> Self {
-        Self {
-            field,
-            marker: None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupActionText {
     pub idle: UserText,

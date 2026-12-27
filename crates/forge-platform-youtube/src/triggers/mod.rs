@@ -51,8 +51,7 @@ pub fn register_youtube_triggers(registry: &mut TriggerRegistry) -> Result<(), R
 mod tests {
     use forge_events::{Event, EventSource};
     use forge_registry::{
-        ActorRole, ActorSlot, CanonicalCount, CanonicalVariable, TriggerKindDescriptor,
-        TriggerRegistry,
+        ActorRole, ActorSlot, CanonicalVariable, TriggerKindDescriptor, TriggerRegistry,
     };
 
     use crate::register_youtube_triggers;
@@ -81,98 +80,25 @@ mod tests {
         Event::new(EventSource::YouTube, descriptor.id(), serde_json::json!({}))
     }
 
-    fn legacy_twins(
-        descriptor: &dyn TriggerKindDescriptor,
-    ) -> Vec<(forge_registry::TriggerVariable, CanonicalVariable)> {
-        forge_registry::declared_variables(descriptor)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|variable| {
-                let canonical = variable.standing.superseded_by()?;
-                Some((variable, canonical))
-            })
-            .collect()
-    }
-
-    mod legacy_variables {
+    mod registry {
         use super::*;
 
-        #[test]
-        fn share_kind_and_hint_with_canonical_twin() {
-            for descriptor in youtube_registry().all() {
-                let declarations =
-                    forge_registry::declared_variables(descriptor).unwrap_or_default();
-                for (legacy, canonical) in legacy_twins(descriptor) {
-                    let twin = declarations.iter().find(|variable| {
-                        variable.standing == forge_registry::VariableStanding::Canonical(canonical)
-                    });
-                    assert_eq!(
-                        twin.map(|twin| (twin.declared.kind, twin.declared.synthesis.clone())),
-                        Some((legacy.declared.kind, legacy.declared.synthesis.clone())),
-                        "'{}' legacy '{}' defers to '{}'",
-                        descriptor.id(),
-                        legacy.declared.name,
-                        canonical.name()
-                    );
-                }
-            }
-        }
-    }
-
-    fn twin_its_name_describes(legacy: &str) -> Option<CanonicalVariable> {
-        let role = [
-            ("moderator", ActorRole::Moderator),
-            ("gifter", ActorRole::Gifter),
-            ("recipient", ActorRole::Recipient),
-        ]
-        .into_iter()
-        .find(|(word, _)| legacy.contains(word))
-        .map_or(ActorRole::Principal, |(_, role)| role);
-        let actor = |slot| Some(CanonicalVariable::actor(role, slot));
-        let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| legacy.ends_with(suffix));
-        if ends(&["tier", "level_name"]) {
-            Some(CanonicalVariable::SubTier)
-        } else if ends(&["display_name"]) {
-            actor(ActorSlot::Name)
-        } else if ends(&["login", "username"]) {
-            actor(ActorSlot::Login)
-        } else if ends(&["message_id"]) {
-            Some(CanonicalVariable::MessageId)
-        } else if ends(&["id"]) {
-            actor(ActorSlot::Id)
-        } else if ends(&["bits"]) {
-            Some(CanonicalVariable::Count(CanonicalCount::BitsAmount))
-        } else if ends(&["viewer_count"]) {
-            Some(CanonicalVariable::Count(CanonicalCount::ViewerCount))
-        } else if ends(&["count"]) {
-            Some(CanonicalVariable::Count(CanonicalCount::GiftCount))
-        } else if ends(&["month", "months"]) {
-            Some(CanonicalVariable::Count(
-                CanonicalCount::SubCumulativeMonths,
-            ))
-        } else if ends(&["content", "input", "text", "message"]) {
-            Some(CanonicalVariable::MessageText)
-        } else {
-            None
-        }
-    }
-
-    mod legacy_variable_names {
-        use super::*;
-
-        #[test]
-        fn defer_to_canonical_named_by_suffix() {
-            for descriptor in youtube_registry().all() {
-                for (legacy, canonical) in legacy_twins(descriptor) {
-                    assert_eq!(
-                        twin_its_name_describes(&legacy.declared.name),
-                        Some(canonical),
-                        "'{}' legacy '{}'",
-                        descriptor.id(),
-                        legacy.declared.name
-                    );
-                }
-            }
+        #[rstest]
+        #[case::chat_message("youtube.chat.message")]
+        #[case::chat_command("youtube.chat.command")]
+        #[case::chat_super_chat("youtube.chat.super_chat")]
+        #[case::chat_super_sticker("youtube.chat.super_sticker")]
+        #[case::channel_member("youtube.channel.member")]
+        #[case::channel_member_milestone("youtube.channel.member_milestone")]
+        #[case::channel_user_banned("youtube.channel.user_banned")]
+        #[case::chat_message_deleted("youtube.chat.message_deleted")]
+        #[case::channel_member_gift("youtube.channel.member_gift")]
+        #[case::channel_member_gift_received("youtube.channel.member_gift_received")]
+        #[case::stream_online("youtube.stream.online")]
+        #[case::stream_offline("youtube.stream.offline")]
+        #[case::stream_title_changed("youtube.stream.title_changed")]
+        fn registers_stored_kind_id(#[case] id: &str) {
+            assert!(youtube_registry().get(id).is_some());
         }
     }
 

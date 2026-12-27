@@ -540,8 +540,6 @@ impl BuiltinCurrentValues for YouTubeIntegrationBundle {
 
 #[cfg(test)]
 mod tests {
-    use crate::register_youtube_triggers;
-    use forge_registry::TriggerRegistry;
     use forge_storage::test_support::MemoryCredentials;
     use forge_types::OAuthToken;
     use std::collections::{BTreeMap, BTreeSet};
@@ -970,36 +968,6 @@ mod tests {
         stored_json(repo)
             .and_then(|json| serde_json::from_str::<YouTubeCredentials>(&json).ok())
             .map(|creds| creds.channel_id)
-    }
-
-    mod registry {
-        use super::*;
-
-        #[test]
-        fn registers_every_stored_kind_id() {
-            let mut reg = TriggerRegistry::new();
-            register_youtube_triggers(&mut reg).unwrap();
-
-            let ids = [
-                "youtube.chat.message",
-                "youtube.chat.command",
-                "youtube.chat.super_chat",
-                "youtube.chat.super_sticker",
-                "youtube.channel.member",
-                "youtube.channel.member_milestone",
-                "youtube.channel.user_banned",
-                "youtube.chat.message_deleted",
-                "youtube.channel.member_gift",
-                "youtube.channel.member_gift_received",
-                "youtube.stream.online",
-                "youtube.stream.offline",
-                "youtube.stream.title_changed",
-            ];
-
-            for id in ids {
-                assert!(reg.get(id).is_some(), "missing kind id: {id}");
-            }
-        }
     }
 
     mod chat_poller_health_value {

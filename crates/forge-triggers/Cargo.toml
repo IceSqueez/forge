@@ -33,9 +33,6 @@ time = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
-[features]
-test-support = []
-
 [dev-dependencies]
 async-trait = { workspace = true }
 forge-binding-capture = { path = "../forge-binding-capture", features = ["test-support"] }

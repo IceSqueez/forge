@@ -6,8 +6,8 @@ mod locale_fragment;
 mod midi_mapping_modal;
 mod midi_screen;
 mod midi_signal;
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_support;
+#[cfg(test)]
+mod test_support;
 mod triggers_screen;
 
 pub use hotkeys_screen::HotkeysScreenView;

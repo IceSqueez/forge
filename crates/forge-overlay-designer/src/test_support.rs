@@ -1,7 +1,5 @@
-#[cfg(test)]
 pub(crate) use fixtures::*;
 
-#[cfg(test)]
 mod fixtures {
     use forge_storage::Language;
     use forge_types::{COMMON_MESSAGES, MessageCatalog};

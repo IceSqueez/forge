@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use forge_platform_core::{ConnectFailureSource, DeviceCodeSignIn};
+use forge_platform_core::{ConnectFailureSource, DeviceCodeSignIn, IntegrationSetup};
 use forge_types::IntegrationId;
 
 use crate::pre_connection::PreConnectionPorts;
@@ -28,6 +28,12 @@ impl PreConnectionStandIns {
         source: Arc<dyn ConnectFailureSource>,
     ) -> Self {
         self.ports.register_connect_failures(id, source);
+        self
+    }
+
+    #[must_use]
+    pub fn setup(mut self, id: IntegrationId, setup: Arc<dyn IntegrationSetup>) -> Self {
+        self.ports.register_setup(id, setup);
         self
     }
 

@@ -157,7 +157,6 @@ fn twitch_sign_in_page(oauth: TwitchOAuth, interact: impl FnOnce(&mut SignInPage
             cx,
             &rt,
             ShiftingActions::for_integration("twitch", "x").object(),
-            credentials,
             sign_out,
             PreConnectionStandIns::default()
                 .device_code_sign_in(forge_platform_twitch::TWITCH_INTEGRATION.id, sign_in)

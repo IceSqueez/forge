@@ -414,31 +414,42 @@ mod quick_action_bridge {
             PlatformCredentialManagers::default(),
             Arc::new(NoSlots),
         );
-        open_detail_over(cx, rt, object, credentials, sign_out)
+        open_detail_over(cx, rt, object, sign_out)
     }
 
     pub(super) fn open_detail_over(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         object: BuiltinObject,
-        credentials: Arc<dyn CredentialsRepo>,
         sign_out: IntegrationSignOut,
     ) -> Entity<IntegrationDetail> {
-        open_detail_signing_in_with(
-            cx,
-            rt,
-            object,
+        open_detail_signing_in_with(cx, rt, object, sign_out, PreConnectionPorts::default())
+    }
+
+    pub(super) fn obs_setup_ports(credentials: Arc<dyn CredentialsRepo>) -> PreConnectionPorts {
+        let (backend, _writes) = test_backend();
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let setup = forge_obs::ObsSetup::new(
             credentials,
-            sign_out,
-            PreConnectionPorts::default(),
-        )
+            backend.settings_repo(),
+            bus as Arc<dyn EventPublisher>,
+            Arc::new(ObsInstallSeed::new(
+                forge_obs::SwitchableObsSink::new(),
+                Default::default(),
+            )),
+        );
+        forge_host::test_support::PreConnectionStandIns::default()
+            .setup(forge_obs::OBS_INTEGRATION.id, Arc::new(setup))
+            .ports()
     }
 
     pub(super) fn open_detail_signing_in_with(
         cx: &mut TestAppContext,
         rt: &tokio::runtime::Runtime,
         object: BuiltinObject,
-        credentials: Arc<dyn CredentialsRepo>,
         sign_out: IntegrationSignOut,
         pre_connection: PreConnectionPorts,
     ) -> Entity<IntegrationDetail> {
@@ -450,24 +461,16 @@ mod quick_action_bridge {
             forge_bus::EventBusConfig::default(),
         );
         let engine = crate::test_support::stub_action_engine(Arc::clone(&bus));
-        let (backend, _writes) = test_backend();
         let view = cx.new(|cx| {
             IntegrationDetail::new(
                 object,
                 DetailServices {
                     rt_handle: rt.handle().clone(),
                     action_engine: engine,
-                    credentials,
-                    settings: backend.settings_repo(),
                     history: Arc::new(StubHistory),
                     trigger_registry: Arc::new(TriggerRegistry::new()),
-                    bus: Arc::clone(&bus) as Arc<dyn EventPublisher>,
                     slot: None,
                     pre_connection,
-                    obs_install_seed: ObsInstallSeed::new(
-                        forge_obs::SwitchableObsSink::new(),
-                        Default::default(),
-                    ),
                     sign_out,
                 },
                 cx,
@@ -963,7 +966,8 @@ mod sign_out {
 
     use super::super::banners::{CREDENTIAL_RECOVERY_SELECTOR, CredentialRecovery};
     use super::quick_action_bridge::{
-        LiveControl, ShiftingActions, open_detail_over, open_detail_with,
+        LiveControl, ShiftingActions, obs_setup_ports, open_detail_over,
+        open_detail_signing_in_with, open_detail_with,
     };
     use super::*;
     use crate::test_support::{click_selector, error_toasts, open_under_root, pump, runtime};
@@ -1450,7 +1454,7 @@ mod sign_out {
         });
         let mut object = actions.object();
         object.control = Some(Arc::new(LiveControl));
-        let view = open_detail_over(cx, rt, object, repo, sign_out);
+        let view = open_detail_over(cx, rt, object, sign_out);
         ErasingDetail {
             view,
             credentials,
@@ -1669,12 +1673,14 @@ mod sign_out {
             let mut object = actions.object();
             object.control = Some(Arc::new(LiveControl));
             cx.update(|cx| cx.set_global(Toasts::new()));
-            let view = open_detail_with(
-                cx,
-                &rt,
-                object,
-                Arc::clone(&credentials) as Arc<dyn CredentialsRepo>,
+            let repo = Arc::clone(&credentials) as Arc<dyn CredentialsRepo>;
+            let sign_out = sign_out_over(
+                Arc::clone(&repo),
+                PlatformCredentialManagers::default(),
+                Arc::new(NoSlots),
             );
+            let view =
+                open_detail_signing_in_with(cx, &rt, object, sign_out, obs_setup_ports(repo));
             let events = Rc::new(RefCell::new(0));
             let counted = Rc::clone(&events);
             let _sub = cx.update(|cx| {
@@ -1903,7 +1909,7 @@ mod sign_out {
             let unmanaged_repo = Arc::clone(&unmanaged) as Arc<dyn CredentialsRepo>;
             let sign_out =
                 sign_out_over(Arc::clone(&unmanaged_repo), managers, Arc::new(supervisor));
-            let view = open_detail_over(cx, &rt, object, unmanaged_repo, sign_out);
+            let view = open_detail_over(cx, &rt, object, sign_out);
 
             view.update(cx, |this, cx| {
                 this.request_disconnect(cx);

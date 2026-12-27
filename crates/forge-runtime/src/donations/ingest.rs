@@ -439,171 +439,11 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_catch_up_window_includes_its_boundary_and_excludes_one_millisecond_past_it() {
-        let now = OffsetDateTime::now_utc();
-        for (age, expected) in [
-            (DONATION_CATCH_UP, Verdict::Announce),
-            (
-                DONATION_CATCH_UP + Duration::milliseconds(1),
-                Verdict::RecordOnly,
-            ),
-        ] {
-            let late = Donation {
-                occurred_at: now - age,
-                ..fresh("late", DonationOrigin::Live)
-            };
-            assert_eq!(verdict(&late, false, now), expected, "age {age}");
-        }
-    }
-
-    #[tokio::test]
-    async fn history_from_a_provider_with_no_ledger_rows_is_recorded_without_an_alert() {
-        let rig = rig(Ledger::default());
-
-        drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
-
-        assert_eq!(
-            (announced_ids(&rig.recorder), rig.ledger.announced("h1")),
-            (Vec::<String>::new(), Some(true))
-        );
-    }
-
-    #[tokio::test]
-    async fn the_first_live_donation_lifts_the_baseline_for_later_history() {
-        let rig = rig(Ledger::default());
-
-        drain(
-            &rig,
-            vec![
-                fresh("h1", DonationOrigin::History),
-                fresh("l1", DonationOrigin::Live),
-                fresh("h2", DonationOrigin::History),
-            ],
-        )
-        .await;
-
-        assert_eq!(announced_ids(&rig.recorder), ["l1", "h2"]);
-    }
-
-    #[tokio::test]
-    async fn an_unreadable_ledger_treats_history_as_a_baseline() {
-        let rig = rig(Ledger {
-            unreadable: true,
-            ..seen_provider()
-        });
-
-        drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
-
-        assert!(announced_ids(&rig.recorder).is_empty());
-    }
-
-    #[tokio::test]
-    async fn fresh_history_from_a_known_provider_is_announced_as_a_real_donation() {
-        let rig = rig(seen_provider());
-
-        drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
-
-        let announced = announced(&rig.recorder);
-        assert_eq!(
-            announced
-                .iter()
-                .map(|received| (received.donation_id.as_str(), received.is_test))
-                .collect::<Vec<_>>(),
-            [("h1", false)]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_announced_donation_is_marked_in_the_ledger() {
-        let rig = rig(seen_provider());
-
-        drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
-
-        assert_eq!(rig.ledger.announced("l1"), Some(true));
-    }
-
-    #[tokio::test]
-    async fn a_donation_already_in_the_ledger_is_neither_announced_nor_marked() {
-        let rig = rig(Ledger::holding(vec![stored(fresh(
+    fn known_live_donation() -> Rig {
+        rig(Ledger::holding(vec![stored(fresh(
             "l1",
             DonationOrigin::Live,
-        ))]));
-
-        drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
-
-        assert_eq!(
-            (announced_ids(&rig.recorder), rig.ledger.announced("l1")),
-            (Vec::<String>::new(), Some(false))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_donation_the_ledger_cannot_record_is_not_announced() {
-        let rig = rig(Ledger {
-            rejects_inserts: true,
-            ..seen_provider()
-        });
-
-        drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
-
-        assert!(announced_ids(&rig.recorder).is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_test_donation_is_announced_as_a_test_and_never_recorded() {
-        let rig = rig(seen_provider());
-
-        drain(&rig, vec![fresh("t1", DonationOrigin::Test)]).await;
-
-        let flags: Vec<bool> = announced(&rig.recorder)
-            .iter()
-            .map(|received| received.is_test)
-            .collect();
-        assert_eq!(
-            (flags, rig.ledger.ids()),
-            (vec![true], vec!["earlier".to_owned()])
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_provider_attempt_does_not_end_the_drain() {
-        let rig = rig(seen_provider());
-
-        rig.ingest
-            .drain(
-                provider(),
-                stream_of(vec![
-                    Err(PlatformError::Network {
-                        reason: "timeout".to_owned(),
-                    }),
-                    Ok(fresh("l1", DonationOrigin::Live)),
-                ]),
-            )
-            .await;
-
-        assert_eq!(announced_ids(&rig.recorder), ["l1"]);
-    }
-
-    #[tokio::test]
-    async fn an_anonymous_donor_is_announced_under_the_current_placeholder() {
-        let rig = rig(seen_provider());
-        rig.anonymous.store("Анонім".to_owned());
-
-        drain(
-            &rig,
-            vec![Donation {
-                donor: Donor::Anonymous,
-                ..fresh("l1", DonationOrigin::Live)
-            }],
-        )
-        .await;
-
-        let names: Vec<String> = announced(&rig.recorder)
-            .into_iter()
-            .map(|received| received.donor_name)
-            .collect();
-        assert_eq!(names, ["Анонім"]);
+        ))]))
     }
 
     fn recovery_ledger() -> Ledger {
@@ -620,31 +460,6 @@ mod tests {
             )),
             already_announced(donation("done", DonationOrigin::Live, Duration::minutes(3))),
         ])
-    }
-
-    #[tokio::test]
-    async fn recovery_announces_only_unannounced_donations_inside_the_catch_up_window() {
-        let rig = rig(recovery_ledger());
-
-        rig.ingest.recover_unannounced().await;
-
-        let announced: Vec<(String, bool)> = announced(&rig.recorder)
-            .into_iter()
-            .map(|received| (received.donation_id, received.is_test))
-            .collect();
-        assert_eq!(announced, [("fresh".to_owned(), false)]);
-    }
-
-    #[tokio::test]
-    async fn recovery_leaves_nothing_unannounced_for_the_next_boot() {
-        let rig = rig(recovery_ledger());
-
-        rig.ingest.recover_unannounced().await;
-
-        assert_eq!(
-            ["fresh", "stale", "done"].map(|id| rig.ledger.announced(id)),
-            [Some(true); 3]
-        );
     }
 
     const RELEASE_BOUND: std::time::Duration = std::time::Duration::from_secs(30);
@@ -739,32 +554,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn dropping_the_ingest_ends_the_catch_up_release_task() {
-        let audience = Arc::new(DeafAudience);
-        let task_holds = Arc::downgrade(&audience);
-        let ingest = Arc::new(
-            DonationIngest::new(
-                Arc::new(Ledger::default()) as Arc<dyn DonationRepo>,
-                Arc::new(CapturingPublisher::default()) as Arc<dyn EventPublisher>,
-                Shared::new(PLACEHOLDER.to_owned()),
-            )
-            .holding_catch_up(),
-        );
-        ingest.spawn_catch_up_release(audience, &TaskOwner::new());
-        tokio::task::yield_now().await;
-
-        drop(ingest);
-
-        tokio::time::timeout(RELEASE_BOUND, async {
-            while task_holds.strong_count() > 0 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the release task outlived its ingest");
-    }
-
     async fn until_marked(ledger: &Ledger, ids: &[&str]) {
         tokio::time::timeout(RELEASE_BOUND, async {
             while !ids.iter().all(|id| ledger.announced(id) == Some(true)) {
@@ -779,9 +568,7 @@ mod tests {
         stored(donation(id, DonationOrigin::History, age))
     }
 
-    #[tokio::test]
-    async fn a_caught_up_donation_stays_unpublished_and_unannounced_while_no_donation_overlay_listens()
-     {
+    async fn held_without_listener() -> HeldRig {
         let audience = ScriptedAudience::new(false);
         let rig = held_rig(
             Ledger::holding(vec![missed("missed", Duration::minutes(5))]),
@@ -790,63 +577,330 @@ mod tests {
 
         rig.ingest.recover_unannounced().await;
         audience.asked_at_least(1).await;
-
-        assert_eq!(
-            (announced_ids(&rig.recorder), rig.ledger.announced("missed")),
-            (Vec::<String>::new(), Some(false))
-        );
+        rig
     }
 
-    #[tokio::test]
-    async fn held_donations_are_released_oldest_first_once_a_donation_overlay_listens() {
-        let audience = ScriptedAudience::new(false);
-        let rig = held_rig(
-            Ledger::holding(vec![
-                missed("newer", Duration::minutes(2)),
-                missed("older", Duration::minutes(10)),
-            ]),
-            Arc::clone(&audience),
-        );
-        rig.ingest.recover_unannounced().await;
-        audience.asked_at_least(1).await;
+    mod verdict {
+        use super::*;
 
-        audience.start_listening();
-        rig.waker.wake();
-        until_marked(&rig.ledger, &["newer", "older"]).await;
+        #[rstest::rstest]
+        #[case::at_boundary_announces(DONATION_CATCH_UP, Verdict::Announce)]
+        #[case::one_ms_past_records_only(
+            DONATION_CATCH_UP + Duration::milliseconds(1),
+            Verdict::RecordOnly
+        )]
+        fn catch_up_window(#[case] age: Duration, #[case] expected: Verdict) {
+            let now = OffsetDateTime::now_utc();
+            let late = Donation {
+                occurred_at: now - age,
+                ..fresh("late", DonationOrigin::Live)
+            };
 
-        assert_eq!(announced_ids(&rig.recorder), ["older", "newer"]);
+            assert_eq!(verdict(&late, false, now), expected);
+        }
     }
 
-    type ArrivalCase = (
-        &'static str,
-        fn() -> Donation,
-        &'static [&'static str],
-        Option<bool>,
-    );
+    mod drain {
+        use super::*;
 
-    #[tokio::test]
-    async fn only_a_donation_that_predates_startup_is_held_back() {
-        let cases: [ArrivalCase; 3] = [
-            (
-                "history from before startup",
-                || fresh("arrived", DonationOrigin::History),
-                &[],
-                Some(false),
-            ),
-            (
-                "a live donation after startup",
-                || donation("arrived", DonationOrigin::Live, Duration::ZERO),
-                &["arrived"],
-                Some(true),
-            ),
-            (
-                "a test donation",
-                || fresh("arrived", DonationOrigin::Test),
-                &["arrived"],
-                None,
-            ),
-        ];
-        for (label, arriving, published, marked) in cases {
+        #[tokio::test]
+        async fn unseen_provider_history_not_announced() {
+            let rig = rig(Ledger::default());
+
+            drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
+
+            assert_eq!(announced_ids(&rig.recorder), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn unseen_provider_history_marked_announced() {
+            let rig = rig(Ledger::default());
+
+            drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
+
+            assert_eq!(rig.ledger.announced("h1"), Some(true));
+        }
+
+        #[tokio::test]
+        async fn first_live_donation_lifts_history_baseline() {
+            let rig = rig(Ledger::default());
+
+            drain(
+                &rig,
+                vec![
+                    fresh("h1", DonationOrigin::History),
+                    fresh("l1", DonationOrigin::Live),
+                    fresh("h2", DonationOrigin::History),
+                ],
+            )
+            .await;
+
+            assert_eq!(announced_ids(&rig.recorder), ["l1", "h2"]);
+        }
+
+        #[tokio::test]
+        async fn unreadable_ledger_treats_history_as_baseline() {
+            let rig = rig(Ledger {
+                unreadable: true,
+                ..seen_provider()
+            });
+
+            drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
+
+            assert!(announced_ids(&rig.recorder).is_empty());
+        }
+
+        #[tokio::test]
+        async fn known_provider_history_announced_as_real() {
+            let rig = rig(seen_provider());
+
+            drain(&rig, vec![fresh("h1", DonationOrigin::History)]).await;
+
+            let announced = announced(&rig.recorder);
+            assert_eq!(
+                announced
+                    .iter()
+                    .map(|received| (received.donation_id.as_str(), received.is_test))
+                    .collect::<Vec<_>>(),
+                [("h1", false)]
+            );
+        }
+
+        #[tokio::test]
+        async fn marks_announced_donation() {
+            let rig = rig(seen_provider());
+
+            drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
+
+            assert_eq!(rig.ledger.announced("l1"), Some(true));
+        }
+
+        #[tokio::test]
+        async fn known_donation_not_announced() {
+            let rig = known_live_donation();
+
+            drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
+
+            assert_eq!(announced_ids(&rig.recorder), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn known_donation_not_marked() {
+            let rig = known_live_donation();
+
+            drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
+
+            assert_eq!(rig.ledger.announced("l1"), Some(false));
+        }
+
+        #[tokio::test]
+        async fn unrecordable_donation_not_announced() {
+            let rig = rig(Ledger {
+                rejects_inserts: true,
+                ..seen_provider()
+            });
+
+            drain(&rig, vec![fresh("l1", DonationOrigin::Live)]).await;
+
+            assert!(announced_ids(&rig.recorder).is_empty());
+        }
+
+        #[tokio::test]
+        async fn test_origin_announced_flagged_as_test() {
+            let rig = rig(seen_provider());
+
+            drain(&rig, vec![fresh("t1", DonationOrigin::Test)]).await;
+
+            let flags: Vec<bool> = announced(&rig.recorder)
+                .iter()
+                .map(|received| received.is_test)
+                .collect();
+            assert_eq!(flags, vec![true]);
+        }
+
+        #[tokio::test]
+        async fn test_origin_never_recorded() {
+            let rig = rig(seen_provider());
+
+            drain(&rig, vec![fresh("t1", DonationOrigin::Test)]).await;
+
+            assert_eq!(rig.ledger.ids(), vec!["earlier".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn continues_after_provider_error() {
+            let rig = rig(seen_provider());
+
+            rig.ingest
+                .drain(
+                    provider(),
+                    stream_of(vec![
+                        Err(PlatformError::Network {
+                            reason: "timeout".to_owned(),
+                        }),
+                        Ok(fresh("l1", DonationOrigin::Live)),
+                    ]),
+                )
+                .await;
+
+            assert_eq!(announced_ids(&rig.recorder), ["l1"]);
+        }
+
+        #[tokio::test]
+        async fn anonymous_donor_uses_current_placeholder() {
+            let rig = rig(seen_provider());
+            rig.anonymous.store("Анонім".to_owned());
+
+            drain(
+                &rig,
+                vec![Donation {
+                    donor: Donor::Anonymous,
+                    ..fresh("l1", DonationOrigin::Live)
+                }],
+            )
+            .await;
+
+            let names: Vec<String> = announced(&rig.recorder)
+                .into_iter()
+                .map(|received| received.donor_name)
+                .collect();
+            assert_eq!(names, ["Анонім"]);
+        }
+    }
+
+    mod recovery {
+        use super::*;
+
+        #[tokio::test]
+        async fn announces_unannounced_within_window() {
+            let rig = rig(recovery_ledger());
+
+            rig.ingest.recover_unannounced().await;
+
+            let announced: Vec<(String, bool)> = announced(&rig.recorder)
+                .into_iter()
+                .map(|received| (received.donation_id, received.is_test))
+                .collect();
+            assert_eq!(announced, [("fresh".to_owned(), false)]);
+        }
+
+        #[tokio::test]
+        async fn marks_all_rows_announced() {
+            let rig = rig(recovery_ledger());
+
+            rig.ingest.recover_unannounced().await;
+
+            assert_eq!(
+                ["fresh", "stale", "done"].map(|id| rig.ledger.announced(id)),
+                [Some(true); 3]
+            );
+        }
+    }
+
+    mod release_task {
+        use super::*;
+
+        #[tokio::test]
+        async fn ends_when_ingest_dropped() {
+            let audience = Arc::new(DeafAudience);
+            let task_holds = Arc::downgrade(&audience);
+            let ingest = Arc::new(
+                DonationIngest::new(
+                    Arc::new(Ledger::default()) as Arc<dyn DonationRepo>,
+                    Arc::new(CapturingPublisher::default()) as Arc<dyn EventPublisher>,
+                    Shared::new(PLACEHOLDER.to_owned()),
+                )
+                .holding_catch_up(),
+            );
+            ingest.spawn_catch_up_release(audience, &TaskOwner::new());
+            tokio::task::yield_now().await;
+
+            drop(ingest);
+
+            tokio::time::timeout(RELEASE_BOUND, async {
+                while task_holds.strong_count() > 0 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the release task outlived its ingest");
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_when_owner_stops() {
+            let audience = Arc::new(DeafAudience);
+            let task_holds = Arc::downgrade(&audience);
+            let tasks = TaskOwner::new();
+            let ingest = Arc::new(
+                DonationIngest::new(
+                    Arc::new(Ledger::default()) as Arc<dyn DonationRepo>,
+                    Arc::new(CapturingPublisher::default()) as Arc<dyn EventPublisher>,
+                    Shared::new(PLACEHOLDER.to_owned()),
+                )
+                .holding_catch_up(),
+            );
+            ingest.spawn_catch_up_release(audience, &tasks);
+            tokio::task::yield_now().await;
+
+            let stopped = tasks.shutdown(std::time::Duration::from_secs(1)).await;
+
+            assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+            assert_eq!(task_holds.strong_count(), 0);
+            drop(ingest);
+        }
+    }
+
+    mod catch_up_hold {
+        use super::*;
+
+        #[tokio::test]
+        async fn holds_publish_without_listener() {
+            let rig = held_without_listener().await;
+
+            assert_eq!(announced_ids(&rig.recorder), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn keeps_unmarked_without_listener() {
+            let rig = held_without_listener().await;
+
+            assert_eq!(rig.ledger.announced("missed"), Some(false));
+        }
+
+        #[tokio::test]
+        async fn releases_oldest_first_when_listener_appears() {
+            let audience = ScriptedAudience::new(false);
+            let rig = held_rig(
+                Ledger::holding(vec![
+                    missed("newer", Duration::minutes(2)),
+                    missed("older", Duration::minutes(10)),
+                ]),
+                Arc::clone(&audience),
+            );
+            rig.ingest.recover_unannounced().await;
+            audience.asked_at_least(1).await;
+
+            audience.start_listening();
+            rig.waker.wake();
+            until_marked(&rig.ledger, &["newer", "older"]).await;
+
+            assert_eq!(announced_ids(&rig.recorder), ["older", "newer"]);
+        }
+
+        #[rstest::rstest]
+        #[case::history(|| fresh("arrived", DonationOrigin::History), &[], Some(false))]
+        #[case::live(
+            || donation("arrived", DonationOrigin::Live, Duration::ZERO),
+            &["arrived"],
+            Some(true)
+        )]
+        #[case::test(|| fresh("arrived", DonationOrigin::Test), &["arrived"], None)]
+        #[tokio::test]
+        async fn holds_only_pre_startup(
+            #[case] arriving: fn() -> Donation,
+            #[case] published: &[&str],
+            #[case] marked: Option<bool>,
+        ) {
             let rig = held_rig(seen_provider(), ScriptedAudience::new(false));
 
             rig.ingest
@@ -861,76 +915,52 @@ mod tests {
                 (
                     published.iter().map(|id| (*id).to_owned()).collect(),
                     marked
-                ),
-                "{label}"
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_held_donation_the_provider_lists_again_is_announced_once() {
-        let audience = ScriptedAudience::new(false);
-        let rig = held_rig(
-            Ledger::holding(vec![missed("missed", Duration::minutes(5))]),
-            Arc::clone(&audience),
-        );
-        rig.ingest.recover_unannounced().await;
-        rig.ingest
-            .drain(
-                provider(),
-                stream_of(vec![Ok(donation(
-                    "missed",
-                    DonationOrigin::History,
-                    Duration::minutes(5),
-                ))]),
-            )
-            .await;
+        #[tokio::test]
+        async fn relisted_held_donation_announced_once() {
+            let audience = ScriptedAudience::new(false);
+            let rig = held_rig(
+                Ledger::holding(vec![missed("missed", Duration::minutes(5))]),
+                Arc::clone(&audience),
+            );
+            rig.ingest.recover_unannounced().await;
+            rig.ingest
+                .drain(
+                    provider(),
+                    stream_of(vec![Ok(donation(
+                        "missed",
+                        DonationOrigin::History,
+                        Duration::minutes(5),
+                    ))]),
+                )
+                .await;
 
-        audience.start_listening();
-        rig.waker.wake();
-        until_marked(&rig.ledger, &["missed"]).await;
+            audience.start_listening();
+            rig.waker.wake();
+            until_marked(&rig.ledger, &["missed"]).await;
 
-        assert_eq!(announced_ids(&rig.recorder), ["missed"]);
-    }
+            assert_eq!(announced_ids(&rig.recorder), ["missed"]);
+        }
 
-    #[tokio::test]
-    async fn a_wake_that_arrives_while_the_audience_is_being_asked_is_not_lost() {
-        let (audience, open_gate) = ScriptedAudience::gated(false);
-        let rig = held_rig(
-            Ledger::holding(vec![missed("missed", Duration::minutes(5))]),
-            Arc::clone(&audience),
-        );
-        rig.ingest.recover_unannounced().await;
-        audience.asked_at_least(1).await;
+        #[tokio::test]
+        async fn wake_during_audience_query_not_lost() {
+            let (audience, open_gate) = ScriptedAudience::gated(false);
+            let rig = held_rig(
+                Ledger::holding(vec![missed("missed", Duration::minutes(5))]),
+                Arc::clone(&audience),
+            );
+            rig.ingest.recover_unannounced().await;
+            audience.asked_at_least(1).await;
 
-        audience.start_listening();
-        rig.waker.wake();
-        open_gate.send(()).unwrap();
-        until_marked(&rig.ledger, &["missed"]).await;
+            audience.start_listening();
+            rig.waker.wake();
+            open_gate.send(()).unwrap();
+            until_marked(&rig.ledger, &["missed"]).await;
 
-        assert_eq!(announced_ids(&rig.recorder), ["missed"]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn stopping_the_owner_ends_the_catch_up_release_while_the_ingest_lives_on() {
-        let audience = Arc::new(DeafAudience);
-        let task_holds = Arc::downgrade(&audience);
-        let tasks = TaskOwner::new();
-        let ingest = Arc::new(
-            DonationIngest::new(
-                Arc::new(Ledger::default()) as Arc<dyn DonationRepo>,
-                Arc::new(CapturingPublisher::default()) as Arc<dyn EventPublisher>,
-                Shared::new(PLACEHOLDER.to_owned()),
-            )
-            .holding_catch_up(),
-        );
-        ingest.spawn_catch_up_release(audience, &tasks);
-        tokio::task::yield_now().await;
-
-        let stopped = tasks.shutdown(std::time::Duration::from_secs(1)).await;
-
-        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
-        assert_eq!(task_holds.strong_count(), 0);
-        drop(ingest);
+            assert_eq!(announced_ids(&rig.recorder), ["missed"]);
+        }
     }
 }

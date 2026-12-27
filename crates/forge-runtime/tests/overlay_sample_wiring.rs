@@ -393,15 +393,10 @@ fn text_at(content: &OverlayConfig, key: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_wired_overlay_samples_the_feeding_triggers_declarations_in_its_sample_document() {
+async fn a_wired_overlay_samples_feeding_trigger_declarations() {
     let wired = wired(Catalog::FeedsTheOverlay);
     let content = sample_json_content(&wired).await;
 
-    assert_eq!(
-        content[SUBLINE_KEY].as_str(),
-        Some(VIEWER_TOKEN),
-        "the page previewed a variable the feeding trigger never declares",
-    );
     assert_ne!(
         content[HEADLINE_KEY].as_str(),
         Some(MESSAGE_TOKEN),

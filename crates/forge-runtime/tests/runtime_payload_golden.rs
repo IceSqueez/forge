@@ -173,7 +173,7 @@ async fn run_quick_chat_sends(rig: &Rig) -> (Vec<Event>, Vec<Event>) {
 }
 
 #[tokio::test]
-async fn chat_send_step_request_payloads_match_the_golden() {
+async fn chat_send_request_matches_fixture() {
     let rig = rig().await;
 
     let (requests, _) = run_quick_chat_sends(&rig).await;
@@ -182,7 +182,7 @@ async fn chat_send_step_request_payloads_match_the_golden() {
 }
 
 #[tokio::test]
-async fn quick_action_done_payloads_match_the_golden() {
+async fn quick_action_done_matches_fixture() {
     let rig = rig().await;
 
     let (_, done) = run_quick_chat_sends(&rig).await;
@@ -191,7 +191,7 @@ async fn quick_action_done_payloads_match_the_golden() {
 }
 
 #[tokio::test]
-async fn paused_queue_skip_payload_matches_the_golden() {
+async fn paused_queue_skip_matches_fixture() {
     let rig = rig().await;
     let scheduler = &rig.runtime.scheduler;
     let mut sub = rig.bus.subscribe();
@@ -219,7 +219,7 @@ async fn paused_queue_skip_payload_matches_the_golden() {
 }
 
 #[tokio::test]
-async fn script_reload_payload_matches_the_golden() {
+async fn script_reload_matches_fixture() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),

@@ -265,120 +265,126 @@ fn audience(wirings: Vec<Wiring>, pages: &[Page]) -> DonationOverlayAudience {
     DonationOverlayAudience::new(catalog(wirings, true), overlays(pages, true), sub_actions())
 }
 
-#[tokio::test]
-async fn nothing_waits_when_no_enabled_overlay_shows_donations() {
-    for (label, wirings, pages) in [
-        ("no overlay and no action at all", vec![], vec![]),
-        (
-            "an alert fed only by a follow trigger",
-            vec![on(FOLLOW_KIND, vec![send(ALERT_BOX)])],
-            vec![alert(ALERT_BOX, NOBODY)],
-        ),
-        (
-            "a donation step naming its overlay with a variable",
-            vec![on(DONATION_RECEIVED_KIND, vec![send("%overlay%")])],
-            vec![alert(ALERT_BOX, NOBODY)],
-        ),
-        (
-            "a donation step aimed at a switched-off overlay",
-            vec![on(DONATION_RECEIVED_KIND, vec![send(ALERT_BOX)])],
-            vec![switched_off(alert(ALERT_BOX, NOBODY))],
-        ),
-        (
-            "a latest widget bound to another slot",
-            vec![],
-            vec![latest(NOW_PLAYING_SLOT, NOBODY)],
-        ),
-        (
-            "a switched-off latest widget bound to the donation slot",
-            vec![],
-            vec![switched_off(latest(LATEST_DONATION_SLOT, NOBODY))],
-        ),
-    ] {
-        assert!(
-            audience(wirings, &pages).may_release_held().await,
-            "{label}"
-        );
+mod may_release_held {
+    use rstest::rstest;
+
+    use super::*;
+
+    fn none_wired() -> Vec<Wiring> {
+        Vec::new()
     }
-}
 
-type OverlayShape = (
-    &'static str,
-    fn() -> Vec<Wiring>,
-    fn(OverlayReceivers) -> Page,
-);
-
-#[tokio::test]
-async fn a_donation_overlay_listens_only_once_a_browser_source_is_connected() {
-    let shapes: [OverlayShape; 3] = [
-        (
-            "an alert a donation step sends to",
-            || vec![on(DONATION_RECEIVED_KIND, vec![send(ALERT_BOX)])],
-            |receivers| alert(ALERT_BOX, receivers),
-        ),
-        (
-            "an alert a donation step sends to from inside a branch",
-            || {
-                vec![on(
-                    DONATION_RECEIVED_KIND,
-                    vec![inside_branch(send(ALERT_BOX))],
-                )]
-            },
-            |receivers| alert(ALERT_BOX, receivers),
-        ),
-        (
-            "a latest widget bound to the donation slot",
-            Vec::new,
-            |receivers| latest(LATEST_DONATION_SLOT, receivers),
-        ),
-    ];
-    for (shape, wiring, page) in shapes {
-        for (connected, receivers, expected) in [
-            ("nothing connected", NOBODY, false),
-            ("only preview tabs", PREVIEW_ONLY, false),
-            ("one browser source", ONE_SOURCE, true),
-        ] {
-            assert_eq!(
-                audience(wiring(), &[page(receivers)])
-                    .may_release_held()
-                    .await,
-                expected,
-                "{shape} with {connected}"
-            );
-        }
+    fn follow_to_alert() -> Vec<Wiring> {
+        vec![on(FOLLOW_KIND, vec![send(ALERT_BOX)])]
     }
-}
 
-#[tokio::test]
-async fn one_connected_donation_overlay_is_enough_among_several() {
-    let audience = audience(
+    fn donation_to_alert() -> Vec<Wiring> {
+        vec![on(DONATION_RECEIVED_KIND, vec![send(ALERT_BOX)])]
+    }
+
+    fn donation_to_variable_target() -> Vec<Wiring> {
+        vec![on(DONATION_RECEIVED_KIND, vec![send("%overlay%")])]
+    }
+
+    fn donation_to_alert_in_branch() -> Vec<Wiring> {
         vec![on(
             DONATION_RECEIVED_KIND,
-            vec![send(ALERT_BOX), send(SECOND_BOX)],
-        )],
-        &[
-            alert(ALERT_BOX, NOBODY),
-            alert(SECOND_BOX, ONE_SOURCE),
-            latest(LATEST_DONATION_SLOT, PREVIEW_ONLY),
-        ],
-    );
+            vec![inside_branch(send(ALERT_BOX))],
+        )]
+    }
 
-    assert!(audience.may_release_held().await);
-}
+    fn idle_alert() -> Vec<Page> {
+        vec![alert(ALERT_BOX, NOBODY)]
+    }
 
-#[tokio::test]
-async fn an_unreadable_catalog_or_overlay_list_keeps_donations_held() {
-    let pages = [latest(LATEST_DONATION_SLOT, ONE_SOURCE)];
-    for (label, catalog_readable, overlays_readable) in [
-        ("the action list fails", false, true),
-        ("the overlay list fails", true, false),
-    ] {
+    fn alert_page(receivers: OverlayReceivers) -> Page {
+        alert(ALERT_BOX, receivers)
+    }
+
+    fn latest_donation_page(receivers: OverlayReceivers) -> Page {
+        latest(LATEST_DONATION_SLOT, receivers)
+    }
+
+    #[rstest]
+    #[case::no_overlay(none_wired, Vec::new)]
+    #[case::follow_only_alert(follow_to_alert, idle_alert)]
+    #[case::variable_target(donation_to_variable_target, idle_alert)]
+    #[case::disabled_alert(donation_to_alert, || vec![switched_off(alert(ALERT_BOX, NOBODY))])]
+    #[case::other_slot_latest(none_wired, || vec![latest(NOW_PLAYING_SLOT, NOBODY)])]
+    #[case::disabled_latest_widget(
+        none_wired,
+        || vec![switched_off(latest(LATEST_DONATION_SLOT, NOBODY))]
+    )]
+    #[tokio::test]
+    async fn releases_without_donation_overlay(
+        #[case] wirings: fn() -> Vec<Wiring>,
+        #[case] pages: fn() -> Vec<Page>,
+    ) {
+        assert!(audience(wirings(), &pages()).may_release_held().await);
+    }
+
+    #[rstest]
+    #[case::direct_alert_nobody(donation_to_alert, alert_page, NOBODY, false)]
+    #[case::direct_alert_preview_only(donation_to_alert, alert_page, PREVIEW_ONLY, false)]
+    #[case::direct_alert_one_source(donation_to_alert, alert_page, ONE_SOURCE, true)]
+    #[case::branched_alert_nobody(donation_to_alert_in_branch, alert_page, NOBODY, false)]
+    #[case::branched_alert_preview_only(
+        donation_to_alert_in_branch,
+        alert_page,
+        PREVIEW_ONLY,
+        false
+    )]
+    #[case::branched_alert_one_source(donation_to_alert_in_branch, alert_page, ONE_SOURCE, true)]
+    #[case::latest_widget_nobody(none_wired, latest_donation_page, NOBODY, false)]
+    #[case::latest_widget_preview_only(none_wired, latest_donation_page, PREVIEW_ONLY, false)]
+    #[case::latest_widget_one_source(none_wired, latest_donation_page, ONE_SOURCE, true)]
+    #[tokio::test]
+    async fn releases_only_once_browser_source_connects(
+        #[case] wiring: fn() -> Vec<Wiring>,
+        #[case] page: fn(OverlayReceivers) -> Page,
+        #[case] receivers: OverlayReceivers,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(
+            audience(wiring(), &[page(receivers)])
+                .may_release_held()
+                .await,
+            expected
+        );
+    }
+
+    #[tokio::test]
+    async fn releases_when_any_donation_overlay_connected() {
+        let audience = audience(
+            vec![on(
+                DONATION_RECEIVED_KIND,
+                vec![send(ALERT_BOX), send(SECOND_BOX)],
+            )],
+            &[
+                alert(ALERT_BOX, NOBODY),
+                alert(SECOND_BOX, ONE_SOURCE),
+                latest(LATEST_DONATION_SLOT, PREVIEW_ONLY),
+            ],
+        );
+
+        assert!(audience.may_release_held().await);
+    }
+
+    #[rstest]
+    #[case::action_list(false, true)]
+    #[case::overlay_list(true, false)]
+    #[tokio::test]
+    async fn holds_when_unreadable(
+        #[case] catalog_readable: bool,
+        #[case] overlays_readable: bool,
+    ) {
+        let pages = [latest(LATEST_DONATION_SLOT, ONE_SOURCE)];
         let audience = DonationOverlayAudience::new(
             catalog(Vec::new(), catalog_readable),
             overlays(&pages, overlays_readable),
             sub_actions(),
         );
 
-        assert!(!audience.may_release_held().await, "{label}");
+        assert!(!audience.may_release_held().await);
     }
 }

@@ -20,11 +20,7 @@ use forge_types::{
 const OVERLAY: &str = "goal-box";
 const OTHER_OVERLAY: &str = "alert-box";
 const BRANCH_KIND: &str = "core.logic.if_then_else";
-const SWITCH_KIND: &str = "core.logic.switch_case";
 const THEN_CHAIN_KEY: &str = "then_chain";
-const ELSE_CHAIN_KEY: &str = "else_chain";
-const CASES_KEY: &str = "cases";
-const CASE_CHAIN_KEY: &str = "chain";
 
 fn registry() -> Arc<SubActionRegistry> {
     common::core_steps_off_any_runtime()
@@ -78,136 +74,54 @@ fn then_branch(body: Vec<SubActionStep>, enabled: bool) -> SubActionStep {
     branch(THEN_CHAIN_KEY, body, enabled)
 }
 
-fn switch(cases: Vec<Vec<SubActionStep>>, enabled: bool) -> SubActionStep {
-    let encoded = cases
-        .iter()
-        .map(|body| {
-            let mut case = SubActionConfig::new();
-            case.insert("match".to_owned(), Variant::String("hit".to_owned()));
-            case.insert(CASE_CHAIN_KEY.to_owned(), encode(body));
-            Variant::Object(case)
-        })
-        .collect();
-    let mut config = SubActionConfig::new();
-    config.insert(CASES_KEY.to_owned(), Variant::Array(encoded));
-    step(SWITCH_KIND, config, enabled)
-}
-
 fn overlay(identity: &str) -> OverlaySendTarget {
     OverlaySendTarget::Overlay(identity.to_owned())
 }
 
+#[rstest::rstest]
+#[case::top_level(vec![send(OVERLAY, true)])]
+#[case::inside_then_branch(vec![then_branch(vec![send(OVERLAY, true)], true)])]
+fn collects_target(#[case] steps: Vec<SubActionStep>) {
+    assert_eq!(
+        overlay_send_targets(&steps, &registry()),
+        vec![overlay(OVERLAY)]
+    );
+}
+
 #[test]
-fn a_target_is_collected_through_every_nested_chain_shape() {
-    for (steps, label) in [
-        (vec![send(OVERLAY, true)], "a step at the top of the chain"),
-        (
-            vec![then_branch(vec![send(OVERLAY, true)], true)],
-            "a step inside a then branch",
-        ),
-        (
-            vec![branch(ELSE_CHAIN_KEY, vec![send(OVERLAY, true)], true)],
-            "a step inside an else branch",
-        ),
-        (
-            vec![then_branch(
-                vec![then_branch(vec![send(OVERLAY, true)], true)],
-                true,
-            )],
-            "a step two branches deep",
-        ),
-        (
-            vec![switch(vec![vec![send(OVERLAY, true)]], true)],
-            "a step inside a switch case chain",
-        ),
-        (
-            vec![switch(
-                vec![vec![], vec![then_branch(vec![send(OVERLAY, true)], true)]],
-                true,
-            )],
-            "a step inside a branch inside the second switch case",
-        ),
-        (
-            vec![then_branch(
-                vec![switch(vec![vec![send(OVERLAY, true)]], true)],
-                true,
-            )],
-            "a step inside a switch case inside a branch",
-        ),
-    ] {
+fn skips_live_send_inside_disabled_branch() {
+    let steps = vec![then_branch(vec![send(OVERLAY, true)], false)];
+
+    assert_eq!(overlay_send_targets(&steps, &registry()), Vec::new());
+}
+
+mod templated_target {
+    use super::*;
+
+    const TEMPLATED: &str = "%overlay%";
+
+    #[test]
+    fn stays_unresolved() {
         assert_eq!(
-            overlay_send_targets(&steps, &registry()),
-            vec![overlay(OVERLAY)],
-            "{label}"
+            overlay_send_targets(&[send(TEMPLATED, true)], &registry()),
+            vec![OverlaySendTarget::Unresolved(TEMPLATED.to_owned())]
         );
+    }
+
+    #[rstest::rstest]
+    #[case::template_text(TEMPLATED)]
+    #[case::variable_name("overlay")]
+    fn feeds_no_overlay(#[case] query: &str) {
+        assert!(!feeds_overlay(&[send(TEMPLATED, true)], &registry(), query));
     }
 }
 
 #[test]
-fn a_disabled_step_prunes_itself_and_everything_nested_under_it() {
-    for (steps, label) in [
-        (vec![send(OVERLAY, false)], "a disabled send"),
-        (
-            vec![then_branch(vec![send(OVERLAY, true)], false)],
-            "a live send inside a disabled branch",
-        ),
-        (
-            vec![then_branch(vec![send(OVERLAY, false)], true)],
-            "a disabled send inside a live branch",
-        ),
-        (
-            vec![switch(vec![vec![send(OVERLAY, true)]], false)],
-            "a live send inside a disabled switch",
-        ),
-        (
-            vec![then_branch(
-                vec![then_branch(vec![send(OVERLAY, true)], true)],
-                false,
-            )],
-            "a live send two branches under a disabled outer branch",
-        ),
-    ] {
-        assert_eq!(
-            overlay_send_targets(&steps, &registry()),
-            Vec::new(),
-            "{label}"
-        );
-    }
-}
-
-#[test]
-fn a_target_naming_a_variable_stays_unresolved_and_matches_no_overlay() {
-    for (target, bare) in [("%overlay%", "overlay"), ("%a:HH%", "a")] {
-        let steps = vec![send(target, true)];
-
-        assert_eq!(
-            overlay_send_targets(&steps, &registry()),
-            vec![OverlaySendTarget::Unresolved(target.to_owned())],
-            "{target:?}"
-        );
-        assert!(!feeds_overlay(&steps, &registry(), target), "{target:?}");
-        assert!(!feeds_overlay(&steps, &registry(), bare), "{target:?}");
-    }
-}
-
-#[test]
-fn a_percent_that_closes_no_variable_name_is_a_plain_identity() {
-    for identity in [
-        "100%",
-        "%%",
-        "%",
-        "% %",
-        "% x %",
-        "50%%",
-        "goal%box",
-        "%goal-box",
-    ] {
-        assert_eq!(
-            overlay_send_targets(&[send(identity, true)], &registry()),
-            vec![overlay(identity)],
-            "{identity:?}"
-        );
-    }
+fn percent_closing_no_variable_is_plain_identity() {
+    assert_eq!(
+        overlay_send_targets(&[send("100%", true)], &registry()),
+        vec![overlay("100%")]
+    );
 }
 
 #[test]

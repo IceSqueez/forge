@@ -15,24 +15,21 @@ pub const CORE_MESSAGE_CATALOGS: &[MessageCatalog] = &[
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn every_core_producer_catalog_is_on_the_roster() {
-        for producer in [
-            forge_engine::ENGINE_MESSAGES,
-            SPEECH_MESSAGES,
-            OVERLAY_DELIVERY_MESSAGES,
-            STEP_MESSAGES,
-            DONATION_MESSAGES,
-        ] {
-            assert!(
-                CORE_MESSAGE_CATALOGS
-                    .iter()
-                    .any(|listed| listed.codes == producer.codes),
-                "{:?} missing from the roster",
-                producer.codes.first()
-            );
-        }
+    #[rstest]
+    #[case::engine(forge_engine::ENGINE_MESSAGES)]
+    #[case::speech(SPEECH_MESSAGES)]
+    #[case::overlay_delivery(OVERLAY_DELIVERY_MESSAGES)]
+    #[case::step(STEP_MESSAGES)]
+    #[case::donation(DONATION_MESSAGES)]
+    fn roster_lists_producer(#[case] producer: MessageCatalog) {
+        assert!(
+            CORE_MESSAGE_CATALOGS
+                .iter()
+                .any(|listed| listed.codes == producer.codes)
+        );
     }
 }

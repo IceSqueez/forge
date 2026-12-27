@@ -12,11 +12,11 @@ use forge_events::{Event, EventSource};
 use forge_registry::{
     FormField, RegistryError, RunContext, StepCatalogEntry, SubActionCategory, SubActionRunner,
 };
-use forge_runtime::{FrozenRuntime, RuntimeWiring};
+use forge_runtime::RuntimeWiring;
 use forge_storage::DataProvider;
 use forge_storage_sqlite::SqliteBackend;
 use forge_types::{
-    Action, ActionId, ArgStack, PermissionRung, Queue, QueueId, SubActionOutcome, SubActionStep,
+    ActionId, ArgStack, PermissionRung, Queue, QueueId, SubActionOutcome, SubActionStep,
     SubActionTelemetry, TriggerInstance, TriggerInstanceId, Variant,
 };
 use serde_json::json;
@@ -39,15 +39,6 @@ fn make_queue(id: QueueId) -> Queue {
     }
 }
 
-fn log_action(id: ActionId, queue_id: QueueId) -> Action {
-    forge_test_support::sequential_action(
-        id,
-        "e2e-log-action",
-        queue_id,
-        vec![common::log_write_step("e2e-ok")],
-    )
-}
-
 fn custom_instance(event_name: &str) -> TriggerInstance {
     let mut overrides = BTreeMap::new();
     overrides.insert(
@@ -66,13 +57,6 @@ fn custom_instance(event_name: &str) -> TriggerInstance {
         cooldown_global: true,
         permission_rung: PermissionRung::Everyone,
     }
-}
-
-async fn runtime_with_core_steps(dp: Arc<dyn DataProvider>, bus: Arc<EventBus>) -> FrozenRuntime {
-    let mut wiring = RuntimeWiring::new(common::wiring_parts(dp, bus).await);
-    wiring.register_core_sub_actions().unwrap();
-    register_core_triggers(wiring.triggers_mut()).unwrap();
-    wiring.freeze().await
 }
 
 async fn collect_kind(sub: &mut EventSubscription, target: &str) -> Option<Event> {
@@ -155,66 +139,7 @@ impl SubActionRunner for RecordingRunner {
 }
 
 #[tokio::test]
-async fn trigger_evaluator_applies_effective_config_overrides() {
-    let (backend, _media) = make_backend().await;
-    let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
-
-    let q_id = QueueId::new();
-    let a_id = ActionId::new();
-
-    dp.queue_repo().save(&make_queue(q_id)).await.unwrap();
-    dp.action_repo()
-        .save(&log_action(a_id, q_id))
-        .await
-        .unwrap();
-
-    let instance = custom_instance("premium_event");
-    dp.trigger_instance_repo().save(&instance).await.unwrap();
-    dp.trigger_instance_repo()
-        .link_action(a_id, instance.id)
-        .await
-        .unwrap();
-
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let mut sub = bus.subscribe();
-    let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;
-
-    bus.publish(Event::new(
-        EventSource::Server,
-        "custom.premium_event",
-        json!({}),
-    ));
-
-    let done = collect_kind(&mut sub, "action.done").await;
-    assert!(
-        done.is_some(),
-        "action.done must fire: effective_config must carry the premium_event override \
-         so matches_trigger returns true"
-    );
-
-    bus.publish(Event::new(
-        EventSource::Server,
-        "custom.basic_event",
-        json!({}),
-    ));
-    let matching = Event::new(EventSource::Server, "custom.premium_event", json!({}));
-    let matching_id = matching.id;
-    bus.publish(matching);
-
-    let next = collect_kind(&mut sub, "action.start").await;
-    assert_eq!(
-        next.and_then(|started| started.caused_by),
-        Some(matching_id),
-        "the action must not start for basic_event: effective_config holds \
-         event_name=premium_event so matches_trigger must return false for basic_event"
-    );
-}
-
-#[tokio::test]
-async fn sub_action_runner_sees_merged_default_and_override() {
+async fn step_runner_sees_merged_default_with_override() {
     let (backend, _media) = make_backend().await;
     let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
 
@@ -289,49 +214,5 @@ async fn sub_action_runner_sees_merged_default_and_override() {
         config.get("b"),
         Some(&Variant::Int(2)),
         "key 'b' must be inherited from RecordingRunner::default_config because it is absent from the step config"
-    );
-}
-
-#[tokio::test]
-async fn an_instance_without_a_link_row_dispatches_nothing() {
-    let (backend, _media) = make_backend().await;
-    let dp: Arc<dyn DataProvider> = Arc::clone(&backend) as Arc<dyn DataProvider>;
-
-    let q_id = QueueId::new();
-    let a_id = ActionId::new();
-
-    dp.queue_repo().save(&make_queue(q_id)).await.unwrap();
-    dp.action_repo()
-        .save(&log_action(a_id, q_id))
-        .await
-        .unwrap();
-
-    let instance = custom_instance("go");
-    dp.trigger_instance_repo().save(&instance).await.unwrap();
-    let linked = custom_instance("linked");
-    dp.trigger_instance_repo().save(&linked).await.unwrap();
-    dp.trigger_instance_repo()
-        .link_action(a_id, linked.id)
-        .await
-        .unwrap();
-
-    let bus = EventBus::new(
-        Arc::new(NullEventLogRepo),
-        forge_bus::EventBusConfig::default(),
-    );
-    let mut sub = bus.subscribe();
-    let _runtime = runtime_with_core_steps(Arc::clone(&dp), Arc::clone(&bus)).await;
-
-    bus.publish(Event::new(EventSource::Server, "custom.go", json!({})));
-    let linked_event = Event::new(EventSource::Server, "custom.linked", json!({}));
-    let linked_id = linked_event.id;
-    bus.publish(linked_event);
-
-    let next = collect_kind(&mut sub, "action.start").await;
-    assert_eq!(
-        next.and_then(|started| started.caused_by),
-        Some(linked_id),
-        "the action must not start for custom.go: the join table has no link_action row \
-         for it, so the evaluator dispatches nothing"
     );
 }

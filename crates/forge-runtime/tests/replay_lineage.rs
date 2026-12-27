@@ -215,7 +215,7 @@ fn whole_run_kinds() -> BTreeSet<String> {
 }
 
 #[tokio::test]
-async fn every_event_of_a_replayed_run_carries_the_replay_mark() {
+async fn marks_every_replayed_run_event() {
     let harness = Harness::new().await;
     let shoutout = harness
         .action("Shoutout", Some(CHAT_AND_GLOBAL_SCRIPT))
@@ -233,7 +233,7 @@ async fn every_event_of_a_replayed_run_carries_the_replay_mark() {
 }
 
 #[tokio::test]
-async fn a_live_run_interleaved_with_a_replayed_run_stays_unmarked() {
+async fn leaves_interleaved_live_run_unmarked() {
     let harness = Harness::new().await;
     let shoutout = harness
         .action("Shoutout", Some(CHAT_AND_GLOBAL_SCRIPT))
@@ -252,7 +252,7 @@ async fn a_live_run_interleaved_with_a_replayed_run_stays_unmarked() {
 }
 
 #[tokio::test]
-async fn a_run_scheduled_from_a_replayed_step_is_stored_as_replay_and_a_live_one_is_not() {
+async fn stores_replay_flag_only_on_run_scheduled_from_replay() {
     let harness = Harness::new().await;
     harness.action(SCHEDULE_TARGET, None).await;
     let scheduler = harness.action("Raid", Some(SCHEDULE_SCRIPT)).await;

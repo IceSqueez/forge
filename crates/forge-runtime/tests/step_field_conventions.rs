@@ -15,7 +15,7 @@ fn code_fields(fields: Vec<FormField>) -> Vec<(&'static str, CodeKind)> {
 }
 
 #[tokio::test]
-async fn only_condition_and_value_fields_edit_as_expressions_and_the_inline_body_as_a_script() {
+async fn code_editor_fields_are_conditions_math_inline_script() {
     let registry = common::core_steps().await;
 
     let mut roster: Vec<(String, &str, CodeKind)> = registry
@@ -52,7 +52,7 @@ fn text_field_keys(fields: Vec<FormField>) -> Vec<&'static str> {
 }
 
 #[tokio::test]
-async fn text_edited_fields_default_to_text_so_a_new_step_opens_without_rendered_containers() {
+async fn text_fields_default_to_string() {
     let registry = common::core_steps().await;
     let offenders: Vec<String> = registry
         .all()

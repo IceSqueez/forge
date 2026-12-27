@@ -152,7 +152,7 @@ fn golden() -> BTreeMap<String, Value> {
 }
 
 #[tokio::test]
-async fn every_pinned_step_still_seeds_the_same_stored_default_config() {
+async fn match_pinned_fixture() {
     let (registry, _media) = every_runtime_step().await;
     let current = stored_defaults(&registry);
 
@@ -165,7 +165,7 @@ async fn every_pinned_step_still_seeds_the_same_stored_default_config() {
 }
 
 #[tokio::test]
-async fn every_registered_runtime_step_has_a_pinned_stored_default() {
+async fn cover_every_registered_step() {
     let (registry, _media) = every_runtime_step().await;
     let pinned = golden();
 

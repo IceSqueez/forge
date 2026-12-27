@@ -3601,6 +3601,7 @@ dependencies = [
  "forge-types",
  "futures-util",
  "regex",
+ "rstest",
  "serde_json",
  "tempfile",
  "time",

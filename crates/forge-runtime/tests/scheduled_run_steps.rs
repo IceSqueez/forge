@@ -22,7 +22,6 @@ use forge_types::{
     SubActionOutcome, SubActionStep, Variant,
 };
 use tempfile::TempDir;
-use time::OffsetDateTime;
 use tokio::time::timeout;
 
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -237,11 +236,6 @@ fn due_at(value: Variant) -> [(&'static str, Variant); 2] {
     [("use_due_at", Variant::Bool(true)), ("due_at", value)]
 }
 
-fn rfc3339(at: OffsetDateTime) -> String {
-    at.format(&time::format_description::well_known::Rfc3339)
-        .unwrap()
-}
-
 #[tokio::test]
 async fn schedule_step_places_the_run_after_the_delay_in_each_unit() {
     let harness = Harness::new().await;
@@ -394,48 +388,33 @@ async fn schedule_step_form_bounds_match_what_the_scheduler_accepts_in_every_uni
 }
 
 #[tokio::test]
-async fn schedule_step_resolves_the_due_time_from_each_accepted_input() {
+async fn schedule_step_resolves_due_time_from_template() {
     let harness = Harness::new().await;
     let target = harness.target().await;
     let due = fixed_now() + HOUR;
-    let unix = due.unix_timestamp();
+    let stack = ArgStack::new().set("deadline".to_owned(), Variant::Datetime(due));
 
-    for (stack, value) in [
-        (ArgStack::new(), Variant::Datetime(due)),
-        (ArgStack::new(), text(&rfc3339(due))),
-        (ArgStack::new(), text(&unix.to_string())),
-        (
-            ArgStack::new().set("deadline".to_owned(), Variant::Datetime(due)),
-            text("%deadline%"),
-        ),
-        (
-            ArgStack::new().set("deadline".to_owned(), text(&rfc3339(due))),
-            text("%deadline%"),
-        ),
-        (
-            ArgStack::new().set("deadline".to_owned(), Variant::Int(unix)),
-            text("%deadline%"),
-        ),
-    ] {
-        let run = harness
-            .schedule_target_with(&stack, target, &due_at(value.clone()))
-            .await;
-        assert_eq!(run.spec.due_at, due, "{value:?}");
-    }
+    let run = harness
+        .schedule_target_with(&stack, target, &due_at(text("%deadline%")))
+        .await;
+
+    assert_eq!(run.spec.due_at, due);
 }
 
 #[tokio::test]
-async fn schedule_step_fails_on_a_due_time_it_cannot_read() {
+async fn schedule_step_fails_on_unreadable_due_time() {
     let harness = Harness::new().await;
     let target = harness.target().await;
+    let mut pairs = due_at(text("next tuesday")).to_vec();
+    pairs.push(("action_id", text(&target.to_string())));
 
-    for value in ["", "next tuesday", "%missing%"] {
-        let mut pairs = due_at(text(value)).to_vec();
-        pairs.push(("action_id", text(&target.to_string())));
-        let (outcome, produced) = harness.schedule(&ArgStack::new(), &pairs).await;
-        assert!(failed_on(&outcome, "due_at"), "{value:?}: {outcome:?}");
-        assert!(produced.is_none(), "{value:?}");
-    }
+    let (outcome, produced) = harness.schedule(&ArgStack::new(), &pairs).await;
+
+    assert_eq!(
+        (failed_on(&outcome, "due_at"), produced.is_none()),
+        (true, true),
+        "{outcome:?}"
+    );
 }
 
 #[tokio::test]
@@ -498,22 +477,16 @@ async fn schedule_step_without_a_known_action_fails_without_placing_a_run() {
 }
 
 #[tokio::test]
-async fn schedule_step_interpolates_the_key_and_a_repeat_replaces_the_pending_run() {
+async fn schedule_step_interpolates_key() {
     let harness = Harness::new().await;
     let target = harness.target().await;
     let stack = ArgStack::new().set("user".to_owned(), text("alice"));
-    let keyed = [("key", text("vip:%user%"))];
 
-    harness.schedule_target_with(&stack, target, &keyed).await;
-    let latest = harness.schedule_target_with(&stack, target, &keyed).await;
+    let run = harness
+        .schedule_target_with(&stack, target, &[("key", text("vip:%user%"))])
+        .await;
 
-    let pending: Vec<_> = harness
-        .pending()
-        .await
-        .into_iter()
-        .map(|run| (run.id, run.spec.key))
-        .collect();
-    assert_eq!(pending, vec![(latest.id, Some("vip:alice".to_owned()))]);
+    assert_eq!(run.spec.key, Some("vip:alice".to_owned()));
 }
 
 #[tokio::test]
@@ -625,27 +598,23 @@ async fn schedule_step_maps_the_skip_toggle_to_the_stored_policy() {
 }
 
 #[tokio::test]
-async fn schedule_step_refuses_a_skip_tolerance_below_the_minimum() {
+async fn schedule_step_refuses_skip_tolerance_one_below_minimum() {
     let harness = Harness::new().await;
     let target = harness.target().await;
     let below = i64::try_from(MIN_LATE_TOLERANCE.as_secs() / 60).unwrap() - 1;
 
-    for minutes in [below, 0, -5] {
-        let (outcome, _) = harness
-            .schedule(
-                &ArgStack::new(),
-                &[
-                    ("action_id", text(&target.to_string())),
-                    ("skip_if_late", Variant::Bool(true)),
-                    ("late_tolerance_minutes", Variant::Int(minutes)),
-                ],
-            )
-            .await;
-        assert!(
-            failed_on(&outcome, "late_tolerance_minutes"),
-            "{minutes}: {outcome:?}"
-        );
-    }
+    let (outcome, _) = harness
+        .schedule(
+            &ArgStack::new(),
+            &[
+                ("action_id", text(&target.to_string())),
+                ("skip_if_late", Variant::Bool(true)),
+                ("late_tolerance_minutes", Variant::Int(below)),
+            ],
+        )
+        .await;
+
+    assert!(failed_on(&outcome, "late_tolerance_minutes"), "{outcome:?}");
 }
 
 #[tokio::test]

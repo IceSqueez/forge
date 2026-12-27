@@ -240,7 +240,7 @@ fn rehearsal_of(metadata: &ExecutionMetadata) -> (EventId, Option<RehearsalKind>
 }
 
 #[tokio::test]
-async fn each_run_is_recorded_with_the_rehearsal_kind_of_what_started_it() {
+async fn records_rehearsal_kind_of_origin() {
     let harness = Harness::new().await;
     let action = harness.action(Vec::new()).await;
     let mut expected = BTreeMap::new();
@@ -268,7 +268,7 @@ async fn each_run_is_recorded_with_the_rehearsal_kind_of_what_started_it() {
 }
 
 #[tokio::test]
-async fn a_rehearsal_run_leaves_no_row_in_the_actions_run_stats() {
+async fn rehearsal_run_excluded_from_run_stats() {
     let harness = Harness::new().await;
     let failing = harness.script_step(FAILING_SCRIPT);
     let action = harness.action(vec![failing]).await;
@@ -345,7 +345,7 @@ async fn marks_of_one_run(root: Root) -> BTreeMap<bool, BTreeSet<String>> {
 }
 
 #[tokio::test]
-async fn every_event_of_a_test_run_carries_the_test_mark() {
+async fn marks_every_test_run_event() {
     for root in [Root::TestMarked, Root::ManualTestOfLive] {
         assert_eq!(
             marks_of_one_run(root).await,
@@ -356,7 +356,7 @@ async fn every_event_of_a_test_run_carries_the_test_mark() {
 }
 
 #[tokio::test]
-async fn no_event_of_a_live_run_carries_the_test_mark() {
+async fn leaves_live_run_events_without_test_mark() {
     assert_eq!(
         marks_of_one_run(Root::Live).await,
         BTreeMap::from([(false, whole_run_kinds())])
@@ -415,7 +415,7 @@ async fn retained_after_one_run(root: Root, nested: bool) -> bool {
 }
 
 #[tokio::test]
-async fn an_overlay_card_shown_by_a_test_or_replay_run_keeps_no_retained_content() {
+async fn card_shown_by_rehearsal_retains_nothing() {
     for root in [Root::TestMarked, Root::Replayed, Root::ManualTestOfLive] {
         for nested in [false, true] {
             assert!(
@@ -427,7 +427,7 @@ async fn an_overlay_card_shown_by_a_test_or_replay_run_keeps_no_retained_content
 }
 
 #[tokio::test]
-async fn an_overlay_card_shown_by_a_live_run_keeps_it_as_retained_content() {
+async fn card_shown_by_live_run_retains_content() {
     for nested in [false, true] {
         assert!(
             retained_after_one_run(Root::Live, nested).await,
@@ -437,7 +437,7 @@ async fn an_overlay_card_shown_by_a_live_run_keeps_it_as_retained_content() {
 }
 
 #[tokio::test]
-async fn an_action_fired_by_a_test_trigger_step_runs_as_a_test_run() {
+async fn fire_trigger_step_runs_action_as_test_run() {
     let harness = Harness::new().await;
     let fired = harness.action(Vec::new()).await;
     let instance = forge_types::TriggerInstance {

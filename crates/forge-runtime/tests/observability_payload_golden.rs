@@ -338,7 +338,7 @@ fn drift(events: &[Event], kinds: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn action_run_observability_payloads_match_the_per_kind_goldens() {
+async fn action_run_payloads_match_fixtures() {
     let mut rig = rig().await;
 
     rig.bus.publish(command_event());
@@ -356,7 +356,7 @@ async fn action_run_observability_payloads_match_the_per_kind_goldens() {
 }
 
 #[tokio::test]
-async fn queue_control_payloads_match_the_per_kind_goldens() {
+async fn queue_control_payloads_match_fixtures() {
     let mut rig = rig().await;
 
     for mode in [
@@ -386,7 +386,7 @@ async fn queue_control_payloads_match_the_per_kind_goldens() {
 }
 
 #[test]
-fn timer_tick_payload_matches_the_golden() {
+fn timer_tick_payload_matches_fixture() {
     let mut overrides = TriggerConfig::new();
     overrides.insert("interval_minutes".to_owned(), Variant::Int(15));
     let schedule = TimerSchedule::from_config(&overrides);

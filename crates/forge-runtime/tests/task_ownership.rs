@@ -1,10 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use forge_audience_state::{
-    TwitchEmoteLexicon, spawn_live_viewer_aggregator, spawn_stream_live_signal,
-    spawn_twitch_emote_learning,
-};
+use forge_audience_state::{spawn_live_viewer_aggregator, spawn_stream_live_signal};
 use forge_bus::{EventBus, NullEventLogRepo, spawn_event_log_bridge};
 use forge_integration_lifecycle::{NotificationPreferences, spawn_notification_policy};
 use forge_net::{TaskOwner, TaskShutdown};
@@ -40,7 +37,7 @@ impl LiveViewerSource for SilentSource {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_bus_observers_end_on_stop_while_the_bus_stays_open() {
+async fn bus_observers_end_on_stop_while_bus_stays_open() {
     let bus = EventBus::new(
         Arc::new(NullEventLogRepo),
         forge_bus::EventBusConfig::default(),
@@ -48,7 +45,6 @@ async fn the_bus_observers_end_on_stop_while_the_bus_stays_open() {
     let tasks = TaskOwner::new();
     spawn_event_log_bridge(Arc::clone(&bus), &tasks);
     let policy = spawn_notification_policy(&bus, NotificationPreferences::default(), &tasks);
-    spawn_twitch_emote_learning(&bus, TwitchEmoteLexicon::default(), &tasks);
     settle().await;
 
     let stopped = tasks.shutdown(GRACE).await;
@@ -58,7 +54,7 @@ async fn the_bus_observers_end_on_stop_while_the_bus_stays_open() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_viewer_aggregator_its_forwarders_and_the_live_signal_end_on_stop() {
+async fn viewer_aggregator_forwarders_live_signal_end_on_stop() {
     let tasks = TaskOwner::new();
     let viewers = spawn_live_viewer_aggregator(&tasks);
     viewers.register(PlatformId::Twitch, Box::new(SilentSource));

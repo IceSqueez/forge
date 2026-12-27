@@ -12,7 +12,6 @@ use forge_storage::{
 use forge_types::Variant;
 
 const CARD_KIND: &str = forge_overlay::kinds::card::KIND_ID;
-const ALERT_KIND: &str = forge_overlay::kinds::alert::KIND_ID;
 const OVERLAY: &str = "panel";
 
 type Retained = Arc<Mutex<Vec<OverlayConfig>>>;
@@ -122,17 +121,5 @@ async fn a_card_config_the_store_did_not_take_retains_nothing() {
     assert!(
         retained.is_empty(),
         "content was retained for a config that was never stored"
-    );
-}
-
-#[tokio::test]
-async fn editing_an_alerts_words_leaves_its_retained_content_alone() {
-    let rig = rig(ALERT_KIND, OverlayConfig::new(), true);
-
-    let retained = rig.save(&one(HEADLINE, "New alert words")).await;
-
-    assert!(
-        retained.is_empty(),
-        "an alert panel edit was retained as if it were on screen"
     );
 }

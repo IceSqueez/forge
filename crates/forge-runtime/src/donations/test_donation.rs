@@ -241,129 +241,149 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_test_donation_is_announced_flagged_as_a_test_with_the_configured_amount() {
-        let (runner, recorder) = rig();
+    mod test_donation_runner {
+        use rstest::rstest;
 
-        let outcome = run(
-            &runner,
-            &config(&[(TEST_DONATION_AMOUNT_KEY, "12.50")]),
-            EventId::new(),
-        )
-        .await;
+        use super::*;
 
-        let announced: Vec<(bool, u64)> = announced(&recorder)
-            .iter()
-            .map(|received| (received.is_test, received.amount_micros))
-            .collect();
-        assert!(matches!(outcome, SubActionOutcome::Success));
-        assert_eq!(announced, [(true, 12_500_000)]);
-    }
-
-    #[tokio::test]
-    async fn a_test_donation_is_caused_by_the_run_that_sent_it() {
-        let (runner, recorder) = rig();
-        let parent = EventId::new();
-
-        run(&runner, &config(&[]), parent).await;
-
-        let causes: Vec<Option<EventId>> = recorder
-            .events()
-            .iter()
-            .map(|event| event.caused_by)
-            .collect();
-        assert_eq!(causes, [Some(parent)]);
-    }
-
-    #[tokio::test]
-    async fn a_malformed_amount_or_currency_fails_without_announcing() {
-        for (amount, currency) in [("abc", "UAH"), ("-5", "UAH"), ("", "UAH"), ("10", "UA")] {
-            let (runner, recorder) = rig();
+        #[tokio::test]
+        async fn succeeds_with_valid_config() {
+            let (runner, _recorder) = rig();
 
             let outcome = run(
                 &runner,
-                &config(&[
-                    (TEST_DONATION_AMOUNT_KEY, amount),
-                    (TEST_DONATION_CURRENCY_KEY, currency),
-                ]),
+                &config(&[(TEST_DONATION_AMOUNT_KEY, "12.50")]),
                 EventId::new(),
             )
             .await;
 
-            assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)) && recorder.events().is_empty(),
-                "amount {amount:?} currency {currency:?}"
-            );
+            assert!(matches!(outcome, SubActionOutcome::Success));
         }
-    }
 
-    #[tokio::test]
-    async fn a_test_donation_without_a_donation_service_fails_without_announcing() {
-        for provider in ["", "   "] {
+        #[tokio::test]
+        async fn announces_test_flag_with_configured_amount() {
             let (runner, recorder) = rig();
 
-            let outcome = run(
+            run(
                 &runner,
-                &config(&[(TEST_DONATION_PROVIDER_KEY, provider)]),
+                &config(&[(TEST_DONATION_AMOUNT_KEY, "12.50")]),
                 EventId::new(),
             )
             .await;
 
+            let announced: Vec<(bool, u64)> = announced(&recorder)
+                .iter()
+                .map(|received| (received.is_test, received.amount_micros))
+                .collect();
+            assert_eq!(announced, [(true, 12_500_000)]);
+        }
+
+        #[tokio::test]
+        async fn announcement_caused_by_run() {
+            let (runner, recorder) = rig();
+            let parent = EventId::new();
+
+            run(&runner, &config(&[]), parent).await;
+
+            let causes: Vec<Option<EventId>> = recorder
+                .events()
+                .iter()
+                .map(|event| event.caused_by)
+                .collect();
+            assert_eq!(causes, [Some(parent)]);
+        }
+
+        #[rstest]
+        #[case::non_numeric_amount(&[(TEST_DONATION_AMOUNT_KEY, "abc")])]
+        #[case::negative_amount(&[(TEST_DONATION_AMOUNT_KEY, "-5")])]
+        #[case::empty_amount(&[(TEST_DONATION_AMOUNT_KEY, "")])]
+        #[case::short_currency(&[(TEST_DONATION_CURRENCY_KEY, "UA")])]
+        #[case::empty_provider(&[(TEST_DONATION_PROVIDER_KEY, "")])]
+        #[case::blank_provider(&[(TEST_DONATION_PROVIDER_KEY, "   ")])]
+        #[tokio::test]
+        async fn fails_when_input_unusable(#[case] entries: &[(&str, &str)]) {
+            let (runner, _recorder) = rig();
+
+            let outcome = run(&runner, &config(entries), EventId::new()).await;
+
             assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)) && recorder.events().is_empty(),
-                "provider {provider:?}"
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_blank_donor_name_is_announced_under_the_anonymous_placeholder() {
-        let (runner, recorder) = rig();
+        #[rstest]
+        #[case::non_numeric_amount(&[(TEST_DONATION_AMOUNT_KEY, "abc")])]
+        #[case::negative_amount(&[(TEST_DONATION_AMOUNT_KEY, "-5")])]
+        #[case::empty_amount(&[(TEST_DONATION_AMOUNT_KEY, "")])]
+        #[case::short_currency(&[(TEST_DONATION_CURRENCY_KEY, "UA")])]
+        #[case::empty_provider(&[(TEST_DONATION_PROVIDER_KEY, "")])]
+        #[case::blank_provider(&[(TEST_DONATION_PROVIDER_KEY, "   ")])]
+        #[tokio::test]
+        async fn announces_nothing_when_input_unusable(#[case] entries: &[(&str, &str)]) {
+            let (runner, recorder) = rig();
 
-        run(
-            &runner,
-            &config(&[(TEST_DONATION_DONOR_KEY, "  ")]),
-            EventId::new(),
-        )
-        .await;
+            run(&runner, &config(entries), EventId::new()).await;
 
-        let names: Vec<String> = announced(&recorder)
-            .into_iter()
-            .map(|received| received.donor_name)
-            .collect();
-        assert_eq!(names, [PLACEHOLDER]);
-    }
+            assert!(recorder.events().is_empty());
+        }
 
-    #[test]
-    fn the_quick_action_template_is_the_default_config_aimed_at_its_provider() {
-        let (runner, _) = rig();
-        let provider = IntegrationId::new("monobank");
-        let mut expected = runner.default_config();
-        expected.insert(
-            TEST_DONATION_PROVIDER_KEY.to_owned(),
-            Variant::String(provider.as_str().to_owned()),
-        );
+        #[tokio::test]
+        async fn blank_donor_uses_anonymous_placeholder() {
+            let (runner, recorder) = rig();
 
-        assert_eq!(test_donation_step(&provider).config, expected);
-    }
+            run(
+                &runner,
+                &config(&[(TEST_DONATION_DONOR_KEY, "  ")]),
+                EventId::new(),
+            )
+            .await;
 
-    #[test]
-    fn every_form_and_quick_action_field_edits_a_key_the_step_reads() {
-        let (runner, _) = rig();
-        let config_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
-        let form_keys: BTreeSet<String> = runner
-            .config_fields()
-            .iter()
-            .map(|field| field.key().to_owned())
-            .collect();
-        let quick_keys: BTreeSet<String> =
-            test_donation_quick_action(&IntegrationId::new("donatello"))
-                .fields
+            let names: Vec<String> = announced(&recorder)
                 .into_iter()
-                .map(|field| field.key)
+                .map(|received| received.donor_name)
+                .collect();
+            assert_eq!(names, [PLACEHOLDER]);
+        }
+
+        #[test]
+        fn quick_action_template_is_default_config_aimed_at_provider() {
+            let (runner, _) = rig();
+            let provider = IntegrationId::new("monobank");
+            let mut expected = runner.default_config();
+            expected.insert(
+                TEST_DONATION_PROVIDER_KEY.to_owned(),
+                Variant::String(provider.as_str().to_owned()),
+            );
+
+            assert_eq!(test_donation_step(&provider).config, expected);
+        }
+
+        #[test]
+        fn form_fields_match_config_keys() {
+            let (runner, _) = rig();
+            let config_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
+            let form_keys: BTreeSet<String> = runner
+                .config_fields()
+                .iter()
+                .map(|field| field.key().to_owned())
                 .collect();
 
-        assert_eq!(form_keys, config_keys);
-        assert!(quick_keys.is_subset(&config_keys), "{quick_keys:?}");
+            assert_eq!(form_keys, config_keys);
+        }
+
+        #[test]
+        fn quick_action_fields_are_config_keys() {
+            let (runner, _) = rig();
+            let config_keys: BTreeSet<String> = runner.default_config().into_keys().collect();
+            let quick_keys: BTreeSet<String> =
+                test_donation_quick_action(&IntegrationId::new("donatello"))
+                    .fields
+                    .into_iter()
+                    .map(|field| field.key)
+                    .collect();
+
+            assert!(quick_keys.is_subset(&config_keys), "{quick_keys:?}");
+        }
     }
 }

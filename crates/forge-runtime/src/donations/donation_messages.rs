@@ -36,7 +36,7 @@ mod tests {
     use forge_test_support::assert_localizes_exactly;
 
     #[test]
-    fn the_donation_catalog_localizes_exactly_its_constructors_with_their_variables() {
+    fn catalog_localizes_exactly_its_constructors() {
         assert_localizes_exactly(
             &DONATION_MESSAGES,
             &[

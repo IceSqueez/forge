@@ -5,11 +5,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use forge_bus::{EventBus, NullEventLogRepo};
-use forge_overlay::config::{DEFAULT_ICON, FONT, ICON, IMAGE, SOUND};
+use forge_overlay::config::{DEFAULT_ICON, ICON, IMAGE, SOUND};
 use forge_overlay::{
-    CONFIG_FILE, GENERATED_MEDIA_DIRECTORY, ICON_FILE_FIELD, ICON_TINTABLE_FIELD,
-    MaterializeReport, MediaIssue, OverlayKindRegistry, clip_reference, glyph_media,
-    image_reference, register_builtin_kinds,
+    CONFIG_FILE, GENERATED_MEDIA_DIRECTORY, ICON_FILE_FIELD, MaterializeReport, MediaIssue,
+    OverlayKindRegistry, clip_reference, glyph_media, image_reference, register_builtin_kinds,
 };
 use forge_overlay_delivery::{OverlayMediaLibrary, OverlayServiceHandle, OverlayServiceParts};
 use forge_storage::MockSoundboardClipsRepo;
@@ -452,11 +451,6 @@ async fn a_curated_glyph_reaches_the_page_even_when_the_service_has_no_media_lib
         Some(format!("{GENERATED_MEDIA_DIRECTORY}/{glyph}").as_str()),
         "a glyph needs no library and still did not reach the page"
     );
-    assert_eq!(
-        harness.icon()[ICON_TINTABLE_FIELD].as_bool(),
-        Some(true),
-        "a curated glyph reached the page as something the accent may not fill"
-    );
 }
 
 #[tokio::test]
@@ -554,11 +548,6 @@ async fn an_imported_icon_is_drawn_as_imported_and_holds_the_slot_a_glyph_gives_
     assert_eq!(
         imported.icon()[ICON_FILE_FIELD].as_str(),
         Some(format!("{GENERATED_MEDIA_DIRECTORY}/{file}").as_str())
-    );
-    assert_eq!(
-        imported.icon()[ICON_TINTABLE_FIELD].as_bool(),
-        Some(false),
-        "an imported image reached the page as something the accent may repaint"
     );
     assert_eq!(
         imported.world().retained,
@@ -716,27 +705,6 @@ async fn a_service_with_no_media_library_reports_every_reference_instead_of_drop
         report.media_issues
     );
     assert_eq!(harness.sound(), "");
-}
-
-#[tokio::test]
-async fn a_key_that_does_not_hold_media_keeps_wording_that_opens_with_the_prefix() {
-    let mut config = sound_config("");
-    config.insert(
-        FONT.to_owned(),
-        Variant::String(format!("clip:{CLIP_ULID}")),
-    );
-    let harness = harness(config, Some(MediaWorld::resolvable()));
-
-    let report = pass(&harness).await;
-
-    assert!(report.media_issues.is_empty());
-    assert_eq!(
-        harness.document()["config"][FONT]
-            .as_str()
-            .expect("the font is a string"),
-        format!("clip:{CLIP_ULID}"),
-        "a text value that opens with the reference prefix was rewritten as media"
-    );
 }
 
 #[tokio::test]

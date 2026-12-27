@@ -1,10 +1,5 @@
 use forge_overlay::OverlayError;
-use forge_overlay_delivery::OverlayDeliveryError;
 use forge_ui_base::RepoFailure;
-
-pub fn delivery_failure(error: OverlayDeliveryError) -> RepoFailure {
-    crate::overlays_screen::delivery_failure::delivery_failure(error)
-}
 
 pub fn overlay_failure(error: &OverlayError) -> RepoFailure {
     crate::overlays_screen::delivery_failure::overlay_failure(error)

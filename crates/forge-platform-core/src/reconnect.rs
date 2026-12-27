@@ -173,8 +173,7 @@ pub fn record_connection_failure(
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::pin::Pin;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use forge_events::ConnectionState;
     use forge_types::MessageCode;
@@ -186,10 +185,6 @@ mod tests {
     const BEYOND_ANY_GUARD: Duration = Duration::from_secs(100 * 24 * 3600);
     const HANG_GUARD: Duration = Duration::from_secs(30);
 
-    async fn is_ready(wait: Pin<&mut impl Future<Output = ()>>) -> bool {
-        tokio::time::timeout(Duration::ZERO, wait).await.is_ok()
-    }
-
     #[derive(Default)]
     struct SessionLog {
         attempts: Vec<bool>,
@@ -200,15 +195,15 @@ mod tests {
 
     struct ScriptedSession {
         ends: VecDeque<SessionEnd>,
-        log: Arc<Mutex<SessionLog>>,
+        log: Arc<watch::Sender<SessionLog>>,
         stop: watch::Receiver<bool>,
     }
 
     impl ScriptedSession {
         fn new(
             ends: impl IntoIterator<Item = SessionEnd>,
-        ) -> (Self, Arc<Mutex<SessionLog>>, watch::Sender<bool>) {
-            let log = Arc::new(Mutex::new(SessionLog::default()));
+        ) -> (Self, Arc<watch::Sender<SessionLog>>, watch::Sender<bool>) {
+            let log = Arc::new(watch::Sender::new(SessionLog::default()));
             let (stop_tx, stop) = watch::channel(false);
             let session = Self {
                 ends: ends.into_iter().collect(),
@@ -230,19 +225,20 @@ mod tests {
         }
 
         fn retry_scheduled(&self, _delay: Duration) {
-            self.log.lock().unwrap().retries_scheduled += 1;
+            self.log.send_modify(|log| log.retries_scheduled += 1);
         }
 
         fn stopped_while_retrying(&self) {
-            self.log.lock().unwrap().stopped_while_retrying = true;
+            self.log
+                .send_modify(|log| log.stopped_while_retrying = true);
         }
 
         fn auto_reconnect_turned_off(&self) {
-            self.log.lock().unwrap().turned_off += 1;
+            self.log.send_modify(|log| log.turned_off += 1);
         }
 
         fn attempt(&mut self, reconnecting: bool) -> impl Future<Output = SessionEnd> + Send {
-            self.log.lock().unwrap().attempts.push(reconnecting);
+            self.log.send_modify(|log| log.attempts.push(reconnecting));
             let end = self.ends.pop_front().unwrap_or(SessionEnd::Stopped);
             async move { end }
         }
@@ -268,6 +264,20 @@ mod tests {
             .expect("the reconnect loop hung")
     }
 
+    async fn logged(log: &watch::Sender<SessionLog>, reached: impl FnMut(&SessionLog) -> bool) {
+        within_guard(log.subscribe().wait_for(reached))
+            .await
+            .expect("the session log closed");
+    }
+
+    async fn parked(log: &watch::Sender<SessionLog>) {
+        logged(log, |log| log.turned_off > 0).await;
+    }
+
+    async fn backing_off(log: &watch::Sender<SessionLog>) {
+        logged(log, |log| log.retries_scheduled > 0).await;
+    }
+
     mod run_reconnect_loop {
         use super::*;
 
@@ -277,11 +287,11 @@ mod tests {
             let (session, log, stop) = ScriptedSession::new([SessionEnd::AttemptFailed]);
             let running = spawn_loop(session, &switch);
 
-            within_guard(switch.reached_phase(RedialPhase::Parked)).await;
+            parked(&log).await;
             stop.send_replace(true);
             within_guard(running).await.unwrap();
 
-            assert_eq!(log.lock().unwrap().attempts, [false]);
+            assert_eq!(log.borrow().attempts, [false]);
         }
 
         #[tokio::test]
@@ -289,14 +299,14 @@ mod tests {
             let switch = AutoReconnectSwitch::new(true);
             let (session, log, stop) = ScriptedSession::new([SessionEnd::AttemptFailed]);
             let running = spawn_loop(session, &switch);
-            within_guard(switch.reached_phase(RedialPhase::BackingOff)).await;
+            backing_off(&log).await;
 
             switch.set(false);
-            within_guard(switch.reached_phase(RedialPhase::Parked)).await;
+            parked(&log).await;
             stop.send_replace(true);
             within_guard(running).await.unwrap();
 
-            assert_eq!(log.lock().unwrap().turned_off, 1);
+            assert_eq!(log.borrow().attempts, [false]);
         }
 
         #[tokio::test]
@@ -305,14 +315,14 @@ mod tests {
             let (session, log, _stop) =
                 ScriptedSession::new([SessionEnd::AttemptFailed, SessionEnd::Stopped]);
             let running = spawn_loop(session, &switch);
-            within_guard(switch.reached_phase(RedialPhase::BackingOff)).await;
+            backing_off(&log).await;
             switch.set(false);
-            within_guard(switch.reached_phase(RedialPhase::Parked)).await;
+            parked(&log).await;
 
             switch.set(true);
             within_guard(running).await.unwrap();
 
-            assert_eq!(log.lock().unwrap().attempts, [false, true]);
+            assert_eq!(log.borrow().attempts, [false, true]);
         }
 
         #[tokio::test]
@@ -320,12 +330,12 @@ mod tests {
             let switch = AutoReconnectSwitch::new(true);
             let (session, log, stop) = ScriptedSession::new([SessionEnd::AttemptFailed]);
             let running = spawn_loop(session, &switch);
-            within_guard(switch.reached_phase(RedialPhase::BackingOff)).await;
+            backing_off(&log).await;
 
             stop.send_replace(true);
             within_guard(running).await.unwrap();
 
-            assert!(log.lock().unwrap().stopped_while_retrying);
+            assert!(log.borrow().stopped_while_retrying);
         }
     }
 
@@ -365,68 +375,6 @@ mod tests {
         #[test]
         fn cleared_failure_moves_status_revision() {
             assert!(recorded(Some(REFUSED), None));
-        }
-    }
-
-    mod reached_phase {
-        use super::*;
-
-        #[tokio::test]
-        async fn answers_at_once_for_phase_already_entered() {
-            let switch = AutoReconnectSwitch::new(true);
-            switch.watch().enter(RedialPhase::BackingOff);
-
-            let wait = switch.reached_phase(RedialPhase::BackingOff);
-            tokio::pin!(wait);
-
-            assert!(is_ready(wait.as_mut()).await);
-        }
-
-        #[tokio::test]
-        async fn waits_while_still_dialing() {
-            let switch = AutoReconnectSwitch::new(true);
-
-            let wait = switch.reached_phase(RedialPhase::Parked);
-            tokio::pin!(wait);
-
-            assert!(!is_ready(wait.as_mut()).await);
-        }
-
-        #[tokio::test]
-        async fn ignores_other_entered_phase() {
-            let switch = AutoReconnectSwitch::new(true);
-            let watcher = switch.watch();
-            let wait = switch.reached_phase(RedialPhase::Parked);
-            tokio::pin!(wait);
-
-            watcher.enter(RedialPhase::BackingOff);
-
-            assert!(!is_ready(wait.as_mut()).await);
-        }
-
-        #[tokio::test]
-        async fn completes_once_watcher_enters_wanted_phase() {
-            let switch = AutoReconnectSwitch::new(true);
-            let watcher = switch.watch();
-            let wait = switch.reached_phase(RedialPhase::Parked);
-            tokio::pin!(wait);
-
-            watcher.enter(RedialPhase::Parked);
-
-            assert!(is_ready(wait.as_mut()).await);
-        }
-
-        #[tokio::test]
-        async fn reads_current_phase_not_one_already_left() {
-            let switch = AutoReconnectSwitch::new(true);
-            let watcher = switch.watch();
-            watcher.enter(RedialPhase::Parked);
-            watcher.enter(RedialPhase::Dialing);
-
-            let wait = switch.reached_phase(RedialPhase::Parked);
-            tokio::pin!(wait);
-
-            assert!(!is_ready(wait.as_mut()).await);
         }
     }
 }

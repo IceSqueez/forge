@@ -40,6 +40,7 @@ const HEALTH_TRACKING_OFF: MessageCode =
 
 const ERROR_ID_ARG: &str = "error_id";
 const COUNT_ARG: &str = "count";
+const PORT_ARG: &str = "port";
 
 pub const HEALTH_MODEL: MessageCode = MessageCode::from_static(INTEGRATION_ID, "health_model");
 pub const HEALTH_EXPRESSIONS: MessageCode =
@@ -60,6 +61,36 @@ pub(crate) const CONDITION_FACE_LOST: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_face_lost");
 pub(crate) const CONDITION_ANY_HOTKEY: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "condition_any_hotkey");
+pub(crate) const SETUP_SUBTITLE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_subtitle");
+pub(crate) const SETUP_GUIDE_INTRO: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_guide_intro");
+pub(crate) const SETUP_STEP_OPEN_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_open_prefix");
+pub(crate) const SETUP_STEP_OPEN_PATH: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_open_path");
+pub(crate) const SETUP_STEP_ENABLE_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_enable_prefix");
+pub(crate) const SETUP_STEP_ENABLE_OPTION: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_enable_option");
+pub(crate) const SETUP_STEP_PORT_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_prefix");
+pub(crate) const SETUP_STEP_PORT_FIELD: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_field");
+pub(crate) const SETUP_STEP_PORT_DEFAULT_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_default_prefix");
+const SETUP_STEP_PORT_DEFAULT_VALUE: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_port_default_value");
+pub(crate) const SETUP_STEP_APPROVE_PREFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_approve_prefix");
+pub(crate) const SETUP_STEP_APPROVE_BUTTON: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_approve_button");
+pub(crate) const SETUP_STEP_APPROVE_SUFFIX: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_step_approve_suffix");
+pub(crate) const SETUP_PLUGIN_NAME_LABEL: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_plugin_name_label");
+pub(crate) const SETUP_FIRST_ATTEMPT_HINT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "setup_first_attempt_hint");
 pub(crate) const SETUP_HOST_LABEL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "setup_host_label");
 pub(crate) const SETUP_PORT_LABEL: MessageCode =
@@ -128,6 +159,21 @@ pub const VTUBE_MESSAGES: MessageCatalog = MessageCatalog {
         CONDITION_FACE_FOUND,
         CONDITION_FACE_LOST,
         CONDITION_ANY_HOTKEY,
+        SETUP_SUBTITLE,
+        SETUP_GUIDE_INTRO,
+        SETUP_STEP_OPEN_PREFIX,
+        SETUP_STEP_OPEN_PATH,
+        SETUP_STEP_ENABLE_PREFIX,
+        SETUP_STEP_ENABLE_OPTION,
+        SETUP_STEP_PORT_PREFIX,
+        SETUP_STEP_PORT_FIELD,
+        SETUP_STEP_PORT_DEFAULT_PREFIX,
+        SETUP_STEP_PORT_DEFAULT_VALUE,
+        SETUP_STEP_APPROVE_PREFIX,
+        SETUP_STEP_APPROVE_BUTTON,
+        SETUP_STEP_APPROVE_SUFFIX,
+        SETUP_PLUGIN_NAME_LABEL,
+        SETUP_FIRST_ATTEMPT_HINT,
         SETUP_HOST_LABEL,
         SETUP_PORT_LABEL,
         SETUP_AUTO_RECONNECT_LABEL,
@@ -255,6 +301,11 @@ pub(crate) fn payload_invalid(detail: &str) -> MessageRef {
 
 pub(crate) fn item_instance_missing() -> MessageRef {
     MessageRef::new(ITEM_INSTANCE_MISSING)
+}
+
+pub(crate) fn setup_step_port_default_value(port: u16) -> MessageRef {
+    MessageRef::new(SETUP_STEP_PORT_DEFAULT_VALUE)
+        .with_arg(PORT_ARG, VerbatimText::new(port.to_string()))
 }
 
 pub(crate) fn setup_probe_detail(version: &str, round_trip_ms: u64) -> MessageRef {

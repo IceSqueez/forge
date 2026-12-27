@@ -5,8 +5,9 @@ use async_trait::async_trait;
 use forge_events::EventPublisher;
 use forge_platform_core::{
     IntegrationSetup, QuickActionField, QuickActionFieldKind, QuickActionFieldValue,
-    SetupDeclaration, SetupDraft, SetupFailure, SetupField, SetupOutcome, SetupProgress, SetupStep,
-    SetupSuccess, StoredSetup,
+    SetupDeclaration, SetupDraft, SetupFact, SetupFailure, SetupField, SetupFragment,
+    SetupFragmentTone, SetupGlyph, SetupGuide, SetupGuideStep, SetupLiveSetting, SetupMarker,
+    SetupMarkerTone, SetupOutcome, SetupProgress, SetupStep, SetupSuccess, StoredSetup,
 };
 use forge_storage::{
     CredentialsRepo, Flag, Setting, SettingsRepo, StorageError, read_setting_or_default,
@@ -18,15 +19,19 @@ use futures_util::{StreamExt as _, future, stream};
 use crate::connect_attempt::{VTubeAttemptPhase, VTubeConnectAttempt};
 use crate::vocabulary::messages::{
     self, SETUP_AUTO_RECONNECT_HINT, SETUP_AUTO_RECONNECT_LABEL, SETUP_AWAITING_APPROVAL,
-    SETUP_CONNECT_ON_LAUNCH_HINT, SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_HOST_LABEL,
-    SETUP_INVALID_HOST, SETUP_INVALID_PORT, SETUP_PORT_LABEL, SETUP_PROBE_APPROVAL_NEEDED,
-    SETUP_PROBE_AUTHORIZED, SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE,
+    SETUP_CONNECT_ON_LAUNCH_HINT, SETUP_CONNECT_ON_LAUNCH_LABEL, SETUP_FIRST_ATTEMPT_HINT,
+    SETUP_GUIDE_INTRO, SETUP_HOST_LABEL, SETUP_INVALID_HOST, SETUP_INVALID_PORT,
+    SETUP_PLUGIN_NAME_LABEL, SETUP_PORT_LABEL, SETUP_PROBE_APPROVAL_NEEDED, SETUP_PROBE_AUTHORIZED,
+    SETUP_PROBLEM_LOCAL, SETUP_PROBLEM_STORAGE, SETUP_STEP_APPROVE_BUTTON,
+    SETUP_STEP_APPROVE_PREFIX, SETUP_STEP_APPROVE_SUFFIX, SETUP_STEP_ENABLE_OPTION,
+    SETUP_STEP_ENABLE_PREFIX, SETUP_STEP_OPEN_PATH, SETUP_STEP_OPEN_PREFIX,
+    SETUP_STEP_PORT_DEFAULT_PREFIX, SETUP_STEP_PORT_FIELD, SETUP_STEP_PORT_PREFIX, SETUP_SUBTITLE,
 };
 use crate::vocabulary::setup_fields::{HOST, PORT};
 use crate::vts::endpoint::{DEFAULT_VTS_PORT, endpoint_url};
 use crate::{
-    VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH, VTubeClient, VTubeConfig, VTubeError,
-    credentials, probe_connection,
+    PLUGIN_NAME, VTUBE_AUTO_RECONNECT, VTUBE_CONNECT_ON_LAUNCH, VTubeClient, VTubeConfig,
+    VTubeError, credentials, probe_connection,
 };
 
 const DEFAULT_HOST: &str = "localhost";
@@ -239,11 +244,58 @@ fn flag_setting(
     setting: &Setting<Flag>,
     label: MessageCode,
     hint: MessageCode,
-) -> QuickActionField {
-    QuickActionField {
-        hint: Some(hint.into()),
-        reads_current: true,
-        ..plain_field(setting.name(), label, QuickActionFieldKind::Toggle)
+    marker: SetupMarker,
+) -> SetupLiveSetting {
+    SetupLiveSetting {
+        field: QuickActionField {
+            hint: Some(hint.into()),
+            reads_current: true,
+            ..plain_field(setting.name(), label, QuickActionFieldKind::Toggle)
+        },
+        marker: Some(marker),
+    }
+}
+
+fn fragment(text: impl Into<UserText>, tone: SetupFragmentTone) -> SetupFragment {
+    SetupFragment {
+        text: text.into(),
+        tone,
+    }
+}
+
+fn setup_guide() -> SetupGuide {
+    use SetupFragmentTone::{Code, Control, DefaultValue, Path, Plain};
+
+    let steps = [
+        vec![
+            fragment(SETUP_STEP_OPEN_PREFIX, Plain),
+            fragment(SETUP_STEP_OPEN_PATH, Path),
+        ],
+        vec![
+            fragment(SETUP_STEP_ENABLE_PREFIX, Plain),
+            fragment(SETUP_STEP_ENABLE_OPTION, Control),
+        ],
+        vec![
+            fragment(SETUP_STEP_PORT_PREFIX, Plain),
+            fragment(SETUP_STEP_PORT_FIELD, Code),
+            fragment(SETUP_STEP_PORT_DEFAULT_PREFIX, Plain),
+            fragment(
+                messages::setup_step_port_default_value(DEFAULT_VTS_PORT),
+                DefaultValue,
+            ),
+        ],
+        vec![
+            fragment(SETUP_STEP_APPROVE_PREFIX, Plain),
+            fragment(SETUP_STEP_APPROVE_BUTTON, Control),
+            fragment(SETUP_STEP_APPROVE_SUFFIX, Plain),
+        ],
+    ];
+    SetupGuide {
+        intro: SETUP_GUIDE_INTRO.into(),
+        steps: steps
+            .into_iter()
+            .map(|fragments| SetupGuideStep { fragments })
+            .collect(),
     }
 }
 
@@ -283,25 +335,37 @@ fn endpoint_fields() -> Vec<SetupField> {
 impl IntegrationSetup for VTubeSetup {
     fn declaration(&self) -> SetupDeclaration {
         SetupDeclaration {
+            guide: Some(setup_guide()),
+            subtitle: Some(SETUP_SUBTITLE.into()),
             fields: endpoint_fields(),
+            facts: vec![SetupFact {
+                label: SETUP_PLUGIN_NAME_LABEL.into(),
+                value: verbatim(PLUGIN_NAME),
+            }],
+            first_attempt_hint: Some(SETUP_FIRST_ATTEMPT_HINT.into()),
             live_settings: vec![
                 flag_setting(
                     &VTUBE_AUTO_RECONNECT,
                     SETUP_AUTO_RECONNECT_LABEL,
                     SETUP_AUTO_RECONNECT_HINT,
-                )
-                .into(),
+                    SetupMarker {
+                        glyph: SetupGlyph::Reconnect,
+                        tone: SetupMarkerTone::Info,
+                    },
+                ),
                 flag_setting(
                     &VTUBE_CONNECT_ON_LAUNCH,
                     SETUP_CONNECT_ON_LAUNCH_LABEL,
                     SETUP_CONNECT_ON_LAUNCH_HINT,
-                )
-                .into(),
+                    SetupMarker {
+                        glyph: SetupGlyph::Launch,
+                        tone: SetupMarkerTone::Warning,
+                    },
+                ),
             ],
             target_choice: None,
             probes: true,
             forgets: false,
-            ..SetupDeclaration::default()
         }
     }
 

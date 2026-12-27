@@ -591,4 +591,19 @@ mod tests {
         let rig = rig(ALL_ON).await;
         assert!(rig.policy.take_intents().is_none());
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_drains_while_bus_stays_open() {
+        let bus = EventBus::new(
+            Arc::new(NullEventLogRepo),
+            forge_bus::EventBusConfig::default(),
+        );
+        let tasks = TaskOwner::new();
+        let _policy = spawn_notification_policy(&bus, ALL_ON, &tasks);
+        settle().await;
+
+        let stopped = tasks.shutdown(SECOND).await;
+
+        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+    }
 }

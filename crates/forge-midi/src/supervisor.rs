@@ -432,7 +432,7 @@ mod tests {
     use super::run_supervisor;
     use crate::backend::MidiBackend;
     use crate::client::MidiClient;
-    use crate::testing::{MockMidiBackend, input_port, output_port};
+    use crate::testing::{MockMidiBackend, input_port, output_port, stopped_client};
 
     const HANG_GUARD: Duration = Duration::from_secs(30);
 
@@ -811,7 +811,7 @@ mod tests {
 
         #[tokio::test]
         async fn pushes_lower_count_when_note_ages_out() {
-            let client = MidiClient::new_for_test().0;
+            let client = stopped_client().await;
             let Some(stale) = Instant::now().checked_sub(Duration::from_secs(120)) else {
                 return;
             };
@@ -838,7 +838,7 @@ mod tests {
 
         #[tokio::test]
         async fn pushes_nothing_when_no_note_ages_out() {
-            let client = MidiClient::new_for_test().0;
+            let client = stopped_client().await;
             seed_note_timestamp(&client, Instant::now());
             let health: &dyn BuiltinHealth = &*client;
             let mut stream = health.stream();
@@ -861,9 +861,9 @@ mod tests {
         use super::*;
         use forge_platform_core::BuiltinHealth;
 
-        #[test]
-        fn target_declared_metrics() {
-            let client = MidiClient::new_for_test().0;
+        #[tokio::test]
+        async fn target_declared_metrics() {
+            let client = stopped_client().await;
             let declared: Vec<_> = client
                 .metrics()
                 .into_iter()
@@ -965,7 +965,7 @@ mod tests {
 
         #[tokio::test(flavor = "multi_thread")]
         async fn closed_control_channel_ends_supervisor() {
-            let client = MidiClient::new_for_test().0;
+            let client = stopped_client().await;
             let (merged_tx, merged_rx) = mpsc::channel(8);
             let (control_tx, control_rx) = mpsc::channel(8);
             let task = tokio::spawn(run_supervisor(

@@ -132,15 +132,15 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::client::MidiClient;
+    use crate::testing::stopped_client;
 
     mod metrics {
         use super::*;
 
-        #[test]
-        fn ids_are_unique() {
-            let ids: Vec<_> = MidiClient::new_for_test()
-                .0
+        #[tokio::test]
+        async fn ids_are_unique() {
+            let ids: Vec<_> = stopped_client()
+                .await
                 .metrics()
                 .into_iter()
                 .map(|metric| metric.id)
@@ -150,10 +150,10 @@ mod tests {
             assert_eq!(unique.len(), ids.len());
         }
 
-        #[test]
-        fn ids_are_catalogued() {
-            let uncatalogued: Vec<_> = MidiClient::new_for_test()
-                .0
+        #[tokio::test]
+        async fn ids_are_catalogued() {
+            let uncatalogued: Vec<_> = stopped_client()
+                .await
                 .metrics()
                 .into_iter()
                 .map(|metric| metric.id)
@@ -167,9 +167,9 @@ mod tests {
             assert!(uncatalogued.is_empty(), "{uncatalogued:?}");
         }
 
-        #[test]
-        fn input_port_slot_reads_disabled_when_input_is_off() {
-            let c = MidiClient::new_for_test().0;
+        #[tokio::test]
+        async fn input_port_slot_reads_disabled_when_input_is_off() {
+            let c = stopped_client().await;
             c.health_state().lock_recover().input_count = 2;
             c.enabled().store(false, Ordering::Relaxed);
 

@@ -68,7 +68,7 @@ impl BuiltinStatus for MidiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::input_port;
+    use crate::testing::{input_port, stopped_client};
 
     mod connection {
         use super::*;
@@ -77,11 +77,12 @@ mod tests {
         #[rstest]
         #[case::input_enabled(true, ConnectionState::Connected)]
         #[case::input_disabled(false, ConnectionState::Disconnected)]
-        fn follows_input_switch_with_open_port(
+        #[tokio::test]
+        async fn follows_input_switch_with_open_port(
             #[case] enabled: bool,
             #[case] expected: ConnectionState,
         ) {
-            let client = MidiClient::new_for_test().0;
+            let client = stopped_client().await;
             client.content_state().lock_recover().input_ports = vec![input_port("Piano")];
             client.enabled().store(enabled, Ordering::Relaxed);
 

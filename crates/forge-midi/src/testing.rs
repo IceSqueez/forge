@@ -168,3 +168,13 @@ impl MidiBackend for MockMidiBackend {
             .push(port_name.to_owned());
     }
 }
+
+#[cfg(test)]
+pub(crate) async fn stopped_client() -> Arc<crate::client::MidiClient> {
+    let client = crate::client::MidiClient::start(
+        Arc::new(forge_events::test_support::NullPublisher),
+        Arc::new(MockMidiBackend::new(vec![], vec![])),
+    );
+    client.shutdown().await.unwrap();
+    client
+}

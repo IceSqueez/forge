@@ -157,21 +157,40 @@ impl MidiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{input_port, output_port};
+    use crate::testing::{MockMidiBackend, input_port, output_port, stopped_client};
+    use forge_events::test_support::NullPublisher;
 
     mod command {
         use super::*;
 
+        fn client_without_supervisor() -> (MidiClient, mpsc::Receiver<SupervisorCommand>) {
+            let (control_tx, control_rx) = mpsc::channel(CONTROL_CAPACITY);
+            let (health_tx, health_state) = make_health_state();
+            let client = MidiClient {
+                id: crate::MIDI_INTEGRATION.id,
+                backend: Arc::new(MockMidiBackend::new(vec![], vec![])),
+                publisher: Arc::new(NullPublisher),
+                health_state,
+                health_tx,
+                content_state: make_content_state(),
+                enabled: Arc::new(AtomicBool::new(true)),
+                control_tx,
+                monitor_tx: make_monitor_state(),
+                tasks: TaskOwner::new(),
+            };
+            (client, control_rx)
+        }
+
         #[tokio::test]
         async fn reports_supervisor_unavailable_when_no_supervisor_listens() {
-            let client = MidiClient::new_for_test().0;
+            let client = stopped_client().await;
             let result = client.disable_input().await;
             assert!(matches!(result, Err(MidiError::SupervisorUnavailable)));
         }
 
         #[tokio::test(start_paused = true)]
         async fn times_out_when_supervisor_is_wedged() {
-            let (client, _control_rx) = MidiClient::new_for_test();
+            let (client, _control_rx) = client_without_supervisor();
             for _ in 0..8 {
                 client.rescan_ports().await.unwrap();
             }
@@ -185,8 +204,8 @@ mod tests {
     mod connected_ports {
         use super::*;
 
-        fn client_with_both_directions() -> Arc<MidiClient> {
-            let client = MidiClient::new_for_test().0;
+        async fn client_with_both_directions() -> Arc<MidiClient> {
+            let client = stopped_client().await;
             {
                 let mut snap = client.content_state.lock_recover();
                 snap.input_ports = vec![input_port("Keys In")];
@@ -195,9 +214,9 @@ mod tests {
             client
         }
 
-        #[test]
-        fn input_list_excludes_output_ports() {
-            let client = client_with_both_directions();
+        #[tokio::test]
+        async fn input_list_excludes_output_ports() {
+            let client = client_with_both_directions().await;
             assert_eq!(client.connected_input_ports(), vec!["Keys In".to_owned()]);
         }
     }

@@ -110,7 +110,7 @@ mod tests {
     use crate::events::MidiOutMessage;
     use crate::runners::MidiSendRunner;
     use crate::sink::MidiSink;
-    use crate::testing::output_port;
+    use crate::testing::{output_port, stopped_client};
 
     #[derive(Default)]
     struct RecordingSink {
@@ -142,12 +142,10 @@ mod tests {
         sink.sent.lock().unwrap().clone()
     }
 
-    fn client_with_output_port() -> Arc<MidiClient> {
-        let c = MidiClient::new_for_test().0;
-        {
-            let mut snap = c.content_state().lock().unwrap();
-            snap.output_ports.push(output_port("Synth"));
-        }
+    async fn client_with_outputs(outputs: &[&str]) -> Arc<MidiClient> {
+        let c = stopped_client().await;
+        c.content_state().lock().unwrap().output_ports =
+            outputs.iter().copied().map(output_port).collect();
         c
     }
 
@@ -155,10 +153,16 @@ mod tests {
         use super::*;
 
         #[rstest]
-        #[case::no_output_port(MidiClient::new_for_test().0, false)]
-        #[case::output_port_registered(client_with_output_port(), true)]
-        fn enabled_follows_output_ports(#[case] client: Arc<MidiClient>, #[case] enabled: bool) {
-            let states: Vec<bool> = client.actions().iter().map(|a| a.enabled).collect();
+        #[case::no_output_port(&[], false)]
+        #[case::output_port_registered(&["Synth"], true)]
+        #[tokio::test]
+        async fn enabled_follows_output_ports(#[case] outputs: &[&str], #[case] enabled: bool) {
+            let states: Vec<bool> = client_with_outputs(outputs)
+                .await
+                .actions()
+                .iter()
+                .map(|a| a.enabled)
+                .collect();
             assert_eq!(states, vec![enabled; states.len()]);
         }
 
@@ -172,7 +176,7 @@ mod tests {
             #[case] label: MessageCode,
             #[case] expected: MidiOutMessage,
         ) {
-            let actions = client_with_output_port().actions();
+            let actions = client_with_outputs(&["Synth"]).await.actions();
             let action = actions
                 .iter()
                 .find(|a| a.label == UserText::from(label.clone()))
@@ -184,10 +188,11 @@ mod tests {
             );
         }
 
-        #[test]
-        fn templates_validate_when_port_exists() {
+        #[tokio::test]
+        async fn templates_validate_when_port_exists() {
             let runner = MidiSendRunner::new(Arc::new(RecordingSink::default()));
-            let problems: BTreeMap<String, String> = client_with_output_port()
+            let problems: BTreeMap<String, String> = client_with_outputs(&["Synth"])
+                .await
                 .actions()
                 .into_iter()
                 .filter_map(|action| {
@@ -209,9 +214,11 @@ mod tests {
         use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
         #[rstest]
-        #[case::no_output_port(MidiClient::new_for_test().0)]
-        #[case::output_port_registered(client_with_output_port())]
-        fn are_catalogued(#[case] client: Arc<MidiClient>) {
+        #[case::no_output_port(&[])]
+        #[case::output_port_registered(&["Synth"])]
+        #[tokio::test]
+        async fn are_catalogued(#[case] outputs: &[&str]) {
+            let client = client_with_outputs(outputs).await;
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
             assert!(!emitted.is_empty());

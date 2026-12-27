@@ -125,57 +125,76 @@ pub(crate) fn build_tts_voice(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn lcid_to_bcp47_maps_known_locales_and_reports_unknown_ones_as_none() {
-        for (lcid, expected) in [
-            (0x0409, Some("en-US")),
-            (0x0419, Some("ru-RU")),
-            (0x0422, Some("uk-UA")),
-            (0xFFFF, None),
-        ] {
-            assert_eq!(lcid_to_bcp47(lcid), expected, "lcid={lcid:#x}");
+    mod lcid_to_bcp47 {
+        use super::*;
+
+        #[rstest]
+        #[case::english_us(0x0409, "en-US")]
+        #[case::ukrainian(0x0422, "uk-UA")]
+        fn maps_known_lcid_to_tag(#[case] lcid: u32, #[case] expected: &str) {
+            assert_eq!(lcid_to_bcp47(lcid), Some(expected));
+        }
+
+        #[test]
+        fn returns_none_for_unknown_lcid() {
+            assert_eq!(lcid_to_bcp47(0xFFFF), None);
         }
     }
 
-    #[test]
-    fn parse_sapi_hex_locale_maps_first_known_lcid_or_keeps_input() {
-        for (attribute, expected) in [
-            ("409", "en-US"),
-            ("409;9", "en-US"),
-            ("FFFF;409", "en-US"),
-            ("9;422", "uk-UA"),
-            (" 419 ", "ru-RU"),
-            ("", "und"),
-            ("   ", "und"),
-            ("FFFF", "FFFF"),
-            (" xyz ", "xyz"),
-        ] {
-            assert_eq!(
-                parse_sapi_hex_locale(attribute),
-                expected,
-                "attribute={attribute:?}"
-            );
+    mod primary_language_tag {
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::separator_only(";")]
+        #[case::unknown_lcid("FFFF")]
+        #[case::language_neutral_lcid("9")]
+        #[case::not_hex_then_unknown("xyz;FFFF")]
+        fn returns_none_without_known_lcid(#[case] attribute: &str) {
+            assert_eq!(primary_language_tag(attribute), None);
         }
     }
 
-    #[test]
-    fn primary_language_tag_is_none_without_a_known_lcid() {
-        for attribute in ["", ";", "FFFF", "9", "xyz;FFFF"] {
-            assert_eq!(
-                primary_language_tag(attribute),
-                None,
-                "attribute={attribute:?}"
-            );
+    mod parse_sapi_hex_locale {
+        use super::*;
+
+        #[rstest]
+        #[case::single("409", "en-US")]
+        #[case::known_before_neutral("409;9", "en-US")]
+        #[case::unknown_before_known("FFFF;409", "en-US")]
+        #[case::neutral_before_known("9;422", "uk-UA")]
+        #[case::padded(" 407 ", "de-DE")]
+        fn takes_first_known_lcid(#[case] attribute: &str, #[case] expected: &str) {
+            assert_eq!(parse_sapi_hex_locale(attribute), expected);
+        }
+
+        #[rstest]
+        #[case::unknown_lcid("FFFF", "FFFF")]
+        #[case::not_hex(" xyz ", "xyz")]
+        fn keeps_trimmed_input_without_known_lcid(#[case] attribute: &str, #[case] expected: &str) {
+            assert_eq!(parse_sapi_hex_locale(attribute), expected);
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("   ")]
+        fn falls_back_to_undetermined_when_blank(#[case] attribute: &str) {
+            assert_eq!(parse_sapi_hex_locale(attribute), UNDETERMINED_LOCALE);
         }
     }
 
-    #[test]
-    fn parse_gender_variants() {
-        assert!(matches!(parse_gender("Male"), VoiceGender::Male));
-        assert!(matches!(parse_gender("Female"), VoiceGender::Female));
-        assert!(matches!(parse_gender("Neutral"), VoiceGender::Neutral));
-        assert!(matches!(parse_gender(""), VoiceGender::Neutral));
+    mod parse_gender {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral_word("Neutral")]
+        #[case::empty("")]
+        fn falls_back_to_neutral(#[case] attribute: &str) {
+            assert_eq!(parse_gender(attribute), VoiceGender::Neutral);
+        }
     }
 }

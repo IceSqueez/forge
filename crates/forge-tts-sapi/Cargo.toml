@@ -18,6 +18,7 @@ tracing = { workspace = true }
 windows = { workspace = true }
 
 [dev-dependencies]
+rstest = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 
 [lints]

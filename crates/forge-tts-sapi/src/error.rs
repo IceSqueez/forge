@@ -91,49 +91,72 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sapi_errors_map_to_the_matching_tts_error_keeping_call_context() {
-        for (error, expected_kind, expected_detail) in [
-            (
-                SapiError::VoiceNotFound(VoiceId("TTS_MS_EN-US_ZIRA".into())),
-                Kind::InvalidVoice,
-                "TTS_MS_EN-US_ZIRA",
-            ),
-            (
-                SapiError::Synthesis {
-                    call: "ISpVoice::Speak",
-                    hr: 0x8004_5003_u32 as i32,
-                },
-                Kind::SynthesisFailed,
-                "ISpVoice::Speak",
-            ),
-            (
-                SapiError::Catalog {
-                    call: "SpEnumTokens",
-                    hr: 0x8004_5039_u32 as i32,
-                },
-                Kind::EngineUnavailable,
-                "SpEnumTokens",
-            ),
-            (
-                SapiError::InvalidTokenString {
-                    call: "ISpObjectToken::GetId",
-                },
-                Kind::EngineUnavailable,
-                "ISpObjectToken::GetId",
-            ),
-            (
-                SapiError::ComInit(0x8001_0106_u32 as i32),
-                Kind::EngineUnavailable,
-                "80010106",
-            ),
-            (SapiError::NoCatalog, Kind::EngineUnavailable, "voices"),
-        ] {
+    mod tts_error {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::voice_not_found(
+            SapiError::VoiceNotFound(VoiceId("TTS_MS_EN-US_ZIRA".into())),
+            Kind::InvalidVoice,
+            "TTS_MS_EN-US_ZIRA"
+        )]
+        #[case::synthesis(
+            SapiError::Synthesis {
+                call: "ISpVoice::Speak",
+                hr: 0x8004_5003_u32 as i32,
+            },
+            Kind::SynthesisFailed,
+            "ISpVoice::Speak"
+        )]
+        #[case::catalog(
+            SapiError::Catalog {
+                call: "SpEnumTokens",
+                hr: 0x8004_5039_u32 as i32,
+            },
+            Kind::EngineUnavailable,
+            "SpEnumTokens"
+        )]
+        #[case::invalid_token_string(
+            SapiError::InvalidTokenString {
+                call: "ISpObjectToken::GetId",
+            },
+            Kind::EngineUnavailable,
+            "ISpObjectToken::GetId"
+        )]
+        #[case::com_init(
+            SapiError::ComInit(0x8001_0106_u32 as i32),
+            Kind::EngineUnavailable,
+            "80010106"
+        )]
+        #[case::no_catalog(SapiError::NoCatalog, Kind::EngineUnavailable, "voices")]
+        #[case::voice_still_busy(
+            SapiError::VoiceStillBusy,
+            Kind::EngineUnavailable,
+            "abandoned speech"
+        )]
+        fn maps_to_matching_variant_keeping_call_context(
+            #[case] error: SapiError,
+            #[case] expected_kind: Kind,
+            #[case] expected_detail: &str,
+        ) {
             let (kind, detail) = kind_and_detail(TtsError::from(error));
+
             assert_eq!(kind, expected_kind, "detail={detail:?}");
             assert!(
                 detail.contains(expected_detail),
                 "{detail:?} lacks {expected_detail:?}"
+            );
+        }
+
+        #[test]
+        fn timeout_reports_engine_synthesis_budget() {
+            let mapped = TtsError::from(SapiError::Timeout);
+
+            assert!(
+                matches!(&mapped, TtsError::Timeout { ms } if u128::from(*ms) == ENGINE_SYNTHESIS_BUDGET.as_millis()),
+                "{mapped:?}"
             );
         }
     }

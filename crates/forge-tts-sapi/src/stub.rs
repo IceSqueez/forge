@@ -25,7 +25,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn factory_returns_engine_unavailable() {
+    fn create_reports_engine_unavailable_off_windows() {
         assert!(matches!(
             SapiEngineFactory.create(),
             Err(TtsError::EngineUnavailable { .. })

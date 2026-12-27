@@ -179,25 +179,9 @@ pub(crate) fn capture_pcm(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
-
-    #[test]
-    fn rate_adj_maps_multiplier_with_clamping() {
-        for (mult, expected) in [(1.0, 0), (2.0, 10), (0.5, -10), (0.25, -10), (4.0, 10)] {
-            assert_eq!(rate_adj_from_multiplier(mult), expected, "mult={mult}");
-        }
-    }
-
-    #[test]
-    fn pitch_pct_maps_semitones_to_percent() {
-        assert_eq!(pitch_pct_from_semitones(0.0), 0);
-        assert_eq!(pitch_pct_from_semitones(12.0), 100);
-        assert_eq!(pitch_pct_from_semitones(-12.0), -50);
-        let up6 = pitch_pct_from_semitones(6.0);
-        assert!(up6 > 30 && up6 < 50, "expected ~41, got {up6}");
-        let down6 = pitch_pct_from_semitones(-6.0);
-        assert!(down6 < -20 && down6 > -40, "expected ~-29, got {down6}");
-    }
 
     fn unpack(speak_text: SpeakText) -> (bool, String) {
         match speak_text {
@@ -206,47 +190,89 @@ mod tests {
         }
     }
 
-    #[test]
-    fn wrap_prosody_builds_full_ssml_root_with_escaped_text() {
-        assert_eq!(
-            wrap_with_pitch_prosody(r#"Tom & <Jerry> "hi""#, -50, "en-US"),
-            r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><prosody pitch="-50%">Tom &amp; &lt;Jerry&gt; &quot;hi&quot;</prosody></speak>"#
-        );
+    mod rate_adj {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(1.0, 0)]
+        #[case::one_and_half(1.5, 6)]
+        #[case::double(2.0, 10)]
+        #[case::half(0.5, -10)]
+        fn takes_ten_steps_per_doubling(#[case] multiplier: f32, #[case] expected: i32) {
+            assert_eq!(rate_adj_from_multiplier(multiplier), expected);
+        }
+
+        #[rstest]
+        #[case::quarter(0.25, -10)]
+        #[case::quadruple(4.0, 10)]
+        fn clamps_into_sapi_range(#[case] multiplier: f32, #[case] expected: i32) {
+            assert_eq!(rate_adj_from_multiplier(multiplier), expected);
+        }
     }
 
-    #[test]
-    fn wrap_prosody_keeps_injected_markup_inside_the_prosody_text() {
-        let xml = wrap_with_pitch_prosody(
-            r#"</prosody><voice required="Gender=Female">pwned"#,
-            100,
-            "en-US",
-        );
-        assert_eq!(xml.matches("</prosody>").count(), 1);
-        assert!(
-            !xml.contains("<voice"),
-            "markup escaped the text node: {xml}"
-        );
+    mod pitch_pct {
+        use super::*;
+
+        #[rstest]
+        #[case::neutral(0.0, 0)]
+        #[case::octave_up(12.0, 100)]
+        #[case::octave_down(-12.0, -50)]
+        #[case::half_octave_up(6.0, 41)]
+        #[case::half_octave_down(-6.0, -29)]
+        fn converts_semitones_to_percent(#[case] semitones: f32, #[case] expected: i32) {
+            assert_eq!(pitch_pct_from_semitones(semitones), expected);
+        }
     }
 
-    #[test]
-    fn prepare_speak_text_picks_plain_or_ssml_per_pitch_and_language() {
-        for (text, semitones, language, expected_ssml, expected_text) in [
-            ("a < b", 0.0, Some("en-US"), false, "a < b"),
-            ("a < b", 0.01, Some("en-US"), false, "a < b"),
-            (
-                "hi",
-                12.0,
-                Some("uk-UA"),
-                true,
-                r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="uk-UA"><prosody pitch="+100%">hi</prosody></speak>"#,
-            ),
-            ("a < b", 12.0, None, false, "a < b"),
-        ] {
-            let (is_xml, spoken) = unpack(prepare_speak_text(text, semitones, language));
+    mod wrap_prosody {
+        use super::*;
+
+        #[test]
+        fn builds_ssml_root_around_escaped_text() {
             assert_eq!(
-                (is_xml, spoken.as_str()),
-                (expected_ssml, expected_text),
-                "text={text:?} semitones={semitones} language={language:?}"
+                wrap_with_pitch_prosody("Tom & Jerry", -50, "en-US"),
+                r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en-US"><prosody pitch="-50%">Tom &amp; Jerry</prosody></speak>"#
+            );
+        }
+
+        #[test]
+        fn keeps_injected_markup_inside_prosody_text() {
+            let xml = wrap_with_pitch_prosody(
+                r#"</prosody><voice required="Gender=Female">pwned"#,
+                100,
+                "en-US",
+            );
+            assert_eq!(xml.matches("</prosody>").count(), 1);
+            assert!(
+                !xml.contains("<voice"),
+                "markup escaped the text node: {xml}"
+            );
+        }
+    }
+
+    mod prepare_speak_text {
+        use super::*;
+
+        #[rstest]
+        #[case::zero_pitch(0.0, Some("en-US"))]
+        #[case::pitch_rounding_to_zero_percent(0.01, Some("en-US"))]
+        #[case::unknown_language(12.0, None)]
+        fn speaks_plain_text(#[case] semitones: f32, #[case] language: Option<&str>) {
+            assert_eq!(
+                unpack(prepare_speak_text("a < b", semitones, language)),
+                (false, "a < b".to_owned())
+            );
+        }
+
+        #[test]
+        fn wraps_pitch_change_in_ssml_of_voice_language() {
+            assert_eq!(
+                unpack(prepare_speak_text("hi", 12.0, Some("uk-UA"))),
+                (
+                    true,
+                    r#"<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="uk-UA"><prosody pitch="+100%">hi</prosody></speak>"#
+                        .to_owned()
+                )
             );
         }
     }

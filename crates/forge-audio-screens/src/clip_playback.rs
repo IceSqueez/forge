@@ -54,17 +54,21 @@ struct PadPlays {
 }
 
 impl PadPlays {
-    fn claim(&mut self, clip: ClipId) {
+    fn claim(&mut self, clip: ClipId, now: Instant) {
         self.awaiting_outcome
-            .retain(|_, claimed_at| claimed_at.elapsed() < PAD_CLAIM_LIFETIME);
-        self.awaiting_outcome.insert(clip, Instant::now());
+            .retain(|_, claimed_at| is_live(*claimed_at, now));
+        self.awaiting_outcome.insert(clip, now);
     }
 
-    fn take_live_claim(&mut self, clip: &ClipId) -> bool {
+    fn take_live_claim(&mut self, clip: &ClipId, now: Instant) -> bool {
         self.awaiting_outcome
             .remove(clip)
-            .is_some_and(|claimed_at| claimed_at.elapsed() < PAD_CLAIM_LIFETIME)
+            .is_some_and(|claimed_at| is_live(claimed_at, now))
     }
+}
+
+fn is_live(claimed_at: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(claimed_at) < PAD_CLAIM_LIFETIME
 }
 
 impl Global for PadPlays {}
@@ -76,7 +80,8 @@ pub(crate) trait PadPlayClaims {
 
 impl PadPlayClaims for App {
     fn claim_pad_play(&mut self, clip: ClipId) {
-        self.default_global::<PadPlays>().claim(clip);
+        self.default_global::<PadPlays>()
+            .claim(clip, Instant::now());
     }
 
     fn release_pad_play(&mut self, clip: ClipId) {
@@ -88,14 +93,14 @@ impl PadPlayClaims for App {
 
 pub fn report_clip_playback_event(event: &Event, cx: &mut App) {
     if let Some(playback) = ClipPlayback::from_event(event) {
-        report_clip_playback(&playback, cx);
+        report_clip_playback(&playback, Instant::now(), cx);
     }
 }
 
-fn report_clip_playback(playback: &ClipPlayback, cx: &mut App) {
+fn report_clip_playback(playback: &ClipPlayback, now: Instant, cx: &mut App) {
     let claimed_by_pad = playback
         .clip_id()
-        .is_some_and(|clip| cx.default_global::<PadPlays>().take_live_claim(&clip));
+        .is_some_and(|clip| cx.default_global::<PadPlays>().take_live_claim(&clip, now));
     let ClipPlayback::Failed(failed) = playback else {
         return;
     };

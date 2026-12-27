@@ -92,7 +92,6 @@ deny = [
     "forge-platform-youtube",
     "forge-runtime",
     "forge-script",
-    "forge-soundboard",
     "forge-steps",
     "forge-storage-sqlite",
     "forge-transfer",

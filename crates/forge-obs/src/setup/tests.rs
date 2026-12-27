@@ -641,3 +641,55 @@ mod commit {
         );
     }
 }
+
+mod forget {
+    use super::*;
+
+    async fn saved_setup() -> Harness {
+        let credentials = MemoryCredentials::default();
+        credentials::store(
+            &credentials,
+            &ObsEndpoint::new("192.0.2.10", 4460, SAVED_PASSWORD),
+        )
+        .await
+        .unwrap();
+        harness_over(credentials)
+    }
+
+    #[tokio::test]
+    async fn removes_saved_password_keeping_address() {
+        let harness = saved_setup().await;
+
+        harness.setup.forget().await.expect("password removed");
+
+        let saved = saved_endpoint(&harness.credentials)
+            .await
+            .expect("saved endpoint");
+        assert_eq!(
+            (saved.url(), saved.password()),
+            ("ws://192.0.2.10:4460".to_owned(), None)
+        );
+    }
+
+    #[tokio::test]
+    async fn retires_live_client() {
+        let harness = saved_setup().await;
+
+        harness.setup.forget().await.expect("password removed");
+
+        assert_eq!(harness.slot.calls(), vec![SlotCall::Retire]);
+    }
+
+    #[tokio::test]
+    async fn keeps_live_client_when_credential_write_fails() {
+        let harness = saved_setup().await;
+        harness.credentials.refuse_every_write(true);
+
+        let outcome = harness.setup.forget().await;
+
+        assert_eq!(
+            (outcome, harness.slot.calls()),
+            (Err(failure(SETUP_PROBLEM_STORAGE)), vec![])
+        );
+    }
+}

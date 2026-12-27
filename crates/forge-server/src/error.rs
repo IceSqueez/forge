@@ -63,4 +63,21 @@ mod tests {
             assert!(!format!("{error:?}").contains(LIVE_TOKEN));
         }
     }
+
+    mod display {
+        use super::*;
+
+        #[rstest]
+        #[case::rotation_incomplete(ServerError::OverlayRotationIncomplete {
+            token: Secret::new(LIVE_TOKEN),
+            reason: "2 overlay pages failed to rewrite".into(),
+        })]
+        #[case::restore_failed(ServerError::OverlayTokenRestoreFailed {
+            token: Secret::new(LIVE_TOKEN),
+            reason: "database is locked; disk is full".into(),
+        })]
+        fn omits_overlay_token(#[case] error: ServerError) {
+            assert!(!error.to_string().contains(LIVE_TOKEN));
+        }
+    }
 }

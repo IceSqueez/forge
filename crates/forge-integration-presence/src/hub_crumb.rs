@@ -45,25 +45,26 @@ pub fn hub_crumb<V: EventEmitter<NavRequested>>(
 mod tests {
     use forge_components::{ActivePresentation, breadcrumb};
     use gpui::{IntoElement, Render, TestAppContext, Window, div, prelude::*};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::hub_crumb_targets;
     use forge_ui_base::TtsSection;
 
-    #[test]
-    fn core_screens_map_to_their_hub_category_regardless_of_payload() {
-        for (screen, expected) in [
-            (Screen::Soundboard, Some(IntegrationCategory::AUDIO)),
-            (Screen::Server, Some(IntegrationCategory::TOOLS)),
-            (
-                Screen::Tts(Some(TtsSection::Filters)),
-                Some(IntegrationCategory::AUDIO),
-            ),
-            (Screen::Home, None),
-            (Screen::Integrations(None), None),
-        ] {
-            assert_eq!(core_category(&screen), expected, "{screen:?}");
-        }
+    #[rstest]
+    #[case::soundboard(Screen::Soundboard, Some(IntegrationCategory::AUDIO))]
+    #[case::server(Screen::Server, Some(IntegrationCategory::TOOLS))]
+    #[case::tts_section(
+        Screen::Tts(Some(TtsSection::Filters)),
+        Some(IntegrationCategory::AUDIO)
+    )]
+    #[case::home(Screen::Home, None)]
+    #[case::integrations_hub(Screen::Integrations(None), None)]
+    fn core_category_maps_screen_to_hub_category(
+        #[case] screen: Screen,
+        #[case] expected: Option<IntegrationCategory>,
+    ) {
+        assert_eq!(core_category(&screen), expected);
     }
 
     struct CrumbHost {
@@ -81,18 +82,14 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn clicking_a_category_crumb_opens_the_hub_on_that_category(cx: &mut TestAppContext) {
-        let category = Some(IntegrationCategory::AUDIO);
-        let screens = hub_crumb_targets(cx, category, |_, _| CrumbHost { category });
+    #[rstest]
+    #[case::category(Some(IntegrationCategory::AUDIO))]
+    #[case::uncategorised(None)]
+    fn crumb_click_opens_hub_on_crumb_category(#[case] category: Option<IntegrationCategory>) {
+        let mut cx = TestAppContext::single();
+
+        let screens = hub_crumb_targets(&mut cx, category, |_, _| CrumbHost { category });
 
         assert_eq!(screens, vec![Screen::Integrations(category)]);
-    }
-
-    #[gpui::test]
-    fn clicking_the_uncategorised_crumb_opens_the_whole_hub(cx: &mut TestAppContext) {
-        let screens = hub_crumb_targets(cx, None, |_, _| CrumbHost { category: None });
-
-        assert_eq!(screens, vec![Screen::Integrations(None)]);
     }
 }

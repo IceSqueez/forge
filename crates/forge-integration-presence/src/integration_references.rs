@@ -46,7 +46,7 @@ mod tests {
     const TWITCH_CHAT: &str = "twitch.chat";
 
     #[tokio::test]
-    async fn only_triggers_wired_to_an_action_are_counted_each_once() {
+    async fn wired_triggers_lists_each_linked_trigger_once() {
         let storage = sandboxed_provider().await;
         let first = seed_action(&storage, "Scene", Vec::new()).await;
         let second = seed_action(&storage, "Alert", Vec::new()).await;

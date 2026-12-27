@@ -152,25 +152,25 @@ pub fn unavailable_builtin(id: &IntegrationId) -> BuiltinObject {
 #[cfg(test)]
 mod tests {
     use forge_storage::Language;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::install_language;
 
-    #[test]
-    fn the_placeholder_metric_labels_exist_in_both_languages() {
-        for (language, expected) in [
-            (Language::En, ["Status", "Uptime", "Endpoint", "Version"]),
-            (Language::Uk, ["Статус", "Час роботи", "Адреса", "Версія"]),
-        ] {
-            install_language(language);
+    #[rstest]
+    #[case::en(Language::En, ["Status", "Uptime", "Endpoint", "Version"])]
+    #[case::uk(Language::Uk, ["Статус", "Час роботи", "Адреса", "Версія"])]
+    fn placeholder_metric_labels_resolve_per_language(
+        #[case] language: Language,
+        #[case] expected: [&str; 4],
+    ) {
+        install_language(language);
 
-            assert_eq!(
-                UnavailableHealth
-                    .metrics()
-                    .map(|metric| forge_ui_base::resolve_message(&metric.id.label()).primary),
-                expected,
-                "{language:?}"
-            );
-        }
+        assert_eq!(
+            UnavailableHealth
+                .metrics()
+                .map(|metric| forge_ui_base::resolve_message(&metric.id.label()).primary),
+            expected
+        );
     }
 }

@@ -703,126 +703,143 @@ mod tests {
         settle_until(cx, rt, |cx| view.read_with(cx, |view, _| loaded(view)));
     }
 
-    #[gpui::test]
-    fn the_page_lists_what_the_integration_breaks_and_keeps_its_sign_in(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, scene) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, obs(), None);
+    mod page {
+        use super::*;
 
-        page_settles(cx, &rt, &view, |view| !view.kept.is_empty());
+        #[gpui::test]
+        fn lists_affected_actions(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (storage, scene) = seeded_storage(&rt);
+            let view = open(cx, &rt, &storage, obs(), None);
 
-        view.read_with(cx, |view, _| {
+            page_settles(cx, &rt, &view, |view| !view.kept.is_empty());
+
+            view.read_with(cx, |view, _| {
+                assert_eq!(
+                    view.references.actions,
+                    vec![ReferencingAction {
+                        id: scene,
+                        name: "Scene".to_owned(),
+                    }]
+                );
+                assert_eq!(view.references.triggers, 0);
+            });
+        }
+
+        #[gpui::test]
+        fn lists_kept_sign_in(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (storage, _) = seeded_storage(&rt);
+            let view = open(cx, &rt, &storage, obs(), None);
+
+            page_settles(cx, &rt, &view, |view| !view.kept.is_empty());
+
+            view.read_with(cx, |view, _| assert_eq!(view.kept, vec![Kept::Credentials]));
+        }
+
+        #[gpui::test]
+        fn lists_nothing_when_integration_unused(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (storage, _) = seeded_storage(&rt);
+            let view = open(cx, &rt, &storage, kick(), None);
+            view.update(cx, |view, _| {
+                view.apply_loaded(
+                    IntegrationReferences {
+                        actions: vec![ReferencingAction {
+                            id: ActionId::new(),
+                            name: "stale".to_owned(),
+                        }],
+                        triggers: 1,
+                    },
+                    true,
+                )
+            });
+
+            page_settles(cx, &rt, &view, |view| view.kept.is_empty());
+
+            view.read_with(cx, |view, _| assert_eq!(view.references.total(), 0));
+        }
+
+        #[gpui::test]
+        fn enable_switches_integration_on(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (storage, _) = seeded_storage(&rt);
+            let (settings, mut writes) = test_backend();
+            let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[obs()]);
+            pump(&rt);
+            while writes.try_recv().is_ok() {}
+            let view = open(cx, &rt, &storage, obs(), supervisor.slot(&obs()));
+
+            view.update(cx, |view, cx| view.enable(cx));
+            pump(&rt);
+
+            let written: Vec<_> = std::iter::from_fn(|| writes.try_recv().ok()).collect();
             assert_eq!(
-                view.references.actions,
-                vec![ReferencingAction {
-                    id: scene,
-                    name: "Scene".to_owned(),
-                }]
+                written,
+                vec![(integration_enabled_key(&obs()), "true".to_owned())]
             );
-            assert_eq!(view.references.triggers, 0);
-            assert_eq!(view.kept, vec![Kept::Credentials]);
-        });
-    }
+        }
 
-    #[gpui::test]
-    fn the_page_of_an_unused_integration_with_no_sign_in_lists_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, kick(), None);
-        view.update(cx, |view, _| {
-            view.apply_loaded(
-                IntegrationReferences {
-                    actions: vec![ReferencingAction {
-                        id: ActionId::new(),
-                        name: "stale".to_owned(),
-                    }],
-                    triggers: 1,
-                },
-                true,
-            )
-        });
+        #[gpui::test]
+        fn raises_error_toast_when_enable_fails(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (storage, _) = seeded_storage(&rt);
+            let view = open(cx, &rt, &storage, obs(), None);
+            cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
 
-        page_settles(cx, &rt, &view, |view| view.kept.is_empty());
+            view.update(cx, |view, cx| {
+                view.apply_enable_outcome(
+                    Err(crate::test_support::start_failure("port in use")),
+                    cx,
+                )
+            });
 
-        view.read_with(cx, |view, _| assert_eq!(view.references.total(), 0));
-    }
+            assert_eq!(cx.update(|cx| crate::test_support::error_toasts(cx)), 1);
+        }
 
-    #[gpui::test]
-    fn enabling_from_the_page_switches_the_integration_on(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let (settings, mut writes) = test_backend();
-        let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[obs()]);
-        pump(&rt);
-        while writes.try_recv().is_ok() {}
-        let view = open(cx, &rt, &storage, obs(), supervisor.slot(&obs()));
+        struct Heard {
+            screens: Vec<Screen>,
+            _sub: gpui::Subscription,
+        }
 
-        view.update(cx, |view, cx| view.enable(cx));
-        pump(&rt);
+        #[gpui::test]
+        fn affected_action_click_opens_action(cx: &mut TestAppContext) {
+            cx.update(|cx| {
+                cx.set_global(Presentation::new(
+                    forge_components::ThemeId::ForgeDefault,
+                    forge_components::Density::Cozy,
+                ))
+            });
+            let rt = runtime();
+            let (storage, scene) = seeded_storage(&rt);
+            let launch = DisabledLaunch {
+                slot: None,
+                backend: Arc::clone(&storage),
+                sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
+                triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
+                rt_handle: rt.handle().clone(),
+            };
+            let (view, vcx) = cx.add_window_view(|_window, cx| {
+                let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
+                IntegrationDisabledView::new(obs(), lifecycle, launch, cx)
+            });
+            let heard = vcx.update(|_window, cx| {
+                cx.new(|cx| Heard {
+                    screens: Vec::new(),
+                    _sub: cx.subscribe(&view, |heard: &mut Heard, _, event: &NavRequested, _| {
+                        heard.screens.push(event.0.clone());
+                    }),
+                })
+            });
+            vcx.simulate_resize(size(px(WINDOW_W), px(WINDOW_H)));
+            page_settles(vcx, &rt, &view, |view| !view.references.actions.is_empty());
 
-        let written: Vec<_> = std::iter::from_fn(|| writes.try_recv().ok()).collect();
-        assert_eq!(
-            written,
-            vec![(integration_enabled_key(&obs()), "true".to_owned())]
-        );
-    }
+            click_selector(vcx, FIRST_ACTION_ROW);
 
-    #[gpui::test]
-    fn an_enable_that_could_not_start_raises_an_error_toast(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (storage, _) = seeded_storage(&rt);
-        let view = open(cx, &rt, &storage, obs(), None);
-        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-
-        view.update(cx, |view, cx| {
-            view.apply_enable_outcome(Err(crate::test_support::start_failure("port in use")), cx)
-        });
-
-        assert_eq!(cx.update(|cx| crate::test_support::error_toasts(cx)), 1);
-    }
-
-    struct Heard {
-        screens: Vec<Screen>,
-        _sub: gpui::Subscription,
-    }
-
-    #[gpui::test]
-    fn clicking_an_affected_action_opens_that_action(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            cx.set_global(Presentation::new(
-                forge_components::ThemeId::ForgeDefault,
-                forge_components::Density::Cozy,
-            ))
-        });
-        let rt = runtime();
-        let (storage, scene) = seeded_storage(&rt);
-        let launch = DisabledLaunch {
-            slot: None,
-            backend: Arc::clone(&storage),
-            sub_actions: Arc::new(owned_sub_actions(&[(OBS_SCENE, "obs")])),
-            triggers: Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
-            rt_handle: rt.handle().clone(),
-        };
-        let (view, vcx) = cx.add_window_view(|_window, cx| {
-            let lifecycle = cx.new(|_| IntegrationLifecycle::new(LifecycleStates::new()));
-            IntegrationDisabledView::new(obs(), lifecycle, launch, cx)
-        });
-        let heard = vcx.update(|_window, cx| {
-            cx.new(|cx| Heard {
-                screens: Vec::new(),
-                _sub: cx.subscribe(&view, |heard: &mut Heard, _, event: &NavRequested, _| {
-                    heard.screens.push(event.0.clone());
-                }),
-            })
-        });
-        vcx.simulate_resize(size(px(WINDOW_W), px(WINDOW_H)));
-        page_settles(vcx, &rt, &view, |view| !view.references.actions.is_empty());
-
-        click_selector(vcx, FIRST_ACTION_ROW);
-
-        assert_eq!(
-            heard.read_with(vcx, |heard, _| heard.screens.clone()),
-            vec![Screen::Actions(Some(scene))]
-        );
+            assert_eq!(
+                heard.read_with(vcx, |heard, _| heard.screens.clone()),
+                vec![Screen::Actions(Some(scene))]
+            );
+        }
     }
 }

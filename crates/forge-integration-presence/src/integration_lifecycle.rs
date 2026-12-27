@@ -106,6 +106,8 @@ pub fn is_desired_on(state: &LifecycleState) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     const FAILURE: &str = "the token was revoked";
@@ -114,59 +116,78 @@ mod tests {
         LifecycleState::Failed(crate::test_support::start_failure(FAILURE))
     }
 
-    #[test]
-    fn a_running_integration_reports_its_connection_only_when_it_has_one() {
-        for (connection, connected, expected) in [
-            (
-                ConnectionAffordance::Connectable,
-                true,
-                CardStatus::Connected,
-            ),
-            (
-                ConnectionAffordance::Connectable,
-                false,
-                CardStatus::NotConnected,
-            ),
-            (
-                ConnectionAffordance::Configured,
-                true,
-                CardStatus::Connected,
-            ),
-            (
-                ConnectionAffordance::Configured,
-                false,
-                CardStatus::NotConnected,
-            ),
-            (
-                ConnectionAffordance::Connectionless,
-                true,
-                CardStatus::Active,
-            ),
-            (
-                ConnectionAffordance::Connectionless,
-                false,
-                CardStatus::Active,
-            ),
-        ] {
-            assert_eq!(
-                CardStatus::resolve(&LifecycleState::Running, connection, connected),
-                expected,
-                "{connection:?} connected={connected}"
-            );
-        }
+    fn lifecycle_of(states: &[(&'static str, LifecycleState)]) -> IntegrationLifecycle {
+        IntegrationLifecycle::new(
+            states
+                .iter()
+                .map(|(id, state)| (IntegrationId::new(*id), state.clone()))
+                .collect::<LifecycleStates>(),
+        )
     }
 
-    #[test]
-    fn a_lifecycle_state_other_than_running_hides_a_live_connection() {
-        for (state, expected) in [
-            (LifecycleState::Disabled, CardStatus::Disabled),
-            (LifecycleState::Starting, CardStatus::Starting),
-            (LifecycleState::Stopping, CardStatus::Stopping),
-            (
-                failed(),
-                CardStatus::Failed(crate::test_support::start_failure(FAILURE)),
-            ),
-        ] {
+    fn every_state() -> IntegrationLifecycle {
+        lifecycle_of(&[
+            ("disabled", LifecycleState::Disabled),
+            ("stopping", LifecycleState::Stopping),
+            ("starting", LifecycleState::Starting),
+            ("running", LifecycleState::Running),
+            ("failed", failed()),
+        ])
+    }
+
+    mod card_status {
+        use super::*;
+
+        #[rstest]
+        #[case::connectable_connected(
+            ConnectionAffordance::Connectable,
+            true,
+            CardStatus::Connected
+        )]
+        #[case::connectable_disconnected(
+            ConnectionAffordance::Connectable,
+            false,
+            CardStatus::NotConnected
+        )]
+        #[case::configured_connected(ConnectionAffordance::Configured, true, CardStatus::Connected)]
+        #[case::configured_disconnected(
+            ConnectionAffordance::Configured,
+            false,
+            CardStatus::NotConnected
+        )]
+        #[case::connectionless_connected(
+            ConnectionAffordance::Connectionless,
+            true,
+            CardStatus::Active
+        )]
+        #[case::connectionless_disconnected(
+            ConnectionAffordance::Connectionless,
+            false,
+            CardStatus::Active
+        )]
+        fn running_resolves_by_connection(
+            #[case] connection: ConnectionAffordance,
+            #[case] connected: bool,
+            #[case] expected: CardStatus,
+        ) {
+            assert_eq!(
+                CardStatus::resolve(&LifecycleState::Running, connection, connected),
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::disabled(LifecycleState::Disabled, CardStatus::Disabled)]
+        #[case::starting(LifecycleState::Starting, CardStatus::Starting)]
+        #[case::stopping(LifecycleState::Stopping, CardStatus::Stopping)]
+        #[case::failed(
+            failed(),
+            CardStatus::Failed(crate::test_support::start_failure(FAILURE))
+        )]
+        fn non_running_state_overrides_live_connection(
+            #[case] state: LifecycleState,
+            #[case] expected: CardStatus,
+        ) {
             assert_eq!(
                 CardStatus::resolve(&state, ConnectionAffordance::Connectable, true),
                 expected
@@ -174,87 +195,104 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_switch_stays_on_while_the_user_still_wants_the_integration() {
-        for (state, on) in [
-            (LifecycleState::Disabled, false),
-            (LifecycleState::Starting, true),
-            (LifecycleState::Running, true),
-            (LifecycleState::Stopping, false),
-            (failed(), true),
-        ] {
-            assert_eq!(is_desired_on(&state), on, "{state:?}");
+    #[rstest]
+    #[case::disabled(LifecycleState::Disabled, false)]
+    #[case::starting(LifecycleState::Starting, true)]
+    #[case::running(LifecycleState::Running, true)]
+    #[case::stopping(LifecycleState::Stopping, false)]
+    #[case::failed(failed(), true)]
+    fn is_desired_on_follows_user_wish(#[case] state: LifecycleState, #[case] on: bool) {
+        assert_eq!(is_desired_on(&state), on);
+    }
+
+    mod absent_integration {
+        use super::*;
+
+        fn twitch_running_kick_off() -> IntegrationLifecycle {
+            lifecycle_of(&[
+                ("twitch", LifecycleState::Running),
+                ("kick", LifecycleState::Disabled),
+            ])
+        }
+
+        #[test]
+        fn is_not_counted_on() {
+            let ids = ["twitch", "kick", "obs"].map(IntegrationId::new);
+
+            assert_eq!(twitch_running_kick_off().on_count(ids.iter()), 1);
+        }
+
+        #[test]
+        fn reads_as_disabled() {
+            assert_eq!(
+                twitch_running_kick_off().state_of(&IntegrationId::new("obs")),
+                LifecycleState::Disabled
+            );
         }
     }
 
-    #[test]
-    fn an_integration_absent_from_the_lifecycle_counts_as_off() {
-        let twitch = IntegrationId::new("twitch");
-        let kick = IntegrationId::new("kick");
-        let obs = IntegrationId::new("obs");
-        let lifecycle = IntegrationLifecycle::new(LifecycleStates::from([
-            (twitch.clone(), LifecycleState::Running),
-            (kick.clone(), LifecycleState::Disabled),
-        ]));
-
-        assert_eq!(lifecycle.on_count([&twitch, &kick, &obs].into_iter()), 1);
-        assert_eq!(lifecycle.state_of(&obs), LifecycleState::Disabled);
+    #[rstest]
+    #[case::disabled("disabled", true)]
+    #[case::stopping("stopping", true)]
+    #[case::starting("starting", false)]
+    #[case::running("running", false)]
+    #[case::failed("failed", false)]
+    #[case::unknown("unknown", false)]
+    fn is_switched_off_only_when_user_turned_it_off(#[case] id: &'static str, #[case] off: bool) {
+        assert_eq!(every_state().is_switched_off(&IntegrationId::new(id)), off);
     }
 
     #[test]
-    fn only_an_integration_the_user_turned_off_reads_as_switched_off() {
-        let ids: Vec<IntegrationId> = ["disabled", "stopping", "starting", "running", "failed"]
-            .into_iter()
-            .map(IntegrationId::new)
-            .collect();
-        let states = [
-            LifecycleState::Disabled,
-            LifecycleState::Stopping,
-            LifecycleState::Starting,
-            LifecycleState::Running,
-            failed(),
-        ];
-        let lifecycle =
-            IntegrationLifecycle::new(ids.iter().cloned().zip(states).collect::<LifecycleStates>());
-        let unknown = IntegrationId::new("unknown");
-
-        let flagged: Vec<bool> = ids
-            .iter()
-            .chain([&unknown])
-            .map(|id| lifecycle.is_switched_off(id))
-            .collect();
-
-        assert_eq!(flagged, vec![true, true, false, false, false, false]);
+    fn switched_off_set_holds_disabled_with_stopping() {
         assert_eq!(
-            lifecycle.switched_off(),
-            HashSet::from([ids[0].clone(), ids[1].clone()])
+            every_state().switched_off(),
+            HashSet::from([
+                IntegrationId::new("disabled"),
+                IntegrationId::new("stopping")
+            ])
         );
     }
 
     #[test]
-    fn only_an_integration_in_the_failed_state_lands_in_the_failed_set() {
-        let lifecycle = IntegrationLifecycle::new(LifecycleStates::from([
-            (IntegrationId::new("disabled"), LifecycleState::Disabled),
-            (IntegrationId::new("stopping"), LifecycleState::Stopping),
-            (IntegrationId::new("starting"), LifecycleState::Starting),
-            (IntegrationId::new("running"), LifecycleState::Running),
-            (IntegrationId::new("failed"), failed()),
-        ]));
-
+    fn failed_set_holds_only_failed_state() {
         assert_eq!(
-            lifecycle.failed(),
+            every_state().failed(),
             HashSet::from([IntegrationId::new("failed")])
         );
     }
 
-    #[test]
-    fn replacing_the_states_reports_a_change_only_when_they_differ() {
-        let twitch = IntegrationId::new("twitch");
-        let running = LifecycleStates::from([(twitch.clone(), LifecycleState::Running)]);
-        let mut lifecycle = IntegrationLifecycle::new(running.clone());
+    mod replace {
+        use super::*;
 
-        assert!(!lifecycle.replace(running));
-        assert!(lifecycle.replace(LifecycleStates::from([(twitch.clone(), failed())])));
-        assert_eq!(lifecycle.state_of(&twitch), failed());
+        fn twitch_running() -> LifecycleStates {
+            LifecycleStates::from([(IntegrationId::new("twitch"), LifecycleState::Running)])
+        }
+
+        #[test]
+        fn reports_no_change_for_same_states() {
+            let mut lifecycle = IntegrationLifecycle::new(twitch_running());
+
+            assert!(!lifecycle.replace(twitch_running()));
+        }
+
+        #[test]
+        fn reports_change_for_different_states() {
+            let mut lifecycle = IntegrationLifecycle::new(twitch_running());
+
+            assert!(lifecycle.replace(LifecycleStates::from([(
+                IntegrationId::new("twitch"),
+                failed()
+            )])));
+        }
+
+        #[test]
+        fn stores_new_states() {
+            let twitch = IntegrationId::new("twitch");
+            let mut lifecycle = IntegrationLifecycle::new(twitch_running());
+
+            lifecycle.replace(LifecycleStates::from([(twitch.clone(), failed())]));
+
+            assert_eq!(lifecycle.state_of(&twitch), failed());
+        }
     }
 }

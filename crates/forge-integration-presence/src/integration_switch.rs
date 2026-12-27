@@ -181,6 +181,7 @@ mod tests {
 
     use forge_storage::integration_enabled_key;
     use gpui::{AppContext, TestAppContext};
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{
@@ -225,114 +226,6 @@ mod tests {
         (lifecycle, host)
     }
 
-    #[gpui::test]
-    fn a_watch_starts_from_the_integrations_already_switched_off(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (_lifecycle, host) = watching(
-            cx,
-            &rt,
-            states(&[
-                (obs(), LifecycleState::Disabled),
-                (twitch(), LifecycleState::Running),
-            ]),
-        );
-
-        host.read_with(cx, |host, _| {
-            assert_eq!(
-                host.watch.as_ref().map(SwitchWatch::off),
-                Some(&HashSet::from([obs()]))
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_lifecycle_change_hands_the_watcher_the_new_switched_off_set(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (lifecycle, host) = watching(cx, &rt, states(&[(twitch(), LifecycleState::Running)]));
-
-        switch_lifecycle(
-            cx,
-            &lifecycle,
-            states(&[
-                (twitch(), LifecycleState::Stopping),
-                (obs(), LifecycleState::Starting),
-            ]),
-        );
-
-        host.read_with(cx, |host, _| {
-            assert_eq!(host.applied, vec![HashSet::from([twitch()])]);
-        });
-    }
-
-    #[gpui::test]
-    fn an_owner_counts_as_switched_off_only_when_it_is_in_the_off_set(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (_lifecycle, host) = watching(
-            cx,
-            &rt,
-            states(&[
-                (obs(), LifecycleState::Disabled),
-                (twitch(), LifecycleState::Running),
-            ]),
-        );
-
-        host.read_with(cx, |host, _| {
-            let watch = host.watch.as_ref().expect("the host keeps its watch");
-            let (obs, twitch) = (obs(), twitch());
-            assert_eq!(
-                [
-                    watch.off_owner(Some(&obs)),
-                    watch.off_owner(Some(&twitch)),
-                    watch.off_owner(None),
-                ],
-                [Some(&obs), None, None]
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn a_donation_trigger_is_uncovered_only_when_every_donation_service_is_switched_off(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (donatello, monobank) = (declared("donatello").id, declared("monobank").id);
-        let (_lifecycle, host) = watching(cx, &rt, LifecycleStates::new());
-
-        let uncovered = [
-            HashSet::new(),
-            HashSet::from([donatello.clone()]),
-            HashSet::from([monobank.clone()]),
-            HashSet::from([donatello, monobank]),
-        ]
-        .map(|off| {
-            host.update(cx, |host, cx| {
-                let watch = host.watch.as_mut().expect("the host keeps its watch");
-                watch.replace(off, cx);
-                watch.uncovered_category(DONATION_RECEIVED_KIND)
-            })
-        });
-
-        assert_eq!(
-            uncovered,
-            [None, None, None, Some(IntegrationCategory::DONATIONS)]
-        );
-    }
-
-    #[gpui::test]
-    fn a_trigger_outside_any_category_is_never_uncovered(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let off = HashSet::from([declared("donatello").id, declared("monobank").id, obs()]);
-        let (_lifecycle, host) = watching(cx, &rt, LifecycleStates::new());
-
-        let uncovered = host.update(cx, |host, cx| {
-            let watch = host.watch.as_mut().expect("the host keeps its watch");
-            watch.replace(off, cx);
-            watch.uncovered_category("obs.scene.changed")
-        });
-
-        assert_eq!(uncovered, None);
-    }
-
     fn failed() -> LifecycleState {
         LifecycleState::Failed(crate::test_support::start_failure("token revoked"))
     }
@@ -348,65 +241,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_watch_starts_from_the_integrations_already_failed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (_lifecycle, host) = watching(
-            cx,
-            &rt,
-            states(&[(obs(), failed()), (twitch(), LifecycleState::Disabled)]),
-        );
-
-        assert_eq!(failed_set(&host, cx), HashSet::from([obs()]));
-    }
-
-    #[gpui::test]
-    fn syncing_after_a_lifecycle_change_picks_up_the_new_failed_set(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (lifecycle, host) = watching(
-            cx,
-            &rt,
-            states(&[(obs(), failed()), (twitch(), LifecycleState::Running)]),
-        );
-
-        switch_lifecycle(
-            cx,
-            &lifecycle,
-            states(&[(obs(), LifecycleState::Running), (twitch(), failed())]),
-        );
-        host.update(cx, |host, cx| {
-            if let Some(watch) = &mut host.watch {
-                watch.sync_failed(cx);
-            }
-        });
-
-        assert_eq!(failed_set(&host, cx), HashSet::from([twitch()]));
-    }
-
-    #[gpui::test]
-    fn an_owner_counts_as_failed_only_when_it_is_in_the_failed_set(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (_lifecycle, host) = watching(
-            cx,
-            &rt,
-            states(&[(obs(), failed()), (twitch(), LifecycleState::Disabled)]),
-        );
-
-        host.read_with(cx, |host, _| {
-            let watch = host.watch.as_ref().expect("the host keeps its watch");
-            let (obs, twitch) = (obs(), twitch());
-            assert_eq!(
-                [
-                    watch.failed_owner(Some(&obs)),
-                    watch.failed_owner(Some(&twitch)),
-                    watch.failed_owner(None),
-                ],
-                [Some(&obs), None, None]
-            );
-        });
-    }
-
-    #[gpui::test]
-    fn enabling_through_the_switch_persists_the_integration_as_enabled(cx: &mut TestAppContext) {
+    fn enable_persists_integration_enabled(cx: &mut TestAppContext) {
         let rt = runtime();
         let (settings, mut writes) = test_backend();
         let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[obs()]);
@@ -427,9 +262,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn enabling_an_integration_the_supervisor_does_not_manage_writes_nothing(
-        cx: &mut TestAppContext,
-    ) {
+    fn enable_writes_nothing_for_unmanaged_integration(cx: &mut TestAppContext) {
         let rt = runtime();
         let (settings, mut writes) = test_backend();
         let supervisor = idle_supervisor(&rt, settings.settings_repo(), &[obs()]);
@@ -446,25 +279,195 @@ mod tests {
         assert_eq!(drain(&mut writes), Vec::<SettingWrite>::new());
     }
 
-    #[test]
-    fn a_donation_trigger_is_served_by_every_shipped_donation_service_and_nothing_else() {
-        for (kind_id, expected) in [
-            (
-                DONATION_RECEIVED_KIND,
-                HashSet::from([
-                    IntegrationId::new("donatello"),
-                    IntegrationId::new("monobank"),
+    #[rstest]
+    #[case::donation_trigger(DONATION_RECEIVED_KIND, &["donatello", "monobank"])]
+    #[case::chat_trigger("twitch.chat", &[])]
+    fn category_members_lists_serving_integrations(
+        #[case] kind_id: &str,
+        #[case] expected: &[&str],
+    ) {
+        assert_eq!(
+            category_members(kind_id)
+                .into_iter()
+                .collect::<HashSet<_>>(),
+            expected.iter().map(|id| IntegrationId::new(*id)).collect()
+        );
+    }
+
+    mod watch {
+        use super::*;
+
+        #[gpui::test]
+        fn starts_from_switched_off_set(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (_lifecycle, host) = watching(
+                cx,
+                &rt,
+                states(&[
+                    (obs(), LifecycleState::Disabled),
+                    (twitch(), LifecycleState::Running),
                 ]),
-            ),
-            ("twitch.chat", HashSet::new()),
-        ] {
-            assert_eq!(
-                category_members(kind_id)
-                    .into_iter()
-                    .collect::<HashSet<_>>(),
-                expected,
-                "{kind_id}"
             );
+
+            host.read_with(cx, |host, _| {
+                assert_eq!(
+                    host.watch.as_ref().map(SwitchWatch::off),
+                    Some(&HashSet::from([obs()]))
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn receives_new_switched_off_set_on_lifecycle_change(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (lifecycle, host) =
+                watching(cx, &rt, states(&[(twitch(), LifecycleState::Running)]));
+
+            switch_lifecycle(
+                cx,
+                &lifecycle,
+                states(&[
+                    (twitch(), LifecycleState::Stopping),
+                    (obs(), LifecycleState::Starting),
+                ]),
+            );
+
+            host.read_with(cx, |host, _| {
+                assert_eq!(host.applied, vec![HashSet::from([twitch()])]);
+            });
+        }
+
+        #[gpui::test]
+        fn uncategorised_trigger_is_never_uncovered(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let off = HashSet::from([declared("donatello").id, declared("monobank").id, obs()]);
+            let (_lifecycle, host) = watching(cx, &rt, LifecycleStates::new());
+
+            let uncovered = host.update(cx, |host, cx| {
+                let watch = host.watch.as_mut().expect("the host keeps its watch");
+                watch.replace(off, cx);
+                watch.uncovered_category("obs.scene.changed")
+            });
+
+            assert_eq!(uncovered, None);
+        }
+
+        #[gpui::test]
+        fn starts_from_failed_set(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (_lifecycle, host) = watching(
+                cx,
+                &rt,
+                states(&[(obs(), failed()), (twitch(), LifecycleState::Disabled)]),
+            );
+
+            assert_eq!(failed_set(&host, cx), HashSet::from([obs()]));
+        }
+
+        #[gpui::test]
+        fn sync_failed_picks_up_new_failed_set(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (lifecycle, host) = watching(
+                cx,
+                &rt,
+                states(&[(obs(), failed()), (twitch(), LifecycleState::Running)]),
+            );
+
+            switch_lifecycle(
+                cx,
+                &lifecycle,
+                states(&[(obs(), LifecycleState::Running), (twitch(), failed())]),
+            );
+            host.update(cx, |host, cx| {
+                if let Some(watch) = &mut host.watch {
+                    watch.sync_failed(cx);
+                }
+            });
+
+            assert_eq!(failed_set(&host, cx), HashSet::from([twitch()]));
+        }
+
+        #[rstest]
+        #[case::off(Some("obs"), true)]
+        #[case::running(Some("twitch"), false)]
+        #[case::no_owner(None, false)]
+        fn off_owner_is_set_only_for_switched_off_owner(
+            #[case] owner: Option<&'static str>,
+            #[case] flagged: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let owner = owner.map(IntegrationId::new);
+            let (_lifecycle, host) = watching(
+                &mut cx,
+                &rt,
+                states(&[
+                    (obs(), LifecycleState::Disabled),
+                    (twitch(), LifecycleState::Running),
+                ]),
+            );
+
+            let off = host.read_with(&cx, |host, _| {
+                host.watch
+                    .as_ref()
+                    .expect("the host keeps its watch")
+                    .off_owner(owner.as_ref())
+                    .cloned()
+            });
+
+            assert_eq!(off, owner.filter(|_| flagged));
+        }
+
+        #[rstest]
+        #[case::failed(Some("obs"), true)]
+        #[case::disabled(Some("twitch"), false)]
+        #[case::no_owner(None, false)]
+        fn failed_owner_is_set_only_for_failed_owner(
+            #[case] owner: Option<&'static str>,
+            #[case] flagged: bool,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let owner = owner.map(IntegrationId::new);
+            let (_lifecycle, host) = watching(
+                &mut cx,
+                &rt,
+                states(&[(obs(), failed()), (twitch(), LifecycleState::Disabled)]),
+            );
+
+            let failed_owner = host.read_with(&cx, |host, _| {
+                host.watch
+                    .as_ref()
+                    .expect("the host keeps its watch")
+                    .failed_owner(owner.as_ref())
+                    .cloned()
+            });
+
+            assert_eq!(failed_owner, owner.filter(|_| flagged));
+        }
+
+        #[rstest]
+        #[case::none_off(&[], None)]
+        #[case::donatello_off(&["donatello"], None)]
+        #[case::monobank_off(&["monobank"], None)]
+        #[case::both_off(&["donatello", "monobank"], Some(IntegrationCategory::DONATIONS))]
+        fn donation_trigger_uncovered_only_when_every_service_is_off(
+            #[case] off: &[&'static str],
+            #[case] expected: Option<IntegrationCategory>,
+        ) {
+            let mut cx = TestAppContext::single();
+            let rt = runtime();
+            let off: HashSet<IntegrationId> =
+                off.iter().copied().map(|id| declared(id).id).collect();
+            let (_lifecycle, host) = watching(&mut cx, &rt, LifecycleStates::new());
+
+            let uncovered = host.update(&mut cx, |host, cx| {
+                let watch = host.watch.as_mut().expect("the host keeps its watch");
+                watch.replace(off, cx);
+                watch.uncovered_category(DONATION_RECEIVED_KIND)
+            });
+
+            assert_eq!(uncovered, expected);
         }
     }
 }

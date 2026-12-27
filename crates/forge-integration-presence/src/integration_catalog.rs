@@ -176,10 +176,13 @@ pub fn activity_key(id: &IntegrationId) -> String {
 
 #[cfg(test)]
 mod tests {
+    use forge_components::FORGE_DEFAULT;
+    use rstest::rstest;
+
     use super::*;
 
     #[test]
-    fn every_integration_and_core_feature_sits_in_a_displayed_category() {
+    fn every_declaration_sits_in_displayed_category() {
         let placed = declarations()
             .into_iter()
             .map(|declaration| (declaration.id.to_string(), declaration.category))
@@ -197,21 +200,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_declared_integration_is_found_by_its_own_id_only() {
-        for declaration in declarations() {
-            assert_eq!(
-                declaration_of(&declaration.id).map(|found| found.brand_name),
-                Some(declaration.brand_name),
-                "{}",
-                declaration.id
-            );
+    mod declaration_of {
+        use super::*;
+
+        #[test]
+        fn finds_each_declared_id() {
+            for declaration in declarations() {
+                assert_eq!(
+                    declaration_of(&declaration.id).map(|found| found.brand_name),
+                    Some(declaration.brand_name),
+                    "{}",
+                    declaration.id
+                );
+            }
         }
-        assert!(declaration_of(&IntegrationId::new("trovo")).is_none());
+
+        #[test]
+        fn returns_none_for_undeclared_id() {
+            assert!(declaration_of(&IntegrationId::new("trovo")).is_none());
+        }
     }
 
     #[test]
-    fn every_declared_glyph_name_is_a_known_icon() {
+    fn every_declared_glyph_names_known_icon() {
         for declaration in declarations() {
             assert!(
                 Icon::named(declaration.identity.icon).is_some(),
@@ -236,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn chat_platforms_are_exactly_the_three_oauth_integrations() {
+    fn chat_platform_of_routes_only_oauth_platforms() {
         let routed: Vec<_> = declarations()
             .iter()
             .filter_map(|declaration| {
@@ -257,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn only_kick_declares_a_detail_notice() {
+    fn detail_warning_is_declared_only_for_kick() {
         let declared: Vec<_> = declarations()
             .into_iter()
             .filter(|declaration| detail_warning_of(&declaration.id).is_some())
@@ -266,56 +277,53 @@ mod tests {
         assert_eq!(declared, ["kick"]);
     }
 
-    #[test]
-    fn each_tile_keeps_its_mark_and_tint() {
-        let palette = forge_components::FORGE_DEFAULT;
-        for (id, letter, glyph, tint) in [
-            (
-                "twitch",
-                Some("T"),
-                Icon::Broadcast,
-                palette.platform_twitch,
-            ),
-            (
-                "youtube",
-                Some("Y"),
-                Icon::Broadcast,
-                palette.platform_youtube,
-            ),
-            ("kick", Some("K"), Icon::Broadcast, palette.platform_kick),
-            (
-                "donatello",
-                Some("D"),
-                Icon::Coin,
-                palette.accent_pink_light,
-            ),
-            ("monobank", Some("M"), Icon::Coin, palette.text_secondary),
-            ("obs", None, Icon::Broadcast, palette.success),
-            ("vtube", None, Icon::MoodTongue, palette.warning),
-            ("discord", None, Icon::BrandDiscord, palette.theme_brand),
-            ("midi", None, Icon::Piano, palette.info),
-            ("hotkey", None, Icon::Keyboard, palette.success),
-        ] {
-            let look = look_of(&IntegrationId::new(id), &palette);
-            assert_eq!(
-                (look.letter, look.glyph, look.tint),
-                (letter, glyph, tint),
-                "{id}"
-            );
-        }
+    #[rstest]
+    #[case::twitch("twitch", Some("T"), Icon::Broadcast, FORGE_DEFAULT.platform_twitch)]
+    #[case::youtube("youtube", Some("Y"), Icon::Broadcast, FORGE_DEFAULT.platform_youtube)]
+    #[case::kick("kick", Some("K"), Icon::Broadcast, FORGE_DEFAULT.platform_kick)]
+    #[case::donatello("donatello", Some("D"), Icon::Coin, FORGE_DEFAULT.accent_pink_light)]
+    #[case::monobank("monobank", Some("M"), Icon::Coin, FORGE_DEFAULT.text_secondary)]
+    #[case::obs("obs", None, Icon::Broadcast, FORGE_DEFAULT.success)]
+    #[case::vtube("vtube", None, Icon::MoodTongue, FORGE_DEFAULT.warning)]
+    #[case::discord("discord", None, Icon::BrandDiscord, FORGE_DEFAULT.theme_brand)]
+    #[case::midi("midi", None, Icon::Piano, FORGE_DEFAULT.info)]
+    #[case::hotkey("hotkey", None, Icon::Keyboard, FORGE_DEFAULT.success)]
+    fn look_of_pairs_mark_glyph_with_tint(
+        #[case] id: &'static str,
+        #[case] letter: Option<&'static str>,
+        #[case] glyph: Icon,
+        #[case] tint: gpui::Rgba,
+    ) {
+        let look = look_of(&IntegrationId::new(id), &FORGE_DEFAULT);
+
+        assert_eq!((look.letter, look.glyph, look.tint), (letter, glyph, tint));
     }
 
-    #[test]
-    fn an_undeclared_id_gets_the_neutral_look_and_no_route() {
-        let palette = forge_components::FORGE_DEFAULT;
-        let unknown = IntegrationId::new("trovo");
-        let look = look_of(&unknown, &palette);
+    mod undeclared_id {
+        use super::*;
 
-        assert_eq!(
-            (look.letter, look.glyph, look.tint),
-            (None, Icon::Plug, palette.text_muted)
-        );
-        assert_eq!(chat_platform_of(&unknown), None);
-        assert_eq!(detail_warning_of(&unknown), None);
+        fn unknown() -> IntegrationId {
+            IntegrationId::new("trovo")
+        }
+
+        #[test]
+        fn gets_neutral_look() {
+            let look = look_of(&unknown(), &FORGE_DEFAULT);
+
+            assert_eq!(
+                (look.letter, look.glyph, look.tint),
+                (None, Icon::Plug, FORGE_DEFAULT.text_muted)
+            );
+        }
+
+        #[test]
+        fn has_no_chat_platform() {
+            assert_eq!(chat_platform_of(&unknown()), None);
+        }
+
+        #[test]
+        fn has_no_detail_warning() {
+            assert_eq!(detail_warning_of(&unknown()), None);
+        }
     }
 }

@@ -279,6 +279,7 @@ impl Render for IntegrationFailedView {
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::{declared, error_toasts, hub_crumb_targets, runtime};
@@ -305,54 +306,61 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn sign_in_is_offered_only_for_integrations_that_hold_a_connection(cx: &mut TestAppContext) {
+    #[rstest]
+    #[case::twitch("twitch", true)]
+    #[case::youtube("youtube", true)]
+    #[case::kick("kick", true)]
+    #[case::obs("obs", true)]
+    #[case::vtube("vtube", true)]
+    #[case::discord("discord", false)]
+    #[case::midi("midi", false)]
+    #[case::hotkey("hotkey", false)]
+    #[case::unknown("unknown", false)]
+    fn sign_in_offered_only_for_connectable_integration(
+        #[case] id: &'static str,
+        #[case] expected: bool,
+    ) {
+        let mut cx = TestAppContext::single();
         let rt = runtime();
-        let cases = [
-            (declared("twitch").id, true),
-            (declared("youtube").id, true),
-            (declared("kick").id, true),
-            (declared("obs").id, true),
-            (declared("vtube").id, true),
-            (declared("discord").id, false),
-            (declared("midi").id, false),
-            (declared("hotkey").id, false),
-            (IntegrationId::new("unknown"), false),
-        ];
 
-        for (id, expected) in cases {
-            let view = open(cx, &rt, id.clone());
-            let offered = view.read_with(cx, |view, _| view.offers_sign_in());
-            assert_eq!(offered, expected, "{id}");
+        let view = open(&mut cx, &rt, IntegrationId::from_static(id));
+
+        assert_eq!(
+            view.read_with(&cx, |view, _| view.offers_sign_in()),
+            expected
+        );
+    }
+
+    mod retry {
+        use super::*;
+
+        #[gpui::test]
+        fn raises_error_toast_when_restart_fails(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = open(cx, &rt, declared("obs").id);
+
+            view.update(cx, |view, cx| {
+                view.apply_retry_outcome(Err(crate::test_support::start_failure("port in use")), cx)
+            });
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
+
+        #[gpui::test]
+        fn raises_no_toast_when_restarted(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let view = open(cx, &rt, declared("obs").id);
+
+            view.update(cx, |view, cx| {
+                view.apply_retry_outcome(Ok(LifecycleState::Running), cx)
+            });
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
         }
     }
 
     #[gpui::test]
-    fn a_retry_that_could_not_restart_raises_an_error_toast(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = open(cx, &rt, declared("obs").id);
-
-        view.update(cx, |view, cx| {
-            view.apply_retry_outcome(Err(crate::test_support::start_failure("port in use")), cx)
-        });
-
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
-    }
-
-    #[gpui::test]
-    fn a_retry_that_restarted_raises_no_toast(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let view = open(cx, &rt, declared("obs").id);
-
-        view.update(cx, |view, cx| {
-            view.apply_retry_outcome(Ok(LifecycleState::Running), cx)
-        });
-
-        assert_eq!(cx.update(|cx| error_toasts(cx)), 0);
-    }
-
-    #[gpui::test]
-    fn the_crumb_leads_back_to_the_integration_category_on_the_hub(cx: &mut TestAppContext) {
+    fn crumb_opens_hub_on_integration_category(cx: &mut TestAppContext) {
         let rt = runtime();
         let handle = rt.handle().clone();
         let kick = declared("kick");

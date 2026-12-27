@@ -273,6 +273,7 @@ mod tests {
         reset_clock,
     };
     use crate::test_support::install_language;
+    use rstest::rstest;
 
     const QUOTA_LABEL: &str = "Daily quota used up";
 
@@ -345,118 +346,159 @@ mod tests {
         SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000)
     }
 
-    #[test]
-    fn a_limitation_is_declared_only_when_limited_with_a_known_end() {
-        install_language(Language::En);
-        for (limited, ends_at) in [(false, Some(reset_at())), (true, None), (false, None)] {
+    mod declared_limitation {
+        use super::*;
+
+        #[rstest]
+        #[case::not_limited_with_end(false, Some(reset_at()))]
+        #[case::limited_without_end(true, None)]
+        #[case::neither(false, None)]
+        fn is_none_without_limit_with_known_end(
+            #[case] limited: bool,
+            #[case] ends_at: Option<SystemTime>,
+        ) {
+            install_language(Language::En);
             let status = Limiting::new(limited, Some(QUOTA_LABEL), ends_at);
 
-            assert_eq!(declared_limitation(&status), None, "{limited} {ends_at:?}");
+            assert_eq!(declared_limitation(&status), None);
+        }
+
+        #[test]
+        fn names_integration_with_reason_with_end() {
+            install_language(Language::En);
+            let status = Limiting::new(true, Some(QUOTA_LABEL), Some(reset_at()));
+
+            assert_eq!(
+                declared_limitation(&status),
+                Some(Limitation {
+                    integration: "YouTube".to_owned(),
+                    reason: QUOTA_LABEL.to_owned(),
+                    ends_at: reset_at(),
+                })
+            );
+        }
+
+        #[test]
+        fn falls_back_to_generic_reason_without_label() {
+            install_language(Language::En);
+            let status = Limiting::new(true, None, Some(reset_at()));
+
+            let reason = declared_limitation(&status).map(|limitation| limitation.reason);
+
+            assert_eq!(reason.as_deref(), Some("Limited"));
         }
     }
 
-    #[test]
-    fn a_declared_limitation_names_the_integration_its_reason_and_its_end() {
-        install_language(Language::En);
-        let status = Limiting::new(true, Some(QUOTA_LABEL), Some(reset_at()));
+    const TICK: Duration = Duration::from_micros(1);
 
-        assert_eq!(
-            declared_limitation(&status),
-            Some(Limitation {
-                integration: "YouTube".to_owned(),
-                reason: QUOTA_LABEL.to_owned(),
-                ends_at: reset_at(),
-            })
-        );
-    }
+    mod reset_clock {
+        use super::*;
 
-    #[test]
-    fn a_limitation_without_a_label_falls_back_to_the_generic_reason() {
-        install_language(Language::En);
-        let status = Limiting::new(true, None, Some(reset_at()));
-
-        let reason = declared_limitation(&status).map(|limitation| limitation.reason);
-
-        assert_eq!(reason.as_deref(), Some("Limited"));
-    }
-
-    #[test]
-    fn the_reset_clock_rounds_the_time_left_up_to_whole_minutes() {
-        let secs = Duration::from_secs;
-        let tick = Duration::from_micros(1);
-        for (left, hours, minutes) in [
-            (tick, 0, 1),
-            (secs(60), 0, 1),
-            (secs(60) + tick, 0, 2),
-            (secs(3_599), 1, 0),
-            (secs(3_600), 1, 0),
-            (secs(3_600) + tick, 1, 1),
-            (secs(9_000), 2, 30),
-        ] {
+        #[rstest]
+        #[case::one_tick(TICK, 0, 1)]
+        #[case::one_minute(Duration::from_secs(60), 0, 1)]
+        #[case::minute_plus_tick(Duration::from_secs(60) + TICK, 0, 2)]
+        #[case::hour_minus_second(Duration::from_secs(3_599), 1, 0)]
+        #[case::one_hour(Duration::from_secs(3_600), 1, 0)]
+        #[case::hour_plus_tick(Duration::from_secs(3_600) + TICK, 1, 1)]
+        #[case::two_hours_thirty_minutes(Duration::from_secs(9_000), 2, 30)]
+        fn rounds_time_left_up_to_whole_minutes(
+            #[case] left: Duration,
+            #[case] hours: u64,
+            #[case] minutes: u64,
+        ) {
             assert_eq!(
                 reset_clock(reset_at(), reset_at() - left),
-                ResetClock::In { hours, minutes },
-                "{left:?}"
+                ResetClock::In { hours, minutes }
+            );
+        }
+
+        #[rstest]
+        #[case::at_end(Duration::ZERO)]
+        #[case::after_end(Duration::from_secs(1))]
+        fn reads_resetting_from_end_onwards(#[case] past_end: Duration) {
+            assert_eq!(
+                reset_clock(reset_at(), reset_at() + past_end),
+                ResetClock::Resetting
             );
         }
     }
 
-    #[test]
-    fn the_reset_clock_reads_resetting_from_the_end_onwards() {
-        for now in [reset_at(), reset_at() + Duration::from_secs(1)] {
-            assert_eq!(reset_clock(reset_at(), now), ResetClock::Resetting);
-        }
-    }
+    mod next_clock_change {
+        use super::*;
 
-    #[test]
-    fn the_next_clock_change_lands_exactly_where_the_shown_minute_turns() {
-        let tick = Duration::from_micros(1);
-        for left in [
-            tick,
-            Duration::from_secs(1),
-            Duration::from_secs(60),
-            Duration::from_secs(90),
-            Duration::from_millis(3_600_500),
-        ] {
+        #[rstest]
+        #[case::one_tick(TICK)]
+        #[case::one_second(Duration::from_secs(1))]
+        #[case::one_minute(Duration::from_secs(60))]
+        #[case::ninety_seconds(Duration::from_secs(90))]
+        #[case::hour_plus_half_second(Duration::from_millis(3_600_500))]
+        fn lands_where_shown_minute_turns(#[case] left: Duration) {
             let now = reset_at() - left;
             let wait = next_clock_change(reset_at(), now).expect("time is left");
 
             assert_eq!(
-                reset_clock(reset_at(), now + wait - tick),
-                reset_clock(reset_at(), now),
-                "{left:?}"
+                reset_clock(reset_at(), now + wait - TICK),
+                reset_clock(reset_at(), now)
             );
             assert_ne!(
                 reset_clock(reset_at(), now + wait),
-                reset_clock(reset_at(), now),
-                "{left:?}"
+                reset_clock(reset_at(), now)
             );
+        }
+
+        #[test]
+        fn is_none_once_limitation_ended() {
+            assert_eq!(next_clock_change(reset_at(), reset_at()), None);
         }
     }
 
-    #[test]
-    fn no_clock_change_is_due_once_the_limitation_has_ended() {
-        assert_eq!(next_clock_change(reset_at(), reset_at()), None);
-    }
+    mod banner {
+        use super::*;
 
-    #[gpui::test]
-    fn the_banner_appears_and_goes_as_the_status_revision_reports_the_limitation(
-        cx: &mut TestAppContext,
-    ) {
-        install_language(Language::En);
-        let status = Arc::new(Limiting::new(false, Some(QUOTA_LABEL), None));
-        let watched: Arc<dyn BuiltinStatus> = status.clone();
-        let banners = cx.new(|cx| LimitationBanners::of_status(watched, cx));
-        let shown =
-            |cx: &mut TestAppContext| banners.read_with(cx, |banners, _| !banners.is_empty());
-        let before = shown(cx);
+        fn watch(cx: &mut TestAppContext) -> (Arc<Limiting>, gpui::Entity<LimitationBanners>) {
+            install_language(Language::En);
+            let status = Arc::new(Limiting::new(false, Some(QUOTA_LABEL), None));
+            let watched: Arc<dyn BuiltinStatus> = status.clone();
+            let banners = cx.new(|cx| LimitationBanners::of_status(watched, cx));
+            (status, banners)
+        }
 
-        status.declare(Some(SystemTime::now() + Duration::from_secs(3_600)));
-        cx.run_until_parked();
-        let while_limited = shown(cx);
-        status.declare(None);
-        cx.run_until_parked();
+        fn shown(cx: &mut TestAppContext, banners: &gpui::Entity<LimitationBanners>) -> bool {
+            banners.read_with(cx, |banners, _| !banners.is_empty())
+        }
 
-        assert_eq!((before, while_limited, shown(cx)), (false, true, false));
+        fn in_an_hour() -> Option<SystemTime> {
+            Some(SystemTime::now() + Duration::from_secs(3_600))
+        }
+
+        #[gpui::test]
+        fn is_hidden_before_limitation(cx: &mut TestAppContext) {
+            let (_status, banners) = watch(cx);
+
+            assert!(!shown(cx, &banners));
+        }
+
+        #[gpui::test]
+        fn appears_when_status_reports_limitation(cx: &mut TestAppContext) {
+            let (status, banners) = watch(cx);
+
+            status.declare(in_an_hour());
+            cx.run_until_parked();
+
+            assert!(shown(cx, &banners));
+        }
+
+        #[gpui::test]
+        fn disappears_when_limitation_ends(cx: &mut TestAppContext) {
+            let (status, banners) = watch(cx);
+            status.declare(in_an_hour());
+            cx.run_until_parked();
+
+            status.declare(None);
+            cx.run_until_parked();
+
+            assert!(!shown(cx, &banners));
+        }
     }
 }

@@ -912,8 +912,21 @@ mod tests {
         }
     }
 
+    async fn run_sequential(
+        eng: &Arc<ChainEngine>,
+        steps: &[SubActionStep],
+        arg_stack: &ArgStack,
+        parent_event_id: EventId,
+        cancel: &CancelSignal,
+    ) -> ChainRun {
+        let scope = eng.root_scope(cancel.clone());
+        eng.drive_sequential(steps, arg_stack, parent_event_id, &scope)
+            .await
+    }
+
     async fn run_steps(eng: &Arc<ChainEngine>, steps: &[SubActionStep]) -> ChainRun {
-        eng.run_sequential(
+        run_sequential(
+            eng,
             steps,
             &ArgStack::new(),
             EventId::new(),
@@ -1025,7 +1038,8 @@ mod tests {
             ));
             let started_in_other_language = ArgStack::new().with_names_language(NamesLanguage::Uk);
 
-            eng.run_sequential(
+            run_sequential(
+                &eng,
                 &[step("lang.first"), step("lang.second")],
                 &started_in_other_language,
                 EventId::new(),
@@ -1080,9 +1094,14 @@ mod tests {
             let cancel = CancelSignal::new();
             cancel.cancel();
 
-            let run = eng
-                .run_sequential(&[step("seq.ok")], &ArgStack::new(), EventId::new(), &cancel)
-                .await;
+            let run = run_sequential(
+                &eng,
+                &[step("seq.ok")],
+                &ArgStack::new(),
+                EventId::new(),
+                &cancel,
+            )
+            .await;
 
             assert_eq!(
                 (
@@ -1102,14 +1121,14 @@ mod tests {
             let (second, downstream_runs) = counted("seq.second", SubActionOutcome::Success);
             let eng = engine(registry(vec![Box::new(first), Box::new(second)]), 8);
 
-            let run = eng
-                .run_sequential(
-                    &[step("seq.first"), step("seq.second")],
-                    &ArgStack::new(),
-                    EventId::new(),
-                    &cancel,
-                )
-                .await;
+            let run = run_sequential(
+                &eng,
+                &[step("seq.first"), step("seq.second")],
+                &ArgStack::new(),
+                EventId::new(),
+                &cancel,
+            )
+            .await;
 
             assert_eq!(
                 (
@@ -1496,17 +1515,17 @@ mod tests {
             let limited_runs = Arc::clone(&limited_runner.runs);
             let eng = engine(registry(vec![Box::new(limited_runner)]), 8);
 
-            let run = eng
-                .run_sequential(
-                    &[with_limit(
-                        flagged_step("cfg.limited"),
-                        Variant::String("%size%".to_owned()),
-                    )],
-                    &ArgStack::new().set("size".to_owned(), Variant::Int(size)),
-                    EventId::new(),
-                    &CancelSignal::new(),
-                )
-                .await;
+            let run = run_sequential(
+                &eng,
+                &[with_limit(
+                    flagged_step("cfg.limited"),
+                    Variant::String("%size%".to_owned()),
+                )],
+                &ArgStack::new().set("size".to_owned(), Variant::Int(size)),
+                EventId::new(),
+                &CancelSignal::new(),
+            )
+            .await;
 
             assert_eq!(
                 (
@@ -1571,7 +1590,8 @@ mod tests {
                 ]),
                 8,
             );
-            eng.run_sequential(
+            run_sequential(
+                &eng,
                 &[step("l.ok"), disabled_step("l.off")],
                 &ArgStack::new(),
                 parent,
@@ -1849,14 +1869,14 @@ mod tests {
             let args =
                 ArgStack::new().set("platform".to_owned(), Variant::String("kick".to_owned()));
 
-            let run = eng
-                .run_sequential(
-                    &[targeted_at("%platform%")],
-                    &args,
-                    EventId::new(),
-                    &CancelSignal::new(),
-                )
-                .await;
+            let run = run_sequential(
+                &eng,
+                &[targeted_at("%platform%")],
+                &args,
+                EventId::new(),
+                &CancelSignal::new(),
+            )
+            .await;
 
             assert_eq!(
                 (

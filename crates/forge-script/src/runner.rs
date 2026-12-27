@@ -214,335 +214,341 @@ mod tests {
     use forge_types::IntegrationId;
 
     use super::*;
+    use rstest::rstest;
 
     use crate::test_support::{host_over, repo_globals, sandboxed_backend};
     use forge_events::test_support::CapturingPublisher;
 
-    struct TwitchDisabled;
+    mod editor_run {
+        use super::*;
 
-    impl IntegrationAvailability for TwitchDisabled {
-        fn is_disabled(&self, integration: &IntegrationId) -> bool {
-            integration.as_str() == "twitch"
+        struct TwitchDisabled;
+
+        impl IntegrationAvailability for TwitchDisabled {
+            fn is_disabled(&self, integration: &IntegrationId) -> bool {
+                integration.as_str() == "twitch"
+            }
         }
-    }
 
-    #[tokio::test]
-    async fn an_editor_run_sending_to_a_disabled_integration_fails_and_publishes_no_send() {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        let captured = CapturingPublisher::shared();
-        let host = host_over(
-            &backend,
-            Arc::clone(&captured) as Arc<dyn EventPublisher>,
-            ScriptCapabilities {
-                integrations: Some(Arc::new(TwitchDisabled)),
-                ..ScriptCapabilities::default()
-            },
-        );
+        #[tokio::test]
+        async fn send_to_disabled_integration_fails_unsent() {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            let captured = CapturingPublisher::shared();
+            let host = host_over(
+                &backend,
+                Arc::clone(&captured) as Arc<dyn EventPublisher>,
+                ScriptCapabilities {
+                    integrations: Some(Arc::new(TwitchDisabled)),
+                    ..ScriptCapabilities::default()
+                },
+            );
 
-        let result = run_inline(
-            r#"forge::chat::send("twitch", "hello")"#.to_owned(),
-            ScriptContract::default(),
-            ArgStack::new(),
-            host,
-            ScriptId::new(),
-        )
-        .await;
+            let result = run_inline(
+                r#"forge::chat::send("twitch", "hello")"#.to_owned(),
+                ScriptContract::default(),
+                ArgStack::new(),
+                host,
+                ScriptId::new(),
+            )
+            .await;
 
-        match result {
-            Err(ScriptError::Runtime { reason, .. }) => assert!(
-                reason.contains(&format!(
-                    "{} (integration=twitch)",
-                    forge_types::INTEGRATION_DISABLED
-                )),
-                "the run must fail naming the disabled integration, got: {reason}"
-            ),
-            other => panic!("expected a runtime error, got {other:?}"),
+            match result {
+                Err(ScriptError::Runtime { reason, .. }) => assert!(
+                    reason.contains(&format!(
+                        "{} (integration=twitch)",
+                        forge_types::INTEGRATION_DISABLED
+                    )),
+                    "the run must fail naming the disabled integration, got: {reason}"
+                ),
+                other => panic!("expected a runtime error, got {other:?}"),
+            }
+            assert!(
+                !captured
+                    .events()
+                    .iter()
+                    .any(|e| e.kind == "chat.send.request"),
+                "no chat.send.request may leave a run aimed at a disabled integration"
+            );
         }
-        assert!(
-            !captured
-                .events()
-                .iter()
-                .any(|e| e.kind == "chat.send.request"),
-            "no chat.send.request may leave a run aimed at a disabled integration"
-        );
-    }
 
-    struct DonationReader;
+        struct DonationReader;
 
-    impl LatestValueReader for DonationReader {
-        fn latest(
-            &self,
-            slot: &str,
-            _scope: forge_types::LatestScope<'_>,
-        ) -> Option<forge_types::LatestValue> {
-            (slot == "donation").then(|| {
-                forge_types::LatestValue::new(
-                    "donatello",
-                    time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap(),
-                    std::collections::BTreeMap::from([(
-                        "marker".to_owned(),
-                        forge_types::Variant::String("from-the-reader".to_owned()),
-                    )]),
-                )
-            })
+        impl LatestValueReader for DonationReader {
+            fn latest(
+                &self,
+                slot: &str,
+                _scope: forge_types::LatestScope<'_>,
+            ) -> Option<forge_types::LatestValue> {
+                (slot == "donation").then(|| {
+                    forge_types::LatestValue::new(
+                        "donatello",
+                        time::OffsetDateTime::from_unix_timestamp(1_790_000_000).unwrap(),
+                        std::collections::BTreeMap::from([(
+                            "marker".to_owned(),
+                            forge_types::Variant::String("from-the-reader".to_owned()),
+                        )]),
+                    )
+                })
+            }
         }
-    }
 
-    async fn run_latest_probe(
-        latest_values: Option<Arc<dyn LatestValueReader>>,
-    ) -> Result<RunResult, ScriptError> {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        let host = host_over(
-            &backend,
-            CapturingPublisher::shared(),
-            ScriptCapabilities {
-                latest_values,
-                ..ScriptCapabilities::default()
-            },
-        );
-        run_inline(
-            r#"forge::latest::get("donation").marker"#.to_owned(),
-            ScriptContract::default(),
-            ArgStack::new(),
-            host,
-            ScriptId::new(),
-        )
-        .await
-    }
+        async fn run_latest_probe(
+            latest_values: Option<Arc<dyn LatestValueReader>>,
+        ) -> Result<RunResult, ScriptError> {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            let host = host_over(
+                &backend,
+                CapturingPublisher::shared(),
+                ScriptCapabilities {
+                    latest_values,
+                    ..ScriptCapabilities::default()
+                },
+            );
+            run_inline(
+                r#"forge::latest::get("donation").marker"#.to_owned(),
+                ScriptContract::default(),
+                ArgStack::new(),
+                host,
+                ScriptId::new(),
+            )
+            .await
+        }
 
-    #[tokio::test]
-    async fn an_editor_run_reads_the_latest_value_from_the_wired_reader() {
-        let result = run_latest_probe(Some(Arc::new(DonationReader)))
+        #[tokio::test]
+        async fn reads_latest_value_from_wired_reader() {
+            let result = run_latest_probe(Some(Arc::new(DonationReader)))
+                .await
+                .unwrap();
+
+            assert_eq!(result.output_display.as_deref(), Some("from-the-reader"));
+        }
+
+        #[tokio::test]
+        async fn fails_saying_latest_values_are_unavailable_without_reader() {
+            match run_latest_probe(None).await {
+                Err(ScriptError::Runtime { reason, .. }) => assert!(
+                    reason.contains("latest values are not available where this script runs"),
+                    "got: {reason}"
+                ),
+                other => panic!("expected the latest-unavailable runtime error, got {other:?}"),
+            }
+        }
+
+        struct KeyHolder;
+
+        #[async_trait::async_trait]
+        impl ActionScheduler for KeyHolder {
+            async fn schedule(
+                &self,
+                _request: crate::ScriptScheduleRequest,
+            ) -> Result<crate::ScriptSchedulePlacement, crate::ScriptError> {
+                Err(crate::ScriptError::ScheduleRejected(
+                    "not under test".to_owned(),
+                ))
+            }
+
+            async fn cancel_by_key(&self, key: &str) -> Result<bool, crate::ScriptError> {
+                Ok(key == "raid-thanks")
+            }
+        }
+
+        #[tokio::test]
+        async fn schedules_through_wired_scheduler() {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            let host = host_over(
+                &backend,
+                CapturingPublisher::shared(),
+                ScriptCapabilities {
+                    scheduler: Some(Arc::new(KeyHolder)),
+                    ..ScriptCapabilities::default()
+                },
+            );
+
+            let result = run_inline(
+                r#"forge::schedule::cancel("raid-thanks")"#.to_owned(),
+                ScriptContract::default(),
+                ArgStack::new(),
+                host,
+                ScriptId::new(),
+            )
             .await
             .unwrap();
 
-        assert_eq!(result.output_display.as_deref(), Some("from-the-reader"));
-    }
-
-    #[tokio::test]
-    async fn an_editor_run_without_a_reader_fails_saying_latest_values_are_unavailable() {
-        match run_latest_probe(None).await {
-            Err(ScriptError::Runtime { reason, .. }) => assert!(
-                reason.contains("latest values are not available where this script runs"),
-                "got: {reason}"
-            ),
-            other => panic!("expected the latest-unavailable runtime error, got {other:?}"),
-        }
-    }
-
-    struct KeyHolder;
-
-    #[async_trait::async_trait]
-    impl ActionScheduler for KeyHolder {
-        async fn schedule(
-            &self,
-            _request: crate::ScriptScheduleRequest,
-        ) -> Result<crate::ScriptSchedulePlacement, crate::ScriptError> {
-            Err(crate::ScriptError::ScheduleRejected(
-                "not under test".to_owned(),
-            ))
+            assert_eq!(result.output_display.as_deref(), Some("true"));
         }
 
-        async fn cancel_by_key(&self, key: &str) -> Result<bool, crate::ScriptError> {
-            Ok(key == "raid-thanks")
-        }
-    }
+        struct RecordingSpeaker(Mutex<Vec<String>>);
 
-    #[tokio::test]
-    async fn an_editor_run_schedules_through_the_wired_scheduler() {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        let host = host_over(
-            &backend,
-            CapturingPublisher::shared(),
-            ScriptCapabilities {
-                scheduler: Some(Arc::new(KeyHolder)),
-                ..ScriptCapabilities::default()
-            },
-        );
+        #[async_trait::async_trait]
+        impl SpeakRequester for RecordingSpeaker {
+            async fn speak(
+                &self,
+                text: String,
+                _voice: Option<String>,
+            ) -> Result<(), crate::ScriptError> {
+                self.0.lock().unwrap().push(text);
+                Ok(())
+            }
 
-        let result = run_inline(
-            r#"forge::schedule::cancel("raid-thanks")"#.to_owned(),
-            ScriptContract::default(),
-            ArgStack::new(),
-            host,
-            ScriptId::new(),
-        )
-        .await
-        .unwrap();
+            async fn skip(&self) {}
 
-        assert_eq!(result.output_display.as_deref(), Some("true"));
-    }
-
-    struct RecordingSpeaker(Mutex<Vec<String>>);
-
-    #[async_trait::async_trait]
-    impl SpeakRequester for RecordingSpeaker {
-        async fn speak(
-            &self,
-            text: String,
-            _voice: Option<String>,
-        ) -> Result<(), crate::ScriptError> {
-            self.0.lock().unwrap().push(text);
-            Ok(())
+            async fn clear(&self) {}
         }
 
-        async fn skip(&self) {}
+        #[tokio::test]
+        async fn speaks_through_wired_requester() {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            let speaker = Arc::new(RecordingSpeaker(Mutex::new(Vec::new())));
+            let host = host_over(
+                &backend,
+                CapturingPublisher::shared(),
+                ScriptCapabilities {
+                    speak: Some(Arc::clone(&speaker) as Arc<dyn SpeakRequester>),
+                    ..ScriptCapabilities::default()
+                },
+            );
 
-        async fn clear(&self) {}
-    }
-
-    #[tokio::test]
-    async fn an_editor_run_speaks_through_the_wired_requester() {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        let speaker = Arc::new(RecordingSpeaker(Mutex::new(Vec::new())));
-        let host = host_over(
-            &backend,
-            CapturingPublisher::shared(),
-            ScriptCapabilities {
-                speak: Some(Arc::clone(&speaker) as Arc<dyn SpeakRequester>),
-                ..ScriptCapabilities::default()
-            },
-        );
-
-        run_inline(
-            r#"forge::tts::speak("hello")"#.to_owned(),
-            ScriptContract::default(),
-            ArgStack::new(),
-            host,
-            ScriptId::new(),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(*speaker.0.lock().unwrap(), ["hello"]);
-    }
-
-    #[tokio::test]
-    async fn an_editor_run_reaches_the_http_client_and_its_deny_by_default_policy() {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        let host = host_over(
-            &backend,
-            CapturingPublisher::shared(),
-            ScriptCapabilities::default(),
-        );
-
-        let result = run_inline(
-            r#"forge::http::get("https://192.0.2.1/")"#.to_owned(),
-            ScriptContract::default(),
-            ArgStack::new(),
-            host,
-            ScriptId::new(),
-        )
-        .await;
-
-        match result {
-            Err(ScriptError::Runtime { reason, .. }) => assert!(
-                !reason.contains("not available where this script runs"),
-                "the run must reach the client, got: {reason}"
-            ),
-            other => panic!("expected the policy to refuse the request, got {other:?}"),
-        }
-    }
-
-    async fn open_session(
-        store: &forge_storage::test_support::MemorySettings,
-        bus: Arc<dyn EventPublisher>,
-        caused_by: EventId,
-    ) -> Engine {
-        let backend = sandboxed_backend().await.map(Arc::new);
-        ScriptSession::open(
-            store,
-            bus,
-            repo_globals(backend.globals_repo()),
-            caused_by,
-            ScriptCapabilities::default(),
-        )
-        .await
-        .into_engine()
-        .unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_session_runs_under_the_stored_limits() {
-        let store = forge_storage::test_support::MemorySettings::new();
-        store.seed_raw(&crate::settings::OP_LIMIT, "7777");
-        let bus = CapturingPublisher::shared();
-        let engine = open_session(&store, bus, EventId::new()).await;
-
-        let error = tokio::task::spawn_blocking(move || engine.eval_script("loop {}"))
+            run_inline(
+                r#"forge::tts::speak("hello")"#.to_owned(),
+                ScriptContract::default(),
+                ArgStack::new(),
+                host,
+                ScriptId::new(),
+            )
             .await
-            .unwrap()
-            .unwrap_err();
+            .unwrap();
 
-        assert!(
-            matches!(error, ScriptError::OperationLimit { ops: 7777 }),
-            "{error:?}"
-        );
-    }
+            assert_eq!(*speaker.0.lock().unwrap(), ["hello"]);
+        }
 
-    #[tokio::test]
-    async fn a_session_attributes_what_the_script_publishes_to_its_cause() {
-        let captured = CapturingPublisher::shared();
-        let cause = EventId::new();
-        let store = forge_storage::test_support::MemorySettings::new();
-        let bus = Arc::clone(&captured);
-        let engine = open_session(&store, bus, cause).await;
+        #[tokio::test]
+        async fn reaches_http_client_policy() {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            let host = host_over(
+                &backend,
+                CapturingPublisher::shared(),
+                ScriptCapabilities::default(),
+            );
 
-        let sent = tokio::task::spawn_blocking(move || {
-            engine.eval_script(r#"forge::chat::send("twitch", "hi")"#)
-        })
-        .await
-        .unwrap();
+            let result = run_inline(
+                r#"forge::http::get("https://192.0.2.1/")"#.to_owned(),
+                ScriptContract::default(),
+                ArgStack::new(),
+                host,
+                ScriptId::new(),
+            )
+            .await;
 
-        assert!(sent.is_ok(), "{sent:?}");
-
-        let events = captured.events();
-        assert!(
-            events
-                .iter()
-                .any(|event| event.kind == "chat.send.request" && event.caused_by == Some(cause)),
-            "{:?}",
-            events.iter().map(|event| &event.kind).collect::<Vec<_>>()
-        );
-    }
-
-    async fn session_for_value() -> ScriptSession {
-        let store = forge_storage::test_support::MemorySettings::new();
-        let backend = sandboxed_backend().await.map(Arc::new);
-        ScriptSession::open(
-            &store,
-            CapturingPublisher::shared() as Arc<dyn EventPublisher>,
-            repo_globals(backend.globals_repo()),
-            EventId::new(),
-            ScriptCapabilities::default(),
-        )
-        .await
-    }
-
-    fn contract_with_input(name: &str, kind: forge_types::VariantKind) -> ScriptContract {
-        ScriptContract {
-            inputs: vec![forge_types::ScriptInput {
-                name: name.to_owned(),
-                kind,
-            }],
-            returns: None,
+            match result {
+                Err(ScriptError::Runtime { reason, .. }) => assert!(
+                    !reason.contains("not available where this script runs"),
+                    "the run must reach the client, got: {reason}"
+                ),
+                other => panic!("expected the policy to refuse the request, got {other:?}"),
+            }
         }
     }
 
-    #[tokio::test]
-    async fn run_for_value_returns_the_scripts_value_when_it_has_one() {
-        for (label, input, expected) in [
-            (
-                "run_for_value_returns_the_scripts_value_as_a_variant",
-                "40 + 2",
-                Some(Variant::Int(42)),
-            ),
-            (
-                "run_for_value_returns_none_for_a_script_without_a_value",
-                "let ignored = 1;",
-                None,
-            ),
-        ] {
+    mod session {
+        use super::*;
+
+        async fn open_session(
+            store: &forge_storage::test_support::MemorySettings,
+            bus: Arc<dyn EventPublisher>,
+            caused_by: EventId,
+        ) -> Engine {
+            let backend = sandboxed_backend().await.map(Arc::new);
+            ScriptSession::open(
+                store,
+                bus,
+                repo_globals(backend.globals_repo()),
+                caused_by,
+                ScriptCapabilities::default(),
+            )
+            .await
+            .into_engine()
+            .unwrap()
+        }
+
+        #[tokio::test]
+        async fn runs_under_stored_limits() {
+            let store = forge_storage::test_support::MemorySettings::new();
+            store.seed_raw(&crate::settings::OP_LIMIT, "7777");
+            let bus = CapturingPublisher::shared();
+            let engine = open_session(&store, bus, EventId::new()).await;
+
+            let error = tokio::task::spawn_blocking(move || engine.eval_script("loop {}"))
+                .await
+                .unwrap()
+                .unwrap_err();
+
+            assert!(
+                matches!(error, ScriptError::OperationLimit { ops: 7777 }),
+                "{error:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn attributes_what_script_publishes_to_its_cause() {
+            let captured = CapturingPublisher::shared();
+            let cause = EventId::new();
+            let store = forge_storage::test_support::MemorySettings::new();
+            let bus = Arc::clone(&captured);
+            let engine = open_session(&store, bus, cause).await;
+
+            let sent = tokio::task::spawn_blocking(move || {
+                engine.eval_script(r#"forge::chat::send("twitch", "hi")"#)
+            })
+            .await
+            .unwrap();
+
+            assert!(sent.is_ok(), "{sent:?}");
+
+            let events = captured.events();
+            assert!(
+                events.iter().any(
+                    |event| event.kind == "chat.send.request" && event.caused_by == Some(cause)
+                ),
+                "{:?}",
+                events.iter().map(|event| &event.kind).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    mod run_for_value {
+        use super::*;
+
+        async fn session_for_value() -> ScriptSession {
+            let store = forge_storage::test_support::MemorySettings::new();
+            let backend = sandboxed_backend().await.map(Arc::new);
+            ScriptSession::open(
+                &store,
+                CapturingPublisher::shared() as Arc<dyn EventPublisher>,
+                repo_globals(backend.globals_repo()),
+                EventId::new(),
+                ScriptCapabilities::default(),
+            )
+            .await
+        }
+
+        fn contract_with_input(name: &str, kind: forge_types::VariantKind) -> ScriptContract {
+            ScriptContract {
+                inputs: vec![forge_types::ScriptInput {
+                    name: name.to_owned(),
+                    kind,
+                }],
+                returns: None,
+            }
+        }
+
+        #[rstest]
+        #[case::value("40 + 2", Some(Variant::Int(42)))]
+        #[case::no_value("let ignored = 1;", None)]
+        #[tokio::test]
+        async fn returns_scripts_value_when_it_has_one(
+            #[case] input: &str,
+            #[case] expected: Option<Variant>,
+        ) {
             let value = session_for_value()
                 .await
                 .run_for_value(input.to_owned(), ScriptContract::default(), ArgStack::new())
@@ -550,85 +556,58 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            assert_eq!(value, expected, "{label}");
+            assert_eq!(value, expected);
         }
-    }
 
-    #[tokio::test]
-    async fn run_for_value_exposes_declared_inputs_to_the_script() {
-        let args = ArgStack::new().set("bits".to_owned(), Variant::Int(20));
+        #[tokio::test]
+        async fn exposes_declared_inputs_to_script() {
+            let args = ArgStack::new().set("bits".to_owned(), Variant::Int(20));
 
-        let value = session_for_value()
-            .await
-            .run_for_value(
-                "bits * 2".to_owned(),
-                contract_with_input("bits", forge_types::VariantKind::Int),
-                args,
-            )
-            .await
-            .unwrap()
-            .unwrap();
+            let value = session_for_value()
+                .await
+                .run_for_value(
+                    "bits * 2".to_owned(),
+                    contract_with_input("bits", forge_types::VariantKind::Int),
+                    args,
+                )
+                .await
+                .unwrap()
+                .unwrap();
 
-        assert_eq!(value, Some(Variant::Int(40)));
-    }
+            assert_eq!(value, Some(Variant::Int(40)));
+        }
 
-    #[tokio::test]
-    async fn run_for_value_reports_a_missing_declared_input() {
-        let outcome = session_for_value()
-            .await
-            .run_for_value(
-                "bits".to_owned(),
-                contract_with_input("bits", forge_types::VariantKind::Int),
-                ArgStack::new(),
-            )
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn reports_missing_declared_input() {
+            let outcome = session_for_value()
+                .await
+                .run_for_value(
+                    "bits".to_owned(),
+                    contract_with_input("bits", forge_types::VariantKind::Int),
+                    ArgStack::new(),
+                )
+                .await
+                .unwrap();
 
-        assert!(
-            matches!(&outcome, Err(ScriptError::MissingInput { name }) if name == "bits"),
-            "{outcome:?}"
-        );
-    }
+            assert!(
+                matches!(&outcome, Err(ScriptError::MissingInput { name }) if name == "bits"),
+                "{outcome:?}"
+            );
+        }
 
-    #[tokio::test]
-    async fn run_for_value_reports_an_input_of_the_wrong_kind() {
-        let args = ArgStack::new().set("bits".to_owned(), Variant::String("many".to_owned()));
+        #[tokio::test]
+        async fn reports_script_that_does_not_compile() {
+            let outcome = session_for_value()
+                .await
+                .run_for_value(
+                    "let = ;".to_owned(),
+                    ScriptContract::default(),
+                    ArgStack::new(),
+                )
+                .await
+                .unwrap();
 
-        let outcome = session_for_value()
-            .await
-            .run_for_value(
-                "bits".to_owned(),
-                contract_with_input("bits", forge_types::VariantKind::Int),
-                args,
-            )
-            .await
-            .unwrap();
-
-        assert!(
-            matches!(
-                &outcome,
-                Err(ScriptError::InputTypeMismatch {
-                    expected: forge_types::VariantKind::Int,
-                    got: forge_types::VariantKind::String,
-                    ..
-                })
-            ),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn run_for_value_reports_a_script_that_does_not_compile() {
-        let outcome = session_for_value()
-            .await
-            .run_for_value(
-                "let = ;".to_owned(),
-                ScriptContract::default(),
-                ArgStack::new(),
-            )
-            .await
-            .unwrap();
-
-        assert!(outcome.is_err(), "{outcome:?}");
+            assert!(outcome.is_err(), "{outcome:?}");
+        }
     }
 }

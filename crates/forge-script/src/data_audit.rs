@@ -141,6 +141,7 @@ fn charge(bytes_left: &mut usize, bytes: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn array_of(len: usize) -> Dynamic {
         Dynamic::from_array(vec![Dynamic::UNIT; len])
@@ -162,35 +163,32 @@ mod tests {
         value_fits(value, 0, &mut MAX_FRAME_DATA_BYTES.clone())
     }
 
-    #[test]
-    fn a_collection_may_reach_the_length_limit_but_not_pass_it() {
-        for (kind, at_limit, past_limit) in [
-            (
-                "array",
-                array_of(VARIANT_MAX_COLLECTION_LEN),
-                array_of(VARIANT_MAX_COLLECTION_LEN + 1),
-            ),
-            (
-                "map",
-                map_of(VARIANT_MAX_COLLECTION_LEN),
-                map_of(VARIANT_MAX_COLLECTION_LEN + 1),
-            ),
-        ] {
-            assert!(fits(&at_limit), "{kind} at the limit");
-            assert!(!fits(&past_limit), "{kind} past the limit");
-        }
+    #[rstest]
+    #[case::array(array_of(VARIANT_MAX_COLLECTION_LEN))]
+    #[case::map(map_of(VARIANT_MAX_COLLECTION_LEN))]
+    fn collection_at_length_limit_fits(#[case] value: Dynamic) {
+        assert!(fits(&value));
+    }
+
+    #[rstest]
+    #[case::array(array_of(VARIANT_MAX_COLLECTION_LEN + 1))]
+    #[case::map(map_of(VARIANT_MAX_COLLECTION_LEN + 1))]
+    fn collection_past_length_limit_does_not_fit(#[case] value: Dynamic) {
+        assert!(!fits(&value));
     }
 
     #[test]
-    fn nesting_may_reach_the_depth_limit_but_not_pass_it() {
-        let deepest_legal = usize::from(VARIANT_MAX_DEPTH) + 1;
-
-        assert!(fits(&nested_arrays(deepest_legal)));
-        assert!(!fits(&nested_arrays(deepest_legal + 1)));
+    fn nesting_at_depth_limit_fits() {
+        assert!(fits(&nested_arrays(usize::from(VARIANT_MAX_DEPTH) + 1)));
     }
 
     #[test]
-    fn the_collection_past_the_limit_is_found_at_any_depth() {
+    fn nesting_past_depth_limit_does_not_fit() {
+        assert!(!fits(&nested_arrays(usize::from(VARIANT_MAX_DEPTH) + 2)));
+    }
+
+    #[test]
+    fn collection_past_limit_is_found_at_any_depth() {
         let buried = Dynamic::from_array(vec![Dynamic::from_array(vec![array_of(
             VARIANT_MAX_COLLECTION_LEN + 1,
         )])]);
@@ -198,74 +196,108 @@ mod tests {
         assert!(!fits(&buried));
     }
 
-    #[test]
-    fn the_charge_may_spend_the_whole_budget_but_not_one_byte_more() {
-        let mut left = 10;
-        assert!(charge(&mut left, 10));
-        assert_eq!(left, 0);
+    mod charge {
+        use super::*;
 
-        let mut left = 10;
-        assert!(!charge(&mut left, 11));
-        assert_eq!(left, 10);
+        #[test]
+        fn may_spend_whole_budget() {
+            let mut left = 10;
+            assert!(charge(&mut left, 10));
+            assert_eq!(left, 0);
+        }
+
+        #[test]
+        fn refuses_one_byte_over_budget_leaving_it_untouched() {
+            let mut left = 10;
+            assert!(!charge(&mut left, 11));
+            assert_eq!(left, 10);
+        }
+    }
+
+    mod data_budget {
+        use super::*;
+
+        fn keyed_text() -> (Dynamic, usize) {
+            let text = "x".repeat(8);
+            let value = Dynamic::from_map([(text.as_str().into(), text.clone().into())].into());
+            (value, 2 * text.len() + ENTRY_BYTES)
+        }
+
+        #[test]
+        fn fits_value_whose_text_key_slot_cost_matches_budget() {
+            let (value, spent) = keyed_text();
+            assert!(value_fits(&value, 0, &mut spent.clone()));
+        }
+
+        #[test]
+        fn refuses_value_one_byte_over_text_key_slot_cost() {
+            let (value, spent) = keyed_text();
+            assert!(!value_fits(&value, 0, &mut (spent - 1)));
+        }
     }
 
     #[test]
-    fn texts_and_keys_and_slots_all_draw_on_one_budget() {
-        let text = "x".repeat(8);
-        let value = Dynamic::from_map([(text.as_str().into(), text.clone().into())].into());
-        let spent = 2 * text.len() + ENTRY_BYTES;
-
-        assert!(value_fits(&value, 0, &mut spent.clone()));
-        assert!(!value_fits(&value, 0, &mut (spent - 1)));
-    }
-
-    #[test]
-    fn a_scalar_costs_nothing() {
+    fn scalar_costs_nothing() {
         let mut left = 0;
 
         assert!(value_fits(&Dynamic::from_int(1), 0, &mut left));
     }
 
-    #[test]
-    fn a_rest_skips_one_step_per_visited_entry() {
-        const VISITED: usize = 3;
-        let pacing = AuditPacing::default();
+    mod audit_pacing {
+        use super::*;
 
-        pacing.rest_after(VISITED * ENTRY_BYTES);
+        #[test]
+        fn rest_skips_one_step_per_visited_entry() {
+            const VISITED: usize = 3;
+            let pacing = AuditPacing::default();
 
-        assert!((0..VISITED).all(|_| !pacing.is_due()));
-        assert!(pacing.is_due());
-    }
+            pacing.rest_after(VISITED * ENTRY_BYTES);
 
-    #[test]
-    fn a_rest_never_outlasts_the_cap_however_much_was_visited() {
-        for spent in [
-            MAX_STEPS_BETWEEN_AUDITS * ENTRY_BYTES,
-            (MAX_STEPS_BETWEEN_AUDITS + 1) * ENTRY_BYTES,
-            MAX_FRAME_DATA_BYTES,
-            usize::MAX,
-        ] {
+            assert!((0..VISITED).all(|_| !pacing.is_due()));
+            assert!(pacing.is_due());
+        }
+
+        #[rstest]
+        #[case::exactly_cap(MAX_STEPS_BETWEEN_AUDITS * ENTRY_BYTES)]
+        #[case::one_past_cap((MAX_STEPS_BETWEEN_AUDITS + 1) * ENTRY_BYTES)]
+        #[case::whole_frame_budget(MAX_FRAME_DATA_BYTES)]
+        #[case::usize_max(usize::MAX)]
+        fn rest_never_outlasts_cap_however_much_was_visited(#[case] spent: usize) {
             let pacing = AuditPacing::default();
 
             pacing.rest_after(spent);
 
             assert!((0..MAX_STEPS_BETWEEN_AUDITS).all(|_| !pacing.is_due()));
-            assert!(pacing.is_due(), "spent {spent}");
+            assert!(pacing.is_due());
         }
     }
 
-    #[test]
-    fn every_read_window_holds_a_sample_at_about_one_read_in_two_hundred_fifty_six() {
+    mod read_sampling {
+        use super::*;
+
         const READS: u32 = 1 << 20;
-        const EXPECTED_SAMPLES: usize = 1 << 12;
-        const SAMPLE_COUNT_TOLERANCE: usize = 1 << 4;
-        const LONGEST_TOLERATED_GAP: u32 = 1 << 10;
-        let sampled: Vec<u32> = (0..READS).filter(|read| is_sampled(*read)).collect();
 
-        let longest_gap = sampled.windows(2).map(|w| w[1] - w[0]).max();
+        fn sampled() -> Vec<u32> {
+            (0..READS).filter(|read| is_sampled(*read)).collect()
+        }
 
-        assert!(is_sampled(0), "the first read of a run is audited");
-        assert!(sampled.len().abs_diff(EXPECTED_SAMPLES) <= SAMPLE_COUNT_TOLERANCE);
-        assert!(longest_gap.is_some_and(|gap| gap <= LONGEST_TOLERATED_GAP));
+        #[test]
+        fn audits_first_read_of_run() {
+            assert!(is_sampled(0));
+        }
+
+        #[test]
+        fn samples_about_one_read_in_two_hundred_fifty_six() {
+            const EXPECTED_SAMPLES: usize = 1 << 12;
+            const SAMPLE_COUNT_TOLERANCE: usize = 1 << 4;
+            assert!(sampled().len().abs_diff(EXPECTED_SAMPLES) <= SAMPLE_COUNT_TOLERANCE);
+        }
+
+        #[test]
+        fn every_read_window_holds_sample() {
+            const LONGEST_TOLERATED_GAP: u32 = 1 << 10;
+            let longest_gap = sampled().windows(2).map(|w| w[1] - w[0]).max();
+            assert!(longest_gap.is_some_and(|gap| gap <= LONGEST_TOLERATED_GAP));
+        }
     }
 }

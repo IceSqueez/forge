@@ -111,31 +111,37 @@ pub const SETTING_SPECS: &[SettingSpec] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn allowed_domains_decode_a_json_list_and_reject_anything_else() {
-        for (raw, expected) in [
-            (r#"["a.com","b.com"]"#, Some(vec!["a.com", "b.com"])),
-            ("[]", Some(vec![])),
-            ("a.com, b.com", None),
-            ("", None),
-            (r#"["a.com""#, None),
-            (r#"{"a":1}"#, None),
-        ] {
+    mod allowed_domains {
+        use super::*;
+
+        #[rstest]
+        #[case::list(r#"["a.com","b.com"]"#, vec!["a.com", "b.com"])]
+        #[case::empty_list("[]", vec![])]
+        fn decode_reads_json_list(#[case] raw: &str, #[case] expected: Vec<&str>) {
             assert_eq!(
                 AllowedDomains.decode(raw),
-                expected.map(|domains| domains.iter().map(|d| (*d).to_owned()).collect()),
-                "{raw:?}"
+                Some(expected.iter().map(|d| (*d).to_owned()).collect())
             );
         }
-    }
 
-    #[test]
-    fn allowed_domains_survive_an_encode_decode_round_trip() {
-        let domains = vec!["a.com".to_owned(), "with,comma.example".to_owned()];
+        #[rstest]
+        #[case::comma_separated("a.com, b.com")]
+        #[case::empty("")]
+        #[case::unterminated_list(r#"["a.com""#)]
+        #[case::object(r#"{"a":1}"#)]
+        fn decode_rejects_anything_but_json_list(#[case] raw: &str) {
+            assert_eq!(AllowedDomains.decode(raw), None);
+        }
 
-        let encoded = AllowedDomains.encode(&domains).unwrap();
+        #[test]
+        fn survive_encode_decode_round_trip() {
+            let domains = vec!["a.com".to_owned(), "with,comma.example".to_owned()];
 
-        assert_eq!(AllowedDomains.decode(&encoded), Some(domains));
+            let encoded = AllowedDomains.encode(&domains).unwrap();
+
+            assert_eq!(AllowedDomains.decode(&encoded), Some(domains));
+        }
     }
 }

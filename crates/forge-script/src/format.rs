@@ -30,52 +30,39 @@ pub fn format_script(source: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn format_normalizes_whitespace_and_keeps_indentation() {
-        for (label, input, expected) in [
-            (
-                "format_strips_trailing_whitespace",
-                "let x = 1;   \nlet y = 2;  \n",
-                "let x = 1;\nlet y = 2;\n",
-            ),
-            (
-                "format_collapses_three_blank_lines_to_two",
-                "hello\n\n\n\nworld\n",
-                "hello\n\n\nworld\n",
-            ),
-            (
-                "format_preserves_meaningful_indentation",
-                "fn foo() {\n    let x = 1;\n    x\n}\n",
-                "fn foo() {\n    let x = 1;\n    x\n}\n",
-            ),
-        ] {
-            let result = format_script(input);
-            assert_eq!(result, expected, "{label}");
+    mod format_script {
+        use super::*;
+
+        #[rstest]
+        #[case::strips_trailing_whitespace(
+            "let x = 1;   \nlet y = 2;  \n",
+            "let x = 1;\nlet y = 2;\n"
+        )]
+        #[case::collapses_three_blank_lines_to_two("hello\n\n\n\nworld\n", "hello\n\n\nworld\n")]
+        #[case::preserves_meaningful_indentation(
+            "fn foo() {\n    let x = 1;\n    x\n}\n",
+            "fn foo() {\n    let x = 1;\n    x\n}\n"
+        )]
+        #[case::ensures_trailing_newline("let x = 1;", "let x = 1;\n")]
+        fn normalizes_layout(#[case] input: &str, #[case] expected: &str) {
+            assert_eq!(format_script(input), expected);
         }
-    }
 
-    #[test]
-    fn format_ensures_trailing_newline() {
-        let input = "let x = 1;";
-        let result = format_script(input);
-        assert!(result.ends_with('\n'));
-        assert_eq!(result, "let x = 1;\n");
-    }
-
-    #[test]
-    fn format_idempotent() {
-        let inputs = [
-            "let x = 1;  \n\n\n\nlet y = 2;\n",
-            "hello\nworld",
-            "\n\n\n",
-            "",
-            "  indented\n  code\n",
-        ];
-        for input in &inputs {
+        #[rstest]
+        fn is_idempotent(
+            #[values(
+                "let x = 1;  \n\n\n\nlet y = 2;\n",
+                "hello\nworld",
+                "\n\n\n",
+                "",
+                "  indented\n  code\n"
+            )]
+            input: &str,
+        ) {
             let once = format_script(input);
-            let twice = format_script(&once);
-            assert_eq!(once, twice, "not idempotent for: {input:?}");
+            assert_eq!(format_script(&once), once);
         }
     }
 }

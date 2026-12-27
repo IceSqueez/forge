@@ -40,12 +40,12 @@ mod tests {
     }
 
     #[test]
-    fn a_message_without_arguments_or_detail_is_just_its_code() {
+    fn message_without_arguments_or_detail_is_just_its_code() {
         assert_eq!(coded_text(&MessageRef::new(code("plain"))), "test.plain");
     }
 
     #[test]
-    fn arguments_follow_the_code_in_order_as_name_value_pairs() {
+    fn arguments_follow_code_in_order_as_name_value_pairs() {
         let message = MessageRef::new(code("pair"))
             .with_arg("first", 7_i64)
             .with_arg("second", VerbatimText::new("two"));
@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn upstream_detail_is_appended_after_the_arguments() {
+    fn upstream_detail_is_appended_after_arguments() {
         let message = MessageRef::new(code("failed"))
             .with_arg("target", VerbatimText::new("kick"))
             .with_detail(UpstreamDetail::from_redacted("boom"));
@@ -63,7 +63,7 @@ mod tests {
     }
 
     #[test]
-    fn upstream_detail_alone_follows_the_code_without_an_argument_list() {
+    fn upstream_detail_alone_follows_code_without_argument_list() {
         let message =
             MessageRef::new(code("failed")).with_detail(UpstreamDetail::from_redacted("boom"));
 
@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nested_message_argument_renders_its_own_code_arguments_and_detail() {
+    fn nested_message_argument_renders_its_own_code_arguments_and_detail() {
         let inner = MessageRef::new(code("inner"))
             .with_arg("n", 3_i64)
             .with_detail(UpstreamDetail::from_redacted("deep"));

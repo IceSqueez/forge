@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use forge_script::{
     Engine, EngineConfig, ForgeApi, GlobalDeletion, GlobalIncrement, ScriptError, ScriptGlobals,
 };
-use forge_test_support::log_capture::{CapturedLine, capture};
+use forge_test_support::log_capture::capture;
 use forge_types::{EventId, SCRIPT_LOG_TARGET, Variant};
+use rstest::rstest;
 use tracing::Level;
 
 struct UnusedGlobals;
@@ -62,34 +63,24 @@ fn engine() -> Engine {
     })
 }
 
+#[rstest]
 #[tokio::test]
-async fn every_script_log_native_emits_on_the_script_target() {
+async fn script_log_native_emits_one_line_on_script_target(
+    #[values("log", "warn", "error")] native: &str,
+) {
     let engine = engine();
+    let marker = format!("marker-{native}");
 
     let (_, lines) = capture(Level::TRACE, || {
-        for native in ["log", "warn", "error"] {
-            let _evaluated = engine
-                .eval_script(&format!(r#"forge::{native}("marker-{native}")"#))
-                .unwrap();
-        }
+        let _evaluated = engine
+            .eval_script(&format!(r#"forge::{native}("{marker}")"#))
+            .unwrap();
     });
 
-    for native in ["log", "warn", "error"] {
-        let marker = format!("marker-{native}");
-        let emitted: Vec<&CapturedLine> = lines
-            .iter()
-            .filter(|line| line.message() == marker)
-            .collect();
-
-        assert_eq!(
-            emitted.len(),
-            1,
-            "forge::{native} must emit exactly one line, got {}",
-            emitted.len()
-        );
-        assert_eq!(
-            emitted[0].target, SCRIPT_LOG_TARGET,
-            "forge::{native} escaped the script section of the diagnostic bundle"
-        );
-    }
+    let targets: Vec<_> = lines
+        .iter()
+        .filter(|line| line.message() == marker)
+        .map(|line| line.target.clone())
+        .collect();
+    assert_eq!(targets, [SCRIPT_LOG_TARGET]);
 }

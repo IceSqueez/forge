@@ -259,6 +259,7 @@ mod tests {
     use crate::ScriptError;
     use crate::engine::{Engine, EngineConfig};
     use crate::test_support::{quiet_api, repo_globals, sandboxed_backend};
+    use rstest::rstest;
 
     const DUE_UNIX_SECS: i64 = 1_791_118_800;
     const PLACED_ID: i64 = 42;
@@ -323,6 +324,21 @@ mod tests {
         due().format(&Rfc3339).unwrap()
     }
 
+    fn after_greet() -> ScriptScheduleRequest {
+        defaults("Greet", ScriptScheduleDue::AfterSeconds(90))
+    }
+
+    fn keyed(request: ScriptScheduleRequest) -> ScriptScheduleRequest {
+        ScriptScheduleRequest {
+            key: Some("k".to_owned()),
+            ..request
+        }
+    }
+
+    fn at_text() -> ScriptScheduleDue {
+        ScriptScheduleDue::At(Variant::String(due_text()))
+    }
+
     fn defaults(action: &str, due: ScriptScheduleDue) -> ScriptScheduleRequest {
         ScriptScheduleRequest {
             action_id_or_name: action.to_owned(),
@@ -372,7 +388,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn after_without_options_asks_for_the_delay_inheriting_variables_with_no_key() {
+    async fn after_without_options_asks_for_delay_inheriting_variables_with_no_key() {
         let scheduler = RecordingScheduler::placing();
 
         eval_ok(
@@ -381,159 +397,118 @@ mod tests {
         )
         .await;
 
-        assert_eq!(
-            scheduler.requests(),
-            [defaults("Greet", ScriptScheduleDue::AfterSeconds(90))]
-        );
+        assert_eq!(scheduler.requests(), [after_greet()]);
     }
 
-    #[tokio::test]
-    async fn each_option_sets_only_its_own_field_of_the_request() {
-        let base = defaults("Greet", ScriptScheduleDue::AfterSeconds(90));
-        for (options, expected) in [
-            (
-                r#"#{key: "raid-thanks"}"#,
-                ScriptScheduleRequest {
-                    key: Some("raid-thanks".to_owned()),
-                    ..base.clone()
-                },
-            ),
-            (
-                "#{inherit_args: false}",
-                ScriptScheduleRequest {
-                    inherit_args: false,
-                    ..base.clone()
-                },
-            ),
-            (
-                "#{skip_if_late_minutes: 5}",
-                ScriptScheduleRequest {
-                    skip_if_late_minutes: Some(5),
-                    ..base.clone()
-                },
-            ),
-            (
-                r#"#{key: "k", inherit_args: false, skip_if_late_minutes: 0}"#,
-                ScriptScheduleRequest {
-                    key: Some("k".to_owned()),
-                    inherit_args: false,
-                    skip_if_late_minutes: Some(0),
-                    ..base.clone()
-                },
-            ),
-            ("#{}", base.clone()),
-        ] {
-            let scheduler = RecordingScheduler::placing();
-
-            eval_ok(
-                Some(Arc::clone(&scheduler)),
-                format!(r#"forge::schedule::after("Greet", 90, {options})"#),
-            )
-            .await;
-
-            assert_eq!(scheduler.requests(), [expected], "{options}");
+    #[rstest]
+    #[case::key(
+        r#"#{key: "raid-thanks"}"#,
+        ScriptScheduleRequest {
+            key: Some("raid-thanks".to_owned()),
+            ..after_greet()
         }
-    }
-
-    #[tokio::test]
-    async fn a_mistyped_or_unknown_option_fails_the_script_without_scheduling() {
-        for (options, reason) in [
-            ("#{key: 5}", "schedule option 'key' must be a string"),
-            (
-                r#"#{inherit_args: "no"}"#,
-                "schedule option 'inherit_args' must be a bool",
-            ),
-            (
-                "#{skip_if_late_minutes: 1.5}",
-                "schedule option 'skip_if_late_minutes' must be an int",
-            ),
-            ("#{delay: 5}", "unknown schedule option 'delay'"),
-        ] {
-            let scheduler = RecordingScheduler::placing();
-
-            let result = eval(
-                Some(Arc::clone(&scheduler)),
-                format!(r#"forge::schedule::after("Greet", 90, {options})"#),
-            )
-            .await;
-
-            let failure = runtime_reason(result);
-            assert!(failure.contains(reason), "{options}: {failure}");
-            assert!(scheduler.requests().is_empty(), "{options}");
+    )]
+    #[case::inherit_args("#{inherit_args: false}", ScriptScheduleRequest {
+        inherit_args: false,
+        ..after_greet()
+    })]
+    #[case::skip_if_late_minutes("#{skip_if_late_minutes: 5}", ScriptScheduleRequest {
+        skip_if_late_minutes: Some(5),
+        ..after_greet()
+    })]
+    #[case::every_option(
+        r#"#{key: "k", inherit_args: false, skip_if_late_minutes: 0}"#,
+        ScriptScheduleRequest {
+            inherit_args: false,
+            skip_if_late_minutes: Some(0),
+            ..keyed(after_greet())
         }
+    )]
+    #[case::no_option("#{}", after_greet())]
+    #[tokio::test]
+    async fn option_sets_only_its_own_field_of_request(
+        #[case] options: &str,
+        #[case] expected: ScriptScheduleRequest,
+    ) {
+        let scheduler = RecordingScheduler::placing();
+
+        eval_ok(
+            Some(Arc::clone(&scheduler)),
+            format!(r#"forge::schedule::after("Greet", 90, {options})"#),
+        )
+        .await;
+
+        assert_eq!(scheduler.requests(), [expected]);
+    }
+
+    #[rstest]
+    #[case::mistyped_key("#{key: 5}", "schedule option 'key' must be a string")]
+    #[case::mistyped_inherit_args(
+        r#"#{inherit_args: "no"}"#,
+        "schedule option 'inherit_args' must be a bool"
+    )]
+    #[case::mistyped_skip_if_late_minutes(
+        "#{skip_if_late_minutes: 1.5}",
+        "schedule option 'skip_if_late_minutes' must be an int"
+    )]
+    #[case::unknown_option("#{delay: 5}", "unknown schedule option 'delay'")]
+    #[tokio::test]
+    async fn invalid_option_fails_script_without_scheduling(
+        #[case] options: &str,
+        #[case] reason: &str,
+    ) {
+        let scheduler = RecordingScheduler::placing();
+
+        let result = eval(
+            Some(Arc::clone(&scheduler)),
+            format!(r#"forge::schedule::after("Greet", 90, {options})"#),
+        )
+        .await;
+
+        assert!(runtime_reason(result).contains(reason));
+        assert!(scheduler.requests().is_empty());
+    }
+
+    #[rstest]
+    #[case::text(format!(r#"("Greet", "{}")"#, due_text()), defaults("Greet", at_text()))]
+    #[case::text_with_options(
+        format!(r#"("Greet", "{}", #{{key: "k"}})"#, due_text()),
+        keyed(defaults("Greet", at_text()))
+    )]
+    #[case::unix_seconds(
+        format!(r#"("Greet", {DUE_UNIX_SECS})"#),
+        defaults("Greet", ScriptScheduleDue::At(Variant::Int(DUE_UNIX_SECS)))
+    )]
+    #[case::unix_seconds_with_options(
+        format!(r#"("Greet", {DUE_UNIX_SECS}, #{{key: "k"}})"#),
+        keyed(defaults("Greet", ScriptScheduleDue::At(Variant::Int(DUE_UNIX_SECS))))
+    )]
+    #[case::datetime(
+        format!(r#"("Greet", {DUE_BINDING})"#),
+        defaults("Greet", ScriptScheduleDue::At(Variant::Datetime(due())))
+    )]
+    #[case::datetime_with_options(
+        format!(r#"("Greet", {DUE_BINDING}, #{{key: "k"}})"#),
+        keyed(defaults("Greet", ScriptScheduleDue::At(Variant::Datetime(due()))))
+    )]
+    #[tokio::test]
+    async fn at_hands_due_time_over_as_given(
+        #[case] call: String,
+        #[case] expected: ScriptScheduleRequest,
+    ) {
+        let scheduler = RecordingScheduler::placing();
+
+        eval_ok(
+            Some(Arc::clone(&scheduler)),
+            format!("forge::schedule::at{call}"),
+        )
+        .await;
+
+        assert_eq!(scheduler.requests(), [expected]);
     }
 
     #[tokio::test]
-    async fn at_hands_the_due_time_over_as_text_or_unix_seconds_with_and_without_options() {
-        let text = due_text();
-        let as_text = ScriptScheduleDue::At(Variant::String(text.clone()));
-        let as_unix = ScriptScheduleDue::At(Variant::Int(DUE_UNIX_SECS));
-        for (call, expected) in [
-            (
-                format!(r#"("Greet", "{text}")"#),
-                defaults("Greet", as_text.clone()),
-            ),
-            (
-                format!(r#"("Greet", "{text}", #{{key: "k"}})"#),
-                ScriptScheduleRequest {
-                    key: Some("k".to_owned()),
-                    ..defaults("Greet", as_text)
-                },
-            ),
-            (
-                format!(r#"("Greet", {DUE_UNIX_SECS})"#),
-                defaults("Greet", as_unix.clone()),
-            ),
-            (
-                format!(r#"("Greet", {DUE_UNIX_SECS}, #{{key: "k"}})"#),
-                ScriptScheduleRequest {
-                    key: Some("k".to_owned()),
-                    ..defaults("Greet", as_unix)
-                },
-            ),
-        ] {
-            let scheduler = RecordingScheduler::placing();
-
-            eval_ok(
-                Some(Arc::clone(&scheduler)),
-                format!("forge::schedule::at{call}"),
-            )
-            .await;
-
-            assert_eq!(scheduler.requests(), [expected], "{call}");
-        }
-    }
-
-    #[tokio::test]
-    async fn at_hands_a_datetime_due_time_over_as_a_datetime_with_and_without_options() {
-        let as_datetime = ScriptScheduleDue::At(Variant::Datetime(due()));
-        for (call, expected) in [
-            (
-                format!(r#"("Greet", {DUE_BINDING})"#),
-                defaults("Greet", as_datetime.clone()),
-            ),
-            (
-                format!(r#"("Greet", {DUE_BINDING}, #{{key: "k"}})"#),
-                ScriptScheduleRequest {
-                    key: Some("k".to_owned()),
-                    ..defaults("Greet", as_datetime)
-                },
-            ),
-        ] {
-            let scheduler = RecordingScheduler::placing();
-
-            eval_ok(
-                Some(Arc::clone(&scheduler)),
-                format!("forge::schedule::at{call}"),
-            )
-            .await;
-
-            assert_eq!(scheduler.requests(), [expected], "{call}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_placed_due_time_can_be_handed_straight_back_to_at() {
+    async fn placed_due_time_can_be_handed_straight_back_to_at() {
         let scheduler = RecordingScheduler::placing();
 
         eval_ok(
@@ -553,7 +528,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_placed_run_returns_its_id_and_due_time_as_rfc3339_text() {
+    async fn placed_run_returns_its_id_and_due_time_as_rfc3339_text() {
         let placed = eval(
             Some(RecordingScheduler::placing()),
             r#"let r = forge::schedule::after("Greet", 90); `${r.id}|${r.due_at}`"#.to_owned(),
@@ -568,87 +543,87 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_passes_the_key_through_and_returns_whether_a_run_was_pending() {
-        for key_was_pending in [true, false] {
-            let scheduler = RecordingScheduler::answering(Ok(()), key_was_pending);
+    async fn cancel_passes_key_through() {
+        let scheduler = RecordingScheduler::placing();
 
-            let cancelled = eval(
-                Some(Arc::clone(&scheduler)),
-                r#"forge::schedule::cancel("raid-thanks")"#.to_owned(),
-            )
-            .await
-            .unwrap();
+        eval_ok(
+            Some(Arc::clone(&scheduler)),
+            r#"forge::schedule::cancel("raid-thanks")"#.to_owned(),
+        )
+        .await;
 
-            assert_eq!(cancelled.as_bool().unwrap(), key_was_pending);
-            assert_eq!(
-                *scheduler.cancelled_keys.lock().unwrap(),
-                ["raid-thanks".to_owned()]
-            );
-        }
+        assert_eq!(
+            *scheduler.cancelled_keys.lock().unwrap(),
+            ["raid-thanks".to_owned()]
+        );
     }
 
+    #[rstest]
+    #[case::pending(true)]
+    #[case::not_pending(false)]
     #[tokio::test]
-    async fn a_scheduler_refusal_fails_the_script_with_its_message() {
+    async fn cancel_returns_whether_run_was_pending(#[case] key_was_pending: bool) {
+        let cancelled = eval(
+            Some(RecordingScheduler::answering(Ok(()), key_was_pending)),
+            r#"forge::schedule::cancel("raid-thanks")"#.to_owned(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(cancelled.as_bool().unwrap(), key_was_pending);
+    }
+
+    #[rstest]
+    #[case::after(r#"forge::schedule::after("Greet", 90)"#)]
+    #[case::cancel(r#"forge::schedule::cancel("raid-thanks")"#)]
+    #[tokio::test]
+    async fn scheduler_refusal_fails_script_with_its_message(#[case] script: &str) {
         let refusal = || ScriptError::AmbiguousScheduleTarget {
             name: "Greet".to_owned(),
             count: 2,
         };
-        for script in [
-            r#"forge::schedule::after("Greet", 90)"#,
-            r#"forge::schedule::cancel("raid-thanks")"#,
-        ] {
-            let scheduler = RecordingScheduler::answering(Err(refusal()), false);
+        let scheduler = RecordingScheduler::answering(Err(refusal()), false);
 
-            let failure = runtime_reason(eval(Some(scheduler), script.to_owned()).await);
+        let failure = runtime_reason(eval(Some(scheduler), script.to_owned()).await);
 
-            assert!(
-                failure.contains(&refusal().to_string()),
-                "{script}: {failure}"
-            );
-        }
+        assert!(failure.contains(&refusal().to_string()), "{failure}");
     }
 
+    #[rstest]
+    #[case::after(r#"forge::schedule::after("Greet", 90)"#)]
+    #[case::after_with_options(r#"forge::schedule::after("Greet", 90, #{})"#)]
+    #[case::at_text(r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z")"#)]
+    #[case::at_text_with_options(r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z", #{})"#)]
+    #[case::at_unix_seconds("forge::schedule::at(\"Greet\", 1791118800)")]
+    #[case::at_unix_seconds_with_options("forge::schedule::at(\"Greet\", 1791118800, #{})")]
+    #[case::at_datetime("forge::schedule::at(\"Greet\", when)")]
+    #[case::at_datetime_with_options("forge::schedule::at(\"Greet\", when, #{})")]
+    #[case::cancel(r#"forge::schedule::cancel("raid-thanks")"#)]
     #[tokio::test]
-    async fn every_schedule_function_fails_with_the_unavailable_reason_without_a_scheduler() {
-        for script in [
-            r#"forge::schedule::after("Greet", 90)"#,
-            r#"forge::schedule::after("Greet", 90, #{})"#,
-            r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z")"#,
-            r#"forge::schedule::at("Greet", "2026-10-04T12:00:00Z", #{})"#,
-            "forge::schedule::at(\"Greet\", 1791118800)",
-            "forge::schedule::at(\"Greet\", 1791118800, #{})",
-            "forge::schedule::at(\"Greet\", when)",
-            "forge::schedule::at(\"Greet\", when, #{})",
-            r#"forge::schedule::cancel("raid-thanks")"#,
-        ] {
-            let failure = runtime_reason(eval(None, script.to_owned()).await);
+    async fn schedule_function_fails_with_unavailable_reason_without_scheduler(
+        #[case] script: &str,
+    ) {
+        let failure = runtime_reason(eval(None, script.to_owned()).await);
 
-            assert!(
-                failure.contains(SCHEDULING_UNAVAILABLE_REASON),
-                "{script}: {failure}"
-            );
-        }
+        assert!(failure.contains(SCHEDULING_UNAVAILABLE_REASON), "{failure}");
     }
 
+    #[rstest]
+    #[case::negative_delay(r#"forge::schedule::after("Greet", -1)"#, NEGATIVE_DELAY_REASON)]
+    #[case::negative_late_window(
+        r#"forge::schedule::after("Greet", 90, #{skip_if_late_minutes: -1})"#,
+        NEGATIVE_LATE_WINDOW_REASON
+    )]
     #[tokio::test]
-    async fn a_negative_delay_or_late_window_is_refused_before_reaching_the_scheduler() {
-        for (script, expected) in [
-            (
-                r#"forge::schedule::after("Greet", -1)"#,
-                NEGATIVE_DELAY_REASON,
-            ),
-            (
-                r#"forge::schedule::after("Greet", 90, #{skip_if_late_minutes: -1})"#,
-                NEGATIVE_LATE_WINDOW_REASON,
-            ),
-        ] {
-            let scheduler = RecordingScheduler::placing();
+    async fn negative_duration_is_refused_before_reaching_scheduler(
+        #[case] script: &str,
+        #[case] expected: &str,
+    ) {
+        let scheduler = RecordingScheduler::placing();
 
-            let reason =
-                runtime_reason(eval(Some(Arc::clone(&scheduler)), script.to_owned()).await);
+        let reason = runtime_reason(eval(Some(Arc::clone(&scheduler)), script.to_owned()).await);
 
-            assert!(reason.contains(expected), "{script}: {reason}");
-            assert!(scheduler.requests().is_empty(), "{script}");
-        }
+        assert!(reason.contains(expected), "{reason}");
+        assert!(scheduler.requests().is_empty());
     }
 }

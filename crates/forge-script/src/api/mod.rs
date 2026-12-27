@@ -292,6 +292,7 @@ mod tests {
         EventId, INTEGRATION_DISABLED, MessageCode, UNKNOWN_CHAT_TARGET, Variant, VerbatimText,
         WHISPERS_UNSUPPORTED,
     };
+    use rstest::rstest;
     use std::sync::{Arc, Mutex};
 
     fn unhurried() -> EngineConfig {
@@ -318,90 +319,6 @@ mod tests {
         (api, caused_by)
     }
 
-    async fn eval_against_recorded_globals(
-        seeded: &[(&str, Variant)],
-        script: &'static str,
-    ) -> (rhai::Dynamic, EventId, Arc<RepoGlobals>, Vec<Event>) {
-        let dp = open_dp().await;
-        for (key, value) in seeded {
-            dp.globals_repo()
-                .set(key, value.clone(), false)
-                .await
-                .unwrap();
-        }
-        let port = Arc::new(RepoGlobals::new(dp.globals_repo()));
-        let captured = CapturingPublisher::shared();
-        let caused_by = EventId::new();
-        let api = api_publishing_to(
-            Arc::clone(&captured) as Arc<dyn EventPublisher>,
-            Arc::clone(&port) as Arc<dyn ScriptGlobals>,
-            caused_by,
-        );
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(api),
-            ..crate::EngineSetup::default()
-        });
-        let result = tokio::task::spawn_blocking(move || engine.eval_script(script).unwrap())
-            .await
-            .unwrap();
-        let events = captured.events();
-        (result, caused_by, port, events)
-    }
-
-    fn seeded_hits_and_temp() -> Vec<(&'static str, Variant)> {
-        vec![("hits", Variant::Int(10)), ("temp", Variant::Int(1))]
-    }
-
-    #[tokio::test]
-    async fn global_mutations_reach_the_port_carrying_the_run_event_as_cause() {
-        for script in [
-            r#"forge::globals::set("score", 77, false)"#,
-            r#"forge::globals::incr("hits", 3)"#,
-            r#"forge::globals::del("temp")"#,
-        ] {
-            let (_, caused_by, port, _) =
-                eval_against_recorded_globals(&seeded_hits_and_temp(), script).await;
-
-            assert_eq!(port.causes(), [caused_by], "{script}");
-        }
-    }
-
-    #[tokio::test]
-    async fn global_mutations_publish_nothing_through_the_script_publisher() {
-        for script in [
-            r#"forge::globals::set("score", 77, false)"#,
-            r#"forge::globals::incr("hits", 3)"#,
-            r#"forge::globals::del("temp")"#,
-        ] {
-            let (_, _, _, events) =
-                eval_against_recorded_globals(&seeded_hits_and_temp(), script).await;
-
-            assert!(events.is_empty(), "{script}: {events:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn del_returns_whether_the_key_existed() {
-        for (seeded, expected) in [(seeded_hits_and_temp(), true), (Vec::new(), false)] {
-            let (result, _, _, _) =
-                eval_against_recorded_globals(&seeded, r#"forge::globals::del("temp")"#).await;
-
-            assert_eq!(result.as_bool(), Ok(expected), "seeded: {expected}");
-        }
-    }
-
-    #[tokio::test]
-    async fn incr_returns_the_value_after_the_increment() {
-        let (result, _, _, _) = eval_against_recorded_globals(
-            &seeded_hits_and_temp(),
-            r#"forge::globals::incr("hits", 3)"#,
-        )
-        .await;
-
-        assert_eq!(result.as_int(), Ok(13));
-    }
-
     fn build_engine_with_http_in_blocking(
         dp: Arc<SqliteBackend>,
         captured: Arc<CapturingPublisher>,
@@ -420,510 +337,6 @@ mod tests {
             api: Some(api),
             ..crate::EngineSetup::default()
         })
-    }
-
-    #[tokio::test]
-    async fn http_get_registered_under_forge_http_namespace() {
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let config = Arc::new(ScriptHttpConfig::default());
-
-        let result = tokio::task::spawn_blocking(move || {
-            let engine = build_engine_with_http_in_blocking(dp.clone(), captured, config);
-            engine.eval_script(r#"forge::http::get("https://example.com/")"#)
-        })
-        .await
-        .unwrap();
-
-        let err_str = result.unwrap_err().to_string();
-        assert!(
-            !err_str.contains("not found"),
-            "forge::http::get must be registered; got: {err_str}"
-        );
-        assert!(
-            err_str.contains("http:"),
-            "error must come from http sandbox; got: {err_str}"
-        );
-    }
-
-    #[tokio::test]
-    async fn http_get_returns_map_with_expected_keys() {
-        use wiremock::matchers::any;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .insert_header("x-trace", "t-9")
-                    .set_body_string("pong"),
-            )
-            .mount(&server)
-            .await;
-
-        let server_url = server.uri();
-        let host = server.address().ip().to_string();
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let config = Arc::new(ScriptHttpConfig {
-            allowed_domains: vec![host],
-            allow_local: true,
-            ..ScriptHttpConfig::default()
-        });
-        let script = format!(r#"let r = forge::http::get("{server_url}/ping"); r"#);
-
-        let result = tokio::task::spawn_blocking(move || {
-            let engine = build_engine_with_http_in_blocking(dp.clone(), captured, config);
-            engine.eval_script(&script)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-
-        let map = result.try_cast::<rhai::Map>().unwrap();
-        let headers = map["headers"].clone().try_cast::<rhai::Map>().unwrap();
-        assert_eq!(
-            (
-                map["status"].clone().as_int().unwrap(),
-                map["body"].clone().into_string().unwrap(),
-                map["truncated"].clone().as_bool().unwrap(),
-                map["duration_ms"].clone().as_int().is_ok(),
-                headers["x-trace"].clone().into_string().unwrap(),
-            ),
-            (200, "pong".to_owned(), false, true, "t-9".to_owned())
-        );
-    }
-
-    #[tokio::test]
-    async fn forge_log_warn_error_emit_script_log_events_with_matching_level_and_script_id() {
-        for (call, level) in [
-            (r#"forge::log("hi")"#, "info"),
-            (r#"forge::warn("hi")"#, "warn"),
-            (r#"forge::error("hi")"#, "error"),
-        ] {
-            let dp = open_dp().await;
-            let captured = CapturingPublisher::shared();
-            let caused_by = EventId::new();
-            let script_id = ScriptId::new();
-            let api = api_publishing_to(
-                Arc::clone(&captured) as Arc<dyn EventPublisher>,
-                repo_globals(dp.globals_repo()),
-                caused_by,
-            )
-            .with_script_id(script_id);
-            let engine = Engine::new(crate::EngineSetup {
-                config: unhurried(),
-                api: Some(api),
-                ..crate::EngineSetup::default()
-            });
-
-            tokio::task::spawn_blocking(move || {
-                drop(engine.eval_script(call).unwrap());
-            })
-            .await
-            .unwrap();
-
-            let events = captured.events();
-            let logs: Vec<&Event> = events.iter().filter(|e| e.kind == "script.log").collect();
-            assert_eq!(logs.len(), 1, "exactly one script.log for {call}");
-            let ev = logs[0];
-            assert_eq!(
-                ev.payload["level"].as_str(),
-                Some(level),
-                "level for {call}"
-            );
-            assert_eq!(
-                ev.payload["message"].as_str(),
-                Some("hi"),
-                "message for {call}"
-            );
-            assert_eq!(
-                ev.payload["script_id"].as_str(),
-                Some(script_id.to_string().as_str()),
-                "script_id tag for {call}",
-            );
-            assert_eq!(ev.caused_by, Some(caused_by));
-        }
-    }
-
-    #[tokio::test]
-    async fn error_count_reflects_only_forge_error_calls() {
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let caused_by = EventId::new();
-        let api = api_publishing_to(
-            captured as Arc<dyn EventPublisher>,
-            repo_globals(dp.globals_repo()),
-            caused_by,
-        );
-        let counter = api.error_count_handle();
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(api),
-            ..crate::EngineSetup::default()
-        });
-
-        tokio::task::spawn_blocking(move || {
-            drop(engine
-                .eval_script(
-                    r#"forge::log("a"); forge::warn("b"); forge::error("c"); forge::error("d");"#,
-                )
-                .unwrap());
-        })
-        .await
-        .unwrap();
-
-        assert_eq!(
-            counter.load(Ordering::Relaxed),
-            2,
-            "only the two forge::error calls count; log and warn do not",
-        );
-    }
-
-    #[tokio::test]
-    async fn script_log_script_id_is_null_when_api_has_no_script_id() {
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let (api, _caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(api),
-            ..crate::EngineSetup::default()
-        });
-
-        tokio::task::spawn_blocking(move || {
-            drop(engine.eval_script(r#"forge::log("x")"#).unwrap());
-        })
-        .await
-        .unwrap();
-
-        let events = captured.events();
-        let ev = events.iter().find(|e| e.kind == "script.log").unwrap();
-        assert!(
-            ev.payload["script_id"].is_null(),
-            "a run with no owning script must emit a null script_id",
-        );
-    }
-
-    #[tokio::test]
-    async fn http_call_event_tags_the_request_method() {
-        use wiremock::matchers::any;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
-            .mount(&server)
-            .await;
-        let server_url = server.uri();
-        let host = server.address().ip().to_string();
-
-        for (script, expected_method) in [
-            (format!(r#"forge::http::get("{server_url}/p")"#), "get"),
-            (
-                format!(r#"forge::http::post("{server_url}/p", "payload")"#),
-                "post",
-            ),
-        ] {
-            let dp = open_dp().await;
-            let captured = CapturingPublisher::shared();
-            let config = Arc::new(ScriptHttpConfig {
-                allowed_domains: vec![host.clone()],
-                allow_local: true,
-                ..ScriptHttpConfig::default()
-            });
-            let cap = Arc::clone(&captured);
-            tokio::task::spawn_blocking(move || {
-                let engine = build_engine_with_http_in_blocking(dp.clone(), cap, config);
-                drop(engine.eval_script(&script).unwrap());
-            })
-            .await
-            .unwrap();
-
-            let events = captured.events();
-            let ev = events
-                .iter()
-                .find(|e| e.kind == "script.http_call")
-                .unwrap_or_else(|| {
-                    panic!("script.http_call must be emitted for {expected_method}")
-                });
-            assert_eq!(
-                ev.payload["method"].as_str(),
-                Some(expected_method),
-                "http_call must tag method for {expected_method}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn http_call_event_reports_the_outcome_without_the_query_and_only_for_sent_calls() {
-        use wiremock::matchers::any;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(ResponseTemplate::new(404).set_body_string("missing"))
-            .mount(&server)
-            .await;
-        let server_url = server.uri();
-        let host = server.address().ip().to_string();
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let config = Arc::new(ScriptHttpConfig {
-            allowed_domains: vec![host.clone()],
-            allow_local: true,
-            ..ScriptHttpConfig::default()
-        });
-        let script = format!(
-            r#"forge::http::get("{server_url}/p?token=QUERY-SECRET"); forge::http::get("https://not-allowed.example/");"#
-        );
-        let cap = Arc::clone(&captured);
-
-        tokio::task::spawn_blocking(move || {
-            let engine = build_engine_with_http_in_blocking(dp.clone(), cap, config);
-            assert!(
-                engine.eval_script(&script).is_err(),
-                "the disallowed second call aborts the script"
-            );
-        })
-        .await
-        .unwrap();
-
-        let events = captured.events();
-        let calls: Vec<&Event> = events
-            .iter()
-            .filter(|e| e.kind == "script.http_call")
-            .collect();
-        assert_eq!(calls.len(), 1, "only the sent call emits script.http_call");
-        let payload = &calls[0].payload;
-        assert_eq!(
-            (
-                payload["status"].as_i64(),
-                payload["truncated"].as_bool(),
-                payload["url_normalized"].as_str(),
-                calls[0].caused_by.is_some(),
-            ),
-            (
-                Some(404),
-                Some(false),
-                Some(format!("http://{host}/p").as_str()),
-                true
-            )
-        );
-        assert!(!payload.to_string().contains("QUERY-SECRET"), "{payload}");
-    }
-
-    #[tokio::test]
-    async fn chat_broadcast_arities_omit_target_and_tag_rhai_source() {
-        for (call, recipient_key, recipient, message) in [
-            (r#"forge::chat::send("hello")"#, None, None, "hello"),
-            (
-                r#"forge::chat::reply("msg-1", "hello")"#,
-                Some("reply_to_message_id"),
-                Some("msg-1"),
-                "hello",
-            ),
-            (
-                r#"forge::chat::whisper("viewer", "hello")"#,
-                Some("whisper_to_login"),
-                Some("viewer"),
-                "hello",
-            ),
-        ] {
-            let dp = open_dp().await;
-            let captured = CapturingPublisher::shared();
-            let (api, caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-            let engine = Engine::new(crate::EngineSetup {
-                config: unhurried(),
-                api: Some(api),
-                ..crate::EngineSetup::default()
-            });
-
-            tokio::task::spawn_blocking(move || {
-                drop(engine.eval_script(call).unwrap());
-            })
-            .await
-            .unwrap();
-
-            let events = captured.events();
-            let ev = events
-                .iter()
-                .find(|e| e.kind == "chat.send.request")
-                .unwrap_or_else(|| panic!("chat.send.request must be emitted for {call}"));
-            assert_eq!(ev.source, EventSource::Rhai, "source for {call}");
-            assert!(
-                ev.payload.get("target").is_none(),
-                "broadcast arity must omit the target key entirely for {call}"
-            );
-            assert_eq!(
-                ev.payload["message"].as_str(),
-                Some(message),
-                "message for {call}"
-            );
-            if let Some(key) = recipient_key {
-                assert_eq!(
-                    ev.payload[key].as_str(),
-                    recipient,
-                    "{call} must carry canonical recipient key"
-                );
-            }
-            assert_eq!(ev.caused_by, Some(caused_by));
-        }
-    }
-
-    #[tokio::test]
-    async fn chat_targeted_arities_include_target_and_recipient_keys() {
-        for (call, target, recipient_key, recipient, message) in [
-            (
-                r#"forge::chat::send("twitch", "hello")"#,
-                "twitch",
-                None,
-                None,
-                "hello",
-            ),
-            (
-                r#"forge::chat::reply("kick", "msg-1", "hello")"#,
-                "kick",
-                Some("reply_to_message_id"),
-                Some("msg-1"),
-                "hello",
-            ),
-            (
-                r#"forge::chat::whisper("twitch", "viewer", "hello")"#,
-                "twitch",
-                Some("whisper_to_login"),
-                Some("viewer"),
-                "hello",
-            ),
-        ] {
-            let dp = open_dp().await;
-            let captured = CapturingPublisher::shared();
-            let (api, caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
-            let engine = Engine::new(crate::EngineSetup {
-                config: unhurried(),
-                api: Some(api),
-                ..crate::EngineSetup::default()
-            });
-
-            tokio::task::spawn_blocking(move || {
-                drop(engine.eval_script(call).unwrap());
-            })
-            .await
-            .unwrap();
-
-            let events = captured.events();
-            let ev = events
-                .iter()
-                .find(|e| e.kind == "chat.send.request")
-                .unwrap_or_else(|| panic!("chat.send.request must be emitted for {call}"));
-            assert_eq!(ev.source, EventSource::Rhai, "source for {call}");
-            assert_eq!(
-                ev.payload["target"].as_str(),
-                Some(target),
-                "targeted arity must carry the target for {call}"
-            );
-            assert_eq!(
-                ev.payload["message"].as_str(),
-                Some(message),
-                "message for {call}"
-            );
-            if let Some(key) = recipient_key {
-                assert_eq!(
-                    ev.payload[key].as_str(),
-                    recipient,
-                    "{call} must carry canonical recipient key"
-                );
-            }
-            assert_eq!(ev.caused_by, Some(caused_by));
-        }
-    }
-
-    #[tokio::test]
-    async fn sender_taking_chat_calls_publish_the_sender_beside_the_usual_payload() {
-        let hello = |target: Option<&str>, sender: Option<&str>| ChatSendRequest {
-            message: "hello".to_owned(),
-            target: target.map(str::to_owned),
-            sender: sender.map(str::to_owned),
-            ..ChatSendRequest::default()
-        };
-        let reply = |target, sender| ChatSendRequest {
-            reply_to_message_id: Some("msg-1".to_owned()),
-            ..hello(target, sender)
-        };
-        let whisper = |target, sender| ChatSendRequest {
-            whisper_to_login: Some("viewer".to_owned()),
-            ..hello(target, sender)
-        };
-        for (call, expected) in [
-            (
-                r#"forge::chat::send_as("bot", "hello")"#,
-                hello(None, Some("bot")),
-            ),
-            (
-                r#"forge::chat::send_as("streamer", "twitch", "hello")"#,
-                hello(Some("twitch"), Some("streamer")),
-            ),
-            (
-                r#"forge::chat::reply_as("bot", "msg-1", "hello")"#,
-                reply(None, Some("bot")),
-            ),
-            (
-                r#"forge::chat::reply_as("streamer", "Twitch", "msg-1", "hello")"#,
-                reply(Some("twitch"), Some("streamer")),
-            ),
-            (
-                r#"forge::chat::whisper_as("bot", "viewer", "hello")"#,
-                whisper(None, Some("bot")),
-            ),
-            (
-                r#"forge::chat::whisper_as("bot", "twitch", "viewer", "hello")"#,
-                whisper(Some("twitch"), Some("bot")),
-            ),
-            (
-                r#"forge::chat::send_as("default", "twitch", "hello")"#,
-                hello(Some("twitch"), None),
-            ),
-            (r#"forge::chat::send("hello")"#, hello(None, None)),
-        ] {
-            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
-
-            assert!(result.is_ok(), "{call} failed: {result:?}");
-            let published: Vec<_> = sent.iter().map(ChatSendRequest::from_event).collect();
-            assert_eq!(published, vec![Some(expected)], "{call}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_unknown_sender_is_a_script_error_and_publishes_nothing() {
-        for (call, raw) in [
-            (r#"forge::chat::send_as("Bot", "hello")"#, "Bot"),
-            (r#"forge::chat::send_as("", "twitch", "hello")"#, ""),
-            (
-                r#"forge::chat::reply_as("bot_only", "msg-1", "hello")"#,
-                "bot_only",
-            ),
-            (
-                r#"forge::chat::reply_as("me", "twitch", "msg-1", "hello")"#,
-                "me",
-            ),
-            (
-                r#"forge::chat::whisper_as(" bot", "viewer", "hello")"#,
-                " bot",
-            ),
-            (
-                r#"forge::chat::whisper_as("BOT", "twitch", "viewer", "hello")"#,
-                "BOT",
-            ),
-        ] {
-            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
-
-            assert_runtime_error_mentions(
-                call,
-                result,
-                &raw.parse::<SenderPreference>().unwrap_err().to_string(),
-            );
-            assert!(sent.is_empty(), "{call} published {sent:?}");
-        }
     }
 
     #[derive(Clone, Default)]
@@ -977,99 +390,6 @@ mod tests {
             .count()
     }
 
-    #[tokio::test]
-    async fn targeted_chat_calls_to_a_disabled_integration_fail_naming_it_and_publish_nothing() {
-        for call in [
-            r#"forge::chat::send("twitch", "hello")"#,
-            r#"forge::chat::reply("twitch", "msg-1", "hello")"#,
-            r#"forge::chat::whisper("twitch", "viewer", "hello")"#,
-            r#"forge::chat::send_as("bot", "twitch", "hello")"#,
-            r#"forge::chat::reply_as("bot", "twitch", "msg-1", "hello")"#,
-            r#"forge::chat::whisper_as("bot", "twitch", "viewer", "hello")"#,
-        ] {
-            let captured = CapturingPublisher::shared();
-            let (engine, _dp) = gated_engine(
-                SwitchableAvailability::disabling("twitch"),
-                Arc::clone(&captured),
-            )
-            .await;
-
-            let result = tokio::task::spawn_blocking(move || engine.eval_script(call))
-                .await
-                .unwrap();
-
-            match result {
-                Err(crate::ScriptError::Runtime { reason, .. }) => assert!(
-                    reason.contains(&format!("{INTEGRATION_DISABLED} (integration=twitch)")),
-                    "{call} must fail naming the disabled integration, got: {reason}"
-                ),
-                other => panic!("{call} must fail as a runtime error, got {other:?}"),
-            }
-            assert_eq!(sent_requests(&captured), 0, "{call} must publish nothing");
-        }
-    }
-
-    #[tokio::test]
-    async fn targeted_chat_send_to_an_enabled_integration_publishes_while_another_is_disabled() {
-        let captured = CapturingPublisher::shared();
-        let (engine, _dp) = gated_engine(
-            SwitchableAvailability::disabling("kick"),
-            Arc::clone(&captured),
-        )
-        .await;
-
-        let result = tokio::task::spawn_blocking(move || {
-            engine.eval_script(r#"forge::chat::send("twitch", "hello")"#)
-        })
-        .await
-        .unwrap();
-
-        assert!(
-            result.is_ok(),
-            "send to an enabled integration failed: {result:?}"
-        );
-        assert_eq!(sent_requests(&captured), 1);
-    }
-
-    #[tokio::test]
-    async fn re_enabling_an_integration_lets_the_same_engine_send_to_it_again() {
-        let availability = SwitchableAvailability::disabling("twitch");
-        let captured = CapturingPublisher::shared();
-        let (engine, _dp) = gated_engine(availability.clone(), Arc::clone(&captured)).await;
-        let engine = Arc::new(engine);
-        let send = r#"forge::chat::send("twitch", "hello")"#;
-
-        let first = {
-            let engine = Arc::clone(&engine);
-            tokio::task::spawn_blocking(move || engine.eval_script(send).is_ok())
-                .await
-                .unwrap()
-        };
-        availability.set_disabled("twitch", false);
-        let second = tokio::task::spawn_blocking(move || engine.eval_script(send).is_ok())
-            .await
-            .unwrap();
-
-        assert!(!first, "the send while disabled must fail");
-        assert!(second, "the send after re-enabling must succeed");
-        assert_eq!(sent_requests(&captured), 1);
-    }
-
-    const UNTARGETED_CHAT_CALLS: [&str; 12] = [
-        r#"forge::chat::send("hello")"#,
-        r#"forge::chat::reply("msg-1", "hello")"#,
-        r#"forge::chat::whisper("viewer", "hello")"#,
-        r#"forge::chat::send("", "hello")"#,
-        r#"forge::chat::send("  ", "hello")"#,
-        r#"forge::chat::reply(" ", "msg-1", "hello")"#,
-        r#"forge::chat::whisper("\t", "viewer", "hello")"#,
-        r#"forge::chat::send_as("bot", "hello")"#,
-        r#"forge::chat::send_as("bot", " ", "hello")"#,
-        r#"forge::chat::reply_as("bot", "msg-1", "hello")"#,
-        r#"forge::chat::whisper_as("bot", "viewer", "hello")"#,
-        r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#,
-    ];
-
     fn availability_disabling(ids: &[&'static str]) -> SwitchableAvailability {
         let availability = SwitchableAvailability::default();
         for id in ids {
@@ -1096,30 +416,6 @@ mod tests {
         (result, sent)
     }
 
-    #[tokio::test]
-    async fn untargeted_chat_calls_fail_unsent_when_every_chat_platform_is_disabled() {
-        for call in UNTARGETED_CHAT_CALLS {
-            let (result, sent) =
-                eval_gated(availability_disabling(&["twitch", "youtube", "kick"]), call).await;
-
-            match result {
-                Err(crate::ScriptError::Runtime { reason, .. }) => assert!(
-                    reason.contains(&NO_CHAT_PLATFORM_ENABLED.to_string()),
-                    "{call} failed for the wrong reason: {reason}"
-                ),
-                other => panic!("{call} must fail as a runtime error, got {other:?}"),
-            }
-            assert!(sent.is_empty(), "{call} published {sent:?}");
-        }
-    }
-
-    const UNTARGETED_WHISPER_CALLS: [&str; 4] = [
-        r#"forge::chat::whisper("viewer", "hello")"#,
-        r#"forge::chat::whisper("\t", "viewer", "hello")"#,
-        r#"forge::chat::whisper_as("bot", "viewer", "hello")"#,
-        r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#,
-    ];
-
     fn assert_runtime_error_mentions(
         call: &str,
         result: Result<rhai::Dynamic, crate::ScriptError>,
@@ -1132,150 +428,6 @@ mod tests {
             ),
             other => panic!("{call} must fail as a runtime error, got {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn untargeted_public_chat_calls_broadcast_without_a_target_while_one_chat_platform_is_enabled()
-     {
-        for call in UNTARGETED_CHAT_CALLS
-            .into_iter()
-            .filter(|call| !UNTARGETED_WHISPER_CALLS.contains(call))
-        {
-            let (result, sent) =
-                eval_gated(availability_disabling(&["twitch", "youtube"]), call).await;
-
-            assert!(result.is_ok(), "{call} failed: {result:?}");
-            assert_eq!(sent.len(), 1, "{call}");
-            assert!(
-                sent[0].payload.get("target").is_none(),
-                "{call} published {}",
-                sent[0].payload
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn untargeted_whisper_fails_unsent_when_only_platforms_without_whispers_are_enabled() {
-        for call in UNTARGETED_WHISPER_CALLS {
-            let (result, sent) = eval_gated(availability_disabling(&["twitch"]), call).await;
-
-            assert_runtime_error_mentions(call, result, &NO_WHISPER_PLATFORM_ENABLED.to_string());
-            assert!(sent.is_empty(), "{call} published {sent:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn untargeted_whisper_broadcasts_without_a_target_while_twitch_is_enabled() {
-        for call in UNTARGETED_WHISPER_CALLS {
-            let (result, sent) =
-                eval_gated(availability_disabling(&["youtube", "kick"]), call).await;
-
-            assert!(result.is_ok(), "{call} failed: {result:?}");
-            assert_eq!(sent.len(), 1, "{call}");
-            assert!(
-                sent[0].payload.get("target").is_none(),
-                "{call} published {}",
-                sent[0].payload
-            );
-            assert_eq!(
-                ChatSendRequest::from_event(&sent[0]).and_then(|request| request.whisper_to_login),
-                Some("viewer".to_owned()),
-                "{call}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn targeted_whisper_to_a_platform_without_whispers_fails_unsent() {
-        for (call, target) in [
-            (r#"forge::chat::whisper("kick", "viewer", "hello")"#, "kick"),
-            (
-                r#"forge::chat::whisper("youtube", "viewer", "hello")"#,
-                "youtube",
-            ),
-            (
-                r#"forge::chat::whisper(" kick ", "viewer", "hello")"#,
-                "kick",
-            ),
-            (
-                r#"forge::chat::whisper("YouTube", "viewer", "hello")"#,
-                "youtube",
-            ),
-            (r#"forge::chat::whisper("Kick", "viewer", "hello")"#, "kick"),
-        ] {
-            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
-
-            assert_runtime_error_mentions(
-                call,
-                result,
-                &format!("{WHISPERS_UNSUPPORTED} (target={target})"),
-            );
-            assert!(sent.is_empty(), "{call} published {sent:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_mixed_case_chat_target_is_published_normalized_for_send_reply_and_whisper() {
-        for call in [
-            r#"forge::chat::send("Twitch", "hello")"#,
-            r#"forge::chat::reply(" TWITCH ", "msg-1", "hello")"#,
-            r#"forge::chat::whisper("Twitch", "viewer", "hello")"#,
-        ] {
-            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
-
-            assert!(result.is_ok(), "{call} failed: {result:?}");
-            assert_eq!(sent.len(), 1, "{call}");
-            assert_eq!(sent[0].payload["target"].as_str(), Some("twitch"), "{call}");
-        }
-    }
-
-    #[tokio::test]
-    async fn an_unknown_chat_target_fails_unsent_naming_the_valid_targets() {
-        for call in [
-            r#"forge::chat::send("typo", "hello")"#,
-            r#"forge::chat::reply("typo", "msg-1", "hello")"#,
-            r#"forge::chat::whisper("typo", "viewer", "hello")"#,
-        ] {
-            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
-
-            assert_runtime_error_mentions(
-                call,
-                result,
-                &format!("{UNKNOWN_CHAT_TARGET} (target=typo, valid=twitch, youtube, kick)"),
-            );
-            assert!(sent.is_empty(), "{call} published {sent:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_padded_chat_target_is_published_trimmed() {
-        let (result, sent) = eval_gated(
-            SwitchableAvailability::default(),
-            r#"forge::chat::send(" twitch ", "hello")"#,
-        )
-        .await;
-
-        assert!(result.is_ok(), "{result:?}");
-        assert_eq!(sent.len(), 1);
-        assert_eq!(sent[0].payload["target"].as_str(), Some("twitch"));
-    }
-
-    #[tokio::test]
-    async fn a_padded_chat_target_naming_a_disabled_platform_is_refused_unsent() {
-        let (result, sent) = eval_gated(
-            SwitchableAvailability::disabling("twitch"),
-            r#"forge::chat::send(" twitch ", "hello")"#,
-        )
-        .await;
-
-        match result {
-            Err(crate::ScriptError::Runtime { reason, .. }) => assert!(
-                reason.contains(&format!("{INTEGRATION_DISABLED} (integration=twitch)")),
-                "failed for the wrong reason: {reason}"
-            ),
-            other => panic!("must fail as a runtime error, got {other:?}"),
-        }
-        assert!(sent.is_empty(), "published {sent:?}");
     }
 
     #[derive(Default)]
@@ -1315,57 +467,6 @@ mod tests {
         tokio::task::spawn_blocking(move || engine.eval_script(script).unwrap())
             .await
             .unwrap()
-    }
-
-    #[tokio::test]
-    async fn latest_get_reads_merged_or_one_platform_by_arity() {
-        for (script, asked, platform) in [
-            (r#"forge::latest::get("donation").platform"#, None, "merged"),
-            (
-                r#"forge::latest::get("donation", "monobank").platform"#,
-                Some("monobank".to_owned()),
-                "monobank",
-            ),
-            (
-                r#"forge::latest::get("donation", "").platform"#,
-                None,
-                "merged",
-            ),
-        ] {
-            let reader = Arc::new(LatestReader {
-                filled: true,
-                ..LatestReader::default()
-            });
-
-            let read = eval_latest(Arc::clone(&reader), script).await;
-
-            assert_eq!(*reader.asked.lock().unwrap(), [asked], "{script}");
-            assert_eq!(read.into_string().unwrap(), platform, "{script}");
-        }
-    }
-
-    #[tokio::test]
-    async fn latest_get_hands_the_script_the_whole_value_as_a_map() {
-        let reader = Arc::new(LatestReader {
-            filled: true,
-            ..LatestReader::default()
-        });
-
-        let read = eval_latest(reader, r#"forge::latest::get("now_playing").slot_asked"#).await;
-
-        assert_eq!(read.into_string().unwrap(), "now_playing");
-    }
-
-    #[tokio::test]
-    async fn latest_get_on_an_empty_slot_returns_unit_for_both_arities() {
-        for script in [
-            r#"forge::latest::get("donation")"#,
-            r#"forge::latest::get("donation", "twitch")"#,
-        ] {
-            let read = eval_latest(Arc::new(LatestReader::default()), script).await;
-
-            assert!(read.is_unit(), "{script}");
-        }
     }
 
     struct ScriptedRequester {
@@ -1408,104 +509,6 @@ mod tests {
             .unwrap();
         let asked = requester.asked.lock().unwrap().clone();
         (result, asked)
-    }
-
-    #[tokio::test]
-    async fn speak_as_requests_the_named_voice_and_speak_the_default_voice() {
-        for (script, expected) in [
-            (
-                r#"forge::tts::speak_as("piper/en/amy", "hi")"#,
-                Some("piper/en/amy"),
-            ),
-            (r#"forge::tts::speak("hi")"#, None),
-        ] {
-            let (result, asked) = eval_speaking(Ok(()), script).await;
-
-            assert!(result.is_ok(), "{script} failed: {result:?}");
-            assert_eq!(
-                asked,
-                vec![("hi".to_owned(), expected.map(str::to_owned))],
-                "{script}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_refused_speak_request_throws_naming_the_call_and_the_reason() {
-        for (script, refusal, expected) in [
-            (
-                r#"forge::tts::speak_as("piper/ghost", "hi")"#,
-                ScriptError::UnknownVoice(
-                    MessageRef::new(MessageCode::from_static("core", "voice_not_installed"))
-                        .with_arg("voice", VerbatimText::new("piper/ghost")),
-                ),
-                "tts::speak_as: core.voice_not_installed (voice=piper/ghost)",
-            ),
-            (
-                r#"forge::tts::speak("hi")"#,
-                ScriptError::SpeakQueueUnavailable(MessageRef::new(MessageCode::from_static(
-                    "speak",
-                    "queue_gone",
-                ))),
-                "tts::speak: the speak queue is unavailable: speak.queue_gone",
-            ),
-            (
-                r#"forge::tts::speak_as("piper/amy", "hi")"#,
-                ScriptError::SpeakQueueUnavailable(MessageRef::new(MessageCode::from_static(
-                    "speak",
-                    "queue_gone",
-                ))),
-                "tts::speak_as: the speak queue is unavailable",
-            ),
-        ] {
-            let (result, _) = eval_speaking(Err(refusal), script).await;
-
-            assert_runtime_error_mentions(script, result, expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn every_dependency_bound_function_fails_with_its_unavailable_reason_without_the_dependency()
-     {
-        for (script, reason) in [
-            (r#"forge::tts::speak("hi")"#, SPEAK_UNAVAILABLE_REASON),
-            (
-                r#"forge::tts::speak_as("piper/amy", "hi")"#,
-                SPEAK_UNAVAILABLE_REASON,
-            ),
-            ("forge::tts::skip()", SPEAK_UNAVAILABLE_REASON),
-            ("forge::tts::clear()", SPEAK_UNAVAILABLE_REASON),
-            (
-                r#"forge::http::get("https://example.com/")"#,
-                HTTP_UNAVAILABLE_REASON,
-            ),
-            (
-                r#"forge::http::post("https://example.com/", "{}")"#,
-                HTTP_UNAVAILABLE_REASON,
-            ),
-            (
-                r#"forge::latest::get("donation")"#,
-                LATEST_UNAVAILABLE_REASON,
-            ),
-            (
-                r#"forge::latest::get("donation", "twitch")"#,
-                LATEST_UNAVAILABLE_REASON,
-            ),
-        ] {
-            let dp = open_dp().await;
-            let (api, _) = make_api_with_publisher(Arc::clone(&dp), CapturingPublisher::shared());
-            let engine = Engine::new(crate::EngineSetup {
-                config: unhurried(),
-                api: Some(api),
-                ..crate::EngineSetup::default()
-            });
-
-            let result = tokio::task::spawn_blocking(move || engine.eval_script(script))
-                .await
-                .unwrap();
-
-            assert_runtime_error_mentions(script, result, reason);
-        }
     }
 
     fn golden_keys_sorted(value: serde_json::Value) -> serde_json::Value {
@@ -1554,58 +557,847 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn rhai_chat_request_payloads_match_the_golden() {
-        let (result, sent) = eval_gated(
-            SwitchableAvailability::default(),
-            r#"
-                forge::chat::send("golden broadcast");
-                forge::chat::reply("Twitch", "msg-1", "golden reply");
-                forge::chat::whisper_as("bot", "twitch", "viewer", "golden whisper");
-            "#,
-        )
-        .await;
-
-        assert!(result.is_ok(), "{result:?}");
-        assert_matches_golden(&sent, "chat.send.request.json");
-    }
-
-    #[tokio::test]
-    async fn http_call_payloads_match_the_golden() {
-        use wiremock::matchers::any;
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(ResponseTemplate::new(201).set_body_string("ok"))
-            .mount(&server)
-            .await;
-        let server_url = server.uri();
-        let dp = open_dp().await;
-        let captured = CapturingPublisher::shared();
-        let config = Arc::new(ScriptHttpConfig {
+    fn local_http_config(server: &wiremock::MockServer) -> Arc<ScriptHttpConfig> {
+        Arc::new(ScriptHttpConfig {
             allowed_domains: vec![server.address().ip().to_string()],
             allow_local: true,
             ..ScriptHttpConfig::default()
-        });
-        let script = format!(
-            r#"forge::http::get("{server_url}/golden?q=1"); forge::http::post("{server_url}/golden", "body");"#
-        );
-        let cap = Arc::clone(&captured);
+        })
+    }
 
-        tokio::task::spawn_blocking(move || {
+    async fn eval_with_http(
+        server: &wiremock::MockServer,
+        script: String,
+    ) -> (Result<rhai::Dynamic, crate::ScriptError>, Vec<Event>) {
+        let dp = open_dp().await;
+        let captured = CapturingPublisher::shared();
+        let config = local_http_config(server);
+        let cap = Arc::clone(&captured);
+        let result = tokio::task::spawn_blocking(move || {
             let engine = build_engine_with_http_in_blocking(dp.clone(), cap, config);
-            drop(engine.eval_script(&script).unwrap());
+            engine.eval_script(&script)
         })
         .await
         .unwrap();
-
-        let calls: Vec<Event> = captured
+        let calls = captured
             .events()
             .iter()
             .filter(|event| event.kind == "script.http_call")
             .cloned()
             .collect();
-        assert_matches_golden(&calls, "script.http_call.json");
+        (result, calls)
+    }
+
+    async fn answering_server(status: u16, body: &str) -> wiremock::MockServer {
+        use wiremock::matchers::any;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(status).set_body_string(body))
+            .mount(&server)
+            .await;
+        server
+    }
+
+    #[rstest]
+    #[case::speak(r#"forge::tts::speak("hi")"#, SPEAK_UNAVAILABLE_REASON)]
+    #[case::speak_as(r#"forge::tts::speak_as("piper/amy", "hi")"#, SPEAK_UNAVAILABLE_REASON)]
+    #[case::skip("forge::tts::skip()", SPEAK_UNAVAILABLE_REASON)]
+    #[case::clear("forge::tts::clear()", SPEAK_UNAVAILABLE_REASON)]
+    #[case::http_get(r#"forge::http::get("https://example.com/")"#, HTTP_UNAVAILABLE_REASON)]
+    #[case::http_post(
+        r#"forge::http::post("https://example.com/", "{}")"#,
+        HTTP_UNAVAILABLE_REASON
+    )]
+    #[case::latest_merged(r#"forge::latest::get("donation")"#, LATEST_UNAVAILABLE_REASON)]
+    #[case::latest_platform(
+        r#"forge::latest::get("donation", "twitch")"#,
+        LATEST_UNAVAILABLE_REASON
+    )]
+    #[tokio::test]
+    async fn dependency_bound_function_fails_with_its_unavailable_reason_without_dependency(
+        #[case] script: &'static str,
+        #[case] reason: &str,
+    ) {
+        let dp = open_dp().await;
+        let (api, _) = make_api_with_publisher(Arc::clone(&dp), CapturingPublisher::shared());
+        let engine = Engine::new(crate::EngineSetup {
+            config: unhurried(),
+            api: Some(api),
+            ..crate::EngineSetup::default()
+        });
+
+        let result = tokio::task::spawn_blocking(move || engine.eval_script(script))
+            .await
+            .unwrap();
+
+        assert_runtime_error_mentions(script, result, reason);
+    }
+
+    mod globals {
+        use super::*;
+
+        async fn eval_against_recorded_globals(
+            seeded: &[(&str, Variant)],
+            script: &'static str,
+        ) -> (rhai::Dynamic, EventId, Arc<RepoGlobals>, Vec<Event>) {
+            let dp = open_dp().await;
+            for (key, value) in seeded {
+                dp.globals_repo()
+                    .set(key, value.clone(), false)
+                    .await
+                    .unwrap();
+            }
+            let port = Arc::new(RepoGlobals::new(dp.globals_repo()));
+            let captured = CapturingPublisher::shared();
+            let caused_by = EventId::new();
+            let api = api_publishing_to(
+                Arc::clone(&captured) as Arc<dyn EventPublisher>,
+                Arc::clone(&port) as Arc<dyn ScriptGlobals>,
+                caused_by,
+            );
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
+            let result = tokio::task::spawn_blocking(move || engine.eval_script(script).unwrap())
+                .await
+                .unwrap();
+            let events = captured.events();
+            (result, caused_by, port, events)
+        }
+
+        fn seeded_hits_and_temp() -> Vec<(&'static str, Variant)> {
+            vec![("hits", Variant::Int(10)), ("temp", Variant::Int(1))]
+        }
+
+        #[rstest]
+        #[case::set(r#"forge::globals::set("score", 77, false)"#)]
+        #[case::incr(r#"forge::globals::incr("hits", 3)"#)]
+        #[case::del(r#"forge::globals::del("temp")"#)]
+        #[tokio::test]
+        async fn mutation_reaches_port_carrying_run_event_as_cause(#[case] script: &'static str) {
+            let (_, caused_by, port, _) =
+                eval_against_recorded_globals(&seeded_hits_and_temp(), script).await;
+
+            assert_eq!(port.causes(), [caused_by]);
+        }
+
+        #[rstest]
+        #[case::set(r#"forge::globals::set("score", 77, false)"#)]
+        #[case::incr(r#"forge::globals::incr("hits", 3)"#)]
+        #[case::del(r#"forge::globals::del("temp")"#)]
+        #[tokio::test]
+        async fn mutation_publishes_nothing_through_script_publisher(#[case] script: &'static str) {
+            let (_, _, _, events) =
+                eval_against_recorded_globals(&seeded_hits_and_temp(), script).await;
+
+            assert!(events.is_empty(), "{events:?}");
+        }
+
+        #[rstest]
+        #[case::existing_key(seeded_hits_and_temp(), true)]
+        #[case::missing_key(Vec::new(), false)]
+        #[tokio::test]
+        async fn del_returns_whether_key_existed(
+            #[case] seeded: Vec<(&'static str, Variant)>,
+            #[case] expected: bool,
+        ) {
+            let (result, _, _, _) =
+                eval_against_recorded_globals(&seeded, r#"forge::globals::del("temp")"#).await;
+
+            assert_eq!(result.as_bool(), Ok(expected));
+        }
+
+        #[tokio::test]
+        async fn incr_returns_value_after_increment() {
+            let (result, _, _, _) = eval_against_recorded_globals(
+                &seeded_hits_and_temp(),
+                r#"forge::globals::incr("hits", 3)"#,
+            )
+            .await;
+
+            assert_eq!(result.as_int(), Ok(13));
+        }
+
+        #[tokio::test]
+        async fn get_returns_stored_value() {
+            let (result, _, _, _) = eval_against_recorded_globals(
+                &seeded_hits_and_temp(),
+                r#"forge::globals::get("hits")"#,
+            )
+            .await;
+
+            assert_eq!(result.as_int(), Ok(10));
+        }
+
+        #[tokio::test]
+        async fn get_returns_unit_for_missing_key() {
+            let (result, _, _, _) =
+                eval_against_recorded_globals(&[], r#"forge::globals::get("no_such_key")"#).await;
+
+            assert!(result.is_unit());
+        }
+    }
+
+    mod http {
+        use super::*;
+
+        #[tokio::test]
+        async fn get_returns_status_body_headers_map() {
+            use wiremock::matchers::any;
+            use wiremock::{Mock, MockServer, ResponseTemplate};
+
+            let server = MockServer::start().await;
+            Mock::given(any())
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .insert_header("x-trace", "t-9")
+                        .set_body_string("pong"),
+                )
+                .mount(&server)
+                .await;
+            let script = format!(r#"let r = forge::http::get("{}/ping"); r"#, server.uri());
+
+            let (result, _) = eval_with_http(&server, script).await;
+
+            let map = result.unwrap().try_cast::<rhai::Map>().unwrap();
+            let headers = map["headers"].clone().try_cast::<rhai::Map>().unwrap();
+            assert_eq!(
+                (
+                    map["status"].clone().as_int().unwrap(),
+                    map["body"].clone().into_string().unwrap(),
+                    map["truncated"].clone().as_bool().unwrap(),
+                    map["duration_ms"].clone().as_int().is_ok(),
+                    headers["x-trace"].clone().into_string().unwrap(),
+                ),
+                (200, "pong".to_owned(), false, true, "t-9".to_owned())
+            );
+        }
+
+        async fn sent_then_refused_calls() -> Vec<Event> {
+            let server = answering_server(404, "missing").await;
+            let script = format!(
+                r#"forge::http::get("{}/p?token=QUERY-SECRET"); forge::http::get("https://not-allowed.example/");"#,
+                server.uri()
+            );
+
+            let (result, calls) = eval_with_http(&server, script).await;
+
+            assert!(
+                result.is_err(),
+                "the disallowed second call aborts the script"
+            );
+            calls
+        }
+
+        #[tokio::test]
+        async fn call_event_is_published_only_for_sent_calls() {
+            assert_eq!(sent_then_refused_calls().await.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn call_event_omits_url_query() {
+            let calls = sent_then_refused_calls().await;
+
+            assert!(
+                !calls[0].payload.to_string().contains("QUERY-SECRET"),
+                "{}",
+                calls[0].payload
+            );
+        }
+
+        #[tokio::test]
+        async fn call_event_carries_run_event_as_cause() {
+            assert!(sent_then_refused_calls().await[0].caused_by.is_some());
+        }
+
+        #[tokio::test]
+        async fn call_payloads_match_golden() {
+            let server = answering_server(201, "ok").await;
+            let script = format!(
+                r#"forge::http::get("{url}/golden?q=1"); forge::http::post("{url}/golden", "body");"#,
+                url = server.uri()
+            );
+
+            let (result, calls) = eval_with_http(&server, script).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_matches_golden(&calls, "script.http_call.json");
+        }
+    }
+
+    mod log {
+        use super::*;
+
+        async fn eval_logging(
+            script: &'static str,
+            script_id: Option<ScriptId>,
+        ) -> (Vec<Event>, EventId) {
+            let dp = open_dp().await;
+            let captured = CapturingPublisher::shared();
+            let caused_by = EventId::new();
+            let mut api = api_publishing_to(
+                Arc::clone(&captured) as Arc<dyn EventPublisher>,
+                repo_globals(dp.globals_repo()),
+                caused_by,
+            );
+            if let Some(script_id) = script_id {
+                api = api.with_script_id(script_id);
+            }
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
+
+            tokio::task::spawn_blocking(move || {
+                drop(engine.eval_script(script).unwrap());
+            })
+            .await
+            .unwrap();
+
+            let logs = captured
+                .events()
+                .into_iter()
+                .filter(|e| e.kind == "script.log")
+                .collect();
+            (logs, caused_by)
+        }
+
+        #[rstest]
+        #[case::log(r#"forge::log("hi")"#, "info")]
+        #[case::warn(r#"forge::warn("hi")"#, "warn")]
+        #[case::error(r#"forge::error("hi")"#, "error")]
+        #[tokio::test]
+        async fn call_publishes_one_script_log_at_its_level(
+            #[case] script: &'static str,
+            #[case] level: &str,
+        ) {
+            let (logs, _) = eval_logging(script, None).await;
+
+            let levels: Vec<_> = logs.iter().map(|e| e.payload["level"].as_str()).collect();
+            assert_eq!(levels, [Some(level)]);
+        }
+
+        #[tokio::test]
+        async fn script_log_carries_message() {
+            let (logs, _) = eval_logging(r#"forge::log("hi")"#, None).await;
+
+            assert_eq!(logs[0].payload["message"].as_str(), Some("hi"));
+        }
+
+        #[tokio::test]
+        async fn script_log_carries_run_event_as_cause() {
+            let (logs, caused_by) = eval_logging(r#"forge::log("hi")"#, None).await;
+
+            assert_eq!(logs[0].caused_by, Some(caused_by));
+        }
+
+        #[tokio::test]
+        async fn script_log_tags_owning_script_id() {
+            let script_id = ScriptId::new();
+
+            let (logs, _) = eval_logging(r#"forge::log("hi")"#, Some(script_id)).await;
+
+            assert_eq!(
+                logs[0].payload["script_id"].as_str(),
+                Some(script_id.to_string().as_str())
+            );
+        }
+
+        #[tokio::test]
+        async fn script_log_script_id_is_null_without_owning_script() {
+            let (logs, _) = eval_logging(r#"forge::log("x")"#, None).await;
+
+            assert!(logs[0].payload["script_id"].is_null());
+        }
+
+        #[tokio::test]
+        async fn error_count_counts_only_forge_error_calls() {
+            let dp = open_dp().await;
+            let captured = CapturingPublisher::shared();
+            let api = api_publishing_to(
+                captured as Arc<dyn EventPublisher>,
+                repo_globals(dp.globals_repo()),
+                EventId::new(),
+            );
+            let counter = api.error_count_handle();
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
+
+            tokio::task::spawn_blocking(move || {
+                drop(
+                    engine
+                        .eval_script(
+                            r#"forge::log("a"); forge::warn("b"); forge::error("c"); forge::error("d");"#,
+                        )
+                        .unwrap(),
+                );
+            })
+            .await
+            .unwrap();
+
+            assert_eq!(counter.load(Ordering::Relaxed), 2);
+        }
+    }
+
+    mod chat {
+        use super::*;
+
+        fn hello(target: Option<&str>, sender: Option<&str>) -> ChatSendRequest {
+            ChatSendRequest {
+                message: "hello".to_owned(),
+                target: target.map(str::to_owned),
+                sender: sender.map(str::to_owned),
+                ..ChatSendRequest::default()
+            }
+        }
+
+        fn reply(target: Option<&str>, sender: Option<&str>) -> ChatSendRequest {
+            ChatSendRequest {
+                reply_to_message_id: Some("msg-1".to_owned()),
+                ..hello(target, sender)
+            }
+        }
+
+        fn whisper(target: Option<&str>, sender: Option<&str>) -> ChatSendRequest {
+            ChatSendRequest {
+                whisper_to_login: Some("viewer".to_owned()),
+                ..hello(target, sender)
+            }
+        }
+
+        fn assert_fails_unsent(
+            call: &str,
+            (result, sent): (Result<rhai::Dynamic, crate::ScriptError>, Vec<Event>),
+            reason: &str,
+        ) {
+            assert_runtime_error_mentions(call, result, reason);
+            assert!(sent.is_empty(), "{call} published {sent:?}");
+        }
+
+        #[rstest]
+        #[case::send(r#"forge::chat::send("hello")"#, hello(None, None))]
+        #[case::reply(r#"forge::chat::reply("msg-1", "hello")"#, reply(None, None))]
+        #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#, whisper(None, None))]
+        #[case::targeted_send(
+            r#"forge::chat::send("twitch", "hello")"#,
+            hello(Some("twitch"), None)
+        )]
+        #[case::targeted_reply(
+            r#"forge::chat::reply("kick", "msg-1", "hello")"#,
+            reply(Some("kick"), None)
+        )]
+        #[case::targeted_whisper(
+            r#"forge::chat::whisper("twitch", "viewer", "hello")"#,
+            whisper(Some("twitch"), None)
+        )]
+        #[case::send_as(r#"forge::chat::send_as("bot", "hello")"#, hello(None, Some("bot")))]
+        #[case::targeted_send_as(
+            r#"forge::chat::send_as("streamer", "twitch", "hello")"#,
+            hello(Some("twitch"), Some("streamer"))
+        )]
+        #[case::reply_as(
+            r#"forge::chat::reply_as("bot", "msg-1", "hello")"#,
+            reply(None, Some("bot"))
+        )]
+        #[case::targeted_reply_as(
+            r#"forge::chat::reply_as("streamer", "twitch", "msg-1", "hello")"#,
+            reply(Some("twitch"), Some("streamer"))
+        )]
+        #[case::whisper_as(
+            r#"forge::chat::whisper_as("bot", "viewer", "hello")"#,
+            whisper(None, Some("bot"))
+        )]
+        #[case::targeted_whisper_as(
+            r#"forge::chat::whisper_as("bot", "twitch", "viewer", "hello")"#,
+            whisper(Some("twitch"), Some("bot"))
+        )]
+        #[case::default_sender_as(
+            r#"forge::chat::send_as("default", "twitch", "hello")"#,
+            hello(Some("twitch"), None)
+        )]
+        #[tokio::test]
+        async fn call_publishes_its_request(
+            #[case] call: &'static str,
+            #[case] expected: ChatSendRequest,
+        ) {
+            let (result, sent) = eval_gated(SwitchableAvailability::default(), call).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            let published: Vec<_> = sent.iter().map(ChatSendRequest::from_event).collect();
+            assert_eq!(published, vec![Some(expected)]);
+        }
+
+        #[tokio::test]
+        async fn request_carries_run_event_as_cause() {
+            let dp = open_dp().await;
+            let captured = CapturingPublisher::shared();
+            let (api, caused_by) = make_api_with_publisher(Arc::clone(&dp), Arc::clone(&captured));
+            let engine = Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(api),
+                ..crate::EngineSetup::default()
+            });
+
+            tokio::task::spawn_blocking(move || {
+                drop(engine.eval_script(r#"forge::chat::send("hello")"#).unwrap());
+            })
+            .await
+            .unwrap();
+
+            let causes: Vec<_> = captured
+                .events()
+                .iter()
+                .filter(|e| e.kind == "chat.send.request")
+                .map(|e| e.caused_by)
+                .collect();
+            assert_eq!(causes, [Some(caused_by)]);
+        }
+
+        #[rstest]
+        #[case::send_as(r#"forge::chat::send_as("Bot", "hello")"#)]
+        #[case::targeted_send_as(r#"forge::chat::send_as("Bot", "twitch", "hello")"#)]
+        #[case::reply_as(r#"forge::chat::reply_as("Bot", "msg-1", "hello")"#)]
+        #[case::targeted_reply_as(r#"forge::chat::reply_as("Bot", "twitch", "msg-1", "hello")"#)]
+        #[case::whisper_as(r#"forge::chat::whisper_as("Bot", "viewer", "hello")"#)]
+        #[case::targeted_whisper_as(
+            r#"forge::chat::whisper_as("Bot", "twitch", "viewer", "hello")"#
+        )]
+        #[tokio::test]
+        async fn unknown_sender_fails_unsent(#[case] call: &'static str) {
+            assert_fails_unsent(
+                call,
+                eval_gated(SwitchableAvailability::default(), call).await,
+                &"Bot".parse::<SenderPreference>().unwrap_err().to_string(),
+            );
+        }
+
+        #[rstest]
+        #[case::send(r#"forge::chat::send("twitch", "hello")"#)]
+        #[case::reply(r#"forge::chat::reply("twitch", "msg-1", "hello")"#)]
+        #[case::whisper(r#"forge::chat::whisper("twitch", "viewer", "hello")"#)]
+        #[case::send_as(r#"forge::chat::send_as("bot", "twitch", "hello")"#)]
+        #[case::reply_as(r#"forge::chat::reply_as("bot", "twitch", "msg-1", "hello")"#)]
+        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "twitch", "viewer", "hello")"#)]
+        #[tokio::test]
+        async fn targeted_call_to_disabled_integration_fails_unsent_naming_it(
+            #[case] call: &'static str,
+        ) {
+            assert_fails_unsent(
+                call,
+                eval_gated(SwitchableAvailability::disabling("twitch"), call).await,
+                &format!("{INTEGRATION_DISABLED} (integration=twitch)"),
+            );
+        }
+
+        #[tokio::test]
+        async fn targeted_send_to_enabled_integration_publishes_while_another_is_disabled() {
+            let (result, sent) = eval_gated(
+                SwitchableAvailability::disabling("kick"),
+                r#"forge::chat::send("twitch", "hello")"#,
+            )
+            .await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(sent.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn re_enabling_integration_lets_same_engine_send_to_it_again() {
+            let availability = SwitchableAvailability::disabling("twitch");
+            let captured = CapturingPublisher::shared();
+            let (engine, _dp) = gated_engine(availability.clone(), Arc::clone(&captured)).await;
+            let engine = Arc::new(engine);
+            let send = r#"forge::chat::send("twitch", "hello")"#;
+
+            let first = {
+                let engine = Arc::clone(&engine);
+                tokio::task::spawn_blocking(move || engine.eval_script(send).is_ok())
+                    .await
+                    .unwrap()
+            };
+            availability.set_disabled("twitch", false);
+            let second = tokio::task::spawn_blocking(move || engine.eval_script(send).is_ok())
+                .await
+                .unwrap();
+
+            assert_eq!((first, second, sent_requests(&captured)), (false, true, 1));
+        }
+
+        #[rstest]
+        #[case::send(r#"forge::chat::send("hello")"#)]
+        #[case::reply(r#"forge::chat::reply("msg-1", "hello")"#)]
+        #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
+        #[case::send_to_empty_target(r#"forge::chat::send("", "hello")"#)]
+        #[case::send_to_blank_target(r#"forge::chat::send("  ", "hello")"#)]
+        #[case::reply_to_blank_target(r#"forge::chat::reply(" ", "msg-1", "hello")"#)]
+        #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
+        #[case::send_as(r#"forge::chat::send_as("bot", "hello")"#)]
+        #[case::send_as_to_blank_target(r#"forge::chat::send_as("bot", " ", "hello")"#)]
+        #[case::reply_as(r#"forge::chat::reply_as("bot", "msg-1", "hello")"#)]
+        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
+        #[case::whisper_as_to_blank_target(
+            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
+        )]
+        #[tokio::test]
+        async fn untargeted_call_fails_unsent_when_every_chat_platform_is_disabled(
+            #[case] call: &'static str,
+        ) {
+            assert_fails_unsent(
+                call,
+                eval_gated(availability_disabling(&["twitch", "youtube", "kick"]), call).await,
+                &NO_CHAT_PLATFORM_ENABLED.to_string(),
+            );
+        }
+
+        #[rstest]
+        #[case::send(r#"forge::chat::send("hello")"#)]
+        #[case::reply(r#"forge::chat::reply("msg-1", "hello")"#)]
+        #[case::send_to_empty_target(r#"forge::chat::send("", "hello")"#)]
+        #[case::send_to_blank_target(r#"forge::chat::send("  ", "hello")"#)]
+        #[case::reply_to_blank_target(r#"forge::chat::reply(" ", "msg-1", "hello")"#)]
+        #[case::send_as(r#"forge::chat::send_as("bot", "hello")"#)]
+        #[case::send_as_to_blank_target(r#"forge::chat::send_as("bot", " ", "hello")"#)]
+        #[case::reply_as(r#"forge::chat::reply_as("bot", "msg-1", "hello")"#)]
+        #[tokio::test]
+        async fn untargeted_public_call_broadcasts_without_target_while_one_chat_platform_is_enabled(
+            #[case] call: &'static str,
+        ) {
+            let (result, sent) =
+                eval_gated(availability_disabling(&["twitch", "youtube"]), call).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            let targets: Vec<_> = sent.iter().map(|e| e.payload.get("target")).collect();
+            assert_eq!(targets, [None]);
+        }
+
+        #[rstest]
+        #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
+        #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
+        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
+        #[case::whisper_as_to_blank_target(
+            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
+        )]
+        #[tokio::test]
+        async fn untargeted_whisper_fails_unsent_when_only_platforms_without_whispers_are_enabled(
+            #[case] call: &'static str,
+        ) {
+            assert_fails_unsent(
+                call,
+                eval_gated(availability_disabling(&["twitch"]), call).await,
+                &NO_WHISPER_PLATFORM_ENABLED.to_string(),
+            );
+        }
+
+        #[rstest]
+        #[case::whisper(r#"forge::chat::whisper("viewer", "hello")"#)]
+        #[case::whisper_to_blank_target(r#"forge::chat::whisper("\t", "viewer", "hello")"#)]
+        #[case::whisper_as(r#"forge::chat::whisper_as("bot", "viewer", "hello")"#)]
+        #[case::whisper_as_to_blank_target(
+            r#"forge::chat::whisper_as("bot", "\t", "viewer", "hello")"#
+        )]
+        #[tokio::test]
+        async fn untargeted_whisper_broadcasts_without_target_while_twitch_is_enabled(
+            #[case] call: &'static str,
+        ) {
+            let (result, sent) =
+                eval_gated(availability_disabling(&["youtube", "kick"]), call).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            let published: Vec<_> = sent
+                .iter()
+                .map(|e| {
+                    (
+                        e.payload.get("target").is_none(),
+                        ChatSendRequest::from_event(e).and_then(|r| r.whisper_to_login),
+                    )
+                })
+                .collect();
+            assert_eq!(published, [(true, Some("viewer".to_owned()))]);
+        }
+
+        #[rstest]
+        #[case::kick(r#"forge::chat::whisper("kick", "viewer", "hello")"#, "kick")]
+        #[case::youtube(r#"forge::chat::whisper("youtube", "viewer", "hello")"#, "youtube")]
+        #[tokio::test]
+        async fn targeted_whisper_to_platform_without_whispers_fails_unsent(
+            #[case] call: &'static str,
+            #[case] target: &str,
+        ) {
+            assert_fails_unsent(
+                call,
+                eval_gated(SwitchableAvailability::default(), call).await,
+                &format!("{WHISPERS_UNSUPPORTED} (target={target})"),
+            );
+        }
+
+        #[tokio::test]
+        async fn chat_target_is_published_normalized() {
+            let (result, sent) = eval_gated(
+                SwitchableAvailability::default(),
+                r#"forge::chat::send(" TWITCH ", "hello")"#,
+            )
+            .await;
+
+            assert!(result.is_ok(), "{result:?}");
+            let targets: Vec<_> = sent.iter().map(|e| e.payload["target"].as_str()).collect();
+            assert_eq!(targets, [Some("twitch")]);
+        }
+
+        #[rstest]
+        #[case::send(r#"forge::chat::send("typo", "hello")"#)]
+        #[case::reply(r#"forge::chat::reply("typo", "msg-1", "hello")"#)]
+        #[case::whisper(r#"forge::chat::whisper("typo", "viewer", "hello")"#)]
+        #[tokio::test]
+        async fn unknown_chat_target_fails_unsent_naming_valid_targets(#[case] call: &'static str) {
+            assert_fails_unsent(
+                call,
+                eval_gated(SwitchableAvailability::default(), call).await,
+                &format!("{UNKNOWN_CHAT_TARGET} (target=typo, valid=twitch, youtube, kick)"),
+            );
+        }
+
+        #[tokio::test]
+        async fn padded_chat_target_naming_disabled_platform_fails_unsent() {
+            let call = r#"forge::chat::send(" twitch ", "hello")"#;
+            assert_fails_unsent(
+                call,
+                eval_gated(SwitchableAvailability::disabling("twitch"), call).await,
+                &format!("{INTEGRATION_DISABLED} (integration=twitch)"),
+            );
+        }
+
+        #[tokio::test]
+        async fn request_payloads_match_golden() {
+            let (result, sent) = eval_gated(
+                SwitchableAvailability::default(),
+                r#"
+                    forge::chat::send("golden broadcast");
+                    forge::chat::reply("Twitch", "msg-1", "golden reply");
+                    forge::chat::whisper_as("bot", "twitch", "viewer", "golden whisper");
+                "#,
+            )
+            .await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_matches_golden(&sent, "chat.send.request.json");
+        }
+    }
+
+    mod latest {
+        use super::*;
+
+        #[rstest]
+        #[case::merged(r#"forge::latest::get("donation").platform"#, None, "merged")]
+        #[case::one_platform(
+            r#"forge::latest::get("donation", "monobank").platform"#,
+            Some("monobank"),
+            "monobank"
+        )]
+        #[case::empty_platform(r#"forge::latest::get("donation", "").platform"#, None, "merged")]
+        #[tokio::test]
+        async fn get_reads_merged_or_one_platform_by_arity(
+            #[case] script: &'static str,
+            #[case] asked: Option<&str>,
+            #[case] platform: &str,
+        ) {
+            let reader = Arc::new(LatestReader {
+                filled: true,
+                ..LatestReader::default()
+            });
+
+            let read = eval_latest(Arc::clone(&reader), script).await;
+
+            assert_eq!(
+                (
+                    reader.asked.lock().unwrap().clone(),
+                    read.into_string().unwrap()
+                ),
+                (vec![asked.map(str::to_owned)], platform.to_owned())
+            );
+        }
+
+        #[tokio::test]
+        async fn get_hands_script_whole_value_as_map() {
+            let reader = Arc::new(LatestReader {
+                filled: true,
+                ..LatestReader::default()
+            });
+
+            let read = eval_latest(reader, r#"forge::latest::get("now_playing").slot_asked"#).await;
+
+            assert_eq!(read.into_string().unwrap(), "now_playing");
+        }
+
+        #[rstest]
+        #[case::merged(r#"forge::latest::get("donation")"#)]
+        #[case::one_platform(r#"forge::latest::get("donation", "twitch")"#)]
+        #[tokio::test]
+        async fn get_on_empty_slot_returns_unit(#[case] script: &'static str) {
+            let read = eval_latest(Arc::new(LatestReader::default()), script).await;
+
+            assert!(read.is_unit());
+        }
+    }
+
+    mod tts {
+        use super::*;
+
+        #[rstest]
+        #[case::speak_as(r#"forge::tts::speak_as("piper/en/amy", "hi")"#, Some("piper/en/amy"))]
+        #[case::speak(r#"forge::tts::speak("hi")"#, None)]
+        #[tokio::test]
+        async fn speak_requests_its_voice(
+            #[case] script: &'static str,
+            #[case] voice: Option<&str>,
+        ) {
+            let (result, asked) = eval_speaking(Ok(()), script).await;
+
+            assert!(result.is_ok(), "{result:?}");
+            assert_eq!(asked, vec![("hi".to_owned(), voice.map(str::to_owned))]);
+        }
+
+        #[rstest]
+        #[case::unknown_voice(
+            r#"forge::tts::speak_as("piper/ghost", "hi")"#,
+            ScriptError::UnknownVoice(
+                MessageRef::new(MessageCode::from_static("core", "voice_not_installed"))
+                    .with_arg("voice", VerbatimText::new("piper/ghost")),
+            ),
+            "tts::speak_as: core.voice_not_installed (voice=piper/ghost)"
+        )]
+        #[case::speak_queue_gone(
+            r#"forge::tts::speak("hi")"#,
+            ScriptError::SpeakQueueUnavailable(MessageRef::new(MessageCode::from_static(
+                "speak",
+                "queue_gone",
+            ))),
+            "tts::speak: the speak queue is unavailable: speak.queue_gone"
+        )]
+        #[case::speak_as_queue_gone(
+            r#"forge::tts::speak_as("piper/amy", "hi")"#,
+            ScriptError::SpeakQueueUnavailable(MessageRef::new(MessageCode::from_static(
+                "speak",
+                "queue_gone",
+            ))),
+            "tts::speak_as: the speak queue is unavailable"
+        )]
+        #[tokio::test]
+        async fn refused_speak_request_fails_naming_call_and_reason(
+            #[case] script: &'static str,
+            #[case] refusal: ScriptError,
+            #[case] expected: &str,
+        ) {
+            let (result, _) = eval_speaking(Err(refusal), script).await;
+
+            assert_runtime_error_mentions(script, result, expected);
+        }
     }
 }

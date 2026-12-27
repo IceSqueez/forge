@@ -41,17 +41,26 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_storage_failure_reaches_the_script_verbatim() {
-        let error = ScriptError::from(StorageError::TypeMismatch {
+    fn type_mismatch() -> StorageError {
+        StorageError::TypeMismatch {
             name: "hits".to_owned(),
             actual: "string".to_owned(),
-        });
+        }
+    }
 
-        assert!(matches!(error, ScriptError::Storage(_)));
+    #[test]
+    fn storage_failure_becomes_storage_script_error() {
+        assert!(matches!(
+            ScriptError::from(type_mismatch()),
+            ScriptError::Storage(_)
+        ));
+    }
+
+    #[test]
+    fn storage_failure_reaches_script_verbatim() {
         assert_eq!(
-            error.to_string(),
-            "global 'hits' has type string, which this operation does not accept"
+            ScriptError::from(type_mismatch()).to_string(),
+            type_mismatch().to_string()
         );
     }
 }

@@ -178,6 +178,7 @@ fn domain_allowed(host: &str, allowed: &[String]) -> bool {
 mod tests {
     use super::*;
     use forge_net::InvalidRequest;
+    use rstest::rstest;
     use wiremock::matchers::any;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -218,409 +219,408 @@ mod tests {
         tokio::task::spawn_blocking(work).await.unwrap()
     }
 
-    #[test]
-    fn get_http_url_returns_https_required() {
-        let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
-        assert!(matches!(
-            client.get("http://example.com/path", &fresh_counter()),
-            Err(ScriptError::HttpsRequired)
-        ));
-    }
-
-    #[test]
-    fn get_unallowed_domain_returns_domain_not_allowed() {
-        let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
-        assert!(matches!(
-            client.get("https://other.com/", &fresh_counter()),
-            Err(ScriptError::HttpDomainNotAllowed)
-        ));
-    }
-
-    #[test]
-    fn empty_allowlist_denies_all_domains() {
-        let client = ScriptHttpClient::new(allowlisted(&[])).unwrap();
-        assert!(matches!(
-            client.get("https://example.com/", &fresh_counter()),
-            Err(ScriptError::HttpDomainNotAllowed)
-        ));
-    }
-
-    #[test]
-    fn wildcard_entry_allows_the_apex_and_subdomains_but_not_lookalikes() {
-        let client = ScriptHttpClient::new(allowlisted(&["*.Example.com"])).unwrap();
-        for (url, allowed) in [
-            ("https://example.com/", true),
-            ("https://api.EXAMPLE.com/", true),
-            ("https://a.b.example.com/", true),
-            ("https://badexample.com/", false),
-            ("https://example.com.evil.net/", false),
-        ] {
-            let outcome = validate_url(&client, url);
-            assert_eq!(
-                !matches!(outcome, Err(ScriptError::HttpDomainNotAllowed)),
-                allowed,
-                "{url}: {outcome:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_call_limit_refuses_at_the_maximum_and_admits_one_below_it() {
-        let config = Arc::new(ScriptHttpConfig {
-            max_calls_per_script: 3,
-            allowed_domains: vec!["example.com".into()],
-            ..ScriptHttpConfig::default()
-        });
-        let client = ScriptHttpClient::new(config).unwrap();
-        for (used, refused) in [(2, false), (3, true), (4, true)] {
-            let counter = Arc::new(AtomicU32::new(used));
-            let outcome = client.validate("https://example.com/", &counter);
-            assert_eq!(
-                matches!(outcome, Err(ScriptError::HttpRateLimitExceeded)),
-                refused,
-                "{used} used"
-            );
-        }
-    }
-
-    #[test]
-    fn a_refused_call_does_not_consume_a_call_slot() {
-        let config = Arc::new(ScriptHttpConfig {
-            max_calls_per_script: 1,
-            allowed_domains: vec!["example.com".into(), "10.0.0.1".into()],
-            ..ScriptHttpConfig::default()
-        });
-        let client = ScriptHttpClient::new(config).unwrap();
-        let counter = fresh_counter();
-        for url in [
-            "http://example.com/",
-            "https://other.com/",
-            "https://10.0.0.1/",
-            "https://user:pw@example.com/",
-            "not a url",
-        ] {
-            assert!(client.get(url, &counter).is_err(), "{url}");
-            assert_eq!(counter.load(Ordering::SeqCst), 0, "{url}");
-        }
-    }
-
-    #[test]
-    fn malformed_or_userinfo_urls_fail_with_a_text_that_omits_the_url() {
-        let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
-        for (url, reason) in [
-            ("not a url", InvalidRequest::MalformedUrl),
-            ("", InvalidRequest::MalformedUrl),
-            (
-                "https://user:hunter2@example.com/",
-                InvalidRequest::EmbeddedCredentials,
-            ),
-        ] {
-            match client.get(url, &fresh_counter()).err() {
-                Some(ScriptError::HttpNetwork(message)) => {
-                    assert_eq!(message, reason.to_string(), "{url}");
-                    assert!(!message.contains("hunter2"), "{message}");
-                }
-                other => panic!("{url}: expected a network error, got {other:?}"),
-            }
-        }
-    }
-
-    #[test]
-    fn imds_url_blocked_when_allow_local_false() {
-        let config = Arc::new(ScriptHttpConfig {
-            allowed_domains: vec!["169.254.169.254".into()],
-            allow_local: false,
-            ..ScriptHttpConfig::default()
-        });
-        let client = ScriptHttpClient::new(config).unwrap();
-        assert!(matches!(
-            client.get(
-                "https://169.254.169.254/latest/meta-data/",
-                &fresh_counter()
-            ),
-            Err(ScriptError::HttpPrivateAddress)
-        ));
-    }
-
-    #[test]
-    fn non_http_scheme_to_loopback_returns_https_required_even_with_allow_local() {
-        let client = ScriptHttpClient::new(allowlisted_local(&["localhost"])).unwrap();
-        assert!(matches!(
-            validate_url(&client, "ftp://localhost/file"),
-            Err(ScriptError::HttpsRequired)
-        ));
-    }
-
-    #[test]
-    fn plain_http_is_permitted_for_each_loopback_host_spelling_with_allow_local() {
-        for host in ["localhost", "127.0.0.1", "[::1]"] {
-            let client = ScriptHttpClient::new(allowlisted_local(&[host])).unwrap();
-            assert!(
-                validate_url(&client, &format!("http://{host}:8080/")).is_ok(),
-                "plain http to {host} must pass validation"
-            );
-        }
-    }
-
-    #[test]
-    fn plain_http_to_non_loopback_host_returns_https_required_with_allow_local() {
-        for host in ["10.0.0.1", "[::ffff:127.0.0.1]"] {
-            let client = ScriptHttpClient::new(allowlisted_local(&[host])).unwrap();
-            assert!(
-                matches!(
-                    validate_url(&client, &format!("http://{host}/")),
-                    Err(ScriptError::HttpsRequired)
-                ),
-                "plain http to {host} must require https"
-            );
-        }
-    }
-
-    #[test]
-    fn mapped_and_nat64_loopback_literals_are_blocked_when_allow_local_false() {
-        for host in ["[::ffff:7f00:1]", "[64:ff9b::7f00:1]"] {
-            let client = ScriptHttpClient::new(allowlisted(&[host])).unwrap();
-            assert!(
-                matches!(
-                    validate_url(&client, &format!("https://{host}/")),
-                    Err(ScriptError::HttpPrivateAddress)
-                ),
-                "{host}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_call_outside_any_async_runtime_is_a_network_error_that_keeps_the_slot() {
-        let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
-        let counter = fresh_counter();
-
-        let outcome = client.get("https://example.com/", &counter).err();
-
-        assert!(
-            matches!(&outcome, Some(ScriptError::HttpNetwork(message)) if message == NO_RUNTIME),
-            "{outcome:?}"
-        );
-        assert_eq!(counter.load(Ordering::SeqCst), 0);
-    }
-
-    #[tokio::test]
-    async fn https_localhost_is_blocked_at_resolution_when_allow_local_false() {
-        let outcome = in_blocking(|| {
-            let client = ScriptHttpClient::new(allowlisted(&["localhost"])).unwrap();
-            client.get("https://localhost:9/", &fresh_counter()).err()
-        })
-        .await;
-
-        assert!(
-            matches!(outcome, Some(ScriptError::HttpPrivateAddress)),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn get_localhost_name_over_plain_http_returns_200_with_allow_local() {
-        let server = answering(ResponseTemplate::new(200).set_body_string("hello")).await;
-        let url = format!("http://localhost:{}/test", server.address().port());
-
-        let result = in_blocking(move || {
-            let client = ScriptHttpClient::new(allowlisted_local(&["localhost"])).unwrap();
-            client.get(&url, &fresh_counter())
-        })
-        .await;
-
-        assert_eq!(result.unwrap().status, 200);
-    }
-
-    #[tokio::test]
-    async fn get_returns_status_body_headers_and_a_query_free_normalized_url() {
-        let server = answering(
-            ResponseTemplate::new(200)
-                .insert_header("x-trace", "t-1")
-                .set_body_string("hello"),
-        )
-        .await;
-        let host = server.address().ip().to_string();
-        let url = format!("{}/test?token=QUERY-SECRET", server.uri());
-        let config = allowlisted_local(&[host.as_str()]);
-
-        let response = in_blocking(move || {
+    async fn get_from(
+        config: Arc<ScriptHttpConfig>,
+        url: String,
+    ) -> Result<HttpResponse, ScriptError> {
+        in_blocking(move || {
             let client = ScriptHttpClient::new(config).unwrap();
             client.get(&url, &fresh_counter())
         })
         .await
-        .unwrap();
-
-        assert_eq!(
-            (
-                response.status,
-                response.body.as_str(),
-                response.truncated,
-                response.headers.get("x-trace").map(String::as_str),
-                response.url_normalized,
-            ),
-            (
-                200,
-                "hello",
-                false,
-                Some("t-1"),
-                format!("http://{host}/test")
-            )
-        );
     }
 
-    #[tokio::test]
-    async fn error_statuses_come_back_as_responses_and_redirects_are_not_followed() {
-        for (template, status, body) in [
-            (
-                ResponseTemplate::new(404).set_body_string("missing"),
-                404,
-                "missing",
-            ),
-            (
-                ResponseTemplate::new(503).set_body_string("down"),
-                503,
-                "down",
-            ),
-            (
+    fn local_server_config(server: &MockServer) -> Arc<ScriptHttpConfig> {
+        allowlisted_local(&[server.address().ip().to_string().as_str()])
+    }
+
+    mod policy {
+        use super::*;
+
+        #[test]
+        fn rejects_plain_http_url() {
+            let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
+            assert!(matches!(
+                client.get("http://example.com/path", &fresh_counter()),
+                Err(ScriptError::HttpsRequired)
+            ));
+        }
+
+        #[test]
+        fn rejects_domain_outside_allowlist() {
+            let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
+            assert!(matches!(
+                client.get("https://other.com/", &fresh_counter()),
+                Err(ScriptError::HttpDomainNotAllowed)
+            ));
+        }
+
+        #[test]
+        fn empty_allowlist_denies_all_domains() {
+            let client = ScriptHttpClient::new(allowlisted(&[])).unwrap();
+            assert!(matches!(
+                client.get("https://example.com/", &fresh_counter()),
+                Err(ScriptError::HttpDomainNotAllowed)
+            ));
+        }
+
+        #[rstest]
+        #[case::apex("https://example.com/")]
+        #[case::subdomain_in_other_case("https://api.EXAMPLE.com/")]
+        #[case::nested_subdomain("https://a.b.example.com/")]
+        fn wildcard_entry_allows_matching_host(#[case] url: &str) {
+            let client = ScriptHttpClient::new(allowlisted(&["*.Example.com"])).unwrap();
+            assert!(!matches!(
+                validate_url(&client, url),
+                Err(ScriptError::HttpDomainNotAllowed)
+            ));
+        }
+
+        #[rstest]
+        #[case::shared_suffix("https://badexample.com/")]
+        #[case::domain_as_prefix("https://example.com.evil.net/")]
+        fn wildcard_entry_refuses_lookalikes(#[case] url: &str) {
+            let client = ScriptHttpClient::new(allowlisted(&["*.Example.com"])).unwrap();
+            assert!(matches!(
+                validate_url(&client, url),
+                Err(ScriptError::HttpDomainNotAllowed)
+            ));
+        }
+
+        #[rstest]
+        #[case::one_below_maximum(2, false)]
+        #[case::at_maximum(3, true)]
+        #[case::past_maximum(4, true)]
+        fn call_limit_refuses_from_maximum_on(#[case] used: u32, #[case] refused: bool) {
+            let config = Arc::new(ScriptHttpConfig {
+                max_calls_per_script: 3,
+                allowed_domains: vec!["example.com".into()],
+                ..ScriptHttpConfig::default()
+            });
+            let client = ScriptHttpClient::new(config).unwrap();
+            let outcome = client.validate("https://example.com/", &Arc::new(AtomicU32::new(used)));
+            assert_eq!(
+                matches!(outcome, Err(ScriptError::HttpRateLimitExceeded)),
+                refused
+            );
+        }
+
+        #[rstest]
+        #[case::plain_http("http://example.com/")]
+        #[case::unlisted_domain("https://other.com/")]
+        #[case::private_address("https://10.0.0.1/")]
+        #[case::userinfo("https://user:pw@example.com/")]
+        #[case::malformed("not a url")]
+        fn refused_call_does_not_consume_call_slot(#[case] url: &str) {
+            let config = Arc::new(ScriptHttpConfig {
+                max_calls_per_script: 1,
+                allowed_domains: vec!["example.com".into(), "10.0.0.1".into()],
+                ..ScriptHttpConfig::default()
+            });
+            let client = ScriptHttpClient::new(config).unwrap();
+            let counter = fresh_counter();
+
+            assert!(client.get(url, &counter).is_err());
+            assert_eq!(counter.load(Ordering::SeqCst), 0);
+        }
+
+        #[rstest]
+        #[case::malformed("not a url", InvalidRequest::MalformedUrl)]
+        #[case::empty("", InvalidRequest::MalformedUrl)]
+        #[case::userinfo(
+            "https://user:hunter2@example.com/",
+            InvalidRequest::EmbeddedCredentials
+        )]
+        fn invalid_url_fails_with_text_that_omits_url(
+            #[case] url: &str,
+            #[case] reason: InvalidRequest,
+        ) {
+            let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
+            match client.get(url, &fresh_counter()).err() {
+                Some(ScriptError::HttpNetwork(message)) => {
+                    assert_eq!(message, reason.to_string());
+                }
+                other => panic!("expected a network error, got {other:?}"),
+            }
+        }
+
+        #[test]
+        fn imds_url_is_refused_as_private_address_without_allow_local() {
+            let client = ScriptHttpClient::new(allowlisted(&["169.254.169.254"])).unwrap();
+            assert!(matches!(
+                client.get(
+                    "https://169.254.169.254/latest/meta-data/",
+                    &fresh_counter()
+                ),
+                Err(ScriptError::HttpPrivateAddress)
+            ));
+        }
+
+        #[test]
+        fn non_http_scheme_to_loopback_requires_https_even_with_allow_local() {
+            let client = ScriptHttpClient::new(allowlisted_local(&["localhost"])).unwrap();
+            assert!(matches!(
+                validate_url(&client, "ftp://localhost/file"),
+                Err(ScriptError::HttpsRequired)
+            ));
+        }
+
+        #[rstest]
+        #[case::name("localhost")]
+        #[case::ipv4("127.0.0.1")]
+        #[case::ipv6("[::1]")]
+        fn plain_http_to_loopback_is_permitted_with_allow_local(#[case] host: &str) {
+            let client = ScriptHttpClient::new(allowlisted_local(&[host])).unwrap();
+            assert!(validate_url(&client, &format!("http://{host}:8080/")).is_ok());
+        }
+
+        #[rstest]
+        #[case::private_ipv4("10.0.0.1")]
+        #[case::mapped_loopback("[::ffff:127.0.0.1]")]
+        fn plain_http_to_non_loopback_host_requires_https_with_allow_local(#[case] host: &str) {
+            let client = ScriptHttpClient::new(allowlisted_local(&[host])).unwrap();
+            assert!(matches!(
+                validate_url(&client, &format!("http://{host}/")),
+                Err(ScriptError::HttpsRequired)
+            ));
+        }
+    }
+
+    mod send {
+        use super::*;
+
+        #[test]
+        fn call_outside_any_async_runtime_fails_as_network_error() {
+            let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
+
+            let outcome = client.get("https://example.com/", &fresh_counter()).err();
+
+            assert!(
+                matches!(&outcome, Some(ScriptError::HttpNetwork(message)) if message == NO_RUNTIME),
+                "{outcome:?}"
+            );
+        }
+
+        #[test]
+        fn call_outside_any_async_runtime_keeps_call_slot() {
+            let client = ScriptHttpClient::new(allowlisted(&["example.com"])).unwrap();
+            let counter = fresh_counter();
+
+            assert!(client.get("https://example.com/", &counter).is_err());
+            assert_eq!(counter.load(Ordering::SeqCst), 0);
+        }
+
+        #[tokio::test]
+        async fn https_localhost_is_refused_at_resolution_without_allow_local() {
+            let outcome = get_from(
+                allowlisted(&["localhost"]),
+                "https://localhost:9/".to_owned(),
+            )
+            .await
+            .err();
+
+            assert!(
+                matches!(outcome, Some(ScriptError::HttpPrivateAddress)),
+                "{outcome:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn localhost_name_over_plain_http_is_reached_with_allow_local() {
+            let server = answering(ResponseTemplate::new(200).set_body_string("hello")).await;
+            let url = format!("http://localhost:{}/test", server.address().port());
+
+            let result = get_from(allowlisted_local(&["localhost"]), url).await;
+
+            assert_eq!(result.unwrap().status, 200);
+        }
+
+        #[tokio::test]
+        async fn get_returns_status_body_and_headers() {
+            let server = answering(
+                ResponseTemplate::new(200)
+                    .insert_header("x-trace", "t-1")
+                    .set_body_string("hello"),
+            )
+            .await;
+
+            let response = get_from(
+                local_server_config(&server),
+                format!("{}/test", server.uri()),
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(
+                (
+                    response.status,
+                    response.body.as_str(),
+                    response.truncated,
+                    response.headers.get("x-trace").map(String::as_str),
+                ),
+                (200, "hello", false, Some("t-1"))
+            );
+        }
+
+        #[tokio::test]
+        async fn get_reports_query_free_normalized_url() {
+            let server = answering(ResponseTemplate::new(200)).await;
+            let host = server.address().ip().to_string();
+
+            let response = get_from(
+                local_server_config(&server),
+                format!("{}/test?token=QUERY-SECRET", server.uri()),
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(response.url_normalized, format!("http://{host}/test"));
+        }
+
+        #[rstest]
+        #[case::not_found(404, "missing")]
+        #[case::unavailable(503, "down")]
+        #[tokio::test]
+        async fn error_status_comes_back_as_response(#[case] status: u16, #[case] body: &str) {
+            let server = answering(ResponseTemplate::new(status).set_body_string(body)).await;
+
+            let response = get_from(local_server_config(&server), format!("{}/x", server.uri()))
+                .await
+                .unwrap();
+
+            assert_eq!((response.status, response.body.as_str()), (status, body));
+        }
+
+        #[tokio::test]
+        async fn redirect_is_not_followed() {
+            let server = answering(
                 ResponseTemplate::new(302)
                     .insert_header("location", "/elsewhere")
                     .set_body_string("moved"),
-                302,
-                "moved",
-            ),
-        ] {
-            let server = answering(template).await;
-            let host = server.address().ip().to_string();
-            let url = format!("{}/x", server.uri());
-            let config = allowlisted_local(&[host.as_str()]);
+            )
+            .await;
+
+            let response = get_from(local_server_config(&server), format!("{}/x", server.uri()))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (
+                    response.status,
+                    server.received_requests().await.unwrap().len()
+                ),
+                (302, 1)
+            );
+        }
+
+        #[tokio::test]
+        async fn post_sends_body_without_content_type() {
+            let server = answering(ResponseTemplate::new(201)).await;
+            let url = format!("{}/p", server.uri());
+            let config = local_server_config(&server);
 
             let response = in_blocking(move || {
                 let client = ScriptHttpClient::new(config).unwrap();
-                client.get(&url, &fresh_counter())
+                client.post(&url, "payload-7", &fresh_counter())
             })
             .await
             .unwrap();
 
-            assert_eq!((response.status, response.body.as_str()), (status, body));
-            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+            let seen = server.received_requests().await.unwrap();
+            assert_eq!(
+                (
+                    response.status,
+                    seen[0].body.as_slice(),
+                    seen[0].headers.get("content-type").is_some()
+                ),
+                (201, &b"payload-7"[..], false)
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn post_sends_the_body_without_a_content_type() {
-        let server = answering(ResponseTemplate::new(201)).await;
-        let host = server.address().ip().to_string();
-        let url = format!("{}/p", server.uri());
-        let config = allowlisted_local(&[host.as_str()]);
+        #[tokio::test]
+        async fn sent_call_consumes_slot_even_when_transport_fails() {
+            const NEVER_LISTENING_PORT: u16 = 1;
+            let config = Arc::new(ScriptHttpConfig {
+                allowed_domains: vec!["127.0.0.1".into()],
+                allow_local: true,
+                max_calls_per_script: 1,
+                ..ScriptHttpConfig::default()
+            });
 
-        let response = in_blocking(move || {
-            let client = ScriptHttpClient::new(config).unwrap();
-            client.post(&url, "payload-7", &fresh_counter())
-        })
-        .await
-        .unwrap();
+            let (first, second) = in_blocking(move || {
+                let client = ScriptHttpClient::new(config).unwrap();
+                let counter = fresh_counter();
+                let url = format!("http://127.0.0.1:{NEVER_LISTENING_PORT}/");
+                (
+                    client.get(&url, &counter).err(),
+                    client.get(&url, &counter).err(),
+                )
+            })
+            .await;
 
-        let seen = server.received_requests().await.unwrap();
-        assert_eq!(
-            (
-                response.status,
-                seen[0].body.as_slice(),
-                seen[0].headers.get("content-type").is_some()
-            ),
-            (201, &b"payload-7"[..], false)
-        );
-    }
+            assert!(
+                matches!(
+                    (&first, &second),
+                    (
+                        Some(ScriptError::HttpNetwork(_)),
+                        Some(ScriptError::HttpRateLimitExceeded)
+                    )
+                ),
+                "{first:?} then {second:?}"
+            );
+        }
 
-    #[tokio::test]
-    async fn a_sent_call_consumes_a_slot_even_when_the_transport_fails() {
-        const NEVER_LISTENING_PORT: u16 = 1;
-        let config = Arc::new(ScriptHttpConfig {
-            allowed_domains: vec!["127.0.0.1".into()],
-            allow_local: true,
-            max_calls_per_script: 1,
-            ..ScriptHttpConfig::default()
-        });
+        #[tokio::test]
+        async fn response_that_outlasts_timeout_fails_as_timeout() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                let mut held = Vec::new();
+                while let Ok((stream, _)) = listener.accept().await {
+                    held.push(stream);
+                }
+            });
+            let config = Arc::new(ScriptHttpConfig {
+                allowed_domains: vec!["127.0.0.1".into()],
+                allow_local: true,
+                timeout_ms: 200,
+                ..ScriptHttpConfig::default()
+            });
 
-        let (first, second) = in_blocking(move || {
-            let client = ScriptHttpClient::new(config).unwrap();
-            let counter = fresh_counter();
-            let url = format!("http://127.0.0.1:{NEVER_LISTENING_PORT}/");
-            (
-                client.get(&url, &counter).err(),
-                client.get(&url, &counter).err(),
-            )
-        })
-        .await;
+            let outcome = get_from(config, format!("http://127.0.0.1:{port}/"))
+                .await
+                .err();
 
-        assert!(
-            matches!(first, Some(ScriptError::HttpNetwork(_))),
-            "{first:?}"
-        );
-        assert!(
-            matches!(second, Some(ScriptError::HttpRateLimitExceeded)),
-            "{second:?}"
-        );
-    }
+            assert!(
+                matches!(outcome, Some(ScriptError::HttpTimeout)),
+                "{outcome:?}"
+            );
+        }
 
-    #[tokio::test]
-    async fn a_response_that_outlasts_the_timeout_is_a_timeout() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            let mut held = Vec::new();
-            while let Ok((stream, _)) = listener.accept().await {
-                held.push(stream);
-            }
-        });
-        let config = Arc::new(ScriptHttpConfig {
-            allowed_domains: vec!["127.0.0.1".into()],
-            allow_local: true,
-            timeout_ms: 200,
-            ..ScriptHttpConfig::default()
-        });
-
-        let outcome = in_blocking(move || {
-            let client = ScriptHttpClient::new(config).unwrap();
-            client
-                .get(&format!("http://127.0.0.1:{port}/"), &fresh_counter())
-                .err()
-        })
-        .await;
-
-        assert!(
-            matches!(outcome, Some(ScriptError::HttpTimeout)),
-            "{outcome:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn response_is_truncated_only_past_the_configured_cap() {
-        for (length, truncated) in [(1024, false), (1025, true), (2048, true)] {
+        #[rstest]
+        #[case::at_cap(1024, false)]
+        #[case::one_past_cap(1025, true)]
+        #[case::far_past_cap(2048, true)]
+        #[tokio::test]
+        async fn response_is_truncated_only_past_configured_cap(
+            #[case] length: usize,
+            #[case] truncated: bool,
+        ) {
             let server =
                 answering(ResponseTemplate::new(200).set_body_string("x".repeat(length))).await;
-            let host = server.address().ip().to_string();
             let config = Arc::new(ScriptHttpConfig {
-                allowed_domains: vec![host],
+                allowed_domains: vec![server.address().ip().to_string()],
                 allow_local: true,
                 max_response_bytes: 1024,
                 timeout_ms: 30_000,
                 ..ScriptHttpConfig::default()
             });
-            let url = format!("{}/big", server.uri());
 
-            let response = in_blocking(move || {
-                let client = ScriptHttpClient::new(config).unwrap();
-                client.get(&url, &fresh_counter())
-            })
-            .await
-            .unwrap();
+            let response = get_from(config, format!("{}/big", server.uri()))
+                .await
+                .unwrap();
 
-            assert_eq!(
-                (response.truncated, response.body.len()),
-                (truncated, 1024),
-                "{length}"
-            );
+            assert_eq!((response.truncated, response.body.len()), (truncated, 1024));
         }
     }
 }

@@ -22,12 +22,12 @@ fn survives_on_worker_stack(script: String) {
 }
 
 #[test]
-fn a_long_chain_of_shadowed_constants_does_not_abort_the_process() {
+fn long_chain_of_shadowed_constants_does_not_abort_process() {
     let chain = "const a = [[[[a]]]]; ".repeat(SHADOWED_CONSTANTS);
     survives_on_worker_stack(format!("const a = 0; {chain}0"));
 }
 
 #[test]
-fn nesting_results_through_the_full_call_depth_does_not_abort_the_process() {
+fn nesting_results_through_full_call_depth_does_not_abort_process() {
     survives_on_worker_stack("fn r(n) { if n == 0 { 0 } else { [r(n - 1)] } } r(60)".to_owned());
 }

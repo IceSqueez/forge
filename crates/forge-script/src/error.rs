@@ -103,6 +103,7 @@ impl ScriptError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn timeout_display_carries_numeric_fields() {
@@ -123,28 +124,25 @@ mod tests {
         );
     }
 
-    #[test]
-    fn error_type_maps_each_failure_kind() {
-        for (err, kind) in [
-            (ScriptError::Compile { reason: "x".into() }, "syntax"),
-            (ScriptError::Runtime { reason: "x".into() }, "runtime"),
-            (
-                ScriptError::Timeout {
-                    elapsed_ms: 1,
-                    limit_ms: 1,
-                },
-                "timeout",
-            ),
-            (ScriptError::OperationLimit { ops: 1 }, "ops_exceeded"),
-            (
-                ScriptError::ConditionNotBoolean {
-                    expr: "1".into(),
-                    got: "i64".into(),
-                },
-                "runtime",
-            ),
-        ] {
-            assert_eq!(err.error_type(), kind, "{err}");
-        }
+    #[rstest]
+    #[case::compile(ScriptError::Compile { reason: "x".into() }, "syntax")]
+    #[case::runtime(ScriptError::Runtime { reason: "x".into() }, "runtime")]
+    #[case::timeout(
+        ScriptError::Timeout {
+            elapsed_ms: 1,
+            limit_ms: 1,
+        },
+        "timeout"
+    )]
+    #[case::operation_limit(ScriptError::OperationLimit { ops: 1 }, "ops_exceeded")]
+    #[case::condition_not_boolean(
+        ScriptError::ConditionNotBoolean {
+            expr: "1".into(),
+            got: "i64".into(),
+        },
+        "runtime"
+    )]
+    fn error_type_labels_failure_kind(#[case] err: ScriptError, #[case] kind: &str) {
+        assert_eq!(err.error_type(), kind);
     }
 }

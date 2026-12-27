@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_catalog_entry_is_callable_at_its_arity_on_an_engine_without_dependencies() {
+    async fn every_catalog_entry_is_callable_at_its_arity_on_engine_without_dependencies() {
         let unresolved = tokio::task::spawn_blocking(|| {
             let engine = Engine::new(crate::EngineSetup {
                 config: EngineConfig {
@@ -323,31 +323,38 @@ mod tests {
         assert!(unresolved.is_empty(), "unresolved calls: {unresolved:?}");
     }
 
-    #[test]
-    fn root_functions_and_namespaces_are_engine_bound_names() {
-        for name in [
-            "log", "warn", "error", "sleep", "chat", "globals", "tts", "time", "http", "latest",
-            "schedule",
-        ] {
-            assert!(is_engine_bound_name(name), "{name}");
-        }
-    }
+    mod is_engine_bound_name {
+        use super::*;
+        use rstest::rstest;
 
-    #[test]
-    fn namespaced_function_names_and_other_identifiers_are_not_engine_bound() {
-        for name in [
-            "send",
-            "get",
-            "after",
-            "speak",
-            "now",
-            "forge",
-            "",
-            "Log",
-            "chats",
-            "chat::send",
-        ] {
-            assert!(!is_engine_bound_name(name), "{name}");
+        #[rstest]
+        fn accepts_root_function_or_namespace(
+            #[values(
+                "log", "warn", "error", "sleep", "chat", "globals", "tts", "time", "http",
+                "latest", "schedule"
+            )]
+            name: &str,
+        ) {
+            assert!(is_engine_bound_name(name));
+        }
+
+        #[rstest]
+        fn rejects_namespaced_function_or_other_identifier(
+            #[values(
+                "send",
+                "get",
+                "after",
+                "speak",
+                "now",
+                "forge",
+                "",
+                "Log",
+                "chats",
+                "chat::send"
+            )]
+            name: &str,
+        ) {
+            assert!(!is_engine_bound_name(name));
         }
     }
 }

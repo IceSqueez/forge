@@ -105,6 +105,7 @@ mod tests {
     use super::*;
     use crate::engine::{Engine, EngineConfig};
     use forge_types::Variant;
+    use rstest::rstest;
     use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
 
     fn at(year: i32, nanos: u32, offset: (i8, i8, i8)) -> OffsetDateTime {
@@ -134,6 +135,10 @@ mod tests {
             scope.push_dynamic(*name, variant_to_dynamic(value.clone()));
         }
         engine().eval_script_with_scope_as_variant(body, &mut scope)
+    }
+
+    fn moment() -> OffsetDateTime {
+        at(2026, 500_000_000, (-5, -30, 0))
     }
 
     fn text(value: &str) -> Variant {
@@ -169,212 +174,173 @@ mod tests {
         rhai::Dynamic::from(entries)
     }
 
-    #[test]
-    fn variant_to_dynamic_maps_each_variant_to_expected_rhai_type() {
-        let int_d = variant_to_dynamic(Variant::Int(42));
-        assert_eq!(int_d.cast::<i64>(), 42);
-
-        let float_d = variant_to_dynamic(Variant::Float(2.5));
-        assert!((float_d.cast::<f64>() - 2.5).abs() < f64::EPSILON);
-
-        let bool_d = variant_to_dynamic(Variant::Bool(true));
-        assert!(bool_d.cast::<bool>());
-
-        let str_d = variant_to_dynamic(Variant::String("hello".to_owned()));
-        assert_eq!(str_d.cast::<rhai::ImmutableString>().as_str(), "hello");
-
-        let dt = at(2026, 0, (0, 0, 0));
-        let dt_d = variant_to_dynamic(Variant::Datetime(dt));
-        assert_eq!(dt_d.cast::<OffsetDateTime>(), dt);
-
-        let arr_d = variant_to_dynamic(Variant::Array(vec![Variant::Int(1), Variant::Int(2)]));
-        let arr = arr_d.cast::<rhai::Array>();
-        assert_eq!(arr.len(), 2);
-        assert_eq!(arr[0].clone().cast::<i64>(), 1);
-
-        let obj_d = variant_to_dynamic(object(&[("key", Variant::Int(99))]));
-        let map = obj_d.cast::<rhai::Map>();
-        assert_eq!(map.get("key").unwrap().clone().cast::<i64>(), 99);
-    }
-
-    #[test]
-    fn every_variant_type_survives_a_trip_through_a_script_unchanged() {
-        let dt = at(2026, 500_000_000, (-5, -30, 0));
-        for value in [
-            Variant::Int(-7),
-            Variant::Float(2.5),
-            Variant::Bool(false),
-            text(""),
-            text("привіт"),
-            Variant::Datetime(dt),
-            Variant::Array(vec![]),
-            object(&[]),
-            Variant::Array(vec![
-                Variant::Int(1),
-                Variant::Datetime(dt),
-                Variant::Array(vec![Variant::Array(vec![]), text("deep")]),
-                object(&[("k", Variant::Bool(true))]),
-            ]),
-            object(&[
-                ("when", Variant::Datetime(dt)),
-                (
-                    "list",
-                    Variant::Array(vec![Variant::Float(0.5), object(&[])]),
-                ),
-                ("inner", object(&[("n", Variant::Int(3))])),
-            ]),
-        ] {
-            let back = eval_with(&[("value", value.clone())], "let copy = value; copy").unwrap();
-            assert_eq!(back, Some(value.clone()), "{value:?}");
-        }
-    }
-
-    #[test]
-    fn values_a_script_builds_convert_to_the_matching_variant() {
-        for (body, expected) in [
-            ("[]", Variant::Array(vec![])),
-            ("#{}", object(&[])),
-            ("'x'", text("x")),
-            (
-                r#"[1, 2.5, true, "s", 'c', [[]]]"#,
-                Variant::Array(vec![
-                    Variant::Int(1),
-                    Variant::Float(2.5),
-                    Variant::Bool(true),
-                    text("s"),
-                    text("c"),
-                    Variant::Array(vec![Variant::Array(vec![])]),
-                ]),
-            ),
-            (
-                r#"#{name: "ana", tags: ["a"], meta: #{level: 2}}"#,
-                object(&[
-                    ("name", text("ana")),
-                    ("tags", Variant::Array(vec![text("a")])),
-                    ("meta", object(&[("level", Variant::Int(2))])),
-                ]),
-            ),
-        ] {
-            assert_eq!(eval_with(&[], body).unwrap(), Some(expected), "{body}");
-        }
-    }
-
-    #[test]
-    fn a_datetime_renders_in_a_script_as_the_same_text_every_other_renderer_uses() {
-        for (value, expected) in [
-            (at(2026, 0, (0, 0, 0)), "2026-03-05T14:07:09Z"),
-            (at(2026, 0, (-5, -30, 0)), "2026-03-05T14:07:09-05:30"),
-            (at(2026, 500_000_000, (0, 0, 0)), "2026-03-05T14:07:09.5Z"),
-            (at(-1, 0, (0, 0, 0)), "-0001-03-05 14:07:09.0 +00:00:00"),
-        ] {
-            for body in ["value.to_string()", "`${value}`"] {
-                let rendered = eval_with(&[("value", Variant::Datetime(value))], body).unwrap();
-                assert_eq!(rendered, Some(text(expected)), "{body} for {value:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_datetime_reports_its_script_type_as_datetime() {
-        let dt = Variant::Datetime(at(2026, 0, (0, 0, 0)));
-
+    #[rstest]
+    #[case::int(Variant::Int(42), "i64")]
+    #[case::float(Variant::Float(2.5), "f64")]
+    #[case::bool(Variant::Bool(true), "bool")]
+    #[case::string(text("hello"), "string")]
+    #[case::datetime(Variant::Datetime(moment()), "datetime")]
+    #[case::array(Variant::Array(vec![Variant::Int(1)]), "array")]
+    #[case::object(object(&[("key", Variant::Int(99))]), "map")]
+    fn variant_reaches_script_as_its_rhai_type(#[case] value: Variant, #[case] type_name: &str) {
         assert_eq!(
-            eval_with(&[("value", dt)], "type_of(value)").unwrap(),
-            Some(text("datetime"))
+            eval_with(&[("value", value)], "type_of(value)").unwrap(),
+            Some(text(type_name))
         );
     }
 
-    #[test]
-    fn datetimes_compare_by_instant_in_scripts() {
-        let earlier = Variant::Datetime(at(2026, 0, (0, 0, 0)));
-        let later = Variant::Datetime(at(2026, 1, (0, 0, 0)));
-        let earlier_elsewhere = Variant::Datetime(
-            at(2026, 0, (0, 0, 0)).to_offset(UtcOffset::from_hms(3, 0, 0).unwrap()),
-        );
+    #[rstest]
+    #[case::int(Variant::Int(-7))]
+    #[case::float(Variant::Float(2.5))]
+    #[case::bool(Variant::Bool(false))]
+    #[case::empty_string(text(""))]
+    #[case::unicode_string(text("привіт"))]
+    #[case::datetime(Variant::Datetime(moment()))]
+    #[case::empty_array(Variant::Array(vec![]))]
+    #[case::empty_object(object(&[]))]
+    #[case::nested_array(Variant::Array(vec![
+        Variant::Int(1),
+        Variant::Datetime(moment()),
+        Variant::Array(vec![Variant::Array(vec![]), text("deep")]),
+        object(&[("k", Variant::Bool(true))]),
+    ]))]
+    #[case::nested_object(object(&[
+        ("when", Variant::Datetime(moment())),
+        ("list", Variant::Array(vec![Variant::Float(0.5), object(&[])])),
+        ("inner", object(&[("n", Variant::Int(3))])),
+    ]))]
+    fn variant_survives_trip_through_script_unchanged(#[case] value: Variant) {
+        let back = eval_with(&[("value", value.clone())], "let copy = value; copy").unwrap();
+        assert_eq!(back, Some(value));
+    }
+
+    #[rstest]
+    #[case::empty_array("[]", Variant::Array(vec![]))]
+    #[case::empty_map("#{}", object(&[]))]
+    #[case::char("'x'", text("x"))]
+    #[case::mixed_array(
+        r#"[1, 2.5, true, "s", 'c', [[]]]"#,
+        Variant::Array(vec![
+            Variant::Int(1),
+            Variant::Float(2.5),
+            Variant::Bool(true),
+            text("s"),
+            text("c"),
+            Variant::Array(vec![Variant::Array(vec![])]),
+        ])
+    )]
+    #[case::nested_map(
+        r#"#{name: "ana", tags: ["a"], meta: #{level: 2}}"#,
+        object(&[
+            ("name", text("ana")),
+            ("tags", Variant::Array(vec![text("a")])),
+            ("meta", object(&[("level", Variant::Int(2))])),
+        ])
+    )]
+    fn value_script_builds_converts_to_matching_variant(
+        #[case] body: &str,
+        #[case] expected: Variant,
+    ) {
+        assert_eq!(eval_with(&[], body).unwrap(), Some(expected));
+    }
+
+    #[rstest]
+    #[case::utc(at(2026, 0, (0, 0, 0)), "2026-03-05T14:07:09Z")]
+    #[case::offset(at(2026, 0, (-5, -30, 0)), "2026-03-05T14:07:09-05:30")]
+    #[case::fraction(at(2026, 500_000_000, (0, 0, 0)), "2026-03-05T14:07:09.5Z")]
+    #[case::negative_year(at(-1, 0, (0, 0, 0)), "-0001-03-05 14:07:09.0 +00:00:00")]
+    fn datetime_renders_in_script_as_same_text_every_other_renderer_uses(
+        #[case] value: OffsetDateTime,
+        #[case] expected: &str,
+        #[values("value.to_string()", "`${value}`")] body: &str,
+    ) {
+        let rendered = eval_with(&[("value", Variant::Datetime(value))], body).unwrap();
+        assert_eq!(rendered, Some(text(expected)));
+    }
+
+    #[rstest]
+    #[case::less_than_holds("a < b", true)]
+    #[case::less_than_fails("b < a", false)]
+    #[case::at_most_holds_for_earlier("a <= b", true)]
+    #[case::at_most_holds_for_same("a <= a", true)]
+    #[case::at_most_fails("b <= a", false)]
+    #[case::greater_than_holds("b > a", true)]
+    #[case::greater_than_fails("a > b", false)]
+    #[case::at_least_holds_for_later("b >= a", true)]
+    #[case::at_least_holds_for_same("a >= a", true)]
+    #[case::at_least_fails("a >= b", false)]
+    #[case::equal_across_offsets("a == a_shifted", true)]
+    #[case::equal_fails("a == b", false)]
+    #[case::not_equal_holds("a != b", true)]
+    #[case::not_equal_fails_across_offsets("a != a_shifted", false)]
+    fn datetimes_compare_by_instant_in_scripts(#[case] body: &str, #[case] expected: bool) {
         let bindings = [
-            ("a", earlier),
-            ("b", later),
-            ("a_shifted", earlier_elsewhere),
+            ("a", Variant::Datetime(at(2026, 0, (0, 0, 0)))),
+            ("b", Variant::Datetime(at(2026, 1, (0, 0, 0)))),
+            (
+                "a_shifted",
+                Variant::Datetime(
+                    at(2026, 0, (0, 0, 0)).to_offset(UtcOffset::from_hms(3, 0, 0).unwrap()),
+                ),
+            ),
         ];
-        for (body, expected) in [
-            ("a < b", true),
-            ("b < a", false),
-            ("a <= b", true),
-            ("a <= a", true),
-            ("b <= a", false),
-            ("b > a", true),
-            ("a > b", false),
-            ("b >= a", true),
-            ("a >= a", true),
-            ("a >= b", false),
-            ("a == a_shifted", true),
-            ("a == b", false),
-            ("a != b", true),
-            ("a != a_shifted", false),
-        ] {
-            assert_eq!(
-                eval_with(&bindings, body).unwrap(),
-                Some(Variant::Bool(expected)),
-                "{body}"
-            );
+        assert_eq!(
+            eval_with(&bindings, body).unwrap(),
+            Some(Variant::Bool(expected))
+        );
+    }
+
+    mod dynamic_to_variant {
+        use super::*;
+
+        #[rstest]
+        #[case::depth(nested_arrays(VARIANT_MAX_DEPTH))]
+        #[case::array_length(array_of(VARIANT_MAX_COLLECTION_LEN))]
+        #[case::map_keys(map_of(VARIANT_MAX_COLLECTION_LEN))]
+        fn accepts_value_sitting_exactly_on_limit(#[case] value: rhai::Dynamic) {
+            assert!(dynamic_to_variant(value).is_ok());
+        }
+
+        #[rstest]
+        #[case::unit(rhai::Dynamic::UNIT)]
+        #[case::nan(rhai::Dynamic::from(f64::NAN))]
+        #[case::unit_inside_array(rhai::Dynamic::from(vec![
+            rhai::Dynamic::from(1_i64),
+            rhai::Dynamic::UNIT,
+        ]))]
+        #[case::depth(nested_arrays(VARIANT_MAX_DEPTH + 1))]
+        #[case::array_length(array_of(VARIANT_MAX_COLLECTION_LEN + 1))]
+        #[case::map_keys(map_of(VARIANT_MAX_COLLECTION_LEN + 1))]
+        fn rejects_value_it_cannot_store(#[case] value: rhai::Dynamic) {
+            assert!(dynamic_to_variant(value).is_err());
         }
     }
 
-    #[test]
-    fn dynamic_to_variant_accepts_values_sitting_exactly_on_the_depth_and_size_limits() {
-        for (label, value) in [
-            ("depth", nested_arrays(VARIANT_MAX_DEPTH)),
-            ("array length", array_of(VARIANT_MAX_COLLECTION_LEN)),
-            ("map keys", map_of(VARIANT_MAX_COLLECTION_LEN)),
-        ] {
-            let converted = dynamic_to_variant(value);
-            assert!(converted.is_ok(), "{label}: {converted:?}");
-        }
-    }
-
-    #[test]
-    fn dynamic_to_variant_rejects_values_it_cannot_store() {
-        for (label, value) in [
-            ("unit", rhai::Dynamic::UNIT),
-            ("NaN", rhai::Dynamic::from(f64::NAN)),
-            (
-                "unit inside an array",
-                rhai::Dynamic::from(vec![rhai::Dynamic::from(1_i64), rhai::Dynamic::UNIT]),
-            ),
-            ("depth", nested_arrays(VARIANT_MAX_DEPTH + 1)),
-            ("array length", array_of(VARIANT_MAX_COLLECTION_LEN + 1)),
-            ("map keys", map_of(VARIANT_MAX_COLLECTION_LEN + 1)),
-        ] {
-            let converted = dynamic_to_variant(value);
-            assert!(converted.is_err(), "{label}: {converted:?}");
-        }
-    }
-
-    #[test]
-    fn a_refused_conversion_reads_as_the_script_author_has_always_seen_it() {
-        for (error, expected) in [
-            (
-                ScriptError::NestedTooDeep,
-                format!("value nested deeper than {VARIANT_MAX_DEPTH} levels cannot be stored"),
-            ),
-            (
-                ScriptError::NonFiniteFloat("float is not finite".to_owned()),
-                "float is not finite".to_owned(),
-            ),
-            (
-                ScriptError::UnsupportedType("Fn".to_owned()),
-                "unsupported rhai type for Variant conversion: Fn".to_owned(),
-            ),
-            (
-                ScriptError::ArrayTooLong,
-                format!("array with more than {VARIANT_MAX_COLLECTION_LEN} items cannot be stored"),
-            ),
-            (
-                ScriptError::MapTooLong,
-                format!("map with more than {VARIANT_MAX_COLLECTION_LEN} keys cannot be stored"),
-            ),
-        ] {
-            assert_eq!(error.to_string(), expected);
-        }
+    #[rstest]
+    #[case::nested_too_deep(
+        ScriptError::NestedTooDeep,
+        format!("value nested deeper than {VARIANT_MAX_DEPTH} levels cannot be stored")
+    )]
+    #[case::non_finite_float(
+        ScriptError::NonFiniteFloat("float is not finite".to_owned()),
+        "float is not finite".to_owned()
+    )]
+    #[case::unsupported_type(
+        ScriptError::UnsupportedType("Fn".to_owned()),
+        "unsupported rhai type for Variant conversion: Fn".to_owned()
+    )]
+    #[case::array_too_long(
+        ScriptError::ArrayTooLong,
+        format!("array with more than {VARIANT_MAX_COLLECTION_LEN} items cannot be stored")
+    )]
+    #[case::map_too_long(
+        ScriptError::MapTooLong,
+        format!("map with more than {VARIANT_MAX_COLLECTION_LEN} keys cannot be stored")
+    )]
+    fn refused_conversion_message_names_refused_limit(
+        #[case] error: ScriptError,
+        #[case] expected: String,
+    ) {
+        assert_eq!(error.to_string(), expected);
     }
 }

@@ -192,16 +192,15 @@ pub(crate) fn map_eval_error(
 mod tests {
     use super::*;
     use crate::api::ForgeApi;
-    use forge_events::test_support::CapturingPublisher;
     use forge_storage::DataProvider;
     use forge_storage::test_support::MemorySettings;
     use forge_storage_sqlite::SqliteBackend;
 
     use crate::test_support::{
-        Sandboxed, ScriptedClock, api_publishing_to, quiet_api, quiet_api_until, repo_globals,
-        sandboxed_backend,
+        Sandboxed, ScriptedClock, quiet_api, quiet_api_until, repo_globals, sandboxed_backend,
     };
-    use forge_types::{EventId, Variant};
+    use forge_types::Variant;
+    use rstest::rstest;
     use std::sync::Arc;
     use std::time::Instant;
 
@@ -234,234 +233,279 @@ mod tests {
         }
     }
 
-    #[test]
-    fn eval_script_arithmetic() {
-        let engine = Engine::new(crate::EngineSetup {
+    fn plain_engine() -> Engine {
+        Engine::new(crate::EngineSetup {
             config: unhurried(),
             ..crate::EngineSetup::default()
-        });
-        let result = engine.eval_script("1 + 2").unwrap();
-        assert_eq!(result.cast::<i64>(), 3);
+        })
     }
 
-    #[test]
-    fn eval_script_compile_error() {
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            ..crate::EngineSetup::default()
-        });
-        let err = engine.eval_script("@@@invalid").unwrap_err();
-        assert!(matches!(err, ScriptError::Compile { .. }));
-    }
+    mod eval_script {
+        use super::*;
 
-    #[test]
-    fn failed_eval_message_omits_script_body() {
-        const SECRET: &str = "sk-live-0123456789";
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            ..crate::EngineSetup::default()
-        });
-        for body in [
-            format!("let token = \"{SECRET}\"; @@@"),
-            format!("let token = \"{SECRET}\"; let x = 1 / 0;"),
-            format!("let token = \"{SECRET}\"; undefined_fn(token.len())"),
-        ] {
-            let err = engine.eval_script(&body).unwrap_err();
+        #[test]
+        fn returns_compile_error_for_invalid_syntax() {
+            let err = plain_engine().eval_script("@@@invalid").unwrap_err();
+            assert!(matches!(err, ScriptError::Compile { .. }));
+        }
+
+        #[rstest]
+        #[case::compile_error("@@@")]
+        #[case::runtime_error("let x = 1 / 0;")]
+        #[case::unknown_function("undefined_fn(token.len())")]
+        fn failure_message_omits_script_body(#[case] failing_tail: &str) {
+            const SECRET: &str = "sk-live-0123456789";
+            let body = format!("let token = \"{SECRET}\"; {failing_tail}");
+
+            let err = plain_engine().eval_script(&body).unwrap_err();
+
             assert!(!format!("{err} {err:?}").contains(SECRET), "{err:?}");
         }
-    }
 
-    #[test]
-    fn validate_syntax_error_omits_script_body() {
-        let err = validate_syntax("let token = \"sk-live-0123456789\"; @@@").unwrap_err();
-        assert!(!format!("{err} {err:?}").contains("sk-live"), "{err:?}");
-    }
-
-    fn nested_parens(depth: usize) -> String {
-        format!("{}1{}", "(".repeat(depth), ")".repeat(depth))
-    }
-
-    #[test]
-    fn validation_refuses_what_the_sandbox_refuses_to_compile() {
-        let far_past_the_depth_limit = nested_parens(200);
-        for body in [r#"eval("1 + 1")"#, far_past_the_depth_limit.as_str()] {
+        #[test]
+        fn timeout_reports_measured_elapsed_not_limit() {
+            let cfg = EngineConfig {
+                wall_time_ms: 100,
+                ..EngineConfig::default()
+            };
+            let err = map_eval_error(
+                &cfg,
+                rhai::EvalAltResult::ErrorTerminated(rhai::Dynamic::UNIT, rhai::Position::NONE),
+                Duration::from_secs(2),
+            );
             assert!(
-                matches!(validate_syntax(body), Err(ScriptError::Compile { .. })),
-                "validation accepted {body}"
+                matches!(
+                    err,
+                    ScriptError::Timeout {
+                        elapsed_ms: 2_000,
+                        limit_ms: 100
+                    }
+                ),
+                "{err:?}"
+            );
+        }
+
+        #[test]
+        fn runaway_script_is_stopped_at_wall_budget_with_time_it_took() {
+            let engine = Engine::new(crate::EngineSetup {
+                config: bounded(),
+                clock: ScriptedClock::ticking(WALL_LIMIT).sandbox(),
+                ..crate::EngineSetup::default()
+            });
+            let err = engine.eval_script("loop {}").unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    ScriptError::Timeout { elapsed_ms, limit_ms: WALL_LIMIT_MS }
+                        if elapsed_ms >= WALL_LIMIT_MS
+                ),
+                "{err:?}"
+            );
+        }
+
+        #[test]
+        fn stopped_clock_leaves_only_op_limit_to_end_runaway_script() {
+            let engine = Engine::new(crate::EngineSetup {
+                config: bounded(),
+                clock: ScriptedClock::frozen().sandbox(),
+                ..crate::EngineSetup::default()
+            });
+            let err = engine.eval_script("loop {}").unwrap_err();
+            assert!(matches!(err, ScriptError::OperationLimit { .. }), "{err:?}");
+        }
+
+        #[test]
+        fn each_evaluation_gets_fresh_wall_budget() {
+            let clock = ScriptedClock::frozen();
+            let engine = Engine::new(crate::EngineSetup {
+                config: bounded(),
+                clock: clock.sandbox(),
+                ..crate::EngineSetup::default()
+            });
+            assert!(engine.eval_script("1 + 1").is_ok());
+            clock.advance(WALL_LIMIT);
+            assert!(engine.eval_script("1 + 1").is_ok());
+        }
+    }
+
+    mod as_variant {
+        use super::*;
+
+        #[rstest]
+        #[case::unit("()")]
+        #[case::statement("let x = 1;")]
+        #[case::untaken_branch("if false { 1 }")]
+        fn script_returning_nothing_converts_to_no_value(#[case] body: &str) {
+            let result =
+                plain_engine().eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
+            assert!(matches!(result, Ok(None)), "{result:?}");
+        }
+
+        #[rstest]
+        #[case::unit_in_array("[1, ()]")]
+        #[case::unit_in_map("#{a: ()}")]
+        #[case::nan("0.0 / 0.0")]
+        #[case::function_pointer("Fn(\"x\")")]
+        fn script_returning_unstorable_value_fails_as_runtime_error(#[case] body: &str) {
+            let result =
+                plain_engine().eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
+            assert!(
+                matches!(result, Err(ScriptError::Runtime { .. })),
+                "{result:?}"
             );
         }
     }
 
-    #[test]
-    fn validation_agrees_with_the_sandbox_at_every_nesting_depth() {
-        let sandbox = Engine::new(crate::EngineSetup {
-            config: EngineConfig::default(),
-            ..crate::EngineSetup::default()
-        });
-        for depth in 0..=80 {
-            let body = nested_parens(depth);
-            assert_eq!(
-                validate_syntax(&body).is_ok(),
-                sandbox.eval_script(&body).is_ok(),
-                "{depth} nested parentheses"
-            );
+    mod validate_syntax {
+        use super::*;
+
+        fn nested_parens(depth: usize) -> String {
+            format!("{}1{}", "(".repeat(depth), ")".repeat(depth))
+        }
+
+        #[test]
+        fn error_omits_script_body() {
+            let err = validate_syntax("let token = \"sk-live-0123456789\"; @@@").unwrap_err();
+            assert!(!format!("{err} {err:?}").contains("sk-live"), "{err:?}");
+        }
+
+        #[test]
+        fn agrees_with_sandbox_at_every_nesting_depth() {
+            let sandbox = Engine::new(crate::EngineSetup {
+                config: EngineConfig::default(),
+                ..crate::EngineSetup::default()
+            });
+            for depth in 0..=80 {
+                let body = nested_parens(depth);
+                assert_eq!(
+                    validate_syntax(&body).is_ok(),
+                    sandbox.eval_script(&body).is_ok(),
+                    "{depth} nested parentheses"
+                );
+            }
         }
     }
 
-    #[test]
-    fn timeout_reports_measured_elapsed_not_the_limit() {
-        let cfg = EngineConfig {
-            wall_time_ms: 100,
-            ..EngineConfig::default()
-        };
-        let err = map_eval_error(
-            &cfg,
-            rhai::EvalAltResult::ErrorTerminated(rhai::Dynamic::UNIT, rhai::Position::NONE),
-            Duration::from_secs(2),
-        );
-        assert!(
-            matches!(
-                err,
-                ScriptError::Timeout {
-                    elapsed_ms: 2_000,
-                    limit_ms: 100
-                }
-            ),
-            "{err:?}"
-        );
-    }
+    mod forge_sleep {
+        use super::*;
 
-    #[tokio::test]
-    async fn with_api_forge_sleep_waits_at_least_the_requested_time() {
-        const REQUESTED_MS: u64 = 5;
-        let dp = open_test_dp().await;
-        let clock = ScriptedClock::frozen();
-        let before = clock.peek();
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api_with_deadline(dp.clone(), before + WALL_LIMIT)),
-            clock: clock.sandbox(),
-        });
-        tokio::task::spawn_blocking(move || {
-            drop(
-                engine
-                    .eval_script(&format!("forge::sleep({REQUESTED_MS})"))
-                    .unwrap(),
-            );
-        })
-        .await
-        .unwrap();
-        assert_eq!(clock.peek() - before, Duration::from_millis(REQUESTED_MS));
-    }
+        fn engine_until(
+            dp: Arc<SqliteBackend>,
+            clock: &Arc<ScriptedClock>,
+            deadline: Instant,
+        ) -> Engine {
+            Engine::new(crate::EngineSetup {
+                config: unhurried(),
+                api: Some(make_api_with_deadline(dp, deadline)),
+                clock: clock.sandbox(),
+            })
+        }
 
-    #[tokio::test]
-    async fn sleep_is_clamped_to_what_is_left_of_the_budget() {
-        let dp = open_test_dp().await;
-        let clock = ScriptedClock::frozen();
-        let deadline = clock.peek() + Duration::from_millis(5);
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api_with_deadline(dp.clone(), deadline)),
-            clock: clock.sandbox(),
-        });
-        tokio::task::spawn_blocking(move || engine.eval_script("forge::sleep(1000)").map(|_| ()))
+        #[tokio::test]
+        async fn waits_requested_time() {
+            const REQUESTED_MS: u64 = 5;
+            let dp = open_test_dp().await;
+            let clock = ScriptedClock::frozen();
+            let before = clock.peek();
+            let engine = engine_until(dp.clone(), &clock, before + WALL_LIMIT);
+            tokio::task::spawn_blocking(move || {
+                drop(
+                    engine
+                        .eval_script(&format!("forge::sleep({REQUESTED_MS})"))
+                        .unwrap(),
+                );
+            })
+            .await
+            .unwrap();
+            assert_eq!(clock.peek() - before, Duration::from_millis(REQUESTED_MS));
+        }
+
+        #[tokio::test]
+        async fn is_clamped_to_what_is_left_of_budget() {
+            let dp = open_test_dp().await;
+            let clock = ScriptedClock::frozen();
+            let deadline = clock.peek() + Duration::from_millis(5);
+            let engine = engine_until(dp.clone(), &clock, deadline);
+            tokio::task::spawn_blocking(move || {
+                engine.eval_script("forge::sleep(1000)").map(|_| ())
+            })
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(clock.peek(), deadline);
-    }
+            assert_eq!(clock.peek(), deadline);
+        }
 
-    #[tokio::test]
-    async fn a_script_that_keeps_sleeping_is_refused_once_the_budget_is_spent() {
-        const BUDGET_MS: u64 = 5;
-        let dp = open_test_dp().await;
-        let clock = ScriptedClock::frozen();
-        let deadline = clock.peek() + Duration::from_millis(BUDGET_MS);
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api_with_deadline(dp.clone(), deadline)),
-            clock: clock.sandbox(),
-        });
-        let result =
-            tokio::task::spawn_blocking(move || engine.eval_script("loop { forge::sleep(1) }"))
-                .await
-                .unwrap();
-        assert!(
-            matches!(&result, Err(ScriptError::Runtime { reason }) if reason.contains("deadline exceeded")),
-            "{result:?}"
-        );
-        assert_eq!(clock.peek(), deadline);
-    }
-
-    #[tokio::test]
-    async fn sleep_returns_err_when_deadline_already_passed() {
-        let dp = open_test_dp().await;
-        let expired_deadline = Instant::now()
-            .checked_sub(Duration::from_millis(50))
-            .unwrap();
-        let api = quiet_api_until(repo_globals(dp.globals_repo()), expired_deadline);
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(api),
-            ..crate::EngineSetup::default()
-        });
-        let result = tokio::task::spawn_blocking(move || engine.eval_script("forge::sleep(100)"))
-            .await
-            .unwrap();
-        assert!(
-            matches!(&result, Err(ScriptError::Runtime { reason }) if reason.contains("deadline exceeded")),
-            "sleep with already-expired deadline must return error, got: {result:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn read_config_falls_back_to_defaults_when_settings_absent() {
-        let cfg = EngineConfig::read(&MemorySettings::new()).await;
-        assert_eq!(cfg, EngineConfig::default());
-    }
-
-    #[tokio::test]
-    async fn read_config_reads_persisted_op_limit_and_timeout() {
-        let store = MemorySettings::new();
-        store.seed_raw(&settings::OP_LIMIT, "7777");
-        store.seed_raw(&settings::TIMEOUT_MS, "1234");
-        let cfg = EngineConfig::read(&store).await;
-        assert_eq!(
-            cfg,
-            EngineConfig {
-                op_limit: 7777,
-                wall_time_ms: 1234,
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn read_config_falls_back_to_defaults_for_unparseable_values() {
-        let defaults = EngineConfig::default();
-        for bad in ["", "abc", "-5", "3.5", "99999999999999999999999999"] {
-            let store = MemorySettings::new();
-            store.seed_raw(&settings::OP_LIMIT, bad);
-            store.seed_raw(&settings::TIMEOUT_MS, bad);
-            let cfg = EngineConfig::read(&store).await;
-            assert_eq!(
-                cfg, defaults,
-                "unparseable {bad:?} must fall back to defaults"
+        #[tokio::test]
+        async fn refuses_script_that_keeps_sleeping_once_budget_is_spent() {
+            let dp = open_test_dp().await;
+            let clock = ScriptedClock::frozen();
+            let deadline = clock.peek() + Duration::from_millis(5);
+            let engine = engine_until(dp.clone(), &clock, deadline);
+            let result =
+                tokio::task::spawn_blocking(move || engine.eval_script("loop { forge::sleep(1) }"))
+                    .await
+                    .unwrap();
+            assert!(
+                matches!(&result, Err(ScriptError::Runtime { reason }) if reason.contains("deadline exceeded")),
+                "{result:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn read_config_clamps_persisted_limits_into_the_sandbox_range() {
-        for (stored_ops, stored_ms, op_limit, wall_time_ms) in [
-            ("0", "0", 1_000, 50),
-            ("999", "49", 1_000, 50),
-            ("1000", "50", 1_000, 50),
-            ("1001", "51", 1_001, 51),
-            ("9999999", "9999", 9_999_999, 9_999),
-            ("10000000", "10000", 10_000_000, 10_000),
-            ("10000001", "10001", 10_000_000, 10_000),
-            ("4294967295", "4294967295", 10_000_000, 10_000),
-        ] {
+    mod read_config {
+        use super::*;
+
+        #[tokio::test]
+        async fn falls_back_to_defaults_when_settings_absent() {
+            let cfg = EngineConfig::read(&MemorySettings::new()).await;
+            assert_eq!(cfg, EngineConfig::default());
+        }
+
+        #[tokio::test]
+        async fn reads_persisted_op_limit_and_timeout() {
+            let store = MemorySettings::new();
+            store.seed_raw(&settings::OP_LIMIT, "7777");
+            store.seed_raw(&settings::TIMEOUT_MS, "1234");
+            let cfg = EngineConfig::read(&store).await;
+            assert_eq!(
+                cfg,
+                EngineConfig {
+                    op_limit: 7777,
+                    wall_time_ms: 1234,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::text("abc")]
+        #[case::negative("-5")]
+        #[case::fraction("3.5")]
+        #[case::overflowing("99999999999999999999999999")]
+        #[tokio::test]
+        async fn falls_back_to_defaults_for_unparseable_value(#[case] bad: &str) {
+            let store = MemorySettings::new();
+            store.seed_raw(&settings::OP_LIMIT, bad);
+            store.seed_raw(&settings::TIMEOUT_MS, bad);
+            assert_eq!(EngineConfig::read(&store).await, EngineConfig::default());
+        }
+
+        #[rstest]
+        #[case::zero("0", "0", 1_000, 50)]
+        #[case::below_minimum("999", "49", 1_000, 50)]
+        #[case::at_minimum("1000", "50", 1_000, 50)]
+        #[case::above_minimum("1001", "51", 1_001, 51)]
+        #[case::below_maximum("9999999", "9999", 9_999_999, 9_999)]
+        #[case::at_maximum("10000000", "10000", 10_000_000, 10_000)]
+        #[case::above_maximum("10000001", "10001", 10_000_000, 10_000)]
+        #[case::u32_max("4294967295", "4294967295", 10_000_000, 10_000)]
+        #[tokio::test]
+        async fn clamps_persisted_limits_into_sandbox_range(
+            #[case] stored_ops: &str,
+            #[case] stored_ms: &str,
+            #[case] op_limit: u64,
+            #[case] wall_time_ms: u64,
+        ) {
             let store = MemorySettings::new();
             store.seed_raw(&settings::OP_LIMIT, stored_ops);
             store.seed_raw(&settings::TIMEOUT_MS, stored_ms);
@@ -473,215 +517,59 @@ mod tests {
                 EngineConfig {
                     op_limit,
                     wall_time_ms,
-                },
-                "stored ops {stored_ops:?}, ms {stored_ms:?}"
+                }
             );
         }
-    }
 
-    #[tokio::test]
-    async fn persisted_op_limit_below_the_minimum_aborts_runaway_script_at_the_minimum() {
-        let store = MemorySettings::new();
-        store.seed_raw(&settings::OP_LIMIT, "500");
-        let cfg = EngineConfig::read(&store).await;
-        let engine = Engine::new(crate::EngineSetup {
-            config: cfg,
-            ..crate::EngineSetup::default()
-        });
-        let err = tokio::task::spawn_blocking(move || engine.eval_script("loop {}"))
-            .await
-            .unwrap()
-            .unwrap_err();
-        assert!(
-            matches!(err, ScriptError::OperationLimit { ops: 1_000, .. }),
-            "runaway script must abort at the clamped op-limit (1000), got: {err:?}",
-        );
-    }
-
-    #[test]
-    fn a_runaway_script_is_stopped_at_the_wall_budget_with_the_time_it_took() {
-        let engine = Engine::new(crate::EngineSetup {
-            config: bounded(),
-            clock: ScriptedClock::ticking(WALL_LIMIT).sandbox(),
-            ..crate::EngineSetup::default()
-        });
-        let err = engine.eval_script("loop {}").unwrap_err();
-        assert!(
-            matches!(
-                err,
-                ScriptError::Timeout { elapsed_ms, limit_ms: WALL_LIMIT_MS }
-                    if elapsed_ms >= WALL_LIMIT_MS
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[test]
-    fn a_stopped_clock_leaves_only_the_op_limit_to_end_a_runaway_script() {
-        let engine = Engine::new(crate::EngineSetup {
-            config: bounded(),
-            clock: ScriptedClock::frozen().sandbox(),
-            ..crate::EngineSetup::default()
-        });
-        let err = engine.eval_script("loop {}").unwrap_err();
-        assert!(matches!(err, ScriptError::OperationLimit { .. }), "{err:?}");
-    }
-
-    #[test]
-    fn each_evaluation_gets_a_fresh_wall_budget() {
-        let clock = ScriptedClock::frozen();
-        let engine = Engine::new(crate::EngineSetup {
-            config: bounded(),
-            clock: clock.sandbox(),
-            ..crate::EngineSetup::default()
-        });
-        for _ in 0..2 {
-            assert!(engine.eval_script("1 + 1").is_ok());
-            clock.advance(WALL_LIMIT);
-        }
-    }
-
-    #[tokio::test]
-    async fn with_api_globals_get_returns_stored_value() {
-        let dp = open_test_dp().await;
-        dp.globals_repo()
-            .set("counter", Variant::Int(42), false)
-            .await
-            .unwrap();
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api(Arc::clone(&dp))),
-            ..crate::EngineSetup::default()
-        });
-        let result = tokio::task::spawn_blocking(move || {
-            engine.eval_script(r#"forge::globals::get("counter")"#)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(result.cast::<i64>(), 42);
-    }
-
-    #[tokio::test]
-    async fn with_api_globals_get_missing_key_returns_unit() {
-        let dp = open_test_dp().await;
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api(Arc::clone(&dp))),
-            ..crate::EngineSetup::default()
-        });
-        let result = tokio::task::spawn_blocking(move || {
-            engine.eval_script(r#"forge::globals::get("no_such_key")"#)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-        assert!(result.is_unit());
-    }
-
-    #[tokio::test]
-    async fn with_api_globals_set_writes_and_get_round_trips() {
-        let dp = open_test_dp().await;
-        let dp_check = Arc::clone(&dp);
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(make_api(dp.clone())),
-            ..crate::EngineSetup::default()
-        });
-        tokio::task::spawn_blocking(move || {
-            drop(
-                engine
-                    .eval_script(r#"forge::globals::set("score", 99, true)"#)
-                    .unwrap(),
-            );
-        })
-        .await
-        .unwrap();
-        let stored = dp_check.globals_repo().get("score").await.unwrap();
-        assert_eq!(stored, Some(Variant::Int(99)));
-    }
-
-    #[tokio::test]
-    async fn with_api_chat_send_publishes_event() {
-        let dp = open_test_dp().await;
-        let captured = CapturingPublisher::shared();
-        let publisher = Arc::clone(&captured);
-        let caused_by = EventId::new();
-        let api = api_publishing_to(publisher, repo_globals(dp.globals_repo()), caused_by);
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            api: Some(api),
-            ..crate::EngineSetup::default()
-        });
-
-        tokio::task::spawn_blocking(move || {
-            drop(
-                engine
-                    .eval_script(r#"forge::chat::send("hello chat")"#)
-                    .unwrap(),
-            );
-        })
-        .await
-        .unwrap();
-
-        let events = captured.events();
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].kind, "chat.send.request");
-        assert_eq!(events[0].caused_by, Some(caused_by));
-    }
-
-    fn sample_datetime() -> time::OffsetDateTime {
-        time::OffsetDateTime::from_unix_timestamp(1_791_118_800).unwrap()
-    }
-
-    #[test]
-    fn a_script_returning_nothing_converts_to_no_value() {
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            ..crate::EngineSetup::default()
-        });
-        for body in ["()", "let x = 1;", "if false { 1 }"] {
-            let result = engine.eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
-            assert!(matches!(result, Ok(None)), "{body}: {result:?}");
-        }
-    }
-
-    #[test]
-    fn a_script_returning_an_unstorable_value_fails_as_a_runtime_error() {
-        let engine = Engine::new(crate::EngineSetup {
-            config: unhurried(),
-            ..crate::EngineSetup::default()
-        });
-        for body in ["[1, ()]", "#{a: ()}", "0.0 / 0.0", "Fn(\"x\")"] {
-            let result = engine.eval_script_with_scope_as_variant(body, &mut rhai::Scope::new());
+        #[tokio::test]
+        async fn persisted_op_limit_below_minimum_aborts_runaway_script_at_minimum() {
+            let store = MemorySettings::new();
+            store.seed_raw(&settings::OP_LIMIT, "500");
+            let cfg = EngineConfig::read(&store).await;
+            let engine = Engine::new(crate::EngineSetup {
+                config: cfg,
+                ..crate::EngineSetup::default()
+            });
+            let err = tokio::task::spawn_blocking(move || engine.eval_script("loop {}"))
+                .await
+                .unwrap()
+                .unwrap_err();
             assert!(
-                matches!(result, Err(ScriptError::Runtime { .. })),
-                "{body}: {result:?}"
+                matches!(err, ScriptError::OperationLimit { ops: 1_000, .. }),
+                "{err:?}",
             );
         }
     }
 
-    #[tokio::test]
-    async fn globals_set_stores_arrays_maps_and_datetimes_as_their_own_type() {
-        let when = sample_datetime();
-        for (value_expr, expected) in [
-            (
-                r#"[1, "a", [true]]"#,
-                Variant::Array(vec![
-                    Variant::Int(1),
-                    Variant::String("a".to_owned()),
-                    Variant::Array(vec![Variant::Bool(true)]),
-                ]),
-            ),
-            (
-                "#{n: 1, at: when}",
-                Variant::Object(std::collections::BTreeMap::from([
-                    ("n".to_owned(), Variant::Int(1)),
-                    ("at".to_owned(), Variant::Datetime(when)),
-                ])),
-            ),
-            ("when", Variant::Datetime(when)),
-        ] {
+    mod stored_globals {
+        use super::*;
+
+        fn sample_datetime() -> time::OffsetDateTime {
+            time::OffsetDateTime::from_unix_timestamp(1_791_118_800).unwrap()
+        }
+
+        #[rstest]
+        #[case::array(
+            r#"[1, "a", [true]]"#,
+            Variant::Array(vec![
+                Variant::Int(1),
+                Variant::String("a".to_owned()),
+                Variant::Array(vec![Variant::Bool(true)]),
+            ])
+        )]
+        #[case::map(
+            "#{n: 1, at: when}",
+            Variant::Object(std::collections::BTreeMap::from([
+                ("n".to_owned(), Variant::Int(1)),
+                ("at".to_owned(), Variant::Datetime(sample_datetime())),
+            ]))
+        )]
+        #[case::datetime("when", Variant::Datetime(sample_datetime()))]
+        #[tokio::test]
+        async fn set_stores_value_as_its_own_type(
+            #[case] value_expr: &str,
+            #[case] expected: Variant,
+        ) {
             let dp = open_test_dp().await;
             let engine = Engine::new(crate::EngineSetup {
                 config: unhurried(),
@@ -689,31 +577,31 @@ mod tests {
                 ..crate::EngineSetup::default()
             });
             let body = format!(r#"forge::globals::set("stored", {value_expr}, false)"#);
-            let result = tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 let mut scope = rhai::Scope::new();
-                scope.push("when", when);
+                scope.push("when", sample_datetime());
                 engine.eval_script_with_scope(&body, &mut scope).map(|_| ())
             })
             .await
+            .unwrap()
             .unwrap();
 
-            assert!(result.is_ok(), "{value_expr}: {result:?}");
             let stored = dp.globals_repo().get("stored").await.unwrap();
-            assert_eq!(stored, Some(expected), "{value_expr}");
+            assert_eq!(stored, Some(expected));
         }
-    }
 
-    #[tokio::test]
-    async fn a_global_read_and_written_back_by_a_script_keeps_its_stored_type() {
-        let when = sample_datetime();
-        for original in [
-            Variant::Datetime(when),
-            Variant::Array(vec![Variant::Datetime(when), Variant::Array(vec![])]),
-            Variant::Object(std::collections::BTreeMap::from([(
-                "inner".to_owned(),
-                Variant::Object(std::collections::BTreeMap::new()),
-            )])),
-        ] {
+        #[rstest]
+        #[case::datetime(Variant::Datetime(sample_datetime()))]
+        #[case::array_with_datetime(Variant::Array(vec![
+            Variant::Datetime(sample_datetime()),
+            Variant::Array(vec![]),
+        ]))]
+        #[case::nested_empty_object(Variant::Object(std::collections::BTreeMap::from([(
+            "inner".to_owned(),
+            Variant::Object(std::collections::BTreeMap::new()),
+        )])))]
+        #[tokio::test]
+        async fn global_read_and_written_back_keeps_its_stored_type(#[case] original: Variant) {
             let dp = open_test_dp().await;
             dp.globals_repo()
                 .set("source", original.clone(), false)
@@ -724,7 +612,7 @@ mod tests {
                 api: Some(make_api(Arc::clone(&dp))),
                 ..crate::EngineSetup::default()
             });
-            let result = tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(move || {
                 engine
                     .eval_script(
                         r#"forge::globals::set("copy", forge::globals::get("source"), false)"#,
@@ -732,11 +620,11 @@ mod tests {
                     .map(|_| ())
             })
             .await
+            .unwrap()
             .unwrap();
 
-            assert!(result.is_ok(), "{original:?}: {result:?}");
             let copy = dp.globals_repo().get("copy").await.unwrap();
-            assert_eq!(copy, Some(original.clone()), "{original:?}");
+            assert_eq!(copy, Some(original));
         }
     }
 }

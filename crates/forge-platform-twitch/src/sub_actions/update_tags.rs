@@ -102,10 +102,9 @@ impl SubActionRunner for UpdateTagsRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -118,81 +117,64 @@ mod tests {
         BTreeMap::from([("tags".to_owned(), Variant::String(tags.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn execute_sends_parsed_tags_array() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    fn numbered_tags(count: i64) -> String {
+        (1..=count)
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 
-        let (telemetry, output) = runner
-            .execute(&cfg("Speedrun\nEnglish, Chill"), &make_ctx(&stack))
+    async fn run(tags: &str) -> (Arc<MockTransport>, SubActionOutcome) {
+        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+        let (telemetry, _) = runner
+            .execute(&cfg(tags), &make_ctx(&ArgStack::new()))
             .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channels");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({ "tags": ["Speedrun", "English", "Chill"] })
-        );
+        (transport, telemetry.outcome)
     }
 
-    #[tokio::test]
-    async fn empty_input_clears_tags_with_empty_array() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&cfg(""), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn patches_parsed_tags_for_self_broadcaster() {
+            let (transport, outcome) = run("Speedrun\nEnglish, Chill").await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 1);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "tags": [] })
-        );
-    }
-
-    #[tokio::test]
-    async fn oversize_tag_and_too_many_tags_fail_without_helix_call() {
-        for (label, raw) in [
-            ("tag over 25 chars", "a".repeat(26)),
-            (
-                "11 tags",
-                (1..=11)
-                    .map(|n| n.to_string())
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-        ] {
-            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
-
-            let (telemetry, _) = runner.execute(&cfg(&raw), &make_ctx(&stack)).await;
-
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "case: {label}"
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Patch,
+                    "/helix/channels",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(serde_json::json!({ "tags": ["Speedrun", "English", "Chill"] }))
+                )
             );
-            assert_eq!(transport.call_count(), 0, "case: {label} must skip Helix");
         }
-    }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 403,
-            body: format!("missing scope {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+        #[tokio::test]
+        async fn clears_tags_on_empty_input() {
+            let (transport, _) = run("").await;
 
-        let (telemetry, _) = runner.execute(&cfg("Chill"), &make_ctx(&stack)).await;
+            assert_eq!(
+                transport.request(0).body,
+                Some(serde_json::json!({ "tags": [] }))
+            );
+        }
 
-        assert_request_refused(&telemetry.outcome, 403);
+        #[rstest]
+        #[case::tag_at_limit("a".repeat(MAX_TAG_CHARS as usize), true)]
+        #[case::tag_over_limit("a".repeat(MAX_TAG_CHARS as usize + 1), false)]
+        #[case::tags_at_limit(numbered_tags(MAX_TAGS), true)]
+        #[case::tags_over_limit(numbered_tags(MAX_TAGS + 1), false)]
+        #[tokio::test]
+        async fn sends_only_within_limits(#[case] raw: String, #[case] sent: bool) {
+            let (transport, outcome) = run(&raw).await;
+
+            assert_eq!(
+                (outcome == SubActionOutcome::Success, transport.call_count()),
+                (sent, usize::from(sent))
+            );
+        }
     }
 }

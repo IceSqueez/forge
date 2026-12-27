@@ -116,138 +116,50 @@ impl SubActionRunner for GuestStarAssignSlotRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx, users_fixture};
+    use crate::sub_actions::tests::{Harness, config, sorted_query};
+    use crate::test_support::{SELF_USER_ID, users_fixture};
     use forge_types::Variant;
-    use std::collections::BTreeMap;
 
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, GuestStarAssignSlotRunner) {
-        crate::test_support::runner_with(responses, GuestStarAssignSlotRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn config(session_template: &str, target: &str, slot: &str) -> SubActionConfig {
-        BTreeMap::from([
-            (
-                "session_id".to_owned(),
-                Variant::String(session_template.to_owned()),
-            ),
-            (
-                "target_user_login".to_owned(),
-                Variant::String(target.to_owned()),
-            ),
-            ("slot_id".to_owned(), Variant::String(slot.to_owned())),
-        ])
-    }
+        #[tokio::test]
+        async fn posts_slot_for_resolved_guest() {
+            let harness =
+                Harness::signed_in(vec![users_fixture("55"), Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "guest_star.session_id".to_owned(),
+                Variant::String("SESSION-XYZ".to_owned()),
+            );
 
-    fn stack_with_session(session_id: &str) -> ArgStack {
-        ArgStack::new().set(
-            "guest_star.session_id".to_owned(),
-            Variant::String(session_id.to_owned()),
-        )
-    }
+            let (outcome, _) = harness
+                .run(
+                    sub_action_ids::GUEST_STAR_ASSIGN_SLOT,
+                    &config(&[
+                        ("session_id", "%guest_star.session_id%"),
+                        ("target_user_login", "ghost"),
+                        ("slot_id", "3"),
+                    ]),
+                    &stack,
+                )
+                .await;
 
-    #[tokio::test]
-    async fn execute_resolves_login_then_posts_slot_with_slot_id_in_query() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("55"), Ok(serde_json::Value::Null)]);
-        let stack = stack_with_session("SESSION-XYZ");
-
-        let (telemetry, _) = runner
-            .execute(
-                &config("%guest_star.session_id%", "ghost", "3"),
-                &make_ctx(&stack),
-            )
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 2, "resolve then assign");
-
-        let resolve = transport.request(0);
-        assert_eq!(resolve.method, HelixMethod::Get);
-        assert_eq!(resolve.path, "/helix/users");
-        assert!(
-            resolve
-                .query
-                .contains(&("login".to_owned(), "ghost".to_owned())),
-            "resolve must look up the target login: {:?}",
-            resolve.query
-        );
-
-        let act = transport.request(1);
-        assert_eq!(act.method, HelixMethod::Post);
-        assert_eq!(act.path, "/helix/guest_star/slot");
-        assert!(
-            act.query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "broadcaster must be self: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-            "moderator must be self: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("session_id".to_owned(), "SESSION-XYZ".to_owned())),
-            "session_id must come off the arg stack: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("guest_id".to_owned(), "55".to_owned())),
-            "guest_id must be the RESOLVED id: {:?}",
-            act.query
-        );
-        assert!(
-            act.query.contains(&("slot_id".to_owned(), "3".to_owned())),
-            "assign_slot MUST carry slot_id: {:?}",
-            act.query
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_slot_id_after_interpolation_fails_before_any_helix_call() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("55"), Ok(serde_json::Value::Null)]);
-        let stack = stack_with_session("SESSION-XYZ");
-
-        let (telemetry, _) = runner
-            .execute(
-                &config("%guest_star.session_id%", "ghost", ""),
-                &make_ctx(&stack),
-            )
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty slot_id must fail before resolve and act"
-        );
-    }
-
-    #[test]
-    fn validate_config_requires_slot_id_in_addition_to_session_and_login() {
-        let runner = GuestStarAssignSlotRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
-            crate::test_support::self_identity(),
-        );
-
-        assert!(
-            runner
-                .validate_config(&config("%guest_star.session_id%", "ghost", ""))
-                .is_err(),
-            "missing slot_id must be rejected even when session+login are present"
-        );
-        assert!(
-            runner
-                .validate_config(&config("%guest_star.session_id%", "ghost", "1"))
-                .is_ok(),
-            "all three present must validate"
-        );
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let act = harness.transport.request(1);
+            assert_eq!(
+                (act.method, act.path, sorted_query(&act)),
+                (
+                    HelixMethod::Post,
+                    "/helix/guest_star/slot",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("guest_id".to_owned(), "55".to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("session_id".to_owned(), "SESSION-XYZ".to_owned()),
+                        ("slot_id".to_owned(), "3".to_owned()),
+                    ]
+                )
+            );
+        }
     }
 }

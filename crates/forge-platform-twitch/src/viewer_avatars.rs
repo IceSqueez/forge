@@ -68,6 +68,7 @@ impl ViewerAvatarSource for TwitchViewerAvatars {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -112,7 +113,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_viewer_is_asked_for_as_its_own_id_parameter_skipping_blank_ids() {
+    async fn sends_each_viewer_as_own_id_param_skipping_blank_ids() {
         let server = helix_answering(no_users()).await;
 
         source_at(&server).avatars(&ids(&["11", "", "22"])).await;
@@ -123,7 +124,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_lookup_asks_for_at_most_a_hundred_viewers() {
+    async fn caps_ids_per_request() {
         let server = helix_answering(no_users()).await;
         let viewers: Vec<String> = (0..=USERS_PER_REQUEST).map(|n| n.to_string()).collect();
 
@@ -134,7 +135,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_blank_ids_are_answered_empty_without_calling_helix() {
+    async fn answers_empty_without_helix_call_when_ids_blank() {
         let server = helix_answering(no_users()).await;
 
         let lookup = source_at(&server).avatars(&ids(&["", ""])).await;
@@ -144,7 +145,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_users_answer_maps_each_id_to_its_profile_image_skipping_incomplete_rows() {
+    async fn maps_complete_rows_to_profile_images() {
         let server = helix_answering(ResponseTemplate::new(200).set_body_json(json!({
             "data": [
                 { "id": "11", "login": "ada", "profile_image_url": "https://static-cdn.jtvnw.net/a.png" },
@@ -167,37 +168,41 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::unauthorized(401)]
+    #[case::forbidden(403)]
+    #[case::rate_limited(429)]
+    #[case::server_error(500)]
     #[tokio::test]
-    async fn a_refused_lookup_is_unavailable() {
-        for status in [401_u16, 403, 429] {
-            let server = helix_answering(ResponseTemplate::new(status)).await;
+    async fn is_unavailable_when_refused(#[case] status: u16) {
+        let server = helix_answering(ResponseTemplate::new(status)).await;
 
-            let lookup = source_at(&server).avatars(&ids(&["11"])).await;
+        let lookup = source_at(&server).avatars(&ids(&["11"])).await;
 
-            assert_eq!(lookup, AvatarLookup::Unavailable, "status {status}");
-        }
+        assert_eq!(lookup, AvatarLookup::Unavailable);
     }
 
-    #[test]
-    fn a_refused_lookup_never_logs_the_token() {
-        for status in [401_u16, 403, 429, 500] {
-            let (lookup, lines) =
-                forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
-                    let server = helix_answering(ResponseTemplate::new(status)).await;
-                    source_at(&server).avatars(&ids(&["11"])).await
-                });
+    #[rstest]
+    #[case::unauthorized(401)]
+    #[case::forbidden(403)]
+    #[case::rate_limited(429)]
+    #[case::server_error(500)]
+    fn never_logs_token_when_refused(#[case] status: u16) {
+        let ((), lines) =
+            forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
+                let server = helix_answering(ResponseTemplate::new(status)).await;
+                source_at(&server).avatars(&ids(&["11"])).await;
+            });
 
-            assert_eq!(lookup, AvatarLookup::Unavailable, "status {status}");
-            assert!(
-                lines
-                    .iter()
-                    .any(|line| line.message().contains("viewer avatars unavailable")),
-                "status {status} left no line to audit"
-            );
-            assert!(
-                lines.iter().all(|line| !line.mentions(TOKEN_SENTINEL)),
-                "status {status} logged the token: {lines:?}"
-            );
-        }
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.message().contains("viewer avatars unavailable")),
+            "no line to audit"
+        );
+        assert!(
+            lines.iter().all(|line| !line.mentions(TOKEN_SENTINEL)),
+            "logged the token: {lines:?}"
+        );
     }
 }

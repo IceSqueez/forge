@@ -33,30 +33,25 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn poll_progress_event() -> Event {
-        let payload = serde_json::json!({
-            "poll": {
-                "id": "poll-2",
-                "title": "Next game?",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.poll.progress", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_poll_id_and_title() {
-        let stack = SPEC.build_arg_stack(&poll_progress_event());
-        assert_eq!(
-            stack.get("poll.id"),
-            Some(&Variant::String("poll-2".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.title"),
-            Some(&Variant::String("Next game?".to_owned()))
-        );
+        #[test]
+        fn publishes_poll_id_with_title() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "poll": { "id": "poll-2", "title": "Next game?" } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("poll.id", text("poll-2")),
+                    ("poll.title", text("Next game?")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

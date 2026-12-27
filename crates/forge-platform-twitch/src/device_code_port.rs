@@ -221,80 +221,88 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn start_prompts_scopes_sent_to_twitch() {
-        let server = device_server().await;
-        let port = BroadcasterDeviceCodeSignIn::new(
-            TwitchSignIn::new(
-                oauth_client_at(&server.uri(), CLIENT),
-                helix_gateway_at(&server.uri()),
-            ),
-            Arc::new(TwitchCredentialsManager::new(
-                oauth_client_at(&server.uri(), CLIENT),
-                Arc::new(MemoryCredentials::default()),
-            )),
-        );
+    mod start {
+        use super::*;
 
-        let prompt = port.attempt().start().await.unwrap();
+        #[tokio::test]
+        async fn prompts_scopes_sent_to_twitch() {
+            let server = device_server().await;
+            let port = BroadcasterDeviceCodeSignIn::new(
+                TwitchSignIn::new(
+                    oauth_client_at(&server.uri(), CLIENT),
+                    helix_gateway_at(&server.uri()),
+                ),
+                Arc::new(TwitchCredentialsManager::new(
+                    oauth_client_at(&server.uri(), CLIENT),
+                    Arc::new(MemoryCredentials::default()),
+                )),
+            );
 
-        let requests = server.received_requests().await.unwrap();
-        let body = String::from_utf8_lossy(&requests[0].body).into_owned();
-        let sent = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
-            .unwrap()
-            .query_pairs()
-            .find(|(key, _)| key == "scopes")
-            .map(|(_, value)| value.into_owned());
-        assert_eq!(sent, Some(prompt.requested_scopes.join(" ")));
+            let prompt = port.attempt().start().await.unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            let body = String::from_utf8_lossy(&requests[0].body).into_owned();
+            let sent = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+                .unwrap()
+                .query_pairs()
+                .find(|(key, _)| key == "scopes")
+                .map(|(_, value)| value.into_owned());
+            assert_eq!(sent, Some(prompt.requested_scopes.join(" ")));
+        }
     }
 
-    #[tokio::test]
-    async fn complete_stores_granted_credential_before_returning() {
-        let server = granting_server().await;
-        let creds = Arc::new(MemoryCredentials::default());
+    mod complete {
+        use super::*;
 
-        completed(&server, Arc::clone(&creds), never())
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn stores_granted_credential_before_returning() {
+            let server = granting_server().await;
+            let creds = Arc::new(MemoryCredentials::default());
 
-        let stored = credentials::load(creds.as_ref()).await.unwrap().unwrap();
-        assert_eq!(
-            (stored.access_token.expose(), stored.user_id.as_str()),
-            (ACCESS, USER_ID)
-        );
-    }
+            completed(&server, Arc::clone(&creds), never())
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn complete_reports_storage_failure_when_credential_write_is_refused() {
-        let server = granting_server().await;
-        let creds = Arc::new(MemoryCredentials::default());
-        creds.refuse_every_write(true);
+            let stored = credentials::load(creds.as_ref()).await.unwrap().unwrap();
+            assert_eq!(
+                (stored.access_token.expose(), stored.user_id.as_str()),
+                (ACCESS, USER_ID)
+            );
+        }
 
-        let outcome = completed(&server, creds, never()).await;
+        #[tokio::test]
+        async fn reports_storage_failure_when_credential_write_is_refused() {
+            let server = granting_server().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            creds.refuse_every_write(true);
 
-        assert!(
-            matches!(outcome, Err(PlatformError::Storage { .. })),
-            "{outcome:?}"
-        );
-    }
+            let outcome = completed(&server, creds, never()).await;
 
-    #[tokio::test]
-    async fn complete_ends_cancelled_without_storing_when_cancelled_during_poll() {
-        let server = device_server().await;
-        let polled = Arc::new(Notify::new());
-        mount(&server, "/token", HeldPoll(Arc::clone(&polled))).await;
-        let creds = Arc::new(MemoryCredentials::default());
-        let reached = Arc::clone(&polled);
-        let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
+            assert!(
+                matches!(outcome, Err(PlatformError::Storage { .. })),
+                "{outcome:?}"
+            );
+        }
 
-        let outcome = completed(&server, Arc::clone(&creds), cancelled).await;
+        #[tokio::test]
+        async fn ends_cancelled_without_storing_when_cancelled_during_poll() {
+            let server = device_server().await;
+            let polled = Arc::new(Notify::new());
+            mount(&server, "/token", HeldPoll(Arc::clone(&polled))).await;
+            let creds = Arc::new(MemoryCredentials::default());
+            let reached = Arc::clone(&polled);
+            let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
 
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
-            ),
-            "{outcome:?}"
-        );
-        assert_eq!(creds.stored(TWITCH_CREDENTIAL_ID), None);
+            let outcome = completed(&server, Arc::clone(&creds), cancelled).await;
+
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+                ),
+                "{outcome:?}"
+            );
+            assert_eq!(creds.stored(TWITCH_CREDENTIAL_ID), None);
+        }
     }
 }

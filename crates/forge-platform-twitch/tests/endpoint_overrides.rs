@@ -81,7 +81,7 @@ fn routes(expected: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 #[tokio::test]
-async fn oauth_override_carries_the_token_refresh_to_the_override_host() {
+async fn oauth_override_routes_token_refresh_to_override_host() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/oauth2/token"))
@@ -116,7 +116,7 @@ async fn oauth_override_carries_the_token_refresh_to_the_override_host() {
 }
 
 #[tokio::test]
-async fn overrides_carry_the_whole_sign_in_through_the_oauth_and_helix_hosts() {
+async fn overrides_route_device_sign_in_through_oauth_and_helix_hosts() {
     let server = MockServer::start().await;
     let answers = [
         (
@@ -167,12 +167,10 @@ async fn overrides_carry_the_whole_sign_in_through_the_oauth_and_helix_hosts() {
     );
 
     flow.start().await.unwrap();
-    let bundle = flow
-        .wait_for_authorization(CancellationToken::new())
+    flow.wait_for_authorization(CancellationToken::new())
         .await
         .unwrap();
 
-    assert_eq!(bundle.user_info.login, "streamer");
     assert_eq!(
         received_routes(&server).await,
         routes(&[

@@ -178,28 +178,102 @@ pub(crate) fn delete_request(
 mod tests {
     use super::*;
 
-    #[test]
-    fn unfulfilled_redemptions_are_read_for_one_reward_a_full_page_at_a_time() {
-        let request = unfulfilled_redemptions_request("4242", "reward-7");
+    mod limit {
+        use rstest::rstest;
 
-        let mut query: Vec<(&str, &str)> = request
-            .query
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
-            .collect();
-        query.sort_unstable();
-        assert_eq!(
-            (request.method, request.path, query),
-            (
-                HelixMethod::Get,
-                "/helix/channel_points/custom_rewards/redemptions",
-                vec![
-                    ("broadcaster_id", "4242"),
-                    ("first", "50"),
-                    ("reward_id", "reward-7"),
-                    ("status", "UNFULFILLED"),
-                ],
-            )
-        );
+        use super::*;
+
+        fn max_per_stream(body: RewardBody, value: i64) -> RewardBody {
+            body.max_per_stream(value)
+        }
+
+        fn max_per_user(body: RewardBody, value: i64) -> RewardBody {
+            body.max_per_user_per_stream(value)
+        }
+
+        fn cooldown(body: RewardBody, value: i64) -> RewardBody {
+            body.global_cooldown_seconds(value)
+        }
+
+        type LimitSetter = fn(RewardBody, i64) -> RewardBody;
+
+        #[rstest]
+        #[case::max_per_stream(max_per_stream, "is_max_per_stream_enabled", "max_per_stream")]
+        #[case::max_per_user(
+            max_per_user,
+            "is_max_per_user_per_stream_enabled",
+            "max_per_user_per_stream"
+        )]
+        #[case::cooldown(cooldown, "is_global_cooldown_enabled", "global_cooldown_seconds")]
+        fn positive_value_switches_limit_on(
+            #[case] set: LimitSetter,
+            #[case] switch_key: &str,
+            #[case] value_key: &str,
+        ) {
+            let body = set(RewardBody::new(), 1).into_value();
+
+            assert_eq!(
+                (body.get(switch_key), body.get(value_key)),
+                (Some(&serde_json::json!(true)), Some(&serde_json::json!(1)))
+            );
+        }
+
+        #[rstest]
+        #[case::max_per_stream_zero(
+            max_per_stream,
+            "is_max_per_stream_enabled",
+            "max_per_stream",
+            0
+        )]
+        #[case::max_per_user_zero(
+            max_per_user,
+            "is_max_per_user_per_stream_enabled",
+            "max_per_user_per_stream",
+            0
+        )]
+        #[case::cooldown_zero(cooldown, "is_global_cooldown_enabled", "global_cooldown_seconds", 0)]
+        #[case::cooldown_negative(cooldown, "is_global_cooldown_enabled", "global_cooldown_seconds", -1)]
+        fn non_positive_value_switches_limit_off_without_value(
+            #[case] set: LimitSetter,
+            #[case] switch_key: &str,
+            #[case] value_key: &str,
+            #[case] value: i64,
+        ) {
+            let body = set(RewardBody::new(), value).into_value();
+
+            assert_eq!(
+                (body.get(switch_key), body.get(value_key)),
+                (Some(&serde_json::json!(false)), None)
+            );
+        }
+    }
+
+    mod unfulfilled_redemptions_request {
+        use super::*;
+
+        #[test]
+        fn pages_unfulfilled_redemptions_of_one_reward() {
+            let request = unfulfilled_redemptions_request("4242", "reward-7");
+
+            let mut query: Vec<(&str, &str)> = request
+                .query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect();
+            query.sort_unstable();
+            assert_eq!(
+                (request.method, request.path, query),
+                (
+                    HelixMethod::Get,
+                    "/helix/channel_points/custom_rewards/redemptions",
+                    vec![
+                        ("broadcaster_id", "4242"),
+                        ("first", "50"),
+                        ("reward_id", "reward-7"),
+                        ("status", "UNFULFILLED"),
+                    ],
+                )
+            );
+        }
     }
 }

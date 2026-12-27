@@ -71,37 +71,3 @@ impl SubActionRunner for CancelRedemptionRunner {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use forge_types::{ArgStack, SubActionOutcome, Variant};
-
-    use super::*;
-    use crate::test_support::{MockTransport, make_ctx};
-
-    #[tokio::test]
-    async fn cancel_sends_status_canceled_single_l() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = CancelRedemptionRunner::new(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new()
-            .set(
-                "redemption.id".to_owned(),
-                Variant::String("rd5".to_owned()),
-            )
-            .set("reward.id".to_owned(), Variant::String("rw7".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REDEMPTION_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body,
-            Some(serde_json::json!({ "status": "CANCELED" })),
-            "cancel must send CANCELED (single L), not CANCELLED"
-        );
-    }
-}

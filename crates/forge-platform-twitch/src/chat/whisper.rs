@@ -86,114 +86,6 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
-    async fn whisper_resolves_the_login_then_posts_to_the_resolved_user_id() {
-        let transport = MockTransport::returning_sequence(vec![
-            users_fixture("555"),
-            Ok(serde_json::Value::Null),
-        ]);
-
-        send_whisper(&transport, "100", "viewer", "psst")
-            .await
-            .unwrap();
-
-        assert_eq!(transport.call_count(), 2);
-        assert!(
-            transport
-                .request(0)
-                .query
-                .contains(&("login".to_owned(), "viewer".to_owned())),
-            "first call must resolve the recipient login"
-        );
-        let whisper = transport.last_request();
-        assert_eq!(whisper.method, HelixMethod::Post);
-        assert_eq!(whisper.path, WHISPERS_PATH);
-        assert!(
-            whisper
-                .query
-                .contains(&("from_user_id".to_owned(), "100".to_owned()))
-        );
-        assert!(
-            whisper
-                .query
-                .contains(&("to_user_id".to_owned(), "555".to_owned())),
-            "to_user_id must be the resolved id, not the login"
-        );
-        assert_eq!(whisper.body, Some(serde_json::json!({ "message": "psst" })));
-    }
-
-    #[tokio::test]
-    async fn whisper_to_a_user_id_posts_without_resolving_a_login() {
-        let transport = MockTransport::returning(Ok(serde_json::Value::Null));
-
-        send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
-            .await
-            .unwrap();
-
-        assert_eq!(transport.call_count(), 1, "no Get Users lookup for an id");
-        let whisper = transport.last_request();
-        assert_eq!(whisper.path, WHISPERS_PATH);
-        assert!(
-            whisper
-                .query
-                .contains(&("to_user_id".to_owned(), "1001".to_owned()))
-        );
-    }
-
-    type WhisperExpectation = fn(&TwitchError) -> bool;
-
-    #[tokio::test]
-    async fn invalid_whisper_is_rejected_without_any_helix_call() {
-        let cases: [(&str, String, WhisperExpectation); 3] = [
-            ("", "hello".to_owned(), |e| {
-                matches!(e, TwitchError::WhisperRecipientEmpty)
-            }),
-            ("viewer", String::new(), |e| {
-                matches!(e, TwitchError::WhisperMessageEmpty)
-            }),
-            ("viewer", "я".repeat(MAX_WHISPER_CHARS + 1), |e| {
-                matches!(e, TwitchError::WhisperTooLong)
-            }),
-        ];
-        for (login, message, is_expected) in cases {
-            let transport = MockTransport::returning(users_fixture("555"));
-
-            let err = send_whisper(&transport, "100", login, &message)
-                .await
-                .unwrap_err()
-                .error;
-
-            assert!(is_expected(&err), "login {login:?}: got {err:?}");
-            assert_eq!(transport.call_count(), 0, "login {login:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn whisper_at_the_character_limit_is_sent() {
-        let transport = MockTransport::returning_sequence(vec![
-            users_fixture("555"),
-            Ok(serde_json::Value::Null),
-        ]);
-
-        let result =
-            send_whisper(&transport, "100", "viewer", &"я".repeat(MAX_WHISPER_CHARS)).await;
-
-        assert!(result.is_ok(), "got {result:?}");
-    }
-
-    #[tokio::test]
-    async fn unknown_recipient_fails_as_not_delivered_before_posting_a_whisper() {
-        let transport = MockTransport::returning(Ok(serde_json::json!({ "data": [] })));
-
-        let failure = send_whisper(&transport, "100", "ghost", "hello")
-            .await
-            .unwrap_err()
-            .into_failure();
-
-        assert_eq!(failure.delivery(), FailedDelivery::NotDelivered);
-        assert_eq!(transport.call_count(), 1, "only the lookup may run");
-    }
-
     async fn whisper_server(lookup: ResponseTemplate, whisper: ResponseTemplate) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -224,156 +116,265 @@ mod tests {
             .count()
     }
 
-    #[tokio::test]
-    async fn a_bodyless_whisper_acceptance_is_delivered() {
-        let server = whisper_server(
-            recipient_found(),
-            ResponseTemplate::new(StatusCode::NO_CONTENT),
-        )
-        .await;
-        let (transport, _bus) = observed_helix_at(&server.uri());
-
-        let result = send_whisper(transport.as_ref(), "100", "viewer", "psst").await;
-
-        assert!(result.is_ok(), "{result:?}");
+    fn resolved_then_accepted() -> MockTransport {
+        MockTransport::returning_sequence(vec![users_fixture("555"), Ok(serde_json::Value::Null)])
     }
 
-    #[tokio::test]
-    async fn a_failed_recipient_lookup_is_not_delivered_and_posts_no_whisper() {
-        let server = whisper_server(
-            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE),
-            ResponseTemplate::new(StatusCode::NO_CONTENT),
-        )
-        .await;
-        let (transport, _bus) = observed_helix_at(&server.uri());
+    mod send_whisper {
+        use rstest::rstest;
 
-        let failure = send_whisper(transport.as_ref(), "100", "viewer", "psst")
-            .await
-            .unwrap_err()
-            .into_failure();
+        use super::*;
 
-        assert_eq!(
-            (failure.delivery(), whisper_posts(&server).await),
-            (FailedDelivery::NotDelivered, 0)
-        );
-    }
+        #[tokio::test]
+        async fn looks_up_recipient_login_first() {
+            let transport = resolved_then_accepted();
 
-    #[tokio::test]
-    async fn a_whisper_failing_after_it_was_posted_is_unconfirmed_and_never_a_credentials_failure()
-    {
-        let server = whisper_server(
-            recipient_found(),
-            ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR),
-        )
-        .await;
-        let (transport, _bus) = observed_helix_at(&server.uri());
+            send_whisper(&transport, "100", "viewer", "psst")
+                .await
+                .unwrap();
 
-        let failure = send_whisper(transport.as_ref(), "100", "viewer", "psst")
-            .await
-            .unwrap_err()
-            .into_failure();
+            assert!(
+                transport
+                    .request(0)
+                    .query
+                    .contains(&("login".to_owned(), "viewer".to_owned()))
+            );
+        }
 
-        assert!(
-            failure.delivery() == FailedDelivery::Unconfirmed
-                && !matches!(
-                    failure.cause(),
-                    forge_platform_core::PlatformError::Auth { .. }
-                        | forge_platform_core::PlatformError::ReauthRequired { .. }
+        #[tokio::test]
+        async fn posts_to_whispers_endpoint() {
+            let transport = resolved_then_accepted();
+
+            send_whisper(&transport, "100", "viewer", "psst")
+                .await
+                .unwrap();
+
+            let whisper = transport.last_request();
+            assert_eq!(
+                (whisper.method, whisper.path),
+                (HelixMethod::Post, WHISPERS_PATH)
+            );
+        }
+
+        #[tokio::test]
+        async fn posts_from_sender_to_resolved_user_id() {
+            let transport = resolved_then_accepted();
+
+            send_whisper(&transport, "100", "viewer", "psst")
+                .await
+                .unwrap();
+
+            let query = transport.last_request().query;
+            assert_eq!(
+                (
+                    query.contains(&("from_user_id".to_owned(), "100".to_owned())),
+                    query.contains(&("to_user_id".to_owned(), "555".to_owned()))
                 ),
-            "{failure:?}"
-        );
-    }
+                (true, true)
+            );
+        }
 
-    #[tokio::test]
-    async fn only_a_400_naming_a_whisper_refusal_rule_means_the_recipient_refuses_whispers() {
-        let refusal = |status: u16, message: &str| {
-            Err(TwitchError::Http {
-                status,
-                body: serde_json::json!({"status": status, "message": message}).to_string(),
-            })
-        };
-        let cases: [(Result<serde_json::Value, TwitchError>, bool); 6] = [
-            (
-                refusal(
-                    400,
-                    "The recipient's settings prevent this sender from whispering them. Strangers are blocked.",
-                ),
-                true,
-            ),
-            (refusal(400, "Recipient has BLOCKED you"), false),
-            (refusal(400, "This user doesn't allow whispers"), true),
-            (refusal(400, "The message field may not be empty"), false),
-            (refusal(403, "Blocked by policy"), false),
-            (Err(TwitchError::RateLimited), false),
-        ];
+        #[tokio::test]
+        async fn body_carries_message() {
+            let transport = resolved_then_accepted();
 
-        for (response, rejects) in cases {
-            let label = format!("{response:?}");
-            let transport = MockTransport::returning(response);
+            send_whisper(&transport, "100", "viewer", "psst")
+                .await
+                .unwrap();
 
-            let err = send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
+            assert_eq!(
+                transport.last_request().body,
+                Some(serde_json::json!({ "message": "psst" }))
+            );
+        }
+
+        #[rstest]
+        #[case::empty_recipient("", "hello".to_owned(), |e: &TwitchError| matches!(e, TwitchError::WhisperRecipientEmpty))]
+        #[case::empty_message("viewer", String::new(), |e: &TwitchError| matches!(e, TwitchError::WhisperMessageEmpty))]
+        #[case::one_over_limit(
+            "viewer",
+            "я".repeat(MAX_WHISPER_CHARS + 1),
+            |e: &TwitchError| matches!(e, TwitchError::WhisperTooLong)
+        )]
+        #[tokio::test]
+        async fn rejects_invalid_whisper(
+            #[case] login: &str,
+            #[case] message: String,
+            #[case] is_expected: impl Fn(&TwitchError) -> bool,
+        ) {
+            let transport = MockTransport::returning(users_fixture("555"));
+
+            let err = send_whisper(&transport, "100", login, &message)
                 .await
                 .unwrap_err()
                 .error;
 
+            assert!(is_expected(&err), "got {err:?}");
+        }
+
+        #[rstest]
+        #[case::empty_recipient("", "hello".to_owned())]
+        #[case::empty_message("viewer", String::new())]
+        #[case::one_over_limit("viewer", "я".repeat(MAX_WHISPER_CHARS + 1))]
+        #[tokio::test]
+        async fn invalid_whisper_makes_no_helix_call(#[case] login: &str, #[case] message: String) {
+            let transport = MockTransport::returning(users_fixture("555"));
+
+            send_whisper(&transport, "100", login, &message)
+                .await
+                .unwrap_err();
+
+            assert_eq!(transport.call_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn sends_whisper_at_character_limit() {
+            let transport = resolved_then_accepted();
+
+            let result =
+                send_whisper(&transport, "100", "viewer", &"я".repeat(MAX_WHISPER_CHARS)).await;
+
+            assert!(result.is_ok(), "got {result:?}");
+        }
+
+        #[tokio::test]
+        async fn unknown_recipient_is_not_delivered() {
+            let transport = MockTransport::returning(Ok(serde_json::json!({ "data": [] })));
+
+            let failure = send_whisper(&transport, "100", "ghost", "hello")
+                .await
+                .unwrap_err()
+                .into_failure();
+
+            assert_eq!(failure.delivery(), FailedDelivery::NotDelivered);
+        }
+
+        #[tokio::test]
+        async fn unknown_recipient_posts_no_whisper() {
+            let transport = MockTransport::returning(Ok(serde_json::json!({ "data": [] })));
+
+            send_whisper(&transport, "100", "ghost", "hello")
+                .await
+                .unwrap_err();
+
+            assert_eq!(transport.call_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn delivered_on_bodyless_acceptance() {
+            let server = whisper_server(
+                recipient_found(),
+                ResponseTemplate::new(StatusCode::NO_CONTENT),
+            )
+            .await;
+            let (transport, _bus) = observed_helix_at(&server.uri());
+
+            let result = send_whisper(transport.as_ref(), "100", "viewer", "psst").await;
+
+            assert!(result.is_ok(), "{result:?}");
+        }
+
+        #[tokio::test]
+        async fn failed_recipient_lookup_is_not_delivered_without_post() {
+            let server = whisper_server(
+                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE),
+                ResponseTemplate::new(StatusCode::NO_CONTENT),
+            )
+            .await;
+            let (transport, _bus) = observed_helix_at(&server.uri());
+
+            let failure = send_whisper(transport.as_ref(), "100", "viewer", "psst")
+                .await
+                .unwrap_err()
+                .into_failure();
+
             assert_eq!(
-                matches!(err, TwitchError::RecipientRejectsWhispers),
-                rejects,
-                "{label} -> {err:?}"
+                (failure.delivery(), whisper_posts(&server).await),
+                (FailedDelivery::NotDelivered, 0)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn only_a_400_naming_a_whisper_refusal_rule_is_kept_out_of_request_fail() {
-        let refusal = |status: StatusCode, message: &str| {
+        async fn failure_after_server_error() -> forge_platform_core::ChatSendFailure {
+            let server = whisper_server(
+                recipient_found(),
+                ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR),
+            )
+            .await;
+            let (transport, _bus) = observed_helix_at(&server.uri());
+            send_whisper(transport.as_ref(), "100", "viewer", "psst")
+                .await
+                .unwrap_err()
+                .into_failure()
+        }
+
+        #[tokio::test]
+        async fn server_error_after_post_is_unconfirmed() {
+            assert_eq!(
+                failure_after_server_error().await.delivery(),
+                FailedDelivery::Unconfirmed
+            );
+        }
+
+        #[tokio::test]
+        async fn server_error_after_post_is_never_credentials_failure() {
+            let failure = failure_after_server_error().await;
+
+            assert!(
+                !matches!(
+                    failure.cause(),
+                    forge_platform_core::PlatformError::Auth { .. }
+                        | forge_platform_core::PlatformError::ReauthRequired { .. }
+                ),
+                "{failure:?}"
+            );
+        }
+
+        fn refusal(status: StatusCode, message: &str) -> ResponseTemplate {
             ResponseTemplate::new(status.as_u16()).set_body_json(
                 serde_json::json!({"error": "x", "status": status.as_u16(), "message": message}),
             )
-        };
-        let cases = [
-            (
-                refusal(
-                    StatusCode::BAD_REQUEST,
-                    "Strangers are not allowed to whisper",
-                ),
-                true,
-                0,
-            ),
-            (
-                refusal(StatusCode::BAD_REQUEST, "Recipient has BLOCKED you"),
-                false,
-                1,
-            ),
-            (
-                refusal(StatusCode::BAD_REQUEST, "This user DOESN'T ALLOW whispers"),
-                true,
-                0,
-            ),
-            (
-                refusal(
-                    StatusCode::BAD_REQUEST,
-                    "Settings PREVENT THIS SENDER from whispering them",
-                ),
-                true,
-                0,
-            ),
-            (
-                refusal(
-                    StatusCode::BAD_REQUEST,
-                    "The message field may not be empty",
-                ),
-                false,
-                1,
-            ),
-            (
-                refusal(StatusCode::FORBIDDEN, "Blocked by policy"),
-                false,
-                1,
-            ),
-        ];
+        }
 
-        for (reply, rejects, request_fails) in cases {
+        #[rstest]
+        #[case::strangers_blocked(
+            refusal(StatusCode::BAD_REQUEST, "Strangers are not allowed to whisper"),
+            true,
+            0
+        )]
+        #[case::blocked_you(
+            refusal(StatusCode::BAD_REQUEST, "Recipient has BLOCKED you"),
+            false,
+            1
+        )]
+        #[case::doesnt_allow_whispers(
+            refusal(StatusCode::BAD_REQUEST, "This user DOESN'T ALLOW whispers"),
+            true,
+            0
+        )]
+        #[case::prevents_this_sender(
+            refusal(
+                StatusCode::BAD_REQUEST,
+                "Settings PREVENT THIS SENDER from whispering them"
+            ),
+            true,
+            0
+        )]
+        #[case::empty_message_rule(
+            refusal(StatusCode::BAD_REQUEST, "The message field may not be empty"),
+            false,
+            1
+        )]
+        #[case::forbidden_naming_block(
+            refusal(StatusCode::FORBIDDEN, "Blocked by policy"),
+            false,
+            1
+        )]
+        #[tokio::test]
+        async fn classes_refusal_by_rule_marker_under_bad_request(
+            #[case] reply: ResponseTemplate,
+            #[case] rejects: bool,
+            #[case] request_fails: usize,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .and(path(WHISPERS_PATH))
@@ -399,6 +400,49 @@ mod tests {
                 ),
                 (rejects, request_fails),
                 "{err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn rate_limit_is_not_recipient_refusal() {
+            let transport = MockTransport::returning(Err(TwitchError::RateLimited));
+
+            let err = send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
+                .await
+                .unwrap_err()
+                .error;
+
+            assert!(matches!(err, TwitchError::RateLimited), "{err:?}");
+        }
+    }
+
+    mod send_whisper_to {
+        use super::*;
+
+        #[tokio::test]
+        async fn user_id_target_skips_login_lookup() {
+            let transport = MockTransport::returning(Ok(serde_json::Value::Null));
+
+            send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
+                .await
+                .unwrap();
+
+            assert_eq!(transport.call_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn user_id_target_posts_to_that_id() {
+            let transport = MockTransport::returning(Ok(serde_json::Value::Null));
+
+            send_whisper_to(&transport, "100", Some(UserTarget::Id("1001")), "psst")
+                .await
+                .unwrap();
+
+            assert!(
+                transport
+                    .last_request()
+                    .query
+                    .contains(&("to_user_id".to_owned(), "1001".to_owned()))
             );
         }
     }

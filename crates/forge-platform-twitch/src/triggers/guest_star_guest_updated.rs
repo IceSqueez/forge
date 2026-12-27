@@ -177,90 +177,59 @@ fn guest_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
     fn update_event(state: &str) -> Event {
-        Event::new(
-            EventSource::Twitch,
+        twitch_event(
             "twitch.channel.guest_star_guest.update",
             serde_json::json!({
                 "session_id": "sess-7",
                 "slot_id": "3",
                 "state": state,
-                "guest": {
-                    "id": "guest-42",
-                    "login": "guest_login",
-                    "display_name": "GuestName",
-                },
-                "host": {
-                    "video_enabled": true,
-                    "audio_enabled": false,
-                    "volume": 80,
-                },
+                "guest": { "id": "guest-42", "login": "guest_login", "display_name": "GuestName" },
             }),
         )
     }
 
-    fn config_with_filter(filter: &str) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            "state_filter".to_owned(),
-            Variant::String(filter.to_owned()),
-        );
-        cfg
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn state_filter_ignores_case_and_outer_whitespace_with_empty_and_any_meaning_any() {
-        let event = update_event("live");
-        for (filter, expected) in [
-            ("", true),
-            ("any", true),
-            ("live", true),
-            ("LIVE", true),
-            (" live\t", true),
-            ("removed", false),
-            ("liv", false),
-        ] {
-            let cfg = config_with_filter(filter);
-            assert_eq!(
-                SPEC.matches_trigger(&cfg, &event),
-                expected,
-                "filter {filter:?} against event state \"live\""
-            );
+        #[rstest]
+        #[case::empty(Some(""), true)]
+        #[case::any(Some("any"), true)]
+        #[case::same_state(Some("live"), true)]
+        #[case::upper_case(Some("LIVE"), true)]
+        #[case::outer_whitespace(Some(" live\t"), true)]
+        #[case::other_state(Some("removed"), false)]
+        #[case::state_prefix(Some("liv"), false)]
+        #[case::unset(None, true)]
+        fn state_filter_admits_matching_state(#[case] filter: Option<&str>, #[case] fires: bool) {
+            let cfg = filter.map_or_else(TriggerConfig::new, |filter| {
+                config(&[("state_filter", text(filter))])
+            });
+            assert_eq!(SPEC.matches_trigger(&cfg, &update_event("live")), fires);
         }
     }
 
-    #[test]
-    fn missing_state_filter_config_defaults_to_any_and_fires() {
-        let event = update_event("removed");
-        let cfg = TriggerConfig::new();
-        assert!(SPEC.matches_trigger(&cfg, &event));
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_guest_star_and_guest_chaining_vars() {
-        let stack = SPEC.build_arg_stack(&update_event("live"));
-        assert_eq!(
-            stack.get("guest_star.session_id"),
-            Some(&Variant::String("sess-7".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest_star.slot_id"),
-            Some(&Variant::String("3".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest_star.state"),
-            Some(&Variant::String("live".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest.login"),
-            Some(&Variant::String("guest_login".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest.id"),
-            Some(&Variant::String("guest-42".to_owned()))
-        );
+        #[test]
+        fn publishes_session_slot_with_guest() {
+            let stack = SPEC.build_arg_stack(&update_event("live"));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("guest_star.session_id", text("sess-7")),
+                    ("guest_star.slot_id", text("3")),
+                    ("guest_star.state", text("live")),
+                    ("guest.login", text("guest_login")),
+                    ("guest.id", text("guest-42")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

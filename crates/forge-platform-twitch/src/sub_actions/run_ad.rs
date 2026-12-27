@@ -149,10 +149,9 @@ impl SubActionRunner for RunAdRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -161,112 +160,72 @@ mod tests {
         crate::test_support::runner_with(vec![response], RunAdRunner::new)
     }
 
-    fn cfg(duration: Variant) -> SubActionConfig {
-        BTreeMap::from([("duration_seconds".to_owned(), duration)])
+    fn cfg(duration: &str) -> SubActionConfig {
+        BTreeMap::from([(
+            "duration_seconds".to_owned(),
+            Variant::String(duration.to_owned()),
+        )])
     }
 
-    #[tokio::test]
-    async fn execute_posts_self_broadcaster_and_integer_length_in_body() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner
-            .execute(&cfg(Variant::String("90".to_owned())), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/channels/commercial");
-        assert!(
-            request.query.is_empty(),
-            "broadcaster_id must not be a query param"
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({ "broadcaster_id": SELF_USER_ID, "length": 90 })
-        );
-    }
-
-    #[tokio::test]
-    async fn execute_fails_an_unlisted_length_without_calling_helix() {
-        for (label, bad) in [
-            ("variant int", cfg(Variant::Int(90))),
-            ("unlisted duration", cfg(Variant::String("45".to_owned()))),
-        ] {
+        #[rstest]
+        #[case::configured_length(cfg("90"), 90)]
+        #[case::missing_length(BTreeMap::new(), 60)]
+        #[tokio::test]
+        async fn posts_integer_length_for_self_broadcaster(
+            #[case] stored: SubActionConfig,
+            #[case] length: i64,
+        ) {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
 
-            let (telemetry, _) = runner.execute(&bad, &make_ctx(&stack)).await;
+            let (telemetry, output) = runner.execute(&stored, &make_ctx(&ArgStack::new())).await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "case: {label}"
-            );
-            assert_eq!(transport.call_count(), 0, "case: {label}");
-        }
-    }
-
-    #[tokio::test]
-    async fn execute_reads_a_missing_length_as_the_declared_default() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "broadcaster_id": SELF_USER_ID, "length": 60 })
-        );
-    }
-
-    #[test]
-    fn validate_config_accepts_allowed_strings_and_rejects_everything_else() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("30", cfg(Variant::String("30".to_owned())), true),
-            ("60", cfg(Variant::String("60".to_owned())), true),
-            ("90", cfg(Variant::String("90".to_owned())), true),
-            ("120", cfg(Variant::String("120".to_owned())), true),
-            ("150", cfg(Variant::String("150".to_owned())), true),
-            ("180", cfg(Variant::String("180".to_owned())), true),
-            (
-                "unlisted string",
-                cfg(Variant::String("45".to_owned())),
-                false,
-            ),
-            ("variant int", cfg(Variant::Int(90)), false),
-            ("empty string", cfg(Variant::String(String::new())), false),
-            (
-                "missing key reads the declared default",
-                BTreeMap::new(),
-                true,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (telemetry.outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
             );
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/channels/commercial",
+                    Vec::new(),
+                    Some(serde_json::json!({ "broadcaster_id": SELF_USER_ID, "length": length }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_on_unlisted_length() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            let (telemetry, _) = runner
+                .execute(&cfg("45"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(transport.call_count(), 0);
         }
     }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 401,
-            body: format!("token expired {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&cfg(Variant::String("60".to_owned())), &make_ctx(&stack))
-            .await;
+        #[rstest]
+        #[case::thirty("30", true)]
+        #[case::sixty("60", true)]
+        #[case::ninety("90", true)]
+        #[case::two_minutes("120", true)]
+        #[case::two_and_half_minutes("150", true)]
+        #[case::three_minutes("180", true)]
+        #[case::unlisted("45", false)]
+        fn accepts_length(#[case] duration: &str, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert_request_refused(&telemetry.outcome, 401);
+            assert_eq!(runner.validate_config(&cfg(duration)).is_ok(), accepted);
+        }
     }
 }

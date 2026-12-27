@@ -213,75 +213,442 @@ pub fn register_twitch_sub_actions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::MockTransport;
+    use crate::chat::MAX_MESSAGE_LEN;
+    use crate::error::TwitchError;
+    use crate::test_support::{
+        MockTransport, TOKEN_SENTINEL, assert_failed_with_detail, assert_request_refused, make_ctx,
+        self_broadcaster, users_fixture,
+    };
+    use forge_platform_core::SENDER_FIELD;
+    use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, SubActionTelemetry, Variant};
+    use rstest::rstest;
 
-    #[test]
-    fn register_twitch_sub_actions_resolves_all_runner_ids() {
-        let mut reg = SubActionRegistry::new();
+    pub(super) struct Harness {
+        pub(super) transport: Arc<MockTransport>,
+        registry: SubActionRegistry,
+    }
 
-        register_twitch_sub_actions(
-            &mut reg,
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
-            Arc::new(crate::account::broadcaster::BroadcasterSlot::default()),
-            TwitchLifecycle::new(),
-            None,
-        )
-        .unwrap();
+    impl Harness {
+        pub(super) fn signed_in(responses: Vec<Result<serde_json::Value, TwitchError>>) -> Self {
+            Self::holding(Some(self_broadcaster()), responses)
+        }
 
-        for id in [
-            "twitch.chat.send_announcement",
-            "twitch.chat.delete_message",
-            "twitch.chat.clear",
-            "twitch.chat.set_mode",
-            "twitch.moderation.ban_user",
-            "twitch.moderation.timeout_user",
-            "twitch.moderation.unban_user",
-            "twitch.moderation.warn_user",
-            "twitch.moderation.add_moderator",
-            "twitch.moderation.remove_moderator",
-            "twitch.moderation.add_vip",
-            "twitch.moderation.remove_vip",
-            "twitch.moderation.shield_mode_on",
-            "twitch.moderation.shield_mode_off",
-            "twitch.chat.reply",
-            "twitch.chat.send_whisper",
-            "twitch.channel.update_title",
-            "twitch.channel.update_category",
-            "twitch.channel.update_tags",
-            "twitch.channel.create_marker",
-            "twitch.channel.send_shoutout",
-            "twitch.channel.start_raid",
-            "twitch.channel.cancel_raid",
-            "twitch.channel.run_ad",
-            "twitch.channel.snooze_ad",
-            "twitch.channel_points.create_reward",
-            "twitch.channel_points.update_reward",
-            "twitch.channel_points.enable_reward",
-            "twitch.channel_points.disable_reward",
-            "twitch.channel_points.pause_reward",
-            "twitch.channel_points.resume_reward",
-            "twitch.channel_points.delete_reward",
-            "twitch.channel_points.fulfill_redemption",
-            "twitch.channel_points.cancel_redemption",
-            "twitch.poll.start",
-            "twitch.poll.end",
-            "twitch.prediction.start",
-            "twitch.prediction.lock",
-            "twitch.prediction.cancel",
-            "twitch.prediction.resolve",
-            "twitch.goal.get_current",
-            "twitch.automod.approve_message",
-            "twitch.automod.deny_message",
-            "twitch.automod.update_settings",
-            "twitch.automod.add_blocked_term",
-            "twitch.automod.remove_blocked_term",
-            "twitch.guest_star.invite",
-            "twitch.guest_star.assign_slot",
-            "twitch.guest_star.remove_guest",
-            "twitch.guest_star.update_slot",
-            "twitch.guest_star.end_session",
-        ] {
-            assert!(reg.get(id).is_some(), "missing sub-action: {id}");
+        pub(super) fn signed_out() -> Self {
+            Self::holding(None, Vec::new())
+        }
+
+        fn holding(
+            broadcaster: Option<crate::account::broadcaster::BroadcasterIdentity>,
+            responses: Vec<Result<serde_json::Value, TwitchError>>,
+        ) -> Self {
+            let transport = Arc::new(MockTransport::returning_sequence(responses));
+            let mut registry = SubActionRegistry::new();
+            register_twitch_sub_actions(
+                &mut registry,
+                Arc::clone(&transport) as Arc<dyn HelixTransport>,
+                Arc::new(BroadcasterSlot::holding(broadcaster)),
+                TwitchLifecycle::new(),
+                None,
+            )
+            .unwrap();
+            Self {
+                transport,
+                registry,
+            }
+        }
+
+        pub(super) fn runner(&self, id: &str) -> &dyn SubActionRunner {
+            self.registry
+                .get(id)
+                .unwrap_or_else(|| panic!("missing sub-action: {id}"))
+        }
+
+        pub(super) async fn execute(
+            &self,
+            id: &str,
+            config: &SubActionConfig,
+            args: &ArgStack,
+        ) -> (SubActionTelemetry, Option<ArgStack>) {
+            self.runner(id).execute(config, &make_ctx(args)).await
+        }
+
+        pub(super) async fn run(
+            &self,
+            id: &str,
+            config: &SubActionConfig,
+            args: &ArgStack,
+        ) -> (SubActionOutcome, Option<ArgStack>) {
+            let (telemetry, output) = self.execute(id, config, args).await;
+            (telemetry.outcome, output)
+        }
+    }
+
+    pub(super) fn config(pairs: &[(&str, &str)]) -> SubActionConfig {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Variant::String((*value).to_owned())))
+            .collect()
+    }
+
+    pub(super) fn sorted_query(request: &crate::helix::HelixRequest) -> Vec<(String, String)> {
+        let mut query = request.query.clone();
+        query.sort();
+        query
+    }
+
+    fn with_sender(pairs: &[(&str, &str)], sender: Variant) -> SubActionConfig {
+        let mut stored = config(pairs);
+        stored.insert(SENDER_FIELD.to_owned(), sender);
+        stored
+    }
+
+    fn http_error(status: u16) -> TwitchError {
+        TwitchError::Http {
+            status,
+            body: format!("refused {TOKEN_SENTINEL}"),
+        }
+    }
+
+    fn reply_sent() -> Result<serde_json::Value, TwitchError> {
+        Ok(serde_json::json!({ "data": [{ "message_id": "m-1", "is_sent": true }] }))
+    }
+
+    fn sent_as(telemetry: &SubActionTelemetry) -> Option<serde_json::Value> {
+        telemetry
+            .produced
+            .get(forge_events::SENT_AS_FIELD)
+            .map(|json| serde_json::from_str(json).unwrap())
+    }
+
+    mod helix_refusal {
+        use super::*;
+
+        #[rstest]
+        #[case::add_blocked_term("twitch.automod.add_blocked_term", config(&[("text", "badword")]), false, 400)]
+        #[case::approve_message("twitch.automod.approve_message", config(&[("message_id", "msg77")]), false, 403)]
+        #[case::update_automod_settings("twitch.automod.update_settings", config(&[("overall_level", "1")]), false, 500)]
+        #[case::remove_blocked_term("twitch.automod.remove_blocked_term", config(&[("term_id", "bt99")]), false, 404)]
+        #[case::cancel_raid("twitch.channel.cancel_raid", config(&[]), false, 404)]
+        #[case::create_marker("twitch.channel.create_marker", config(&[("description", "x")]), false, 404)]
+        #[case::run_ad("twitch.channel.run_ad", config(&[("duration_seconds", "60")]), false, 401)]
+        #[case::snooze_ad("twitch.channel.snooze_ad", config(&[]), false, 429)]
+        #[case::start_raid("twitch.channel.start_raid", config(&[("to_broadcaster_login", "target")]), true, 409)]
+        #[case::update_category("twitch.channel.update_category", config(&[("category_id", "509658")]), false, 400)]
+        #[case::update_tags("twitch.channel.update_tags", config(&[("tags", "Chill")]), false, 403)]
+        #[case::update_title("twitch.channel.update_title", config(&[("title", "Live now")]), false, 401)]
+        #[case::create_reward("twitch.channel_points.create_reward", config(&[("title", "My Reward"), ("cost", "500")]), false, 400)]
+        #[case::delete_reward("twitch.channel_points.delete_reward", config(&[("reward_id", "rw7")]), false, 404)]
+        #[case::enable_reward("twitch.channel_points.enable_reward", config(&[("reward_id", "rw9")]), false, 403)]
+        #[case::fulfill_redemption("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]), false, 401)]
+        #[case::update_reward("twitch.channel_points.update_reward", config(&[("reward_id", "abc"), ("title", "Hi")]), false, 400)]
+        #[case::clear_chat("twitch.chat.clear", config(&[]), false, 403)]
+        #[case::delete_message("twitch.chat.delete_message", config(&[("message_id", "abc-123")]), false, 403)]
+        #[case::send_whisper("twitch.chat.send_whisper", config(&[("to_user_login", "target"), ("message", "hello")]), true, 403)]
+        #[case::set_mode("twitch.chat.set_mode", config(&[("emote_only", "on")]), false, 403)]
+        #[case::get_current_goal("twitch.goal.get_current", config(&[]), false, 401)]
+        #[case::end_session("twitch.guest_star.end_session", config(&[("session_id", "SESSION-END")]), false, 404)]
+        #[case::invite("twitch.guest_star.invite", config(&[("session_id", "S"), ("target_user_login", "ghost")]), true, 429)]
+        #[case::update_slot("twitch.guest_star.update_slot", config(&[("session_id", "SESSION-7"), ("slot_id", "2"), ("audio_enabled", "on")]), false, 400)]
+        #[case::add_moderator("twitch.moderation.add_moderator", config(&[("target_user_login", "target")]), true, 422)]
+        #[case::ban_user("twitch.moderation.ban_user", config(&[("target_user_login", "target"), ("reason", "spam")]), true, 403)]
+        #[case::timeout_user("twitch.moderation.timeout_user", config(&[("target_user_login", "target")]), true, 403)]
+        #[case::unban_user("twitch.moderation.unban_user", config(&[("target_user_login", "target")]), true, 404)]
+        #[case::warn_user("twitch.moderation.warn_user", config(&[("target_user_login", "target"), ("reason", "first strike")]), true, 403)]
+        #[case::end_poll("twitch.poll.end", config(&[("poll_id", "poll-1"), ("status", "terminated")]), false, 404)]
+        #[case::start_poll("twitch.poll.start", config(&[("title", "Best?"), ("choices", "A\nB")]), false, 400)]
+        #[case::cancel_prediction("twitch.prediction.cancel", config(&[("prediction_id", "pr42")]), false, 401)]
+        #[case::deny_message("twitch.automod.deny_message", config(&[("message_id", "msg77")]), false, 403)]
+        #[case::cancel_redemption("twitch.channel_points.cancel_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "rw7")]), false, 401)]
+        #[case::lock_prediction("twitch.prediction.lock", config(&[("prediction_id", "pr42")]), false, 401)]
+        #[case::start_prediction("twitch.prediction.start", config(&[("title", "Win?"), ("outcomes", "Yes\nNo")]), false, 400)]
+        #[tokio::test]
+        async fn reports_status_without_secret(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+            #[case] resolves_login: bool,
+            #[case] status: u16,
+        ) {
+            let mut responses = Vec::new();
+            if resolves_login {
+                responses.push(users_fixture("555"));
+            }
+            responses.push(Err(http_error(status)));
+            let harness = Harness::signed_in(responses);
+
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_request_refused(&outcome, i64::from(status));
+            assert_eq!(
+                harness.transport.call_count(),
+                usize::from(resolves_login) + 1
+            );
+        }
+    }
+
+    mod chat_delivery_refusal {
+        use super::*;
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", config(&[("message", "hello"), ("parent_message_id", "msg-parent-123")]), false, 400, "twitch.request_failed")]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "big news")]), false, 403, "twitch.permission_denied")]
+        #[case::send_shoutout("twitch.channel.send_shoutout", config(&[("to_broadcaster_login", "target")]), true, 429, "twitch.request_failed")]
+        #[tokio::test]
+        async fn reports_status_in_detail(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+            #[case] resolves_login: bool,
+            #[case] status: u16,
+            #[case] code: &str,
+        ) {
+            let mut responses = Vec::new();
+            if resolves_login {
+                responses.push(users_fixture("555"));
+            }
+            responses.push(Err(http_error(status)));
+            let harness = Harness::signed_in(responses);
+
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_failed_with_detail(&outcome, code, &format!("HTTP {status}"));
+        }
+    }
+
+    mod blank_required_field {
+        use super::*;
+
+        #[rstest]
+        #[case::add_blocked_term("twitch.automod.add_blocked_term", config(&[("text", "")]))]
+        #[case::approve_message("twitch.automod.approve_message", config(&[("message_id", "")]))]
+        #[case::remove_blocked_term("twitch.automod.remove_blocked_term", config(&[("term_id", "")]))]
+        #[case::start_raid("twitch.channel.start_raid", config(&[("to_broadcaster_login", "")]))]
+        #[case::update_title("twitch.channel.update_title", config(&[("title", "")]))]
+        #[case::delete_reward("twitch.channel_points.delete_reward", config(&[("reward_id", "")]))]
+        #[case::enable_reward("twitch.channel_points.enable_reward", config(&[("reward_id", "")]))]
+        #[case::fulfill_redemption_without_redemption("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", ""), ("reward_id", "rw7")]))]
+        #[case::fulfill_redemption_without_reward("twitch.channel_points.fulfill_redemption", config(&[("redemption_id", "rd5"), ("reward_id", "")]))]
+        #[case::update_reward("twitch.channel_points.update_reward", config(&[("reward_id", ""), ("title", "Hi")]))]
+        #[case::delete_message("twitch.chat.delete_message", config(&[("message_id", "")]))]
+        #[case::reply_without_message("twitch.chat.reply", config(&[("message", ""), ("parent_message_id", "p")]))]
+        #[case::reply_without_parent("twitch.chat.reply", config(&[("message", "hi"), ("parent_message_id", "")]))]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "")]))]
+        #[case::send_whisper("twitch.chat.send_whisper", config(&[("to_user_login", "target"), ("message", "")]))]
+        #[case::assign_slot("twitch.guest_star.assign_slot", config(&[("session_id", "S"), ("target_user_login", "ghost"), ("slot_id", "")]))]
+        #[case::end_session("twitch.guest_star.end_session", config(&[("session_id", "")]))]
+        #[case::invite_without_session("twitch.guest_star.invite", config(&[("session_id", ""), ("target_user_login", "ghost")]))]
+        #[case::invite_without_login("twitch.guest_star.invite", config(&[("session_id", "S"), ("target_user_login", "")]))]
+        #[case::remove_guest("twitch.guest_star.remove_guest", config(&[("session_id", "S"), ("target_user_login", "ghost"), ("slot_id", "")]))]
+        #[case::update_slot_without_session("twitch.guest_star.update_slot", config(&[("session_id", ""), ("slot_id", "2"), ("audio_enabled", "on")]))]
+        #[case::update_slot_without_slot("twitch.guest_star.update_slot", config(&[("session_id", "SESSION-7"), ("slot_id", ""), ("audio_enabled", "on")]))]
+        #[case::add_moderator("twitch.moderation.add_moderator", config(&[("target_user_login", "")]))]
+        #[case::warn_user("twitch.moderation.warn_user", config(&[("target_user_login", "target"), ("reason", "")]))]
+        #[case::end_poll("twitch.poll.end", config(&[("poll_id", ""), ("status", "terminated")]))]
+        #[case::lock_prediction("twitch.prediction.lock", config(&[("prediction_id", "")]))]
+        #[case::resolve_without_prediction("twitch.prediction.resolve", config(&[("prediction_id", ""), ("winning_outcome_id", "outcome-a")]))]
+        #[case::resolve_without_outcome("twitch.prediction.resolve", config(&[("prediction_id", "pr42"), ("winning_outcome_id", "")]))]
+        #[tokio::test]
+        async fn refused_without_request(#[case] id: &str, #[case] stored: SubActionConfig) {
+            let harness =
+                Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+            let saved = harness.runner(id).validate_config(&stored);
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    saved.is_err(),
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    harness.transport.call_count()
+                ),
+                (true, true, 0)
+            );
+        }
+    }
+
+    mod login_lookup {
+        use super::*;
+
+        #[rstest]
+        #[case::start_raid("twitch.channel.start_raid", config(&[("to_broadcaster_login", "ghost")]))]
+        #[case::send_shoutout("twitch.channel.send_shoutout", config(&[("to_broadcaster_login", "ghost")]))]
+        #[case::invite("twitch.guest_star.invite", config(&[("session_id", "S"), ("target_user_login", "ghost")]))]
+        #[tokio::test]
+        async fn failure_skips_action(#[case] id: &str, #[case] stored: SubActionConfig) {
+            let harness = Harness::signed_in(vec![Err(http_error(404))]);
+
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    harness.transport.call_count()
+                ),
+                (true, 1)
+            );
+        }
+    }
+
+    mod signed_out {
+        use super::*;
+
+        #[rstest]
+        #[case::get_current_goal("twitch.goal.get_current", config(&[]))]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "big news")]))]
+        #[case::start_poll("twitch.poll.start", config(&[("title", "Best?"), ("choices", "A\nB")]))]
+        #[case::start_prediction("twitch.prediction.start", config(&[("title", "Win?"), ("outcomes", "Yes\nNo")]))]
+        #[tokio::test]
+        async fn fails_without_request(#[case] id: &str, #[case] stored: SubActionConfig) {
+            let harness = Harness::signed_out();
+
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    harness.transport.call_count()
+                ),
+                (true, 0)
+            );
+        }
+    }
+
+    mod missing_row {
+        use super::*;
+
+        #[rstest]
+        #[case::add_blocked_term("twitch.automod.add_blocked_term", config(&[("text", "badword")]))]
+        #[case::create_marker("twitch.channel.create_marker", config(&[("description", "x")]))]
+        #[case::create_reward("twitch.channel_points.create_reward", config(&[("title", "My Reward"), ("cost", "500")]))]
+        #[case::start_poll("twitch.poll.start", config(&[("title", "Best?"), ("choices", "A\nB")]))]
+        #[case::start_prediction("twitch.prediction.start", config(&[("title", "Win?"), ("outcomes", "Yes\nNo")]))]
+        #[tokio::test]
+        async fn fails_without_output(#[case] id: &str, #[case] stored: SubActionConfig) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::json!({ "data": [] }))]);
+
+            let (outcome, output) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    output.is_none()
+                ),
+                (true, true)
+            );
+        }
+    }
+
+    mod message_length {
+        use super::*;
+
+        fn message_of(chars: usize) -> ArgStack {
+            ArgStack::new().set("msg".to_owned(), Variant::String("я".repeat(chars)))
+        }
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", config(&[("message", "%msg%"), ("parent_message_id", "parent-id-fixed")]), reply_sent())]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "%msg%")]), Ok(serde_json::Value::Null))]
+        #[tokio::test]
+        async fn sends_at_limit(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+            #[case] answer: Result<serde_json::Value, TwitchError>,
+        ) {
+            let harness = Harness::signed_in(vec![answer]);
+
+            let (outcome, _) = harness.run(id, &stored, &message_of(MAX_MESSAGE_LEN)).await;
+
+            assert_eq!(
+                (outcome, harness.transport.call_count()),
+                (SubActionOutcome::Success, 1)
+            );
+        }
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", config(&[("message", "%msg%"), ("parent_message_id", "parent-id-fixed")]))]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "%msg%")]))]
+        #[tokio::test]
+        async fn fails_over_limit_without_request(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+        ) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
+
+            let (outcome, _) = harness
+                .run(id, &stored, &message_of(MAX_MESSAGE_LEN + 1))
+                .await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    harness.transport.call_count()
+                ),
+                (true, 0)
+            );
+        }
+    }
+
+    mod sender {
+        use super::*;
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", with_sender(&[("message", "hello"), ("parent_message_id", "parent-1")], Variant::String("moderator".to_owned())))]
+        #[case::send_announcement("twitch.chat.send_announcement", with_sender(&[("message", "hello")], Variant::String("mod".to_owned())))]
+        #[case::send_shoutout("twitch.channel.send_shoutout", with_sender(&[("to_broadcaster_login", "target")], Variant::Int(0)))]
+        #[case::send_whisper("twitch.chat.send_whisper", with_sender(&[("to_user_login", "target"), ("message", "hey")], Variant::Int(2)))]
+        #[tokio::test]
+        async fn unknown_refused_without_request(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+        ) {
+            let harness =
+                Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+            let saved = harness.runner(id).validate_config(&stored);
+            let (outcome, _) = harness.run(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    saved.is_err(),
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    harness.transport.call_count()
+                ),
+                (true, true, 0)
+            );
+        }
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", config(&[("message", "hello"), ("parent_message_id", "parent-1")]), vec![reply_sent()])]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "hello")]), vec![Ok(serde_json::Value::Null)])]
+        #[case::send_shoutout("twitch.channel.send_shoutout", config(&[("to_broadcaster_login", "target")]), vec![users_fixture("555"), Ok(serde_json::Value::Null)])]
+        #[case::send_whisper("twitch.chat.send_whisper", config(&[("to_user_login", "target"), ("message", "hey")]), vec![users_fixture("555"), Ok(serde_json::Value::Null)])]
+        #[tokio::test]
+        async fn records_streamer_for_sent_step(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+            #[case] answers: Vec<Result<serde_json::Value, TwitchError>>,
+        ) {
+            let harness = Harness::signed_in(answers);
+
+            let (telemetry, _) = harness.execute(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(
+                sent_as(&telemetry),
+                Some(serde_json::json!({ "role": "streamer", "login": "streamer" }))
+            );
+        }
+
+        #[rstest]
+        #[case::reply("twitch.chat.reply", config(&[("message", "hello"), ("parent_message_id", "parent-1")]))]
+        #[case::send_announcement("twitch.chat.send_announcement", config(&[("message", "hello")]))]
+        #[tokio::test]
+        async fn records_nothing_for_refused_step(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+        ) {
+            let harness = Harness::signed_in(vec![Err(http_error(400))]);
+
+            let (telemetry, _) = harness.execute(id, &stored, &ArgStack::new()).await;
+
+            assert_eq!(sent_as(&telemetry), None);
         }
     }
 }

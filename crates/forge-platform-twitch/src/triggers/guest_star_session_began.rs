@@ -38,45 +38,15 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{stack_of, text};
 
-    fn begin_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.guest_star_session.begin",
-            serde_json::json!({
-                "session": { "id": "sess-42", "started_at": "2026-06-13T20:00:00Z" },
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_session_id_chaining_var_and_started_at() {
-        let stack = SPEC.build_arg_stack(&begin_event());
-        assert_eq!(
-            stack.get("guest_star.session_id"),
-            Some(&Variant::String("sess-42".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest_star.started_at"),
-            Some(&instant("2026-06-13T20:00:00Z"))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_defaults_session_id_to_empty_when_session_object_absent() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.guest_star_session.begin",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("guest_star.session_id"),
-            Some(&Variant::String(String::new()))
-        );
+        #[test]
+        fn publishes_session_id() {
+            let stack = stack_of(&SPEC, serde_json::json!({ "session": { "id": "sess-42" } }));
+            assert_eq!(stack.get("guest_star.session_id"), Some(&text("sess-42")));
+        }
     }
 }

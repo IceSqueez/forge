@@ -39,40 +39,25 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn prediction_lock_event() -> Event {
-        let payload = serde_json::json!({
-            "prediction": {
-                "id": "pred-3",
-                "title": "Final score?",
-                "locked_at": "2026-06-13T18:05:00Z",
-            },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.prediction.lock",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_prediction_id_title_and_locked_at() {
-        let stack = SPEC.build_arg_stack(&prediction_lock_event());
-        assert_eq!(
-            stack.get("prediction.id"),
-            Some(&Variant::String("pred-3".to_owned()))
-        );
-        assert_eq!(
-            stack.get("prediction.title"),
-            Some(&Variant::String("Final score?".to_owned()))
-        );
-        assert_eq!(
-            stack.get("prediction.locked_at"),
-            Some(&instant("2026-06-13T18:05:00Z"))
-        );
+        #[test]
+        fn publishes_prediction_id_with_title() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "prediction": { "id": "pred-3", "title": "Final score?" } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("prediction.id", text("pred-3")),
+                    ("prediction.title", text("Final score?")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

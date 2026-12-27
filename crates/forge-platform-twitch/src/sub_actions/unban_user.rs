@@ -124,6 +124,8 @@ mod tests {
         MockTransport, REQUEST_FAIL_KIND, SELF_USER_ID, make_ctx, observed_helix_at, users_fixture,
     };
     use forge_types::Variant;
+    use reqwest::StatusCode;
+    use rstest::rstest;
     use std::collections::BTreeMap;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -141,189 +143,146 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_deletes_ban_for_resolved_target_as_self_moderator() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Delete);
-        assert_eq!(request.path, "/helix/moderation/bans");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(
-            request
-                .query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(
-            request
-                .query
-                .contains(&("user_id".to_owned(), "555".to_owned())),
-            "user_id query must carry the RESOLVED target id"
-        );
-        assert!(request.body.is_none(), "unban sends no body");
-    }
-
-    #[tokio::test]
-    async fn execute_counts_a_400_saying_the_user_is_not_banned_as_success() {
-        let bad_request = |body: &str| TwitchError::Http {
-            status: reqwest::StatusCode::BAD_REQUEST.as_u16(),
+    fn http(status: StatusCode, body: &str) -> TwitchError {
+        TwitchError::Http {
+            status: status.as_u16(),
             body: body.to_owned(),
-        };
-        let cases = [
-            "{\"error\":\"Bad Request\",\"status\":400,\"message\":\"The user is not banned or in a timeout.\"}",
-            "user is not banned",
-            "USER IS NOT BANNED",
-            "Пользователь not Banned",
-        ];
-
-        for body in cases {
-            let (_transport, runner) =
-                runner_with(vec![users_fixture("555"), Err(bad_request(body))]);
-            let stack = ArgStack::new();
-
-            let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success, "{body:?}");
         }
     }
 
-    #[tokio::test]
-    async fn execute_fails_on_any_other_unban_error() {
-        let http = |status: reqwest::StatusCode, body: &str| TwitchError::Http {
-            status: status.as_u16(),
-            body: body.to_owned(),
-        };
-        let cases = [
-            (
-                "400 without the marker",
-                http(
-                    reqwest::StatusCode::BAD_REQUEST,
-                    "Missing required parameter user_id",
-                ),
-            ),
-            (
-                "400 with an empty body",
-                http(reqwest::StatusCode::BAD_REQUEST, ""),
-            ),
-            (
-                "400 with the words apart",
-                http(reqwest::StatusCode::BAD_REQUEST, "not a banned word"),
-            ),
-            (
-                "404 saying not banned",
-                http(reqwest::StatusCode::NOT_FOUND, "user is not banned"),
-            ),
-            (
-                "422 saying not banned",
-                http(
-                    reqwest::StatusCode::UNPROCESSABLE_ENTITY,
-                    "user is not banned",
-                ),
-            ),
-            (
-                "500 saying not banned",
-                http(
-                    reqwest::StatusCode::INTERNAL_SERVER_ERROR,
-                    "user is not banned",
-                ),
-            ),
-            (
-                "transport saying not banned",
-                TwitchError::Transport("user is not banned".to_owned()),
-            ),
-            ("reauth required", TwitchError::ReauthRequired),
-            ("rate limited", TwitchError::RateLimited),
-        ];
+    async fn unban_answered_with(error: TwitchError) -> SubActionOutcome {
+        let (_transport, runner) = runner_with(vec![users_fixture("555"), Err(error)]);
+        let (telemetry, _) = runner
+            .execute(&config("target"), &make_ctx(&ArgStack::new()))
+            .await;
+        telemetry.outcome
+    }
 
-        for (label, error) in cases {
-            let (_transport, runner) = runner_with(vec![users_fixture("555"), Err(error)]);
-            let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-            let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn deletes_ban_of_resolved_user_as_self_moderator() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+            let (telemetry, _) = runner
+                .execute(&config("target"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.last_request();
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Delete,
+                    "/helix/moderation/bans",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("user_id".to_owned(), "555".to_owned()),
+                    ],
+                    None
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::json_message(
+            "{\"error\":\"Bad Request\",\"status\":400,\"message\":\"The user is not banned or in a timeout.\"}"
+        )]
+        #[case::lowercase("user is not banned")]
+        #[case::uppercase("USER IS NOT BANNED")]
+        #[case::mixed_script("Пользователь not Banned")]
+        #[tokio::test]
+        async fn succeeds_when_refusal_says_user_not_banned(#[case] body: &str) {
+            let outcome = unban_answered_with(http(StatusCode::BAD_REQUEST, body)).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+        }
+
+        #[rstest]
+        #[case::bad_request_without_marker(http(
+            StatusCode::BAD_REQUEST,
+            "Missing required parameter user_id"
+        ))]
+        #[case::bad_request_with_empty_body(http(StatusCode::BAD_REQUEST, ""))]
+        #[case::bad_request_with_words_apart(http(StatusCode::BAD_REQUEST, "not a banned word"))]
+        #[case::not_found_with_marker(http(StatusCode::NOT_FOUND, "user is not banned"))]
+        #[case::unprocessable_with_marker(http(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "user is not banned"
+        ))]
+        #[case::server_error_with_marker(http(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "user is not banned"
+        ))]
+        #[case::transport_with_marker(TwitchError::Transport("user is not banned".to_owned()))]
+        #[case::reauth_required(TwitchError::ReauthRequired)]
+        #[case::rate_limited(TwitchError::RateLimited)]
+        #[tokio::test]
+        async fn fails_on_other_unban_error(#[case] error: TwitchError) {
+            let outcome = unban_answered_with(error).await;
 
             assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "{label}: {:?}",
-                telemetry.outcome
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn only_a_400_saying_not_banned_is_kept_out_of_request_fail() {
-        let refusal = |status: reqwest::StatusCode, message: &str| {
-            ResponseTemplate::new(status.as_u16()).set_body_json(
-                serde_json::json!({"error": "x", "status": status.as_u16(), "message": message}),
-            )
-        };
-        let cases = [
-            (
-                refusal(
-                    reqwest::StatusCode::BAD_REQUEST,
-                    "The user is not banned or in a timeout.",
-                ),
-                true,
-                0,
-            ),
-            (
-                refusal(reqwest::StatusCode::BAD_REQUEST, "USER IS NOT BANNED"),
-                true,
-                0,
-            ),
-            (
-                refusal(
-                    reqwest::StatusCode::BAD_REQUEST,
-                    "Missing required parameter user_id",
-                ),
-                false,
-                1,
-            ),
-            (
-                refusal(reqwest::StatusCode::NOT_FOUND, "user is not banned"),
-                false,
-                1,
-            ),
-        ];
+    mod request_fail {
+        use super::*;
 
-        for (reply, succeeds, request_fails) in cases {
+        #[rstest]
+        #[case::suppressed_for_not_banned(
+            StatusCode::BAD_REQUEST,
+            "The user is not banned or in a timeout.",
+            0
+        )]
+        #[case::suppressed_for_uppercase_not_banned(
+            StatusCode::BAD_REQUEST,
+            "USER IS NOT BANNED",
+            0
+        )]
+        #[case::published_for_other_bad_request(
+            StatusCode::BAD_REQUEST,
+            "Missing required parameter user_id",
+            1
+        )]
+        #[case::published_for_not_found(StatusCode::NOT_FOUND, "user is not banned", 1)]
+        #[tokio::test]
+        async fn published_only_for_real_refusal(
+            #[case] status: StatusCode,
+            #[case] message: &str,
+            #[case] published: usize,
+        ) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/helix/users"))
                 .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
+                    ResponseTemplate::new(StatusCode::OK.as_u16())
                         .set_body_json(users_fixture("555").unwrap()),
                 )
                 .mount(&server)
                 .await;
             Mock::given(method("DELETE"))
                 .and(path("/helix/moderation/bans"))
-                .respond_with(reply)
+                .respond_with(ResponseTemplate::new(status.as_u16()).set_body_json(
+                    serde_json::json!({"error": "x", "status": status.as_u16(), "message": message}),
+                ))
                 .mount(&server)
                 .await;
             let (transport, bus) = observed_helix_at(&server.uri());
             let runner = UnbanUserRunner::new(transport, crate::test_support::self_identity());
-            let stack = ArgStack::new();
 
-            let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
+            runner
+                .execute(&config("target"), &make_ctx(&ArgStack::new()))
+                .await;
 
-            assert_eq!(
-                (
-                    telemetry.outcome == SubActionOutcome::Success,
-                    bus.of_kind(REQUEST_FAIL_KIND).len()
-                ),
-                (succeeds, request_fails),
-                "{:?}",
-                telemetry.outcome
-            );
+            assert_eq!(bus.of_kind(REQUEST_FAIL_KIND).len(), published);
         }
     }
 }

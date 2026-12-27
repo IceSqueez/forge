@@ -52,53 +52,38 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::twitch_event;
     use forge_registry::TriggerKindDescriptor;
     use forge_types::ChatViewer;
-    use forge_types::Variant;
+    use rstest::rstest;
 
-    fn chat_event(msg: &str) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "chat.message",
-            serde_json::json!({
-                "channel": "mychannel",
-                "user": { "login": "bob", "id": "456", "roles": [] },
-                "message": msg,
-                "badges": [],
-                "color": "#FF0000"
-            }),
-        )
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_includes_base_chat_args() {
-        let stack = SPEC.build_arg_stack(&chat_event("hi there"));
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("hi there".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_first_time_chatter_filter_admits_only_a_viewers_first_message() {
-        let filtered = TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))]);
-        for (config, first_message, admitted) in [
-            (SPEC.default_config(), false, true),
-            (filtered.clone(), true, true),
-            (filtered, false, false),
-        ] {
-            let mut event = chat_event("hello");
+        #[rstest]
+        #[case::unfiltered_repeat(false, false, true)]
+        #[case::filtered_first(true, true, true)]
+        #[case::filtered_repeat(true, false, false)]
+        fn first_chatters_filter_admits_only_first_message(
+            #[case] first_chatters_only: bool,
+            #[case] first_message: bool,
+            #[case] fires: bool,
+        ) {
+            let config = if first_chatters_only {
+                TriggerConfig::from([(FIRST_CHATTERS_ONLY.to_owned(), Variant::Bool(true))])
+            } else {
+                SPEC.default_config()
+            };
+            let mut event = twitch_event(
+                "twitch.channel.chat.message",
+                serde_json::json!({ "user": { "login": "bob", "id": "456" }, "message": "hello" }),
+            );
             ChatViewer {
                 first_message,
                 ..ChatViewer::new("42", "viewer")
             }
             .attach(&mut event.payload);
-            assert_eq!(
-                SPEC.matches_trigger(&config, &event),
-                admitted,
-                "config {config:?} first {first_message}"
-            );
+            assert_eq!(SPEC.matches_trigger(&config, &event), fires);
         }
     }
 }

@@ -85,24 +85,17 @@ impl SubActionRunner for CancelRaidRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_platform_core::QuickActionLiveness;
     use forge_types::ArgStack;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, CancelRaidRunner) {
-        runner_tracking(responses, TwitchLifecycle::new())
-    }
-
     fn runner_tracking(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
+        response: Result<serde_json::Value, TwitchError>,
         lifecycle: TwitchLifecycle,
     ) -> (Arc<MockTransport>, CancelRaidRunner) {
-        let transport = Arc::new(MockTransport::returning_sequence(responses));
+        let transport = Arc::new(MockTransport::returning(response));
         let runner = CancelRaidRunner::new(
             Arc::clone(&transport) as Arc<dyn HelixTransport>,
             crate::test_support::self_identity(),
@@ -111,77 +104,65 @@ mod tests {
         (transport, runner)
     }
 
-    #[tokio::test]
-    async fn execute_deletes_raid_scoped_to_self_broadcaster() {
-        let (transport, runner) = runner_with(vec![Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn deletes_own_raid_without_body() {
+            let (transport, runner) =
+                runner_tracking(Ok(serde_json::Value::Null), TwitchLifecycle::new());
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "cancel issues a single call, no login resolution"
-        );
-        let act = transport.last_request();
-        assert_eq!(act.method, HelixMethod::Delete);
-        assert_eq!(act.path, "/helix/raids");
-        assert_eq!(
-            act.query,
-            vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
-            "only broadcaster_id=self may be sent"
-        );
-        assert_eq!(act.body, None, "DELETE carries no JSON body");
+            let (telemetry, _) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let act = transport.last_request();
+            assert_eq!(
+                (
+                    transport.call_count(),
+                    act.method,
+                    act.path,
+                    act.query,
+                    act.body
+                ),
+                (
+                    1,
+                    HelixMethod::Delete,
+                    "/helix/raids",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    None
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn cancel_http_failure_maps_to_failed_without_token_or_url() {
-        let (transport, runner) = runner_with(vec![Err(TwitchError::Http {
-            status: 404,
-            body: format!("no raid in progress {TOKEN_SENTINEL}"),
-        })]);
-        let stack = ArgStack::new();
+    mod pending_raid {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(transport.call_count(), 1);
-        assert_request_refused(&telemetry.outcome, 404);
-    }
-
-    #[tokio::test]
-    async fn a_successful_cancel_clears_the_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.raid_started();
-        let (_, runner) = runner_tracking(vec![Ok(serde_json::Value::Null)], lifecycle.clone());
-        let stack = ArgStack::new();
-
-        runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            lifecycle.snapshot().raid_in_flight(),
+        #[rstest]
+        #[case::cleared_by_accepted_cancel(
+            Ok(serde_json::Value::Null),
             QuickActionLiveness::Unknown
-        );
-    }
-
-    #[tokio::test]
-    async fn a_rejected_cancel_leaves_the_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.raid_started();
-        let (_, runner) = runner_tracking(
-            vec![Err(TwitchError::Http {
-                status: 404,
-                body: format!("no raid in progress {TOKEN_SENTINEL}"),
-            })],
-            lifecycle.clone(),
-        );
-        let stack = ArgStack::new();
-
-        runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            lifecycle.snapshot().raid_in_flight(),
+        )]
+        #[case::kept_by_rejected_cancel(
+            Err(TwitchError::Http { status: 404, body: "no raid in progress".to_owned() }),
             QuickActionLiveness::Live
-        );
+        )]
+        #[tokio::test]
+        async fn follows_cancel_outcome(
+            #[case] response: Result<serde_json::Value, TwitchError>,
+            #[case] expected: QuickActionLiveness,
+        ) {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+            let (_, runner) = runner_tracking(response, lifecycle.clone());
+
+            runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(lifecycle.snapshot().raid_in_flight(), expected);
+        }
     }
 }

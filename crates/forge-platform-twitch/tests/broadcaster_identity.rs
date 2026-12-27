@@ -116,7 +116,7 @@ fn account(user_id: &str) -> (String, String) {
 }
 
 #[tokio::test]
-async fn a_runner_acts_on_the_account_resolved_when_the_session_opened() {
+async fn runner_acts_on_account_resolved_at_session_open() {
     let rig = Rig::start().await;
     rig.sign_in_as(FIRST_ACCOUNT).await;
     rig.assembly.open_session().await.unwrap();
@@ -128,7 +128,7 @@ async fn a_runner_acts_on_the_account_resolved_when_the_session_opened() {
 }
 
 #[tokio::test]
-async fn a_storage_change_alone_does_not_move_a_runner_to_another_account() {
+async fn storage_change_alone_keeps_runner_on_opened_account() {
     let rig = Rig::start().await;
     rig.sign_in_as(FIRST_ACCOUNT).await;
     rig.assembly.open_session().await.unwrap();
@@ -140,7 +140,7 @@ async fn a_storage_change_alone_does_not_move_a_runner_to_another_account() {
 }
 
 #[tokio::test]
-async fn reopening_the_session_after_an_account_switch_moves_runners_to_the_new_account() {
+async fn reopened_session_moves_runner_to_switched_account() {
     let rig = Rig::start().await;
     rig.sign_in_as(FIRST_ACCOUNT).await;
     rig.assembly.open_session().await.unwrap();
@@ -157,7 +157,7 @@ async fn reopening_the_session_after_an_account_switch_moves_runners_to_the_new_
 }
 
 #[tokio::test]
-async fn reopening_the_session_after_sign_out_stops_runners_without_calling_helix() {
+async fn reopened_session_after_sign_out_fails_runner_without_helix_call() {
     let rig = Rig::start().await;
     rig.sign_in_as(FIRST_ACCOUNT).await;
     rig.assembly.open_session().await.unwrap();
@@ -171,7 +171,7 @@ async fn reopening_the_session_after_sign_out_stops_runners_without_calling_heli
 }
 
 #[tokio::test]
-async fn a_runner_before_any_session_opened_fails_without_calling_helix() {
+async fn runner_fails_without_helix_call_before_session_opens() {
     let rig = Rig::start().await;
     rig.sign_in_as(FIRST_ACCOUNT).await;
 

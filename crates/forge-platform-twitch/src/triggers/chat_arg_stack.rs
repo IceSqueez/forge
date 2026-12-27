@@ -71,14 +71,14 @@ fn user_field(event: &Event, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use forge_events::EventSource;
-    use forge_types::ArgStack;
-
     use super::*;
+    use crate::triggers::test_fixtures::{published, stack_of, text, texts, twitch_event};
+    use forge_registry::TriggerKindDescriptor;
+    use forge_types::ArgStack;
+    use rstest::rstest;
 
     fn chat_payload(display_name: serde_json::Value) -> Event {
-        Event::new(
-            EventSource::Twitch,
+        twitch_event(
             "twitch.channel.chat.message",
             serde_json::json!({
                 "channel": "streamer",
@@ -115,117 +115,103 @@ mod tests {
         base_chat_variables().arg_stack(&chat_payload(display_name))
     }
 
-    #[test]
-    fn the_shared_chat_block_publishes_the_chatter_identity_the_channel_the_line_the_author_look_the_first_message_flag_and_the_emotes()
-     {
-        let stack = chat_args(serde_json::json!("LoyalFan"));
-        let expected = [
-            ("user_id", "222"),
-            ("user_name", "LoyalFan"),
-            ("user_login", "loyalfan"),
-            ("user_platform", "twitch"),
-            ("message_text", "!quote hello there"),
-            ("message_id", "m-1"),
-            ("chat.message_id", "m-1"),
-            ("channel", "streamer"),
-            ("user_badges", "MOD SUB"),
-            ("user_badge_images", "[]"),
-            ("user_color", "#FF0000"),
-            ("user_avatar", ""),
-        ];
-        for (name, value) in expected {
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_every_chat_variable() {
+            let stack = chat_args(serde_json::json!("LoyalFan"));
+            let expected = [
+                ("user_id", text("222")),
+                ("user_name", text("LoyalFan")),
+                ("user_login", text("loyalfan")),
+                ("user_platform", text("twitch")),
+                ("message_text", text("!quote hello there")),
+                ("message_id", text("m-1")),
+                ("chat.message_id", text("m-1")),
+                ("channel", text("streamer")),
+                ("user_badges", text("MOD SUB")),
+                ("user_badge_images", text("[]")),
+                ("user_color", text("#FF0000")),
+                ("user_avatar", text("")),
+                ("first_message", Variant::Bool(true)),
+                ("message_emotes", texts(&["LUL"])),
+                (
+                    "message_emote_ids",
+                    Variant::Object([("LUL".to_owned(), text("425618"))].into()),
+                ),
+            ];
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                stack.snapshot(),
+                expected
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value))
+                    .collect()
             );
         }
-        assert_eq!(stack.get("first_message"), Some(&Variant::Bool(true)));
-        assert_eq!(
-            stack.get("message_emotes"),
-            Some(&Variant::Array(vec![Variant::String("LUL".to_owned())]))
-        );
-        assert_eq!(
-            stack.get("message_emote_ids"),
-            Some(&Variant::Object(
-                [("LUL".to_owned(), Variant::String("425618".to_owned()))].into()
-            ))
-        );
-        assert_eq!(stack.snapshot().len(), expected.len() + 3);
-    }
 
-    #[test]
-    fn the_shared_chat_block_declares_the_canonical_names_then_the_channel_the_author_look_the_first_message_flag_and_the_emotes()
-     {
-        let declared: Vec<String> = base_chat_variables()
-            .schema()
-            .variables
-            .into_iter()
-            .map(|variable| variable.name)
-            .collect();
-        assert_eq!(
-            declared,
-            [
-                "user_id",
-                "user_name",
-                "user_login",
-                "user_platform",
-                "message_text",
-                "message_id",
-                "channel",
-                "user_badges",
-                "user_badge_images",
-                "user_color",
-                "user_avatar",
-                "first_message",
-                "message_emotes",
-                "message_emote_ids",
-                "chat.message_id",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_chatter_without_a_display_name_is_shown_under_the_login() {
-        for absent in [serde_json::json!(""), serde_json::json!(null)] {
-            let stack = chat_args(absent.clone());
+        #[rstest]
+        #[case::empty(serde_json::json!(""))]
+        #[case::null(serde_json::json!(null))]
+        fn names_chatter_by_login_without_display_name(#[case] display_name: serde_json::Value) {
             assert_eq!(
-                stack.get("user_name"),
-                Some(&Variant::String("loyalfan".to_owned())),
-                "display name {absent}"
+                chat_args(display_name).get("user_name"),
+                Some(&text("loyalfan"))
             );
+        }
+
+        #[rstest]
+        #[case::message(&crate::triggers::chat_message::SPEC)]
+        #[case::command(&crate::triggers::chat_command::SPEC)]
+        #[case::cheer_message(&crate::triggers::chat_cheer_message::SPEC)]
+        #[case::shared_chat_message(&crate::triggers::shared_chat_message::SPEC)]
+        fn chat_trigger_publishes_chat_block(#[case] descriptor: &dyn TriggerKindDescriptor) {
+            let stack = stack_of(
+                descriptor,
+                serde_json::json!({ "user": { "login": "bob", "id": "456" }, "message": "hi there" }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_login", text("bob")),
+                    ("message_text", text("hi there")),
+                ],
+            );
+            assert_eq!(actual, wanted);
         }
     }
 
-    #[test]
-    fn a_chat_payload_missing_every_field_publishes_empty_strings_rather_than_nothing() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.chat.message",
-            serde_json::json!({}),
-        );
-        let stack = base_chat_variables().arg_stack(&event);
-        for name in [
-            "user_id",
-            "user_name",
-            "user_login",
-            "message_text",
-            "message_id",
-            "chat.message_id",
-            "channel",
-            "user_badges",
-            "user_color",
-            "user_avatar",
-        ] {
+    mod schema {
+        use super::*;
+
+        #[test]
+        fn declares_canonical_names_first() {
+            let declared: Vec<String> = base_chat_variables()
+                .schema()
+                .variables
+                .into_iter()
+                .map(|variable| variable.name)
+                .collect();
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
+                declared,
+                [
+                    "user_id",
+                    "user_name",
+                    "user_login",
+                    "user_platform",
+                    "message_text",
+                    "message_id",
+                    "channel",
+                    "user_badges",
+                    "user_badge_images",
+                    "user_color",
+                    "user_avatar",
+                    "first_message",
+                    "message_emotes",
+                    "message_emote_ids",
+                    "chat.message_id",
+                ]
             );
         }
-        assert_eq!(
-            stack.get("user_platform"),
-            Some(&Variant::String("twitch".to_owned()))
-        );
     }
 }

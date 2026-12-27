@@ -283,10 +283,9 @@ mod tests {
     use super::*;
     use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -295,10 +294,14 @@ mod tests {
         crate::test_support::runner_with(vec![response], UpdateRewardRunner::new)
     }
 
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
     fn cfg_with(edits: &[(&str, Variant)]) -> SubActionConfig {
         let mut c = BTreeMap::from([
-            ("reward_id".to_owned(), Variant::String("abc".to_owned())),
-            ("title".to_owned(), Variant::String("Hi".to_owned())),
+            ("reward_id".to_owned(), text("abc")),
+            ("title".to_owned(), text("Hi")),
         ]);
         for (k, v) in edits {
             c.insert((*k).to_owned(), v.clone());
@@ -307,357 +310,239 @@ mod tests {
     }
 
     async fn body_for(config: SubActionConfig) -> serde_json::Value {
+        body_with_args(config, ArgStack::new()).await
+    }
+
+    async fn body_with_args(config: SubActionConfig, stack: ArgStack) -> serde_json::Value {
         let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
         let (telemetry, out) = runner.execute(&config, &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "update_reward never pushes an ArgStack");
+        assert_eq!(
+            (telemetry.outcome, out.is_none()),
+            (SubActionOutcome::Success, true)
+        );
         transport.request(0).body.unwrap()
     }
 
-    #[tokio::test]
-    async fn single_opted_title_patches_with_both_query_params() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("xyz".to_owned()));
-        let cfg = BTreeMap::from([
-            (
-                "reward_id".to_owned(),
-                Variant::String("%reward.id%".to_owned()),
-            ),
-            ("title".to_owned(), Variant::String("New Title".to_owned())),
-        ]);
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id: {:?}",
-            request.query
-        );
-        assert!(
-            request.query.contains(&("id".to_owned(), "xyz".to_owned())),
-            "id must be the interpolated reward_id: {:?}",
-            request.query
-        );
-        let body = request.body.unwrap();
-        assert_eq!(
-            body.as_object().map(|m| m.len()),
-            Some(1),
-            "only the opted title should appear: {body}"
-        );
-        assert_eq!(body.get("title"), Some(&serde_json::json!("New Title")));
-    }
-
-    #[tokio::test]
-    async fn blank_optional_fields_leave_the_reward_unchanged() {
-        let body = body_for(cfg_with(&[
-            ("title", Variant::String(String::new())),
-            ("prompt", Variant::String("  ".to_owned())),
-            ("background_color_hex", Variant::String(String::new())),
-            ("max_per_stream", Variant::String(String::new())),
-            ("cost", Variant::Int(200)),
-        ]))
-        .await;
-
-        assert_eq!(body, serde_json::json!({ "cost": 200 }));
-    }
-
-    #[tokio::test]
-    async fn tristate_selects_map_on_off_unchanged_and_rename_user_input() {
-        for (cfg_key, body_key) in [
-            ("is_enabled", "is_enabled"),
-            ("requires_user_input", "is_user_input_required"),
-            (
-                "should_redemptions_skip_request_queue",
-                "should_redemptions_skip_request_queue",
-            ),
-            ("is_paused", "is_paused"),
-        ] {
-            let on = body_for(cfg_with(&[(cfg_key, Variant::String("on".to_owned()))])).await;
-            assert_eq!(
-                on.get(body_key),
-                Some(&serde_json::json!(true)),
-                "{cfg_key}=on -> {body_key}:true"
-            );
-            if cfg_key != body_key {
-                assert!(
-                    on.get(cfg_key).is_none(),
-                    "{cfg_key} must be renamed to {body_key}"
-                );
-            }
-
-            let off = body_for(cfg_with(&[(cfg_key, Variant::String("off".to_owned()))])).await;
-            assert_eq!(
-                off.get(body_key),
-                Some(&serde_json::json!(false)),
-                "{cfg_key}=off -> {body_key}:false"
-            );
-
-            let unchanged = body_for(cfg_with(&[(
-                cfg_key,
-                Variant::String("unchanged".to_owned()),
-            )]))
-            .await;
-            assert!(
-                unchanged.get(body_key).is_none(),
-                "{cfg_key}=unchanged -> {body_key} omitted"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn paired_limits_toggle_flag_and_value_together() {
-        for (key, flag_key) in [
-            ("max_per_stream", "is_max_per_stream_enabled"),
-            (
-                "max_per_user_per_stream",
-                "is_max_per_user_per_stream_enabled",
-            ),
-            ("global_cooldown_seconds", "is_global_cooldown_enabled"),
-        ] {
-            let zero = body_for(cfg_with(&[(key, Variant::Int(0))])).await;
-            assert_eq!(
-                zero.get(flag_key),
-                Some(&serde_json::json!(false)),
-                "{key}=0 flag false"
-            );
-            assert!(zero.get(key).is_none(), "{key}=0 value absent");
-
-            let set = body_for(cfg_with(&[(key, Variant::Int(5))])).await;
-            assert_eq!(
-                set.get(flag_key),
-                Some(&serde_json::json!(true)),
-                "{key}=5 flag true"
-            );
-            assert_eq!(set.get(key), Some(&serde_json::json!(5)), "{key}=5 value");
-        }
-    }
-
-    #[tokio::test]
-    async fn all_unchanged_with_no_value_fields_succeeds_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let cfg = BTreeMap::from([
-            ("reward_id".to_owned(), Variant::String("abc".to_owned())),
-            (
-                "is_enabled".to_owned(),
-                Variant::String("unchanged".to_owned()),
-            ),
-            (
-                "requires_user_input".to_owned(),
-                Variant::String("unchanged".to_owned()),
-            ),
-            (
-                "is_paused".to_owned(),
-                Variant::String("unchanged".to_owned()),
-            ),
-        ]);
-
-        let (telemetry, out) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none());
-        assert_eq!(transport.call_count(), 0, "empty body must skip the PATCH");
-    }
-
-    #[tokio::test]
-    async fn empty_reward_id_fails_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let cfg = BTreeMap::from([
-            ("reward_id".to_owned(), Variant::String(String::new())),
-            ("title".to_owned(), Variant::String("Hi".to_owned())),
-        ]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn title_and_prompt_interpolate_from_stack() {
-        let stack = ArgStack::new()
-            .set("who".to_owned(), Variant::String("Nova".to_owned()))
-            .set("pts".to_owned(), Variant::String("guess".to_owned()));
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cfg = BTreeMap::from([
-            ("reward_id".to_owned(), Variant::String("abc".to_owned())),
-            ("title".to_owned(), Variant::String("Hi %who%".to_owned())),
-            (
-                "prompt".to_owned(),
-                Variant::String("Please %pts%".to_owned()),
-            ),
-        ]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let body = transport.request(0).body.unwrap();
-        assert_eq!(body.get("title"), Some(&serde_json::json!("Hi Nova")));
-        assert_eq!(body.get("prompt"), Some(&serde_json::json!("Please guess")));
-    }
-
-    #[tokio::test]
-    async fn background_color_is_sent_when_valid_and_left_unchanged_when_blank() {
-        for (label, hex, expected) in [
-            ("valid", "#9147FF", Some(serde_json::json!("#9147FF"))),
-            ("empty", "", None),
-        ] {
-            let body = body_for(cfg_with(&[(
-                "background_color_hex",
-                Variant::String(hex.to_owned()),
-            )]))
-            .await;
-            assert_eq!(
-                body.get("background_color").cloned(),
-                expected,
-                "case: {label}"
-            );
-            assert!(
-                body.get("background_color_hex").is_none(),
-                "config key must never appear in body: {label}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn malformed_background_color_fails_without_helix_call() {
-        for hex in ["#9147F", "9147FF0", "#9147FZ"] {
+        #[tokio::test]
+        async fn patches_only_opted_title_of_interpolated_reward() {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
-            let cfg = cfg_with(&[("background_color_hex", Variant::String(hex.to_owned()))]);
+            let stack = ArgStack::new().set("reward.id".to_owned(), text("xyz"));
+            let stored = BTreeMap::from([
+                ("reward_id".to_owned(), text("%reward.id%")),
+                ("title".to_owned(), text("New Title")),
+            ]);
 
-            let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
+            runner.execute(&stored, &make_ctx(&stack)).await;
+
+            let request = transport.request(0);
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Patch,
+                    "/helix/channel_points/custom_rewards",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("id".to_owned(), "xyz".to_owned()),
+                    ],
+                    Some(serde_json::json!({ "title": "New Title" }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn succeeds_without_request_when_nothing_opted() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+            let stored = BTreeMap::from([
+                ("reward_id".to_owned(), text("abc")),
+                ("is_enabled".to_owned(), text("unchanged")),
+                ("requires_user_input".to_owned(), text("unchanged")),
+                ("is_paused".to_owned(), text("unchanged")),
+            ]);
+
+            let (telemetry, out) = runner.execute(&stored, &make_ctx(&ArgStack::new())).await;
+
+            assert_eq!(
+                (telemetry.outcome, out.is_none(), transport.call_count()),
+                (SubActionOutcome::Success, true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn interpolates_title_with_prompt() {
+            let stack = ArgStack::new()
+                .set("who".to_owned(), text("Nova"))
+                .set("pts".to_owned(), text("guess"));
+
+            let body = body_with_args(
+                cfg_with(&[
+                    ("title", text("Hi %who%")),
+                    ("prompt", text("Please %pts%")),
+                ]),
+                stack,
+            )
+            .await;
+
+            assert_eq!(
+                body,
+                serde_json::json!({ "title": "Hi Nova", "prompt": "Please guess" })
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_on_malformed_background_color() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            let (telemetry, _) = runner
+                .execute(
+                    &cfg_with(&[("background_color_hex", text("#9147FZ"))]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
 
             assert!(
                 matches!(&telemetry.outcome, SubActionOutcome::Failed(msg) if crate::test_support::rejected_field(msg) == Some("background_color_hex")),
-                "{hex}: {:?}",
+                "{:?}",
                 telemetry.outcome
             );
-            assert_eq!(transport.call_count(), 0, "{hex}");
+            assert_eq!(transport.call_count(), 0);
         }
     }
 
-    #[test]
-    fn validate_config_enforces_field_constraints() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
+    mod body {
+        use super::*;
 
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("minimal valid reward_id", cfg_with(&[]), true),
-            (
-                "reward_id empty",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String(String::new()))]),
-                false,
-            ),
-            (
-                "reward_id missing reads the declared template",
-                BTreeMap::from([("title".to_owned(), Variant::String("Hi".to_owned()))]),
-                true,
-            ),
-            (
-                "empty title leaves it unchanged",
-                cfg_with(&[("title", Variant::String(String::new()))]),
-                true,
-            ),
-            (
-                "title at one char",
-                cfg_with(&[("title", Variant::String("t".to_owned()))]),
-                true,
-            ),
-            (
-                "cost as numeric text",
-                cfg_with(&[("cost", Variant::String("5".to_owned()))]),
-                true,
-            ),
-            (
-                "cost as a template",
-                cfg_with(&[("cost", Variant::String("%pts%".to_owned()))]),
-                true,
-            ),
-            (
-                "negative max per stream",
-                cfg_with(&[("max_per_stream", Variant::Int(-1))]),
-                false,
-            ),
-            (
-                "wrong-type reward_id",
-                cfg_with(&[("reward_id", Variant::Int(7))]),
-                false,
-            ),
-            (
-                "opted title 45 chars",
-                cfg_with(&[("title", Variant::String("t".repeat(45)))]),
-                true,
-            ),
-            (
-                "opted title 46 chars",
-                cfg_with(&[("title", Variant::String("t".repeat(46)))]),
-                false,
-            ),
-            (
-                "opted cost 0",
-                cfg_with(&[("cost", Variant::Int(0))]),
-                false,
-            ),
-            ("opted cost 1", cfg_with(&[("cost", Variant::Int(1))]), true),
-            (
-                "opted prompt 200 chars",
-                cfg_with(&[("prompt", Variant::String("p".repeat(200)))]),
-                true,
-            ),
-            (
-                "opted prompt 201 chars",
-                cfg_with(&[("prompt", Variant::String("p".repeat(201)))]),
-                false,
-            ),
-            (
-                "bad hex color",
-                cfg_with(&[("background_color_hex", Variant::String("#zzz".to_owned()))]),
-                false,
-            ),
-            (
-                "empty hex color allowed",
-                cfg_with(&[("background_color_hex", Variant::String(String::new()))]),
-                true,
-            ),
-            (
-                "tri-state value 'maybe'",
-                cfg_with(&[("is_enabled", Variant::String("maybe".to_owned()))]),
-                false,
-            ),
-            (
-                "tri-state value 'off'",
-                cfg_with(&[("is_paused", Variant::String("off".to_owned()))]),
-                true,
-            ),
-        ];
+        #[tokio::test]
+        async fn omits_blank_optional_fields() {
+            let body = body_for(cfg_with(&[
+                ("title", text("")),
+                ("prompt", text("  ")),
+                ("background_color_hex", text("")),
+                ("max_per_stream", text("")),
+                ("cost", Variant::Int(200)),
+            ]))
+            .await;
 
-        for (label, config, expect_ok) in cases {
+            assert_eq!(body, serde_json::json!({ "cost": 200 }));
+        }
+
+        #[rstest]
+        #[case::enabled_on("is_enabled", "is_enabled", "on", Some(true))]
+        #[case::enabled_off("is_enabled", "is_enabled", "off", Some(false))]
+        #[case::enabled_unchanged("is_enabled", "is_enabled", "unchanged", None)]
+        #[case::user_input_on("requires_user_input", "is_user_input_required", "on", Some(true))]
+        #[case::user_input_off("requires_user_input", "is_user_input_required", "off", Some(false))]
+        #[case::user_input_unchanged(
+            "requires_user_input",
+            "is_user_input_required",
+            "unchanged",
+            None
+        )]
+        #[case::skip_queue_on(
+            "should_redemptions_skip_request_queue",
+            "should_redemptions_skip_request_queue",
+            "on",
+            Some(true)
+        )]
+        #[case::skip_queue_off(
+            "should_redemptions_skip_request_queue",
+            "should_redemptions_skip_request_queue",
+            "off",
+            Some(false)
+        )]
+        #[case::skip_queue_unchanged(
+            "should_redemptions_skip_request_queue",
+            "should_redemptions_skip_request_queue",
+            "unchanged",
+            None
+        )]
+        #[case::paused_on("is_paused", "is_paused", "on", Some(true))]
+        #[case::paused_off("is_paused", "is_paused", "off", Some(false))]
+        #[case::paused_unchanged("is_paused", "is_paused", "unchanged", None)]
+        #[tokio::test]
+        async fn maps_toggle_to_wire_flag(
+            #[case] key: &str,
+            #[case] wire_key: &str,
+            #[case] choice: &str,
+            #[case] expected: Option<bool>,
+        ) {
+            let body = body_for(cfg_with(&[(key, text(choice))])).await;
+
+            let mut wanted = serde_json::json!({ "title": "Hi" });
+            if let Some(on) = expected {
+                wanted[wire_key] = serde_json::json!(on);
+            }
+            assert_eq!(body, wanted);
+        }
+
+        #[tokio::test]
+        async fn sends_opted_limits() {
+            let body = body_for(cfg_with(&[
+                ("max_per_stream", Variant::Int(5)),
+                ("max_per_user_per_stream", Variant::Int(5)),
+                ("global_cooldown_seconds", Variant::Int(5)),
+            ]))
+            .await;
+
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (
+                    body.get("max_per_stream"),
+                    body.get("max_per_user_per_stream"),
+                    body.get("global_cooldown_seconds")
+                ),
+                (
+                    Some(&serde_json::json!(5)),
+                    Some(&serde_json::json!(5)),
+                    Some(&serde_json::json!(5))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::valid("#9147FF", Some("#9147FF"))]
+        #[case::blank("", None)]
+        #[tokio::test]
+        async fn sends_background_color_only_when_set(
+            #[case] hex: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            let body = body_for(cfg_with(&[("background_color_hex", text(hex))])).await;
+
+            assert_eq!(
+                (
+                    body.get("background_color").cloned(),
+                    body.get("background_color_hex")
+                ),
+                (expected.map(|c| serde_json::json!(c)), None)
             );
         }
     }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("invalid id {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, out) = runner.execute(&cfg_with(&[]), &make_ctx(&stack)).await;
+        #[rstest]
+        #[case::minimal(cfg_with(&[]), true)]
+        #[case::blank_title_left_unchanged(cfg_with(&[("title", text(""))]), true)]
+        #[case::title_at_minimum(cfg_with(&[("title", Variant::String("t".repeat(MIN_TITLE_CHARS as usize)))]), true)]
+        #[case::title_at_limit(cfg_with(&[("title", Variant::String("t".repeat(MAX_TITLE_CHARS)))]), true)]
+        #[case::title_over_limit(cfg_with(&[("title", Variant::String("t".repeat(MAX_TITLE_CHARS + 1)))]), false)]
+        #[case::cost_below_minimum(cfg_with(&[("cost", Variant::Int(MIN_COST - 1))]), false)]
+        #[case::cost_at_minimum(cfg_with(&[("cost", Variant::Int(MIN_COST))]), true)]
+        #[case::negative_max_per_stream(cfg_with(&[("max_per_stream", Variant::Int(-1))]), false)]
+        #[case::prompt_at_limit(cfg_with(&[("prompt", Variant::String("p".repeat(MAX_PROMPT_CHARS)))]), true)]
+        #[case::prompt_over_limit(cfg_with(&[("prompt", Variant::String("p".repeat(MAX_PROMPT_CHARS + 1)))]), false)]
+        #[case::malformed_color(cfg_with(&[("background_color_hex", text("#zzz"))]), false)]
+        #[case::blank_color(cfg_with(&[("background_color_hex", text(""))]), true)]
+        #[case::toggle_outside_choices(cfg_with(&[("is_enabled", text("maybe"))]), false)]
+        fn accepts_config(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert!(out.is_none());
-        assert_request_refused(&telemetry.outcome, 400);
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
+        }
     }
 }

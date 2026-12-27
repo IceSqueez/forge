@@ -53,40 +53,31 @@ fn suspicious_user_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn suspicious_user_event() -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "321", "login": "shady_one", "display_name": "ShadyOne" },
-            "low_trust_status": "active_monitoring",
-            "message_text": "is this a scam link",
-        });
-        Event::new(
-            EventSource::Twitch,
-            "channel.suspicious_user.message",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_user_low_trust_and_message_fields() {
-        let stack = SPEC.build_arg_stack(&suspicious_user_event());
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("shady_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("321".to_owned()))
-        );
-        assert_eq!(
-            stack.get("low_trust_status"),
-            Some(&Variant::String("active_monitoring".to_owned()))
-        );
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("is this a scam link".to_owned()))
-        );
+        #[test]
+        fn publishes_user_trust_status_with_message() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "321", "login": "shady_one", "display_name": "ShadyOne" },
+                    "low_trust_status": "active_monitoring",
+                    "message_text": "is this a scam link",
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_login", text("shady_one")),
+                    ("user_id", text("321")),
+                    ("low_trust_status", text("active_monitoring")),
+                    ("message_text", text("is this a scam link")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

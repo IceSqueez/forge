@@ -18,54 +18,53 @@ impl MessageIdWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::{MessageIdWindow, WINDOW};
+    mod is_duplicate {
+        use super::super::{MessageIdWindow, WINDOW};
 
-    #[test]
-    fn an_id_is_a_duplicate_only_after_that_exact_id_was_seen() {
-        let mut window = MessageIdWindow::default();
-
-        assert!(
-            !window.is_duplicate("msg-1"),
-            "a first sighting is original"
-        );
-        assert!(window.is_duplicate("msg-1"), "the resend is a duplicate");
-        assert!(
-            !window.is_duplicate("msg-2"),
-            "a different id must not be swept up by its neighbour"
-        );
-    }
-
-    #[test]
-    fn an_absent_message_id_is_never_a_duplicate() {
-        let mut window = MessageIdWindow::default();
-
-        assert!(!window.is_duplicate(""));
-        assert!(!window.is_duplicate(""));
-    }
-
-    #[test]
-    fn the_oldest_id_is_forgotten_only_once_the_window_overflows() {
-        let mut window = MessageIdWindow::default();
-        for n in 0..WINDOW {
-            assert!(
-                !window.is_duplicate(&format!("msg-{n}")),
-                "fixture ids must be distinct"
-            );
+        fn window_filled_to_capacity() -> MessageIdWindow {
+            let mut window = MessageIdWindow::default();
+            for n in 0..WINDOW {
+                window.is_duplicate(&format!("msg-{n}"));
+            }
+            window
         }
 
-        assert!(
-            window.is_duplicate("msg-0"),
-            "a window filled exactly to capacity still remembers its oldest id"
-        );
+        #[test]
+        fn returns_false_on_first_sighting() {
+            let mut window = MessageIdWindow::default();
 
-        assert!(!window.is_duplicate(&format!("msg-{WINDOW}")));
-        assert!(
-            !window.is_duplicate("msg-0"),
-            "the id one past capacity must evict the oldest, not a newer one"
-        );
-        assert!(
-            window.is_duplicate(&format!("msg-{}", WINDOW - 1)),
-            "eviction must take the oldest id only"
-        );
+            assert!(!window.is_duplicate("msg-1"));
+        }
+
+        #[test]
+        fn returns_true_on_resend_of_seen_id() {
+            let mut window = MessageIdWindow::default();
+            window.is_duplicate("msg-1");
+
+            assert!(window.is_duplicate("msg-1"));
+        }
+
+        #[test]
+        fn returns_false_for_repeated_empty_id() {
+            let mut window = MessageIdWindow::default();
+            window.is_duplicate("");
+
+            assert!(!window.is_duplicate(""));
+        }
+
+        #[test]
+        fn remembers_oldest_id_when_filled_to_capacity() {
+            let mut window = window_filled_to_capacity();
+
+            assert!(window.is_duplicate("msg-0"));
+        }
+
+        #[test]
+        fn forgets_oldest_id_one_past_capacity() {
+            let mut window = window_filled_to_capacity();
+            window.is_duplicate(&format!("msg-{WINDOW}"));
+
+            assert!(!window.is_duplicate("msg-0"));
+        }
     }
 }

@@ -162,10 +162,9 @@ mod tests {
     const UNCHANGED: &str = "unchanged";
 
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -174,10 +173,10 @@ mod tests {
         crate::test_support::runner_with(vec![response], GuestStarUpdateSlotRunner::new)
     }
 
-    fn cfg(session: &str, slot: &str, edits: &[(&str, Variant)]) -> SubActionConfig {
+    fn cfg(edits: &[(&str, Variant)]) -> SubActionConfig {
         let mut c = BTreeMap::from([
-            ("session_id".to_owned(), Variant::String(session.to_owned())),
-            ("slot_id".to_owned(), Variant::String(slot.to_owned())),
+            ("session_id".to_owned(), select("SESSION-7")),
+            ("slot_id".to_owned(), select("2")),
         ]);
         for (k, v) in edits {
             c.insert((*k).to_owned(), v.clone());
@@ -189,233 +188,102 @@ mod tests {
         Variant::String(v.to_owned())
     }
 
-    #[tokio::test]
-    async fn all_fields_opted_patches_full_body_with_self_query_params() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let config = cfg(
-            "SESSION-7",
-            "2",
-            &[
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn patches_opted_settings_of_session_slot() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+            let config = cfg(&[
                 ("audio_enabled", select(ON)),
                 ("video_enabled", select(OFF)),
                 ("volume", Variant::Int(50)),
-            ],
-        );
+            ]);
 
-        let (telemetry, out) = runner.execute(&config, &make_ctx(&stack)).await;
+            let (telemetry, out) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none());
-        assert_eq!(transport.call_count(), 1);
+            assert_eq!(
+                (telemetry.outcome, out.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Patch,
+                    "/helix/guest_star/slot_settings",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("session_id".to_owned(), "SESSION-7".to_owned()),
+                        ("slot_id".to_owned(), "2".to_owned()),
+                    ],
+                    Some(serde_json::json!({
+                        "is_audio_enabled": true,
+                        "is_video_enabled": false,
+                        "volume": 50,
+                    }))
+                )
+            );
+        }
 
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/guest_star/slot_settings");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "broadcaster must be self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-            "moderator must be self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("session_id".to_owned(), "SESSION-7".to_owned())),
-            "session_id missing from query: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("slot_id".to_owned(), "2".to_owned())),
-            "slot_id missing from query: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({
-                "is_audio_enabled": true,
-                "is_video_enabled": false,
-                "volume": 50,
-            }),
-        );
-    }
-
-    #[tokio::test]
-    async fn only_audio_opted_yields_single_key_body() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let config = cfg(
-            "SESSION-7",
-            "2",
-            &[
+        #[rstest]
+        #[case::audio(
+            cfg(&[
                 ("audio_enabled", select(ON)),
                 ("video_enabled", select(UNCHANGED)),
-                ("volume", Variant::String(String::new())),
-            ],
-        );
-
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "is_audio_enabled": true }),
-        );
-    }
-
-    #[tokio::test]
-    async fn no_opted_fields_succeeds_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let config = cfg(
-            "SESSION-7",
-            "2",
-            &[
-                ("audio_enabled", select(UNCHANGED)),
-                ("video_enabled", select(UNCHANGED)),
-            ],
-        );
-
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty body must short-circuit before Helix"
-        );
-    }
-
-    #[tokio::test]
-    async fn blank_volume_is_omitted_and_a_set_volume_is_sent() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let blank = cfg(
-            "SESSION-7",
-            "2",
-            &[("volume", Variant::String(String::new()))],
-        );
-        let (telemetry, _) = runner.execute(&blank, &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "a blank volume contributes no key, so the PATCH is skipped"
-        );
-
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let typed = cfg(
-            "SESSION-7",
-            "2",
-            &[("volume", Variant::String("33".to_owned()))],
-        );
-        let (telemetry, _) = runner.execute(&typed, &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "volume": 33 }),
-        );
-    }
-
-    #[tokio::test]
-    async fn an_empty_id_fails_before_helix_call() {
-        for (label, config) in [
-            (
-                "empty_session_id_fails_before_helix_call",
-                cfg("", "2", &[("audio_enabled", select(ON))]),
-            ),
-            (
-                "empty_slot_id_fails_before_helix_call",
-                cfg("SESSION-7", "", &[("audio_enabled", select(ON))]),
-            ),
-        ] {
+                ("volume", select("")),
+            ]),
+            serde_json::json!({ "is_audio_enabled": true })
+        )]
+        #[case::typed_volume(cfg(&[("volume", select("33"))]), serde_json::json!({ "volume": 33 }))]
+        #[tokio::test]
+        async fn sends_only_opted_fields(
+            #[case] config: SubActionConfig,
+            #[case] expected: serde_json::Value,
+        ) {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
-            let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "{label}"
-            );
-            assert_eq!(transport.call_count(), 0, "{label}");
+            runner.execute(&config, &make_ctx(&ArgStack::new())).await;
+
+            assert_eq!(transport.request(0).body, Some(expected));
         }
-    }
 
-    #[test]
-    fn validate_config_enforces_required_fields_tristate_and_volume_range() {
-        let (_t, runner) = runner_with(Ok(serde_json::Value::Null));
+        #[rstest]
+        #[case::unchanged_toggles(cfg(&[
+            ("audio_enabled", select(UNCHANGED)),
+            ("video_enabled", select(UNCHANGED)),
+        ]))]
+        #[case::blank_volume(cfg(&[("volume", select(""))]))]
+        #[tokio::test]
+        async fn succeeds_without_request_when_nothing_opted(#[case] config: SubActionConfig) {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert!(
-            runner
-                .validate_config(&cfg("%guest_star.session_id%", "1", &[]))
-                .is_ok(),
-            "session + slot with no edits is valid"
-        );
-        assert!(
-            runner
-                .validate_config(&cfg(
-                    "s",
-                    "1",
-                    &[
-                        ("audio_enabled", select(ON)),
-                        ("video_enabled", select(OFF)),
-                        ("volume", Variant::Int(0)),
-                    ],
-                ))
-                .is_ok(),
-            "boundary volume 0 with on/off toggles is valid"
-        );
-        assert!(
-            runner
-                .validate_config(&cfg("s", "1", &[("volume", Variant::Int(100))]))
-                .is_ok(),
-            "boundary volume 100 is valid"
-        );
+            let (telemetry, _) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
 
-        for (label, config) in [
-            ("empty session_id", cfg("", "1", &[])),
-            ("empty slot_id", cfg("s", "", &[])),
-            (
-                "tri-state out of set",
-                cfg("s", "1", &[("audio_enabled", select("maybe"))]),
-            ),
-            (
-                "volume below range",
-                cfg("s", "1", &[("volume", Variant::Int(-1))]),
-            ),
-            (
-                "volume above range",
-                cfg("s", "1", &[("volume", Variant::Int(101))]),
-            ),
-        ] {
-            assert!(
-                runner.validate_config(&config).is_err(),
-                "expected rejection: {label}"
+            assert_eq!(
+                (telemetry.outcome, transport.call_count()),
+                (SubActionOutcome::Success, 0)
             );
         }
     }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("bad slot {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-        let config = cfg("SESSION-7", "2", &[("audio_enabled", select(ON))]);
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
+        #[rstest]
+        #[case::no_edits(cfg(&[]), true)]
+        #[case::volume_at_minimum(cfg(&[("volume", Variant::Int(VOLUME_MIN))]), true)]
+        #[case::volume_at_maximum(cfg(&[("volume", Variant::Int(VOLUME_MAX))]), true)]
+        #[case::volume_below_minimum(cfg(&[("volume", Variant::Int(VOLUME_MIN - 1))]), false)]
+        #[case::volume_above_maximum(cfg(&[("volume", Variant::Int(VOLUME_MAX + 1))]), false)]
+        #[case::toggle_outside_choices(cfg(&[("audio_enabled", select("maybe"))]), false)]
+        fn accepts_config(#[case] config: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert_request_refused(&telemetry.outcome, 400);
+            assert_eq!(runner.validate_config(&config).is_ok(), accepted);
+        }
     }
 }

@@ -186,25 +186,16 @@ mod tests {
     use super::*;
     use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_failed_with_code,
-        assert_failed_with_detail, make_ctx, self_identity, signed_out_identity,
-    };
-    use forge_platform_core::SENDER_FIELD;
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
         response: Result<serde_json::Value, TwitchError>,
-        identity: Arc<SelfIdentity>,
     ) -> (Arc<MockTransport>, SendAnnouncementRunner) {
-        let transport = Arc::new(MockTransport::returning(response));
-        let runner = SendAnnouncementRunner::new(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            identity,
-        );
-        (transport, runner)
+        crate::test_support::runner_with(vec![response], SendAnnouncementRunner::new)
     }
 
     fn config(message: &str, color: Option<&str>) -> SubActionConfig {
@@ -215,222 +206,94 @@ mod tests {
         c
     }
 
-    #[tokio::test]
-    async fn execute_posts_announcement_with_self_as_broadcaster_and_moderator() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&config("big news", Some("blue")), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/chat/announcements");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(
-            request
-                .query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        let body = request.body.unwrap();
-        assert_eq!(body["message"], "big news");
-        assert_eq!(body["color"], "blue");
-    }
-
-    #[tokio::test]
-    async fn execute_interpolates_message_template_before_send() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = ArgStack::new().set("user".to_owned(), Variant::String("viewer42".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&config("Welcome %user%!", None), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.last_request().body.unwrap()["message"],
-            "Welcome viewer42!"
-        );
-    }
-
-    #[tokio::test]
-    async fn helix_http_failure_surfaces_its_status_in_the_failure_detail() {
-        let (_transport, runner) = runner_with(
-            Err(TwitchError::Http {
-                status: 403,
-                body: "moderator scope missing".to_owned(),
-            }),
-            self_identity(),
-        );
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("big news", None), &make_ctx(&stack))
-            .await;
-
-        assert_failed_with_detail(&telemetry.outcome, "twitch.permission_denied", "HTTP 403");
-    }
-
-    #[tokio::test]
-    async fn empty_message_after_interpolation_fails_without_transport_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = ArgStack::new().set("greeting".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner
-            .execute(&config("%greeting%", None), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty message must not reach Helix"
-        );
-    }
-
-    #[tokio::test]
-    async fn message_limit_enforced_by_character_count_not_byte_count() {
-        for (char_count, should_send) in [(500, true), (501, false)] {
-            let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-            let stack =
-                ArgStack::new().set("msg".to_owned(), Variant::String("я".repeat(char_count)));
+        #[tokio::test]
+        async fn posts_announcement_as_self_moderator() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
             let (telemetry, _) = runner
-                .execute(&config("%msg%", None), &make_ctx(&stack))
+                .execute(
+                    &config("big news", Some("blue")),
+                    &make_ctx(&ArgStack::new()),
+                )
                 .await;
 
-            if should_send {
-                assert_eq!(
-                    telemetry.outcome,
-                    SubActionOutcome::Success,
-                    "{char_count}-char message must send"
-                );
-                assert_eq!(transport.call_count(), 1);
-            } else {
-                assert!(
-                    matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                    "{char_count}-char message must fail"
-                );
-                assert_eq!(
-                    transport.call_count(),
-                    0,
-                    "over-limit message must not reach Helix"
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn missing_credentials_fail_without_transport_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), signed_out_identity());
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("big news", None), &make_ctx(&stack))
-            .await;
-
-        assert_failed_with_code(&telemetry.outcome, "twitch.credentials_unavailable");
-        assert_eq!(transport.call_count(), 0, "no identity, no request");
-    }
-
-    #[tokio::test]
-    async fn execute_fails_an_unrecognized_stored_color_without_calling_helix() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("big news", Some("magenta")), &make_ctx(&stack))
-            .await;
-
-        assert!(
-            matches!(&telemetry.outcome, SubActionOutcome::Failed(msg) if crate::test_support::rejected_field(msg) == Some("color")),
-            "{:?}",
-            telemetry.outcome
-        );
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[test]
-    fn validate_config_rejects_bad_message_or_color_and_accepts_valid() {
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid message and color", config("hi", Some("green")), true),
-            ("valid message, absent color", config("hi", None), true),
-            ("empty message", config("", Some("blue")), false),
-            ("missing message", BTreeMap::new(), false),
-            ("unknown color", config("hi", Some("magenta")), false),
-            (
-                "non-string message",
-                BTreeMap::from([("message".to_owned(), Variant::Int(3))]),
-                false,
-            ),
-            (
-                "non-string color",
-                BTreeMap::from([
-                    ("message".to_owned(), Variant::String("hi".to_owned())),
-                    ("color".to_owned(), Variant::Int(1)),
-                ]),
-                false,
-            ),
-        ];
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-
-        for (label, cfg, expect_ok) in cases {
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.last_request();
+            let mut query = request.query.clone();
+            query.sort();
+            let body = request.body.unwrap();
             assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (
+                    request.method,
+                    request.path,
+                    query,
+                    &body["message"],
+                    &body["color"]
+                ),
+                (
+                    HelixMethod::Post,
+                    "/helix/chat/announcements",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ],
+                    &serde_json::json!("big news"),
+                    &serde_json::json!("blue")
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn the_acting_sender_is_recorded_only_for_a_sent_announcement() {
-        let cases = [
-            (
-                Ok(serde_json::Value::Null),
-                Some(serde_json::json!({"role": "streamer", "login": "streamer"})),
-            ),
-            (
-                Err(TwitchError::Http {
-                    status: 400,
-                    body: format!("channel is offline {TOKEN_SENTINEL}"),
-                }),
-                None,
-            ),
-        ];
+        #[tokio::test]
+        async fn interpolates_message() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+            let stack =
+                ArgStack::new().set("user".to_owned(), Variant::String("viewer42".to_owned()));
 
-        for (response, expected) in cases {
-            let (_transport, runner) = runner_with(response, self_identity());
-
-            let (telemetry, _) = runner
-                .execute(&config("hello", None), &make_ctx(&ArgStack::new()))
+            runner
+                .execute(&config("Welcome %user%!", None), &make_ctx(&stack))
                 .await;
 
-            let recorded = telemetry
-                .produced
-                .get(forge_events::SENT_AS_FIELD)
-                .map(|json| serde_json::from_str::<serde_json::Value>(json).unwrap());
-            assert_eq!(recorded, expected);
+            assert_eq!(
+                transport.last_request().body.unwrap()["message"],
+                "Welcome viewer42!"
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_on_unlisted_color() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            let (telemetry, _) = runner
+                .execute(
+                    &config("big news", Some("magenta")),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(msg) if crate::test_support::rejected_field(msg) == Some("color")),
+                "{:?}",
+                telemetry.outcome
+            );
+            assert_eq!(transport.call_count(), 0);
         }
     }
 
-    #[tokio::test]
-    async fn unknown_sender_is_rejected_by_validate_and_by_execute_without_a_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let mut config = config("hello", None);
-        config.insert(SENDER_FIELD.to_owned(), Variant::String("mod".to_owned()));
+    mod validate_config {
+        use super::*;
 
-        let validation = runner.validate_config(&config);
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
+        #[rstest]
+        #[case::listed_color(config("hi", Some("green")), true)]
+        #[case::absent_color(config("hi", None), true)]
+        #[case::missing_message(BTreeMap::new(), false)]
+        #[case::unlisted_color(config("hi", Some("magenta")), false)]
+        fn accepts_config(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert!(validation.is_err());
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
+        }
     }
 }

@@ -79,6 +79,8 @@ mod tests {
     use forge_types::{ArgStack, SubActionOutcome, Variant};
     use serde_json::json;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::BroadcasterTier;
     use crate::chat::ChatSessionState;
@@ -142,7 +144,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_channel_of_this_broadcaster_is_read() {
+    async fn requests_own_channel() {
         let (transport, bundle) = bundle_answering(Ok(channel("t", "g", &[])));
 
         bundle.read_current(&all_keys()).await;
@@ -159,7 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_title_and_the_category_name_fill_their_fields() {
+    async fn fills_title_with_category_name() {
         let values = read(
             Ok(channel("Speedrun night", "Just Chatting", &[])),
             &keys(&[config_keys::TITLE, config_keys::CATEGORY_NAME]),
@@ -176,7 +178,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_requested_keys_are_answered() {
+    async fn answers_only_requested_keys() {
         let values = read(
             Ok(channel("Speedrun night", "Just Chatting", &["English"])),
             &keys(&[config_keys::TAGS, "message"]),
@@ -190,32 +192,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_values_are_left_out() {
+    async fn leaves_out_empty_values() {
         let values = read(Ok(channel("", "", &[])), &all_keys()).await;
 
         assert!(values.is_empty(), "{values:?}");
     }
 
+    #[rstest]
+    #[case::helix_error(Err(TwitchError::Http { status: 500, body: String::new() }))]
+    #[case::no_rows(Ok(json!({ "data": [] })))]
     #[tokio::test]
-    async fn a_failed_or_rowless_read_answers_an_empty_map() {
-        for (label, reply) in [
-            (
-                "helix error",
-                Err(TwitchError::Http {
-                    status: 500,
-                    body: String::new(),
-                }),
-            ),
-            ("no rows", Ok(json!({ "data": [] }))),
-        ] {
-            let values = read(reply, &all_keys()).await;
+    async fn answers_empty_map_when_read_yields_nothing(#[case] reply: Result<Value, TwitchError>) {
+        let values = read(reply, &all_keys()).await;
 
-            assert!(values.is_empty(), "{label}: {values:?}");
-        }
+        assert!(values.is_empty(), "{values:?}");
     }
 
     #[tokio::test]
-    async fn the_read_tags_parse_back_into_the_same_list_in_the_update_tags_step() {
+    async fn tags_parse_back_into_same_list_in_update_tags_step() {
         let tags = ["Speedrun", "English", "Українська", "PvP"];
         let values = read(Ok(channel("t", "g", &tags)), &all_keys()).await;
         let Some(QuickActionFieldValue::Text(field_text)) = values.get(config_keys::TAGS) else {

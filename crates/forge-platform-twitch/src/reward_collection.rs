@@ -713,659 +713,14 @@ mod tests {
         (key.to_owned(), value.to_owned())
     }
 
-    #[tokio::test]
-    async fn list_marks_rewards_outside_the_manageable_set_read_only_with_a_reason() {
-        let (_, bundle) = bundle_answering(vec![
-            rows_of(vec![
-                reward_row("owned", "Hydrate"),
-                reward_row("dash", "Stretch"),
-            ]),
-            rows_of(vec![reward_row("owned", "Hydrate")]),
-        ]);
-
-        let items = bundle.list(&rewards()).await.unwrap();
-
-        let access: Vec<(&str, &CollectionItemAccess)> = items
-            .iter()
-            .map(|item| (item.id.as_str(), &item.access))
-            .collect();
-        assert_eq!(
-            access,
-            vec![
-                ("owned", &CollectionItemAccess::Manageable),
-                (
-                    "dash",
-                    &CollectionItemAccess::ReadOnly {
-                        reason: labels::CREATED_OUTSIDE_FORGE.into()
-                    }
-                ),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn list_asks_for_every_reward_then_only_the_manageable_ones() {
-        let (transport, bundle) = bundle_answering(vec![rows_of(vec![]), rows_of(vec![])]);
-
-        bundle.list(&rewards()).await.unwrap();
-
-        let all = transport.request(0);
-        let manageable = transport.request(1);
-        assert_eq!(
-            (all.method, all.path, query(&all)),
-            (
-                HelixMethod::Get,
-                "/helix/channel_points/custom_rewards",
-                vec![pair("broadcaster_id", SELF_USER_ID)]
-            )
-        );
-        assert_eq!(
-            query(&manageable),
-            vec![
-                pair("broadcaster_id", SELF_USER_ID),
-                pair("only_manageable_rewards", "true"),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn list_fails_when_the_manageable_lookup_fails() {
-        let (_, bundle) = bundle_answering(vec![
-            rows_of(vec![reward_row("owned", "Hydrate")]),
-            http(StatusCode::INTERNAL_SERVER_ERROR, "boom"),
-        ]);
-
-        let outcome = bundle.list(&rewards()).await;
-
-        assert_eq!(outcome, Err(CollectionFailure::Transport));
-    }
-
-    #[tokio::test]
-    async fn list_skips_rows_without_an_id() {
-        let (_, bundle) = bundle_answering(vec![
-            rows_of(vec![
-                json!({ "title": "ghost" }),
-                reward_row("a", "Hydrate"),
-            ]),
-            rows_of(vec![]),
-        ]);
-
-        let items = bundle.list(&rewards()).await.unwrap();
-
-        let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
-        assert_eq!(ids, vec!["a"]);
-    }
-
-    #[tokio::test]
-    async fn listed_limits_read_zero_when_their_setting_is_disabled() {
-        let (_, bundle) = bundle_answering(vec![
-            rows_of(vec![reward_row("a", "Hydrate")]),
-            rows_of(vec![]),
-        ]);
-
-        let items = bundle.list(&rewards()).await.unwrap();
-
-        let values = &items[0].values;
-        assert_eq!(
-            (
-                values.get(MAX_PER_STREAM_KEY),
-                values.get(MAX_PER_USER_PER_STREAM_KEY),
-                values.get(GLOBAL_COOLDOWN_SECONDS_KEY),
-            ),
-            (
-                Some(&QuickActionFieldValue::Int(3)),
-                Some(&QuickActionFieldValue::Int(0)),
-                Some(&QuickActionFieldValue::Int(60)),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn listed_toggles_carry_the_enabled_and_paused_flags() {
-        let mut row = reward_row("a", "Hydrate");
-        row["is_enabled"] = json!(false);
-        row["is_paused"] = json!(true);
-        let (_, bundle) = bundle_answering(vec![rows_of(vec![row]), rows_of(vec![])]);
-
-        let items = bundle.list(&rewards()).await.unwrap();
-
-        assert_eq!(
-            items[0].toggles,
-            BTreeMap::from([
-                (ENABLED_TOGGLE.to_owned(), false),
-                (PAUSED_TOGGLE.to_owned(), true),
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn create_posts_the_trimmed_draft_and_returns_a_manageable_item() {
-        let (transport, bundle) =
-            bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]);
-
-        let item = bundle.create(&rewards(), &draft()).await.unwrap();
-
-        let request = transport.request(0);
-        assert_eq!(
-            (request.method, request.path, query(&request), request.body),
-            (
-                HelixMethod::Post,
-                "/helix/channel_points/custom_rewards",
-                vec![pair("broadcaster_id", SELF_USER_ID)],
-                Some(json!({
-                    "title": "Hydrate!",
-                    "cost": 500,
-                    "is_user_input_required": true,
-                    "background_color": "#00FFaa",
-                    "is_max_per_stream_enabled": true,
-                    "max_per_stream": 5,
-                    "is_max_per_user_per_stream_enabled": false,
-                    "is_global_cooldown_enabled": true,
-                    "global_cooldown_seconds": 30,
-                })),
-            )
-        );
-        assert_eq!(
-            (item.id.as_str(), item.access),
-            ("new", CollectionItemAccess::Manageable)
-        );
-    }
-
-    #[tokio::test]
-    async fn an_empty_prompt_is_omitted_on_create_but_sent_on_update_to_clear_it() {
-        let (create_transport, bundle) =
-            bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
-        bundle.create(&rewards(), &draft()).await.unwrap();
-        let (update_transport, bundle) =
-            bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
-        bundle
-            .update(&rewards(), &CollectionItemId::new("a"), &draft())
-            .await
-            .unwrap();
-
-        let prompt_of =
-            |transport: &MockTransport| transport.request(0).body.unwrap().get(PROMPT_KEY).cloned();
-        assert_eq!(
-            (prompt_of(&create_transport), prompt_of(&update_transport)),
-            (None, Some(json!("")))
-        );
-    }
-
-    #[tokio::test]
-    async fn update_patches_the_reward_named_by_its_id() {
-        let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
-
-        bundle
-            .update(&rewards(), &CollectionItemId::new("rw1"), &draft())
-            .await
-            .unwrap();
-
-        let request = transport.request(0);
-        assert_eq!(
-            (request.method, query(&request)),
-            (
-                HelixMethod::Patch,
-                vec![pair("broadcaster_id", SELF_USER_ID), pair("id", "rw1")]
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn delete_issues_a_bodyless_delete_for_the_reward() {
-        let (transport, bundle) = bundle_answering(vec![Ok(Value::Null)]);
-
-        bundle
-            .delete(&rewards(), &CollectionItemId::new("rw1"))
-            .await
-            .unwrap();
-
-        let request = transport.request(0);
-        assert_eq!(
-            (request.method, query(&request), request.body),
-            (
-                HelixMethod::Delete,
-                vec![pair("broadcaster_id", SELF_USER_ID), pair("id", "rw1")],
-                None
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn set_toggle_patches_only_the_flag_it_names() {
-        for (toggle, on, expected) in [
-            (ENABLED_TOGGLE, true, json!({ "is_enabled": true })),
-            (ENABLED_TOGGLE, false, json!({ "is_enabled": false })),
-            (PAUSED_TOGGLE, true, json!({ "is_paused": true })),
-            (PAUSED_TOGGLE, false, json!({ "is_paused": false })),
-        ] {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
-
-            bundle
-                .set_toggle(&rewards(), &CollectionItemId::new("rw1"), toggle, on)
-                .await
-                .unwrap();
-
-            assert_eq!(
-                transport.request(0).body,
-                Some(expected),
-                "{toggle} -> {on}"
-            );
+    fn invalid_unfielded(message: forge_types::MessageCode) -> CollectionFailure {
+        CollectionFailure::InvalidInput {
+            field: None,
+            message: message.into(),
         }
     }
 
-    #[tokio::test]
-    async fn a_write_answered_without_a_reward_row_reports_transport() {
-        let (_, bundle) = bundle_answering(vec![Ok(json!({ "data": [] }))]);
-
-        let outcome = bundle.create(&rewards(), &draft()).await;
-
-        assert_eq!(outcome, Err(CollectionFailure::Transport));
-    }
-
-    #[tokio::test]
-    async fn unknown_collection_and_unknown_toggle_are_refused_without_a_request() {
-        let (transport, bundle) = bundle_answering(vec![]);
-        let item = CollectionItemId::new("rw1");
-
-        let unknown_collection = bundle.list(&CollectionId::new("scenes")).await;
-        let unknown_toggle = bundle.set_toggle(&rewards(), &item, "in_stock", true).await;
-
-        assert!(matches!(
-            unknown_collection,
-            Err(CollectionFailure::InvalidInput { field: None, .. })
-        ));
-        assert!(matches!(
-            unknown_toggle,
-            Err(CollectionFailure::InvalidInput { field: Some(ref key), .. }) if key == "in_stock"
-        ));
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn invalid_drafts_are_rejected_on_the_offending_field_before_any_request() {
-        let cases = [
-            (with(TITLE_KEY, text("   ")), TITLE_KEY),
-            (with(TITLE_KEY, text(&"a".repeat(46))), TITLE_KEY),
-            (with(TITLE_KEY, text(&"ї".repeat(46))), TITLE_KEY),
-            (with(COST_KEY, QuickActionFieldValue::Int(0)), COST_KEY),
-            (with(COST_KEY, QuickActionFieldValue::Int(-1)), COST_KEY),
-            (with(PROMPT_KEY, text(&"p".repeat(201))), PROMPT_KEY),
-            (
-                with(BACKGROUND_COLOR_KEY, text("9147FF")),
-                BACKGROUND_COLOR_KEY,
-            ),
-            (
-                with(BACKGROUND_COLOR_KEY, text("#9147F")),
-                BACKGROUND_COLOR_KEY,
-            ),
-            (
-                with(BACKGROUND_COLOR_KEY, text("#GG47FF")),
-                BACKGROUND_COLOR_KEY,
-            ),
-            (
-                with(MAX_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)),
-                MAX_PER_STREAM_KEY,
-            ),
-            (
-                with(MAX_PER_USER_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)),
-                MAX_PER_USER_PER_STREAM_KEY,
-            ),
-            (
-                with(GLOBAL_COOLDOWN_SECONDS_KEY, QuickActionFieldValue::Int(-1)),
-                GLOBAL_COOLDOWN_SECONDS_KEY,
-            ),
-        ];
-        for (values, expected_field) in cases {
-            let (transport, bundle) = bundle_answering(vec![]);
-
-            let outcome = bundle.create(&rewards(), &values).await;
-
-            assert!(
-                matches!(
-                    &outcome,
-                    Err(CollectionFailure::InvalidInput { field: Some(field), .. })
-                        if field == expected_field
-                ),
-                "{expected_field}: {outcome:?}"
-            );
-            assert_eq!(transport.call_count(), 0, "{expected_field}");
-        }
-    }
-
-    #[tokio::test]
-    async fn drafts_on_the_limit_boundaries_are_sent() {
-        let cases = [
-            with(TITLE_KEY, text(&"a".repeat(45))),
-            with(TITLE_KEY, text(&"ї".repeat(45))),
-            with(COST_KEY, QuickActionFieldValue::Int(1)),
-            with(PROMPT_KEY, text(&"p".repeat(200))),
-            with(BACKGROUND_COLOR_KEY, text("")),
-            with(MAX_PER_STREAM_KEY, QuickActionFieldValue::Int(0)),
-            with(GLOBAL_COOLDOWN_SECONDS_KEY, QuickActionFieldValue::Int(0)),
-        ];
-        for values in cases {
-            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
-
-            let outcome = bundle.create(&rewards(), &values).await;
-
-            assert!(outcome.is_ok(), "{values:?}: {outcome:?}");
-            assert_eq!(transport.call_count(), 1);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_missing_cost_falls_back_to_the_default_instead_of_failing() {
-        let mut values = draft();
-        values.remove(COST_KEY);
-        let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
-
-        bundle.create(&rewards(), &values).await.unwrap();
-
-        assert_eq!(
-            transport.request(0).body.unwrap()[COST_KEY],
-            json!(DEFAULT_REWARD_COST)
-        );
-    }
-
-    #[tokio::test]
-    async fn bad_request_bodies_map_to_field_level_invalid_input() {
-        let cases: [(&str, CollectionFailure); 7] = [
-            (
-                "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD",
-                invalid(TITLE_KEY, messages::REWARD_DUPLICATE_TITLE),
-            ),
-            (
-                "The title failed AutoMod checks",
-                CollectionFailure::InvalidInput {
-                    field: None,
-                    message: messages::REWARD_AUTOMOD_REJECTED.into(),
-                },
-            ),
-            (
-                "CREATE_CUSTOM_REWARD_TOO_MANY_REWARDS",
-                CollectionFailure::CapacityReached,
-            ),
-            (
-                "The parameter max_per_user_per_stream is invalid",
-                invalid(
-                    MAX_PER_USER_PER_STREAM_KEY,
-                    messages::REWARD_REJECTED_PER_VIEWER,
-                ),
-            ),
-            (
-                "background_color is malformed",
-                invalid(BACKGROUND_COLOR_KEY, messages::REWARD_REJECTED_COLOR),
-            ),
-            (
-                "Something unexpected",
-                CollectionFailure::InvalidInput {
-                    field: None,
-                    message: messages::REWARD_SETTINGS_REJECTED.into(),
-                },
-            ),
-            (
-                "",
-                CollectionFailure::InvalidInput {
-                    field: None,
-                    message: messages::REWARD_SETTINGS_REJECTED.into(),
-                },
-            ),
-        ];
-        for (message, expected) in cases {
-            let (_, bundle) = bundle_answering(vec![http(StatusCode::BAD_REQUEST, message)]);
-
-            let outcome = bundle.create(&rewards(), &draft()).await;
-
-            assert_eq!(outcome, Err(expected), "{message:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_non_json_bad_request_body_still_maps_to_a_generic_invalid_input() {
-        let (_, bundle) = bundle_answering(vec![Err(TwitchError::Http {
-            status: StatusCode::BAD_REQUEST.as_u16(),
-            body: "<html>duplicate</html>".to_owned(),
-        })]);
-
-        let outcome = bundle.create(&rewards(), &draft()).await;
-
-        assert!(matches!(
-            outcome,
-            Err(CollectionFailure::InvalidInput { field: None, .. })
-        ));
-    }
-
-    #[tokio::test]
-    async fn forbidden_maps_to_not_owned_or_not_eligible_by_call_and_tier() {
-        let item = CollectionItemId::new("rw1");
-        for (tier, message, expected_create, expected_modify) in [
-            (
-                BroadcasterTier::Affiliate,
-                "",
-                CollectionFailure::NotEligible,
-                CollectionFailure::NotOwned,
-            ),
-            (
-                BroadcasterTier::Partner,
-                "",
-                CollectionFailure::NotEligible,
-                CollectionFailure::NotOwned,
-            ),
-            (
-                BroadcasterTier::Standard,
-                "",
-                CollectionFailure::NotEligible,
-                CollectionFailure::NotEligible,
-            ),
-            (
-                BroadcasterTier::Affiliate,
-                "maximum number of rewards reached",
-                CollectionFailure::CapacityReached,
-                CollectionFailure::NotOwned,
-            ),
-        ] {
-            let (_, bundle) = bundle_with(
-                vec![
-                    http(StatusCode::FORBIDDEN, message),
-                    http(StatusCode::FORBIDDEN, message),
-                    http(StatusCode::FORBIDDEN, message),
-                    http(StatusCode::FORBIDDEN, message),
-                ],
-                tier,
-                SELF_USER_ID,
-            );
-
-            let create = bundle.create(&rewards(), &draft()).await;
-            let update = bundle.update(&rewards(), &item, &draft()).await;
-            let delete = bundle.delete(&rewards(), &item).await;
-            let toggle = bundle
-                .set_toggle(&rewards(), &item, ENABLED_TOGGLE, false)
-                .await;
-
-            assert_eq!(create, Err(expected_create), "{tier:?} create");
-            assert_eq!(
-                (update.map(|_| ()), delete, toggle.map(|_| ())),
-                (
-                    Err(expected_modify.clone()),
-                    Err(expected_modify.clone()),
-                    Err(expected_modify)
-                ),
-                "{tier:?} modify"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn forbidden_list_reports_the_channel_not_eligible() {
-        let (_, bundle) = bundle_answering(vec![http(StatusCode::FORBIDDEN, "")]);
-
-        let outcome = bundle.list(&rewards()).await;
-
-        assert_eq!(outcome, Err(CollectionFailure::NotEligible));
-    }
-
-    #[tokio::test]
-    async fn not_found_on_a_modify_reports_the_reward_gone_and_bumps_the_revision() {
-        let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
-        let mut revisions = bundle.revisions();
-
-        let outcome = bundle
-            .set_toggle(
-                &rewards(),
-                &CollectionItemId::new("rw1"),
-                PAUSED_TOGGLE,
-                true,
-            )
-            .await;
-
-        assert_eq!(outcome, Err(reward_gone()));
-        assert_eq!(
-            tokio::time::timeout(std::time::Duration::ZERO, revisions.changed()).await,
-            Ok(forge_platform_core::RevisionWait::Changed)
-        );
-    }
-
-    #[tokio::test]
-    async fn not_found_on_create_or_list_reports_transport() {
-        let (_, bundle) = bundle_answering(vec![
-            http(StatusCode::NOT_FOUND, ""),
-            http(StatusCode::NOT_FOUND, ""),
-        ]);
-
-        let create = bundle.create(&rewards(), &draft()).await;
-        let list = bundle.list(&rewards()).await;
-
-        assert_eq!(
-            (create, list),
-            (
-                Err(CollectionFailure::Transport),
-                Err(CollectionFailure::Transport)
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn transport_level_errors_map_to_their_coarse_failures() {
-        for (error, expected) in [
-            (TwitchError::RateLimited, CollectionFailure::RateLimited),
-            (TwitchError::ReauthRequired, CollectionFailure::Unauthorized),
-            (
-                TwitchError::Credentials("no token".to_owned()),
-                CollectionFailure::NotConnected,
-            ),
-            (
-                TwitchError::Transport("timed out".to_owned()),
-                CollectionFailure::Transport,
-            ),
-            (
-                TwitchError::Http {
-                    status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-                    body: String::new(),
-                },
-                CollectionFailure::Transport,
-            ),
-        ] {
-            let (_, bundle) = bundle_answering(vec![Err(error)]);
-
-            let outcome = bundle.list(&rewards()).await;
-
-            assert_eq!(outcome, Err(expected));
-        }
-    }
-
-    #[tokio::test]
-    async fn no_failure_message_carries_the_token_the_url_or_the_raw_body() {
-        let leaky = format!("{LEAKY_URL}?token={TOKEN_SENTINEL}");
-        let errors = [
-            TwitchError::Transport(leaky.clone()),
-            TwitchError::Credentials(leaky.clone()),
-            TwitchError::Http {
-                status: StatusCode::BAD_REQUEST.as_u16(),
-                body: json!({ "message": format!("duplicate {leaky}") }).to_string(),
-            },
-            TwitchError::Http {
-                status: StatusCode::BAD_REQUEST.as_u16(),
-                body: json!({ "message": format!("title {leaky}") }).to_string(),
-            },
-            TwitchError::Http {
-                status: StatusCode::BAD_REQUEST.as_u16(),
-                body: json!({ "message": leaky.clone() }).to_string(),
-            },
-            TwitchError::Http {
-                status: StatusCode::FORBIDDEN.as_u16(),
-                body: leaky.clone(),
-            },
-            TwitchError::Http {
-                status: StatusCode::BAD_GATEWAY.as_u16(),
-                body: leaky.clone(),
-            },
-        ];
-        for error in errors {
-            let (_, bundle) = bundle_answering(vec![Err(error)]);
-
-            let shown = bundle
-                .create(&rewards(), &draft())
-                .await
-                .unwrap_err()
-                .to_string();
-
-            assert!(
-                !shown.contains(TOKEN_SENTINEL) && !shown.contains("api.twitch.tv"),
-                "leaked: {shown}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn manager_writes_build_the_same_requests_as_the_reward_sub_actions() {
-        let item = CollectionItemId::new("rw1");
-        let config = BTreeMap::from([("reward_id".to_owned(), Variant::String("rw1".to_owned()))]);
-        let stack = ArgStack::new();
-        type RunnerFactory =
-            fn(Arc<dyn HelixTransport>, Arc<SelfIdentity>) -> Box<dyn SubActionRunner>;
-        type WriteCase = (&'static str, Option<(&'static str, bool)>, RunnerFactory);
-        let cases: [WriteCase; 5] = [
-            ("enable", Some((ENABLED_TOGGLE, true)), |t, i| {
-                Box::new(RewardToggleRunner::enable(t, i))
-            }),
-            ("disable", Some((ENABLED_TOGGLE, false)), |t, i| {
-                Box::new(RewardToggleRunner::disable(t, i))
-            }),
-            ("pause", Some((PAUSED_TOGGLE, true)), |t, i| {
-                Box::new(RewardToggleRunner::pause(t, i))
-            }),
-            ("resume", Some((PAUSED_TOGGLE, false)), |t, i| {
-                Box::new(RewardToggleRunner::resume(t, i))
-            }),
-            ("delete", None, |t, i| {
-                Box::new(DeleteRewardRunner::new(t, i))
-            }),
-        ];
-        for (name, toggle, runner) in cases {
-            let runner_transport = Arc::new(MockTransport::returning(Ok(Value::Null)));
-            let runner = runner(
-                Arc::clone(&runner_transport) as Arc<dyn HelixTransport>,
-                crate::test_support::self_identity(),
-            );
-            runner.execute(&config, &make_ctx(&stack)).await;
-            let (manager_transport, bundle) =
-                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
-            match toggle {
-                Some((key, on)) => {
-                    bundle.set_toggle(&rewards(), &item, key, on).await.unwrap();
-                }
-                None => bundle.delete(&rewards(), &item).await.unwrap(),
-            }
-
-            let shape =
-                |request: HelixRequest| (request.method, request.path, request.query, request.body);
-            assert_eq!(
-                shape(manager_transport.request(0)),
-                shape(runner_transport.request(0)),
-                "{name}"
-            );
-        }
-    }
+    type RunnerFactory = fn(Arc<dyn HelixTransport>, Arc<SelfIdentity>) -> Box<dyn SubActionRunner>;
 
     #[derive(Debug, Clone, Copy)]
     enum ManagerWrite {
@@ -1373,12 +728,6 @@ mod tests {
         Toggle,
         Delete,
     }
-
-    const MANAGER_WRITES: [ManagerWrite; 3] = [
-        ManagerWrite::Update,
-        ManagerWrite::Toggle,
-        ManagerWrite::Delete,
-    ];
 
     async fn observed_bundle(
         reply: ResponseTemplate,
@@ -1420,9 +769,665 @@ mod tests {
             .set_body_json(json!({ "error": "x", "status": status.as_u16(), "message": message }))
     }
 
-    #[tokio::test]
-    async fn a_reward_already_gone_reports_reward_gone_without_request_fail() {
-        for write in MANAGER_WRITES {
+    mod list {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn marks_unmanageable_rewards_read_only_with_reason() {
+            let (_, bundle) = bundle_answering(vec![
+                rows_of(vec![
+                    reward_row("owned", "Hydrate"),
+                    reward_row("dash", "Stretch"),
+                ]),
+                rows_of(vec![reward_row("owned", "Hydrate")]),
+            ]);
+
+            let items = bundle.list(&rewards()).await.unwrap();
+
+            let access: Vec<(&str, &CollectionItemAccess)> = items
+                .iter()
+                .map(|item| (item.id.as_str(), &item.access))
+                .collect();
+            assert_eq!(
+                access,
+                vec![
+                    ("owned", &CollectionItemAccess::Manageable),
+                    (
+                        "dash",
+                        &CollectionItemAccess::ReadOnly {
+                            reason: labels::CREATED_OUTSIDE_FORGE.into()
+                        }
+                    ),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn requests_every_reward_of_broadcaster_first() {
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![]), rows_of(vec![])]);
+
+            bundle.list(&rewards()).await.unwrap();
+
+            let all = transport.request(0);
+            assert_eq!(
+                (all.method, all.path, query(&all)),
+                (
+                    HelixMethod::Get,
+                    "/helix/channel_points/custom_rewards",
+                    vec![pair("broadcaster_id", SELF_USER_ID)]
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn requests_only_manageable_rewards_second() {
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![]), rows_of(vec![])]);
+
+            bundle.list(&rewards()).await.unwrap();
+
+            assert_eq!(
+                query(&transport.request(1)),
+                vec![
+                    pair("broadcaster_id", SELF_USER_ID),
+                    pair("only_manageable_rewards", "true"),
+                ]
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_when_manageable_lookup_fails() {
+            let (_, bundle) = bundle_answering(vec![
+                rows_of(vec![reward_row("owned", "Hydrate")]),
+                http(StatusCode::INTERNAL_SERVER_ERROR, "boom"),
+            ]);
+
+            let outcome = bundle.list(&rewards()).await;
+
+            assert_eq!(outcome, Err(CollectionFailure::Transport));
+        }
+
+        #[tokio::test]
+        async fn skips_rows_without_id() {
+            let (_, bundle) = bundle_answering(vec![
+                rows_of(vec![
+                    json!({ "title": "ghost" }),
+                    reward_row("a", "Hydrate"),
+                ]),
+                rows_of(vec![]),
+            ]);
+
+            let items = bundle.list(&rewards()).await.unwrap();
+
+            let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+            assert_eq!(ids, vec!["a"]);
+        }
+
+        #[rstest]
+        #[case::enabled_max_per_stream(MAX_PER_STREAM_KEY, 3)]
+        #[case::disabled_max_per_user(MAX_PER_USER_PER_STREAM_KEY, 0)]
+        #[case::enabled_global_cooldown(GLOBAL_COOLDOWN_SECONDS_KEY, 60)]
+        #[tokio::test]
+        async fn reads_limit_as_zero_only_when_disabled(#[case] key: &str, #[case] expected: i64) {
+            let (_, bundle) = bundle_answering(vec![
+                rows_of(vec![reward_row("a", "Hydrate")]),
+                rows_of(vec![]),
+            ]);
+
+            let items = bundle.list(&rewards()).await.unwrap();
+
+            assert_eq!(
+                items[0].values.get(key),
+                Some(&QuickActionFieldValue::Int(expected))
+            );
+        }
+
+        #[tokio::test]
+        async fn toggles_carry_enabled_and_paused_flags() {
+            let mut row = reward_row("a", "Hydrate");
+            row["is_enabled"] = json!(false);
+            row["is_paused"] = json!(true);
+            let (_, bundle) = bundle_answering(vec![rows_of(vec![row]), rows_of(vec![])]);
+
+            let items = bundle.list(&rewards()).await.unwrap();
+
+            assert_eq!(
+                items[0].toggles,
+                BTreeMap::from([
+                    (ENABLED_TOGGLE.to_owned(), false),
+                    (PAUSED_TOGGLE.to_owned(), true),
+                ])
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_unknown_collection_without_request() {
+            let (transport, bundle) = bundle_answering(vec![]);
+
+            let outcome = bundle.list(&CollectionId::new("scenes")).await;
+
+            assert_eq!(
+                (
+                    matches!(
+                        outcome,
+                        Err(CollectionFailure::InvalidInput { field: None, .. })
+                    ),
+                    transport.call_count()
+                ),
+                (true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_forbidden_as_not_eligible() {
+            let (_, bundle) = bundle_answering(vec![http(StatusCode::FORBIDDEN, "")]);
+
+            let outcome = bundle.list(&rewards()).await;
+
+            assert_eq!(outcome, Err(CollectionFailure::NotEligible));
+        }
+
+        #[tokio::test]
+        async fn reports_not_found_as_transport() {
+            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+
+            let outcome = bundle.list(&rewards()).await;
+
+            assert_eq!(outcome, Err(CollectionFailure::Transport));
+        }
+
+        #[rstest]
+        #[case::rate_limited(TwitchError::RateLimited, CollectionFailure::RateLimited)]
+        #[case::reauth_required(TwitchError::ReauthRequired, CollectionFailure::Unauthorized)]
+        #[case::credentials(TwitchError::Credentials("no token".to_owned()), CollectionFailure::NotConnected)]
+        #[case::transport(TwitchError::Transport("timed out".to_owned()), CollectionFailure::Transport)]
+        #[case::server_error(
+            TwitchError::Http { status: StatusCode::INTERNAL_SERVER_ERROR.as_u16(), body: String::new() },
+            CollectionFailure::Transport
+        )]
+        #[tokio::test]
+        async fn maps_transport_level_error_to_coarse_failure(
+            #[case] error: TwitchError,
+            #[case] expected: CollectionFailure,
+        ) {
+            let (_, bundle) = bundle_answering(vec![Err(error)]);
+
+            let outcome = bundle.list(&rewards()).await;
+
+            assert_eq!(outcome, Err(expected));
+        }
+    }
+
+    mod create {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_trimmed_draft() {
+            let (transport, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]);
+
+            bundle.create(&rewards(), &draft()).await.unwrap();
+
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, query(&request), request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/channel_points/custom_rewards",
+                    vec![pair("broadcaster_id", SELF_USER_ID)],
+                    Some(json!({
+                        "title": "Hydrate!",
+                        "cost": 500,
+                        "is_user_input_required": true,
+                        "background_color": "#00FFaa",
+                        "is_max_per_stream_enabled": true,
+                        "max_per_stream": 5,
+                        "is_max_per_user_per_stream_enabled": false,
+                        "is_global_cooldown_enabled": true,
+                        "global_cooldown_seconds": 30,
+                    })),
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_manageable_item() {
+            let (_, bundle) = bundle_answering(vec![rows_of(vec![reward_row("new", "Hydrate!")])]);
+
+            let item = bundle.create(&rewards(), &draft()).await.unwrap();
+
+            assert_eq!(
+                (item.id.as_str(), item.access),
+                ("new", CollectionItemAccess::Manageable)
+            );
+        }
+
+        #[tokio::test]
+        async fn omits_empty_prompt() {
+            let (transport, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
+
+            bundle.create(&rewards(), &draft()).await.unwrap();
+
+            assert_eq!(transport.request(0).body.unwrap().get(PROMPT_KEY), None);
+        }
+
+        #[tokio::test]
+        async fn defaults_missing_cost() {
+            let mut values = draft();
+            values.remove(COST_KEY);
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
+
+            bundle.create(&rewards(), &values).await.unwrap();
+
+            assert_eq!(
+                transport.request(0).body.unwrap()[COST_KEY],
+                json!(DEFAULT_REWARD_COST)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_transport_when_answer_has_no_reward_row() {
+            let (_, bundle) = bundle_answering(vec![Ok(json!({ "data": [] }))]);
+
+            let outcome = bundle.create(&rewards(), &draft()).await;
+
+            assert_eq!(outcome, Err(CollectionFailure::Transport));
+        }
+
+        #[tokio::test]
+        async fn reports_not_found_as_transport() {
+            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+
+            let outcome = bundle.create(&rewards(), &draft()).await;
+
+            assert_eq!(outcome, Err(CollectionFailure::Transport));
+        }
+
+        #[rstest]
+        #[case::blank_title(with(TITLE_KEY, text("   ")), TITLE_KEY)]
+        #[case::title_one_over_limit(with(TITLE_KEY, text(&"a".repeat(46))), TITLE_KEY)]
+        #[case::cyrillic_title_one_over_limit(with(TITLE_KEY, text(&"ї".repeat(46))), TITLE_KEY)]
+        #[case::zero_cost(with(COST_KEY, QuickActionFieldValue::Int(0)), COST_KEY)]
+        #[case::negative_cost(with(COST_KEY, QuickActionFieldValue::Int(-1)), COST_KEY)]
+        #[case::prompt_one_over_limit(with(PROMPT_KEY, text(&"p".repeat(201))), PROMPT_KEY)]
+        #[case::color_without_hash(
+            with(BACKGROUND_COLOR_KEY, text("9147FF")),
+            BACKGROUND_COLOR_KEY
+        )]
+        #[case::color_too_short(with(BACKGROUND_COLOR_KEY, text("#9147F")), BACKGROUND_COLOR_KEY)]
+        #[case::color_not_hex(with(BACKGROUND_COLOR_KEY, text("#GG47FF")), BACKGROUND_COLOR_KEY)]
+        #[case::negative_max_per_stream(with(MAX_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)), MAX_PER_STREAM_KEY)]
+        #[case::negative_max_per_user(with(MAX_PER_USER_PER_STREAM_KEY, QuickActionFieldValue::Int(-1)), MAX_PER_USER_PER_STREAM_KEY)]
+        #[case::negative_cooldown(with(GLOBAL_COOLDOWN_SECONDS_KEY, QuickActionFieldValue::Int(-1)), GLOBAL_COOLDOWN_SECONDS_KEY)]
+        #[tokio::test]
+        async fn rejects_offending_field_before_any_request(
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+            #[case] expected_field: &str,
+        ) {
+            let (transport, bundle) = bundle_answering(vec![]);
+
+            let outcome = bundle.create(&rewards(), &values).await;
+
+            assert_eq!(
+                (
+                    matches!(
+                        &outcome,
+                        Err(CollectionFailure::InvalidInput { field: Some(field), .. })
+                            if field == expected_field
+                    ),
+                    transport.call_count()
+                ),
+                (true, 0),
+                "{outcome:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::title_at_limit(with(TITLE_KEY, text(&"a".repeat(45))))]
+        #[case::cyrillic_title_at_limit(with(TITLE_KEY, text(&"ї".repeat(45))))]
+        #[case::minimum_cost(with(COST_KEY, QuickActionFieldValue::Int(1)))]
+        #[case::prompt_at_limit(with(PROMPT_KEY, text(&"p".repeat(200))))]
+        #[case::empty_color(with(BACKGROUND_COLOR_KEY, text("")))]
+        #[case::zero_max_per_stream(with(MAX_PER_STREAM_KEY, QuickActionFieldValue::Int(0)))]
+        #[case::zero_cooldown(with(GLOBAL_COOLDOWN_SECONDS_KEY, QuickActionFieldValue::Int(0)))]
+        #[tokio::test]
+        async fn sends_draft_on_limit_boundary(
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+        ) {
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("a", "x")])]);
+
+            let outcome = bundle.create(&rewards(), &values).await;
+
+            assert_eq!(
+                (outcome.is_ok(), transport.call_count()),
+                (true, 1),
+                "{outcome:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::duplicate_title(
+            http(StatusCode::BAD_REQUEST, "CREATE_CUSTOM_REWARD_DUPLICATE_REWARD"),
+            invalid(TITLE_KEY, messages::REWARD_DUPLICATE_TITLE)
+        )]
+        #[case::automod_rejected(
+            http(StatusCode::BAD_REQUEST, "The title failed AutoMod checks"),
+            invalid_unfielded(messages::REWARD_AUTOMOD_REJECTED)
+        )]
+        #[case::too_many_rewards(
+            http(StatusCode::BAD_REQUEST, "CREATE_CUSTOM_REWARD_TOO_MANY_REWARDS"),
+            CollectionFailure::CapacityReached
+        )]
+        #[case::per_viewer_limit(
+            http(
+                StatusCode::BAD_REQUEST,
+                "The parameter max_per_user_per_stream is invalid"
+            ),
+            invalid(MAX_PER_USER_PER_STREAM_KEY, messages::REWARD_REJECTED_PER_VIEWER)
+        )]
+        #[case::background_color(
+            http(StatusCode::BAD_REQUEST, "background_color is malformed"),
+            invalid(BACKGROUND_COLOR_KEY, messages::REWARD_REJECTED_COLOR)
+        )]
+        #[case::unrecognised_message(
+            http(StatusCode::BAD_REQUEST, "Something unexpected"),
+            invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
+        )]
+        #[case::empty_message(
+            http(StatusCode::BAD_REQUEST, ""),
+            invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
+        )]
+        #[case::non_json_body(
+            Err(TwitchError::Http { status: StatusCode::BAD_REQUEST.as_u16(), body: "<html>duplicate</html>".to_owned() }),
+            invalid_unfielded(messages::REWARD_SETTINGS_REJECTED)
+        )]
+        #[tokio::test]
+        async fn maps_bad_request_to_invalid_input(
+            #[case] answer: Result<Value, TwitchError>,
+            #[case] expected: CollectionFailure,
+        ) {
+            let (_, bundle) = bundle_answering(vec![answer]);
+
+            let outcome = bundle.create(&rewards(), &draft()).await;
+
+            assert_eq!(outcome, Err(expected));
+        }
+
+        fn leaky() -> String {
+            format!("{LEAKY_URL}?token={TOKEN_SENTINEL}")
+        }
+
+        fn http_error(status: StatusCode, body: String) -> TwitchError {
+            TwitchError::Http {
+                status: status.as_u16(),
+                body,
+            }
+        }
+
+        #[rstest]
+        #[case::transport(TwitchError::Transport(leaky()))]
+        #[case::credentials(TwitchError::Credentials(leaky()))]
+        #[case::duplicate_message(http_error(StatusCode::BAD_REQUEST, json!({ "message": format!("duplicate {}", leaky()) }).to_string()))]
+        #[case::title_message(http_error(StatusCode::BAD_REQUEST, json!({ "message": format!("title {}", leaky()) }).to_string()))]
+        #[case::bare_message(http_error(StatusCode::BAD_REQUEST, json!({ "message": leaky() }).to_string()))]
+        #[case::forbidden_body(http_error(StatusCode::FORBIDDEN, leaky()))]
+        #[case::bad_gateway_body(http_error(StatusCode::BAD_GATEWAY, leaky()))]
+        #[tokio::test]
+        async fn failure_message_omits_token_and_url(#[case] error: TwitchError) {
+            let (_, bundle) = bundle_answering(vec![Err(error)]);
+
+            let shown = bundle
+                .create(&rewards(), &draft())
+                .await
+                .unwrap_err()
+                .to_string();
+
+            assert!(
+                !shown.contains(TOKEN_SENTINEL) && !shown.contains("api.twitch.tv"),
+                "leaked: {shown}"
+            );
+        }
+    }
+
+    mod update {
+        use super::*;
+
+        #[tokio::test]
+        async fn patches_reward_named_by_id() {
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+
+            bundle
+                .update(&rewards(), &CollectionItemId::new("rw1"), &draft())
+                .await
+                .unwrap();
+
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, query(&request)),
+                (
+                    HelixMethod::Patch,
+                    vec![pair("broadcaster_id", SELF_USER_ID), pair("id", "rw1")]
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn sends_empty_prompt_to_clear_it() {
+            let (transport, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("a", "Hydrate")])]);
+
+            bundle
+                .update(&rewards(), &CollectionItemId::new("a"), &draft())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                transport.request(0).body.unwrap().get(PROMPT_KEY).cloned(),
+                Some(json!(""))
+            );
+        }
+    }
+
+    mod delete {
+        use super::*;
+
+        #[tokio::test]
+        async fn sends_bodyless_delete_for_reward() {
+            let (transport, bundle) = bundle_answering(vec![Ok(Value::Null)]);
+
+            bundle
+                .delete(&rewards(), &CollectionItemId::new("rw1"))
+                .await
+                .unwrap();
+
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, query(&request), request.body),
+                (
+                    HelixMethod::Delete,
+                    vec![pair("broadcaster_id", SELF_USER_ID), pair("id", "rw1")],
+                    None
+                )
+            );
+        }
+    }
+
+    mod set_toggle {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::enable(ENABLED_TOGGLE, true, json!({ "is_enabled": true }))]
+        #[case::disable(ENABLED_TOGGLE, false, json!({ "is_enabled": false }))]
+        #[case::pause(PAUSED_TOGGLE, true, json!({ "is_paused": true }))]
+        #[case::resume(PAUSED_TOGGLE, false, json!({ "is_paused": false }))]
+        #[tokio::test]
+        async fn patches_only_named_flag(
+            #[case] toggle: &str,
+            #[case] on: bool,
+            #[case] expected: Value,
+        ) {
+            let (transport, bundle) = bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+
+            bundle
+                .set_toggle(&rewards(), &CollectionItemId::new("rw1"), toggle, on)
+                .await
+                .unwrap();
+
+            assert_eq!(transport.request(0).body, Some(expected));
+        }
+
+        #[tokio::test]
+        async fn refuses_unknown_toggle_without_request() {
+            let (transport, bundle) = bundle_answering(vec![]);
+
+            let outcome = bundle
+                .set_toggle(&rewards(), &CollectionItemId::new("rw1"), "in_stock", true)
+                .await;
+
+            assert_eq!(
+                (
+                    matches!(
+                        outcome,
+                        Err(CollectionFailure::InvalidInput { field: Some(ref key), .. }) if key == "in_stock"
+                    ),
+                    transport.call_count()
+                ),
+                (true, 0)
+            );
+        }
+    }
+
+    mod forbidden {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn forbidding(tier: BroadcasterTier, message: &str) -> Arc<TwitchIntegrationBundle> {
+            bundle_with(
+                (0..3)
+                    .map(|_| http(StatusCode::FORBIDDEN, message))
+                    .collect(),
+                tier,
+                SELF_USER_ID,
+            )
+            .1
+        }
+
+        #[rstest]
+        #[case::affiliate(BroadcasterTier::Affiliate, "", CollectionFailure::NotEligible)]
+        #[case::partner(BroadcasterTier::Partner, "", CollectionFailure::NotEligible)]
+        #[case::standard(BroadcasterTier::Standard, "", CollectionFailure::NotEligible)]
+        #[case::capacity_message(
+            BroadcasterTier::Affiliate,
+            "maximum number of rewards reached",
+            CollectionFailure::CapacityReached
+        )]
+        #[tokio::test]
+        async fn create_maps_by_tier_and_message(
+            #[case] tier: BroadcasterTier,
+            #[case] message: &str,
+            #[case] expected: CollectionFailure,
+        ) {
+            let bundle = forbidding(tier, message);
+
+            let outcome = bundle.create(&rewards(), &draft()).await;
+
+            assert_eq!(outcome, Err(expected));
+        }
+
+        #[rstest]
+        #[case::affiliate(BroadcasterTier::Affiliate, "", CollectionFailure::NotOwned)]
+        #[case::partner(BroadcasterTier::Partner, "", CollectionFailure::NotOwned)]
+        #[case::standard(BroadcasterTier::Standard, "", CollectionFailure::NotEligible)]
+        #[case::capacity_message(
+            BroadcasterTier::Affiliate,
+            "maximum number of rewards reached",
+            CollectionFailure::NotOwned
+        )]
+        #[tokio::test]
+        async fn modify_maps_by_tier(
+            #[case] tier: BroadcasterTier,
+            #[case] message: &str,
+            #[case] expected: CollectionFailure,
+        ) {
+            let bundle = forbidding(tier, message);
+            let item = CollectionItemId::new("rw1");
+
+            let update = bundle.update(&rewards(), &item, &draft()).await;
+            let delete = bundle.delete(&rewards(), &item).await;
+            let toggle = bundle
+                .set_toggle(&rewards(), &item, ENABLED_TOGGLE, false)
+                .await;
+
+            assert_eq!(
+                (update.map(|_| ()), delete, toggle.map(|_| ())),
+                (Err(expected.clone()), Err(expected.clone()), Err(expected))
+            );
+        }
+    }
+
+    mod not_found_on_modify {
+        use super::*;
+
+        async fn toggled_gone_reward() -> (Arc<TwitchIntegrationBundle>, CollectionOutcome<()>) {
+            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let outcome = bundle
+                .set_toggle(
+                    &rewards(),
+                    &CollectionItemId::new("rw1"),
+                    PAUSED_TOGGLE,
+                    true,
+                )
+                .await
+                .map(|_| ());
+            (bundle, outcome)
+        }
+
+        #[tokio::test]
+        async fn reports_reward_gone() {
+            let (_, outcome) = toggled_gone_reward().await;
+
+            assert_eq!(outcome, Err(reward_gone()));
+        }
+
+        #[tokio::test]
+        async fn bumps_revision() {
+            let (_, bundle) = bundle_answering(vec![http(StatusCode::NOT_FOUND, "")]);
+            let mut revisions = bundle.revisions();
+
+            let _gone = bundle
+                .set_toggle(
+                    &rewards(),
+                    &CollectionItemId::new("rw1"),
+                    PAUSED_TOGGLE,
+                    true,
+                )
+                .await;
+
+            assert_eq!(
+                tokio::time::timeout(std::time::Duration::ZERO, revisions.changed()).await,
+                Ok(forge_platform_core::RevisionWait::Changed)
+            );
+        }
+    }
+
+    mod request_fail {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::update(ManagerWrite::Update)]
+        #[case::toggle(ManagerWrite::Toggle)]
+        #[case::delete(ManagerWrite::Delete)]
+        #[tokio::test]
+        async fn skipped_when_reward_already_gone(#[case] write: ManagerWrite) {
             let (_server, bus, bundle) =
                 observed_bundle(twitch_refusal(StatusCode::NOT_FOUND, "Not Found")).await;
 
@@ -1430,15 +1435,16 @@ mod tests {
 
             assert_eq!(
                 (outcome, bus.of_kind(REQUEST_FAIL_KIND).len()),
-                (Err(reward_gone()), 0),
-                "{write:?}"
+                (Err(reward_gone()), 0)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn any_other_reward_write_refusal_still_publishes_request_fail() {
-        for write in MANAGER_WRITES {
+        #[rstest]
+        #[case::update(ManagerWrite::Update)]
+        #[case::toggle(ManagerWrite::Toggle)]
+        #[case::delete(ManagerWrite::Delete)]
+        #[tokio::test]
+        async fn published_for_other_refusal(#[case] write: ManagerWrite) {
             let (_server, bus, bundle) =
                 observed_bundle(twitch_refusal(StatusCode::FORBIDDEN, "not owned")).await;
 
@@ -1446,28 +1452,21 @@ mod tests {
 
             assert_eq!(
                 (outcome, bus.of_kind(REQUEST_FAIL_KIND).len()),
-                (Err(CollectionFailure::NotOwned), 1),
-                "{write:?}"
+                (Err(CollectionFailure::NotOwned), 1)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_reward_sub_action_hitting_a_missing_reward_fails_and_publishes_request_fail() {
-        type RunnerFactory =
-            fn(Arc<dyn HelixTransport>, Arc<SelfIdentity>) -> Box<dyn SubActionRunner>;
-        let cases: [(&str, RunnerFactory); 3] = [
-            ("update", |t, i| Box::new(UpdateRewardRunner::new(t, i))),
-            ("enable", |t, i| Box::new(RewardToggleRunner::enable(t, i))),
-            ("delete", |t, i| Box::new(DeleteRewardRunner::new(t, i))),
-        ];
-        let config = BTreeMap::from([
-            ("reward_id".to_owned(), Variant::String("rw1".to_owned())),
-            ("title".to_owned(), Variant::String("Hi".to_owned())),
-        ]);
-        let stack = ArgStack::new();
-
-        for (name, runner) in cases {
+        #[rstest]
+        #[case::update(|t, i| -> Box<dyn SubActionRunner> { Box::new(UpdateRewardRunner::new(t, i)) })]
+        #[case::enable(|t, i| -> Box<dyn SubActionRunner> { Box::new(RewardToggleRunner::enable(t, i)) })]
+        #[case::delete(|t, i| -> Box<dyn SubActionRunner> { Box::new(DeleteRewardRunner::new(t, i)) })]
+        #[tokio::test]
+        async fn published_when_sub_action_hits_missing_reward(#[case] runner: RunnerFactory) {
+            let config = BTreeMap::from([
+                ("reward_id".to_owned(), Variant::String("rw1".to_owned())),
+                ("title".to_owned(), Variant::String("Hi".to_owned())),
+            ]);
+            let stack = ArgStack::new();
             let server = MockServer::start().await;
             Mock::given(path(CUSTOM_REWARDS_ROUTE))
                 .respond_with(twitch_refusal(StatusCode::NOT_FOUND, "Not Found"))
@@ -1478,33 +1477,86 @@ mod tests {
 
             let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "{name}: {:?}",
+            assert_eq!(
+                (
+                    matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
+                    bus.of_kind(REQUEST_FAIL_KIND).len()
+                ),
+                (true, 1),
+                "{:?}",
                 telemetry.outcome
             );
-            assert_eq!(bus.of_kind(REQUEST_FAIL_KIND).len(), 1, "{name}");
         }
     }
 
-    #[test]
-    fn every_code_the_reward_form_shows_is_catalogued_in_both_languages() {
-        use crate::vocabulary::messages::TWITCH_MESSAGES;
-        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
+    mod sub_action_parity {
+        use rstest::rstest;
 
-        let metadata = rewards_metadata();
-        let fields: Vec<_> = metadata.fields.iter().map(|field| &field.field).collect();
-        let toggles: Vec<_> = metadata
-            .toggles
-            .iter()
-            .map(|toggle| &toggle.label)
-            .collect();
-        let emitted = emitted_codes(&serde_json::json!((&metadata.label, fields, toggles)));
+        use super::*;
 
-        assert!(emitted.contains(&labels::REWARD_TITLE_PLACEHOLDER.to_string()));
-        assert_eq!(
-            uncatalogued(&emitted, &[TWITCH_MESSAGES]),
-            Vec::<String>::new()
-        );
+        #[rstest]
+        #[case::enable(Some((ENABLED_TOGGLE, true)), |t, i| -> Box<dyn SubActionRunner> { Box::new(RewardToggleRunner::enable(t, i)) })]
+        #[case::disable(Some((ENABLED_TOGGLE, false)), |t, i| -> Box<dyn SubActionRunner> { Box::new(RewardToggleRunner::disable(t, i)) })]
+        #[case::pause(Some((PAUSED_TOGGLE, true)), |t, i| -> Box<dyn SubActionRunner> { Box::new(RewardToggleRunner::pause(t, i)) })]
+        #[case::resume(Some((PAUSED_TOGGLE, false)), |t, i| -> Box<dyn SubActionRunner> { Box::new(RewardToggleRunner::resume(t, i)) })]
+        #[case::delete(None, |t, i| -> Box<dyn SubActionRunner> { Box::new(DeleteRewardRunner::new(t, i)) })]
+        #[tokio::test]
+        async fn manager_write_sends_same_request_as_sub_action(
+            #[case] toggle: Option<(&str, bool)>,
+            #[case] runner: RunnerFactory,
+        ) {
+            let item = CollectionItemId::new("rw1");
+            let config =
+                BTreeMap::from([("reward_id".to_owned(), Variant::String("rw1".to_owned()))]);
+            let stack = ArgStack::new();
+            let runner_transport = Arc::new(MockTransport::returning(Ok(Value::Null)));
+            let runner = runner(
+                Arc::clone(&runner_transport) as Arc<dyn HelixTransport>,
+                crate::test_support::self_identity(),
+            );
+            runner.execute(&config, &make_ctx(&stack)).await;
+            let (manager_transport, bundle) =
+                bundle_answering(vec![rows_of(vec![reward_row("rw1", "x")])]);
+            match toggle {
+                Some((key, on)) => {
+                    bundle.set_toggle(&rewards(), &item, key, on).await.unwrap();
+                }
+                None => bundle.delete(&rewards(), &item).await.unwrap(),
+            }
+
+            let shape =
+                |request: HelixRequest| (request.method, request.path, request.query, request.body);
+            assert_eq!(
+                shape(manager_transport.request(0)),
+                shape(runner_transport.request(0))
+            );
+        }
+    }
+
+    mod catalog {
+        use super::*;
+
+        #[test]
+        fn reward_form_codes_are_catalogued() {
+            use crate::vocabulary::messages::TWITCH_MESSAGES;
+            use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
+
+            let metadata = rewards_metadata();
+            let fields: Vec<_> = metadata.fields.iter().map(|field| &field.field).collect();
+            let toggles: Vec<_> = metadata
+                .toggles
+                .iter()
+                .map(|toggle| &toggle.label)
+                .collect();
+            let emitted = emitted_codes(&serde_json::json!((&metadata.label, fields, toggles)));
+
+            assert_eq!(
+                (
+                    emitted.contains(&labels::REWARD_TITLE_PLACEHOLDER.to_string()),
+                    uncatalogued(&emitted, &[TWITCH_MESSAGES])
+                ),
+                (true, Vec::<String>::new())
+            );
+        }
     }
 }

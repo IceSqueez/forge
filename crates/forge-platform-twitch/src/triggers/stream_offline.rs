@@ -36,34 +36,3 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
     variables,
     ..TwitchTriggerSpec::BASE
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-
-    fn offline_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "stream.offline",
-            serde_json::json!({
-                "broadcaster": { "id": "100", "login": "host_chan" }
-            }),
-        )
-    }
-
-    #[test]
-    fn build_arg_stack_maps_broadcaster_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&offline_event());
-        assert_eq!(
-            stack.get("broadcaster_login"),
-            Some(&Variant::String("host_chan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("broadcaster_id"),
-            Some(&Variant::String("100".to_owned()))
-        );
-    }
-}

@@ -42,7 +42,7 @@ fn healths_already_published(events: &mut EventSubscription) -> Vec<ChatReceiveH
 }
 
 #[tokio::test]
-async fn receive_turns_healthy_once_when_the_chat_topic_goes_live_and_stays_quiet_after() {
+async fn turns_healthy_once_when_chat_topic_goes_live() {
     let api = eventsub_api().await;
     let mut base = FakeEventSub::bind().await;
     let session = spawn_session(&base.url, &api.uri());
@@ -60,7 +60,7 @@ async fn receive_turns_healthy_once_when_the_chat_topic_goes_live_and_stays_quie
 }
 
 #[tokio::test]
-async fn a_connected_session_whose_chat_topic_failed_never_reports_healthy() {
+async fn never_turns_healthy_when_chat_topic_failed() {
     let api = eventsub_api_accepting_only(&["channel.follow"]).await;
     let mut base = FakeEventSub::bind().await;
     let session = spawn_session(&base.url, &api.uri());
@@ -77,7 +77,7 @@ async fn a_connected_session_whose_chat_topic_failed_never_reports_healthy() {
 }
 
 #[tokio::test]
-async fn a_closed_socket_reports_unhealthy_once_and_the_redialed_session_healthy_again() {
+async fn turns_unhealthy_on_socket_close_until_redial_welcomes() {
     let mut live = live_session().await;
 
     live.predecessor.close();
@@ -92,7 +92,7 @@ async fn a_closed_socket_reports_unhealthy_once_and_the_redialed_session_healthy
 }
 
 #[tokio::test]
-async fn a_predecessor_lost_mid_handover_is_unhealthy_until_the_successor_welcomes() {
+async fn turns_unhealthy_on_predecessor_loss_until_successor_welcomes() {
     let (mut live, _successor_socket, successor) = overlapping_session().await;
 
     live.predecessor.close();
@@ -113,7 +113,7 @@ async fn a_predecessor_lost_mid_handover_is_unhealthy_until_the_successor_welcom
 }
 
 #[tokio::test]
-async fn a_revoked_chat_topic_reports_unhealthy_once_while_the_socket_stays_up() {
+async fn turns_unhealthy_once_when_chat_topic_revoked() {
     let mut live = live_session().await;
 
     live.predecessor
@@ -132,7 +132,7 @@ async fn a_revoked_chat_topic_reports_unhealthy_once_while_the_socket_stays_up()
 }
 
 #[tokio::test]
-async fn a_shutdown_reports_unhealthy_exactly_once() {
+async fn turns_unhealthy_once_on_shutdown() {
     let mut live = live_session().await;
     let (replacement, _unused) = oneshot::channel();
     let shutdown = std::mem::replace(&mut live.session._shutdown, replacement);
@@ -152,7 +152,7 @@ async fn a_shutdown_reports_unhealthy_exactly_once() {
 }
 
 #[tokio::test]
-async fn dropping_a_healthy_session_reports_unhealthy() {
+async fn turns_unhealthy_when_healthy_session_dropped() {
     let mut live = live_session().await;
 
     live.session.task.abort();

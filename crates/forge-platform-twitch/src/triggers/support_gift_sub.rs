@@ -54,95 +54,68 @@ fn gifter_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_registry::TriggerKindDescriptor;
-    use forge_types::TriggerConfig;
+    use rstest::rstest;
 
-    fn gift_event(gift_total: serde_json::Value) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.subscription.gift",
-            serde_json::json!({
-                "tier": "1000",
-                "is_anonymous": false,
-                "gift_total": gift_total,
-                "gifter": {
-                    "id": "333",
-                    "login": "generous_viewer",
-                    "display_name": "GenerousViewer",
-                },
-            }),
-        )
+    fn gift_payload(gift_total: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "tier": "1000",
+            "is_anonymous": false,
+            "gift_total": gift_total,
+            "gifter": { "id": "333", "login": "generous_viewer", "display_name": "GenerousViewer" },
+        })
     }
 
-    fn as_twitch_sends_it() -> Event {
-        gift_event(serde_json::json!(5))
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn always_matches() {
-        assert!(SPEC.matches_trigger(&TriggerConfig::new(), &as_twitch_sends_it()));
-    }
-
-    #[test]
-    fn a_gift_sub_publishes_the_gifter_as_both_the_principal_and_the_gifter_role() {
-        let stack = SPEC.build_arg_stack(&as_twitch_sends_it());
-        for (name, value) in [
-            ("user_id", "333"),
-            ("user_name", "GenerousViewer"),
-            ("user_login", "generous_viewer"),
-            ("user_platform", "twitch"),
-            ("gifter_id", "333"),
-            ("gifter_name", "GenerousViewer"),
-            ("gifter_login", "generous_viewer"),
-            ("gifter_platform", "twitch"),
-            ("sub_tier", "1000"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+        #[test]
+        fn publishes_gifter_as_principal_and_gifter_role() {
+            let stack = stack_of(&SPEC, gift_payload(serde_json::json!(5)));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("333")),
+                    ("user_name", text("GenerousViewer")),
+                    ("user_login", text("generous_viewer")),
+                    ("user_platform", text("twitch")),
+                    ("gifter_id", text("333")),
+                    ("gifter_name", text("GenerousViewer")),
+                    ("gifter_login", text("generous_viewer")),
+                    ("gifter_platform", text("twitch")),
+                    ("sub_tier", text("1000")),
+                    ("gifter_is_anonymous", Variant::Bool(false)),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
-        assert_eq!(
-            stack.get("gifter_is_anonymous"),
-            Some(&Variant::Bool(false))
-        );
-    }
 
-    #[test]
-    fn a_gift_sub_counts_the_gifts_the_wire_reports_and_counts_a_silent_wire_as_one() {
-        for (wire_total, expected) in [
-            (serde_json::json!(5), 5),
-            (serde_json::json!(1), 1),
-            (serde_json::json!(null), 1),
-        ] {
-            let event = gift_event(wire_total.clone());
+        #[rstest]
+        #[case::reported(serde_json::json!(5), 5)]
+        #[case::silent(serde_json::json!(null), 1)]
+        fn counts_gifts_from_wire_total(#[case] wire_total: serde_json::Value, #[case] gifts: i64) {
             assert_eq!(
-                SPEC.build_arg_stack(&event).get("gift_count"),
-                Some(&Variant::Int(expected)),
-                "wire total {wire_total}"
+                stack_of(&SPEC, gift_payload(wire_total)).get("gift_count"),
+                Some(&Variant::Int(gifts))
             );
         }
     }
 
-    #[test]
-    fn a_gift_sub_declares_the_gifter_and_the_total_but_no_recipient_variables() {
-        let declared: Vec<String> = SPEC
-            .variables()
-            .unwrap()
-            .declarations()
-            .into_iter()
-            .map(|variable| variable.declared.name)
-            .collect();
-        for name in ["gifter_id", "gifter_name", "gift_count"] {
-            assert!(declared.iter().any(|d| d == name), "missing '{name}'");
+    mod schema {
+        use super::*;
+
+        #[test]
+        fn declares_no_recipient_variables() {
+            let recipients: Vec<String> = SPEC
+                .variables()
+                .unwrap()
+                .declarations()
+                .into_iter()
+                .map(|variable| variable.declared.name)
+                .filter(|name| name.starts_with("recipient_"))
+                .collect();
+            assert_eq!(recipients, Vec::<String>::new());
         }
-        assert!(
-            declared.iter().all(|d| !d.starts_with("recipient_")),
-            "{declared:?}"
-        );
-        let stack = SPEC.build_arg_stack(&as_twitch_sends_it());
-        assert_eq!(stack.get("recipient_id"), None);
     }
 }

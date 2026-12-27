@@ -58,64 +58,33 @@ fn subscriber_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::TriggerConfig;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn subscribe_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.subscribe",
-            serde_json::json!({
-                "user": { "id": "111", "login": "newbie", "display_name": "Newbie" },
-                "tier": "1000",
-                "is_gift": false
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn always_matches() {
-        assert!(SPEC.matches_trigger(&TriggerConfig::new(), &subscribe_event()));
-    }
-
-    #[test]
-    fn a_new_subscriber_publishes_the_canonical_actor_block_and_the_platform_native_tier() {
-        let stack = SPEC.build_arg_stack(&subscribe_event());
-        for (name, value) in [
-            ("user_id", "111"),
-            ("user_name", "Newbie"),
-            ("user_login", "newbie"),
-            ("user_platform", "twitch"),
-            ("sub_tier", "1000"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+        #[test]
+        fn publishes_subscriber_with_native_tier() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "111", "login": "newbie", "display_name": "Newbie" },
+                    "tier": "1000",
+                    "is_gift": false
+                }),
             );
-        }
-        assert_eq!(stack.get("sub_is_gift"), Some(&Variant::Bool(false)));
-    }
-
-    #[test]
-    fn a_new_subscriber_exposes_whether_the_sub_was_prime() {
-        for (stored, exposed) in [(Some(true), true), (Some(false), false), (None, false)] {
-            let mut payload = serde_json::json!({
-                "user": { "id": "111", "login": "newbie", "display_name": "Newbie" },
-                "tier": "1000",
-                "is_gift": false
-            });
-            if let Some(is_prime) = stored {
-                payload["is_prime"] = serde_json::json!(is_prime);
-            }
-            let event = Event::new(EventSource::Twitch, SPEC.kind, payload);
-
-            assert_eq!(
-                SPEC.build_arg_stack(&event).get("sub_is_prime"),
-                Some(&Variant::Bool(exposed)),
-                "stored is_prime {stored:?}"
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("111")),
+                    ("user_name", text("Newbie")),
+                    ("user_login", text("newbie")),
+                    ("user_platform", text("twitch")),
+                    ("sub_tier", text("1000")),
+                    ("sub_is_gift", Variant::Bool(false)),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
     }
 }

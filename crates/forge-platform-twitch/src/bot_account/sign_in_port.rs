@@ -208,80 +208,88 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn start_requests_bot_scopes() {
-        let harness = device_harness().await;
+    mod start {
+        use super::*;
 
-        BotDeviceCodeSignIn::new(Arc::clone(&harness.bot))
-            .attempt()
-            .start()
-            .await
-            .unwrap();
+        #[tokio::test]
+        async fn requests_bot_scopes() {
+            let harness = device_harness().await;
 
-        let body =
-            String::from_utf8_lossy(&harness.requests_to("/device").await[0].body).into_owned();
-        let requested = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
-            .unwrap()
-            .query_pairs()
-            .find(|(key, _)| key == "scopes")
-            .map(|(_, value)| value.into_owned());
-        assert_eq!(requested, Some(TWITCH_BOT_SCOPES.join(" ")));
+            BotDeviceCodeSignIn::new(Arc::clone(&harness.bot))
+                .attempt()
+                .start()
+                .await
+                .unwrap();
+
+            let body =
+                String::from_utf8_lossy(&harness.requests_to("/device").await[0].body).into_owned();
+            let requested = reqwest::Url::parse(&format!("http://form.invalid/?{body}"))
+                .unwrap()
+                .query_pairs()
+                .find(|(key, _)| key == "scopes")
+                .map(|(_, value)| value.into_owned());
+            assert_eq!(requested, Some(TWITCH_BOT_SCOPES.join(" ")));
+        }
     }
 
-    #[tokio::test]
-    async fn complete_cancelled_before_first_poll_neither_polls_nor_stores() {
-        let harness = device_harness().await;
-        let mut attempt = BotDeviceCodeSignIn::new(Arc::clone(&harness.bot)).attempt();
-        attempt.start().await.unwrap();
+    mod complete {
+        use super::*;
 
-        let outcome = attempt.complete(Box::pin(std::future::ready(()))).await;
+        #[tokio::test]
+        async fn ends_cancelled_without_poll_or_store_when_cancelled_before_first_poll() {
+            let harness = device_harness().await;
+            let mut attempt = BotDeviceCodeSignIn::new(Arc::clone(&harness.bot)).attempt();
+            attempt.start().await.unwrap();
 
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
-            ),
-            "{outcome:?}"
-        );
-        assert!(harness.requests_to("/token").await.is_empty());
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-    }
+            let outcome = attempt.complete(Box::pin(std::future::ready(()))).await;
 
-    #[tokio::test]
-    async fn complete_refuses_streamer_own_account() {
-        let harness = granting_streamer_account().await;
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+                ),
+                "{outcome:?}"
+            );
+            assert!(harness.requests_to("/token").await.is_empty());
+            assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
+        }
 
-        let outcome = completed(&harness, never()).await;
+        #[tokio::test]
+        async fn refuses_streamer_own_account() {
+            let harness = granting_streamer_account().await;
 
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Refused))
-            ),
-            "{outcome:?}"
-        );
-    }
+            let outcome = completed(&harness, never()).await;
 
-    #[tokio::test]
-    async fn complete_ends_cancelled_without_storing_when_cancelled_during_poll() {
-        let harness = device_harness().await;
-        let polled = Arc::new(Notify::new());
-        Mock::given(path("/token"))
-            .respond_with(HeldPoll(Arc::clone(&polled)))
-            .mount(&harness.server)
-            .await;
-        let reached = Arc::clone(&polled);
-        let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Refused))
+                ),
+                "{outcome:?}"
+            );
+        }
 
-        let outcome = completed(&harness, cancelled).await;
+        #[tokio::test]
+        async fn ends_cancelled_without_storing_when_cancelled_during_poll() {
+            let harness = device_harness().await;
+            let polled = Arc::new(Notify::new());
+            Mock::given(path("/token"))
+                .respond_with(HeldPoll(Arc::clone(&polled)))
+                .mount(&harness.server)
+                .await;
+            let reached = Arc::clone(&polled);
+            let cancelled: SignInCancelled = Box::pin(async move { reached.notified().await });
 
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
-            ),
-            "{outcome:?}"
-        );
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
+            let outcome = completed(&harness, cancelled).await;
+
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+                ),
+                "{outcome:?}"
+            );
+            assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
+        }
     }
 }

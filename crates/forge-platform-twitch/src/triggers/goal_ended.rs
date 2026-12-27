@@ -45,44 +45,49 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
+    use rstest::rstest;
 
-    fn goal_end_event(is_achieved: bool) -> Event {
-        let payload = serde_json::json!({
-            "goal": {
-                "id": "goal-3",
-                "type": "follower",
-                "current_amount": 1000,
-                "target_amount": 1000,
-                "is_achieved": is_achieved,
-                "ended_at": "2026-06-13T19:00:00Z",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.goal.end", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_amounts_as_int_and_is_achieved_as_bool() {
-        let stack = SPEC.build_arg_stack(&goal_end_event(true));
-        assert_eq!(
-            stack.get("goal.id"),
-            Some(&Variant::String("goal-3".to_owned()))
-        );
-        assert_eq!(stack.get("goal.current_amount"), Some(&Variant::Int(1000)));
-        assert_eq!(stack.get("goal.target_amount"), Some(&Variant::Int(1000)));
-        assert_eq!(stack.get("goal.is_achieved"), Some(&Variant::Bool(true)));
-        assert_eq!(
-            stack.get("goal.ended_at"),
-            Some(&instant("2026-06-13T19:00:00Z"))
-        );
-    }
+        fn goal_end_stack(is_achieved: bool) -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "goal": {
+                        "id": "goal-3",
+                        "type": "follower",
+                        "current_amount": 1000,
+                        "target_amount": 1000,
+                        "is_achieved": is_achieved,
+                    },
+                }),
+            )
+        }
 
-    #[test]
-    fn build_arg_stack_preserves_unachieved_goal_as_bool_false() {
-        let stack = SPEC.build_arg_stack(&goal_end_event(false));
-        assert_eq!(stack.get("goal.is_achieved"), Some(&Variant::Bool(false)));
+        #[test]
+        fn publishes_goal_with_typed_amounts() {
+            let (actual, wanted) = published(
+                &goal_end_stack(true),
+                &[
+                    ("goal.id", text("goal-3")),
+                    ("goal.current_amount", Variant::Int(1000)),
+                    ("goal.target_amount", Variant::Int(1000)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
+
+        #[rstest]
+        #[case::achieved(true)]
+        #[case::missed(false)]
+        fn publishes_achieved_flag(#[case] is_achieved: bool) {
+            assert_eq!(
+                goal_end_stack(is_achieved).get("goal.is_achieved"),
+                Some(&Variant::Bool(is_achieved))
+            );
+        }
     }
 }

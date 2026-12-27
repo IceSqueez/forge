@@ -57,23 +57,33 @@ pub fn viewer_step(viewer: ViewerRef<'_>, action: &ViewerAction) -> Option<Viewe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn timeout_builds_a_step_only_from_one_second_through_two_weeks() {
-        let viewer = ViewerRef {
-            name: "Alice",
-            viewer_id: Some("555"),
-        };
-        for (seconds, expected) in [
-            (-1, None),
-            (0, None),
-            (1, Some(Variant::Int(1))),
-            (1_209_600, Some(Variant::Int(1_209_600))),
-            (1_209_601, None),
-        ] {
-            let duration = viewer_step(viewer, &ViewerAction::Timeout { seconds })
-                .map(|step| step.config[config_keys::DURATION_SECONDS].clone());
-            assert_eq!(duration, expected, "{seconds}");
+    mod timeout {
+        use super::*;
+
+        fn duration_of(seconds: i64) -> Option<Variant> {
+            let viewer = ViewerRef {
+                name: "Alice",
+                viewer_id: Some("555"),
+            };
+            viewer_step(viewer, &ViewerAction::Timeout { seconds })
+                .map(|step| step.config[config_keys::DURATION_SECONDS].clone())
+        }
+
+        #[rstest]
+        #[case::one_second(1)]
+        #[case::two_weeks(1_209_600)]
+        fn builds_step_within_bounds(#[case] seconds: i64) {
+            assert_eq!(duration_of(seconds), Some(Variant::Int(seconds)));
+        }
+
+        #[rstest]
+        #[case::negative(-1)]
+        #[case::zero(0)]
+        #[case::one_over_two_weeks(1_209_601)]
+        fn builds_no_step_outside_bounds(#[case] seconds: i64) {
+            assert_eq!(duration_of(seconds), None);
         }
     }
 }

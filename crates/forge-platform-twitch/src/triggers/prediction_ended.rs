@@ -41,42 +41,32 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn prediction_end_event() -> Event {
-        let payload = serde_json::json!({
-            "prediction": {
-                "id": "pred-4",
-                "title": "Who wins?",
-                "winning_outcome_id": "outcome-42",
-                "status": "resolved",
-                "ended_at": "2026-06-13T18:10:00Z",
-            },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.prediction.end",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_carries_winning_outcome_and_status_fields() {
-        let stack = SPEC.build_arg_stack(&prediction_end_event());
-        assert_eq!(
-            stack.get("prediction.winning_outcome_id"),
-            Some(&Variant::String("outcome-42".to_owned()))
-        );
-        assert_eq!(
-            stack.get("prediction.status"),
-            Some(&Variant::String("resolved".to_owned()))
-        );
-        assert_eq!(
-            stack.get("prediction.ended_at"),
-            Some(&instant("2026-06-13T18:10:00Z"))
-        );
+        #[test]
+        fn publishes_winning_outcome_with_status() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "prediction": {
+                        "id": "pred-4",
+                        "title": "Who wins?",
+                        "winning_outcome_id": "outcome-42",
+                        "status": "resolved",
+                    },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("prediction.winning_outcome_id", text("outcome-42")),
+                    ("prediction.status", text("resolved")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

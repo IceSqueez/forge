@@ -90,96 +90,51 @@ impl SubActionRunner for GuestStarEndSessionRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::sub_actions::tests::{Harness, config, sorted_query};
+    use crate::test_support::SELF_USER_ID;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
 
-    fn runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, GuestStarEndSessionRunner) {
-        crate::test_support::runner_with(vec![response], GuestStarEndSessionRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn cfg(session: &str) -> SubActionConfig {
-        BTreeMap::from([("session_id".to_owned(), Variant::String(session.to_owned()))])
-    }
+        #[tokio::test]
+        async fn deletes_interpolated_session_without_moderator() {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "guest_star.session_id".to_owned(),
+                Variant::String("SESSION-END".to_owned()),
+            );
 
-    #[tokio::test]
-    async fn ends_session_with_self_and_interpolated_session_no_moderator() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "guest_star.session_id".to_owned(),
-            Variant::String("SESSION-END".to_owned()),
-        );
+            let (outcome, output) = harness
+                .run(
+                    sub_action_ids::GUEST_STAR_END_SESSION,
+                    &config(&[("session_id", "%guest_star.session_id%")]),
+                    &stack,
+                )
+                .await;
 
-        let (telemetry, out) = runner
-            .execute(&cfg("%guest_star.session_id%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none());
-        assert_eq!(transport.call_count(), 1);
-
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Delete);
-        assert_eq!(request.path, "/helix/guest_star/session");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "broadcaster must be self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("session_id".to_owned(), "SESSION-END".to_owned())),
-            "session_id must come off the arg stack: {:?}",
-            request.query
-        );
-        assert!(
-            !request.query.iter().any(|(k, _)| k == "moderator_id"),
-            "end_session must NOT send moderator_id: {:?}",
-            request.query
-        );
-        assert!(request.body.is_none(), "DELETE carries no body");
-    }
-
-    #[tokio::test]
-    async fn empty_session_id_fails_before_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&cfg(""), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[test]
-    fn validate_config_requires_session_id() {
-        let (_t, runner) = runner_with(Ok(serde_json::Value::Null));
-        assert!(runner.validate_config(&cfg("")).is_err());
-        assert!(
-            runner
-                .validate_config(&cfg("%guest_star.session_id%"))
-                .is_ok()
-        );
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 404,
-            body: format!("no active session {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&cfg("SESSION-END"), &make_ctx(&stack)).await;
-
-        assert_request_refused(&telemetry.outcome, 404);
+            assert_eq!(
+                (outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = harness.transport.request(0);
+            assert_eq!(
+                (
+                    request.method,
+                    request.path,
+                    sorted_query(&request),
+                    request.body
+                ),
+                (
+                    HelixMethod::Delete,
+                    "/helix/guest_star/session",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("session_id".to_owned(), "SESSION-END".to_owned()),
+                    ],
+                    None
+                )
+            );
+        }
     }
 }

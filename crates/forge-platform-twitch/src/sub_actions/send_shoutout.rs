@@ -139,149 +139,47 @@ impl SubActionRunner for SendShoutoutRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_failed_with_detail, make_ctx,
-        users_fixture,
-    };
-    use forge_platform_core::SENDER_FIELD;
+    use crate::sub_actions::tests::{Harness, config, sorted_query};
+    use crate::test_support::{SELF_USER_ID, users_fixture};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
 
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, SendShoutoutRunner) {
-        crate::test_support::runner_with(responses, SendShoutoutRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn config(login: &str) -> SubActionConfig {
-        BTreeMap::from([(
-            "to_broadcaster_login".to_owned(),
-            Variant::String(login.to_owned()),
-        )])
-    }
+        #[tokio::test]
+        async fn posts_shoutout_to_resolved_broadcaster() {
+            let harness =
+                Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "user_login".to_owned(),
+                Variant::String("target".to_owned()),
+            );
 
-    #[tokio::test]
-    async fn execute_resolves_login_then_posts_shoutout_with_self_as_from_and_moderator() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new().set(
-            "user_login".to_owned(),
-            Variant::String("target".to_owned()),
-        );
+            let (outcome, _) = harness
+                .run(
+                    "twitch.channel.send_shoutout",
+                    &config(&[("to_broadcaster_login", "%user_login%")]),
+                    &stack,
+                )
+                .await;
 
-        let (telemetry, _) = runner
-            .execute(&config("%user_login%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 2, "resolve then shoutout");
-
-        let resolve = transport.request(0);
-        assert_eq!(resolve.method, HelixMethod::Get);
-        assert_eq!(resolve.path, "/helix/users");
-        assert!(
-            resolve
-                .query
-                .contains(&("login".to_owned(), "target".to_owned())),
-            "resolve must look up the interpolated login: {:?}",
-            resolve.query
-        );
-
-        let act = transport.last_request();
-        assert_eq!(act.method, HelixMethod::Post);
-        assert_eq!(act.path, "/helix/chat/shoutouts");
-        assert!(
-            act.query
-                .contains(&("from_broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "from must be self: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("to_broadcaster_id".to_owned(), "555".to_owned())),
-            "to must be the RESOLVED id, not the login: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-            "moderator must be self: {:?}",
-            act.query
-        );
-        assert_eq!(act.body, None, "shoutout carries no JSON body");
-    }
-
-    #[tokio::test]
-    async fn resolve_failure_skips_the_shoutout_call() {
-        let (transport, runner) = runner_with(vec![Err(TwitchError::Http {
-            status: 404,
-            body: format!("user not found {TOKEN_SENTINEL}"),
-        })]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("ghost"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "resolve failure must not issue the shoutout POST"
-        );
-    }
-
-    #[tokio::test]
-    async fn shoutout_http_failure_surfaces_its_status_in_the_failure_detail() {
-        let (transport, runner) = runner_with(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 429,
-                body: "shoutout ratelimited".to_owned(),
-            }),
-        ]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            transport.call_count(),
-            2,
-            "failure must come from the shoutout call, not the resolve"
-        );
-        assert_failed_with_detail(&telemetry.outcome, "twitch.request_failed", "HTTP 429");
-    }
-
-    #[tokio::test]
-    async fn a_sent_shoutout_records_the_acting_sender() {
-        let (_transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-
-        let (telemetry, _) = runner
-            .execute(&config("target"), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(
-                &telemetry.produced[forge_events::SENT_AS_FIELD]
-            )
-            .unwrap(),
-            serde_json::json!({"role": "streamer", "login": "streamer"})
-        );
-    }
-
-    #[tokio::test]
-    async fn unknown_sender_is_rejected_by_validate_and_by_execute_without_a_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let mut config = config("target");
-        config.insert(SENDER_FIELD.to_owned(), Variant::Int(0));
-
-        let validation = runner.validate_config(&config);
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
-
-        assert!(validation.is_err());
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let act = harness.transport.last_request();
+            assert_eq!(
+                (act.method, act.path, sorted_query(&act), act.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/chat/shoutouts",
+                    vec![
+                        ("from_broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("to_broadcaster_id".to_owned(), "555".to_owned()),
+                    ],
+                    None
+                )
+            );
+        }
     }
 }

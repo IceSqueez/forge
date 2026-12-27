@@ -193,10 +193,13 @@ impl SubscriptionTracker {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::{SubStatus, SubscriptionFailure, SubscriptionRecord, SubscriptionTracker};
     use crate::vocabulary::RaidDirection;
 
     const RAID: &str = "channel.raid";
+    const FOLLOW: &str = "channel.follow";
 
     fn active(kind: &str, direction: Option<RaidDirection>) -> SubscriptionRecord {
         SubscriptionRecord {
@@ -227,127 +230,153 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn label_names_the_raid_direction_and_leaves_other_topics_bare() {
-        for (direction, expected) in [
-            (
-                Some(RaidDirection::Received),
-                "twitch.subscription_incoming",
-            ),
-            (Some(RaidDirection::Sent), "twitch.subscription_outgoing"),
-            (None, RAID),
-        ] {
-            assert_eq!(active(RAID, direction).label().code_or_text(), expected);
-        }
-    }
-
-    #[test]
-    fn a_revocation_without_a_known_id_fails_only_the_row_of_its_direction() {
-        let rows = || {
-            vec![
-                active(RAID, Some(RaidDirection::Received)),
-                active(RAID, Some(RaidDirection::Sent)),
-            ]
-        };
-        for (direction, expected) in [
-            (
-                Some(RaidDirection::Received),
-                vec![revoked(), SubStatus::Active],
-            ),
-            (
-                Some(RaidDirection::Sent),
-                vec![SubStatus::Active, revoked()],
-            ),
-            (None, vec![SubStatus::Active, SubStatus::Active]),
-        ] {
-            assert_eq!(
-                statuses_after_revoking(rows(), RAID, direction),
-                expected,
-                "{direction:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_revocation_of_an_untracked_kind_changes_no_row() {
-        assert_eq!(
-            statuses_after_revoking(vec![active("channel.follow", None)], "channel.cheer", None),
-            vec![SubStatus::Active]
-        );
-    }
-
     fn moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
         futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
     }
 
-    #[test]
-    fn every_real_tracker_change_moves_the_revision_and_a_repeat_does_not() {
-        let tracker = SubscriptionTracker::default();
-        let mut revisions = tracker.revisions();
-        let records = vec![active("channel.follow", None)];
+    mod revocation_without_known_id {
+        use super::*;
 
-        tracker.reset(Vec::new());
-        assert!(!moved(&mut revisions), "reset to the same empty list");
+        #[rstest]
+        #[case::received(Some(RaidDirection::Received), vec![revoked(), SubStatus::Active])]
+        #[case::sent(Some(RaidDirection::Sent), vec![SubStatus::Active, revoked()])]
+        #[case::undirected(None, vec![SubStatus::Active, SubStatus::Active])]
+        fn fails_only_row_of_its_direction(
+            #[case] direction: Option<RaidDirection>,
+            #[case] expected: Vec<SubStatus>,
+        ) {
+            let rows = vec![
+                active(RAID, Some(RaidDirection::Received)),
+                active(RAID, Some(RaidDirection::Sent)),
+            ];
 
-        tracker.reset(records.clone());
-        assert!(moved(&mut revisions), "new list");
+            assert_eq!(statuses_after_revoking(rows, RAID, direction), expected);
+        }
 
-        tracker.reset(records);
-        assert!(!moved(&mut revisions), "reset to the same list");
-
-        tracker.set_status(0, SubStatus::Active);
-        assert!(!moved(&mut revisions), "same status");
-
-        tracker.set_status(1, SubStatus::Pending);
-        assert!(!moved(&mut revisions), "no such row");
-
-        tracker.mark_active(0, None);
-        assert!(!moved(&mut revisions), "already active with that id");
-
-        tracker.mark_active(0, Some("sub-1".to_owned()));
-        assert!(moved(&mut revisions), "a subscription id arrived");
-
-        tracker.settle_retrying(0);
-        assert!(!moved(&mut revisions), "nothing was retrying");
-
-        tracker.set_status(0, SubStatus::Retrying(SubscriptionFailure::Transport));
-        assert!(moved(&mut revisions), "started retrying");
-
-        tracker.settle_retrying(0);
-        assert!(moved(&mut revisions), "retry settled as failed");
-
-        tracker.mark_revoked("sub-1", "channel.follow", None, "user_removed");
-        assert!(moved(&mut revisions), "revoked");
-
-        tracker.mark_revoked("sub-1", "channel.follow", None, "user_removed");
-        assert!(!moved(&mut revisions), "revoked the same way again");
-
-        tracker.mark_revoked("sub-unknown", "channel.unlisted", None, "user_removed");
-        assert!(!moved(&mut revisions), "no matching row");
+        #[test]
+        fn changes_no_row_of_untracked_kind() {
+            assert_eq!(
+                statuses_after_revoking(vec![active(FOLLOW, None)], "channel.cheer", None),
+                vec![SubStatus::Active]
+            );
+        }
     }
 
-    #[test]
-    fn events_are_counted_per_subscription_type_until_the_connection_resubscribes() {
-        let tracker = SubscriptionTracker::default();
-        let records = vec![active("channel.follow", None)];
-        tracker.reset(records.clone());
-        let mut revisions = tracker.revisions();
+    mod revision {
+        use super::*;
 
-        tracker.record_event("channel.follow");
-        assert!(moved(&mut revisions), "first event");
-        tracker.record_event("channel.follow");
-        tracker.record_event("channel.raid");
-        assert!(moved(&mut revisions), "later events");
+        fn empty(_: &SubscriptionTracker) {}
 
-        let counts = tracker.event_counts();
-        assert_eq!(counts.get("channel.follow"), Some(&2));
-        assert_eq!(counts.get("channel.raid"), Some(&1));
+        fn one_follow(tracker: &SubscriptionTracker) {
+            tracker.reset(vec![active(FOLLOW, None)]);
+        }
 
-        tracker.reset(records);
-        assert!(tracker.event_counts().is_empty());
-        assert!(
-            moved(&mut revisions),
-            "a reset that clears counts is a change"
-        );
+        fn subscribed_follow(tracker: &SubscriptionTracker) {
+            one_follow(tracker);
+            tracker.mark_active(0, Some("sub-1".to_owned()));
+        }
+
+        fn retrying_follow(tracker: &SubscriptionTracker) {
+            one_follow(tracker);
+            tracker.set_status(0, SubStatus::Retrying(SubscriptionFailure::Transport));
+        }
+
+        fn revoke_follow(tracker: &SubscriptionTracker) {
+            tracker.mark_revoked("sub-1", FOLLOW, None, "user_removed");
+        }
+
+        fn revoked_follow(tracker: &SubscriptionTracker) {
+            subscribed_follow(tracker);
+            revoke_follow(tracker);
+        }
+
+        fn moves_after(
+            prepare: fn(&SubscriptionTracker),
+            change: fn(&SubscriptionTracker),
+        ) -> bool {
+            let tracker = SubscriptionTracker::default();
+            prepare(&tracker);
+            let mut revisions = tracker.revisions();
+            change(&tracker);
+            moved(&mut revisions)
+        }
+
+        #[rstest]
+        #[case::new_list(empty, one_follow)]
+        #[case::subscription_id_arrives(one_follow, |t: &SubscriptionTracker| {
+            t.mark_active(0, Some("sub-1".to_owned()))
+        })]
+        #[case::retry_starts(one_follow, |t: &SubscriptionTracker| {
+            t.set_status(0, SubStatus::Retrying(SubscriptionFailure::Transport))
+        })]
+        #[case::retry_settles(retrying_follow, |t: &SubscriptionTracker| t.settle_retrying(0))]
+        #[case::revoked(subscribed_follow, revoke_follow)]
+        #[case::event_recorded(one_follow, |t: &SubscriptionTracker| t.record_event(FOLLOW))]
+        fn moves_on_real_change(
+            #[case] prepare: fn(&SubscriptionTracker),
+            #[case] change: fn(&SubscriptionTracker),
+        ) {
+            assert!(moves_after(prepare, change));
+        }
+
+        #[rstest]
+        #[case::same_empty_list(empty, |t: &SubscriptionTracker| t.reset(Vec::new()))]
+        #[case::same_list(one_follow, one_follow)]
+        #[case::same_status(one_follow, |t: &SubscriptionTracker| t.set_status(0, SubStatus::Active))]
+        #[case::missing_row(one_follow, |t: &SubscriptionTracker| t.set_status(1, SubStatus::Pending))]
+        #[case::already_active_with_same_id(one_follow, |t: &SubscriptionTracker| {
+            t.mark_active(0, None)
+        })]
+        #[case::nothing_retrying(subscribed_follow, |t: &SubscriptionTracker| t.settle_retrying(0))]
+        #[case::revoked_again(revoked_follow, revoke_follow)]
+        #[case::unmatched_revocation(subscribed_follow, |t: &SubscriptionTracker| {
+            t.mark_revoked("sub-unknown", "channel.unlisted", None, "user_removed")
+        })]
+        fn stays_on_repeat(
+            #[case] prepare: fn(&SubscriptionTracker),
+            #[case] change: fn(&SubscriptionTracker),
+        ) {
+            assert!(!moves_after(prepare, change));
+        }
+
+        #[test]
+        fn moves_when_reset_clears_event_counts() {
+            let tracker = SubscriptionTracker::default();
+            one_follow(&tracker);
+            tracker.record_event(FOLLOW);
+            let mut revisions = tracker.revisions();
+
+            one_follow(&tracker);
+
+            assert!(moved(&mut revisions));
+        }
+    }
+
+    mod event_counts {
+        use super::*;
+
+        #[test]
+        fn counts_events_per_subscription_type() {
+            let tracker = SubscriptionTracker::default();
+            tracker.reset(vec![active(FOLLOW, None)]);
+
+            tracker.record_event(FOLLOW);
+            tracker.record_event(FOLLOW);
+            tracker.record_event(RAID);
+
+            let counts = tracker.event_counts();
+            assert_eq!((counts.get(FOLLOW), counts.get(RAID)), (Some(&2), Some(&1)));
+        }
+
+        #[test]
+        fn clears_on_resubscribe() {
+            let tracker = SubscriptionTracker::default();
+            tracker.reset(vec![active(FOLLOW, None)]);
+            tracker.record_event(FOLLOW);
+
+            tracker.reset(vec![active(FOLLOW, None)]);
+
+            assert!(tracker.event_counts().is_empty());
+        }
     }
 }

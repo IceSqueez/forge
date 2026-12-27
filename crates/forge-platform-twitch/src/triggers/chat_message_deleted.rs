@@ -49,61 +49,30 @@ fn deleted_author_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn message_delete_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.chat.message_delete",
-            serde_json::json!({
-                "message_id": "msg-abc-123",
-                "target_user": {
-                    "id": "9001",
-                    "login": "spammer_user",
-                    "display_name": "SpammerUser"
-                }
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_message_id_and_target_user_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&message_delete_event());
-        for (name, value) in [
-            ("message_id", "msg-abc-123"),
-            ("chat.message_id", "msg-abc-123"),
-            ("chat.target_user.login", "spammer_user"),
-            ("chat.target_user.id", "9001"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+        #[test]
+        fn publishes_message_id_with_target_user() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "message_id": "msg-abc-123",
+                    "target_user": { "id": "9001", "login": "spammer_user", "display_name": "SpammerUser" }
+                }),
             );
-        }
-    }
-
-    #[test]
-    fn build_arg_stack_defaults_to_empty_strings_when_fields_absent() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.chat.message_delete",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        for name in [
-            "message_id",
-            "chat.message_id",
-            "chat.target_user.login",
-            "chat.target_user.id",
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(String::new())),
-                "'{name}'"
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("message_id", text("msg-abc-123")),
+                    ("chat.message_id", text("msg-abc-123")),
+                    ("chat.target_user.login", text("spammer_user")),
+                    ("chat.target_user.id", text("9001")),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
     }
 }

@@ -90,51 +90,58 @@ async fn store_streamer(repo: &CountingRepo, login: &str) {
     .unwrap();
 }
 
-#[tokio::test]
-async fn opening_a_session_reads_the_stored_identity_exactly_once() {
-    let repo = Arc::new(CountingRepo::default());
-    store_streamer(&repo, "streamer").await;
-    let assembly = assembly_over(&repo);
-    let before = repo.streamer_loads.load(Ordering::SeqCst);
+mod open_session {
+    use super::*;
+    use rstest::rstest;
 
-    let session = assembly.open_session().await.unwrap();
+    #[tokio::test]
+    async fn reads_stored_identity_once() {
+        let repo = Arc::new(CountingRepo::default());
+        store_streamer(&repo, "streamer").await;
+        let assembly = assembly_over(&repo);
+        let before = repo.streamer_loads.load(Ordering::SeqCst);
 
-    assert_eq!(repo.streamer_loads.load(Ordering::SeqCst) - before, 1);
-    assert!(session.into_bundle().is_some());
+        assembly.open_session().await.unwrap();
+
+        assert_eq!(repo.streamer_loads.load(Ordering::SeqCst) - before, 1);
+    }
+
+    #[rstest]
+    #[case::with_login("streamer")]
+    #[case::without_login("")]
+    #[tokio::test]
+    async fn yields_bundle_for_stored_identity(#[case] login: &str) {
+        let repo = Arc::new(CountingRepo::default());
+        store_streamer(&repo, login).await;
+        let assembly = assembly_over(&repo);
+
+        let session = assembly.open_session().await.unwrap();
+
+        assert!(session.into_bundle().is_some());
+    }
+
+    #[tokio::test]
+    async fn yields_no_bundle_without_stored_credentials() {
+        let repo = Arc::new(CountingRepo::default());
+        let assembly = assembly_over(&repo);
+
+        let session = assembly.open_session().await.unwrap();
+
+        assert!(session.into_bundle().is_none());
+    }
+
+    #[tokio::test]
+    async fn fails_on_unreadable_credential_store() {
+        let repo = Arc::new(CountingRepo::default());
+        let assembly = assembly_over(&repo);
+        repo.load_fails.store(true, Ordering::SeqCst);
+
+        assert!(assembly.open_session().await.is_err());
+    }
 }
 
 #[tokio::test]
-async fn a_session_without_stored_credentials_yields_no_bundle() {
-    let repo = Arc::new(CountingRepo::default());
-    let assembly = assembly_over(&repo);
-
-    let session = assembly.open_session().await.unwrap();
-
-    assert!(session.into_bundle().is_none());
-}
-
-#[tokio::test]
-async fn an_unreadable_credential_store_fails_the_session_instead_of_reading_as_signed_out() {
-    let repo = Arc::new(CountingRepo::default());
-    let assembly = assembly_over(&repo);
-    repo.load_fails.store(true, Ordering::SeqCst);
-
-    assert!(assembly.open_session().await.is_err());
-}
-
-#[tokio::test]
-async fn a_stored_identity_without_a_login_still_yields_a_bundle() {
-    let repo = Arc::new(CountingRepo::default());
-    store_streamer(&repo, "").await;
-    let assembly = assembly_over(&repo);
-
-    let session = assembly.open_session().await.unwrap();
-
-    assert!(session.into_bundle().is_some());
-}
-
-#[tokio::test]
-async fn the_assembly_reports_configured_only_once_credentials_are_stored() {
+async fn reports_configured_once_credentials_are_stored() {
     let repo = Arc::new(CountingRepo::default());
     let assembly = assembly_over(&repo);
     let before = assembly.is_configured().await.unwrap();

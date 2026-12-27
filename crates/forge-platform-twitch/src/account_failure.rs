@@ -37,72 +37,68 @@ impl TwitchError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn bot_sign_in_failure_names_each_refusal_and_wraps_any_other_cause() {
-        for (error, expected) in [
-            (TwitchError::BotLoginCancelled, None),
-            (
-                TwitchError::SameAsBroadcaster,
-                Some(messages::bot_sign_in_same_account()),
-            ),
-            (
-                TwitchError::BotLoginDenied,
-                Some(messages::bot_sign_in_denied()),
-            ),
-            (
-                TwitchError::BotLoginExpired,
-                Some(messages::bot_sign_in_expired()),
-            ),
-            (
-                TwitchError::ReauthRequired,
-                Some(messages::bot_sign_in_failed(messages::reauth_required())),
-            ),
-        ] {
-            assert_eq!(error.bot_sign_in_failure(), expected, "{error:?}");
+    mod bot_sign_in_failure {
+        use super::*;
+
+        #[test]
+        fn stays_silent_when_login_cancelled() {
+            assert_eq!(TwitchError::BotLoginCancelled.bot_sign_in_failure(), None);
+        }
+
+        #[rstest]
+        #[case::same_account(TwitchError::SameAsBroadcaster, messages::bot_sign_in_same_account())]
+        #[case::denied(TwitchError::BotLoginDenied, messages::bot_sign_in_denied())]
+        #[case::expired(TwitchError::BotLoginExpired, messages::bot_sign_in_expired())]
+        #[case::other_cause_wrapped(
+            TwitchError::ReauthRequired,
+            messages::bot_sign_in_failed(messages::reauth_required())
+        )]
+        fn names_refusal(#[case] error: TwitchError, #[case] expected: MessageRef) {
+            assert_eq!(error.bot_sign_in_failure(), Some(expected));
         }
     }
 
-    #[test]
-    fn bot_sign_out_failure_carries_the_cause() {
-        let error = TwitchError::Transport("connection reset".to_owned());
+    mod bot_sign_out_failure {
+        use super::*;
 
-        assert_eq!(
-            error.bot_sign_out_failure(),
-            messages::bot_sign_out_failed(messages::request_failed("connection reset"))
-        );
+        #[test]
+        fn carries_cause() {
+            let error = TwitchError::Transport("connection reset".to_owned());
+
+            assert_eq!(
+                error.bot_sign_out_failure(),
+                messages::bot_sign_out_failed(messages::request_failed("connection reset"))
+            );
+        }
     }
 
-    #[test]
-    fn moderator_change_failure_names_each_blocker_and_reports_anything_else_as_unavailable() {
-        for (error, expected) in [
-            (
-                TwitchError::BotNotSignedIn,
-                messages::moderator_change_no_bot(),
-            ),
-            (
-                TwitchError::BroadcasterReauthRequired,
-                messages::moderator_change_streamer_reauth(),
-            ),
-            (
-                TwitchError::BotBanned,
-                messages::moderator_change_bot_banned(),
-            ),
-            (TwitchError::BotIsVip, messages::moderator_change_bot_vip()),
-            (
-                TwitchError::ModeratorRefused("already a moderator".to_owned()),
-                messages::moderator_change_refused("already a moderator"),
-            ),
-            (
-                TwitchError::ModeratorUnavailable("service down".to_owned()),
-                messages::moderator_change_unavailable(VerbatimText::new("service down").into()),
-            ),
-            (
-                TwitchError::RateLimited,
-                messages::moderator_change_unavailable(messages::rate_limited().into()),
-            ),
-        ] {
-            assert_eq!(error.moderator_change_failure(), expected, "{error:?}");
+    mod moderator_change_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::no_bot(TwitchError::BotNotSignedIn, messages::moderator_change_no_bot())]
+        #[case::streamer_reauth(
+            TwitchError::BroadcasterReauthRequired,
+            messages::moderator_change_streamer_reauth()
+        )]
+        #[case::bot_banned(TwitchError::BotBanned, messages::moderator_change_bot_banned())]
+        #[case::bot_vip(TwitchError::BotIsVip, messages::moderator_change_bot_vip())]
+        #[case::refused(
+            TwitchError::ModeratorRefused("already a moderator".to_owned()),
+            messages::moderator_change_refused("already a moderator")
+        )]
+        #[case::unavailable(
+            TwitchError::ModeratorUnavailable("service down".to_owned()),
+            messages::moderator_change_unavailable(VerbatimText::new("service down").into())
+        )]
+        #[case::rate_limited(
+            TwitchError::RateLimited,
+            messages::moderator_change_unavailable(messages::rate_limited().into())
+        )]
+        fn names_blocker(#[case] error: TwitchError, #[case] expected: MessageRef) {
+            assert_eq!(error.moderator_change_failure(), expected);
         }
     }
 }

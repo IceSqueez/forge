@@ -76,83 +76,63 @@ fn raid_viewer_count(event: &Event) -> i64 {
 mod tests {
     use super::*;
     use crate::triggers::raid_sent::SPEC as RAID_SENT;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{published, stack_of, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
     use forge_types::Variant;
+    use rstest::rstest;
 
-    fn raid_event(direction: &str, viewers: i64) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.raid",
-            serde_json::json!({
-                "direction": direction,
-                "viewer_count": viewers,
-                "from_broadcaster": {
-                    "id": "666",
-                    "login": "big_streamer",
-                    "display_name": "BigStreamer"
-                },
-                "to_broadcaster": {
-                    "id": "1",
-                    "login": "me",
-                    "display_name": "Me"
-                }
-            }),
-        )
-    }
+    mod routing {
+        use super::*;
 
-    #[test]
-    fn direction_routes_received_and_sent_to_opposite_descriptors() {
-        let cfg = TriggerConfig::new();
-
-        let received = raid_event("received", 100);
-        assert!(
-            SPEC.matches_trigger(&cfg, &received),
-            "incoming raid must fire raid_received"
-        );
-        assert!(
-            !RAID_SENT.matches_trigger(&cfg, &received),
-            "incoming raid must NOT fire raid_sent"
-        );
-
-        let sent = raid_event("sent", 100);
-        assert!(
-            !SPEC.matches_trigger(&cfg, &sent),
-            "outgoing raid must NOT fire raid_received"
-        );
-        assert!(
-            RAID_SENT.matches_trigger(&cfg, &sent),
-            "outgoing raid must fire raid_sent"
-        );
-    }
-
-    #[test]
-    fn missing_direction_fires_neither_descriptor() {
-        let cfg = TriggerConfig::new();
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.raid",
-            serde_json::json!({ "viewer_count": 5 }),
-        );
-        assert!(!SPEC.matches_trigger(&cfg, &event));
-        assert!(!RAID_SENT.matches_trigger(&cfg, &event));
-    }
-
-    #[test]
-    fn a_received_raid_publishes_the_raider_as_the_canonical_actor_and_counts_its_viewers() {
-        let stack = SPEC.build_arg_stack(&raid_event("received", 250));
-        for (name, value) in [
-            ("user_id", "666"),
-            ("user_name", "BigStreamer"),
-            ("user_login", "big_streamer"),
-            ("user_platform", "twitch"),
-        ] {
+        #[rstest]
+        #[case::received(Some("received"), (true, false))]
+        #[case::sent(Some("sent"), (false, true))]
+        #[case::missing(None, (false, false))]
+        fn direction_picks_received_or_sent(
+            #[case] direction: Option<&str>,
+            #[case] fires_received_then_sent: (bool, bool),
+        ) {
+            let mut payload = serde_json::json!({ "viewer_count": 5 });
+            if let Some(direction) = direction {
+                payload["direction"] = serde_json::json!(direction);
+            }
+            let event = twitch_event("twitch.channel.raid", payload);
+            let cfg = TriggerConfig::new();
             assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+                (
+                    SPEC.matches_trigger(&cfg, &event),
+                    RAID_SENT.matches_trigger(&cfg, &event)
+                ),
+                fires_received_then_sent
             );
         }
-        assert_eq!(stack.get("viewer_count"), Some(&Variant::Int(250)));
+    }
+
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_raider_as_canonical_actor_with_viewer_count() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "direction": "received",
+                    "viewer_count": 250,
+                    "from_broadcaster": { "id": "666", "login": "big_streamer", "display_name": "BigStreamer" },
+                    "to_broadcaster": { "id": "1", "login": "me", "display_name": "Me" },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("666")),
+                    ("user_name", text("BigStreamer")),
+                    ("user_login", text("big_streamer")),
+                    ("user_platform", text("twitch")),
+                    ("viewer_count", Variant::Int(250)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

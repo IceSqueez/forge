@@ -48,44 +48,27 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    fn end_event() -> Event {
-        let payload = serde_json::json!({
-            "hype": {
-                "id": "ht-9",
-                "level": 5,
-                "total": 9001,
-                "ended_at": "2026-06-13T18:10:00Z",
-                "cooldown_ends_at": "2026-06-13T19:10:00Z",
-            }
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.hype_train.end",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_all_vars_with_int_level_and_total() {
-        let stack = SPEC.build_arg_stack(&end_event());
-        assert_eq!(
-            stack.get("hype.id"),
-            Some(&Variant::String("ht-9".to_owned()))
-        );
-        assert_eq!(stack.get("hype.level"), Some(&Variant::Int(5)));
-        assert_eq!(stack.get("hype.total"), Some(&Variant::Int(9001)));
-        assert_eq!(
-            stack.get("hype.ended_at"),
-            Some(&instant("2026-06-13T18:10:00Z"))
-        );
-        assert_eq!(
-            stack.get("hype.cooldown_ends_at"),
-            Some(&instant("2026-06-13T19:10:00Z"))
-        );
+        #[test]
+        fn publishes_train_with_typed_level_and_total() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "hype": { "id": "ht-9", "level": 5, "total": 9001 } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("hype.id", text("ht-9")),
+                    ("hype.level", Variant::Int(5)),
+                    ("hype.total", Variant::Int(9001)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

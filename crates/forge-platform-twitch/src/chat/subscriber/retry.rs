@@ -470,27 +470,47 @@ mod tests {
         Box::new(answer)
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn every_transient_failure_class_recovers_into_an_active_row_announced_once() {
-        let cases = [
-            (
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                SubscriptionFailure::Refused(500),
-            ),
-            (
-                Answer::Status(StatusCode::SERVICE_UNAVAILABLE),
-                SubscriptionFailure::Refused(503),
-            ),
-            (Answer::RateLimited, SubscriptionFailure::RateLimited),
-            (Answer::Transport, SubscriptionFailure::Transport),
-            (Answer::Undecodable, SubscriptionFailure::UnreadableResponse),
-            (Answer::NoData, SubscriptionFailure::UnreadableResponse),
-        ];
+    mod recovery {
+        use rstest::rstest;
 
-        for (first, reason) in cases {
+        use super::*;
+
+        #[rstest]
+        #[case::server_error(
+            Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+            SubscriptionFailure::Refused(500)
+        )]
+        #[case::unavailable(
+            Answer::Status(StatusCode::SERVICE_UNAVAILABLE),
+            SubscriptionFailure::Refused(503)
+        )]
+        #[case::rate_limited(Answer::RateLimited, SubscriptionFailure::RateLimited)]
+        #[case::transport(Answer::Transport, SubscriptionFailure::Transport)]
+        #[case::undecodable(Answer::Undecodable, SubscriptionFailure::UnreadableResponse)]
+        #[case::no_data(Answer::NoData, SubscriptionFailure::UnreadableResponse)]
+        #[tokio::test(start_paused = true)]
+        async fn first_failure_marks_topic_retrying_with_its_class(
+            #[case] first: Answer,
+            #[case] reason: SubscriptionFailure,
+        ) {
+            let stub = ScriptedHelix::new([(PROBED, vec![first, Answer::Created(RECOVERED_ID)])]);
+
+            let retry = Retrying::after_pass(&stub).await;
+
+            assert_eq!(retry.status_of(PROBED), retrying(reason));
+        }
+
+        #[rstest]
+        #[case::server_error(Answer::Status(StatusCode::INTERNAL_SERVER_ERROR))]
+        #[case::unavailable(Answer::Status(StatusCode::SERVICE_UNAVAILABLE))]
+        #[case::rate_limited(Answer::RateLimited)]
+        #[case::transport(Answer::Transport)]
+        #[case::undecodable(Answer::Undecodable)]
+        #[case::no_data(Answer::NoData)]
+        #[tokio::test(start_paused = true)]
+        async fn transient_failure_recovers_into_active_row_announced_once(#[case] first: Answer) {
             let stub = ScriptedHelix::new([(PROBED, vec![first, Answer::Created(RECOVERED_ID)])]);
             let mut retry = Retrying::after_pass(&stub).await;
-            assert_eq!(retry.status_of(PROBED), retrying(reason.clone()));
 
             retry.finish().await;
 
@@ -498,134 +518,33 @@ mod tests {
             assert_eq!(
                 (
                     retry.record(PROBED),
-                    created.len(),
-                    created[0]["subscription_id"].clone()
+                    created
+                        .iter()
+                        .map(|event| event["subscription_id"].clone())
+                        .collect::<Vec<_>>()
                 ),
                 (
                     (SubStatus::Active, Some(RECOVERED_ID.to_owned())),
-                    1,
-                    serde_json::json!(RECOVERED_ID)
-                ),
-                "{reason:?}: a retried topic must become Active with the id Twitch returned and \
-                 announce itself exactly once"
+                    vec![serde_json::json!(RECOVERED_ID)]
+                )
             );
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_topic_failing_every_attempt_gives_up_after_six_retries_with_its_last_reason() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-
-        retry.finish().await;
-
-        assert_eq!(
-            (stub.sessions_posted(PROBED).len(), retry.status_of(PROBED)),
-            (
-                1 + ATTEMPT_CEILINGS.len(),
-                failed(SubscriptionFailure::Refused(503))
-            )
-        );
-    }
-
-    #[test]
-    fn giving_up_on_a_topic_warns_exactly_once_naming_the_kind_and_the_attempts() {
-        let (_, lines) =
-            forge_test_support::log_capture::capture_blocking(tracing::Level::DEBUG, async {
-                tokio::time::pause();
-                let stub = ScriptedHelix::new([(
-                    PROBED,
-                    vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
-                )]);
-                let mut retry = Retrying::after_pass(&stub).await;
-                retry.finish().await;
-            });
-
-        let warns: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
-            .into_iter()
-            .filter(|line| line.level == tracing::Level::WARN)
-            .map(|line| {
-                (
-                    line.message().to_owned(),
-                    line.field("kind").unwrap_or_default().to_owned(),
-                    line.field("attempts").unwrap_or_default().to_owned(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            warns,
-            vec![(
-                "eventsub subscription retries exhausted; giving up for this session".to_owned(),
-                PROBED.to_owned(),
-                ATTEMPT_CEILINGS.len().to_string(),
-            )]
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn every_retry_delay_stays_under_its_doubling_ceiling_capped_at_sixty_seconds() {
-        for _ in 0..DELAY_SAMPLES {
-            let stub = ScriptedHelix::new([(
-                PROBED,
-                vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
-            )]);
-            let mut retry = Retrying::after_pass(&stub).await;
-
-            retry.finish().await;
-
-            let times = stub.post_times(PROBED);
-            let gaps: Vec<Duration> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
-            assert_eq!(gaps.len(), ATTEMPT_CEILINGS.len());
-            for (attempt, (gap, ceiling)) in gaps.iter().zip(ATTEMPT_CEILINGS).enumerate() {
-                assert!(
-                    *gap <= ceiling + TIMER_GRANULARITY,
-                    "retry {}: waited {gap:?}, over its {ceiling:?} ceiling",
-                    attempt + 1
-                );
-            }
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn no_more_than_three_topics_have_a_retry_in_flight_at_once() {
-        let slow_failure = || {
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Slow(then(Answer::Status(StatusCode::INTERNAL_SERVER_ERROR))),
-            ]
-        };
-        let stub = ScriptedHelix::new([
-            ("channel.follow", slow_failure()),
-            ("channel.cheer", slow_failure()),
-            ("channel.ban", slow_failure()),
-            ("stream.offline", slow_failure()),
-            (PROBED, slow_failure()),
-        ]);
-        let mut retry = Retrying::after_pass(&stub).await;
-
-        retry.finish().await;
-
-        assert_eq!(stub.peak_load(), CONCURRENT_RETRY_CEILING);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_permanent_rejection_on_a_retry_ends_the_topic_without_another_attempt() {
-        let cases = [
-            (Answer::Reauth, SubscriptionFailure::Unauthorized),
-            (
-                Answer::Status(StatusCode::FORBIDDEN),
-                SubscriptionFailure::MissingScope,
-            ),
-            (
-                Answer::Status(StatusCode::BAD_REQUEST),
-                SubscriptionFailure::Refused(400),
-            ),
-        ];
-
-        for (rejection, reason) in cases {
+        #[rstest]
+        #[case::reauth(Answer::Reauth, SubscriptionFailure::Unauthorized)]
+        #[case::forbidden(
+            Answer::Status(StatusCode::FORBIDDEN),
+            SubscriptionFailure::MissingScope
+        )]
+        #[case::bad_request(
+            Answer::Status(StatusCode::BAD_REQUEST),
+            SubscriptionFailure::Refused(400)
+        )]
+        #[tokio::test(start_paused = true)]
+        async fn permanent_rejection_ends_topic_without_another_attempt(
+            #[case] rejection: Answer,
+            #[case] reason: SubscriptionFailure,
+        ) {
             let stub = ScriptedHelix::new([(
                 PROBED,
                 vec![
@@ -645,280 +564,378 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn attempts_after_a_successor_swap_carry_the_successor_session_id() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Created(RECOVERED_ID),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
+    mod give_up {
+        use super::*;
 
-        retry.run().move_to_session(SUCCESSOR_SESSION);
-        retry.finish().await;
+        #[tokio::test(start_paused = true)]
+        async fn fails_topic_at_attempt_ceiling_with_last_reason() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
 
-        assert_eq!(
-            stub.sessions_posted(PROBED),
-            vec![PASS_SESSION, SUCCESSOR_SESSION, SUCCESSOR_SESSION]
-        );
+            retry.finish().await;
+
+            assert_eq!(
+                (stub.sessions_posted(PROBED).len(), retry.status_of(PROBED)),
+                (
+                    1 + ATTEMPT_CEILINGS.len(),
+                    failed(SubscriptionFailure::Refused(503))
+                )
+            );
+        }
+
+        #[test]
+        fn warns_once_naming_kind_with_attempts() {
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::DEBUG, async {
+                    tokio::time::pause();
+                    let stub = ScriptedHelix::new([(
+                        PROBED,
+                        vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
+                    )]);
+                    let mut retry = Retrying::after_pass(&stub).await;
+                    retry.finish().await;
+                });
+
+            let warns: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
+                .into_iter()
+                .filter(|line| line.level == tracing::Level::WARN)
+                .map(|line| {
+                    (
+                        line.message().to_owned(),
+                        line.field("kind").unwrap_or_default().to_owned(),
+                        line.field("attempts").unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                warns,
+                vec![(
+                    "eventsub subscription retries exhausted; giving up for this session"
+                        .to_owned(),
+                    PROBED.to_owned(),
+                    ATTEMPT_CEILINGS.len().to_string(),
+                )]
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_old_session_rejection_landing_during_the_swap_is_retried_on_the_successor() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Gated(then(Answer::Status(StatusCode::BAD_REQUEST))),
-                Answer::Created(RECOVERED_ID),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-        retry.drive_until_posted(PROBED, 2).await;
+    mod pacing {
+        use super::*;
 
-        retry.run().move_to_session(SUCCESSOR_SESSION);
-        stub.open_gate();
-        retry.finish().await;
-
-        assert_eq!(
-            (stub.sessions_posted(PROBED), retry.status_of(PROBED)),
-            (
-                vec![
-                    PASS_SESSION.to_owned(),
-                    PASS_SESSION.to_owned(),
-                    SUCCESSOR_SESSION.to_owned()
-                ],
-                SubStatus::Active
-            )
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_auth_rejection_landing_during_the_swap_still_ends_the_topic() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Gated(then(Answer::Reauth)),
-                Answer::Created(RECOVERED_ID),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-        retry.drive_until_posted(PROBED, 2).await;
-
-        retry.run().move_to_session(SUCCESSOR_SESSION);
-        stub.open_gate();
-        retry.finish().await;
-
-        assert_eq!(
-            (stub.sessions_posted(PROBED).len(), retry.status_of(PROBED)),
-            (2, failed(SubscriptionFailure::Unauthorized))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropping_the_run_mid_attempt_fails_the_topic_and_nothing_lands_afterwards() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Gated(then(Answer::Created(RECOVERED_ID))),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-        retry.drive_until_posted(PROBED, 2).await;
-
-        retry.run = None;
-        stub.open_gate();
-        tokio::time::sleep(ATTEMPT_CEILINGS.iter().sum::<Duration>()).await;
-
-        assert_eq!(
-            (
-                retry.status_of(PROBED),
-                retry.created_events_for(PROBED).len(),
-                stub.sessions_posted(PROBED).len()
-            ),
-            (failed(SubscriptionFailure::Refused(500)), 0, 2)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_retry_whose_row_a_newer_pass_rebuilt_stops_without_posting() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Created("sub-newer-pass"),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-        let newer = Retrying::after_pass_on(&stub, retry.tracker.clone()).await;
-        assert!(newer.run.is_none());
-
-        retry.finish().await;
-
-        assert_eq!(
-            (stub.sessions_posted(PROBED).len(), retry.record(PROBED)),
-            (2, (SubStatus::Active, Some("sub-newer-pass".to_owned())))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_conflict_on_a_retry_counts_as_recovered_without_a_subscription_id() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Status(StatusCode::CONFLICT),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-
-        retry.finish().await;
-
-        assert_eq!(
-            (retry.record(PROBED), retry.created_events_for(PROBED)),
-            (
-                (SubStatus::Active, None),
-                vec![serde_json::json!({
-                    "type": PROBED,
-                    "subscription_id": null,
-                    "condition": stub.condition_posted(PROBED),
-                })]
-            )
-        );
-    }
-
-    #[test]
-    fn a_conflict_on_a_retry_logs_the_recovery_at_info_without_a_warning() {
-        let (_, lines) =
-            forge_test_support::log_capture::capture_blocking(tracing::Level::INFO, async {
-                tokio::time::pause();
+        #[tokio::test(start_paused = true)]
+        async fn retry_delay_stays_under_doubling_ceiling() {
+            for _ in 0..DELAY_SAMPLES {
                 let stub = ScriptedHelix::new([(
                     PROBED,
-                    vec![
-                        Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                        Answer::Status(StatusCode::CONFLICT),
-                    ],
+                    vec![Answer::Status(StatusCode::SERVICE_UNAVAILABLE)],
                 )]);
                 let mut retry = Retrying::after_pass(&stub).await;
+
                 retry.finish().await;
-            });
 
-        let logged: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
-            .into_iter()
-            .map(|line| {
-                (
-                    line.level,
-                    line.message().to_owned(),
-                    line.field("kind").unwrap_or_default().to_owned(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            logged,
-            vec![(
-                tracing::Level::INFO,
-                "eventsub subscription recovered after retry".to_owned(),
-                PROBED.to_owned(),
-            )]
-        );
+                let times = stub.post_times(PROBED);
+                let gaps: Vec<Duration> = times.windows(2).map(|pair| pair[1] - pair[0]).collect();
+                assert_eq!(gaps.len(), ATTEMPT_CEILINGS.len());
+                for (attempt, (gap, ceiling)) in gaps.iter().zip(ATTEMPT_CEILINGS).enumerate() {
+                    assert!(
+                        *gap <= ceiling + TIMER_GRANULARITY,
+                        "retry {}: waited {gap:?}, over its {ceiling:?} ceiling",
+                        attempt + 1
+                    );
+                }
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn caps_concurrent_retries() {
+            let slow_failure = || {
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Slow(then(Answer::Status(StatusCode::INTERNAL_SERVER_ERROR))),
+                ]
+            };
+            let stub = ScriptedHelix::new([
+                ("channel.follow", slow_failure()),
+                ("channel.cheer", slow_failure()),
+                ("channel.ban", slow_failure()),
+                ("stream.offline", slow_failure()),
+                (PROBED, slow_failure()),
+            ]);
+            let mut retry = Retrying::after_pass(&stub).await;
+
+            retry.finish().await;
+
+            assert_eq!(stub.peak_load(), CONCURRENT_RETRY_CEILING);
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_conflict_on_the_first_attempt_stays_failed_and_starts_no_retry() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::CONFLICT),
-                Answer::Created(RECOVERED_ID),
-            ],
-        )]);
+    mod session_swap {
+        use super::*;
 
-        let retry = Retrying::after_pass(&stub).await;
-
-        assert_eq!(
-            (retry.run.is_none(), retry.status_of(PROBED)),
-            (true, failed(SubscriptionFailure::AlreadyExists))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_revocation_of_a_conflict_recovered_topic_fails_its_row_by_kind() {
-        let stub = ScriptedHelix::new([(
-            PROBED,
-            vec![
-                Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
-                Answer::Status(StatusCode::CONFLICT),
-            ],
-        )]);
-        let mut retry = Retrying::after_pass(&stub).await;
-        retry.finish().await;
-
-        retry
-            .tracker
-            .mark_revoked("sub-unlisted", PROBED, None, "user_removed");
-
-        assert_eq!(
-            retry.status_of(PROBED),
-            failed(SubscriptionFailure::Revoked("user_removed".to_owned()))
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn dropping_a_pass_midway_leaves_no_topic_retrying() {
-        let stub = ScriptedHelix::new([
-            (
-                "channel.chat.message",
-                vec![Answer::Gated(then(Answer::Created(RECOVERED_ID)))],
-            ),
-            (
+        #[tokio::test(start_paused = true)]
+        async fn later_attempts_carry_successor_session_id() {
+            let stub = ScriptedHelix::new([(
                 PROBED,
-                vec![Answer::Status(StatusCode::INTERNAL_SERVER_ERROR)],
-            ),
-        ]);
-        let tracker = SubscriptionTracker::default();
-        let helix: Arc<dyn HelixTransport> = stub.clone();
-        let publisher: Arc<dyn EventPublisher> = Arc::new(RecordingBus::default());
-        let mut pass = Box::pin(subscribe_all(
-            &helix,
-            PASS_SESSION,
-            "broadcaster",
-            &publisher,
-            &tracker,
-        ));
-        let mut posts = stub.posts.subscribe();
-        let every_topic_posted = tokio::select! {
-            _ = &mut pass => false,
-            every = posts.wait_for(|posts| posts.len() >= TOPICS.len()) => every.is_ok(),
-        };
-        assert!(
-            every_topic_posted,
-            "the gated topic must hold the pass open"
-        );
-        let status = |tracker: &SubscriptionTracker| {
-            tracker
-                .snapshot()
-                .iter()
-                .find(|rec| rec.kind == PROBED)
-                .map(|rec| rec.status.clone())
-                .unwrap()
-        };
-        assert_eq!(
-            status(&tracker),
-            retrying(SubscriptionFailure::Refused(500))
-        );
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Created(RECOVERED_ID),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
 
-        drop(pass);
+            retry.run().move_to_session(SUCCESSOR_SESSION);
+            retry.finish().await;
 
-        assert_eq!(
-            status(&tracker),
-            failed(SubscriptionFailure::Refused(500)),
-            "a pass torn down before it finished (session end, keepalive timeout, shutdown) \
-             leaves no retry behind its Retrying rows"
-        );
+            assert_eq!(
+                stub.sessions_posted(PROBED),
+                vec![PASS_SESSION, SUCCESSOR_SESSION, SUCCESSOR_SESSION]
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn old_session_rejection_is_retried_on_successor() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Gated(then(Answer::Status(StatusCode::BAD_REQUEST))),
+                    Answer::Created(RECOVERED_ID),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
+            retry.drive_until_posted(PROBED, 2).await;
+
+            retry.run().move_to_session(SUCCESSOR_SESSION);
+            stub.open_gate();
+            retry.finish().await;
+
+            assert_eq!(
+                (stub.sessions_posted(PROBED), retry.status_of(PROBED)),
+                (
+                    vec![
+                        PASS_SESSION.to_owned(),
+                        PASS_SESSION.to_owned(),
+                        SUCCESSOR_SESSION.to_owned()
+                    ],
+                    SubStatus::Active
+                )
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn auth_rejection_during_swap_ends_topic() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Gated(then(Answer::Reauth)),
+                    Answer::Created(RECOVERED_ID),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
+            retry.drive_until_posted(PROBED, 2).await;
+
+            retry.run().move_to_session(SUCCESSOR_SESSION);
+            stub.open_gate();
+            retry.finish().await;
+
+            assert_eq!(
+                (stub.sessions_posted(PROBED).len(), retry.status_of(PROBED)),
+                (2, failed(SubscriptionFailure::Unauthorized))
+            );
+        }
+    }
+
+    mod teardown {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn dropped_run_fails_topic_ignoring_late_answer() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Gated(then(Answer::Created(RECOVERED_ID))),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
+            retry.drive_until_posted(PROBED, 2).await;
+
+            retry.run = None;
+            stub.open_gate();
+            tokio::time::sleep(ATTEMPT_CEILINGS.iter().sum::<Duration>()).await;
+
+            assert_eq!(
+                (
+                    retry.status_of(PROBED),
+                    retry.created_events_for(PROBED).len(),
+                    stub.sessions_posted(PROBED).len()
+                ),
+                (failed(SubscriptionFailure::Refused(500)), 0, 2)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stops_without_posting_when_newer_pass_rebuilt_row() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Created("sub-newer-pass"),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
+            let newer = Retrying::after_pass_on(&stub, retry.tracker.clone()).await;
+            assert!(newer.run.is_none());
+
+            retry.finish().await;
+
+            assert_eq!(
+                (stub.sessions_posted(PROBED).len(), retry.record(PROBED)),
+                (2, (SubStatus::Active, Some("sub-newer-pass".to_owned())))
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn dropped_pass_leaves_no_topic_retrying() {
+            let stub = ScriptedHelix::new([
+                (
+                    "channel.chat.message",
+                    vec![Answer::Gated(then(Answer::Created(RECOVERED_ID)))],
+                ),
+                (
+                    PROBED,
+                    vec![Answer::Status(StatusCode::INTERNAL_SERVER_ERROR)],
+                ),
+            ]);
+            let tracker = SubscriptionTracker::default();
+            let helix: Arc<dyn HelixTransport> = stub.clone();
+            let publisher: Arc<dyn EventPublisher> = Arc::new(RecordingBus::default());
+            let mut pass = Box::pin(subscribe_all(
+                &helix,
+                PASS_SESSION,
+                "broadcaster",
+                &publisher,
+                &tracker,
+            ));
+            let mut posts = stub.posts.subscribe();
+            let every_topic_posted = tokio::select! {
+                _ = &mut pass => false,
+                every = posts.wait_for(|posts| posts.len() >= TOPICS.len()) => every.is_ok(),
+            };
+            assert!(
+                every_topic_posted,
+                "the gated topic must hold the pass open"
+            );
+            let status = |tracker: &SubscriptionTracker| {
+                tracker
+                    .snapshot()
+                    .iter()
+                    .find(|rec| rec.kind == PROBED)
+                    .map(|rec| rec.status.clone())
+                    .unwrap()
+            };
+            assert_eq!(
+                status(&tracker),
+                retrying(SubscriptionFailure::Refused(500))
+            );
+
+            drop(pass);
+
+            assert_eq!(
+                status(&tracker),
+                failed(SubscriptionFailure::Refused(500)),
+                "a pass torn down before it finished (session end, keepalive timeout, shutdown) \
+                 leaves no retry behind its Retrying rows"
+            );
+        }
+    }
+
+    mod conflict {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn on_retry_recovers_without_subscription_id() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                    Answer::Status(StatusCode::CONFLICT),
+                ],
+            )]);
+            let mut retry = Retrying::after_pass(&stub).await;
+
+            retry.finish().await;
+
+            assert_eq!(
+                (retry.record(PROBED), retry.created_events_for(PROBED)),
+                (
+                    (SubStatus::Active, None),
+                    vec![serde_json::json!({
+                        "type": PROBED,
+                        "subscription_id": null,
+                        "condition": stub.condition_posted(PROBED),
+                    })]
+                )
+            );
+        }
+
+        #[test]
+        fn on_retry_logs_recovery_at_info_without_warning() {
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::INFO, async {
+                    tokio::time::pause();
+                    let stub = ScriptedHelix::new([(
+                        PROBED,
+                        vec![
+                            Answer::Status(StatusCode::INTERNAL_SERVER_ERROR),
+                            Answer::Status(StatusCode::CONFLICT),
+                        ],
+                    )]);
+                    let mut retry = Retrying::after_pass(&stub).await;
+                    retry.finish().await;
+                });
+
+            let logged: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
+                .into_iter()
+                .map(|line| {
+                    (
+                        line.level,
+                        line.message().to_owned(),
+                        line.field("kind").unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                logged,
+                vec![(
+                    tracing::Level::INFO,
+                    "eventsub subscription recovered after retry".to_owned(),
+                    PROBED.to_owned(),
+                )]
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn on_first_attempt_stays_failed_without_retry() {
+            let stub = ScriptedHelix::new([(
+                PROBED,
+                vec![
+                    Answer::Status(StatusCode::CONFLICT),
+                    Answer::Created(RECOVERED_ID),
+                ],
+            )]);
+
+            let retry = Retrying::after_pass(&stub).await;
+
+            assert_eq!(
+                (retry.run.is_none(), retry.status_of(PROBED)),
+                (true, failed(SubscriptionFailure::AlreadyExists))
+            );
+        }
     }
 }

@@ -166,137 +166,69 @@ mod tests {
     use forge_types::SubActionOutcome;
 
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::sub_actions::tests::{Harness, config};
+    use crate::test_support::SELF_USER_ID;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
-
-    fn lock_runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, LockPredictionRunner) {
-        crate::test_support::runner_with(vec![response], LockPredictionRunner::new)
-    }
+    use rstest::rstest;
 
     fn prediction_stack() -> ArgStack {
-        ArgStack::new().set(
-            "prediction.id".to_owned(),
-            Variant::String("pr42".to_owned()),
-        )
-    }
-
-    #[tokio::test]
-    async fn lock_patches_predictions_with_broadcaster_query_and_locked_body() {
-        let (transport, runner) = lock_runner_with(Ok(serde_json::Value::Null));
-
-        let (telemetry, out) = runner
-            .execute(
-                &PREDICTION_CONFIG.default_config(),
-                &make_ctx(&prediction_stack()),
+        ArgStack::new()
+            .set(
+                "prediction.id".to_owned(),
+                Variant::String("pr42".to_owned()),
             )
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "prediction runners never push an ArgStack");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/predictions");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "broadcaster_id must be self in the query, not the body: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({ "id": "pr42", "status": "LOCKED" })),
-            "lock body must be id+LOCKED with no winning_outcome_id key"
-        );
+            .set(
+                "prediction.outcome.id".to_owned(),
+                Variant::String("outA".to_owned()),
+            )
     }
 
-    #[tokio::test]
-    async fn prediction_id_interpolates_from_template() {
-        let (transport, runner) = lock_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "prediction.id".to_owned(),
-            Variant::String("xyz9".to_owned()),
-        );
+    mod execute {
+        use super::*;
 
-        let _ = runner
-            .execute(&PREDICTION_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
+        #[rstest]
+        #[case::lock(
+            sub_action_ids::PREDICTION_LOCK,
+            PREDICTION_CONFIG.default_config(),
+            serde_json::json!({ "id": "pr42", "status": "LOCKED" })
+        )]
+        #[case::cancel(
+            sub_action_ids::PREDICTION_CANCEL,
+            PREDICTION_CONFIG.default_config(),
+            serde_json::json!({ "id": "pr42", "status": "CANCELED" })
+        )]
+        #[case::resolve(
+            sub_action_ids::PREDICTION_RESOLVE,
+            config(&[
+                ("prediction_id", "%prediction.id%"),
+                ("winning_outcome_id", "%prediction.outcome.id%"),
+            ]),
+            serde_json::json!({ "id": "pr42", "status": "RESOLVED", "winning_outcome_id": "outA" })
+        )]
+        #[tokio::test]
+        async fn patches_interpolated_prediction_status(
+            #[case] id: &str,
+            #[case] stored: SubActionConfig,
+            #[case] body: serde_json::Value,
+        ) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
 
-        let body = transport.request(0).body.unwrap();
-        assert_eq!(
-            body.get("id").and_then(|v| v.as_str()),
-            Some("xyz9"),
-            "id must interpolate from %prediction.id%, not be sent verbatim"
-        );
-    }
+            let (outcome, output) = harness.run(id, &stored, &prediction_stack()).await;
 
-    #[tokio::test]
-    async fn empty_prediction_id_fails_without_helix_call() {
-        let (transport, runner) = lock_runner_with(Ok(serde_json::Value::Null));
-        let cfg = BTreeMap::from([("prediction_id".to_owned(), Variant::String(String::new()))]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&ArgStack::new())).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty prediction_id must short-circuit before PATCH"
-        );
-    }
-
-    #[test]
-    fn validate_config_requires_a_non_blank_prediction_id_and_defaults_a_missing_one() {
-        let (_transport, runner) = lock_runner_with(Ok(serde_json::Value::Null));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("present", PREDICTION_CONFIG.default_config(), true),
-            (
-                "empty prediction_id",
-                BTreeMap::from([("prediction_id".to_owned(), Variant::String(String::new()))]),
-                false,
-            ),
-            (
-                "missing key reads the declared template",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "whitespace only",
-                BTreeMap::from([("prediction_id".to_owned(), Variant::String("  ".to_owned()))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = harness.transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Patch,
+                    "/helix/predictions",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(body)
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = lock_runner_with(Err(TwitchError::Http {
-            status: 401,
-            body: format!("unauthorized {TOKEN_SENTINEL}"),
-        }));
-
-        let (telemetry, _) = runner
-            .execute(
-                &PREDICTION_CONFIG.default_config(),
-                &make_ctx(&prediction_stack()),
-            )
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 401);
     }
 }

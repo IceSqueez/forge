@@ -23,7 +23,6 @@ reqwest = { workspace = true }
 rstest = { workspace = true }
 forge-net = { path = "../forge-net", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
-tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }
 
 [dependencies]

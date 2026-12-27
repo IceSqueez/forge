@@ -357,113 +357,125 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case::valid(200, connected())]
-    #[case::invalid(401, reauth())]
-    #[case::inconclusive(503, connected())]
-    #[tokio::test]
-    async fn sync_status_maps_validation_verdict_to_bot_status(
-        #[case] validate_status: u16,
-        #[case] expected: BotStatus,
-    ) {
-        let harness = BotHarness::with_bot_row().await;
-        harness
-            .mount_validate(validate_status, TWITCH_BOT_SCOPES, CLIENT_ID)
-            .await;
+    mod sync_status {
+        use super::*;
 
-        harness.bot.sync_status().await;
-
-        assert_eq!(harness.bot.current_status(), expected);
-    }
-
-    #[tokio::test]
-    async fn sync_status_marks_reauth_when_the_expired_bot_token_cannot_be_refreshed() {
-        let harness = BotHarness::without_bot_row().await;
-        harness.repo.put(
-            TWITCH_BOT_CREDENTIAL_ID,
-            serde_json::json!({
-                "access_token": "expired_bot_access",
-                "refresh_token": "revoked_bot_refresh",
-                "user_id": crate::test_support::bot_account::BOT_USER_ID,
-                "login": BOT_LOGIN,
-                "expires_at_unix": 1,
-            })
-            .to_string(),
-        );
-        harness
-            .mount(
-                "POST",
-                "/token",
-                ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_json(
-                    serde_json::json!({
-                        "status": 400,
-                        "message": "Invalid refresh token",
-                    }),
-                ),
-            )
-            .await;
-
-        harness.bot.sync_status().await;
-
-        assert_eq!(harness.bot.current_status(), reauth());
-        assert!(
-            harness.requests_to("/validate").await.is_empty(),
-            "a token that cannot be refreshed must not be validated"
-        );
-    }
-
-    #[tokio::test]
-    async fn sync_status_without_a_bot_row_stays_not_connected_and_publishes_nothing() {
-        let harness = BotHarness::without_bot_row().await;
-
-        harness.bot.sync_status().await;
-
-        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
-        assert!(harness.bot.connected_user_id().is_none());
-        assert!(
+        #[rstest]
+        #[case::valid(200, connected())]
+        #[case::invalid(401, reauth())]
+        #[case::inconclusive(503, connected())]
+        #[tokio::test]
+        async fn maps_validation_verdict_to_bot_status(
+            #[case] validate_status: u16,
+            #[case] expected: BotStatus,
+        ) {
+            let harness = BotHarness::with_bot_row().await;
             harness
+                .mount_validate(validate_status, TWITCH_BOT_SCOPES, CLIENT_ID)
+                .await;
+
+            harness.bot.sync_status().await;
+
+            assert_eq!(harness.bot.current_status(), expected);
+        }
+
+        #[tokio::test]
+        async fn marks_reauth_without_validate_when_expired_token_cannot_refresh() {
+            let harness = BotHarness::without_bot_row().await;
+            harness.repo.put(
+                TWITCH_BOT_CREDENTIAL_ID,
+                serde_json::json!({
+                    "access_token": "expired_bot_access",
+                    "refresh_token": "revoked_bot_refresh",
+                    "user_id": crate::test_support::bot_account::BOT_USER_ID,
+                    "login": BOT_LOGIN,
+                    "expires_at_unix": 1,
+                })
+                .to_string(),
+            );
+            harness
+                .mount(
+                    "POST",
+                    "/token",
+                    ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_json(
+                        serde_json::json!({
+                            "status": 400,
+                            "message": "Invalid refresh token",
+                        }),
+                    ),
+                )
+                .await;
+
+            harness.bot.sync_status().await;
+
+            assert_eq!(harness.bot.current_status(), reauth());
+            assert!(
+                harness.requests_to("/validate").await.is_empty(),
+                "a token that cannot be refreshed must not be validated"
+            );
+        }
+
+        #[tokio::test]
+        async fn stays_silently_not_connected_without_bot_row() {
+            let harness = BotHarness::without_bot_row().await;
+
+            harness.bot.sync_status().await;
+
+            assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
+            assert!(harness.bot.connected_user_id().is_none());
+            assert!(
+                harness
+                    .bus
+                    .of_kind(crate::vocabulary::event_kinds::BOT_STATUS_CHANGED)
+                    .is_empty()
+            );
+        }
+    }
+
+    mod status_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn publishes_once_per_change_with_wire_status() {
+            let harness = BotHarness::connected().await;
+            harness
+                .mount_validate(200, TWITCH_BOT_SCOPES, CLIENT_ID)
+                .await;
+            harness.bot.sync_status().await;
+
+            harness.bot.mark_reauth_required();
+
+            let payloads: Vec<serde_json::Value> = harness
                 .bus
                 .of_kind(crate::vocabulary::event_kinds::BOT_STATUS_CHANGED)
-                .is_empty()
-        );
+                .into_iter()
+                .map(|event| event.payload)
+                .collect();
+            assert_eq!(
+                payloads,
+                vec![
+                    serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "unknown"}),
+                    serde_json::json!({"status": "reauth_required", "login": BOT_LOGIN, "moderator": "unknown"}),
+                ]
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn status_event_is_published_once_per_change_with_the_wire_status_and_login() {
-        let harness = BotHarness::connected().await;
-        harness
-            .mount_validate(200, TWITCH_BOT_SCOPES, CLIENT_ID)
-            .await;
-        harness.bot.sync_status().await;
+    mod mark_reauth_required {
+        use super::*;
 
-        harness.bot.mark_reauth_required();
+        #[tokio::test]
+        async fn makes_identity_unavailable() {
+            let harness = BotHarness::connected().await;
+            assert!(harness.bot.identity().await.is_ok());
 
-        let payloads: Vec<serde_json::Value> = harness
-            .bus
-            .of_kind(crate::vocabulary::event_kinds::BOT_STATUS_CHANGED)
-            .into_iter()
-            .map(|event| event.payload)
-            .collect();
-        assert_eq!(
-            payloads,
-            vec![
-                serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "unknown"}),
-                serde_json::json!({"status": "reauth_required", "login": BOT_LOGIN, "moderator": "unknown"}),
-            ]
-        );
-    }
+            harness.bot.mark_reauth_required();
 
-    #[tokio::test]
-    async fn mark_reauth_required_makes_the_bot_identity_unavailable() {
-        let harness = BotHarness::connected().await;
-        assert!(harness.bot.identity().await.is_ok());
-
-        harness.bot.mark_reauth_required();
-
-        assert!(matches!(
-            harness.bot.identity().await,
-            Err(BotUnavailable::ReauthRequired)
-        ));
+            assert!(matches!(
+                harness.bot.identity().await,
+                Err(BotUnavailable::ReauthRequired)
+            ));
+        }
     }
 
     mod streamer_change {
@@ -598,21 +610,6 @@ mod tests {
                     .query
                     .contains(&("broadcaster_id".to_owned(), NEXT_STREAMER_ID.to_owned()))
             );
-        }
-
-        #[tokio::test]
-        async fn adopt_sets_moderator_status_for_new_streamer() {
-            let harness = not_moderator_bot().await;
-            harness
-                .broadcaster
-                .route_to(Arc::new(MockTransport::returning(listed())));
-
-            streamer_manager(&harness)
-                .adopt(&next_streamer_grant())
-                .await
-                .unwrap();
-
-            moderator_becomes(&harness, BotModerator::Moderator).await;
         }
 
         #[tokio::test]

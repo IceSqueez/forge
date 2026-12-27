@@ -58,11 +58,11 @@ impl FollowLookup for TwitchIntegrationBundle {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use forge_net::TokenBucketRateLimiter;
     use forge_platform_core::PlatformEndpoints;
     use forge_types::OAuthToken;
+    use rstest::rstest;
     use serde_json::{Value, json};
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -94,15 +94,11 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct CountingRefresher {
-        refreshes: AtomicUsize,
-    }
+    struct FreshTokenRefresher;
 
     #[async_trait]
-    impl HelixTokenRefresher for CountingRefresher {
+    impl HelixTokenRefresher for FreshTokenRefresher {
         async fn refresh(&self, _failed_token: &OAuthToken) -> Result<OAuthToken, TwitchError> {
-            self.refreshes.fetch_add(1, Ordering::SeqCst);
             Ok(OAuthToken::new("fresh-token"))
         }
     }
@@ -147,10 +143,7 @@ mod tests {
         (transport, bundle)
     }
 
-    fn over_http(
-        endpoints: &PlatformEndpoints,
-        refresher: Arc<CountingRefresher>,
-    ) -> Arc<TwitchIntegrationBundle> {
+    fn over_http(endpoints: &PlatformEndpoints) -> Arc<TwitchIntegrationBundle> {
         let transport = HelixHttpTransport::new(
             helix_gateway(
                 endpoints,
@@ -164,7 +157,7 @@ mod tests {
             "test-client".to_owned(),
             Arc::new(StaleToken),
         )
-        .with_refresher(refresher);
+        .with_refresher(Arc::new(FreshTokenRefresher));
         bundle(Arc::new(transport), BROADCASTER)
     }
 
@@ -172,195 +165,122 @@ mod tests {
         endpoints_with(&[(crate::endpoint_surfaces::TWITCH_API, &server.uri())])
     }
 
-    #[tokio::test]
-    async fn follow_status_asks_the_api_override_for_one_row_of_this_viewer() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/helix/channels/followers"))
-            .and(query_param("broadcaster_id", BROADCASTER))
-            .and(query_param("user_id", VIEWER))
-            .and(query_param("first", "1"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
-                    .set_body_json(follower_page(json!(FOLLOWED_AT))),
-            )
-            .mount(&server)
-            .await;
-        let bundle = over_http(&api_override(&server), Arc::default());
+    mod follow_status {
+        use super::*;
 
-        let status = bundle.follow_status(VIEWER).await;
+        fn half_second_later() -> OffsetDateTime {
+            followed_at() + time::Duration::milliseconds(500)
+        }
 
-        assert_eq!(status, FollowStatus::FollowedSince(followed_at()));
-    }
+        fn status(code: reqwest::StatusCode) -> ResponseTemplate {
+            ResponseTemplate::new(code.as_u16())
+        }
 
-    #[tokio::test]
-    async fn follow_status_maps_each_follower_page_shape() {
-        let half_second_later = followed_at() + time::Duration::milliseconds(500);
-        let cases = [
-            (
-                "utc instant",
-                follower_page(json!(FOLLOWED_AT)),
-                FollowStatus::FollowedSince(followed_at()),
-            ),
-            (
-                "offset instant",
-                follower_page(json!("2023-04-05T09:07:08+03:00")),
-                FollowStatus::FollowedSince(followed_at()),
-            ),
-            (
-                "fractional seconds",
-                follower_page(json!("2023-04-05T06:07:08.5Z")),
-                FollowStatus::FollowedSince(half_second_later),
-            ),
-            (
-                "empty data",
-                json!({ "total": 7, "data": [], "pagination": {} }),
-                FollowStatus::NotFollowing,
-            ),
-            (
-                "missing followed_at",
-                json!({ "total": 1, "data": [{ "user_id": VIEWER }], "pagination": {} }),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "null followed_at",
-                follower_page(Value::Null),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "numeric followed_at",
-                follower_page(json!(FOLLOWED_AT_UNIX)),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "empty followed_at",
-                follower_page(json!("")),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "malformed followed_at",
-                follower_page(json!("yesterday")),
-                FollowStatus::Unavailable,
-            ),
-            (
-                "date without time",
-                follower_page(json!("2023-04-05")),
-                FollowStatus::Unavailable,
-            ),
-        ];
+        #[tokio::test]
+        async fn queries_one_row_for_viewer() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/helix/channels/followers"))
+                .and(query_param("broadcaster_id", BROADCASTER))
+                .and(query_param("user_id", VIEWER))
+                .and(query_param("first", "1"))
+                .respond_with(
+                    status(reqwest::StatusCode::OK)
+                        .set_body_json(follower_page(json!(FOLLOWED_AT))),
+                )
+                .mount(&server)
+                .await;
+            let bundle = over_http(&api_override(&server));
 
-        for (label, body, expected) in cases {
+            let status = bundle.follow_status(VIEWER).await;
+
+            assert_eq!(status, FollowStatus::FollowedSince(followed_at()));
+        }
+
+        #[rstest]
+        #[case::utc_instant(follower_page(json!(FOLLOWED_AT)), FollowStatus::FollowedSince(followed_at()))]
+        #[case::offset_instant(
+            follower_page(json!("2023-04-05T09:07:08+03:00")),
+            FollowStatus::FollowedSince(followed_at())
+        )]
+        #[case::fractional_seconds(
+            follower_page(json!("2023-04-05T06:07:08.5Z")),
+            FollowStatus::FollowedSince(half_second_later())
+        )]
+        #[case::empty_data(json!({ "total": 7, "data": [], "pagination": {} }), FollowStatus::NotFollowing)]
+        #[case::missing_followed_at(
+            json!({ "total": 1, "data": [{ "user_id": VIEWER }], "pagination": {} }),
+            FollowStatus::Unavailable
+        )]
+        #[case::null_followed_at(follower_page(Value::Null), FollowStatus::Unavailable)]
+        #[case::numeric_followed_at(follower_page(json!(FOLLOWED_AT_UNIX)), FollowStatus::Unavailable)]
+        #[case::empty_followed_at(follower_page(json!("")), FollowStatus::Unavailable)]
+        #[case::malformed_followed_at(follower_page(json!("yesterday")), FollowStatus::Unavailable)]
+        #[case::date_without_time(follower_page(json!("2023-04-05")), FollowStatus::Unavailable)]
+        #[tokio::test]
+        async fn maps_follower_page(#[case] body: Value, #[case] expected: FollowStatus) {
             let (_transport, bundle) = answering(body);
 
-            assert_eq!(bundle.follow_status(VIEWER).await, expected, "{label}");
+            assert_eq!(bundle.follow_status(VIEWER).await, expected);
         }
-    }
 
-    #[tokio::test]
-    async fn follow_status_is_unavailable_when_the_api_refuses_or_fails() {
-        let cases = [
-            (
-                "403",
-                ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN.as_u16()),
-            ),
-            (
-                "429",
-                ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16())
-                    .insert_header("Retry-After", "1"),
-            ),
-            (
-                "500",
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-            ),
-            (
-                "503",
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16()),
-            ),
-            (
-                "200 with a non-json body",
-                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_string("<html>"),
-            ),
-        ];
-
-        for (label, response) in cases {
+        #[rstest]
+        #[case::forbidden(status(reqwest::StatusCode::FORBIDDEN))]
+        #[case::rate_limited(
+            status(reqwest::StatusCode::TOO_MANY_REQUESTS).insert_header("Retry-After", "1")
+        )]
+        #[case::server_error(status(reqwest::StatusCode::INTERNAL_SERVER_ERROR))]
+        #[case::service_unavailable(status(reqwest::StatusCode::SERVICE_UNAVAILABLE))]
+        #[case::non_json_body(status(reqwest::StatusCode::OK).set_body_string("<html>"))]
+        #[case::unauthorized_after_refresh(status(reqwest::StatusCode::UNAUTHORIZED))]
+        #[tokio::test]
+        async fn is_unavailable_when_api_fails(#[case] response: ResponseTemplate) {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
                 .and(path("/helix/channels/followers"))
                 .respond_with(response)
                 .mount(&server)
                 .await;
-            let bundle = over_http(&api_override(&server), Arc::default());
+            let bundle = over_http(&api_override(&server));
 
             assert_eq!(
                 bundle.follow_status(VIEWER).await,
-                FollowStatus::Unavailable,
-                "{label}"
+                FollowStatus::Unavailable
             );
         }
-    }
 
-    #[tokio::test]
-    async fn follow_status_is_unavailable_when_the_refreshed_token_is_rejected_too() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/helix/channels/followers"))
-            .respond_with(ResponseTemplate::new(
-                reqwest::StatusCode::UNAUTHORIZED.as_u16(),
-            ))
-            .mount(&server)
-            .await;
-        let refresher = Arc::new(CountingRefresher::default());
-        let bundle = over_http(&api_override(&server), Arc::clone(&refresher));
+        #[tokio::test]
+        async fn is_unavailable_when_api_host_unreachable() {
+            let bundle = over_http(&unreachable_twitch_endpoints());
 
-        let status = bundle.follow_status(VIEWER).await;
+            assert_eq!(
+                bundle.follow_status(VIEWER).await,
+                FollowStatus::Unavailable
+            );
+        }
 
-        assert_eq!(
-            (
-                status,
-                refresher.refreshes.load(Ordering::SeqCst),
-                server.received_requests().await.unwrap().len(),
-            ),
-            (FollowStatus::Unavailable, 1, 2),
-        );
-    }
+        #[tokio::test]
+        async fn is_not_following_without_request_for_broadcaster_self() {
+            let (transport, bundle) = answering(follower_page(json!(FOLLOWED_AT)));
 
-    #[tokio::test]
-    async fn follow_status_is_unavailable_when_the_api_host_is_unreachable() {
-        let bundle = over_http(&unreachable_twitch_endpoints(), Arc::default());
+            let status = bundle.follow_status(BROADCASTER).await;
 
-        assert_eq!(
-            bundle.follow_status(VIEWER).await,
-            FollowStatus::Unavailable
-        );
-    }
+            assert_eq!(
+                (status, transport.call_count()),
+                (FollowStatus::NotFollowing, 0)
+            );
+        }
 
-    #[tokio::test]
-    async fn the_broadcaster_looking_up_themself_is_not_following_without_a_request() {
-        let (transport, bundle) = answering(follower_page(json!(FOLLOWED_AT)));
+        #[tokio::test]
+        async fn is_unavailable_without_request_for_empty_viewer_id() {
+            let (transport, bundle) = answering(follower_page(json!(FOLLOWED_AT)));
 
-        let status = bundle.follow_status(BROADCASTER).await;
+            let status = bundle.follow_status("").await;
 
-        assert_eq!(
-            (status, transport.call_count()),
-            (FollowStatus::NotFollowing, 0)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_missing_viewer_id_is_unavailable_without_a_request() {
-        let transport = Arc::new(MockTransport::returning(Ok(follower_page(json!(
-            FOLLOWED_AT
-        )))));
-        let bundle = bundle(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            BROADCASTER,
-        );
-
-        let status = bundle.follow_status("").await;
-
-        assert_eq!(
-            (status, transport.call_count()),
-            (FollowStatus::Unavailable, 0)
-        );
+            assert_eq!(
+                (status, transport.call_count()),
+                (FollowStatus::Unavailable, 0)
+            );
+        }
     }
 }

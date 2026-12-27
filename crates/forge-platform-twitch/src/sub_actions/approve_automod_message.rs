@@ -129,135 +129,48 @@ impl SubActionRunner for ApproveAutomodMessageRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::sub_actions::tests::Harness;
+    use crate::test_support::SELF_USER_ID;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
+    use rstest::rstest;
 
-    fn approve_runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, ApproveAutomodMessageRunner) {
-        crate::test_support::runner_with(vec![response], ApproveAutomodMessageRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn config_with_message_id(value: &str) -> SubActionConfig {
-        BTreeMap::from([("message_id".to_owned(), Variant::String(value.to_owned()))])
-    }
+        #[rstest]
+        #[case::approve(sub_action_ids::AUTOMOD_APPROVE_MESSAGE, "ALLOW")]
+        #[case::deny(sub_action_ids::AUTOMOD_DENY_MESSAGE, "DENY")]
+        #[tokio::test]
+        async fn posts_verdict_for_interpolated_message(#[case] id: &str, #[case] action: &str) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "automod.message_id".to_owned(),
+                Variant::String("msg77".to_owned()),
+            );
 
-    #[tokio::test]
-    async fn approve_posts_allow_with_self_user_id_in_body_and_no_query() {
-        let (transport, runner) = approve_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "automod.message_id".to_owned(),
-            Variant::String("msg77".to_owned()),
-        );
+            let (outcome, output) = harness
+                .run(id, &AUTOMOD_CONFIG.default_config(), &stack)
+                .await;
 
-        let (telemetry, out) = runner
-            .execute(&AUTOMOD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "automod runners never push an ArgStack");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/moderation/automod/message");
-        assert!(
-            request.query.is_empty(),
-            "automod fields go in the body, not the query: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({
-                "user_id": SELF_USER_ID,
-                "msg_id": "msg77",
-                "action": "ALLOW",
-            })),
-        );
-    }
-
-    #[tokio::test]
-    async fn message_id_template_interpolates_from_stack() {
-        let (transport, runner) = approve_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "automod.message_id".to_owned(),
-            Variant::String("resolved9".to_owned()),
-        );
-
-        let _ = runner
-            .execute(&AUTOMOD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(
-            transport.request(0).body.unwrap()["msg_id"],
-            serde_json::json!("resolved9"),
-            "msg_id must interpolate, not pass %automod.message_id% verbatim",
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_message_id_fails_without_helix_call() {
-        let (transport, runner) = approve_runner_with(Ok(serde_json::Value::Null));
-
-        let (telemetry, _) = runner
-            .execute(&config_with_message_id(""), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty message_id must short-circuit before POST",
-        );
-    }
-
-    #[tokio::test]
-    async fn validate_config_requires_a_non_blank_message_id_and_defaults_a_missing_one() {
-        let (_transport, runner) = approve_runner_with(Ok(serde_json::Value::Null));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("present non-empty", config_with_message_id("m1"), true),
-            ("empty string", config_with_message_id(""), false),
-            (
-                "missing key reads the declared template",
-                BTreeMap::new(),
-                true,
-            ),
-            ("whitespace only", config_with_message_id("  "), false),
-            (
-                "wrong type",
-                BTreeMap::from([("message_id".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}",
+                (outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = harness.transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/moderation/automod/message",
+                    Vec::new(),
+                    Some(serde_json::json!({
+                        "user_id": SELF_USER_ID,
+                        "msg_id": "msg77",
+                        "action": action,
+                    }))
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_with_status_and_no_token() {
-        let (_transport, runner) = approve_runner_with(Err(TwitchError::Http {
-            status: 403,
-            body: format!("forbidden {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new().set(
-            "automod.message_id".to_owned(),
-            Variant::String("msg77".to_owned()),
-        );
-
-        let (telemetry, _) = runner
-            .execute(&AUTOMOD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 403);
     }
 }

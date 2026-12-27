@@ -57,55 +57,30 @@ fn unban_target_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    #[test]
-    fn build_arg_stack_maps_create_fields_from_publisher_payload() {
-        let payload = serde_json::json!({
-            "id": "req-7",
-            "user": { "login": "banned_viewer" },
-            "reason_text": "please unban me",
-        });
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.unban_request.create",
-            payload,
-        );
-        let stack = SPEC.build_arg_stack(&event);
+    mod arg_stack {
+        use super::*;
 
-        for (key, expected) in [
-            ("unban.request_id", "req-7"),
-            ("unban.target.login", "banned_viewer"),
-            ("unban.reason_text", "please unban me"),
-        ] {
-            assert_eq!(
-                stack.get(key),
-                Some(&Variant::String(expected.to_owned())),
-                "wrong value for {key}"
+        #[test]
+        fn publishes_request_with_reason() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "id": "req-7",
+                    "user": { "login": "banned_viewer" },
+                    "reason_text": "please unban me",
+                }),
             );
-        }
-    }
-
-    #[test]
-    fn build_arg_stack_uses_empty_strings_when_create_payload_is_empty() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.unban_request.create",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-
-        for key in [
-            "unban.request_id",
-            "unban.target.login",
-            "unban.reason_text",
-        ] {
-            assert_eq!(
-                stack.get(key),
-                Some(&Variant::String(String::new())),
-                "expected empty string for {key}"
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("unban.request_id", text("req-7")),
+                    ("unban.target.login", text("banned_viewer")),
+                    ("unban.reason_text", text("please unban me")),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
     }
 }

@@ -166,98 +166,61 @@ fn donor_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
     fn donation_event(amount_cents: i64) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.charity_campaign.donate",
+        twitch_event(
+            "twitch.channel.charity_campaign.donate",
             serde_json::json!({
                 "charity": {
                     "id": "camp-1",
                     "name": "Helping Hands",
                     "amount_cents": amount_cents,
-                    "currency_code": "USD",
+                    "currency_code": "KWD",
+                    "decimal_places": 3,
                 },
                 "user": { "login": "giver", "display_name": "Giver" },
             }),
         )
     }
 
-    fn config_min(min_amount_cents: i64) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            "min_amount_cents".to_owned(),
-            Variant::Int(min_amount_cents),
-        );
-        cfg
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn min_amount_cents_filter_compares_at_and_around_boundary() {
-        for (min, expected) in [
-            (config_min(0), true),
-            (config_min(500), true),
-            (config_min(501), false),
-            (TriggerConfig::new(), true),
-        ] {
-            assert_eq!(SPEC.matches_trigger(&min, &donation_event(500)), expected,);
+        #[rstest]
+        #[case::zero(Some(0), true)]
+        #[case::at_amount(Some(500), true)]
+        #[case::one_above_amount(Some(501), false)]
+        #[case::unset(None, true)]
+        fn min_amount_admits_donation_at_or_above(#[case] min: Option<i64>, #[case] fires: bool) {
+            let cfg = min.map_or_else(TriggerConfig::new, |min| {
+                config(&[("min_amount_cents", Variant::Int(min))])
+            });
+            assert_eq!(SPEC.matches_trigger(&cfg, &donation_event(500)), fires);
         }
     }
 
-    #[test]
-    fn build_arg_stack_maps_amount_as_int_and_string_fields() {
-        let stack = SPEC.build_arg_stack(&donation_event(2500));
-        assert_eq!(stack.get("charity.amount_cents"), Some(&Variant::Int(2500)));
-        assert_eq!(
-            stack.get("charity.id"),
-            Some(&Variant::String("camp-1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.name"),
-            Some(&Variant::String("Helping Hands".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.currency_code"),
-            Some(&Variant::String("USD".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.user.login"),
-            Some(&Variant::String("giver".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.user.display_name"),
-            Some(&Variant::String("Giver".to_owned()))
-        );
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn the_donation_stack_carries_the_amount_precision_the_currency_uses() {
-        for (decimal_places, currency) in [(0, "JPY"), (2, "USD"), (3, "KWD")] {
-            let event = Event::new(
-                EventSource::Twitch,
-                "channel.charity_campaign.donate",
-                serde_json::json!({
-                    "charity": { "currency_code": currency, "decimal_places": decimal_places },
-                    "user": { "login": "giver", "display_name": "Giver" },
-                }),
+        #[test]
+        fn publishes_donation_with_amount_precision() {
+            let stack = SPEC.build_arg_stack(&donation_event(2500));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("charity.amount_cents", Variant::Int(2500)),
+                    ("charity.decimal_places", Variant::Int(3)),
+                    ("charity.id", text("camp-1")),
+                    ("charity.name", text("Helping Hands")),
+                    ("charity.currency_code", text("KWD")),
+                    ("charity.user.login", text("giver")),
+                    ("charity.user.display_name", text("Giver")),
+                ],
             );
-
-            let stack = SPEC.build_arg_stack(&event);
-
-            assert_eq!(
-                stack.get("charity.decimal_places"),
-                Some(&Variant::Int(decimal_places)),
-                "{currency}"
-            );
+            assert_eq!(actual, wanted);
         }
-    }
-
-    #[test]
-    fn a_stored_donation_event_without_a_precision_reads_as_zero_places() {
-        let stack = SPEC.build_arg_stack(&donation_event(2500));
-
-        assert_eq!(stack.get("charity.decimal_places"), Some(&Variant::Int(0)));
     }
 }

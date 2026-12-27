@@ -35,41 +35,26 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn poll_end_event() -> Event {
-        let payload = serde_json::json!({
-            "poll": {
-                "id": "poll-3",
-                "title": "Map vote",
-                "status": "completed",
-                "ended_at": "2026-06-13T18:10:00Z",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.poll.end", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_status_and_ended_at_alongside_id_and_title() {
-        let stack = SPEC.build_arg_stack(&poll_end_event());
-        assert_eq!(
-            stack.get("poll.id"),
-            Some(&Variant::String("poll-3".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.title"),
-            Some(&Variant::String("Map vote".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.status"),
-            Some(&Variant::String("completed".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.ended_at"),
-            Some(&instant("2026-06-13T18:10:00Z"))
-        );
+        #[test]
+        fn publishes_poll_with_status() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "poll": { "id": "poll-3", "title": "Map vote", "status": "completed" } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("poll.id", text("poll-3")),
+                    ("poll.title", text("Map vote")),
+                    ("poll.status", text("completed")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

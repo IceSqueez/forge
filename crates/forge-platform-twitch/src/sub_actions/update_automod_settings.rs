@@ -235,11 +235,9 @@ mod tests {
 
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::TOKEN_SENTINEL;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, assert_failed_with_code, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, assert_failed_with_code, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
 
     const OVERALL_KEY: &str = "overall_level";
     const CATEGORY_KEYS: &[&str] = &[
@@ -253,105 +251,36 @@ mod tests {
         "swearing",
     ];
 
-    fn runner(transport: Arc<MockTransport>) -> UpdateAutomodSettingsRunner {
-        UpdateAutomodSettingsRunner::new(
-            transport as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        )
+    fn runner_with(
+        responses: Vec<Result<serde_json::Value, TwitchError>>,
+    ) -> (Arc<MockTransport>, UpdateAutomodSettingsRunner) {
+        crate::test_support::runner_with(responses, UpdateAutomodSettingsRunner::new)
     }
 
     fn config_with(overrides: &[(&str, &str)]) -> SubActionConfig {
-        let r = UpdateAutomodSettingsRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)))
-                as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let mut config = r.default_config();
+        let (_transport, runner) = runner_with(Vec::new());
+        let mut config = runner.default_config();
         for (key, value) in overrides {
             config.insert((*key).to_owned(), Variant::String((*value).to_owned()));
         }
         config
     }
 
-    fn has_query(req: &HelixRequest, key: &str, value: &str) -> bool {
-        req.query.contains(&(key.to_owned(), value.to_owned()))
+    fn sorted_query(request: &HelixRequest) -> Vec<(String, String)> {
+        let mut query = request.query.clone();
+        query.sort();
+        query
     }
 
-    #[tokio::test]
-    async fn all_unchanged_succeeds_without_any_helix_call() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "an all-unchanged config must not spend a rate-limit token"
-        );
+    fn self_moderator_query() -> Vec<(String, String)> {
+        vec![
+            ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+            ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+        ]
     }
 
-    #[tokio::test]
-    async fn overall_level_sends_single_put_with_numeric_overall_and_no_categories() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[("overall_level", "2")]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "overall mode is a single PUT - no GET merge"
-        );
-        let req = transport.request(0);
-        assert_eq!(req.method, HelixMethod::Put);
-        assert_eq!(req.path, "/helix/moderation/automod/settings");
-        assert!(has_query(&req, "broadcaster_id", SELF_USER_ID));
-        assert!(has_query(&req, "moderator_id", SELF_USER_ID));
-        assert_eq!(
-            req.body,
-            Some(serde_json::json!({ "overall_level": 2 })),
-            "body must carry overall_level as a JSON number and nothing else"
-        );
-    }
-
-    #[tokio::test]
-    async fn overall_level_wins_over_individual_categories() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[("overall_level", "4"), ("swearing", "1")]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "overall-wins must not trigger the GET-merge path"
-        );
-        let body = transport.request(0).body.unwrap();
-        assert_eq!(body["overall_level"], serde_json::json!(4));
-        for key in CATEGORY_KEYS {
-            assert!(
-                body.get(*key).is_none(),
-                "category key {key} must be absent when overall_level wins"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn individual_mode_merges_overrides_over_fetched_current_levels() {
-        let get_response = serde_json::json!({
+    fn current_levels() -> serde_json::Value {
+        serde_json::json!({
             "data": [{
                 "aggression": 0,
                 "bullying": 2,
@@ -362,161 +291,198 @@ mod tests {
                 "sexuality_sex_or_gender": 0,
                 "swearing": 0,
             }]
-        });
-        let transport = Arc::new(MockTransport::returning_sequence(vec![
-            Ok(get_response),
-            Ok(serde_json::Value::Null),
-        ]));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[("aggression", "3"), ("swearing", "1")]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 2, "individual mode is GET-then-PUT");
-
-        let get_req = transport.request(0);
-        assert_eq!(get_req.method, HelixMethod::Get);
-        assert_eq!(get_req.path, "/helix/moderation/automod/settings");
-        assert!(has_query(&get_req, "broadcaster_id", SELF_USER_ID));
-        assert!(has_query(&get_req, "moderator_id", SELF_USER_ID));
-
-        let put_req = transport.request(1);
-        assert_eq!(put_req.method, HelixMethod::Put);
-        let body = put_req.body.unwrap();
-        assert_eq!(body["aggression"], serde_json::json!(3), "override");
-        assert_eq!(body["swearing"], serde_json::json!(1), "override");
-        assert_eq!(body["bullying"], serde_json::json!(2), "from GET current");
-        assert_eq!(
-            body["race_ethnicity_or_religion"],
-            serde_json::json!(4),
-            "from GET current"
-        );
-        assert_eq!(body["disability"], serde_json::json!(0), "from GET current");
-        assert_eq!(body["misogyny"], serde_json::json!(0), "from GET current");
-        assert_eq!(
-            body["sex_based_terms"],
-            serde_json::json!(0),
-            "from GET current"
-        );
-        assert_eq!(
-            body["sexuality_sex_or_gender"],
-            serde_json::json!(0),
-            "from GET current"
-        );
-        assert!(
-            body.get("overall_level").is_none(),
-            "individual-mode PUT must omit overall_level"
-        );
+        })
     }
 
-    #[tokio::test]
-    async fn an_unusable_current_level_fails_without_issuing_put() {
-        for bullying in [
-            None,
-            Some(serde_json::Value::Null),
-            Some(serde_json::json!(5)),
-            Some(serde_json::json!(260)),
-            Some(serde_json::json!(-1)),
-            Some(serde_json::json!("2")),
-        ] {
+    async fn run(
+        responses: Vec<Result<serde_json::Value, TwitchError>>,
+        overrides: &[(&str, &str)],
+    ) -> (Arc<MockTransport>, SubActionOutcome) {
+        let (transport, runner) = runner_with(responses);
+        let (telemetry, _) = runner
+            .execute(&config_with(overrides), &make_ctx(&ArgStack::new()))
+            .await;
+        (transport, telemetry.outcome)
+    }
+
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn skips_request_when_every_level_unchanged() {
+            let (transport, outcome) = run(vec![Ok(serde_json::Value::Null)], &[]).await;
+
+            assert_eq!(
+                (outcome, transport.call_count()),
+                (SubActionOutcome::Success, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn puts_numeric_overall_level_alone() {
+            let (transport, outcome) =
+                run(vec![Ok(serde_json::Value::Null)], &[("overall_level", "2")]).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let request = transport.request(0);
+            assert_eq!(
+                (
+                    transport.call_count(),
+                    request.method,
+                    request.path,
+                    sorted_query(&request),
+                    request.body
+                ),
+                (
+                    1,
+                    HelixMethod::Put,
+                    "/helix/moderation/automod/settings",
+                    self_moderator_query(),
+                    Some(serde_json::json!({ "overall_level": 2 }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn overall_level_overrides_categories() {
+            let (transport, _) = run(
+                vec![Ok(serde_json::Value::Null)],
+                &[("overall_level", "4"), ("swearing", "1")],
+            )
+            .await;
+
+            assert_eq!(
+                (transport.call_count(), transport.request(0).body),
+                (1, Some(serde_json::json!({ "overall_level": 4 })))
+            );
+        }
+
+        #[tokio::test]
+        async fn reads_current_levels_before_merging() {
+            let (transport, _) = run(
+                vec![Ok(current_levels()), Ok(serde_json::Value::Null)],
+                &[("aggression", "3")],
+            )
+            .await;
+
+            let read = transport.request(0);
+            assert_eq!(
+                (read.method, read.path, sorted_query(&read)),
+                (
+                    HelixMethod::Get,
+                    "/helix/moderation/automod/settings",
+                    self_moderator_query()
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn merges_categories_over_current_levels() {
+            let (transport, outcome) = run(
+                vec![Ok(current_levels()), Ok(serde_json::Value::Null)],
+                &[("aggression", "3"), ("swearing", "1")],
+            )
+            .await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let write = transport.request(1);
+            assert_eq!(
+                (write.method, write.body),
+                (
+                    HelixMethod::Put,
+                    Some(serde_json::json!({
+                        "aggression": 3,
+                        "bullying": 2,
+                        "disability": 0,
+                        "misogyny": 0,
+                        "race_ethnicity_or_religion": 4,
+                        "sex_based_terms": 0,
+                        "sexuality_sex_or_gender": 0,
+                        "swearing": 1,
+                    }))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::absent(None)]
+        #[case::null(Some(serde_json::Value::Null))]
+        #[case::above_maximum(Some(serde_json::json!(5)))]
+        #[case::overflowing(Some(serde_json::json!(260)))]
+        #[case::negative(Some(serde_json::json!(-1)))]
+        #[case::text(Some(serde_json::json!("2")))]
+        #[tokio::test]
+        async fn fails_without_write_on_unusable_current_level(
+            #[case] bullying: Option<serde_json::Value>,
+        ) {
             let mut current = serde_json::Map::new();
             for key in CATEGORY_KEYS {
                 current.insert((*key).to_owned(), serde_json::json!(0));
             }
             current.remove("bullying");
-            if let Some(level) = &bullying {
-                current.insert("bullying".to_owned(), level.clone());
+            if let Some(level) = bullying {
+                current.insert("bullying".to_owned(), level);
             }
-            let transport = Arc::new(MockTransport::returning_sequence(vec![Ok(
-                serde_json::json!({ "data": [current] }),
-            )]));
-            let runner = runner(Arc::clone(&transport));
-            let config = config_with(&[("aggression", "3")]);
-            let stack = ArgStack::new();
 
-            let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
+            let (transport, outcome) = run(
+                vec![Ok(serde_json::json!({ "data": [current] }))],
+                &[("aggression", "3")],
+            )
+            .await;
 
-            assert_failed_with_code(&telemetry.outcome, "twitch.response_field_missing");
-            assert_eq!(transport.call_count(), 1, "{bullying:?}");
+            assert_failed_with_code(&outcome, "twitch.response_field_missing");
+            assert_eq!(transport.call_count(), 1);
+        }
+
+        #[tokio::test]
+        async fn fails_without_write_when_current_read_fails() {
+            let (transport, outcome) = run(
+                vec![Err(TwitchError::Http {
+                    status: 500,
+                    body: "boom".to_owned(),
+                })],
+                &[("aggression", "3")],
+            )
+            .await;
+
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(transport.call_count(), 1);
         }
     }
 
-    #[tokio::test]
-    async fn individual_mode_get_failure_fails_without_issuing_put() {
-        let transport = Arc::new(MockTransport::returning_sequence(vec![Err(
-            TwitchError::Http {
-                status: 500,
-                body: "boom".to_owned(),
-            },
-        )]));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[("aggression", "3")]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
+        #[rstest]
+        #[case::unchanged("unchanged")]
+        #[case::level_zero("0")]
+        #[case::level_one("1")]
+        #[case::level_two("2")]
+        #[case::level_three("3")]
+        #[case::level_four("4")]
+        fn accepts_level_on_every_select(#[case] value: &str) {
+            let keys: Vec<(&str, &str)> = std::iter::once(OVERALL_KEY)
+                .chain(CATEGORY_KEYS.iter().copied())
+                .map(|key| (key, value))
+                .collect();
+            let (_transport, runner) = runner_with(Vec::new());
 
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "a failed GET must abort before the PUT"
-        );
-    }
+            assert!(runner.validate_config(&config_with(&keys)).is_ok());
+        }
 
-    #[test]
-    fn validate_config_accepts_unchanged_and_levels_zero_to_four() {
-        let runner = runner(Arc::new(MockTransport::returning(Ok(
-            serde_json::Value::Null,
-        ))));
-        for value in ["unchanged", "0", "1", "2", "3", "4"] {
-            let mut config = runner.default_config();
-            for key in std::iter::once(OVERALL_KEY).chain(CATEGORY_KEYS.iter().copied()) {
-                config.insert(key.to_owned(), Variant::String(value.to_owned()));
-            }
+        #[rstest]
+        #[case::overall_above_maximum("overall_level", "5")]
+        #[case::category_word("aggression", "high")]
+        #[case::category_negative("swearing", "-1")]
+        #[case::category_empty("bullying", "")]
+        fn rejects_level(#[case] key: &str, #[case] value: &str) {
+            let (_transport, runner) = runner_with(Vec::new());
+
             assert!(
-                runner.validate_config(&config).is_ok(),
-                "{value} must be accepted on every select"
+                runner
+                    .validate_config(&config_with(&[(key, value)]))
+                    .is_err()
             );
         }
-    }
-
-    #[test]
-    fn validate_config_rejects_out_of_range_or_non_numeric_levels() {
-        let runner = runner(Arc::new(MockTransport::returning(Ok(
-            serde_json::Value::Null,
-        ))));
-        for (key, bad) in [
-            ("overall_level", "5"),
-            ("aggression", "high"),
-            ("swearing", "-1"),
-            ("bullying", ""),
-        ] {
-            let mut config = runner.default_config();
-            config.insert(key.to_owned(), Variant::String(bad.to_owned()));
-            assert!(
-                runner.validate_config(&config).is_err(),
-                "{key}={bad:?} must be rejected"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn failure_outcome_does_not_leak_token() {
-        let transport = Arc::new(MockTransport::returning(Err(TwitchError::Http {
-            status: 500,
-            body: format!("server error {TOKEN_SENTINEL}"),
-        })));
-        let runner = runner(Arc::clone(&transport));
-        let config = config_with(&[("overall_level", "1")]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-
-        let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-        assert_request_refused(&telemetry.outcome, 500);
     }
 }

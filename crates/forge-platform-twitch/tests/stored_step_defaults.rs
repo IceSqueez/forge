@@ -47,16 +47,10 @@ fn stored_defaults(registry: &SubActionRegistry) -> BTreeMap<String, Value> {
 }
 
 #[test]
-fn every_twitch_step_stores_its_pinned_default_config() {
+fn every_step_stores_pinned_default_config() {
     let expected: BTreeMap<String, Value> = serde_json::from_str(STORED_DEFAULTS).unwrap();
 
     let actual = stored_defaults(&twitch_registry());
 
-    assert_eq!(
-        actual.keys().collect::<Vec<_>>(),
-        expected.keys().collect::<Vec<_>>()
-    );
-    for (id, defaults) in &expected {
-        assert_eq!(&actual[id], defaults, "{id}");
-    }
+    assert_eq!(actual, expected);
 }

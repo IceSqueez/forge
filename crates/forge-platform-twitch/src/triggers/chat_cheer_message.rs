@@ -119,71 +119,60 @@ fn cheered_bits(event: &Event) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, twitch_event};
     use forge_registry::TriggerKindDescriptor;
-
-    fn cheer_config(min_bits: i64, max_bits: i64) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert("min_bits".to_owned(), Variant::Int(min_bits));
-        cfg.insert("max_bits".to_owned(), Variant::Int(max_bits));
-        cfg
-    }
+    use rstest::rstest;
 
     fn chat_event(cheer_bits: Option<i64>) -> Event {
         let mut payload = serde_json::json!({
-            "channel": "streamer",
             "user": { "login": "viewer", "id": "123", "roles": [] },
             "message": "cheer100 hi",
-            "badges": [],
-            "color": "#FF0000"
         });
         if let Some(bits) = cheer_bits {
             payload["cheer"] = serde_json::json!({ "bits": bits });
         }
-        Event::new(EventSource::Twitch, "twitch.channel.chat.message", payload)
+        twitch_event("twitch.channel.chat.message", payload)
     }
 
-    #[test]
-    fn matches_trigger_filters_on_bits_range() {
-        let cases = [
-            ("bits within open range", Some(100), (1, -1), true),
-            ("no cheer object", None, (1, -1), false),
-            ("bits one below min", Some(99), (100, -1), false),
-            ("bits at min boundary", Some(100), (100, -1), true),
-            ("bits at max boundary", Some(500), (1, 500), true),
-            ("bits one above max", Some(501), (1, 500), false),
-            ("max -1 lifts upper bound", Some(1_000_000), (1, -1), true),
-            ("max 0 lifts upper bound", Some(1_000_000), (1, 0), true),
-            ("max 0 still honours min", Some(99), (100, 0), false),
-            ("swapped bounds accept inside", Some(300), (500, 100), true),
-            (
-                "swapped bounds accept the low end",
-                Some(100),
-                (500, 100),
-                true,
-            ),
-            (
-                "swapped bounds accept the high end",
-                Some(500),
-                (500, 100),
-                true,
-            ),
-            ("swapped bounds reject below", Some(99), (500, 100), false),
-            ("swapped bounds reject above", Some(501), (500, 100), false),
-        ];
-        for (name, cheer, (min, max), expected) in cases {
-            let cfg = cheer_config(min, max);
-            assert_eq!(
-                SPEC.matches_trigger(&cfg, &chat_event(cheer)),
-                expected,
-                "case: {name}"
-            );
+    mod matching {
+        use super::*;
+
+        #[rstest]
+        #[case::within_open_range(Some(100), 1, -1, true)]
+        #[case::no_cheer(None, 1, -1, false)]
+        #[case::one_below_min(Some(99), 100, -1, false)]
+        #[case::at_min(Some(100), 100, -1, true)]
+        #[case::at_max(Some(500), 1, 500, true)]
+        #[case::one_above_max(Some(501), 1, 500, false)]
+        #[case::negative_max_lifts_upper_bound(Some(1_000_000), 1, -1, true)]
+        #[case::zero_max_lifts_upper_bound(Some(1_000_000), 1, 0, true)]
+        #[case::zero_max_keeps_min(Some(99), 100, 0, false)]
+        #[case::swapped_bounds_inside(Some(300), 500, 100, true)]
+        #[case::swapped_bounds_low_end(Some(100), 500, 100, true)]
+        #[case::swapped_bounds_high_end(Some(500), 500, 100, true)]
+        #[case::swapped_bounds_below(Some(99), 500, 100, false)]
+        #[case::swapped_bounds_above(Some(501), 500, 100, false)]
+        fn bits_range_admits_cheer_within_bounds(
+            #[case] bits: Option<i64>,
+            #[case] min_bits: i64,
+            #[case] max_bits: i64,
+            #[case] fires: bool,
+        ) {
+            let cfg = config(&[
+                ("min_bits", Variant::Int(min_bits)),
+                ("max_bits", Variant::Int(max_bits)),
+            ]);
+            assert_eq!(SPEC.matches_trigger(&cfg, &chat_event(bits)), fires);
         }
     }
 
-    #[test]
-    fn a_cheer_message_publishes_its_bits_as_the_canonical_bits_amount() {
-        let stack = SPEC.build_arg_stack(&chat_event(Some(250)));
-        assert_eq!(stack.get("bits_amount"), Some(&Variant::Int(250)));
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_bits_as_canonical_bits_amount() {
+            let stack = SPEC.build_arg_stack(&chat_event(Some(250)));
+            assert_eq!(stack.get("bits_amount"), Some(&Variant::Int(250)));
+        }
     }
 }

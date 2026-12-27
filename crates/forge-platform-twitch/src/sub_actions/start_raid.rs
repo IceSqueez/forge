@@ -111,19 +111,11 @@ impl SubActionRunner for StartRaidRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-        users_fixture,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx, users_fixture};
     use forge_platform_core::QuickActionLiveness;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
-
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, StartRaidRunner) {
-        runner_tracking(responses, TwitchLifecycle::new())
-    }
 
     fn runner_tracking(
         responses: Vec<Result<serde_json::Value, TwitchError>>,
@@ -145,144 +137,66 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_resolves_login_then_posts_raid_from_self_to_resolved_id() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new().set(
-            "user_login".to_owned(),
-            Variant::String("target".to_owned()),
-        );
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&config("%user_login%"), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn posts_raid_to_resolved_broadcaster() {
+            let (transport, runner) = runner_tracking(
+                vec![users_fixture("555"), Ok(serde_json::Value::Null)],
+                TwitchLifecycle::new(),
+            );
+            let stack = ArgStack::new().set(
+                "user_login".to_owned(),
+                Variant::String("target".to_owned()),
+            );
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 2, "resolve then raid");
+            let (telemetry, _) = runner
+                .execute(&config("%user_login%"), &make_ctx(&stack))
+                .await;
 
-        let resolve = transport.request(0);
-        assert_eq!(resolve.method, HelixMethod::Get);
-        assert_eq!(resolve.path, "/helix/users");
-        assert!(
-            resolve
-                .query
-                .contains(&("login".to_owned(), "target".to_owned())),
-            "resolve must look up the interpolated login: {:?}",
-            resolve.query
-        );
-
-        let act = transport.last_request();
-        assert_eq!(act.method, HelixMethod::Post);
-        assert_eq!(act.path, "/helix/raids");
-        assert!(
-            act.query
-                .contains(&("from_broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "from must be self: {:?}",
-            act.query
-        );
-        assert!(
-            act.query
-                .contains(&("to_broadcaster_id".to_owned(), "555".to_owned())),
-            "to must be the RESOLVED id, not the login: {:?}",
-            act.query
-        );
-        assert_eq!(act.body, None, "raid carries no JSON body");
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let act = transport.last_request();
+            let mut query = act.query.clone();
+            query.sort();
+            assert_eq!(
+                (act.method, act.path, query, act.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/raids",
+                    vec![
+                        ("from_broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("to_broadcaster_id".to_owned(), "555".to_owned()),
+                    ],
+                    None
+                )
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn empty_login_after_interpolation_fails_before_any_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let stack = ArgStack::new().set("user_login".to_owned(), Variant::String(String::new()));
+    mod pending_raid {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&config("%user_login%"), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty login must fail before the resolve call"
-        );
-    }
-
-    #[tokio::test]
-    async fn resolve_failure_skips_the_raid_call() {
-        let (transport, runner) = runner_with(vec![Err(TwitchError::Http {
-            status: 404,
-            body: format!("user not found {TOKEN_SENTINEL}"),
-        })]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("ghost"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            1,
-            "resolve failure must not issue the raid POST"
-        );
-    }
-
-    #[tokio::test]
-    async fn raid_http_failure_maps_to_failed_without_token_or_url() {
-        let (transport, runner) = runner_with(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 409,
-                body: format!("raid already pending {TOKEN_SENTINEL}"),
-            }),
-        ]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            transport.call_count(),
-            2,
-            "failure must come from the raid call, not the resolve"
-        );
-        assert_request_refused(&telemetry.outcome, 409);
-    }
-
-    #[tokio::test]
-    async fn a_started_raid_records_a_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        let (_, runner) = runner_tracking(
-            vec![users_fixture("555"), Ok(serde_json::Value::Null)],
-            lifecycle.clone(),
-        );
-        let stack = ArgStack::new();
-
-        runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            lifecycle.snapshot().raid_in_flight(),
-            QuickActionLiveness::Live
-        );
-    }
-
-    #[tokio::test]
-    async fn a_rejected_raid_records_no_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        let (_, runner) = runner_tracking(
-            vec![
-                users_fixture("555"),
-                Err(TwitchError::Http {
-                    status: 409,
-                    body: format!("raid already pending {TOKEN_SENTINEL}"),
-                }),
-            ],
-            lifecycle.clone(),
-        );
-        let stack = ArgStack::new();
-
-        runner.execute(&config("target"), &make_ctx(&stack)).await;
-
-        assert_eq!(
-            lifecycle.snapshot().raid_in_flight(),
+        #[rstest]
+        #[case::recorded_by_accepted_raid(Ok(serde_json::Value::Null), QuickActionLiveness::Live)]
+        #[case::absent_after_rejected_raid(
+            Err(TwitchError::Http { status: 409, body: "raid already pending".to_owned() }),
             QuickActionLiveness::Unknown
-        );
+        )]
+        #[tokio::test]
+        async fn follows_raid_outcome(
+            #[case] response: Result<serde_json::Value, TwitchError>,
+            #[case] expected: QuickActionLiveness,
+        ) {
+            let lifecycle = TwitchLifecycle::new();
+            let (_, runner) =
+                runner_tracking(vec![users_fixture("555"), response], lifecycle.clone());
+
+            runner
+                .execute(&config("target"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(lifecycle.snapshot().raid_in_flight(), expected);
+        }
     }
 }

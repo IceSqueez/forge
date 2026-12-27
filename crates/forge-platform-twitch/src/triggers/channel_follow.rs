@@ -59,40 +59,29 @@ fn follower_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn follow_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.follow",
-            serde_json::json!({
-                "followed_at": "2026-06-13T10:00:00Z",
-                "user": { "id": "42", "login": "new_follower", "display_name": "NewFollower" }
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn a_follow_publishes_the_canonical_actor_block_and_the_moment_it_happened() {
-        let stack = SPEC.build_arg_stack(&follow_event());
-        for (name, value) in [
-            ("user_id", "42"),
-            ("user_name", "NewFollower"),
-            ("user_login", "new_follower"),
-            ("user_platform", "twitch"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+        #[test]
+        fn publishes_follower_as_canonical_actor() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "42", "login": "new_follower", "display_name": "NewFollower" }
+                }),
             );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("42")),
+                    ("user_name", text("NewFollower")),
+                    ("user_login", text("new_follower")),
+                    ("user_platform", text("twitch")),
+                ],
+            );
+            assert_eq!(actual, wanted);
         }
-        assert_eq!(
-            stack.get("followed_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
     }
 }

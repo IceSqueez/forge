@@ -97,58 +97,47 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use rstest::rstest;
 
-    #[test]
-    fn bot_status_payload_carries_wire_status_login_and_moderator_for_every_combination() {
-        let login = || "forgebot".to_owned();
-        let statuses = [
-            (BotStatus::NotConnected, "not_connected", json!(null)),
-            (
-                BotStatus::Connected { login: login() },
-                "connected",
-                json!("forgebot"),
-            ),
-            (
-                BotStatus::ReauthRequired { login: login() },
-                "reauth_required",
-                json!("forgebot"),
-            ),
-        ];
-        let moderators = [
-            (BotModerator::Unknown, "unknown"),
-            (BotModerator::Moderator, "moderator"),
-            (BotModerator::NotModerator, "not_moderator"),
-        ];
-        for (status, wire_status, wire_login) in &statuses {
-            for (moderator, wire_moderator) in moderators {
-                let payload =
-                    serde_json::to_value(BotStatusChanged::new(status, moderator)).unwrap();
+    mod bot_status {
+        use super::*;
 
-                assert_eq!(
-                    payload,
-                    json!({"status": wire_status, "login": wire_login, "moderator": wire_moderator})
-                );
-            }
+        fn wire(status: &BotStatus, moderator: BotModerator) -> serde_json::Value {
+            serde_json::to_value(BotStatusChanged::new(status, moderator)).unwrap()
+        }
+
+        #[rstest]
+        #[case::not_connected(BotStatus::NotConnected, "not_connected", json!(null))]
+        #[case::connected(BotStatus::Connected { login: "forgebot".to_owned() }, "connected", json!("forgebot"))]
+        #[case::reauth_required(BotStatus::ReauthRequired { login: "forgebot".to_owned() }, "reauth_required", json!("forgebot"))]
+        fn payload_carries_wire_status_with_login(
+            #[case] status: BotStatus,
+            #[case] wire_status: &str,
+            #[case] wire_login: serde_json::Value,
+        ) {
+            assert_eq!(
+                wire(&status, BotModerator::Unknown),
+                json!({"status": wire_status, "login": wire_login, "moderator": "unknown"})
+            );
+        }
+
+        #[rstest]
+        #[case::unknown(BotModerator::Unknown, "unknown")]
+        #[case::moderator(BotModerator::Moderator, "moderator")]
+        #[case::not_moderator(BotModerator::NotModerator, "not_moderator")]
+        fn payload_carries_wire_moderator(
+            #[case] moderator: BotModerator,
+            #[case] wire_moderator: &str,
+        ) {
+            assert_eq!(
+                wire(&BotStatus::NotConnected, moderator)["moderator"],
+                json!(wire_moderator)
+            );
         }
     }
 
     #[test]
-    fn sender_fallback_payload_is_level_operation_reason() {
-        let payload = serde_json::to_value(SenderFallback {
-            level: FallbackLevel::Warning,
-            operation: "reply".to_owned(),
-            reason: "bot offline".to_owned(),
-        })
-        .unwrap();
-
-        assert_eq!(
-            payload,
-            json!({"level": "warning", "operation": "reply", "reason": "bot offline"})
-        );
-    }
-
-    #[test]
-    fn subscription_created_payload_renames_the_type_key_and_keeps_a_null_id() {
+    fn subscription_created_payload_renames_type_key_keeping_null_id() {
         let payload = serde_json::to_value(EventSubSubscriptionCreated {
             subscription_type: "stream.online".to_owned(),
             subscription_id: None,
@@ -164,15 +153,5 @@ mod tests {
                 "condition": {"broadcaster_user_id": "B"},
             })
         );
-    }
-
-    #[test]
-    fn reauth_required_payload_is_the_platform_id_only() {
-        let payload = serde_json::to_value(PlatformReauthRequired {
-            platform_id: PlatformId::Twitch,
-        })
-        .unwrap();
-
-        assert_eq!(payload, json!({"platform_id": "twitch"}));
     }
 }

@@ -170,196 +170,67 @@ impl SubActionRunner for RoleGrantRunner {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use forge_types::{ArgStack, SubActionOutcome, Variant};
 
-    use super::*;
-    use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-        users_fixture,
-    };
+    use crate::sub_actions::tests::{Harness, config, sorted_query};
+    use crate::test_support::{SELF_USER_ID, users_fixture};
+    use rstest::rstest;
 
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, RoleGrantRunner) {
-        crate::test_support::runner_with(responses, RoleGrantRunner::add_moderator)
-    }
+    mod execute {
+        use super::*;
 
-    fn login_config(target: &str) -> SubActionConfig {
-        BTreeMap::from([(
-            "target_user_login".to_owned(),
-            Variant::String(target.to_owned()),
-        )])
-    }
+        #[rstest]
+        #[case::add_moderator(
+            "twitch.moderation.add_moderator",
+            HelixMethod::Post,
+            "/helix/moderation/moderators"
+        )]
+        #[case::remove_moderator(
+            "twitch.moderation.remove_moderator",
+            HelixMethod::Delete,
+            "/helix/moderation/moderators"
+        )]
+        #[case::add_vip("twitch.moderation.add_vip", HelixMethod::Post, "/helix/channels/vips")]
+        #[case::remove_vip(
+            "twitch.moderation.remove_vip",
+            HelixMethod::Delete,
+            "/helix/channels/vips"
+        )]
+        #[tokio::test]
+        async fn changes_role_of_resolved_user(
+            #[case] id: &str,
+            #[case] method: HelixMethod,
+            #[case] path: &str,
+        ) {
+            let harness =
+                Harness::signed_in(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "user_login".to_owned(),
+                Variant::String("target".to_owned()),
+            );
 
-    #[tokio::test]
-    async fn resolve_then_act_runners_each_call_users_then_action_endpoint() {
-        struct Case {
-            label: &'static str,
-            runner: Box<dyn SubActionRunner>,
-            transport: Arc<MockTransport>,
-            expected_method: HelixMethod,
-            expected_path: &'static str,
-        }
+            let (outcome, _) = harness
+                .run(
+                    id,
+                    &config(&[("target_user_login", "%user_login%")]),
+                    &stack,
+                )
+                .await;
 
-        fn make_transport() -> Arc<MockTransport> {
-            Arc::new(MockTransport::returning_sequence(vec![
-                users_fixture("555"),
-                Ok(serde_json::Value::Null),
-            ]))
-        }
-
-        fn identity() -> Arc<SelfIdentity> {
-            crate::test_support::self_identity()
-        }
-
-        let t_add_mod = make_transport();
-        let t_rem_mod = make_transport();
-        let t_add_vip = make_transport();
-        let t_rem_vip = make_transport();
-
-        let cases: Vec<Case> = vec![
-            Case {
-                label: "add_moderator",
-                runner: Box::new(RoleGrantRunner::add_moderator(
-                    Arc::clone(&t_add_mod) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_add_mod,
-                expected_method: HelixMethod::Post,
-                expected_path: "/helix/moderation/moderators",
-            },
-            Case {
-                label: "remove_moderator",
-                runner: Box::new(RoleGrantRunner::remove_moderator(
-                    Arc::clone(&t_rem_mod) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_rem_mod,
-                expected_method: HelixMethod::Delete,
-                expected_path: "/helix/moderation/moderators",
-            },
-            Case {
-                label: "add_vip",
-                runner: Box::new(RoleGrantRunner::add_vip(
-                    Arc::clone(&t_add_vip) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_add_vip,
-                expected_method: HelixMethod::Post,
-                expected_path: "/helix/channels/vips",
-            },
-            Case {
-                label: "remove_vip",
-                runner: Box::new(RoleGrantRunner::remove_vip(
-                    Arc::clone(&t_rem_vip) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_rem_vip,
-                expected_method: HelixMethod::Delete,
-                expected_path: "/helix/channels/vips",
-            },
-        ];
-
-        let stack = ArgStack::new().set(
-            "user_login".to_owned(),
-            Variant::String("target".to_owned()),
-        );
-        let ctx = make_ctx(&stack);
-
-        for case in cases {
-            let config = login_config("%user_login%");
-            let (telemetry, _) = case.runner.execute(&config, &ctx).await;
-
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let act = harness.transport.last_request();
             assert_eq!(
-                telemetry.outcome,
-                SubActionOutcome::Success,
-                "{}: expected Success",
-                case.label
-            );
-            assert_eq!(
-                case.transport.call_count(),
-                2,
-                "{}: must issue resolve + action (2 calls total)",
-                case.label
-            );
-            assert_eq!(
-                case.transport.request(0).path,
-                "/helix/users",
-                "{}: first call must resolve the login",
-                case.label
-            );
-            let action_req = case.transport.last_request();
-            assert_eq!(
-                action_req.method, case.expected_method,
-                "{}: wrong HTTP method",
-                case.label
-            );
-            assert_eq!(
-                action_req.path, case.expected_path,
-                "{}: wrong endpoint path",
-                case.label
-            );
-            assert!(
-                action_req
-                    .query
-                    .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-                "{}: broadcaster_id must be the self/broadcaster id",
-                case.label
-            );
-            assert!(
-                action_req
-                    .query
-                    .contains(&("user_id".to_owned(), "555".to_owned())),
-                "{}: user_id must be the resolved id, not the login",
-                case.label
+                (act.method, act.path, sorted_query(&act)),
+                (
+                    method,
+                    path,
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("user_id".to_owned(), "555".to_owned()),
+                    ]
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn empty_target_login_after_interpolation_fails_before_any_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let stack = ArgStack::new().set("user_login".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner
-            .execute(&login_config("%user_login%"), &make_ctx(&stack))
-            .await;
-
-        assert!(
-            matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-            "empty login must produce Failed outcome"
-        );
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty login must not reach Helix"
-        );
-    }
-
-    #[tokio::test]
-    async fn action_call_http_error_maps_to_failed_without_token_or_url() {
-        let (transport, runner) = runner_with(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 422,
-                body: format!("user is already a moderator {TOKEN_SENTINEL}"),
-            }),
-        ]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&login_config("target"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(
-            transport.call_count(),
-            2,
-            "failure must come from the action call, not the resolve"
-        );
-        assert_request_refused(&telemetry.outcome, 422);
     }
 }

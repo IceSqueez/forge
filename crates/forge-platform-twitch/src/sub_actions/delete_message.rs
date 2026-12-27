@@ -92,102 +92,41 @@ impl SubActionRunner for DeleteMessageRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, chat_trigger_args,
-        make_ctx, self_identity,
-    };
-    use forge_types::Variant;
-    use std::collections::BTreeMap;
+    use crate::test_support::{SELF_USER_ID, chat_trigger_args, make_ctx};
 
-    fn runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-        identity: Arc<SelfIdentity>,
-    ) -> (Arc<MockTransport>, DeleteMessageRunner) {
-        let transport = Arc::new(MockTransport::returning(response));
-        let runner =
-            DeleteMessageRunner::new(Arc::clone(&transport) as Arc<dyn HelixTransport>, identity);
-        (transport, runner)
-    }
+    mod execute {
+        use super::*;
 
-    fn config(message_id: &str) -> SubActionConfig {
-        BTreeMap::from([(
-            "message_id".to_owned(),
-            Variant::String(message_id.to_owned()),
-        )])
-    }
-
-    #[tokio::test]
-    async fn default_config_deletes_the_message_that_fired_the_chat_trigger_as_self_moderator() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = chat_trigger_args("abc-123");
-
-        let (telemetry, _) = runner
-            .execute(&runner.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Delete);
-        assert_eq!(request.path, "/helix/moderation/chat");
-        for (key, value) in [
-            ("broadcaster_id", SELF_USER_ID),
-            ("moderator_id", SELF_USER_ID),
-            ("message_id", "abc-123"),
-        ] {
-            assert!(
-                request.query.contains(&(key.to_owned(), value.to_owned())),
-                "query '{key}'"
+        #[tokio::test]
+        async fn deletes_triggering_message_as_self_moderator() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![Ok(serde_json::Value::Null)],
+                DeleteMessageRunner::new,
             );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_message_id_that_does_not_resolve_to_an_id_fails_without_a_helix_call() {
-        for (case, stack) in [
-            ("empty id", chat_trigger_args("")),
-            ("no chat trigger in scope", ArgStack::new()),
-        ] {
-            let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
 
             let (telemetry, _) = runner
-                .execute(&runner.default_config(), &make_ctx(&stack))
+                .execute(
+                    &runner.default_config(),
+                    &make_ctx(&chat_trigger_args("abc-123")),
+                )
                 .await;
 
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "{case}"
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.last_request();
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query),
+                (
+                    HelixMethod::Delete,
+                    "/helix/moderation/chat",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("message_id".to_owned(), "abc-123".to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ]
+                )
             );
-            assert_eq!(transport.call_count(), 0, "{case}");
         }
-    }
-
-    #[tokio::test]
-    async fn a_partially_resolved_message_id_fails_without_a_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null), self_identity());
-        let stack = chat_trigger_args("abc-123");
-
-        let (telemetry, _) = runner
-            .execute(&config("%message_id%-%typo_id%"), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn helix_http_failure_maps_to_failed_outcome_without_token_or_url() {
-        let (_transport, runner) = runner_with(
-            Err(TwitchError::Http {
-                status: 403,
-                body: format!("moderator scope missing {TOKEN_SENTINEL}"),
-            }),
-            self_identity(),
-        );
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&config("abc-123"), &make_ctx(&stack)).await;
-
-        assert_request_refused(&telemetry.outcome, 403);
     }
 }

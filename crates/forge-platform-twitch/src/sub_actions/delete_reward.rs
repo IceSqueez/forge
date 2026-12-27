@@ -81,111 +81,47 @@ impl SubActionRunner for DeleteRewardRunner {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use forge_types::{ArgStack, SubActionOutcome, Variant};
 
     use super::*;
-    use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{SELF_USER_ID, make_ctx};
 
-    fn delete_runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, DeleteRewardRunner) {
-        crate::test_support::runner_with(vec![response], DeleteRewardRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    #[tokio::test]
-    async fn delete_issues_bodyless_delete_with_both_query_params() {
-        let (transport, runner) = delete_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw7".to_owned()));
+        #[tokio::test]
+        async fn deletes_interpolated_reward_without_body() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![Ok(serde_json::Value::Null)],
+                DeleteRewardRunner::new,
+            );
+            let stack =
+                ArgStack::new().set("reward.id".to_owned(), Variant::String("rw7".to_owned()));
 
-        let (telemetry, out) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
+            let (telemetry, out) = runner
+                .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "delete_reward never pushes an ArgStack");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Delete);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request.query.contains(&("id".to_owned(), "rw7".to_owned())),
-            "id must be the interpolated reward_id: {:?}",
-            request.query
-        );
-        assert_eq!(request.body, None, "DELETE custom_rewards carries no body");
-    }
-
-    #[tokio::test]
-    async fn empty_reward_id_fails_without_helix_call() {
-        let (transport, runner) = delete_runner_with(Ok(serde_json::Value::Null));
-        let cfg = BTreeMap::from([("reward_id".to_owned(), Variant::String(String::new()))]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&ArgStack::new())).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty reward_id must short-circuit before DELETE"
-        );
-    }
-
-    #[tokio::test]
-    async fn validate_config_requires_a_non_blank_reward_id_and_defaults_a_missing_one() {
-        let (_transport, runner) = delete_runner_with(Ok(serde_json::Value::Null));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("present non-empty", REWARD_CONFIG.default_config(), true),
-            (
-                "empty string",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String(String::new()))]),
-                false,
-            ),
-            (
-                "missing key reads the declared template",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "whitespace only",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String("  ".to_owned()))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (telemetry.outcome, out.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Delete,
+                    "/helix/channel_points/custom_rewards",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("id".to_owned(), "rw7".to_owned()),
+                    ],
+                    None
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = delete_runner_with(Err(TwitchError::Http {
-            status: 404,
-            body: format!("not found {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw7".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 404);
     }
 }

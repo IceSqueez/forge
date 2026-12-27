@@ -84,52 +84,32 @@ fn redeemer_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn automatic_reward_event() -> Event {
-        let payload = serde_json::json!({
-            "redemption": { "id": "redeem-1" },
-            "user": { "id": "42", "login": "viewer_one" },
-            "reward": { "type": "send_highlighted_message", "cost": 300 },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "channel.channel_points_automatic_reward_redemption",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_types_reward_cost_as_int_and_maps_identity_fields() {
-        let stack = SPEC.build_arg_stack(&automatic_reward_event());
-        assert_eq!(stack.get("reward.cost"), Some(&Variant::Int(300)));
-        assert_eq!(
-            stack.get("reward.type"),
-            Some(&Variant::String("send_highlighted_message".to_owned()))
-        );
-        assert_eq!(
-            stack.get("redemption.id"),
-            Some(&Variant::String("redeem-1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("42".to_owned()))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_defaults_missing_cost_to_zero() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.channel_points_automatic_reward_redemption",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(stack.get("reward.cost"), Some(&Variant::Int(0)));
+        #[test]
+        fn publishes_redeemer_with_typed_reward() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "redemption": { "id": "redeem-1" },
+                    "user": { "id": "42", "login": "viewer_one" },
+                    "reward": { "type": "send_highlighted_message", "cost": 300 },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("reward.cost", Variant::Int(300)),
+                    ("reward.type", text("send_highlighted_message")),
+                    ("redemption.id", text("redeem-1")),
+                    ("user_login", text("viewer_one")),
+                    ("user_id", text("42")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

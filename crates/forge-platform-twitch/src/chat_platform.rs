@@ -299,153 +299,199 @@ mod tests {
         platform
     }
 
-    #[tokio::test]
-    async fn raid_sized_burst_published_before_the_first_read_arrives_whole_and_in_order() {
-        const RAID_BURST: usize = 1000;
-        let platform = platform_over(&Arc::new(MockTransport::returning(users_fixture("555"))));
-        let mut events = platform.events();
-        let publisher = platform.publisher();
+    fn whisper_transport() -> Arc<MockTransport> {
+        Arc::new(MockTransport::returning_sequence(vec![
+            users_fixture("555"),
+            Ok(serde_json::Value::Null),
+        ]))
+    }
 
-        for index in 0..RAID_BURST {
-            publisher.publish(forge_events::Event::new(
-                forge_events::EventSource::Twitch,
-                "twitch.channel.chat.message",
-                serde_json::json!({ "index": index }),
-            ));
-        }
+    mod events {
+        use super::*;
 
-        for index in 0..RAID_BURST {
-            let event = events.recv().await.unwrap();
-            assert_eq!(event.payload["index"], index);
+        #[tokio::test]
+        async fn delivers_raid_sized_burst_published_before_first_read_in_order() {
+            const RAID_BURST: usize = 1000;
+            let platform = platform_over(&Arc::new(MockTransport::returning(users_fixture("555"))));
+            let mut events = platform.events();
+            let publisher = platform.publisher();
+
+            for index in 0..RAID_BURST {
+                publisher.publish(forge_events::Event::new(
+                    forge_events::EventSource::Twitch,
+                    "twitch.channel.chat.message",
+                    serde_json::json!({ "index": index }),
+                ));
+            }
+
+            let mut received = Vec::with_capacity(RAID_BURST);
+            for _ in 0..RAID_BURST {
+                received.push(events.recv().await.unwrap().payload["index"].clone());
+            }
+            let expected: Vec<serde_json::Value> = (0..RAID_BURST)
+                .map(|index| serde_json::json!(index))
+                .collect();
+            assert_eq!(received, expected);
         }
     }
 
-    #[tokio::test]
-    async fn send_whisper_posts_only_a_helix_whisper_from_the_signed_in_user() {
-        let transport = Arc::new(MockTransport::returning_sequence(vec![
-            users_fixture("555"),
-            Ok(serde_json::Value::Null),
-        ]));
-        let platform = platform_over(&transport);
+    mod send_whisper {
+        use super::*;
 
-        platform.send_whisper("viewer", "psst").await.unwrap();
+        #[tokio::test]
+        async fn posts_helix_whisper_from_signed_in_user() {
+            let transport = whisper_transport();
+            let platform = platform_over(&transport);
 
-        let whisper = transport.last_request();
-        assert_eq!(whisper.path, "/helix/whispers");
-        assert!(
-            whisper
-                .query
-                .contains(&("from_user_id".to_owned(), SELF_USER_ID.to_owned())),
-            "got {:?}",
-            whisper.query
-        );
-        for index in 0..transport.call_count() {
-            assert_ne!(
-                transport.request(index).path,
-                "/helix/chat/messages",
-                "a whisper must never reach public chat"
+            platform.send_whisper("viewer", "psst").await.unwrap();
+
+            let whisper = transport.last_request();
+            assert_eq!(
+                (
+                    whisper.path,
+                    whisper
+                        .query
+                        .contains(&("from_user_id".to_owned(), SELF_USER_ID.to_owned()))
+                ),
+                ("/helix/whispers", true),
+                "got {:?}",
+                whisper.query
+            );
+        }
+
+        #[tokio::test]
+        async fn never_reaches_public_chat() {
+            let transport = whisper_transport();
+            let platform = platform_over(&transport);
+
+            platform.send_whisper("viewer", "psst").await.unwrap();
+
+            let paths: Vec<&str> = (0..transport.call_count())
+                .map(|index| transport.request(index).path)
+                .collect();
+            assert!(!paths.contains(&"/helix/chat/messages"), "got {paths:?}");
+        }
+
+        #[tokio::test]
+        async fn empty_recipient_maps_to_refused_platform_error() {
+            let transport = Arc::new(MockTransport::returning(users_fixture("555")));
+            let platform = platform_over(&transport);
+
+            let err = platform.send_whisper("", "psst").await.unwrap_err();
+
+            assert!(
+                matches!(err.cause(), PlatformError::Refused { reason } if reason.contains("recipient")),
+                "got {err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn empty_recipient_makes_no_helix_call() {
+            let transport = Arc::new(MockTransport::returning(users_fixture("555")));
+            let platform = platform_over(&transport);
+
+            platform.send_whisper("", "psst").await.unwrap_err();
+
+            assert_eq!(transport.call_count(), 0);
+        }
+
+        async fn helix_failure_text() -> String {
+            let transport = Arc::new(MockTransport::returning_sequence(vec![
+                users_fixture("555"),
+                Err(TwitchError::Http {
+                    status: 403,
+                    body: "missing user:manage:whispers".to_owned(),
+                }),
+            ]));
+            let platform = platform_over(&transport);
+            platform
+                .send_whisper("viewer", "psst")
+                .await
+                .unwrap_err()
+                .to_string()
+        }
+
+        #[tokio::test]
+        async fn helix_failure_surfaces_status() {
+            let text = helix_failure_text().await;
+
+            assert!(text.contains("403"), "{text}");
+        }
+
+        #[tokio::test]
+        async fn helix_failure_never_carries_token_or_url() {
+            let text = helix_failure_text().await;
+
+            assert!(
+                !text.contains(TOKEN_SENTINEL) && !text.contains("api.twitch.tv"),
+                "{text}"
             );
         }
     }
 
-    #[tokio::test]
-    async fn rejected_whisper_maps_to_a_refused_platform_error_without_a_helix_call() {
-        let transport = Arc::new(MockTransport::returning(users_fixture("555")));
-        let platform = platform_over(&transport);
+    mod send_reply {
+        use super::*;
 
-        let err = platform.send_whisper("", "psst").await.unwrap_err();
+        #[tokio::test]
+        async fn posts_parent_id_to_helix_chat() {
+            let transport = Arc::new(MockTransport::returning(Ok(serde_json::json!({
+                "data": [{ "message_id": "sent-1", "is_sent": true }]
+            }))));
+            let platform = platform_over(&transport);
 
-        assert!(
-            matches!(err.cause(), PlatformError::Refused { reason } if reason.contains("recipient")),
-            "got {err:?}"
-        );
-        assert_eq!(transport.call_count(), 0);
-    }
+            platform
+                .send_reply("twitch", "parent-7", "hello")
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn helix_whisper_failure_surfaces_status_without_token_or_url() {
-        let transport = Arc::new(MockTransport::returning_sequence(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 403,
-                body: "missing user:manage:whispers".to_owned(),
-            }),
-        ]));
-        let platform = platform_over(&transport);
-
-        let text = platform
-            .send_whisper("viewer", "psst")
-            .await
-            .unwrap_err()
-            .to_string();
-
-        assert!(text.contains("403"), "status must surface: {text}");
-        assert!(!text.contains(TOKEN_SENTINEL), "token leaked: {text}");
-        assert!(!text.contains("api.twitch.tv"), "URL leaked: {text}");
-    }
-
-    #[tokio::test]
-    async fn send_reply_posts_the_parent_id_to_helix_chat() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::json!({
-            "data": [{ "message_id": "sent-1", "is_sent": true }]
-        }))));
-        let platform = platform_over(&transport);
-
-        platform
-            .send_reply("twitch", "parent-7", "hello")
-            .await
-            .unwrap();
-
-        let request = transport.last_request();
-        assert_eq!(request.path, "/helix/chat/messages");
-        assert_eq!(request.body.unwrap()["reply_parent_message_id"], "parent-7");
-    }
-
-    #[test]
-    fn dropped_send_surfaces_code_and_message_in_the_platform_error() {
-        let err = TwitchError::MessageDropped {
-            code: "channel_settings".to_owned(),
-            message: "Followers-only mode is on.".to_owned(),
+            let request = transport.last_request();
+            assert_eq!(
+                (
+                    request.path,
+                    request.body.unwrap()["reply_parent_message_id"].clone()
+                ),
+                ("/helix/chat/messages", serde_json::json!("parent-7"))
+            );
         }
-        .into_platform_error();
-
-        assert!(
-            matches!(
-                &err,
-                PlatformError::Refused { reason }
-                    if reason == "channel_settings: Followers-only mode is on."
-            ),
-            "got {err:?}"
-        );
     }
 
-    #[test]
-    fn bot_send_failures_map_to_platform_errors_that_keep_their_cause() {
+    mod into_platform_error {
+        use rstest::rstest;
+
+        use super::*;
         use crate::bot_account::BotUnavailable;
 
-        type Expectation = fn(&PlatformError) -> bool;
-        let cases: [(TwitchError, Expectation); 4] = [
-            (
-                TwitchError::BotNotConnected(BotUnavailable::NotConnected),
-                |e| matches!(e, PlatformError::Auth { reason } if reason.starts_with("bot not connected")),
-            ),
-            (
-                TwitchError::BotPhoneUnverified,
-                |e| matches!(e, PlatformError::Refused { reason } if reason.contains("verified phone")),
-            ),
-            (
-                TwitchError::MessageForbidden("banned".to_owned()),
-                |e| matches!(e, PlatformError::Http { status: 403, body } if body == "banned"),
-            ),
-            (TwitchError::RateLimited, |e| {
-                matches!(e, PlatformError::RateLimitExhausted)
-            }),
-        ];
-
-        for (failure, expected) in cases {
-            let label = failure.to_string();
+        #[rstest]
+        #[case::dropped_send(
+            TwitchError::MessageDropped {
+                code: "channel_settings".to_owned(),
+                message: "Followers-only mode is on.".to_owned(),
+            },
+            |e: &PlatformError| matches!(e, PlatformError::Refused { reason } if reason == "channel_settings: Followers-only mode is on.")
+        )]
+        #[case::bot_not_connected(
+            TwitchError::BotNotConnected(BotUnavailable::NotConnected),
+            |e: &PlatformError| matches!(e, PlatformError::Auth { reason } if reason.starts_with("bot not connected"))
+        )]
+        #[case::bot_phone_unverified(
+            TwitchError::BotPhoneUnverified,
+            |e: &PlatformError| matches!(e, PlatformError::Refused { reason } if reason.contains("verified phone"))
+        )]
+        #[case::message_forbidden(
+            TwitchError::MessageForbidden("banned".to_owned()),
+            |e: &PlatformError| matches!(e, PlatformError::Http { status: 403, body } if body == "banned")
+        )]
+        #[case::rate_limited(
+            TwitchError::RateLimited,
+            |e: &PlatformError| matches!(e, PlatformError::RateLimitExhausted)
+        )]
+        fn keeps_send_failure_cause(
+            #[case] failure: TwitchError,
+            #[case] expected: impl Fn(&PlatformError) -> bool,
+        ) {
             let mapped = failure.into_platform_error();
-            assert!(expected(&mapped), "{label} mapped to {mapped:?}");
+
+            assert!(expected(&mapped), "got {mapped:?}");
         }
     }
 
@@ -493,40 +539,36 @@ mod tests {
             .map(|failed| failed.delivery)
     }
 
-    #[tokio::test]
-    async fn the_reply_step_and_a_routed_reply_classify_the_same_answer_alike() {
+    fn chat_entry(fields: serde_json::Value) -> wiremock::ResponseTemplate {
+        wiremock::ResponseTemplate::new(reqwest::StatusCode::OK)
+            .set_body_json(serde_json::json!({ "data": [fields] }))
+    }
+
+    fn dropped_chat(code: &str) -> wiremock::ResponseTemplate {
+        chat_entry(serde_json::json!({
+            "message_id": "",
+            "is_sent": false,
+            "drop_reason": { "code": code, "message": "dropped" }
+        }))
+    }
+
+    mod reply_delivery {
         use reqwest::StatusCode;
+        use rstest::rstest;
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
-        let entry = |fields: serde_json::Value| {
-            ResponseTemplate::new(StatusCode::OK)
-                .set_body_json(serde_json::json!({ "data": [fields] }))
-        };
-        let dropped = |code: &str| {
-            entry(serde_json::json!({
-                "message_id": "",
-                "is_sent": false,
-                "drop_reason": { "code": code, "message": "dropped" }
-            }))
-        };
-        for (label, answer) in [
-            (
-                "sent",
-                entry(serde_json::json!({ "message_id": "m-1", "is_sent": true })),
-            ),
-            ("dropped", dropped("msg_duplicate")),
-            ("held for review", dropped("automod_held")),
-            ("no flag", entry(serde_json::json!({ "message_id": "m-1" }))),
-            (
-                "bad request",
-                ResponseTemplate::new(StatusCode::BAD_REQUEST),
-            ),
-            (
-                "server error",
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE),
-            ),
-        ] {
+        use super::*;
+
+        #[rstest]
+        #[case::sent(chat_entry(serde_json::json!({ "message_id": "m-1", "is_sent": true })))]
+        #[case::dropped(dropped_chat("msg_duplicate"))]
+        #[case::held_for_review(dropped_chat("automod_held"))]
+        #[case::sent_flag_absent(chat_entry(serde_json::json!({ "message_id": "m-1" })))]
+        #[case::bad_request(ResponseTemplate::new(StatusCode::BAD_REQUEST))]
+        #[case::server_error(ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE))]
+        #[tokio::test]
+        async fn step_classifies_answer_like_routed_reply(#[case] answer: ResponseTemplate) {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .respond_with(answer)
@@ -548,7 +590,7 @@ mod tests {
                 .map(|failure| failure.delivery());
             let stepped = reply_step_delivery(transport).await;
 
-            assert_eq!(routed, stepped, "{label}");
+            assert_eq!(routed, stepped);
         }
     }
 }

@@ -185,207 +185,237 @@ mod tests {
         ledger.reserve_shoutout(target_keys).err()
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn committed_announcements_are_spaced_exactly_by_the_interval() {
-        let ledger = CadenceLedger::default();
-
-        let first = ledger.reserve_announcement();
-        let first_wait = first.wait();
-        first.commit();
-        let second = ledger.reserve_announcement();
-        let second_wait = second.wait();
-        second.commit();
-        tokio::time::advance(SECOND).await;
-        let third_wait = ledger.reserve_announcement().wait();
-
-        assert_eq!(first_wait, Duration::ZERO);
-        assert_eq!(second_wait, ANNOUNCEMENT_INTERVAL);
-        assert_eq!(third_wait, 2 * ANNOUNCEMENT_INTERVAL - SECOND);
+    fn shoutout_reservation<'a>(
+        ledger: &'a CadenceLedger,
+        target_keys: &[&str],
+    ) -> ShoutoutReservation<'a> {
+        match ledger.reserve_shoutout(target_keys) {
+            Ok(reservation) => reservation,
+            Err(remaining) => panic!("expected a free slot, {remaining:?} left"),
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_announcement_after_the_interval_has_passed_goes_out_at_once() {
-        let ledger = CadenceLedger::default();
-        ledger.reserve_announcement().commit();
+    mod announcements {
+        use rstest::rstest;
 
-        tokio::time::advance(ANNOUNCEMENT_INTERVAL).await;
+        use super::*;
 
-        assert_eq!(ledger.reserve_announcement().wait(), Duration::ZERO);
+        #[tokio::test(start_paused = true)]
+        async fn committed_sends_are_spaced_by_interval() {
+            let ledger = CadenceLedger::default();
+
+            let first = ledger.reserve_announcement();
+            let first_wait = first.wait();
+            first.commit();
+            let second = ledger.reserve_announcement();
+            let second_wait = second.wait();
+            second.commit();
+            tokio::time::advance(SECOND).await;
+            let third_wait = ledger.reserve_announcement().wait();
+
+            assert_eq!(
+                (first_wait, second_wait, third_wait),
+                (
+                    Duration::ZERO,
+                    ANNOUNCEMENT_INTERVAL,
+                    2 * ANNOUNCEMENT_INTERVAL - SECOND
+                )
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn goes_out_at_once_after_interval() {
+            let ledger = CadenceLedger::default();
+            ledger.reserve_announcement().commit();
+
+            tokio::time::advance(ANNOUNCEMENT_INTERVAL).await;
+
+            assert_eq!(ledger.reserve_announcement().wait(), Duration::ZERO);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn held_reservation_queues_next_one() {
+            let ledger = CadenceLedger::default();
+            let _held = ledger.reserve_announcement();
+
+            assert_eq!(ledger.reserve_announcement().wait(), ANNOUNCEMENT_INTERVAL);
+        }
+
+        #[rstest]
+        #[case::one_dropped_from_empty_queue(false, 1, Duration::ZERO)]
+        #[case::two_dropped_from_empty_queue(false, 2, Duration::ZERO)]
+        #[case::one_dropped_after_commit(true, 1, ANNOUNCEMENT_INTERVAL)]
+        #[case::two_dropped_after_commit(true, 2, ANNOUNCEMENT_INTERVAL)]
+        #[tokio::test(start_paused = true)]
+        async fn dropped_reservations_return_their_slots(
+            #[case] committed_before: bool,
+            #[case] dropped: usize,
+            #[case] expected: Duration,
+        ) {
+            let ledger = CadenceLedger::default();
+            if committed_before {
+                ledger.reserve_announcement().commit();
+            }
+            let held: Vec<_> = (0..dropped)
+                .map(|_| ledger.reserve_announcement())
+                .collect();
+
+            drop(held);
+
+            assert_eq!(ledger.reserve_announcement().wait(), expected);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn dropping_earlier_keeps_later_wait() {
+            let ledger = CadenceLedger::default();
+            ledger.reserve_announcement().commit();
+            let earlier = ledger.reserve_announcement();
+            let later = ledger.reserve_announcement();
+
+            drop(earlier);
+
+            assert_eq!(later.wait(), 2 * ANNOUNCEMENT_INTERVAL);
+        }
+
+        #[rstest]
+        #[case::later_held(false)]
+        #[case::later_committed(true)]
+        #[tokio::test(start_paused = true)]
+        async fn dropping_earlier_keeps_later_slot(#[case] commit_later: bool) {
+            let ledger = CadenceLedger::default();
+            ledger.reserve_announcement().commit();
+            let earlier = ledger.reserve_announcement();
+            let later = ledger.reserve_announcement();
+            drop(earlier);
+            let _held = if commit_later {
+                later.commit();
+                None
+            } else {
+                Some(later)
+            };
+
+            assert_eq!(
+                ledger.reserve_announcement().wait(),
+                3 * ANNOUNCEMENT_INTERVAL
+            );
+        }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_uncommitted_reservation_gives_its_slot_back() {
-        let ledger = CadenceLedger::default();
-        drop(ledger.reserve_announcement());
-        let after_first_released = ledger.reserve_announcement();
-        let after_first_released_wait = after_first_released.wait();
-        after_first_released.commit();
+    mod shoutouts {
+        use rstest::rstest;
 
-        drop(ledger.reserve_announcement());
-        let after_second_released = ledger.reserve_announcement().wait();
+        use super::*;
 
-        assert_eq!(after_first_released_wait, Duration::ZERO);
-        assert_eq!(after_second_released, ANNOUNCEMENT_INTERVAL);
-    }
+        #[tokio::test(start_paused = true)]
+        async fn channel_cooldown_blocks_other_targets() {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["id:1"]);
 
-    #[tokio::test(start_paused = true)]
-    async fn releasing_an_earlier_reservation_never_frees_a_later_ones_slot() {
-        let ledger = CadenceLedger::default();
-        ledger.reserve_announcement().commit();
-        let earlier = ledger.reserve_announcement();
-        let later = ledger.reserve_announcement();
+            let at_start = shoutout_cooldown(&ledger, &["id:2"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL - SECOND).await;
+            let one_second_left = shoutout_cooldown(&ledger, &["id:2"]);
 
-        drop(earlier);
-        let next_wait = ledger.reserve_announcement().wait();
+            assert_eq!(
+                (at_start, one_second_left),
+                (Some(SHOUTOUT_CHANNEL_INTERVAL), Some(SECOND))
+            );
+        }
 
-        assert_eq!(later.wait(), 2 * ANNOUNCEMENT_INTERVAL);
-        assert_eq!(next_wait, 3 * ANNOUNCEMENT_INTERVAL);
-    }
+        #[tokio::test(start_paused = true)]
+        async fn target_cooldown_blocks_same_target() {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["id:1"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL + SECOND).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn the_channel_cooldown_blocks_every_target_for_two_minutes() {
-        let ledger = CadenceLedger::default();
-        record_shoutout(&ledger, &["id:1"]);
+            assert_eq!(
+                shoutout_cooldown(&ledger, &["id:1"]),
+                Some(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL - SECOND)
+            );
+        }
 
-        let at_start = shoutout_cooldown(&ledger, &["id:2"]);
-        tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL - SECOND).await;
-        let one_second_left = shoutout_cooldown(&ledger, &["id:2"]);
-        tokio::time::advance(2 * SECOND).await;
-        let after_window = shoutout_cooldown(&ledger, &["id:2"]);
+        #[rstest]
+        #[case::channel(SHOUTOUT_CHANNEL_INTERVAL, "id:2")]
+        #[case::target(SHOUTOUT_TARGET_INTERVAL, "id:1")]
+        #[tokio::test(start_paused = true)]
+        async fn cooldown_ends_exactly_at_window(#[case] window: Duration, #[case] key: &str) {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["id:1"]);
 
-        assert_eq!(at_start, Some(SHOUTOUT_CHANNEL_INTERVAL));
-        assert_eq!(one_second_left, Some(SECOND));
-        assert_eq!(after_window, None);
-    }
+            tokio::time::advance(window).await;
 
-    #[tokio::test(start_paused = true)]
-    async fn the_target_cooldown_blocks_the_same_target_for_an_hour() {
-        let ledger = CadenceLedger::default();
-        record_shoutout(&ledger, &["id:1"]);
-        tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL + SECOND).await;
+            assert_eq!(shoutout_cooldown(&ledger, &[key]), None);
+        }
 
-        let same_target = shoutout_cooldown(&ledger, &["id:1"]);
-        tokio::time::advance(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL).await;
-        let after_window = shoutout_cooldown(&ledger, &["id:1"]);
+        #[rstest]
+        #[case::login("login:target")]
+        #[case::id("id:555")]
+        #[tokio::test(start_paused = true)]
+        async fn any_recorded_key_blocks_target(#[case] key: &str) {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["login:target", "id:555"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL + SECOND).await;
 
-        assert_eq!(
-            same_target,
-            Some(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL - SECOND)
-        );
-        assert_eq!(after_window, None);
-    }
+            assert!(shoutout_cooldown(&ledger, &[key]).is_some());
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn every_recorded_key_of_a_target_blocks_it() {
-        let ledger = CadenceLedger::default();
-        record_shoutout(&ledger, &["login:target", "id:555"]);
-        tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL + SECOND).await;
+        #[tokio::test(start_paused = true)]
+        async fn unrelated_target_is_free_after_channel_window() {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["login:target", "id:555"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL + SECOND).await;
 
-        assert!(shoutout_cooldown(&ledger, &["login:target"]).is_some());
-        assert!(shoutout_cooldown(&ledger, &["id:555"]).is_some());
-        assert!(shoutout_cooldown(&ledger, &["id:777", "login:other"]).is_none());
-    }
+            assert_eq!(shoutout_cooldown(&ledger, &["id:777", "login:other"]), None);
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn cancelling_every_queued_announcement_frees_the_queue_entirely() {
-        let ledger = CadenceLedger::default();
-        let second = ledger.reserve_announcement();
-        let third = ledger.reserve_announcement();
-        let third_wait = third.wait();
+        #[tokio::test(start_paused = true)]
+        async fn held_reservation_blocks_concurrent_shoutout() {
+            let ledger = CadenceLedger::default();
+            let _held = shoutout_reservation(&ledger, &["id:1"]);
 
-        drop(second);
-        drop(third);
-        let next_wait = ledger.reserve_announcement().wait();
+            assert_eq!(
+                shoutout_cooldown(&ledger, &["id:2"]),
+                Some(SHOUTOUT_CHANNEL_INTERVAL)
+            );
+        }
 
-        assert_eq!(third_wait, ANNOUNCEMENT_INTERVAL);
-        assert_eq!(next_wait, Duration::ZERO);
-    }
+        #[tokio::test(start_paused = true)]
+        async fn dropped_reservation_releases_every_key_it_took() {
+            let ledger = CadenceLedger::default();
+            let mut reservation = shoutout_reservation(&ledger, &["login:target"]);
+            assert_eq!(reservation.extend(&["id:555"]), Ok(()));
 
-    #[tokio::test(start_paused = true)]
-    async fn cancelled_reservations_leave_only_the_committed_send_to_space_from() {
-        let ledger = CadenceLedger::default();
-        ledger.reserve_announcement().commit();
-        drop(ledger.reserve_announcement());
-        drop(ledger.reserve_announcement());
+            drop(reservation);
 
-        let next_wait = ledger.reserve_announcement().wait();
+            assert_eq!(
+                shoutout_cooldown(&ledger, &["login:target", "id:555"]),
+                None
+            );
+        }
 
-        assert_eq!(next_wait, ANNOUNCEMENT_INTERVAL);
-    }
+        #[tokio::test(start_paused = true)]
+        async fn refused_extension_reports_target_cooldown() {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["id:1"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL).await;
+            let mut reservation = shoutout_reservation(&ledger, &["login:alias"]);
 
-    #[tokio::test(start_paused = true)]
-    async fn a_later_reservation_committed_after_an_earlier_cancel_spaces_the_next_from_itself() {
-        let ledger = CadenceLedger::default();
-        ledger.reserve_announcement().commit();
-        let earlier = ledger.reserve_announcement();
-        let later = ledger.reserve_announcement();
-        drop(earlier);
+            assert_eq!(
+                reservation.extend(&["id:1"]),
+                Err(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL)
+            );
+        }
 
-        later.commit();
-        let next_wait = ledger.reserve_announcement().wait();
+        #[tokio::test(start_paused = true)]
+        async fn refused_extension_releases_channel_on_drop() {
+            let ledger = CadenceLedger::default();
+            record_shoutout(&ledger, &["id:1"]);
+            tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL).await;
+            let mut reservation = shoutout_reservation(&ledger, &["login:alias"]);
+            let _refused = reservation.extend(&["id:1"]);
 
-        assert_eq!(next_wait, 3 * ANNOUNCEMENT_INTERVAL);
-    }
+            drop(reservation);
 
-    #[tokio::test(start_paused = true)]
-    async fn shoutout_cooldowns_end_exactly_at_their_window() {
-        let ledger = CadenceLedger::default();
-        record_shoutout(&ledger, &["id:1"]);
-
-        tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL).await;
-        let channel_at_boundary = shoutout_cooldown(&ledger, &["id:2"]);
-        tokio::time::advance(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL).await;
-        let target_at_boundary = shoutout_cooldown(&ledger, &["id:1"]);
-
-        assert_eq!(channel_at_boundary, None);
-        assert_eq!(target_at_boundary, None);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_held_reservation_blocks_a_concurrent_shoutout() {
-        let ledger = CadenceLedger::default();
-        let Ok(_held) = ledger.reserve_shoutout(&["id:1"]) else {
-            panic!("the first reservation must find the channel free");
-        };
-
-        assert_eq!(
-            shoutout_cooldown(&ledger, &["id:2"]),
-            Some(SHOUTOUT_CHANNEL_INTERVAL)
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_dropped_reservation_gives_back_every_key_it_took() {
-        let ledger = CadenceLedger::default();
-        let Ok(mut reservation) = ledger.reserve_shoutout(&["login:target"]) else {
-            panic!("the first reservation must find the channel free");
-        };
-        assert_eq!(reservation.extend(&["id:555"]), Ok(()));
-
-        drop(reservation);
-
-        assert_eq!(
-            shoutout_cooldown(&ledger, &["login:target", "id:555"]),
-            None
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_refused_extension_releases_the_channel_once_the_reservation_drops() {
-        let ledger = CadenceLedger::default();
-        record_shoutout(&ledger, &["id:1"]);
-        tokio::time::advance(SHOUTOUT_CHANNEL_INTERVAL).await;
-        let Ok(mut reservation) = ledger.reserve_shoutout(&["login:alias"]) else {
-            panic!("the channel window has passed");
-        };
-
-        let extended = reservation.extend(&["id:1"]);
-        drop(reservation);
-
-        assert_eq!(
-            extended,
-            Err(SHOUTOUT_TARGET_INTERVAL - SHOUTOUT_CHANNEL_INTERVAL)
-        );
-        assert_eq!(shoutout_cooldown(&ledger, &["id:2"]), None);
+            assert_eq!(shoutout_cooldown(&ledger, &["id:2"]), None);
+        }
     }
 }

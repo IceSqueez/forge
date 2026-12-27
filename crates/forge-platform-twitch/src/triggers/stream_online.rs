@@ -51,44 +51,30 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn online_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "stream.online",
-            serde_json::json!({
-                "stream": { "id": "stream-1", "type": "live", "started_at": "2026-06-13T09:00:00Z" },
-                "broadcaster": { "id": "100", "login": "host_chan" }
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_stream_and_broadcaster_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&online_event());
-        assert_eq!(
-            stack.get("stream_id"),
-            Some(&Variant::String("stream-1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("stream_type"),
-            Some(&Variant::String("live".to_owned()))
-        );
-        assert_eq!(
-            stack.get("started_at"),
-            Some(&instant("2026-06-13T09:00:00Z"))
-        );
-        assert_eq!(
-            stack.get("broadcaster_login"),
-            Some(&Variant::String("host_chan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("broadcaster_id"),
-            Some(&Variant::String("100".to_owned()))
-        );
+        #[test]
+        fn publishes_stream_with_broadcaster() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "stream": { "id": "stream-1", "type": "live" },
+                    "broadcaster": { "id": "100", "login": "host_chan" }
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("stream_id", text("stream-1")),
+                    ("stream_type", text("live")),
+                    ("broadcaster_login", text("host_chan")),
+                    ("broadcaster_id", text("100")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

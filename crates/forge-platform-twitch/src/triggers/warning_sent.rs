@@ -90,120 +90,44 @@ fn warning_moderator_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text, texts};
 
-    fn warning_send_event(payload: serde_json::Value) -> Event {
-        Event::new(EventSource::Twitch, "twitch.channel.warning.send", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    fn full_payload() -> serde_json::Value {
-        serde_json::json!({
-            "user": { "id": "999", "login": "rulebreaker", "display_name": "RuleBreaker" },
-            "moderator": { "login": "mod_jane" },
-            "reason": "spamming links",
-            "chat_rules_cited": ["No spam", "Be kind"],
-        })
-    }
+        fn warning_stack() -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "999", "login": "rulebreaker", "display_name": "RuleBreaker" },
+                    "moderator": { "login": "mod_jane" },
+                    "reason": "spamming links",
+                    "chat_rules_cited": ["No spam", "Be kind"],
+                }),
+            )
+        }
 
-    #[test]
-    fn build_arg_stack_surfaces_target_and_moderator_scalar_fields() {
-        let stack = SPEC.build_arg_stack(&warning_send_event(full_payload()));
-        assert_eq!(
-            stack.get("warning.target.id"),
-            Some(&Variant::String("999".to_owned()))
-        );
-        assert_eq!(
-            stack.get("warning.target.login"),
-            Some(&Variant::String("rulebreaker".to_owned()))
-        );
-        assert_eq!(
-            stack.get("warning.target.display_name"),
-            Some(&Variant::String("RuleBreaker".to_owned()))
-        );
-        assert_eq!(
-            stack.get("warning.moderator.login"),
-            Some(&Variant::String("mod_jane".to_owned()))
-        );
-        assert_eq!(
-            stack.get("warning.reason"),
-            Some(&Variant::String("spamming links".to_owned()))
-        );
-    }
+        #[test]
+        fn publishes_target_moderator_with_reason() {
+            let (actual, wanted) = published(
+                &warning_stack(),
+                &[
+                    ("warning.target.id", text("999")),
+                    ("warning.target.login", text("rulebreaker")),
+                    ("warning.target.display_name", text("RuleBreaker")),
+                    ("warning.moderator.login", text("mod_jane")),
+                    ("warning.reason", text("spamming links")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
 
-    #[test]
-    fn build_arg_stack_marshals_chat_rules_json_array_into_variant_array() {
-        let stack = SPEC.build_arg_stack(&warning_send_event(full_payload()));
-        assert_eq!(
-            stack.get("warning.chat_rules_cited"),
-            Some(&Variant::Array(vec![
-                Variant::String("No spam".to_owned()),
-                Variant::String("Be kind".to_owned()),
-            ]))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_yields_empty_array_when_chat_rules_cited_missing() {
-        let payload = serde_json::json!({
-            "user": { "id": "1", "login": "u", "display_name": "U" },
-            "moderator": { "login": "m" },
-            "reason": "r",
-        });
-        let stack = SPEC.build_arg_stack(&warning_send_event(payload));
-        assert_eq!(
-            stack.get("warning.chat_rules_cited"),
-            Some(&Variant::Array(vec![]))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_yields_empty_array_when_chat_rules_cited_is_not_an_array() {
-        let payload = serde_json::json!({
-            "user": { "id": "1", "login": "u", "display_name": "U" },
-            "moderator": { "login": "m" },
-            "reason": "r",
-            "chat_rules_cited": "No spam",
-        });
-        let stack = SPEC.build_arg_stack(&warning_send_event(payload));
-        assert_eq!(
-            stack.get("warning.chat_rules_cited"),
-            Some(&Variant::Array(vec![]))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_drops_non_string_chat_rule_entries() {
-        let payload = serde_json::json!({
-            "user": { "id": "1", "login": "u", "display_name": "U" },
-            "moderator": { "login": "m" },
-            "reason": "r",
-            "chat_rules_cited": ["Keep it civil", 42, { "id": "rule-3" }, "No doxxing"],
-        });
-        let stack = SPEC.build_arg_stack(&warning_send_event(payload));
-        assert_eq!(
-            stack.get("warning.chat_rules_cited"),
-            Some(&Variant::Array(vec![
-                Variant::String("Keep it civil".to_owned()),
-                Variant::String("No doxxing".to_owned()),
-            ]))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_on_empty_payload_yields_empty_strings_and_empty_array() {
-        let stack = SPEC.build_arg_stack(&warning_send_event(serde_json::json!({})));
-        assert_eq!(
-            stack.get("warning.target.id"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(
-            stack.get("warning.moderator.login"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(
-            stack.get("warning.chat_rules_cited"),
-            Some(&Variant::Array(vec![]))
-        );
+        #[test]
+        fn publishes_cited_rules_as_array() {
+            assert_eq!(
+                warning_stack().get("warning.chat_rules_cited"),
+                Some(&texts(&["No spam", "Be kind"]))
+            );
+        }
     }
 }

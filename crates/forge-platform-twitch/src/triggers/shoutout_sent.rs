@@ -64,39 +64,30 @@ fn shoutout_channel_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    fn shoutout_sent_event() -> Event {
-        let payload = serde_json::json!({
-            "to_broadcaster": { "id": "555", "login": "other_chan", "display_name": "OtherChan" },
-            "viewer_count": 42,
-            "started_at": "2026-06-13T18:00:00Z",
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.shoutout.create",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_target_fields_and_types_viewer_count_as_int() {
-        let stack = SPEC.build_arg_stack(&shoutout_sent_event());
-        assert_eq!(
-            stack.get("to_broadcaster_login"),
-            Some(&Variant::String("other_chan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("to_broadcaster_id"),
-            Some(&Variant::String("555".to_owned()))
-        );
-        assert_eq!(stack.get("viewer_count"), Some(&Variant::Int(42)));
-        assert_eq!(
-            stack.get("started_at"),
-            Some(&instant("2026-06-13T18:00:00Z"))
-        );
+        #[test]
+        fn publishes_target_with_typed_viewer_count() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "to_broadcaster": { "id": "555", "login": "other_chan", "display_name": "OtherChan" },
+                    "viewer_count": 42,
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("to_broadcaster_login", text("other_chan")),
+                    ("to_broadcaster_id", text("555")),
+                    ("viewer_count", Variant::Int(42)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

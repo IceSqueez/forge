@@ -63,34 +63,31 @@ fn raid_target_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    #[test]
-    fn build_arg_stack_exposes_to_broadcaster_and_viewer_count_as_int() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.raid",
-            serde_json::json!({
-                "direction": "sent",
-                "viewer_count": 37,
-                "to_broadcaster": {
-                    "id": "999",
-                    "login": "target_chan",
-                    "display_name": "TargetChan"
-                }
-            }),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("to_broadcaster_login"),
-            Some(&Variant::String("target_chan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("to_broadcaster_id"),
-            Some(&Variant::String("999".to_owned()))
-        );
-        assert_eq!(stack.get("viewer_count"), Some(&Variant::Int(37)));
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_target_with_typed_viewer_count() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "direction": "sent",
+                    "viewer_count": 37,
+                    "to_broadcaster": { "id": "999", "login": "target_chan", "display_name": "TargetChan" }
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("to_broadcaster_login", text("target_chan")),
+                    ("to_broadcaster_id", text("999")),
+                    ("viewer_count", Variant::Int(37)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

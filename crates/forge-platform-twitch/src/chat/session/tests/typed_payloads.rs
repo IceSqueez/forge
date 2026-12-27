@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use forge_platform_core::RestrictionChange;
+use rstest::rstest;
 use serde_json::{Value, json};
 
 use super::*;
@@ -1103,74 +1104,101 @@ fn amount(value: i64, decimal_places: i64, currency: &str) -> Value {
     json!({"value": value, "decimal_places": decimal_places, "currency": currency})
 }
 
-#[test]
-fn a_charity_amount_keeps_the_precision_of_its_currency() {
-    for (decimal_places, currency) in [(0, "JPY"), (2, "USD"), (3, "KWD")] {
-        let donation = route_through_session(
-            "channel.charity_campaign.donate",
-            &wire(&[
-                VIEWER.wire("user"),
-                json!({"amount": amount(2500, decimal_places, currency)}),
-            ]),
-        );
-        let campaign = route_through_session(
-            "channel.charity_campaign.progress",
-            &json!({
-                "current_amount": amount(1200, decimal_places, currency),
-                "target_amount": amount(50000, decimal_places, currency),
-            }),
-        );
+#[derive(Debug, Clone, Copy)]
+enum CharityTopic {
+    Donation,
+    Campaign,
+}
 
-        for (label, event) in [("donation", donation), ("campaign", campaign)] {
-            assert_eq!(
-                event.payload["charity"]["decimal_places"],
-                json!(decimal_places),
-                "{label} in {currency}"
-            );
+impl CharityTopic {
+    fn route_in(self, decimal_places: i64, currency: &str) -> Event {
+        match self {
+            Self::Donation => route_through_session(
+                "channel.charity_campaign.donate",
+                &wire(&[
+                    VIEWER.wire("user"),
+                    json!({"amount": amount(2500, decimal_places, currency)}),
+                ]),
+            ),
+            Self::Campaign => route_through_session(
+                "channel.charity_campaign.progress",
+                &json!({
+                    "current_amount": amount(1200, decimal_places, currency),
+                    "target_amount": amount(50000, decimal_places, currency),
+                }),
+            ),
+        }
+    }
+
+    fn decode_stored_without_precision(self) -> Value {
+        match self {
+            Self::Donation => {
+                let stored = json!({
+                    "charity": {
+                        "id": "camp-1",
+                        "name": "Helping Hands",
+                        "description": "helps",
+                        "website": "https://example.org",
+                        "amount_cents": 2500,
+                        "currency_code": "USD",
+                    },
+                    "user": VIEWER.nested(),
+                });
+                let typed = CharityDonated::from_event(&Event::new(
+                    EventSource::Twitch,
+                    CharityDonated::KIND,
+                    stored,
+                ))
+                .unwrap();
+                serde_json::to_value(typed).unwrap()
+            }
+            Self::Campaign => {
+                let mut stored = charity_campaign_payload();
+                stored["charity"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("decimal_places");
+                let typed = CharityCampaignProgressed::from_event(&Event::new(
+                    EventSource::Twitch,
+                    CharityCampaignProgressed::KIND,
+                    stored,
+                ))
+                .unwrap();
+                serde_json::to_value(typed).unwrap()
+            }
         }
     }
 }
 
-#[test]
-fn charity_payloads_stored_before_the_precision_field_decode_as_zero_places() {
-    let stored_donation = json!({
-        "charity": {
-            "id": "camp-1",
-            "name": "Helping Hands",
-            "description": "helps",
-            "website": "https://example.org",
-            "amount_cents": 2500,
-            "currency_code": "USD",
-        },
-        "user": VIEWER.nested(),
-    });
-    let mut stored_campaign = charity_campaign_payload();
-    stored_campaign["charity"]
-        .as_object_mut()
-        .unwrap()
-        .remove("decimal_places");
+mod charity {
+    use super::*;
 
-    let donation = CharityDonated::from_event(&Event::new(
-        EventSource::Twitch,
-        CharityDonated::KIND,
-        stored_donation,
-    ))
-    .unwrap();
-    let campaign = CharityCampaignProgressed::from_event(&Event::new(
-        EventSource::Twitch,
-        CharityCampaignProgressed::KIND,
-        stored_campaign,
-    ))
-    .unwrap();
+    #[rstest]
+    #[case::jpy(0, "JPY")]
+    #[case::usd(2, "USD")]
+    #[case::kwd(3, "KWD")]
+    fn keeps_currency_precision(
+        #[case] decimal_places: i64,
+        #[case] currency: &str,
+        #[values(CharityTopic::Donation, CharityTopic::Campaign)] topic: CharityTopic,
+    ) {
+        let event = topic.route_in(decimal_places, currency);
 
-    assert_eq!(
-        serde_json::to_value(donation).unwrap()["charity"]["decimal_places"],
-        json!(0)
-    );
-    assert_eq!(
-        serde_json::to_value(campaign).unwrap()["charity"]["decimal_places"],
-        json!(0)
-    );
+        assert_eq!(
+            event.payload["charity"]["decimal_places"],
+            json!(decimal_places)
+        );
+    }
+
+    #[rstest]
+    #[case::donation(CharityTopic::Donation)]
+    #[case::campaign(CharityTopic::Campaign)]
+    fn stored_payload_without_precision_decodes_as_zero_places(#[case] topic: CharityTopic) {
+        assert_eq!(
+            topic.decode_stored_without_precision()["charity"]["decimal_places"],
+            json!(0)
+        );
+    }
 }
 
 fn without_chat_envelopes(payload: &Value) -> Value {
@@ -1189,138 +1217,104 @@ fn without_chat_envelopes(payload: &Value) -> Value {
     payload
 }
 
-#[test]
-fn every_routed_topic_publishes_the_pinned_payload_under_its_twitch_kind() {
-    for case in payload_cases() {
-        let event = route_through_session(case.topic, &case.wire);
+mod payload_table {
+    use super::*;
+
+    fn failing_rows(check: impl Fn(&PayloadCase, &Event) -> bool) -> Vec<String> {
+        payload_cases()
+            .iter()
+            .filter(|case| !check(case, &route_through_session(case.topic, &case.wire)))
+            .map(|case| format!("{} ({})", case.topic, case.scenario))
+            .collect()
+    }
+
+    #[test]
+    fn every_row_publishes_under_its_twitch_kind() {
+        let failing = failing_rows(|case, event| {
+            event.kind == format!("twitch.{}", case.topic) && event.source == EventSource::Twitch
+        });
+
+        assert_eq!(failing, Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_row_publishes_its_pinned_payload() {
+        let failing =
+            failing_rows(|case, event| without_chat_envelopes(&event.payload) == case.payload);
+
+        assert_eq!(failing, Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_published_payload_round_trips_through_its_typed_event() {
+        let failing = failing_rows(|case, event| {
+            (case.decode)(event) == Some(without_chat_envelopes(&event.payload))
+        });
+
+        assert_eq!(failing, Vec::<String>::new());
+    }
+
+    #[test]
+    fn pins_every_subscribed_topic() {
+        let subscribed: BTreeSet<&str> = TOPICS.iter().map(|topic| topic.kind).collect();
+        let pinned: BTreeSet<&str> = payload_cases()
+            .iter()
+            .map(|case| case.topic)
+            .chain([NOTIFICATION_TOPIC])
+            .collect();
 
         assert_eq!(
-            (event.kind.as_str(), event.source),
-            (
-                format!("twitch.{}", case.topic).as_str(),
-                EventSource::Twitch
-            ),
-            "{} ({})",
-            case.topic,
-            case.scenario
-        );
-        assert_eq!(
-            without_chat_envelopes(&event.payload),
-            case.payload,
-            "{} ({})",
-            case.topic,
-            case.scenario
+            subscribed.difference(&pinned).collect::<Vec<_>>(),
+            Vec::<&&str>::new()
         );
     }
-}
 
-#[test]
-fn routing_any_topic_logs_no_viewer_or_moderator_identity() {
-    let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::TRACE, || {
-        for case in payload_cases() {
-            route_through_session(case.topic, &case.wire);
-        }
-    });
+    #[test]
+    fn routing_logs_no_viewer_or_moderator_identity() {
+        let (_, lines) = forge_test_support::log_capture::capture(tracing::Level::TRACE, || {
+            for case in payload_cases() {
+                route_through_session(case.topic, &case.wire);
+            }
+        });
 
-    let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
-    assert!(
-        !forge_lines.is_empty(),
-        "routing must have logged something to inspect"
-    );
-    let leaks: Vec<_> = forge_lines
-        .iter()
-        .filter(|line| {
-            [&VIEWER, &MODERATOR, &OTHER_CHANNEL]
-                .iter()
-                .flat_map(|person| [person.id, person.login, person.name])
-                .any(|identity| line.mentions(identity))
-        })
-        .map(|line| (line.level, &line.fields))
-        .collect();
-    assert!(leaks.is_empty(), "identities reached log lines: {leaks:#?}");
-}
-
-#[test]
-fn every_published_payload_decodes_through_its_typed_event_back_to_the_same_wire_value() {
-    for case in payload_cases() {
-        let event = route_through_session(case.topic, &case.wire);
-
-        assert_eq!(
-            (case.decode)(&event),
-            Some(without_chat_envelopes(&event.payload)),
-            "{} ({})",
-            case.topic,
-            case.scenario
-        );
-    }
-}
-
-fn pairing_only_cases() -> Vec<(&'static str, Value)> {
-    vec![(
-        "channel.chat.notification",
-        wire(&[
-            OWN_CHANNEL.wire("broadcaster_user"),
-            VIEWER.wire("chatter_user"),
-            json!({
-                "notice_type": "sub",
-                "sub": {"sub_tier": "1000", "is_prime": true, "duration_months": 1},
-                "source_broadcaster_user_id": null,
-            }),
-        ]),
-    )]
-}
-
-#[test]
-fn a_pairing_only_topic_publishes_nothing_on_its_own() {
-    for (topic, wire) in pairing_only_cases() {
-        let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
-        let session = make_session(&bus);
-        let mut sub = bus.subscribe();
-        let route = dispatch::route_for(topic).unwrap_or_else(|| panic!("no route for {topic}"));
-
-        route(&session, &wire, "frame-msg-1");
-
+        let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
         assert!(
-            sub.try_recv().unwrap().is_none(),
-            "{topic} published an event"
+            !forge_lines.is_empty(),
+            "routing must have logged something to inspect"
         );
+        let leaks: Vec<_> = forge_lines
+            .iter()
+            .filter(|line| {
+                [&VIEWER, &MODERATOR, &OTHER_CHANNEL]
+                    .iter()
+                    .flat_map(|person| [person.id, person.login, person.name])
+                    .any(|identity| line.mentions(identity))
+            })
+            .map(|line| (line.level, &line.fields))
+            .collect();
+        assert!(leaks.is_empty(), "identities reached log lines: {leaks:#?}");
     }
 }
 
-#[test]
-fn the_payload_table_pins_every_subscribed_topic() {
-    let subscribed: BTreeSet<&str> = TOPICS.iter().map(|topic| topic.kind).collect();
-    let pinned: BTreeSet<&str> = payload_cases()
-        .iter()
-        .map(|case| case.topic)
-        .chain(pairing_only_cases().iter().map(|(topic, _)| *topic))
-        .collect();
-
-    assert_eq!(
-        subscribed.difference(&pinned).collect::<Vec<_>>(),
-        Vec::<&&str>::new()
-    );
-}
+const NOTIFICATION_TOPIC: &str = "channel.chat.notification";
 
 #[test]
-fn live_and_connect_sync_goal_progress_differ_only_in_the_synced_flag() {
-    let goal = json!({
-        "id": "goal-7",
-        "broadcaster_user_id": OWN_CHANNEL.id,
-        "type": "subscription",
-        "description": "Road to 100 subs",
-        "current_amount": 42,
-        "target_amount": 100,
-        "started_at": AT,
-    });
+fn notification_topic_publishes_nothing_on_its_own() {
+    let bus = Arc::new(EventChannel::new(EVENT_CHANNEL_CAPACITY));
+    let session = make_session(&bus);
+    let mut sub = bus.subscribe();
+    let route = dispatch::route_for(NOTIFICATION_TOPIC).expect("notification topic must route");
+    let notice = wire(&[
+        OWN_CHANNEL.wire("broadcaster_user"),
+        VIEWER.wire("chatter_user"),
+        json!({
+            "notice_type": "sub",
+            "sub": {"sub_tier": "1000", "is_prime": true, "duration_months": 1},
+            "source_broadcaster_user_id": null,
+        }),
+    ]);
 
-    let live = route_through_session("channel.goal.progress", &goal);
-    let synced = goal_progress_event(&goal, GoalProgressOrigin::ConnectSync);
+    route(&session, &notice, "frame-msg-1");
 
-    let mut synced_payload = synced.payload.clone();
-    synced_payload["goal"]["is_synced"] = json!(false);
-    assert_eq!(
-        (live.kind.as_str(), &live.payload),
-        (synced.kind.as_str(), &synced_payload)
-    );
+    assert!(sub.try_recv().unwrap().is_none());
 }

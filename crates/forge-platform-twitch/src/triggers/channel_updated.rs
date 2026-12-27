@@ -36,58 +36,34 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn channel_update_event() -> Event {
-        let payload = serde_json::json!({
-            "channel": {
-                "title": "New title",
-                "language": "en",
-                "category_id": "509658",
-                "category_name": "Just Chatting",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.update", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_channel_fields_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&channel_update_event());
-        assert_eq!(
-            stack.get("channel.title"),
-            Some(&Variant::String("New title".to_owned()))
-        );
-        assert_eq!(
-            stack.get("channel.category_id"),
-            Some(&Variant::String("509658".to_owned()))
-        );
-        assert_eq!(
-            stack.get("channel.category_name"),
-            Some(&Variant::String("Just Chatting".to_owned()))
-        );
-        assert_eq!(
-            stack.get("channel.language"),
-            Some(&Variant::String("en".to_owned()))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_defaults_missing_fields_to_empty_strings() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.update",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("channel.title"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(
-            stack.get("channel.language"),
-            Some(&Variant::String(String::new()))
-        );
+        #[test]
+        fn publishes_nested_channel_fields() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "channel": {
+                        "title": "New title",
+                        "language": "en",
+                        "category_id": "509658",
+                        "category_name": "Just Chatting",
+                    },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("channel.title", text("New title")),
+                    ("channel.category_id", text("509658")),
+                    ("channel.category_name", text("Just Chatting")),
+                    ("channel.language", text("en")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

@@ -128,3 +128,27 @@ fn actor_text(actor: Option<&serde_json::Value>, key: &str) -> String {
         .unwrap_or_default()
         .to_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::triggers::test_fixtures::{texts, twitch_event};
+    use rstest::rstest;
+
+    mod text_list {
+        use super::*;
+
+        #[rstest]
+        #[case::strings(serde_json::json!(["No spam", "Be kind"]), &["No spam", "Be kind"])]
+        #[case::mixed_entries(serde_json::json!(["Keep it civil", 42, { "id": "rule-3" }, "No doxxing"]), &["Keep it civil", "No doxxing"])]
+        #[case::not_array(serde_json::json!("No spam"), &[])]
+        #[case::null(serde_json::Value::Null, &[])]
+        fn keeps_only_string_entries(#[case] wire: serde_json::Value, #[case] expected: &[&str]) {
+            let event = twitch_event(
+                "twitch.channel.warning.send",
+                serde_json::json!({ "rules": wire }),
+            );
+            assert_eq!(text_list(&event, "rules"), texts(expected));
+        }
+    }
+}

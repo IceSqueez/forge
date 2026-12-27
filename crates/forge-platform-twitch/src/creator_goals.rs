@@ -68,6 +68,7 @@ pub(crate) async fn publish_current_goals(
 mod tests {
     use crate::test_support::bot_account::RecordingBus;
 
+    use rstest::rstest;
     use serde_json::{Value, json};
 
     use super::*;
@@ -90,102 +91,112 @@ mod tests {
         })
     }
 
-    #[test]
-    fn goal_progress_event_maps_the_wire_fields_into_the_goal_object() {
-        let event = goal_progress_event(&helix_row("goal-1", 250), GoalProgressOrigin::Live);
+    mod goal_progress_event {
+        use super::*;
 
-        assert_eq!(event.source, EventSource::Twitch);
-        assert_eq!(event.kind, "twitch.channel.goal.progress");
-        assert_eq!(
-            event.payload,
-            json!({
-                "goal": {
-                    "id": "goal-1",
-                    "type": "follower",
-                    "current_amount": 250,
-                    "target_amount": 1000,
-                    "is_synced": false,
-                },
-            })
-        );
-    }
+        #[test]
+        fn maps_wire_fields_into_goal_object() {
+            let event = goal_progress_event(&helix_row("goal-1", 250), GoalProgressOrigin::Live);
 
-    #[test]
-    fn only_the_connect_sync_origin_marks_the_goal_as_synced() {
-        for (origin, expected) in [
-            (GoalProgressOrigin::Live, false),
-            (GoalProgressOrigin::ConnectSync, true),
-        ] {
-            let event = goal_progress_event(&helix_row("goal-1", 1), origin);
             assert_eq!(
-                event.payload["goal"]["is_synced"].as_bool(),
-                Some(expected),
-                "origin {origin:?}"
+                (event.source, event.kind.as_str(), event.payload),
+                (
+                    EventSource::Twitch,
+                    "twitch.channel.goal.progress",
+                    json!({
+                        "goal": {
+                            "id": "goal-1",
+                            "type": "follower",
+                            "current_amount": 250,
+                            "target_amount": 1000,
+                            "is_synced": false,
+                        },
+                    })
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::live(GoalProgressOrigin::Live, false)]
+        #[case::connect_sync(GoalProgressOrigin::ConnectSync, true)]
+        fn marks_synced_only_for_connect_sync(
+            #[case] origin: GoalProgressOrigin,
+            #[case] expected: bool,
+        ) {
+            let event = goal_progress_event(&helix_row("goal-1", 1), origin);
+
+            assert_eq!(event.payload["goal"]["is_synced"].as_bool(), Some(expected));
+        }
+
+        #[test]
+        fn publishes_same_payload_for_helix_row_as_eventsub_event() {
+            let eventsub_event = json!({
+                "id": "goal-1",
+                "broadcaster_user_id": BROADCASTER,
+                "broadcaster_user_name": "Streamer",
+                "broadcaster_user_login": "streamer",
+                "type": "follower",
+                "description": "Road to 1k",
+                "current_amount": 250,
+                "target_amount": 1000,
+                "started_at": "2026-10-01T12:00:00Z",
+            });
+            let origin = GoalProgressOrigin::ConnectSync;
+
+            let from_helix = goal_progress_event(&helix_row("goal-1", 250), origin);
+            let from_eventsub = goal_progress_event(&eventsub_event, origin);
+
+            assert_eq!(from_helix.payload, from_eventsub.payload);
+        }
+
+        #[rstest]
+        #[case::empty_object(json!({}))]
+        #[case::null(Value::Null)]
+        #[case::mistyped(json!({ "id": 7, "type": null, "current_amount": "12", "target_amount": 1.5 }))]
+        fn falls_back_to_defaults_when_fields_unusable(#[case] input: Value) {
+            let event = goal_progress_event(&input, GoalProgressOrigin::Live);
+
+            let goal = &event.payload["goal"];
+            assert_eq!(
+                (
+                    &goal["id"],
+                    &goal["type"],
+                    &goal["current_amount"],
+                    &goal["target_amount"]
+                ),
+                (&json!(""), &json!(""), &json!(0), &json!(0))
             );
         }
     }
 
-    #[test]
-    fn a_helix_row_and_an_eventsub_event_for_the_same_goal_publish_the_same_payload() {
-        let eventsub_event = json!({
-            "id": "goal-1",
-            "broadcaster_user_id": BROADCASTER,
-            "broadcaster_user_name": "Streamer",
-            "broadcaster_user_login": "streamer",
-            "type": "follower",
-            "description": "Road to 1k",
-            "current_amount": 250,
-            "target_amount": 1000,
-            "started_at": "2026-10-01T12:00:00Z",
-        });
-        let origin = GoalProgressOrigin::ConnectSync;
+    mod publish_current_goals {
+        use super::*;
 
-        let from_helix = goal_progress_event(&helix_row("goal-1", 250), origin);
-        let from_eventsub = goal_progress_event(&eventsub_event, origin);
+        #[tokio::test]
+        async fn requests_goals_of_broadcaster() {
+            let transport = MockTransport::returning(Ok(json!({ "data": [] })));
 
-        assert_eq!(from_helix.payload, from_eventsub.payload);
-    }
+            publish_current_goals(&transport, &RecordingBus::default(), BROADCASTER)
+                .await
+                .unwrap();
 
-    #[test]
-    fn missing_or_mistyped_goal_fields_fall_back_to_empty_text_and_zero() {
-        for input in [
-            json!({}),
-            Value::Null,
-            json!({ "id": 7, "type": null, "current_amount": "12", "target_amount": 1.5 }),
-        ] {
-            let event = goal_progress_event(&input, GoalProgressOrigin::Live);
-            let goal = &event.payload["goal"];
-            assert_eq!(goal["id"], "", "input {input}");
-            assert_eq!(goal["type"], "", "input {input}");
-            assert_eq!(goal["current_amount"], 0, "input {input}");
-            assert_eq!(goal["target_amount"], 0, "input {input}");
+            let request = transport.last_request();
+            assert_eq!(
+                (request.method, request.path, request.query),
+                (
+                    HelixMethod::Get,
+                    "/helix/goals",
+                    vec![("broadcaster_id".to_owned(), BROADCASTER.to_owned())]
+                )
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn current_goals_are_requested_for_the_broadcaster() {
-        let transport = MockTransport::returning(Ok(json!({ "data": [] })));
-
-        publish_current_goals(&transport, &RecordingBus::default(), BROADCASTER)
-            .await
-            .unwrap();
-
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Get);
-        assert_eq!(request.path, "/helix/goals");
-        assert_eq!(
-            request.query,
-            vec![("broadcaster_id".to_owned(), BROADCASTER.to_owned())]
-        );
-    }
-
-    #[tokio::test]
-    async fn every_active_goal_is_published_once_as_a_synced_progress_event() {
-        for rows in [
-            vec![],
-            vec![helix_row("goal-a", 3)],
-            vec![helix_row("goal-a", 3), helix_row("goal-b", 9)],
-        ] {
+        #[rstest]
+        #[case::no_goals(vec![])]
+        #[case::one_goal(vec![helix_row("goal-a", 3)])]
+        #[case::two_goals(vec![helix_row("goal-a", 3), helix_row("goal-b", 9)])]
+        #[tokio::test]
+        async fn publishes_each_active_goal_once_as_synced(#[case] rows: Vec<Value>) {
             let transport = MockTransport::returning(Ok(json!({ "data": rows })));
             let bus = RecordingBus::default();
 
@@ -207,43 +218,33 @@ mod tests {
                 .iter()
                 .map(|row| (row["id"].as_str().unwrap(), true))
                 .collect();
-            assert_eq!(published, expected);
-            assert_eq!(synced, rows.len());
+            assert_eq!((published, synced), (expected, rows.len()));
         }
-    }
 
-    #[tokio::test]
-    async fn a_body_without_a_data_array_publishes_nothing() {
-        for body in [
-            Value::Null,
-            json!({}),
-            json!({ "data": null }),
-            json!({ "data": { "id": "goal-a" } }),
-        ] {
-            let transport = MockTransport::returning(Ok(body.clone()));
+        #[rstest]
+        #[case::null(Value::Null)]
+        #[case::empty_object(json!({}))]
+        #[case::data_null(json!({ "data": null }))]
+        #[case::data_object(json!({ "data": { "id": "goal-a" } }))]
+        #[tokio::test]
+        async fn publishes_nothing_without_data_array(#[case] body: Value) {
+            let transport = MockTransport::returning(Ok(body));
             let bus = RecordingBus::default();
 
             let synced = publish_current_goals(&transport, &bus, BROADCASTER)
                 .await
                 .unwrap();
 
-            assert_eq!(synced, 0, "body {body}");
-            assert!(bus.taken().is_empty(), "body {body}");
+            assert_eq!((synced, bus.taken().len()), (0, 0));
         }
-    }
 
-    #[tokio::test]
-    async fn a_failed_goals_request_returns_the_error_and_publishes_nothing() {
-        let failures: [fn() -> TwitchError; 4] = [
-            || TwitchError::ReauthRequired,
-            || TwitchError::RateLimited,
-            || TwitchError::Http {
-                status: UNAVAILABLE,
-                body: String::new(),
-            },
-            || TwitchError::Transport("connection reset".to_owned()),
-        ];
-        for failure in failures {
+        #[rstest]
+        #[case::reauth(|| TwitchError::ReauthRequired)]
+        #[case::rate_limited(|| TwitchError::RateLimited)]
+        #[case::unavailable(|| TwitchError::Http { status: UNAVAILABLE, body: String::new() })]
+        #[case::transport(|| TwitchError::Transport("connection reset".to_owned()))]
+        #[tokio::test]
+        async fn returns_request_error_without_publishing(#[case] failure: fn() -> TwitchError) {
             let transport = MockTransport::returning(Err(failure()));
             let bus = RecordingBus::default();
 
@@ -252,11 +253,9 @@ mod tests {
                 .unwrap_err();
 
             assert_eq!(
-                std::mem::discriminant(&error),
-                std::mem::discriminant(&failure()),
-                "unexpected error {error:?}"
+                (std::mem::discriminant(&error), bus.taken().len()),
+                (std::mem::discriminant(&failure()), 0)
             );
-            assert!(bus.taken().is_empty(), "events published after {error:?}");
         }
     }
 }

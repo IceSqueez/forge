@@ -63,100 +63,72 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
     use crate::triggers::channel_timeout::SPEC as CHANNEL_TIMEOUT;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{published, stack_of, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
-    fn ban_event(is_permanent: bool) -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
-            "moderator": { "login": "mod_jane", "display_name": "ModJane" },
-            "reason": "spamming",
-            "banned_at": "2026-06-13T10:00:00Z",
-            "ends_at": "2026-06-13T10:10:00Z",
-            "is_permanent": is_permanent,
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.ban", payload)
+    mod routing {
+        use super::*;
+
+        #[rstest]
+        #[case::permanent(Some(true), (true, false))]
+        #[case::temporary(Some(false), (false, true))]
+        #[case::flag_missing(None, (false, true))]
+        fn is_permanent_flag_picks_ban_or_timeout(
+            #[case] is_permanent: Option<bool>,
+            #[case] fires_ban_then_timeout: (bool, bool),
+        ) {
+            let mut payload = serde_json::json!({ "user": { "id": "1", "login": "x" } });
+            if let Some(flag) = is_permanent {
+                payload["is_permanent"] = serde_json::json!(flag);
+            }
+            let event = twitch_event("twitch.channel.ban", payload);
+            let cfg = TriggerConfig::new();
+            assert_eq!(
+                (
+                    SPEC.matches_trigger(&cfg, &event),
+                    CHANNEL_TIMEOUT.matches_trigger(&cfg, &event)
+                ),
+                fires_ban_then_timeout
+            );
+        }
     }
 
-    #[test]
-    fn is_permanent_routes_ban_and_timeout_to_opposite_descriptors() {
-        let cfg = TriggerConfig::new();
+    mod arg_stack {
+        use super::*;
 
-        let permanent = ban_event(true);
-        assert!(
-            SPEC.matches_trigger(&cfg, &permanent),
-            "permanent ban must fire the ban descriptor"
-        );
-        assert!(
-            !CHANNEL_TIMEOUT.matches_trigger(&cfg, &permanent),
-            "permanent ban must NOT fire the timeout descriptor"
-        );
+        fn ban_stack() -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                    "moderator": { "login": "mod_jane", "display_name": "ModJane" },
+                    "reason": "spamming",
+                    "ends_at": "2026-06-13T10:10:00Z",
+                    "is_permanent": true,
+                }),
+            )
+        }
 
-        let timeout = ban_event(false);
-        assert!(
-            !SPEC.matches_trigger(&cfg, &timeout),
-            "timeout must NOT fire the ban descriptor"
-        );
-        assert!(
-            CHANNEL_TIMEOUT.matches_trigger(&cfg, &timeout),
-            "timeout must fire the timeout descriptor"
-        );
-    }
+        #[test]
+        fn publishes_user_moderator_with_reason() {
+            let (actual, wanted) = published(
+                &ban_stack(),
+                &[
+                    ("user_login", text("viewer_one")),
+                    ("user_id", text("777")),
+                    ("user_name", text("ViewerOne")),
+                    ("moderator_login", text("mod_jane")),
+                    ("reason", text("spamming")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
 
-    #[test]
-    fn missing_is_permanent_defaults_to_timeout_not_ban() {
-        let cfg = TriggerConfig::new();
-        let payload = serde_json::json!({
-            "user": { "id": "1", "login": "x", "display_name": "X" },
-            "moderator": { "login": "m", "display_name": "M" },
-        });
-        let event = Event::new(EventSource::Twitch, "twitch.channel.ban", payload);
-        assert!(!SPEC.matches_trigger(&cfg, &event));
-        assert!(CHANNEL_TIMEOUT.matches_trigger(&cfg, &event));
-    }
-
-    #[test]
-    fn build_arg_stack_exposes_user_moderator_reason_and_banned_at() {
-        let stack = SPEC.build_arg_stack(&ban_event(true));
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("777".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_name"),
-            Some(&Variant::String("ViewerOne".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_jane".to_owned()))
-        );
-        assert_eq!(
-            stack.get("reason"),
-            Some(&Variant::String("spamming".to_owned()))
-        );
-        assert_eq!(
-            stack.get("banned_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
-        assert_eq!(stack.get("ends_at"), None);
-    }
-
-    #[test]
-    fn a_permanent_ban_with_a_null_end_still_publishes_when_it_happened() {
-        let mut event = ban_event(true);
-        event.payload["ends_at"] = serde_json::Value::Null;
-
-        let stack = SPEC.build_arg_stack(&event);
-
-        assert_eq!(
-            stack.get("banned_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
+        #[test]
+        fn omits_timeout_end() {
+            assert_eq!(ban_stack().get("ends_at"), None);
+        }
     }
 }

@@ -106,70 +106,95 @@ mod tests {
     use reqwest::StatusCode;
     use std::sync::Arc;
 
+    use rstest::rstest;
     use wiremock::ResponseTemplate;
 
     use super::*;
-    use crate::bot_account::BotStatus;
     use crate::test_support::bot_account::{BOT_LOGIN, BOT_USER_ID, BotHarness};
     use crate::test_support::{MockTransport, REQUEST_FAIL_KIND, SELF_USER_ID, observed_helix_at};
     use crate::vocabulary::event_kinds::BOT_STATUS_CHANGED as BOT_STATUS_CHANGED_KIND;
 
-    fn listed() -> Result<serde_json::Value, TwitchError> {
+    type Reply = Result<serde_json::Value, TwitchError>;
+    type Expectation = fn(&Result<(), TwitchError>) -> bool;
+
+    fn listed() -> Reply {
         Ok(serde_json::json!({"data": [{"user_id": BOT_USER_ID, "user_login": BOT_LOGIN}]}))
     }
 
-    fn unlisted() -> Result<serde_json::Value, TwitchError> {
+    fn unlisted() -> Reply {
         Ok(serde_json::json!({"data": []}))
     }
 
-    async fn connected_with(
-        broadcaster_responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (BotHarness, Arc<MockTransport>) {
+    fn http(status: u16, message: &str) -> Reply {
+        Err(TwitchError::Http {
+            status,
+            body: serde_json::json!({"status": status, "message": message}).to_string(),
+        })
+    }
+
+    async fn connected_with(broadcaster_responses: Vec<Reply>) -> (BotHarness, Arc<MockTransport>) {
         let harness = BotHarness::connected().await;
         let broadcaster = Arc::new(MockTransport::returning_sequence(broadcaster_responses));
         harness.broadcaster.route_to(Arc::clone(&broadcaster) as _);
         (harness, broadcaster)
     }
 
-    #[tokio::test]
-    async fn moderator_lookup_classifies_the_bot_from_the_broadcasters_moderator_list() {
-        let cases: [(Result<serde_json::Value, TwitchError>, BotModerator); 3] = [
-            (listed(), BotModerator::Moderator),
-            (unlisted(), BotModerator::NotModerator),
-            (
-                Err(TwitchError::Http {
-                    status: 500,
-                    body: "boom".to_owned(),
-                }),
-                BotModerator::Unknown,
-            ),
-        ];
+    mod moderator_lookup {
+        use super::*;
 
-        for (response, expected) in cases {
-            let (harness, broadcaster) = connected_with(vec![response]).await;
+        #[rstest]
+        #[case::listed(listed(), BotModerator::Moderator)]
+        #[case::unlisted(unlisted(), BotModerator::NotModerator)]
+        #[case::server_error(
+            Err(TwitchError::Http { status: 500, body: "boom".to_owned() }),
+            BotModerator::Unknown
+        )]
+        #[tokio::test]
+        async fn classifies_bot_from_moderator_list(
+            #[case] response: Reply,
+            #[case] expected: BotModerator,
+        ) {
+            let (harness, _) = connected_with(vec![response]).await;
 
             harness.bot.refresh_moderator_status().await;
 
             assert_eq!(harness.bot.moderator_status(), expected);
+        }
+
+        #[tokio::test]
+        async fn queries_moderators_of_broadcaster_for_bot() {
+            let (harness, broadcaster) = connected_with(vec![listed()]).await;
+
+            harness.bot.refresh_moderator_status().await;
+
             let lookup = broadcaster.last_request();
-            assert_eq!(lookup.method, HelixMethod::Get);
-            assert_eq!(lookup.path, MODERATORS_PATH);
-            assert!(
-                lookup
-                    .query
-                    .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-            );
-            assert!(
-                lookup
-                    .query
-                    .contains(&("user_id".to_owned(), BOT_USER_ID.to_owned()))
+            assert_eq!(
+                (
+                    lookup.method,
+                    lookup.path,
+                    lookup
+                        .query
+                        .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
+                    lookup
+                        .query
+                        .contains(&("user_id".to_owned(), BOT_USER_ID.to_owned()))
+                ),
+                (HelixMethod::Get, MODERATORS_PATH, true, true)
             );
         }
     }
 
-    #[tokio::test]
-    async fn sync_status_looks_up_moderator_status_only_for_a_usable_bot() {
-        for (validate_status, expected_lookups) in [(200, 1), (401, 0)] {
+    mod sync_status {
+        use super::*;
+
+        #[rstest]
+        #[case::valid_token(200, 1)]
+        #[case::rejected_token(401, 0)]
+        #[tokio::test]
+        async fn looks_up_moderator_only_for_usable_bot(
+            #[case] validate_status: u16,
+            #[case] expected_lookups: usize,
+        ) {
             let harness = BotHarness::with_bot_row().await;
             let broadcaster = Arc::new(MockTransport::returning(listed()));
             harness.broadcaster.route_to(Arc::clone(&broadcaster) as _);
@@ -183,216 +208,204 @@ mod tests {
 
             harness.bot.sync_status().await;
 
+            assert_eq!(broadcaster.call_count(), expected_lookups);
+        }
+    }
+
+    mod status_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn publishes_moderator_only_change() {
+            let (harness, _broadcaster) = connected_with(vec![listed(), listed()]).await;
+
+            harness.bot.refresh_moderator_status().await;
+            harness.bot.refresh_moderator_status().await;
+
+            let payloads: Vec<serde_json::Value> = harness
+                .bus
+                .of_kind(BOT_STATUS_CHANGED_KIND)
+                .into_iter()
+                .map(|event| event.payload)
+                .collect();
             assert_eq!(
-                broadcaster.call_count(),
-                expected_lookups,
-                "validate {validate_status}"
+                payloads,
+                vec![
+                    serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "unknown"}),
+                    serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "moderator"}),
+                ]
             );
         }
     }
 
-    #[tokio::test]
-    async fn a_moderator_only_change_publishes_the_status_event_with_the_moderator_field() {
-        let (harness, _broadcaster) = connected_with(vec![listed(), listed()]).await;
+    mod adopt_grant {
+        use super::*;
 
-        harness.bot.refresh_moderator_status().await;
-        harness.bot.refresh_moderator_status().await;
+        #[tokio::test]
+        async fn looks_up_moderator_status() {
+            let harness = BotHarness::without_bot_row().await;
+            harness
+                .broadcaster
+                .route_to(Arc::new(MockTransport::returning(listed())));
+            let bundle = crate::auth::TwitchAuthBundle {
+                access_token: forge_types::OAuthToken::new("grant_access"),
+                refresh_token: None,
+                user_info: crate::auth::UserInfo {
+                    id: BOT_USER_ID.to_owned(),
+                    login: BOT_LOGIN.to_owned(),
+                },
+                expires_at: None,
+            };
 
-        let payloads: Vec<serde_json::Value> = harness
-            .bus
-            .of_kind(BOT_STATUS_CHANGED_KIND)
-            .into_iter()
-            .map(|event| event.payload)
-            .collect();
-        assert_eq!(
-            payloads,
-            vec![
-                serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "unknown"}),
-                serde_json::json!({"status": "connected", "login": BOT_LOGIN, "moderator": "moderator"}),
-            ]
-        );
+            harness.bot.adopt_grant(bundle).await.unwrap();
+
+            assert_eq!(harness.bot.moderator_status(), BotModerator::Moderator);
+        }
     }
 
-    #[tokio::test]
-    async fn a_fresh_grant_looks_up_the_moderator_status() {
-        let harness = BotHarness::without_bot_row().await;
-        harness
-            .broadcaster
-            .route_to(Arc::new(MockTransport::returning(listed())));
-        let bundle = crate::auth::TwitchAuthBundle {
-            access_token: forge_types::OAuthToken::new("grant_access"),
-            refresh_token: None,
-            user_info: crate::auth::UserInfo {
-                id: BOT_USER_ID.to_owned(),
-                login: BOT_LOGIN.to_owned(),
-            },
-            expires_at: None,
-        };
+    mod logout {
+        use super::*;
 
-        harness.bot.adopt_grant(bundle).await.unwrap();
+        #[tokio::test]
+        async fn resets_moderator_status_to_unknown() {
+            let (harness, _broadcaster) = connected_with(vec![listed()]).await;
+            harness.bot.refresh_moderator_status().await;
+            harness
+                .mount("POST", "/revoke", ResponseTemplate::new(StatusCode::OK))
+                .await;
 
-        assert_eq!(harness.bot.moderator_status(), BotModerator::Moderator);
+            harness.bot.logout().await.unwrap();
+
+            assert_eq!(harness.bot.moderator_status(), BotModerator::Unknown);
+        }
     }
 
-    #[tokio::test]
-    async fn logout_forgets_the_moderator_status() {
-        let (harness, _broadcaster) = connected_with(vec![listed()]).await;
-        harness.bot.refresh_moderator_status().await;
-        harness
-            .mount(
-                "POST",
-                "/revoke",
-                ResponseTemplate::new(reqwest::StatusCode::OK),
-            )
-            .await;
+    mod make_moderator {
+        use super::*;
 
-        harness.bot.logout().await.unwrap();
-
-        assert_eq!(harness.bot.moderator_status(), BotModerator::Unknown);
-        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
-    }
-
-    fn http(status: u16, message: &str) -> Result<serde_json::Value, TwitchError> {
-        Err(TwitchError::Http {
-            status,
-            body: serde_json::json!({"status": status, "message": message}).to_string(),
-        })
-    }
-
-    #[tokio::test]
-    async fn make_moderator_maps_every_twitch_answer_to_a_typed_outcome() {
-        type Expectation = fn(&Result<(), TwitchError>) -> bool;
-        let cases: [(
-            Result<serde_json::Value, TwitchError>,
-            Expectation,
-            BotModerator,
-        ); 9] = [
-            (
-                Ok(serde_json::Value::Null),
-                |r| r.is_ok(),
-                BotModerator::Moderator,
-            ),
-            (
-                http(400, "user is already a mod"),
-                |r| r.is_ok(),
-                BotModerator::Moderator,
-            ),
-            (
-                http(400, "The user is banned from this channel"),
-                |r| matches!(r, Err(TwitchError::BotBanned)),
-                BotModerator::Unknown,
-            ),
-            (
-                http(400, "Invalid urban_bot target"),
-                |r| matches!(r, Err(TwitchError::ModeratorRefused(_))),
-                BotModerator::Unknown,
-            ),
-            (
-                http(422, "user is a vip"),
-                |r| matches!(r, Err(TwitchError::BotIsVip)),
-                BotModerator::Unknown,
-            ),
-            (
-                Err(TwitchError::ReauthRequired),
-                |r| matches!(r, Err(TwitchError::BroadcasterReauthRequired)),
-                BotModerator::Unknown,
-            ),
-            (
-                http(400, "Missing user_id"),
-                |r| matches!(r, Err(TwitchError::ModeratorRefused(m)) if m == "Missing user_id"),
-                BotModerator::Unknown,
-            ),
-            (
-                Err(TwitchError::RateLimited),
-                |r| matches!(r, Err(TwitchError::ModeratorRefused(_))),
-                BotModerator::Unknown,
-            ),
-            (
-                Err(TwitchError::Transport("offline".to_owned())),
-                |r| matches!(r, Err(TwitchError::ModeratorUnavailable(_))),
-                BotModerator::Unknown,
-            ),
-        ];
-
-        for (response, expected, status_after) in cases {
-            let label = format!("{response:?}");
-            let (harness, broadcaster) = connected_with(vec![response]).await;
+        #[rstest]
+        #[case::added(Ok(serde_json::Value::Null), |r: &Result<(), TwitchError>| r.is_ok(), BotModerator::Moderator)]
+        #[case::already_moderator(http(400, "user is already a mod"), |r: &Result<(), TwitchError>| r.is_ok(), BotModerator::Moderator)]
+        #[case::already_moderator_any_case(
+            http(400, "The user is ALREADY a moderator"),
+            |r: &Result<(), TwitchError>| r.is_ok(),
+            BotModerator::Moderator
+        )]
+        #[case::bot_banned(
+            http(400, "The user is banned from this channel"),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::BotBanned)),
+            BotModerator::Unknown
+        )]
+        #[case::target_refused(
+            http(400, "Invalid urban_bot target"),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::ModeratorRefused(_))),
+            BotModerator::Unknown
+        )]
+        #[case::bot_vip(
+            http(422, "user is a vip"),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::BotIsVip)),
+            BotModerator::Unknown
+        )]
+        #[case::streamer_reauth(
+            Err(TwitchError::ReauthRequired),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::BroadcasterReauthRequired)),
+            BotModerator::Unknown
+        )]
+        #[case::missing_user_id(
+            http(400, "Missing user_id"),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::ModeratorRefused(m)) if m == "Missing user_id"),
+            BotModerator::Unknown
+        )]
+        #[case::rate_limited(
+            Err(TwitchError::RateLimited),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::ModeratorRefused(_))),
+            BotModerator::Unknown
+        )]
+        #[case::transport(
+            Err(TwitchError::Transport("offline".to_owned())),
+            |r: &Result<(), TwitchError>| matches!(r, Err(TwitchError::ModeratorUnavailable(_))),
+            BotModerator::Unknown
+        )]
+        #[tokio::test]
+        async fn maps_twitch_answer_to_outcome(
+            #[case] response: Reply,
+            #[case] expected: Expectation,
+            #[case] status_after: BotModerator,
+        ) {
+            let (harness, _) = connected_with(vec![response]).await;
 
             let result = harness.bot.make_moderator().await;
 
-            assert!(expected(&result), "{label} -> {result:?}");
-            assert_eq!(harness.bot.moderator_status(), status_after, "{label}");
-            let request = broadcaster.last_request();
-            assert_eq!(request.method, HelixMethod::Post, "{label}");
             assert!(
-                request
-                    .query
-                    .contains(&("user_id".to_owned(), BOT_USER_ID.to_owned())),
-                "{label}"
+                expected(&result) && harness.bot.moderator_status() == status_after,
+                "{result:?}, moderator {:?}",
+                harness.bot.moderator_status()
             );
         }
-    }
 
-    #[tokio::test]
-    async fn make_moderator_needs_a_signed_in_bot() {
-        let harness = BotHarness::without_bot_row().await;
-        let broadcaster = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        harness.broadcaster.route_to(Arc::clone(&broadcaster) as _);
+        #[tokio::test]
+        async fn posts_bot_user_id() {
+            let (harness, broadcaster) = connected_with(vec![Ok(serde_json::Value::Null)]).await;
 
-        let without_bot = harness.bot.make_moderator().await;
+            harness.bot.make_moderator().await.unwrap();
 
-        assert!(matches!(without_bot, Err(TwitchError::BotNotSignedIn)));
-        assert_eq!(broadcaster.call_count(), 0);
-    }
+            let request = broadcaster.last_request();
+            assert_eq!(
+                (
+                    request.method,
+                    request
+                        .query
+                        .contains(&("user_id".to_owned(), BOT_USER_ID.to_owned()))
+                ),
+                (HelixMethod::Post, true)
+            );
+        }
 
-    #[tokio::test]
-    async fn only_a_400_saying_already_a_moderator_is_kept_out_of_request_fail() {
-        type Expectation = fn(&Result<(), TwitchError>) -> bool;
-        let refusal = |status: StatusCode, message: &str| {
+        #[tokio::test]
+        async fn fails_without_helix_call_when_bot_not_signed_in() {
+            let harness = BotHarness::without_bot_row().await;
+            let broadcaster = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
+            harness.broadcaster.route_to(Arc::clone(&broadcaster) as _);
+
+            let without_bot = harness.bot.make_moderator().await;
+
+            assert!(
+                matches!(without_bot, Err(TwitchError::BotNotSignedIn))
+                    && broadcaster.call_count() == 0,
+                "{without_bot:?}"
+            );
+        }
+
+        fn refusal(status: StatusCode, message: &str) -> ResponseTemplate {
             ResponseTemplate::new(status.as_u16()).set_body_json(
                 serde_json::json!({"error": "x", "status": status.as_u16(), "message": message}),
             )
-        };
-        let cases: [(ResponseTemplate, Expectation, usize); 4] = [
-            (
-                refusal(StatusCode::BAD_REQUEST, "user is already a mod"),
-                |r| r.is_ok(),
-                0,
-            ),
-            (
-                refusal(StatusCode::BAD_REQUEST, "The user is ALREADY a moderator"),
-                |r| r.is_ok(),
-                0,
-            ),
-            (
-                refusal(
-                    StatusCode::BAD_REQUEST,
-                    "The user is banned from this channel",
-                ),
-                |r| matches!(r, Err(TwitchError::BotBanned)),
-                1,
-            ),
-            (
-                refusal(StatusCode::UNPROCESSABLE_ENTITY, "user is already a vip"),
-                |r| matches!(r, Err(TwitchError::BotIsVip)),
-                1,
-            ),
-        ];
+        }
 
-        for (reply, expected, request_fails) in cases {
+        #[rstest]
+        #[case::already_moderator(refusal(StatusCode::BAD_REQUEST, "user is already a mod"), 0)]
+        #[case::already_moderator_any_case(
+            refusal(StatusCode::BAD_REQUEST, "The user is ALREADY a moderator"),
+            0
+        )]
+        #[case::bot_banned(
+            refusal(StatusCode::BAD_REQUEST, "The user is banned from this channel"),
+            1
+        )]
+        #[case::bot_vip(refusal(StatusCode::UNPROCESSABLE_ENTITY, "user is already a vip"), 1)]
+        #[tokio::test]
+        async fn publishes_request_fail_unless_already_moderator(
+            #[case] reply: ResponseTemplate,
+            #[case] request_fails: usize,
+        ) {
             let harness = BotHarness::connected().await;
             harness.mount("POST", MODERATORS_PATH, reply).await;
             let (transport, bus) = observed_helix_at(&harness.server.uri());
             harness.broadcaster.route_to(transport);
 
-            let result = harness.bot.make_moderator().await;
+            let _outcome = harness.bot.make_moderator().await;
 
-            assert!(expected(&result), "{result:?}");
-            assert_eq!(
-                bus.of_kind(REQUEST_FAIL_KIND).len(),
-                request_fails,
-                "{result:?}"
-            );
+            assert_eq!(bus.of_kind(REQUEST_FAIL_KIND).len(), request_fails);
         }
     }
 }

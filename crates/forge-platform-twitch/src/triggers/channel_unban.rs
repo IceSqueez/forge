@@ -35,39 +35,42 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
+    use rstest::rstest;
 
-    fn unban_event() -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
-            "moderator": { "login": "mod_jane", "display_name": "ModJane" },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.unban", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_user_and_moderator_without_ban_specific_vars() {
-        let stack = SPEC.build_arg_stack(&unban_event());
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("777".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_name"),
-            Some(&Variant::String("ViewerOne".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_jane".to_owned()))
-        );
-        assert_eq!(stack.get("reason"), None);
-        assert_eq!(stack.get("banned_at"), None);
-        assert_eq!(stack.get("ends_at"), None);
+        fn unban_stack() -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                    "moderator": { "login": "mod_jane", "display_name": "ModJane" },
+                }),
+            )
+        }
+
+        #[test]
+        fn publishes_user_with_moderator() {
+            let (actual, wanted) = published(
+                &unban_stack(),
+                &[
+                    ("user_login", text("viewer_one")),
+                    ("user_id", text("777")),
+                    ("user_name", text("ViewerOne")),
+                    ("moderator_login", text("mod_jane")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
+
+        #[rstest]
+        #[case::reason("reason")]
+        #[case::banned_at("banned_at")]
+        #[case::ends_at("ends_at")]
+        fn omits_ban_specific_variable(#[case] name: &str) {
+            assert_eq!(unban_stack().get(name), None);
+        }
     }
 }

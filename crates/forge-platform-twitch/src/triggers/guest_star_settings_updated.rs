@@ -44,35 +44,36 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    fn settings_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.guest_star_settings.update",
-            serde_json::json!({
-                "settings": {
-                    "slot_count": 5,
-                    "group_layout": "TILED_LAYOUT",
-                    "is_moderator_send_live_enabled": true,
-                },
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_marshals_slot_count_as_int_and_moderator_flag_as_bool() {
-        let stack = SPEC.build_arg_stack(&settings_event());
-        assert_eq!(stack.get("guest_star.slot_count"), Some(&Variant::Int(5)));
-        assert_eq!(
-            stack.get("guest_star.group_layout"),
-            Some(&Variant::String("TILED_LAYOUT".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest_star.is_moderator_send_live_enabled"),
-            Some(&Variant::Bool(true))
-        );
+        #[test]
+        fn publishes_typed_settings() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "settings": {
+                        "slot_count": 5,
+                        "group_layout": "TILED_LAYOUT",
+                        "is_moderator_send_live_enabled": true,
+                    },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("guest_star.slot_count", Variant::Int(5)),
+                    ("guest_star.group_layout", text("TILED_LAYOUT")),
+                    (
+                        "guest_star.is_moderator_send_live_enabled",
+                        Variant::Bool(true),
+                    ),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

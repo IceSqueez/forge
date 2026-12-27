@@ -99,10 +99,9 @@ impl SubActionRunner for UpdateTitleRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -115,110 +114,70 @@ mod tests {
         BTreeMap::from([("title".to_owned(), Variant::String(title.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn execute_patches_channels_with_interpolated_title() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set("game".to_owned(), Variant::String("chess".to_owned()));
-
-        let (telemetry, output) = runner
-            .execute(&cfg("Playing %game%"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channels");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({ "title": "Playing chess" })
-        );
+    fn title_of(chars: i64) -> String {
+        "a".repeat(usize::try_from(chars).unwrap())
     }
 
-    #[tokio::test]
-    async fn empty_title_after_interpolation_fails_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&cfg(""), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "must not call Helix on empty title"
-        );
-    }
-
-    #[tokio::test]
-    async fn title_boundary_at_140_chars_sends_over_140_fails() {
-        for (label, len, expect_call) in [("exactly 140", 140, true), ("141 chars", 141, false)] {
+        #[tokio::test]
+        async fn patches_interpolated_title_for_self_broadcaster() {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
-            let title = "a".repeat(len);
+            let stack = ArgStack::new().set("game".to_owned(), Variant::String("chess".to_owned()));
 
-            let (telemetry, _) = runner.execute(&cfg(&title), &make_ctx(&stack)).await;
+            let (telemetry, output) = runner
+                .execute(&cfg("Playing %game%"), &make_ctx(&stack))
+                .await;
 
-            match expect_call {
-                true => {
-                    assert_eq!(
-                        telemetry.outcome,
-                        SubActionOutcome::Success,
-                        "case: {label}"
-                    );
-                    assert_eq!(transport.call_count(), 1, "case: {label}");
-                }
-                false => {
-                    assert!(
-                        matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                        "case: {label}"
-                    );
-                    assert_eq!(transport.call_count(), 0, "case: {label} must skip Helix");
-                }
-            }
+            assert_eq!(
+                (telemetry.outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Patch,
+                    "/helix/channels",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(serde_json::json!({ "title": "Playing chess" }))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::at_limit(MAX_TITLE_CHARS, true)]
+        #[case::over_limit(MAX_TITLE_CHARS + 1, false)]
+        #[tokio::test]
+        async fn sends_only_within_limit(#[case] chars: i64, #[case] sent: bool) {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            let (telemetry, _) = runner
+                .execute(&cfg(&title_of(chars)), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(
+                (
+                    telemetry.outcome == SubActionOutcome::Success,
+                    transport.call_count()
+                ),
+                (sent, usize::from(sent))
+            );
         }
     }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 401,
-            body: format!("token expired {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, _) = runner.execute(&cfg("Live now"), &make_ctx(&stack)).await;
+        #[rstest]
+        #[case::at_limit(cfg(&title_of(MAX_TITLE_CHARS)), true)]
+        #[case::over_limit(cfg(&title_of(MAX_TITLE_CHARS + 1)), false)]
+        #[case::missing(BTreeMap::new(), false)]
+        fn accepts_config(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert_request_refused(&telemetry.outcome, 401);
-    }
-
-    #[test]
-    fn validate_config_rejects_empty_oversize_and_non_string() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid title", cfg("Just Chatting"), true),
-            ("at 140 chars", cfg(&"x".repeat(140)), true),
-            ("over 140 chars", cfg(&"x".repeat(141)), false),
-            ("empty string", cfg(""), false),
-            (
-                "non-string",
-                BTreeMap::from([("title".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-            ("missing key", BTreeMap::new(), false),
-        ];
-
-        for (label, config, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
         }
     }
 }

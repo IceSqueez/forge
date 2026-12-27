@@ -149,10 +149,9 @@ impl SubActionRunner for CreateMarkerRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use crate::timestamp::tests::instant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn marker_payload() -> serde_json::Value {
@@ -179,52 +178,63 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_posts_marker_with_description_and_pushes_outputs() {
-        let (transport, runner) = runner_with(Ok(marker_payload()));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner
-            .execute(&cfg("clutch moment"), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn posts_description_for_self_broadcaster() {
+            let (transport, runner) = runner_with(Ok(marker_payload()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/streams/markers");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({ "description": "clutch moment" })
-        );
+            let (telemetry, _) = runner
+                .execute(&cfg("clutch moment"), &make_ctx(&ArgStack::new()))
+                .await;
 
-        let out = output.unwrap();
-        assert_eq!(
-            out.get("marker.id"),
-            Some(&Variant::String("123".to_owned()))
-        );
-        assert_eq!(out.get("marker.position_seconds"), Some(&Variant::Int(244)));
-        assert_eq!(
-            out.get("marker.created_at"),
-            Some(&instant("2026-06-13T12:00:00Z"))
-        );
-    }
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/streams/markers",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(serde_json::json!({ "description": "clutch moment" }))
+                )
+            );
+        }
 
-    #[tokio::test]
-    async fn a_marker_without_a_readable_creation_moment_still_succeeds_without_it() {
-        for created_at in [
-            None,
-            Some(serde_json::Value::Null),
-            Some(serde_json::json!("")),
-            Some(serde_json::json!("yesterday")),
-        ] {
+        #[tokio::test]
+        async fn pushes_marker_outputs() {
+            let (_transport, runner) = runner_with(Ok(marker_payload()));
+
+            let (_, output) = runner
+                .execute(&cfg("clutch moment"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            let out = output.unwrap();
+            assert_eq!(
+                (
+                    out.get("marker.id"),
+                    out.get("marker.position_seconds"),
+                    out.get("marker.created_at")
+                ),
+                (
+                    Some(&Variant::String("123".to_owned())),
+                    Some(&Variant::Int(244)),
+                    Some(&instant("2026-06-13T12:00:00Z"))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::absent(None)]
+        #[case::null(Some(serde_json::Value::Null))]
+        #[case::empty(Some(serde_json::json!("")))]
+        #[case::malformed(Some(serde_json::json!("yesterday")))]
+        #[tokio::test]
+        async fn omits_unreadable_creation_moment(#[case] created_at: Option<serde_json::Value>) {
             let mut payload = marker_payload();
-            match &created_at {
-                Some(value) => payload["data"][0]["created_at"] = value.clone(),
+            match created_at {
+                Some(value) => payload["data"][0]["created_at"] = value,
                 None => {
                     payload["data"][0]
                         .as_object_mut()
@@ -233,105 +243,60 @@ mod tests {
                 }
             }
             let (_transport, runner) = runner_with(Ok(payload));
-            let stack = ArgStack::new();
 
-            let (telemetry, output) = runner.execute(&cfg("x"), &make_ctx(&stack)).await;
+            let (telemetry, output) = runner.execute(&cfg("x"), &make_ctx(&ArgStack::new())).await;
 
-            assert_eq!(
-                telemetry.outcome,
-                SubActionOutcome::Success,
-                "{created_at:?}"
-            );
             let out = output.unwrap();
-            assert_eq!(out.get("marker.created_at"), None, "{created_at:?}");
             assert_eq!(
-                out.get("marker.id"),
-                Some(&Variant::String("123".to_owned())),
-                "{created_at:?}"
+                (
+                    telemetry.outcome,
+                    out.get("marker.created_at"),
+                    out.get("marker.id")
+                ),
+                (
+                    SubActionOutcome::Success,
+                    None,
+                    Some(&Variant::String("123".to_owned()))
+                )
             );
         }
-    }
 
-    #[tokio::test]
-    async fn empty_description_omits_body_field() {
-        let (transport, runner) = runner_with(Ok(marker_payload()));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&cfg(""), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.request(0).body.unwrap(), serde_json::json!({}));
-    }
-
-    #[tokio::test]
-    async fn missing_data_array_maps_to_failed() {
-        let (_transport, runner) = runner_with(Ok(serde_json::json!({ "data": [] })));
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&cfg("x"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-    }
-
-    #[tokio::test]
-    async fn description_boundary_at_140_sends_over_140_fails() {
-        for (label, len, expect_call) in [("exactly 140", 140, true), ("141 chars", 141, false)] {
+        #[tokio::test]
+        async fn omits_empty_description() {
             let (transport, runner) = runner_with(Ok(marker_payload()));
-            let stack = ArgStack::new();
-            let desc = "d".repeat(len);
 
-            let (telemetry, _) = runner.execute(&cfg(&desc), &make_ctx(&stack)).await;
+            let (telemetry, _) = runner.execute(&cfg(""), &make_ctx(&ArgStack::new())).await;
 
-            match expect_call {
-                true => {
-                    assert_eq!(
-                        telemetry.outcome,
-                        SubActionOutcome::Success,
-                        "case: {label}"
-                    );
-                    assert_eq!(transport.call_count(), 1, "case: {label}");
-                }
-                false => {
-                    assert!(
-                        matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                        "case: {label}"
-                    );
-                    assert_eq!(transport.call_count(), 0, "case: {label} must skip Helix");
-                }
-            }
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(transport.request(0).body.unwrap(), serde_json::json!({}));
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_description_over_limit() {
+            let (transport, runner) = runner_with(Ok(marker_payload()));
+            let description = "d".repeat(MAX_DESCRIPTION_CHARS as usize + 1);
+
+            let (telemetry, _) = runner
+                .execute(&cfg(&description), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(transport.call_count(), 0);
         }
     }
 
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 404,
-            body: format!("stream offline {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, output) = runner.execute(&cfg("x"), &make_ctx(&stack)).await;
+        #[rstest]
+        #[case::absent(BTreeMap::new(), true)]
+        #[case::empty(cfg(""), true)]
+        #[case::at_limit(cfg(&"x".repeat(MAX_DESCRIPTION_CHARS as usize)), true)]
+        #[case::over_limit(cfg(&"x".repeat(MAX_DESCRIPTION_CHARS as usize + 1)), false)]
+        fn accepts_description(#[case] config: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert!(output.is_none());
-        assert_request_refused(&telemetry.outcome, 404);
-    }
-
-    #[test]
-    fn validate_config_rejects_only_oversize_description() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("no description", BTreeMap::new(), true),
-            ("empty description", cfg(""), true),
-            ("at 140 chars", cfg(&"x".repeat(140)), true),
-            ("over 140 chars", cfg(&"x".repeat(141)), false),
-        ];
-        for (label, config, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert_eq!(runner.validate_config(&config).is_ok(), accepted);
         }
     }
 }

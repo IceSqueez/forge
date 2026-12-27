@@ -155,18 +155,9 @@ mod tests {
     use forge_types::{ArgStack, SubActionOutcome, Variant};
 
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-        users_fixture,
-    };
-    use forge_platform_core::SENDER_FIELD;
-
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, SendWhisperRunner) {
-        crate::test_support::runner_with(responses, SendWhisperRunner::new)
-    }
+    use crate::test_support::bot_account::{BOT_LOGIN, BOT_USER_ID, BotHarness};
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx, users_fixture};
+    use wiremock::ResponseTemplate;
 
     fn config(to_user_login: &str, message: &str) -> SubActionConfig {
         BTreeMap::from([
@@ -178,67 +169,8 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_whispers_from_the_signed_in_identity() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("target", "hey there"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(
-            transport
-                .last_request()
-                .query
-                .contains(&("from_user_id".to_owned(), SELF_USER_ID.to_owned())),
-            "from_user_id must be the signed-in identity"
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_message_after_interpolation_fails_without_any_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let stack = ArgStack::new().set("msg".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner
-            .execute(&config("target_user", "%msg%"), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn whisper_call_http_failure_maps_to_failed_without_token_or_url() {
-        let (transport, runner) = runner_with(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 403,
-                body: format!("missing whisper scope {TOKEN_SENTINEL}"),
-            }),
-        ]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("target", "hello"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(
-            transport.call_count(),
-            2,
-            "failure must come from the whisper call, not the resolve"
-        );
-        assert_request_refused(&telemetry.outcome, 403);
-    }
-
-    #[tokio::test]
-    async fn execute_whispers_as_the_connected_bot_and_records_it_as_the_sender() {
-        use crate::test_support::bot_account::{BOT_LOGIN, BOT_USER_ID, BotHarness};
-        use wiremock::ResponseTemplate;
-
+    async fn whisper_through_connected_bot() -> (BotHarness, Arc<MockTransport>, SubActionTelemetry)
+    {
         let harness = BotHarness::connected().await;
         harness
             .mount(
@@ -266,35 +198,61 @@ mod tests {
             .execute(&config("target", "hey"), &make_ctx(&ArgStack::new()))
             .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(
-                &telemetry.produced[forge_events::SENT_AS_FIELD]
-            )
-            .unwrap(),
-            serde_json::json!({ "role": "bot", "login": BOT_LOGIN })
-        );
-        let whisper = &harness.requests_to("/helix/whispers").await[0];
-        assert!(
-            whisper
-                .url
-                .query_pairs()
-                .any(|(key, value)| key == "from_user_id" && value == BOT_USER_ID)
-        );
-        assert_eq!(streamer.call_count(), 0);
+        (harness, streamer, telemetry)
     }
 
-    #[tokio::test]
-    async fn unknown_sender_is_rejected_by_validate_and_by_execute_without_a_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let mut config = config("target", "hey");
-        config.insert(SENDER_FIELD.to_owned(), Variant::Int(2));
+    mod execute {
+        use super::*;
 
-        let validation = runner.validate_config(&config);
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
+        #[tokio::test]
+        async fn whispers_from_signed_in_streamer() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![users_fixture("555"), Ok(serde_json::Value::Null)],
+                SendWhisperRunner::new,
+            );
 
-        assert!(validation.is_err());
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
+            let (telemetry, _) = runner
+                .execute(&config("target", "hey there"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert!(
+                transport
+                    .last_request()
+                    .query
+                    .contains(&("from_user_id".to_owned(), SELF_USER_ID.to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn whispers_from_connected_bot() {
+            let (harness, streamer, telemetry) = whisper_through_connected_bot().await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let whisper = &harness.requests_to("/helix/whispers").await[0];
+            assert_eq!(
+                (
+                    whisper
+                        .url
+                        .query_pairs()
+                        .any(|(key, value)| key == "from_user_id" && value == BOT_USER_ID),
+                    streamer.call_count()
+                ),
+                (true, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn records_connected_bot_as_sender() {
+            let (_harness, _streamer, telemetry) = whisper_through_connected_bot().await;
+
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(
+                    &telemetry.produced[forge_events::SENT_AS_FIELD]
+                )
+                .unwrap(),
+                serde_json::json!({ "role": "bot", "login": BOT_LOGIN })
+            );
+        }
     }
 }

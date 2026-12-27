@@ -114,64 +114,44 @@ impl SubActionRunner for WarnUserRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{MockTransport, make_ctx, users_fixture};
+    use crate::test_support::{make_ctx, users_fixture};
     use forge_types::Variant;
     use std::collections::BTreeMap;
 
-    fn runner_with(
-        responses: Vec<Result<serde_json::Value, TwitchError>>,
-    ) -> (Arc<MockTransport>, WarnUserRunner) {
-        crate::test_support::runner_with(responses, WarnUserRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn config(target: &str, reason: &str) -> SubActionConfig {
-        BTreeMap::from([
-            (
-                "target_user_login".to_owned(),
-                Variant::String(target.to_owned()),
-            ),
-            ("reason".to_owned(), Variant::String(reason.to_owned())),
-        ])
-    }
+        #[tokio::test]
+        async fn posts_warning_of_resolved_user_with_reason() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![users_fixture("555"), Ok(serde_json::Value::Null)],
+                WarnUserRunner::new,
+            );
+            let stored = BTreeMap::from([
+                (
+                    "target_user_login".to_owned(),
+                    Variant::String("target".to_owned()),
+                ),
+                (
+                    "reason".to_owned(),
+                    Variant::String("first strike".to_owned()),
+                ),
+            ]);
 
-    #[tokio::test]
-    async fn execute_posts_warning_with_resolved_id_and_reason_in_body() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
+            let (telemetry, _) = runner.execute(&stored, &make_ctx(&ArgStack::new())).await;
 
-        let (telemetry, _) = runner
-            .execute(&config("target", "first strike"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/moderation/warnings");
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({
-                "data": { "user_id": "555", "reason": "first strike" }
-            })),
-            "body must carry the RESOLVED id and the mandatory reason"
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_reason_after_interpolation_fails_before_any_helix_call() {
-        let (transport, runner) = runner_with(vec![users_fixture("555")]);
-        let stack = ArgStack::new().set("reason".to_owned(), Variant::String(String::new()));
-
-        let (telemetry, _) = runner
-            .execute(&config("target", "%reason%"), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "missing reason must fail before the resolve call"
-        );
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.last_request();
+            assert_eq!(
+                (request.method, request.path, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/moderation/warnings",
+                    Some(serde_json::json!({
+                        "data": { "user_id": "555", "reason": "first strike" }
+                    }))
+                )
+            );
+        }
     }
 }

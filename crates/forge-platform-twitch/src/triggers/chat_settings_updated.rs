@@ -65,51 +65,54 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of};
     use forge_types::Variant;
 
-    fn settings_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.chat_settings.update",
-            serde_json::json!({
-                "settings": {
-                    "emote_mode": true,
-                    "follower_mode": false,
-                    "slow_mode": true,
-                    "subscriber_mode": false,
-                    "unique_chat_mode": true,
-                    "slow_mode_wait_time_seconds": 30,
-                    "follower_mode_duration_minutes": 10,
-                },
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_marshals_mode_flags_as_bool_and_durations_as_int() {
-        let stack = SPEC.build_arg_stack(&settings_event());
-        for (key, expected) in [
-            ("settings.emote_mode", true),
-            ("settings.follower_mode", false),
-            ("settings.slow_mode", true),
-            ("settings.subscriber_mode", false),
-            ("settings.unique_chat_mode", true),
-        ] {
-            assert_eq!(
-                stack.get(key),
-                Some(&Variant::Bool(expected)),
-                "bool var: {key}"
-            );
+        fn settings_stack() -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "settings": {
+                        "emote_mode": true,
+                        "follower_mode": false,
+                        "slow_mode": true,
+                        "subscriber_mode": false,
+                        "unique_chat_mode": true,
+                        "slow_mode_wait_time_seconds": 30,
+                        "follower_mode_duration_minutes": 10,
+                    },
+                }),
+            )
         }
-        assert_eq!(
-            stack.get("settings.slow_mode_wait_time_seconds"),
-            Some(&Variant::Int(30))
-        );
-        assert_eq!(
-            stack.get("settings.follower_mode_duration_minutes"),
-            Some(&Variant::Int(10))
-        );
+
+        #[test]
+        fn types_mode_flags_as_bool() {
+            let (actual, wanted) = published(
+                &settings_stack(),
+                &[
+                    ("settings.emote_mode", Variant::Bool(true)),
+                    ("settings.follower_mode", Variant::Bool(false)),
+                    ("settings.slow_mode", Variant::Bool(true)),
+                    ("settings.subscriber_mode", Variant::Bool(false)),
+                    ("settings.unique_chat_mode", Variant::Bool(true)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
+
+        #[test]
+        fn types_mode_durations_as_int() {
+            let (actual, wanted) = published(
+                &settings_stack(),
+                &[
+                    ("settings.slow_mode_wait_time_seconds", Variant::Int(30)),
+                    ("settings.follower_mode_duration_minutes", Variant::Int(10)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

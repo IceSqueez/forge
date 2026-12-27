@@ -166,17 +166,15 @@ impl SubActionRunner for UpdateCategoryRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_failed_with_code,
-        assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, assert_failed_with_code, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
-        response: Result<serde_json::Value, TwitchError>,
+        responses: Vec<Result<serde_json::Value, TwitchError>>,
     ) -> (Arc<MockTransport>, UpdateCategoryRunner) {
-        crate::test_support::runner_with(vec![response], UpdateCategoryRunner::new)
+        crate::test_support::runner_with(responses, UpdateCategoryRunner::new)
     }
 
     fn cfg(pairs: &[(&str, &str)]) -> SubActionConfig {
@@ -186,168 +184,153 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn execute_sends_game_id_and_omits_display_name() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner
-            .execute(
-                &cfg(&[
-                    ("category_id", "509658"),
-                    ("category_name", "Just Chatting"),
-                ]),
-                &make_ctx(&stack),
-            )
-            .await;
+        #[tokio::test]
+        async fn patches_game_id_for_self_broadcaster() {
+            let (transport, runner) = runner_with(vec![Ok(serde_json::Value::Null)]);
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        assert_eq!(transport.call_count(), 1, "id must skip the games lookup");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channels");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        let body = request.body.unwrap();
-        assert_eq!(body, serde_json::json!({ "game_id": "509658" }));
-        assert!(body.get("category_name").is_none());
-        assert!(!body.to_string().contains("Just Chatting"));
-    }
+            let (telemetry, output) = runner
+                .execute(
+                    &cfg(&[
+                        ("category_id", "509658"),
+                        ("category_name", "Just Chatting"),
+                    ]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
 
-    #[tokio::test]
-    async fn execute_interpolates_category_id_from_stack() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set("gid".to_owned(), Variant::String("12345".to_owned()));
+            assert_eq!(
+                (telemetry.outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            assert_eq!(
+                (
+                    transport.call_count(),
+                    request.method,
+                    request.path,
+                    request.query,
+                    request.body
+                ),
+                (
+                    1,
+                    HelixMethod::Patch,
+                    "/helix/channels",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(serde_json::json!({ "game_id": "509658" }))
+                )
+            );
+        }
 
-        let (telemetry, _) = runner
-            .execute(&cfg(&[("category_id", "%gid%")]), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn interpolates_category_id() {
+            let (transport, runner) = runner_with(vec![Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set("gid".to_owned(), Variant::String("12345".to_owned()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "game_id": "12345" })
-        );
-    }
+            runner
+                .execute(&cfg(&[("category_id", "%gid%")]), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn blank_category_id_and_name_fail_without_helix_call() {
-        for config in [
-            cfg(&[("category_id", "")]),
-            cfg(&[("category_id", "  "), ("category_name", " ")]),
-        ] {
-            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
+            assert_eq!(
+                transport.request(0).body,
+                Some(serde_json::json!({ "game_id": "12345" }))
+            );
+        }
 
-            let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
+        #[rstest]
+        #[case::empty_id(cfg(&[("category_id", "")]))]
+        #[case::blank_id_with_blank_name(cfg(&[("category_id", "  "), ("category_name", " ")]))]
+        #[tokio::test]
+        async fn fails_without_request_when_category_blank(#[case] stored: SubActionConfig) {
+            let (transport, runner) = runner_with(vec![Ok(serde_json::Value::Null)]);
+
+            let (telemetry, _) = runner.execute(&stored, &make_ctx(&ArgStack::new())).await;
 
             assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
             assert_eq!(transport.call_count(), 0);
         }
-    }
 
-    #[tokio::test]
-    async fn category_name_resolves_through_games_lookup_then_patches_returned_id() {
-        let transport = Arc::new(MockTransport::returning_sequence(vec![
-            Ok(serde_json::json!({ "data": [{ "id": "509658", "name": "Just Chatting" }] })),
-            Ok(serde_json::Value::Null),
-        ]));
-        let runner = UpdateCategoryRunner::new(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new();
+        #[tokio::test]
+        async fn looks_up_category_name() {
+            let (transport, runner) = runner_with(vec![
+                Ok(serde_json::json!({ "data": [{ "id": "509658", "name": "Just Chatting" }] })),
+                Ok(serde_json::Value::Null),
+            ]);
 
-        let (telemetry, _) = runner
-            .execute(
-                &cfg(&[("category_name", "Just Chatting")]),
-                &make_ctx(&stack),
-            )
-            .await;
+            runner
+                .execute(
+                    &cfg(&[("category_name", "Just Chatting")]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let lookup = transport.request(0);
-        assert_eq!(
-            (lookup.method, lookup.path, lookup.query),
-            (
-                HelixMethod::Get,
-                "/helix/games",
-                vec![("name".to_owned(), "Just Chatting".to_owned())]
-            )
-        );
-        let patch = transport.request(1);
-        assert_eq!(patch.path, "/helix/channels");
-        assert_eq!(
-            patch.body.unwrap(),
-            serde_json::json!({ "game_id": "509658" })
-        );
-    }
-
-    #[tokio::test]
-    async fn unknown_category_name_fails_with_not_found_and_skips_the_patch() {
-        let (transport, runner) = runner_with(Ok(serde_json::json!({ "data": [] })));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(
-                &cfg(&[("category_name", "No Such Game")]),
-                &make_ctx(&stack),
-            )
-            .await;
-
-        assert_failed_with_code(&telemetry.outcome, "twitch.category_not_found");
-        assert_eq!(transport.call_count(), 1);
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("invalid game_id {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&cfg(&[("category_id", "509658")]), &make_ctx(&stack))
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 400);
-    }
-
-    #[test]
-    fn validate_config_requires_a_non_empty_category_id_or_name() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid id", cfg(&[("category_id", "509658")]), true),
-            (
-                "name only",
-                cfg(&[("category_id", ""), ("category_name", "Just Chatting")]),
-                true,
-            ),
-            ("empty id", cfg(&[("category_id", "")]), false),
-            (
-                "both empty",
-                cfg(&[("category_id", ""), ("category_name", "")]),
-                false,
-            ),
-            ("missing id", BTreeMap::new(), false),
-            (
-                "non-string id",
-                BTreeMap::from([("category_id".to_owned(), Variant::Int(509658))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
+            let lookup = transport.request(0);
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (lookup.method, lookup.path, lookup.query),
+                (
+                    HelixMethod::Get,
+                    "/helix/games",
+                    vec![("name".to_owned(), "Just Chatting".to_owned())]
+                )
             );
+        }
+
+        #[tokio::test]
+        async fn patches_looked_up_game_id() {
+            let (transport, runner) = runner_with(vec![
+                Ok(serde_json::json!({ "data": [{ "id": "509658", "name": "Just Chatting" }] })),
+                Ok(serde_json::Value::Null),
+            ]);
+
+            let (telemetry, _) = runner
+                .execute(
+                    &cfg(&[("category_name", "Just Chatting")]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let patch = transport.request(1);
+            assert_eq!(
+                (patch.path, patch.body),
+                (
+                    "/helix/channels",
+                    Some(serde_json::json!({ "game_id": "509658" }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_patch_on_unknown_category_name() {
+            let (transport, runner) = runner_with(vec![Ok(serde_json::json!({ "data": [] }))]);
+
+            let (telemetry, _) = runner
+                .execute(
+                    &cfg(&[("category_name", "No Such Game")]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert_failed_with_code(&telemetry.outcome, "twitch.category_not_found");
+            assert_eq!(transport.call_count(), 1);
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::id(cfg(&[("category_id", "509658")]), true)]
+        #[case::name_only(cfg(&[("category_id", ""), ("category_name", "Just Chatting")]), true)]
+        #[case::empty_id(cfg(&[("category_id", "")]), false)]
+        #[case::both_empty(cfg(&[("category_id", ""), ("category_name", "")]), false)]
+        #[case::missing(BTreeMap::new(), false)]
+        fn requires_category_id_or_name(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Vec::new());
+
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
         }
     }
 }

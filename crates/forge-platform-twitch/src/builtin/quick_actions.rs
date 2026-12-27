@@ -731,93 +731,20 @@ mod tests {
     use crate::builtin::tests::make_bundle_with_tier;
     use crate::chat::ChatSessionState;
 
-    #[test]
-    fn commercial_action_locks_for_standard_tier_and_unlocks_for_affiliate() {
-        let standard =
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Standard);
-        let affiliate =
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate);
-
-        let find_commercial = |bundle: &TwitchIntegrationBundle| {
-            bundle
-                .actions()
-                .into_iter()
-                .find(|a| a.subaction_template.kind_id == "twitch.channel.run_ad")
-                .unwrap()
-        };
-
-        let locked = find_commercial(&standard);
-        assert_eq!(locked.locked_reason, Some(labels::TIER_LOCKED.into()));
-        assert!(
-            !locked.enabled,
-            "commercial must be disabled under standard"
-        );
-
-        let unlocked = find_commercial(&affiliate);
-        assert!(unlocked.locked_reason.is_none());
-        assert!(unlocked.enabled, "commercial must be enabled at affiliate");
-
-        for bundle in [&standard, &affiliate] {
-            let open = bundle
-                .actions()
-                .into_iter()
-                .find(|a| a.subaction_template.kind_id == "twitch.chat.send_message")
-                .unwrap();
-            assert!(open.locked_reason.is_none());
-        }
+    fn bundle_at(tier: BroadcasterTier) -> std::sync::Arc<TwitchIntegrationBundle> {
+        make_bundle_with_tier(ChatSessionState::Connected, tier)
     }
 
-    #[test]
-    fn every_poll_and_prediction_action_locks_for_standard_and_unlocks_for_affiliate() {
-        let standard =
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Standard);
-        let affiliate =
-            make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate);
-        let is_gated = |a: &QuickAction| {
-            a.group == Some(Group::Polls.badge()) || a.group == Some(Group::Predictions.badge())
-        };
+    fn action_running(bundle: &TwitchIntegrationBundle, kind: &str) -> QuickAction {
+        bundle
+            .actions()
+            .into_iter()
+            .find(|a| a.subaction_template.kind_id == kind)
+            .unwrap()
+    }
 
-        let standard_actions = standard.actions();
-        let gated: Vec<&QuickAction> = standard_actions.iter().filter(|a| is_gated(a)).collect();
-        for kind in [
-            sub_action_ids::POLL_START,
-            sub_action_ids::POLL_END,
-            sub_action_ids::PREDICTION_START,
-            sub_action_ids::PREDICTION_LOCK,
-            sub_action_ids::PREDICTION_RESOLVE,
-            sub_action_ids::PREDICTION_CANCEL,
-        ] {
-            assert!(
-                gated.iter().any(|a| a.subaction_template.kind_id == kind),
-                "{kind} must sit in a gated group"
-            );
-        }
-        for a in gated {
-            assert_eq!(
-                a.locked_reason,
-                Some(labels::TIER_LOCKED.into()),
-                "{} must lock under standard tier",
-                a.label.code_or_text()
-            );
-            assert!(
-                !a.enabled,
-                "{} must be disabled under standard tier",
-                a.label.code_or_text()
-            );
-        }
-
-        for a in affiliate.actions().iter().filter(|a| is_gated(a)) {
-            assert!(
-                a.locked_reason.is_none(),
-                "{} must unlock at affiliate tier",
-                a.label.code_or_text()
-            );
-            assert!(
-                a.enabled,
-                "{} must be enabled at affiliate tier",
-                a.label.code_or_text()
-            );
-        }
+    fn is_gated(a: &QuickAction) -> bool {
+        a.group == Some(Group::Polls.badge()) || a.group == Some(Group::Predictions.badge())
     }
 
     fn option_list_of(field: &QuickActionField) -> Option<&OptionListId> {
@@ -827,51 +754,124 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_action_on_a_live_item_picks_it_from_a_list_the_source_declares() {
-        let bundle = make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate);
-        let declared: Vec<OptionListId> = bundle
-            .option_lists()
-            .into_iter()
-            .map(|list| list.id)
-            .collect();
-        let redemption_pick = [
+    mod tier_gate {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::standard_locked(
+            BroadcasterTier::Standard,
+            Some(UserText::from(labels::TIER_LOCKED)),
+            false
+        )]
+        #[case::affiliate_unlocked(BroadcasterTier::Affiliate, None, true)]
+        fn commercial_follows_tier(
+            #[case] tier: BroadcasterTier,
+            #[case] locked_reason: Option<UserText>,
+            #[case] enabled: bool,
+        ) {
+            let commercial = action_running(&bundle_at(tier), "twitch.channel.run_ad");
+
+            assert_eq!(
+                (commercial.locked_reason, commercial.enabled),
+                (locked_reason, enabled)
+            );
+        }
+
+        #[rstest]
+        #[case::standard(BroadcasterTier::Standard)]
+        #[case::affiliate(BroadcasterTier::Affiliate)]
+        fn chat_message_never_locks(#[case] tier: BroadcasterTier) {
+            let send = action_running(&bundle_at(tier), "twitch.chat.send_message");
+
+            assert_eq!(send.locked_reason, None);
+        }
+
+        #[rstest]
+        #[case::poll_start(sub_action_ids::POLL_START)]
+        #[case::poll_end(sub_action_ids::POLL_END)]
+        #[case::prediction_start(sub_action_ids::PREDICTION_START)]
+        #[case::prediction_lock(sub_action_ids::PREDICTION_LOCK)]
+        #[case::prediction_resolve(sub_action_ids::PREDICTION_RESOLVE)]
+        #[case::prediction_cancel(sub_action_ids::PREDICTION_CANCEL)]
+        fn poll_and_prediction_actions_sit_in_gated_group(#[case] kind: &str) {
+            let actions = bundle_at(BroadcasterTier::Standard).actions();
+
+            assert!(
+                actions
+                    .iter()
+                    .filter(|a| is_gated(a))
+                    .any(|a| a.subaction_template.kind_id == kind)
+            );
+        }
+
+        #[rstest]
+        #[case::standard_locked(
+            BroadcasterTier::Standard,
+            Some(UserText::from(labels::TIER_LOCKED)),
+            false
+        )]
+        #[case::affiliate_unlocked(BroadcasterTier::Affiliate, None, true)]
+        fn gated_group_follows_tier(
+            #[case] tier: BroadcasterTier,
+            #[case] locked_reason: Option<UserText>,
+            #[case] enabled: bool,
+        ) {
+            let actions = bundle_at(tier).actions();
+
+            let mismatched: Vec<String> = actions
+                .iter()
+                .filter(|a| is_gated(a))
+                .filter(|a| {
+                    (a.locked_reason.clone(), a.enabled) != (locked_reason.clone(), enabled)
+                })
+                .map(|a| a.label.code_or_text().to_owned())
+                .collect();
+            assert_eq!(mismatched, Vec::<String>::new());
+        }
+    }
+
+    mod live_item_pick {
+        use rstest::rstest;
+
+        use super::*;
+
+        const REDEMPTION_PICK: &[(&str, &str)] = &[
             (config_keys::REWARD_ID, QUEUED_REWARD_LIST),
             (config_keys::REDEMPTION_ID, UNFULFILLED_REDEMPTION_LIST),
         ];
-        let settle_pick = [
-            (config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST),
-            (config_keys::WINNING_OUTCOME_ID, PREDICTION_OUTCOME_LIST),
-        ];
-        let actions = bundle.actions();
-        for (kind, picks) in [
-            (
-                sub_action_ids::POLL_END,
-                &[(config_keys::POLL_ID, ACTIVE_POLL_LIST)][..],
-            ),
-            (
-                sub_action_ids::PREDICTION_LOCK,
-                &[(config_keys::PREDICTION_ID, LOCKABLE_PREDICTION_LIST)][..],
-            ),
-            (sub_action_ids::PREDICTION_RESOLVE, &settle_pick[..]),
-            (
-                sub_action_ids::PREDICTION_CANCEL,
-                &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST)][..],
-            ),
-            (
-                sub_action_ids::CHANNEL_POINTS_FULFILL_REDEMPTION,
-                &redemption_pick[..],
-            ),
-            (
-                sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION,
-                &redemption_pick[..],
-            ),
-        ] {
+
+        #[rstest]
+        #[case::poll_end(sub_action_ids::POLL_END, &[(config_keys::POLL_ID, ACTIVE_POLL_LIST)])]
+        #[case::prediction_lock(sub_action_ids::PREDICTION_LOCK, &[(config_keys::PREDICTION_ID, LOCKABLE_PREDICTION_LIST)])]
+        #[case::prediction_resolve(
+            sub_action_ids::PREDICTION_RESOLVE,
+            &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST), (config_keys::WINNING_OUTCOME_ID, PREDICTION_OUTCOME_LIST)]
+        )]
+        #[case::prediction_cancel(sub_action_ids::PREDICTION_CANCEL, &[(config_keys::PREDICTION_ID, OPEN_PREDICTION_LIST)])]
+        #[case::fulfill_redemption(
+            sub_action_ids::CHANNEL_POINTS_FULFILL_REDEMPTION,
+            REDEMPTION_PICK
+        )]
+        #[case::cancel_redemption(
+            sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION,
+            REDEMPTION_PICK
+        )]
+        fn picks_from_declared_option_list(#[case] kind: &str, #[case] picks: &[(&str, &str)]) {
+            let bundle = bundle_at(BroadcasterTier::Affiliate);
+            let declared: Vec<OptionListId> = bundle
+                .option_lists()
+                .into_iter()
+                .map(|list| list.id)
+                .collect();
+            let actions = bundle.actions();
             let matching: Vec<&QuickAction> = actions
                 .iter()
                 .filter(|action| action.subaction_template.kind_id == kind)
                 .collect();
             assert!(!matching.is_empty(), "no quick action runs {kind}");
+
             for action in matching {
                 let offered: Vec<(&str, &str)> = action
                     .fields
@@ -880,132 +880,161 @@ mod tests {
                         option_list_of(field).map(|list| (field.key.as_str(), list.as_str()))
                     })
                     .collect();
-                assert_eq!(offered, picks, "{kind}");
-                assert!(
-                    offered
-                        .iter()
-                        .all(|(_, list)| declared.contains(&OptionListId::new(*list))),
-                    "{kind}: {offered:?}"
+                assert_eq!(
+                    (
+                        offered.as_slice(),
+                        offered
+                            .iter()
+                            .all(|(_, list)| declared.contains(&OptionListId::new(*list)))
+                    ),
+                    (picks, true)
                 );
             }
         }
-    }
 
-    #[test]
-    fn a_dependent_live_item_field_follows_the_field_it_depends_on() {
-        let bundle = make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate);
-        let lists = bundle.option_lists();
+        #[test]
+        fn dependent_field_comes_after_its_parent() {
+            let bundle = bundle_at(BroadcasterTier::Affiliate);
+            let lists = bundle.option_lists();
 
-        let mut followers = std::collections::BTreeSet::new();
-        for action in bundle.actions() {
-            for (position, field) in action.fields.iter().enumerate() {
-                let Some(list) = option_list_of(field) else {
-                    continue;
-                };
-                let metadata = lists.iter().find(|candidate| &candidate.id == list);
-                for parent in metadata.into_iter().flat_map(|found| &found.depends_on) {
-                    let parent_position = action
-                        .fields
-                        .iter()
-                        .position(|candidate| &candidate.key == parent);
-                    assert!(
-                        parent_position.is_some_and(|found| found < position),
-                        "{}: {} needs {parent} before it",
-                        action.label.code_or_text(),
-                        field.key
-                    );
-                    followers.insert(field.key.clone());
+            let mut followers = std::collections::BTreeSet::new();
+            for action in bundle.actions() {
+                for (position, field) in action.fields.iter().enumerate() {
+                    let Some(list) = option_list_of(field) else {
+                        continue;
+                    };
+                    let metadata = lists.iter().find(|candidate| &candidate.id == list);
+                    for parent in metadata.into_iter().flat_map(|found| &found.depends_on) {
+                        let parent_position = action
+                            .fields
+                            .iter()
+                            .position(|candidate| &candidate.key == parent);
+                        assert!(
+                            parent_position.is_some_and(|found| found < position),
+                            "{}: {} needs {parent} before it",
+                            action.label.code_or_text(),
+                            field.key
+                        );
+                        followers.insert(field.key.clone());
+                    }
                 }
             }
-        }
-        assert!(
-            [config_keys::WINNING_OUTCOME_ID, config_keys::REDEMPTION_ID]
-                .iter()
-                .all(|key| followers.contains(*key)),
-            "expected the settle and refund pairs, got {followers:?}"
-        );
-    }
-
-    fn shield_face(action: &QuickAction) -> (UserText, &str, QuickActionLiveness) {
-        (
-            action.label.clone(),
-            action.subaction_template.kind_id.as_str(),
-            action.liveness,
-        )
-    }
-
-    #[test]
-    fn the_shield_toggle_offers_to_end_only_an_active_shield() {
-        let end = (
-            UserText::from(labels::END_SHIELD_MODE),
-            "twitch.moderation.shield_mode_off",
-            QuickActionLiveness::Live,
-        );
-        let start = (
-            UserText::from(labels::START_SHIELD_MODE),
-            "twitch.moderation.shield_mode_on",
-            QuickActionLiveness::Unknown,
-        );
-        for (phase, expected) in [
-            (ShieldPhase::Active, end),
-            (ShieldPhase::Inactive, start.clone()),
-            (ShieldPhase::Unknown, start.clone()),
-            (ShieldPhase::Unauthorized, start),
-        ] {
-            let toggle = shield_mode_toggle(true, phase);
-            assert_eq!(shield_face(&toggle), expected.clone(), "{phase:?}");
-        }
-    }
-
-    #[test]
-    fn the_shield_toggle_is_usable_only_while_connected_and_authorized() {
-        let reason = Some(UserText::from(labels::SHIELD_SCOPE_MISSING));
-        for (connected, phase, enabled, locked_reason) in [
-            (true, ShieldPhase::Active, true, None),
-            (true, ShieldPhase::Inactive, true, None),
-            (true, ShieldPhase::Unknown, true, None),
-            (true, ShieldPhase::Unauthorized, false, reason.clone()),
-            (false, ShieldPhase::Active, false, None),
-            (false, ShieldPhase::Inactive, false, None),
-            (false, ShieldPhase::Unauthorized, false, reason.clone()),
-        ] {
-            let toggle = shield_mode_toggle(connected, phase);
-            assert_eq!(
-                (toggle.enabled, toggle.locked_reason),
-                (enabled, locked_reason),
-                "connected={connected} {phase:?}"
+            assert!(
+                [config_keys::WINNING_OUTCOME_ID, config_keys::REDEMPTION_ID]
+                    .iter()
+                    .all(|key| followers.contains(*key)),
+                "expected the settle and refund pairs, got {followers:?}"
             );
         }
     }
 
-    #[test]
-    fn exactly_the_stream_info_fields_read_their_current_value() {
-        let bundle = make_bundle_with_tier(ChatSessionState::Connected, BroadcasterTier::Affiliate);
+    mod shield_toggle {
+        use rstest::rstest;
 
-        let readable: Vec<(String, Vec<String>)> = bundle
-            .actions()
-            .iter()
-            .map(|action| {
-                (
-                    action.subaction_template.kind_id.clone(),
-                    action.current_value_keys(),
-                )
-            })
-            .filter(|(_, keys)| !keys.is_empty())
-            .collect();
+        use super::*;
 
-        assert_eq!(
-            readable,
-            [
-                (sub_action_ids::CHANNEL_UPDATE_TITLE, config_keys::TITLE),
+        fn end() -> (UserText, &'static str, QuickActionLiveness) {
+            (
+                UserText::from(labels::END_SHIELD_MODE),
+                "twitch.moderation.shield_mode_off",
+                QuickActionLiveness::Live,
+            )
+        }
+
+        fn start() -> (UserText, &'static str, QuickActionLiveness) {
+            (
+                UserText::from(labels::START_SHIELD_MODE),
+                "twitch.moderation.shield_mode_on",
+                QuickActionLiveness::Unknown,
+            )
+        }
+
+        #[rstest]
+        #[case::active_offers_end(ShieldPhase::Active, end())]
+        #[case::inactive_offers_start(ShieldPhase::Inactive, start())]
+        #[case::unknown_offers_start(ShieldPhase::Unknown, start())]
+        #[case::unauthorized_offers_start(ShieldPhase::Unauthorized, start())]
+        fn offers_to_end_only_active_shield(
+            #[case] phase: ShieldPhase,
+            #[case] expected: (UserText, &str, QuickActionLiveness),
+        ) {
+            let toggle = shield_mode_toggle(true, phase);
+
+            assert_eq!(
                 (
-                    sub_action_ids::CHANNEL_UPDATE_CATEGORY,
-                    config_keys::CATEGORY_NAME
+                    toggle.label.clone(),
+                    toggle.subaction_template.kind_id.as_str(),
+                    toggle.liveness
                 ),
-                (sub_action_ids::CHANNEL_UPDATE_TAGS, config_keys::TAGS),
-            ]
-            .map(|(kind, key)| (kind.to_owned(), vec![key.to_owned()]))
-            .to_vec()
-        );
+                expected
+            );
+        }
+
+        #[rstest]
+        #[case::connected_active(true, ShieldPhase::Active, true, None)]
+        #[case::connected_inactive(true, ShieldPhase::Inactive, true, None)]
+        #[case::connected_unknown(true, ShieldPhase::Unknown, true, None)]
+        #[case::connected_unauthorized(
+            true,
+            ShieldPhase::Unauthorized,
+            false,
+            Some(UserText::from(labels::SHIELD_SCOPE_MISSING))
+        )]
+        #[case::disconnected_active(false, ShieldPhase::Active, false, None)]
+        #[case::disconnected_inactive(false, ShieldPhase::Inactive, false, None)]
+        #[case::disconnected_unauthorized(
+            false,
+            ShieldPhase::Unauthorized,
+            false,
+            Some(UserText::from(labels::SHIELD_SCOPE_MISSING))
+        )]
+        fn usable_only_while_connected_and_authorized(
+            #[case] connected: bool,
+            #[case] phase: ShieldPhase,
+            #[case] enabled: bool,
+            #[case] locked_reason: Option<UserText>,
+        ) {
+            let toggle = shield_mode_toggle(connected, phase);
+
+            assert_eq!(
+                (toggle.enabled, toggle.locked_reason),
+                (enabled, locked_reason)
+            );
+        }
+    }
+
+    mod current_value {
+        use super::*;
+
+        #[test]
+        fn only_stream_info_fields_read_it() {
+            let bundle = bundle_at(BroadcasterTier::Affiliate);
+
+            let readable: Vec<(String, Vec<String>)> = bundle
+                .actions()
+                .iter()
+                .map(|action| {
+                    (
+                        action.subaction_template.kind_id.clone(),
+                        action.current_value_keys(),
+                    )
+                })
+                .filter(|(_, keys)| !keys.is_empty())
+                .collect();
+
+            assert_eq!(
+                readable,
+                [
+                    (sub_action_ids::CHANNEL_UPDATE_TITLE, config_keys::TITLE),
+                    (
+                        sub_action_ids::CHANNEL_UPDATE_CATEGORY,
+                        config_keys::CATEGORY_NAME
+                    ),
+                    (sub_action_ids::CHANNEL_UPDATE_TAGS, config_keys::TAGS),
+                ]
+                .map(|(kind, key)| (kind.to_owned(), vec![key.to_owned()]))
+                .to_vec()
+            );
+        }
     }
 }

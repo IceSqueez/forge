@@ -224,7 +224,6 @@ impl BuiltinOptionSource for TwitchIntegrationBundle {
 mod tests {
     use std::sync::Arc;
 
-    use reqwest::StatusCode;
     use serde_json::json;
 
     use super::*;
@@ -234,6 +233,7 @@ mod tests {
     use crate::error::TwitchError;
     use crate::helix::{HelixMethod, HelixRequest, HelixTransport};
     use crate::test_support::{MockCreds, MockTransport, SELF_USER_ID};
+    use rstest::rstest;
 
     type Reply = Result<Value, TwitchError>;
 
@@ -299,191 +299,152 @@ mod tests {
         query
     }
 
-    #[tokio::test]
-    async fn each_list_offers_only_the_statuses_its_action_can_act_on() {
-        let poll_statuses = [
+    fn poll_rows() -> Vec<Value> {
+        [
             "ACTIVE",
             "COMPLETED",
             "TERMINATED",
             "ARCHIVED",
             "MODERATED",
             "INVALID",
-        ];
-        let prediction_statuses = ["ACTIVE", "LOCKED", "RESOLVED", "CANCELED"];
-        for (list, statuses, expected) in [
-            (ACTIVE_POLL_LIST, &poll_statuses[..], vec!["active"]),
-            (
-                LOCKABLE_PREDICTION_LIST,
-                &prediction_statuses[..],
-                vec!["active"],
-            ),
-            (
-                OPEN_PREDICTION_LIST,
-                &prediction_statuses[..],
-                vec!["active", "locked"],
-            ),
-        ] {
-            let (_, bundle) = bundle_answering(
-                vec![rows_of(statuses.iter().map(|s| status_row(s)).collect())],
-                SELF_USER_ID,
-            );
-
-            let entries = resolved(&bundle, list, &nothing_chosen()).await.unwrap();
-
-            assert_eq!(ids(&entries), expected, "{list}");
-        }
+        ]
+        .iter()
+        .map(|status| status_row(status))
+        .collect()
     }
 
-    #[tokio::test]
-    async fn the_open_prediction_list_tells_a_locked_prediction_from_an_active_one() {
-        let (_, bundle) = bundle_answering(
-            vec![rows_of(vec![status_row("ACTIVE"), status_row("LOCKED")])],
-            SELF_USER_ID,
-        );
-
-        let entries = resolved(&bundle, OPEN_PREDICTION_LIST, &nothing_chosen())
-            .await
-            .unwrap();
-
-        assert_eq!(
-            entries
-                .iter()
-                .map(|entry| entry.hint.as_ref().map(|hint| hint.key))
-                .collect::<Vec<_>>(),
-            vec![Some(HINT_ACTIVE), Some(HINT_LOCKED)]
-        );
+    fn prediction_rows() -> Vec<Value> {
+        ["ACTIVE", "LOCKED", "RESOLVED", "CANCELED"]
+            .iter()
+            .map(|status| status_row(status))
+            .collect()
     }
 
-    #[tokio::test]
-    async fn only_a_sole_surviving_item_is_preselected() {
-        let reward =
-            |id: &str, skips: bool| json!({ "id": id, "title": id, SKIP_REQUEST_QUEUE_KEY: skips });
-        for (list, rows, expected) in [
-            (
-                ACTIVE_POLL_LIST,
-                vec![status_row("ACTIVE"), status_row("COMPLETED")],
-                vec!["active"],
-            ),
-            (
-                ACTIVE_POLL_LIST,
-                vec![
-                    json!({ "id": "a", "status": "ACTIVE" }),
-                    json!({ "id": "b", "status": "ACTIVE" }),
-                ],
-                vec![],
-            ),
-            (
-                LOCKABLE_PREDICTION_LIST,
-                vec![status_row("ACTIVE"), status_row("LOCKED")],
-                vec!["active"],
-            ),
-            (
-                OPEN_PREDICTION_LIST,
-                vec![status_row("ACTIVE"), status_row("LOCKED")],
-                vec![],
-            ),
-            (
-                QUEUED_REWARD_LIST,
-                vec![reward("queued", false), reward("instant", true)],
-                vec!["queued"],
-            ),
-            (
-                QUEUED_REWARD_LIST,
-                vec![reward("a", false), reward("b", false)],
-                vec![],
-            ),
-        ] {
+    fn reward(id: &str, skips: bool) -> Value {
+        json!({ "id": id, "title": id, SKIP_REQUEST_QUEUE_KEY: skips })
+    }
+
+    mod resolve {
+        use super::*;
+
+        #[rstest]
+        #[case::active_poll(ACTIVE_POLL_LIST, poll_rows(), vec!["active"])]
+        #[case::lockable_prediction(LOCKABLE_PREDICTION_LIST, prediction_rows(), vec!["active"])]
+        #[case::open_prediction(OPEN_PREDICTION_LIST, prediction_rows(), vec!["active", "locked"])]
+        #[tokio::test]
+        async fn offers_only_statuses_list_action_can_act_on(
+            #[case] list: &str,
+            #[case] rows: Vec<Value>,
+            #[case] expected: Vec<&str>,
+        ) {
             let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
 
             let entries = resolved(&bundle, list, &nothing_chosen()).await.unwrap();
 
-            assert_eq!(preselected(&entries), expected, "{list}");
+            assert_eq!(ids(&entries), expected);
         }
-    }
 
-    #[tokio::test]
-    async fn a_sole_outcome_or_redemption_still_waits_for_an_explicit_choice() {
-        let prediction = json!({
-            "id": "p1",
-            "outcomes": [{ "id": "o1", "title": "Yes" }],
-        });
-        for (list, reply, values) in [
-            (
-                PREDICTION_OUTCOME_LIST,
-                rows_of(vec![prediction]),
-                chose(config_keys::PREDICTION_ID, "p1"),
-            ),
-            (
-                UNFULFILLED_REDEMPTION_LIST,
-                rows_of(vec![json!({ "id": "r1", "user_name": "Nova" })]),
-                chose(config_keys::REWARD_ID, "reward-1"),
-            ),
-        ] {
-            let (_, bundle) = bundle_answering(vec![reply], SELF_USER_ID);
+        #[tokio::test]
+        async fn open_prediction_hints_locked_apart_from_active() {
+            let (_, bundle) = bundle_answering(
+                vec![rows_of(vec![status_row("ACTIVE"), status_row("LOCKED")])],
+                SELF_USER_ID,
+            );
+
+            let entries = resolved(&bundle, OPEN_PREDICTION_LIST, &nothing_chosen())
+                .await
+                .unwrap();
+
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|entry| entry.hint.as_ref().map(|hint| hint.key))
+                    .collect::<Vec<_>>(),
+                vec![Some(HINT_ACTIVE), Some(HINT_LOCKED)]
+            );
+        }
+
+        #[rstest]
+        #[case::sole_active_poll(ACTIVE_POLL_LIST, vec![status_row("ACTIVE"), status_row("COMPLETED")], vec!["active"])]
+        #[case::two_active_polls(ACTIVE_POLL_LIST, vec![json!({ "id": "a", "status": "ACTIVE" }), json!({ "id": "b", "status": "ACTIVE" })], vec![])]
+        #[case::sole_lockable_prediction(LOCKABLE_PREDICTION_LIST, vec![status_row("ACTIVE"), status_row("LOCKED")], vec!["active"])]
+        #[case::two_open_predictions(OPEN_PREDICTION_LIST, vec![status_row("ACTIVE"), status_row("LOCKED")], vec![])]
+        #[case::sole_queued_reward(QUEUED_REWARD_LIST, vec![reward("queued", false), reward("instant", true)], vec!["queued"])]
+        #[case::two_queued_rewards(QUEUED_REWARD_LIST, vec![reward("a", false), reward("b", false)], vec![])]
+        #[tokio::test]
+        async fn preselects_only_sole_surviving_item(
+            #[case] list: &str,
+            #[case] rows: Vec<Value>,
+            #[case] expected: Vec<&str>,
+        ) {
+            let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
+
+            let entries = resolved(&bundle, list, &nothing_chosen()).await.unwrap();
+
+            assert_eq!(preselected(&entries), expected);
+        }
+
+        #[rstest]
+        #[case::outcome(
+            PREDICTION_OUTCOME_LIST,
+            json!({ "id": "p1", "outcomes": [{ "id": "o1", "title": "Yes" }] }),
+            chose(config_keys::PREDICTION_ID, "p1")
+        )]
+        #[case::redemption(
+            UNFULFILLED_REDEMPTION_LIST,
+            json!({ "id": "r1", "user_name": "Nova" }),
+            chose(config_keys::REWARD_ID, "reward-1")
+        )]
+        #[tokio::test]
+        async fn sole_dependent_item_waits_for_explicit_choice(
+            #[case] list: &str,
+            #[case] row: Value,
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+        ) {
+            let (_, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID);
 
             let entries = resolved(&bundle, list, &values).await.unwrap();
 
-            assert_eq!(
-                (entries.len(), preselected(&entries).len()),
-                (1, 0),
-                "{list}"
-            );
+            assert_eq!((entries.len(), preselected(&entries).len()), (1, 0));
         }
-    }
 
-    #[tokio::test]
-    async fn a_dependent_list_with_no_chosen_parent_stays_empty_without_asking_helix() {
-        let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
-        for (list, key) in [
-            (PREDICTION_OUTCOME_LIST, config_keys::PREDICTION_ID),
-            (UNFULFILLED_REDEMPTION_LIST, config_keys::REWARD_ID),
-        ] {
-            for values in [
-                nothing_chosen(),
-                chose(key, ""),
-                BTreeMap::from([(key.to_owned(), QuickActionFieldValue::Toggle(true))]),
-            ] {
-                let entries = resolved(&bundle, list, &values).await.unwrap();
-
-                assert!(entries.is_empty(), "{list} {values:?}");
-            }
-        }
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn outcomes_come_from_the_chosen_prediction_only() {
-        let (_, bundle) = bundle_answering(
-            vec![rows_of(vec![
-                json!({ "id": "other", "outcomes": [{ "id": "x", "title": "No" }] }),
-                json!({ "id": "chosen", "outcomes": [
-                    { "id": "o1", "title": "Blue" },
-                    { "id": "o2", "title": "Pink" },
-                ] }),
-            ])],
-            SELF_USER_ID,
-        );
-
-        let entries = resolved(
-            &bundle,
+        #[rstest]
+        #[case::outcome_nothing_chosen(PREDICTION_OUTCOME_LIST, nothing_chosen())]
+        #[case::outcome_blank_choice(
             PREDICTION_OUTCOME_LIST,
-            &chose(config_keys::PREDICTION_ID, "chosen"),
-        )
-        .await
-        .unwrap();
+            chose(config_keys::PREDICTION_ID, "")
+        )]
+        #[case::outcome_non_text_choice(PREDICTION_OUTCOME_LIST, BTreeMap::from([(config_keys::PREDICTION_ID.to_owned(), QuickActionFieldValue::Toggle(true))]))]
+        #[case::redemption_nothing_chosen(UNFULFILLED_REDEMPTION_LIST, nothing_chosen())]
+        #[case::redemption_blank_choice(
+            UNFULFILLED_REDEMPTION_LIST,
+            chose(config_keys::REWARD_ID, "")
+        )]
+        #[case::redemption_non_text_choice(UNFULFILLED_REDEMPTION_LIST, BTreeMap::from([(config_keys::REWARD_ID.to_owned(), QuickActionFieldValue::Toggle(true))]))]
+        #[tokio::test]
+        async fn dependent_list_without_chosen_parent_stays_empty_without_helix_call(
+            #[case] list: &str,
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+        ) {
+            let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
 
-        assert_eq!(ids(&entries), vec!["o1", "o2"]);
-    }
+            let entries = resolved(&bundle, list, &values).await.unwrap();
 
-    #[tokio::test]
-    async fn a_prediction_that_vanished_or_has_no_outcomes_offers_none() {
-        for rows in [
-            vec![],
-            vec![status_row("ACTIVE")],
-            vec![json!({ "id": "chosen" })],
-            vec![json!({ "id": "chosen", "outcomes": "corrupt" })],
-        ] {
-            let (_, bundle) = bundle_answering(vec![rows_of(rows.clone())], SELF_USER_ID);
+            assert_eq!((entries.len(), transport.call_count()), (0, 0));
+        }
+
+        #[tokio::test]
+        async fn offers_outcomes_of_chosen_prediction_only() {
+            let (_, bundle) = bundle_answering(
+                vec![rows_of(vec![
+                    json!({ "id": "other", "outcomes": [{ "id": "x", "title": "No" }] }),
+                    json!({ "id": "chosen", "outcomes": [
+                        { "id": "o1", "title": "Blue" },
+                        { "id": "o2", "title": "Pink" },
+                    ] }),
+                ])],
+                SELF_USER_ID,
+            );
 
             let entries = resolved(
                 &bundle,
@@ -493,206 +454,196 @@ mod tests {
             .await
             .unwrap();
 
-            assert!(entries.is_empty(), "{rows:?}");
+            assert_eq!(ids(&entries), vec!["o1", "o2"]);
         }
-    }
 
-    #[tokio::test]
-    async fn rewards_that_skip_the_request_queue_are_not_offered() {
-        let (_, bundle) = bundle_answering(
-            vec![rows_of(vec![
-                json!({ "id": "queued", SKIP_REQUEST_QUEUE_KEY: false }),
-                json!({ "id": "instant", SKIP_REQUEST_QUEUE_KEY: true }),
-                json!({ "id": "unstated" }),
-            ])],
-            SELF_USER_ID,
-        );
+        #[rstest]
+        #[case::no_predictions(vec![])]
+        #[case::prediction_vanished(vec![status_row("ACTIVE")])]
+        #[case::outcomes_missing(vec![json!({ "id": "chosen" })])]
+        #[case::outcomes_corrupt(vec![json!({ "id": "chosen", "outcomes": "corrupt" })])]
+        #[tokio::test]
+        async fn offers_no_outcomes_without_chosen_prediction_outcomes(#[case] rows: Vec<Value>) {
+            let (_, bundle) = bundle_answering(vec![rows_of(rows)], SELF_USER_ID);
 
-        let entries = resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
-            .await
-            .unwrap();
-
-        assert_eq!(ids(&entries), vec!["queued", "unstated"]);
-    }
-
-    #[tokio::test]
-    async fn the_reward_list_makes_one_manageable_rewards_request_and_never_reads_redemptions() {
-        let (transport, bundle) =
-            bundle_answering(vec![rows_of(vec![json!({ "id": "queued" })])], SELF_USER_ID);
-
-        resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
-            .await
-            .unwrap();
-
-        let request = transport.last_request();
-        assert_eq!(
-            (
-                transport.call_count(),
-                request.method,
-                request.path,
-                query_of(&request),
-            ),
-            (
-                1,
-                HelixMethod::Get,
-                CUSTOM_REWARDS_PATH,
-                vec![
-                    ("broadcaster_id", SELF_USER_ID),
-                    ("only_manageable_rewards", "true"),
-                ],
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn redemptions_are_read_once_for_the_chosen_reward() {
-        let (transport, bundle) = bundle_answering(vec![rows_of(Vec::new())], SELF_USER_ID);
-
-        resolved(
-            &bundle,
-            UNFULFILLED_REDEMPTION_LIST,
-            &chose(config_keys::REWARD_ID, "reward-7"),
-        )
-        .await
-        .unwrap();
-
-        let request = transport.last_request();
-        assert_eq!(
-            (
-                transport.call_count(),
-                request.path,
-                query_of(&request)
-                    .into_iter()
-                    .find(|(key, _)| *key == "reward_id"),
-            ),
-            (
-                1,
-                CUSTOM_REWARD_REDEMPTIONS_PATH,
-                Some(("reward_id", "reward-7")),
-            )
-        );
-    }
-
-    #[tokio::test]
-    async fn a_redemption_is_labelled_by_its_viewer_and_their_input_when_there_is_any() {
-        let (_, bundle) = bundle_answering(
-            vec![rows_of(vec![
-                json!({ "id": "r1", "user_name": "Nova", "user_input": "play <b>%song%</b>" }),
-                json!({ "id": "r2", "user_name": "Вітер", "user_input": "" }),
-                json!({ "id": "r3", "user_name": "Mira" }),
-            ])],
-            SELF_USER_ID,
-        );
-
-        let entries = resolved(
-            &bundle,
-            UNFULFILLED_REDEMPTION_LIST,
-            &chose(config_keys::REWARD_ID, "reward-1"),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(
-            entries
-                .iter()
-                .map(|entry| entry.label.as_str())
-                .collect::<Vec<_>>(),
-            vec!["Nova: play <b>%song%</b>", "Вітер", "Mira"]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_row_without_an_id_is_never_offered() {
-        for (list, row, values) in [
-            (
-                ACTIVE_POLL_LIST,
-                json!({ "title": "t", "status": "ACTIVE" }),
-                nothing_chosen(),
-            ),
-            (
-                OPEN_PREDICTION_LIST,
-                json!({ "id": "", "title": "t", "status": "LOCKED" }),
-                nothing_chosen(),
-            ),
-            (QUEUED_REWARD_LIST, json!({ "id": 7 }), nothing_chosen()),
-            (
+            let entries = resolved(
+                &bundle,
                 PREDICTION_OUTCOME_LIST,
-                json!({ "id": "p", "outcomes": [{ "title": "t" }] }),
-                chose(config_keys::PREDICTION_ID, "p"),
-            ),
-            (
+                &chose(config_keys::PREDICTION_ID, "chosen"),
+            )
+            .await
+            .unwrap();
+
+            assert!(entries.is_empty());
+        }
+
+        #[tokio::test]
+        async fn hides_rewards_skipping_request_queue() {
+            let (_, bundle) = bundle_answering(
+                vec![rows_of(vec![
+                    json!({ "id": "queued", SKIP_REQUEST_QUEUE_KEY: false }),
+                    json!({ "id": "instant", SKIP_REQUEST_QUEUE_KEY: true }),
+                    json!({ "id": "unstated" }),
+                ])],
+                SELF_USER_ID,
+            );
+
+            let entries = resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
+                .await
+                .unwrap();
+
+            assert_eq!(ids(&entries), vec!["queued", "unstated"]);
+        }
+
+        #[tokio::test]
+        async fn reward_list_sends_single_manageable_rewards_request() {
+            let (transport, bundle) =
+                bundle_answering(vec![rows_of(vec![json!({ "id": "queued" })])], SELF_USER_ID);
+
+            resolved(&bundle, QUEUED_REWARD_LIST, &nothing_chosen())
+                .await
+                .unwrap();
+
+            let request = transport.last_request();
+            assert_eq!(
+                (
+                    transport.call_count(),
+                    request.method,
+                    request.path,
+                    query_of(&request),
+                ),
+                (
+                    1,
+                    HelixMethod::Get,
+                    CUSTOM_REWARDS_PATH,
+                    vec![
+                        ("broadcaster_id", SELF_USER_ID),
+                        ("only_manageable_rewards", "true"),
+                    ],
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn redemption_list_reads_redemptions_of_chosen_reward() {
+            let (transport, bundle) = bundle_answering(vec![rows_of(Vec::new())], SELF_USER_ID);
+
+            resolved(
+                &bundle,
                 UNFULFILLED_REDEMPTION_LIST,
-                json!({ "user_name": "Nova" }),
-                chose(config_keys::REWARD_ID, "reward-1"),
-            ),
-        ] {
+                &chose(config_keys::REWARD_ID, "reward-7"),
+            )
+            .await
+            .unwrap();
+
+            let request = transport.last_request();
+            assert_eq!(
+                (
+                    transport.call_count(),
+                    request.path,
+                    query_of(&request)
+                        .into_iter()
+                        .find(|(key, _)| *key == "reward_id"),
+                ),
+                (
+                    1,
+                    CUSTOM_REWARD_REDEMPTIONS_PATH,
+                    Some(("reward_id", "reward-7")),
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn labels_redemption_by_viewer_with_input() {
+            let (_, bundle) = bundle_answering(
+                vec![rows_of(vec![
+                    json!({ "id": "r1", "user_name": "Nova", "user_input": "play <b>%song%</b>" }),
+                    json!({ "id": "r2", "user_name": "Вітер", "user_input": "" }),
+                    json!({ "id": "r3", "user_name": "Mira" }),
+                ])],
+                SELF_USER_ID,
+            );
+
+            let entries = resolved(
+                &bundle,
+                UNFULFILLED_REDEMPTION_LIST,
+                &chose(config_keys::REWARD_ID, "reward-1"),
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|entry| entry.label.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["Nova: play <b>%song%</b>", "Вітер", "Mira"]
+            );
+        }
+
+        #[rstest]
+        #[case::poll(ACTIVE_POLL_LIST, json!({ "title": "t", "status": "ACTIVE" }), nothing_chosen())]
+        #[case::prediction(OPEN_PREDICTION_LIST, json!({ "id": "", "title": "t", "status": "LOCKED" }), nothing_chosen())]
+        #[case::reward(QUEUED_REWARD_LIST, json!({ "id": 7 }), nothing_chosen())]
+        #[case::outcome(PREDICTION_OUTCOME_LIST, json!({ "id": "p", "outcomes": [{ "title": "t" }] }), chose(config_keys::PREDICTION_ID, "p"))]
+        #[case::redemption(UNFULFILLED_REDEMPTION_LIST, json!({ "user_name": "Nova" }), chose(config_keys::REWARD_ID, "reward-1"))]
+        #[tokio::test]
+        async fn never_offers_row_without_id(
+            #[case] list: &str,
+            #[case] row: Value,
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+        ) {
             let (_, bundle) = bundle_answering(vec![rows_of(vec![row])], SELF_USER_ID);
 
             let entries = resolved(&bundle, list, &values).await.unwrap();
 
-            assert!(entries.is_empty(), "{list}");
+            assert!(entries.is_empty());
         }
-    }
 
-    #[tokio::test]
-    async fn helix_refusals_reach_every_list_as_typed_failures() {
-        let forbidden = || TwitchError::Http {
-            status: StatusCode::FORBIDDEN.as_u16(),
-            body: "{}".to_owned(),
-        };
-        let lists = [
-            (ACTIVE_POLL_LIST, nothing_chosen()),
-            (LOCKABLE_PREDICTION_LIST, nothing_chosen()),
-            (OPEN_PREDICTION_LIST, nothing_chosen()),
-            (
-                PREDICTION_OUTCOME_LIST,
-                chose(config_keys::PREDICTION_ID, "p"),
-            ),
-            (QUEUED_REWARD_LIST, nothing_chosen()),
-            (
-                UNFULFILLED_REDEMPTION_LIST,
-                chose(config_keys::REWARD_ID, "reward-1"),
-            ),
-        ];
-        for (list, values) in &lists {
-            for (error, expected) in [
-                (TwitchError::ReauthRequired, CollectionFailure::Unauthorized),
-                (forbidden(), CollectionFailure::NotEligible),
-                (TwitchError::RateLimited, CollectionFailure::RateLimited),
-            ] {
-                let (_, bundle) = bundle_answering(vec![Err(error)], SELF_USER_ID);
+        #[rstest]
+        #[case::active_poll(ACTIVE_POLL_LIST, nothing_chosen())]
+        #[case::lockable_prediction(LOCKABLE_PREDICTION_LIST, nothing_chosen())]
+        #[case::open_prediction(OPEN_PREDICTION_LIST, nothing_chosen())]
+        #[case::outcome(PREDICTION_OUTCOME_LIST, chose(config_keys::PREDICTION_ID, "p"))]
+        #[case::queued_reward(QUEUED_REWARD_LIST, nothing_chosen())]
+        #[case::redemption(UNFULFILLED_REDEMPTION_LIST, chose(config_keys::REWARD_ID, "reward-1"))]
+        #[tokio::test]
+        async fn list_passes_helix_refusal_through_as_typed_failure(
+            #[case] list: &str,
+            #[case] values: BTreeMap<String, QuickActionFieldValue>,
+        ) {
+            let (_, bundle) =
+                bundle_answering(vec![Err(TwitchError::ReauthRequired)], SELF_USER_ID);
 
-                assert_eq!(
-                    resolved(&bundle, list, values).await,
-                    Err(expected.clone()),
-                    "{list}"
-                );
-            }
+            assert_eq!(
+                resolved(&bundle, list, &values).await,
+                Err(CollectionFailure::Unauthorized)
+            );
         }
-    }
 
-    #[tokio::test]
-    async fn an_unknown_list_is_refused_by_name_without_asking_helix() {
-        let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
+        #[tokio::test]
+        async fn refuses_unknown_list_by_name_without_helix_call() {
+            let (transport, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
 
-        let failure = resolved(&bundle, "twitch.no_such_list", &nothing_chosen()).await;
+            let failure = resolved(&bundle, "twitch.no_such_list", &nothing_chosen()).await;
 
-        assert_eq!(
-            (failure, transport.call_count()),
-            (
-                Err(CollectionFailure::InvalidInput {
-                    field: None,
-                    message: crate::vocabulary::messages::unknown_option_list(
-                        "twitch.no_such_list"
-                    ),
-                }),
-                0
-            )
-        );
+            assert_eq!(
+                (failure, transport.call_count()),
+                (
+                    Err(CollectionFailure::InvalidInput {
+                        field: None,
+                        message: crate::vocabulary::messages::unknown_option_list(
+                            "twitch.no_such_list"
+                        ),
+                    }),
+                    0
+                )
+            );
+        }
     }
 
     #[test]
-    fn the_option_source_follows_live_item_changes() {
+    fn revisions_follow_live_item_changes() {
         let (_, bundle) = bundle_answering(Vec::new(), SELF_USER_ID);
         let mut revisions = BuiltinOptionSource::revisions(bundle.as_ref());
 

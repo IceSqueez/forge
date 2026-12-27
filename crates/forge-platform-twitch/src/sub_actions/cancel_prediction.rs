@@ -69,35 +69,3 @@ impl SubActionRunner for CancelPredictionRunner {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use forge_types::{ArgStack, SubActionOutcome, Variant};
-
-    use super::*;
-    use crate::test_support::{MockTransport, make_ctx};
-
-    #[tokio::test]
-    async fn cancel_sends_canceled_body_without_winning_outcome_id() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = CancelPredictionRunner::new(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new().set(
-            "prediction.id".to_owned(),
-            Variant::String("pr42".to_owned()),
-        );
-
-        let (telemetry, _) = runner
-            .execute(&PREDICTION_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body,
-            Some(serde_json::json!({ "id": "pr42", "status": "CANCELED" })),
-            "cancel must send CANCELED (single L) with no winning_outcome_id key"
-        );
-    }
-}

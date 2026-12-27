@@ -35,42 +35,25 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::Event;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn poll_begin_event() -> Event {
-        let payload = serde_json::json!({
-            "poll": {
-                "id": "poll-1",
-                "title": "Best emote?",
-                "started_at": "2026-06-13T18:00:00Z",
-                "ends_at": "2026-06-13T18:05:00Z",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.poll.begin", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_poll_id_title_and_timing_fields() {
-        let stack = SPEC.build_arg_stack(&poll_begin_event());
-        assert_eq!(
-            stack.get("poll.id"),
-            Some(&Variant::String("poll-1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.title"),
-            Some(&Variant::String("Best emote?".to_owned()))
-        );
-        assert_eq!(
-            stack.get("poll.started_at"),
-            Some(&instant("2026-06-13T18:00:00Z"))
-        );
-        assert_eq!(
-            stack.get("poll.ends_at"),
-            Some(&instant("2026-06-13T18:05:00Z"))
-        );
+        #[test]
+        fn publishes_poll_id_with_title() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "poll": { "id": "poll-2", "title": "Next game?" } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("poll.id", text("poll-2")),
+                    ("poll.title", text("Next game?")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

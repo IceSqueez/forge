@@ -100,19 +100,13 @@ fn cheer_message(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
-
-    fn make_config(min_bits: i64) -> TriggerConfig {
-        let mut config = TriggerConfig::new();
-        config.insert("min_bits".to_owned(), Variant::Int(min_bits));
-        config
-    }
+    use rstest::rstest;
 
     fn cheer_event(bits: i64) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.cheer",
+        twitch_event(
+            "twitch.channel.cheer",
             serde_json::json!({
                 "bits": bits,
                 "message": "PogChamp PogChamp PogChamp",
@@ -122,55 +116,57 @@ mod tests {
         )
     }
 
+    fn min_bits(min_bits: i64) -> TriggerConfig {
+        config(&[("min_bits", Variant::Int(min_bits))])
+    }
+
     #[test]
     fn condition_display_shows_bits_threshold() {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert("min_bits".to_owned(), Variant::Int(100));
         assert_eq!(
-            SPEC.condition_display(&cfg),
+            SPEC.condition_display(&min_bits(100)),
             messages::condition_bits_at_least(100).into()
         );
     }
 
-    #[test]
-    fn matches_when_bits_meet_threshold() {
-        let cfg = make_config(100);
-        assert!(SPEC.matches_trigger(&cfg, &cheer_event(100)));
-        assert!(SPEC.matches_trigger(&cfg, &cheer_event(500)));
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn min_bits_gates_the_cheer() {
-        for (label, min_bits, bits, expected) in [
-            ("does_not_match_below_threshold", 100, 50, false),
-            ("min_bits_zero_always_matches", 0, 1, true),
-        ] {
-            let cfg = make_config(min_bits);
+        #[rstest]
+        #[case::at_threshold(100, 100, true)]
+        #[case::above_threshold(100, 500, true)]
+        #[case::below_threshold(100, 50, false)]
+        #[case::zero_threshold(0, 1, true)]
+        fn min_bits_admits_cheer_at_or_above(
+            #[case] threshold: i64,
+            #[case] bits: i64,
+            #[case] fires: bool,
+        ) {
             assert_eq!(
-                SPEC.matches_trigger(&cfg, &cheer_event(bits)),
-                expected,
-                "{label}"
+                SPEC.matches_trigger(&min_bits(threshold), &cheer_event(bits)),
+                fires
             );
         }
     }
 
-    #[test]
-    fn a_cheer_publishes_the_canonical_actor_block_the_bits_and_the_cheer_message() {
-        let stack = SPEC.build_arg_stack(&cheer_event(200));
-        for (name, value) in [
-            ("user_id", "555"),
-            ("user_name", "Cheerer"),
-            ("user_login", "cheerer"),
-            ("user_platform", "twitch"),
-            ("message_text", "PogChamp PogChamp PogChamp"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_cheerer_bits_with_message() {
+            let stack = SPEC.build_arg_stack(&cheer_event(200));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("555")),
+                    ("user_name", text("Cheerer")),
+                    ("user_login", text("cheerer")),
+                    ("user_platform", text("twitch")),
+                    ("message_text", text("PogChamp PogChamp PogChamp")),
+                    ("bits_amount", Variant::Int(200)),
+                    ("cheer_is_anonymous", Variant::Bool(false)),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
-        assert_eq!(stack.get("bits_amount"), Some(&Variant::Int(200)));
-        assert_eq!(stack.get("cheer_is_anonymous"), Some(&Variant::Bool(false)));
     }
 }

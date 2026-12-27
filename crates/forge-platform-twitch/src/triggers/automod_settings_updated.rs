@@ -54,35 +54,29 @@ fn settings_moderator_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn settings_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.automod.settings.update",
-            serde_json::json!({
-                "moderator": {
-                    "id": "mod-42",
-                    "login": "mod_login",
-                    "display_name": "ModLogin",
-                },
-                "overall_level": 3,
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_marshals_overall_level_as_int_and_exposes_moderator() {
-        let stack = SPEC.build_arg_stack(&settings_event());
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_login".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_id"),
-            Some(&Variant::String("mod-42".to_owned()))
-        );
-        assert_eq!(stack.get("automod.overall_level"), Some(&Variant::Int(3)));
+        #[test]
+        fn publishes_moderator_with_typed_overall_level() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "moderator": { "id": "mod-42", "login": "mod_login", "display_name": "ModLogin" },
+                    "overall_level": 3,
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("moderator_login", text("mod_login")),
+                    ("moderator_id", text("mod-42")),
+                    ("automod.overall_level", Variant::Int(3)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

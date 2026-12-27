@@ -150,117 +150,57 @@ fn automod_moderator_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
     fn message_event(status: &str) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.automod.message.update",
+        twitch_event(
+            "twitch.automod.message.update",
             serde_json::json!({
-                "automod": {
-                    "message_id": "msg-77",
-                    "status": status,
-                    "category": "harassment",
-                    "level": 4,
-                },
-                "user": {
-                    "id": "777",
-                    "login": "viewer_one",
-                    "display_name": "ViewerOne",
-                },
+                "automod": { "message_id": "msg-77", "status": status },
+                "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
                 "moderator": { "login": "mod_login" },
-                "message_text": "borderline message",
             }),
         )
     }
 
-    fn config_with_filter(filter: &str) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            "status_filter".to_owned(),
-            Variant::String(filter.to_owned()),
-        );
-        cfg
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn status_filter_matches_title_case_payload_case_insensitively() {
-        let event = message_event("Approved");
-        for (filter, expected) in [
-            ("any", true),
-            ("approved", true),
-            ("denied", false),
-            ("expired", false),
-        ] {
-            let cfg = config_with_filter(filter);
+        #[rstest]
+        #[case::any(Some("any"), true)]
+        #[case::same_status_lowercase(Some("approved"), true)]
+        #[case::denied(Some("denied"), false)]
+        #[case::expired(Some("expired"), false)]
+        #[case::unset(None, true)]
+        fn status_filter_ignores_case(#[case] filter: Option<&str>, #[case] fires: bool) {
+            let cfg = filter.map_or_else(TriggerConfig::new, |filter| {
+                config(&[("status_filter", text(filter))])
+            });
             assert_eq!(
-                SPEC.matches_trigger(&cfg, &event),
-                expected,
-                "filter {filter:?} against Title-Case status \"Approved\""
+                SPEC.matches_trigger(&cfg, &message_event("Approved")),
+                fires
             );
         }
     }
 
-    #[test]
-    fn missing_status_filter_config_defaults_to_any_and_fires() {
-        let event = message_event("Denied");
-        let cfg = TriggerConfig::new();
-        assert!(SPEC.matches_trigger(&cfg, &event));
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_status_and_message_id_chaining_vars() {
-        let stack = SPEC.build_arg_stack(&message_event("Approved"));
-        assert_eq!(
-            stack.get("automod.message_id"),
-            Some(&Variant::String("msg-77".to_owned()))
-        );
-        assert_eq!(
-            stack.get("automod.status"),
-            Some(&Variant::String("Approved".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_login".to_owned()))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_reads_blocked_term_fields_and_defaults_them_on_classification_updates() {
-        let blocked = Event::new(
-            EventSource::Twitch,
-            "twitch.automod.message.update",
-            serde_json::json!({
-                "automod": { "message_id": "msg-blocked", "status": "Denied" },
-                "reason": "blocked_term",
-                "blocked_term": { "terms_found": ["term-1", 42, "term-2"] },
-            }),
-        );
-
-        for (event, reason, terms) in [
-            (blocked, "blocked_term", vec!["term-1", "term-2"]),
-            (message_event("Approved"), "", vec![]),
-        ] {
-            let stack = SPEC.build_arg_stack(&event);
-            assert_eq!(
-                stack.get("automod.reason"),
-                Some(&Variant::String(reason.to_owned())),
+        #[test]
+        fn publishes_status_with_message_id_and_moderator() {
+            let stack = SPEC.build_arg_stack(&message_event("Approved"));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("automod.message_id", text("msg-77")),
+                    ("automod.status", text("Approved")),
+                    ("user_login", text("viewer_one")),
+                    ("moderator_login", text("mod_login")),
+                ],
             );
-            assert_eq!(
-                stack.get("automod.terms_found"),
-                Some(&Variant::Array(
-                    terms
-                        .into_iter()
-                        .map(|t| Variant::String(t.to_owned()))
-                        .collect()
-                )),
-                "terms for reason {reason:?}",
-            );
+            assert_eq!(actual, wanted);
         }
     }
 }

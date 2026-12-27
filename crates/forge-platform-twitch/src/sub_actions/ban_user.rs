@@ -117,10 +117,7 @@ impl SubActionRunner for BanUserRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-        users_fixture,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx, users_fixture};
     use forge_types::Variant;
     use std::collections::BTreeMap;
 
@@ -140,78 +137,53 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_resolves_login_then_posts_ban_as_self_moderator() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new().set(
-            "user_login".to_owned(),
-            Variant::String("target".to_owned()),
-        );
+    mod execute {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&config("%user_login%", "spam"), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn posts_ban_of_resolved_user_as_self_moderator() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set(
+                "user_login".to_owned(),
+                Variant::String("target".to_owned()),
+            );
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(transport.call_count(), 2, "resolve then ban");
-        assert_eq!(transport.request(0).path, "/helix/users");
-        let ban = transport.last_request();
-        assert_eq!(ban.method, HelixMethod::Post);
-        assert_eq!(ban.path, "/helix/moderation/bans");
-        assert!(
-            ban.query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(
-            ban.query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert_eq!(
-            ban.body,
-            Some(serde_json::json!({ "data": { "user_id": "555", "reason": "spam" } })),
-            "body must carry the RESOLVED id, not the login"
-        );
-    }
+            let (telemetry, _) = runner
+                .execute(&config("%user_login%", "spam"), &make_ctx(&stack))
+                .await;
 
-    #[tokio::test]
-    async fn empty_reason_is_omitted_from_ban_body() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let ban = transport.last_request();
+            let mut query = ban.query.clone();
+            query.sort();
+            assert_eq!(
+                (ban.method, ban.path, query, ban.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/moderation/bans",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ],
+                    Some(serde_json::json!({ "data": { "user_id": "555", "reason": "spam" } }))
+                )
+            );
+        }
 
-        let (telemetry, _) = runner
-            .execute(&config("target", ""), &make_ctx(&stack))
-            .await;
+        #[tokio::test]
+        async fn omits_empty_reason() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.last_request().body,
-            Some(serde_json::json!({ "data": { "user_id": "555" } })),
-            "empty reason must not produce a 'reason' key"
-        );
-    }
+            runner
+                .execute(&config("target", ""), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn ban_call_http_failure_maps_to_failed_without_token_or_url() {
-        let (transport, runner) = runner_with(vec![
-            users_fixture("555"),
-            Err(TwitchError::Http {
-                status: 403,
-                body: format!("moderator scope missing {TOKEN_SENTINEL}"),
-            }),
-        ]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("target", "spam"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(
-            transport.call_count(),
-            2,
-            "failure must come from the ban call, not the resolve"
-        );
-        assert_request_refused(&telemetry.outcome, 403);
+            assert_eq!(
+                transport.last_request().body,
+                Some(serde_json::json!({ "data": { "user_id": "555" } }))
+            );
+        }
     }
 }

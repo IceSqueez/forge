@@ -76,30 +76,38 @@ mod tests {
         .delivery()
     }
 
-    #[test]
-    fn a_helix_failure_is_classed_by_how_far_the_request_got() {
-        let cases = [
-            (HelixStage::NotSent, FailedDelivery::NotDelivered),
-            (HelixStage::Refused, FailedDelivery::NotDelivered),
-            (
-                HelixStage::Dispatched(Box::new(GatewayFailure::Cancelled)),
-                FailedDelivery::Unconfirmed,
-            ),
-            (HelixStage::Unreadable, FailedDelivery::Unconfirmed),
-        ];
+    mod helix {
+        use rstest::rstest;
 
-        for (stage, expected) in cases {
-            let label = format!("{stage:?}");
-            assert_eq!(delivery_after(stage), expected, "{label}");
+        use super::*;
+
+        #[rstest]
+        #[case::not_sent(HelixStage::NotSent, FailedDelivery::NotDelivered)]
+        #[case::refused(HelixStage::Refused, FailedDelivery::NotDelivered)]
+        #[case::dispatched_then_cancelled(
+            HelixStage::Dispatched(Box::new(GatewayFailure::Cancelled)),
+            FailedDelivery::Unconfirmed
+        )]
+        #[case::unreadable(HelixStage::Unreadable, FailedDelivery::Unconfirmed)]
+        fn classes_delivery_by_request_stage(
+            #[case] stage: HelixStage,
+            #[case] expected: FailedDelivery,
+        ) {
+            assert_eq!(delivery_after(stage), expected);
         }
     }
 
-    #[test]
-    fn relabelling_the_cause_keeps_the_delivery_class() {
-        let relabelled = UndeliveredChat::unconfirmed(TwitchError::Transport("reset".to_owned()))
-            .relabel(|_| TwitchError::NotConnected)
-            .into_failure();
+    mod relabel {
+        use super::*;
 
-        assert_eq!(relabelled.delivery(), FailedDelivery::Unconfirmed);
+        #[test]
+        fn keeps_delivery_class() {
+            let relabelled =
+                UndeliveredChat::unconfirmed(TwitchError::Transport("reset".to_owned()))
+                    .relabel(|_| TwitchError::NotConnected)
+                    .into_failure();
+
+            assert_eq!(relabelled.delivery(), FailedDelivery::Unconfirmed);
+        }
     }
 }

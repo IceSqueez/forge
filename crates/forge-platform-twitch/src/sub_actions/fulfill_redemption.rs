@@ -153,18 +153,10 @@ impl SubActionRunner for FulfillRedemptionRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::sub_actions::tests::{Harness, sorted_query};
+    use crate::test_support::SELF_USER_ID;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
-
-    fn fulfill_runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, FulfillRedemptionRunner) {
-        crate::test_support::runner_with(vec![response], FulfillRedemptionRunner::new)
-    }
+    use rstest::rstest;
 
     fn redemption_stack() -> ArgStack {
         ArgStack::new()
@@ -175,178 +167,43 @@ mod tests {
             .set("reward.id".to_owned(), Variant::String("rw7".to_owned()))
     }
 
-    #[tokio::test]
-    async fn fulfill_patches_all_three_query_params_with_fulfilled_body() {
-        let (transport, runner) = fulfill_runner_with(Ok(serde_json::Value::Null));
+    mod execute {
+        use super::*;
 
-        let (telemetry, out) = runner
-            .execute(
-                &REDEMPTION_CONFIG.default_config(),
-                &make_ctx(&redemption_stack()),
-            )
-            .await;
+        #[rstest]
+        #[case::fulfill(sub_action_ids::CHANNEL_POINTS_FULFILL_REDEMPTION, "FULFILLED")]
+        #[case::cancel(sub_action_ids::CHANNEL_POINTS_CANCEL_REDEMPTION, "CANCELED")]
+        #[tokio::test]
+        async fn patches_interpolated_redemption_status(#[case] id: &str, #[case] status: &str) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "redemption runners never push an ArgStack");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(
-            request.path,
-            "/helix/channel_points/custom_rewards/redemptions"
-        );
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("reward_id".to_owned(), "rw7".to_owned())),
-            "reward_id must be the interpolated reward.id: {:?}",
-            request.query
-        );
-        assert!(
-            request.query.contains(&("id".to_owned(), "rd5".to_owned())),
-            "id must be the interpolated redemption.id: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({ "status": "FULFILLED" })),
-            "fulfill must send status FULFILLED"
-        );
-    }
+            let (outcome, output) = harness
+                .run(id, &REDEMPTION_CONFIG.default_config(), &redemption_stack())
+                .await;
 
-    #[tokio::test]
-    async fn both_ids_interpolate_from_their_own_templates() {
-        let (transport, runner) = fulfill_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new()
-            .set(
-                "redemption.id".to_owned(),
-                Variant::String("redA".to_owned()),
-            )
-            .set("reward.id".to_owned(), Variant::String("rewB".to_owned()));
-
-        let _ = runner
-            .execute(&REDEMPTION_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        let query = transport.request(0).query;
-        assert!(
-            query.contains(&("id".to_owned(), "redA".to_owned())),
-            "redemption id must interpolate from %redemption.id%: {query:?}"
-        );
-        assert!(
-            query.contains(&("reward_id".to_owned(), "rewB".to_owned())),
-            "reward_id must interpolate from %reward.id%: {query:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_redemption_id_fails_without_helix_call() {
-        let (transport, runner) = fulfill_runner_with(Ok(serde_json::Value::Null));
-        let cfg = BTreeMap::from([
-            ("redemption_id".to_owned(), Variant::String(String::new())),
-            ("reward_id".to_owned(), Variant::String("rw7".to_owned())),
-        ]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&ArgStack::new())).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty redemption_id must short-circuit before PATCH"
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_reward_id_fails_without_helix_call() {
-        let (transport, runner) = fulfill_runner_with(Ok(serde_json::Value::Null));
-        let cfg = BTreeMap::from([
-            (
-                "redemption_id".to_owned(),
-                Variant::String("rd5".to_owned()),
-            ),
-            ("reward_id".to_owned(), Variant::String(String::new())),
-        ]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&ArgStack::new())).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty reward_id must short-circuit before PATCH"
-        );
-    }
-
-    #[tokio::test]
-    async fn validate_config_requires_both_ids_non_empty() {
-        let (_transport, runner) = fulfill_runner_with(Ok(serde_json::Value::Null));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("both present", REDEMPTION_CONFIG.default_config(), true),
-            (
-                "empty redemption_id",
-                BTreeMap::from([
-                    ("redemption_id".to_owned(), Variant::String(String::new())),
-                    ("reward_id".to_owned(), Variant::String("rw7".to_owned())),
-                ]),
-                false,
-            ),
-            (
-                "empty reward_id",
-                BTreeMap::from([
-                    (
-                        "redemption_id".to_owned(),
-                        Variant::String("rd5".to_owned()),
-                    ),
-                    ("reward_id".to_owned(), Variant::String(String::new())),
-                ]),
-                false,
-            ),
-            (
-                "missing redemption_id reads the declared template",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String("rw7".to_owned()))]),
-                true,
-            ),
-            (
-                "missing reward_id reads the declared template",
-                BTreeMap::from([(
-                    "redemption_id".to_owned(),
-                    Variant::String("rd5".to_owned()),
-                )]),
-                true,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = harness.transport.request(0);
+            assert_eq!(
+                (
+                    request.method,
+                    request.path,
+                    sorted_query(&request),
+                    request.body
+                ),
+                (
+                    HelixMethod::Patch,
+                    "/helix/channel_points/custom_rewards/redemptions",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("id".to_owned(), "rd5".to_owned()),
+                        ("reward_id".to_owned(), "rw7".to_owned()),
+                    ],
+                    Some(serde_json::json!({ "status": status }))
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = fulfill_runner_with(Err(TwitchError::Http {
-            status: 401,
-            body: format!("unauthorized {TOKEN_SENTINEL}"),
-        }));
-
-        let (telemetry, _) = runner
-            .execute(
-                &REDEMPTION_CONFIG.default_config(),
-                &make_ctx(&redemption_stack()),
-            )
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 401);
     }
 }

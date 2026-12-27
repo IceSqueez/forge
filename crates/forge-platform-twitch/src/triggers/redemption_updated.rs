@@ -149,94 +149,57 @@ fn redemption_user_input(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
-
-    fn config_with_filter(filter: &str) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            "status_filter".to_owned(),
-            Variant::String(filter.to_owned()),
-        );
-        cfg
-    }
+    use rstest::rstest;
 
     fn fulfilled_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.channel_points_redemption_update",
+        twitch_event(
+            "twitch.channel.channel_points_custom_reward_redemption.update",
             serde_json::json!({
-                "redemption": {
-                    "id": "redemption-42",
-                    "status": "fulfilled",
-                    "user_input": "play my song",
-                },
-                "user": {
-                    "id": "777",
-                    "login": "viewer_one",
-                    "display_name": "ViewerOne",
-                },
-                "reward": {
-                    "id": "r1",
-                    "title": "Song Request",
-                    "cost": 500,
-                },
+                "redemption": { "id": "redemption-42", "status": "fulfilled", "user_input": "play my song" },
+                "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                "reward": { "id": "r1", "title": "Song Request", "cost": 500 },
             }),
         )
     }
 
-    #[test]
-    fn matches_trigger_gates_fulfilled_event_by_status_filter() {
-        let event = fulfilled_event();
-        let cases = [
-            ("any fires", config_with_filter("any"), true),
-            (
-                "matching status fires",
-                config_with_filter("fulfilled"),
-                true,
-            ),
-            (
-                "non-matching status suppressed",
-                config_with_filter("canceled"),
-                false,
-            ),
-            ("default config fires (any)", SPEC.default_config(), true),
-        ];
-        for (name, cfg, expected) in cases {
-            assert_eq!(SPEC.matches_trigger(&cfg, &event), expected, "case: {name}");
+    mod matching {
+        use super::*;
+
+        #[rstest]
+        #[case::any(Some("any"), true)]
+        #[case::same_status(Some("fulfilled"), true)]
+        #[case::other_status(Some("canceled"), false)]
+        #[case::default(None, true)]
+        fn status_filter_admits_matching_status(#[case] filter: Option<&str>, #[case] fires: bool) {
+            let cfg = filter.map_or_else(
+                || SPEC.default_config(),
+                |filter| config(&[("status_filter", text(filter))]),
+            );
+            assert_eq!(SPEC.matches_trigger(&cfg, &fulfilled_event()), fires);
         }
     }
 
-    #[test]
-    fn build_arg_stack_exposes_redemption_user_and_reward_vars() {
-        let stack = SPEC.build_arg_stack(&fulfilled_event());
-        assert_eq!(
-            stack.get("redemption.id"),
-            Some(&Variant::String("redemption-42".to_owned()))
-        );
-        assert_eq!(
-            stack.get("redemption.status"),
-            Some(&Variant::String("fulfilled".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("777".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_input"),
-            Some(&Variant::String("play my song".to_owned()))
-        );
-        assert_eq!(
-            stack.get("reward.id"),
-            Some(&Variant::String("r1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("reward.title"),
-            Some(&Variant::String("Song Request".to_owned()))
-        );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_redemption_user_with_reward() {
+            let stack = SPEC.build_arg_stack(&fulfilled_event());
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("redemption.id", text("redemption-42")),
+                    ("redemption.status", text("fulfilled")),
+                    ("user_login", text("viewer_one")),
+                    ("user_id", text("777")),
+                    ("user_input", text("play my song")),
+                    ("reward.id", text("r1")),
+                    ("reward.title", text("Song Request")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

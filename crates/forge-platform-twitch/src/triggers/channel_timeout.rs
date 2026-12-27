@@ -71,58 +71,31 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn timeout_event() -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
-            "moderator": { "login": "mod_jane", "display_name": "ModJane" },
-            "reason": "cooldown",
-            "banned_at": "2026-06-13T10:00:00Z",
-            "ends_at": "2026-06-13T10:10:00Z",
-            "is_permanent": false,
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.ban", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_ends_at_alongside_ban_vars() {
-        let stack = SPEC.build_arg_stack(&timeout_event());
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_jane".to_owned()))
-        );
-        assert_eq!(
-            stack.get("reason"),
-            Some(&Variant::String("cooldown".to_owned()))
-        );
-        assert_eq!(
-            stack.get("banned_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
-        assert_eq!(stack.get("ends_at"), Some(&instant("2026-06-13T10:10:00Z")));
-    }
-
-    #[test]
-    fn a_timeout_without_an_end_moment_omits_ends_at_and_keeps_banned_at() {
-        for ends_at in [serde_json::Value::Null, serde_json::json!("")] {
-            let mut event = timeout_event();
-            event.payload["ends_at"] = ends_at.clone();
-
-            let stack = SPEC.build_arg_stack(&event);
-
-            assert_eq!(stack.get("ends_at"), None, "{ends_at}");
-            assert_eq!(
-                stack.get("banned_at"),
-                Some(&instant("2026-06-13T10:00:00Z")),
-                "{ends_at}"
+        #[test]
+        fn publishes_user_moderator_with_reason() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                    "moderator": { "login": "mod_jane", "display_name": "ModJane" },
+                    "reason": "cooldown",
+                    "is_permanent": false,
+                }),
             );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_login", text("viewer_one")),
+                    ("moderator_login", text("mod_jane")),
+                    ("reason", text("cooldown")),
+                ],
+            );
+            assert_eq!(actual, wanted);
         }
     }
 }

@@ -216,95 +216,76 @@ fn redemption_user_input(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
-
-    fn redemption_config(reward_id: &str, reward_title: &str) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            "reward_id".to_owned(),
-            Variant::String(reward_id.to_owned()),
-        );
-        cfg.insert(
-            "reward_title".to_owned(),
-            Variant::String(reward_title.to_owned()),
-        );
-        cfg
-    }
+    use rstest::rstest;
 
     fn redemption_event() -> Event {
-        let payload = serde_json::json!({
-            "redemption": {
-                "id": "redemption-42",
-                "status": "unfulfilled",
-                "user_input": "play my song",
-                "redeemed_at": "2026-06-13T10:00:00Z",
-            },
-            "user": {
-                "id": "777",
-                "login": "viewer_one",
-                "display_name": "ViewerOne",
-            },
-            "reward": {
-                "id": "r1",
-                "title": "Hydrate",
-                "cost": 500,
-                "prompt": "Make the streamer drink water",
-            },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "channel.channel_points_redemption",
-            payload,
+        twitch_event(
+            "twitch.channel.channel_points_custom_reward_redemption.add",
+            serde_json::json!({
+                "redemption": {
+                    "id": "redemption-42",
+                    "status": "unfulfilled",
+                    "user_input": "play my song",
+                },
+                "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                "reward": {
+                    "id": "r1",
+                    "title": "Hydrate",
+                    "cost": 500,
+                    "prompt": "Make the streamer drink water",
+                },
+            }),
         )
     }
 
-    #[test]
-    fn matches_trigger_applies_reward_id_then_title_precedence() {
-        let cases = [
-            ("both blank matches any", "", "", true),
-            ("reward_id hit", "r1", "", true),
-            ("reward_id miss", "rX", "", false),
-            ("reward_title hit when id blank", "", "Hydrate", true),
-            ("reward_title miss when id blank", "", "Other", false),
-            ("reward_id precedence over title", "r1", "Other", true),
-        ];
-        for (name, reward_id, reward_title, expected) in cases {
-            let cfg = redemption_config(reward_id, reward_title);
-            assert_eq!(
-                SPEC.matches_trigger(&cfg, &redemption_event()),
-                expected,
-                "case: {name}"
-            );
+    mod matching {
+        use super::*;
+
+        #[rstest]
+        #[case::both_blank("", "", true)]
+        #[case::id_hit("r1", "", true)]
+        #[case::id_miss("rX", "", false)]
+        #[case::title_hit_without_id("", "Hydrate", true)]
+        #[case::title_miss_without_id("", "Other", false)]
+        #[case::id_wins_over_title("r1", "Other", true)]
+        fn reward_filter_prefers_id_over_title(
+            #[case] reward_id: &str,
+            #[case] reward_title: &str,
+            #[case] fires: bool,
+        ) {
+            let cfg = config(&[
+                ("reward_id", text(reward_id)),
+                ("reward_title", text(reward_title)),
+            ]);
+            assert_eq!(SPEC.matches_trigger(&cfg, &redemption_event()), fires);
         }
     }
 
-    #[test]
-    fn a_redemption_publishes_the_redeemer_the_typed_input_and_the_reward_it_names() {
-        let stack = SPEC.build_arg_stack(&redemption_event());
-        for (name, value) in [
-            ("user_id", "777"),
-            ("user_name", "ViewerOne"),
-            ("user_login", "viewer_one"),
-            ("user_platform", "twitch"),
-            ("message_text", "play my song"),
-            ("redemption.id", "redemption-42"),
-            ("redemption.status", "unfulfilled"),
-            ("reward.id", "r1"),
-            ("reward.title", "Hydrate"),
-            ("reward.prompt", "Make the streamer drink water"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_redeemer_input_with_reward() {
+            let stack = SPEC.build_arg_stack(&redemption_event());
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user_id", text("777")),
+                    ("user_name", text("ViewerOne")),
+                    ("user_login", text("viewer_one")),
+                    ("user_platform", text("twitch")),
+                    ("message_text", text("play my song")),
+                    ("redemption.id", text("redemption-42")),
+                    ("redemption.status", text("unfulfilled")),
+                    ("reward.id", text("r1")),
+                    ("reward.title", text("Hydrate")),
+                    ("reward.prompt", text("Make the streamer drink water")),
+                    ("reward.cost", Variant::Int(500)),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
-        assert_eq!(
-            stack.get("redeemed_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
-        assert_eq!(stack.get("reward.cost"), Some(&Variant::Int(500)));
     }
 }

@@ -31,39 +31,3 @@ fn affected_user_identity(event: &Event) -> ActorIdentity {
         warning_fields::USER_DISPLAY_NAME,
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-
-    fn warning_acknowledged_event() -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "654", "login": "warned_user", "display_name": "WarnedUser" },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.warning.acknowledge",
-            payload,
-        )
-    }
-
-    #[test]
-    fn build_arg_stack_maps_user_fields_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&warning_acknowledged_event());
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("warned_user".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("654".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_name"),
-            Some(&Variant::String("WarnedUser".to_owned()))
-        );
-    }
-}

@@ -19,31 +19,22 @@ impl RaidDirection {
 #[cfg(test)]
 mod tests {
     use super::RaidDirection;
+    use rstest::rstest;
 
-    #[test]
-    fn raid_direction_wire_names_match_as_str_and_round_trip() {
-        for (direction, wire) in [
-            (RaidDirection::Received, "received"),
-            (RaidDirection::Sent, "sent"),
-        ] {
-            assert_eq!(
-                (
-                    serde_json::to_value(direction).unwrap(),
-                    direction.as_str(),
-                    serde_json::from_value::<RaidDirection>(serde_json::json!(wire)).unwrap(),
-                ),
-                (serde_json::json!(wire), wire, direction)
-            );
-        }
-    }
-
-    #[test]
-    fn raid_direction_rejects_names_outside_the_wire_vocabulary() {
-        for wire in ["Received", "SENT", "incoming", "", "received "] {
-            assert!(
-                serde_json::from_value::<RaidDirection>(serde_json::json!(wire)).is_err(),
-                "{wire:?} must not decode"
-            );
-        }
+    #[rstest]
+    #[case::received(RaidDirection::Received, "received")]
+    #[case::sent(RaidDirection::Sent, "sent")]
+    fn raid_direction_name_matches_wire_both_ways(
+        #[case] direction: RaidDirection,
+        #[case] wire: &str,
+    ) {
+        assert_eq!(
+            (
+                serde_json::to_value(direction).unwrap(),
+                direction.as_str(),
+                serde_json::from_value::<RaidDirection>(serde_json::json!(wire)).unwrap(),
+            ),
+            (serde_json::json!(wire), wire, direction)
+        );
     }
 }

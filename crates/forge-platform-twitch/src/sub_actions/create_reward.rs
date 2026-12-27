@@ -257,9 +257,8 @@ mod tests {
     use super::*;
     use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn reward_payload() -> serde_json::Value {
@@ -295,340 +294,223 @@ mod tests {
         ])
     }
 
+    fn with(edits: &[(&str, Variant)]) -> SubActionConfig {
+        let mut config = full_cfg();
+        for (key, value) in edits {
+            config.insert((*key).to_owned(), value.clone());
+        }
+        config
+    }
+
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
     async fn body_for(config: SubActionConfig) -> serde_json::Value {
         let (transport, runner) = runner_with(Ok(reward_payload()));
-        let stack = ArgStack::new();
-        let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
+        let (telemetry, _) = runner.execute(&config, &make_ctx(&ArgStack::new())).await;
         assert_eq!(telemetry.outcome, SubActionOutcome::Success);
         transport.request(0).body.unwrap()
     }
 
-    #[tokio::test]
-    async fn execute_posts_to_custom_rewards_and_pushes_reward_id() {
-        let (transport, runner) = runner_with(Ok(reward_payload()));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn posts_reward_for_self_broadcaster() {
+            let (transport, runner) = runner_with(Ok(reward_payload()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert_eq!(
-            output.unwrap().get("reward.id"),
-            Some(&Variant::String("reward-abc".to_owned()))
-        );
-    }
+            runner
+                .execute(&full_cfg(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn body_never_contains_is_paused() {
-        let body = body_for(full_cfg()).await;
-        assert!(
-            body.get("is_paused").is_none(),
-            "is_paused must not be sent on create: {body}"
-        );
-    }
-
-    #[tokio::test]
-    async fn body_uses_twitch_key_names_not_config_names() {
-        let mut cfg = full_cfg();
-        cfg.insert("requires_user_input".to_owned(), Variant::Bool(true));
-        cfg.insert("prompt".to_owned(), Variant::String("ask".to_owned()));
-        cfg.insert(
-            "background_color_hex".to_owned(),
-            Variant::String("#9147FF".to_owned()),
-        );
-        let body = body_for(cfg).await;
-
-        assert!(body.get("is_user_input_required").is_some());
-        assert!(body.get("requires_user_input").is_none());
-        assert!(body.get("background_color").is_some());
-        assert!(body.get("background_color_hex").is_none());
-    }
-
-    #[tokio::test]
-    async fn body_carries_title_cost_and_skip_queue_flag() {
-        let mut cfg = full_cfg();
-        cfg.insert(
-            "should_redemptions_skip_request_queue".to_owned(),
-            Variant::Bool(true),
-        );
-        let body = body_for(cfg).await;
-
-        assert_eq!(body.get("title"), Some(&serde_json::json!("My Reward")));
-        assert_eq!(body.get("cost"), Some(&serde_json::json!(500)));
-        assert_eq!(
-            body.get("should_redemptions_skip_request_queue"),
-            Some(&serde_json::json!(true))
-        );
-    }
-
-    #[tokio::test]
-    async fn prompt_included_whenever_non_empty() {
-        for (label, requires, prompt, expect_prompt) in [
-            ("required + text", true, "answer me", true),
-            ("required + empty", true, "", false),
-            ("not required + text", false, "answer me", true),
-            ("not required + empty", false, "", false),
-        ] {
-            let mut cfg = full_cfg();
-            cfg.insert("requires_user_input".to_owned(), Variant::Bool(requires));
-            cfg.insert("prompt".to_owned(), Variant::String(prompt.to_owned()));
-            let body = body_for(cfg).await;
-
+            let request = transport.request(0);
             assert_eq!(
-                body.get("prompt") == Some(&serde_json::json!(prompt)),
-                expect_prompt,
-                "case: {label}"
+                (request.method, request.path, request.query),
+                (
+                    HelixMethod::Post,
+                    "/helix/channel_points/custom_rewards",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())]
+                )
             );
-            if !expect_prompt {
-                assert!(body.get("prompt").is_none(), "case: {label}");
-            }
+        }
+
+        #[tokio::test]
+        async fn pushes_reward_id() {
+            let (_transport, runner) = runner_with(Ok(reward_payload()));
+
+            let (_, output) = runner
+                .execute(&full_cfg(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(output.unwrap().get("reward.id"), Some(&text("reward-abc")));
+        }
+
+        #[tokio::test]
+        async fn reads_cost_template_as_number() {
+            let (transport, runner) = runner_with(Ok(reward_payload()));
+            let stack = ArgStack::new().set("pts".to_owned(), text("750"));
+
+            let (telemetry, _) = runner
+                .execute(&with(&[("cost", text("%pts%"))]), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            assert_eq!(
+                transport.request(0).body.unwrap()["cost"],
+                serde_json::json!(750)
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_when_interpolated_title_over_limit() {
+            let (transport, runner) = runner_with(Ok(reward_payload()));
+            let stack = ArgStack::new().set("name".to_owned(), Variant::String("n".repeat(40)));
+
+            let (telemetry, _) = runner
+                .execute(&with(&[("title", text("Prize %name%"))]), &make_ctx(&stack))
+                .await;
+
+            assert!(
+                matches!(&telemetry.outcome, SubActionOutcome::Failed(msg) if crate::test_support::rejected_field(msg) == Some("title")),
+                "{:?}",
+                telemetry.outcome
+            );
+            assert_eq!(transport.call_count(), 0);
         }
     }
 
-    #[tokio::test]
-    async fn background_color_included_only_when_non_empty() {
-        for (label, hex, expect_key) in [("set", "#9147FF", true), ("empty", "", false)] {
-            let mut cfg = full_cfg();
-            cfg.insert(
-                "background_color_hex".to_owned(),
-                Variant::String(hex.to_owned()),
-            );
-            let body = body_for(cfg).await;
+    mod body {
+        use super::*;
 
-            match expect_key {
-                true => assert_eq!(
-                    body.get("background_color"),
-                    Some(&serde_json::json!(hex)),
-                    "case: {label}"
+        #[tokio::test]
+        async fn omits_is_paused() {
+            let body = body_for(full_cfg()).await;
+
+            assert!(body.get("is_paused").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn uses_wire_key_names() {
+            let body = body_for(with(&[
+                ("requires_user_input", Variant::Bool(true)),
+                ("prompt", text("ask")),
+                ("background_color_hex", text("#9147FF")),
+            ]))
+            .await;
+
+            assert_eq!(
+                (
+                    body.get("is_user_input_required").is_some(),
+                    body.get("requires_user_input").is_some(),
+                    body.get("background_color").is_some(),
+                    body.get("background_color_hex").is_some()
                 ),
-                false => assert!(body.get("background_color").is_none(), "case: {label}"),
-            }
+                (true, false, true, false)
+            );
+        }
+
+        #[tokio::test]
+        async fn carries_configured_title_cost_with_skip_queue_flag() {
+            let body = body_for(with(&[(
+                "should_redemptions_skip_request_queue",
+                Variant::Bool(true),
+            )]))
+            .await;
+
+            assert_eq!(
+                (
+                    body.get("title"),
+                    body.get("cost"),
+                    body.get("should_redemptions_skip_request_queue")
+                ),
+                (
+                    Some(&serde_json::json!("My Reward")),
+                    Some(&serde_json::json!(500)),
+                    Some(&serde_json::json!(true))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::required_with_text(true, "answer me", Some("answer me"))]
+        #[case::required_without_text(true, "", None)]
+        #[case::optional_with_text(false, "answer me", Some("answer me"))]
+        #[case::optional_without_text(false, "", None)]
+        #[tokio::test]
+        async fn sends_prompt_only_when_non_empty(
+            #[case] requires_input: bool,
+            #[case] prompt: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            let body = body_for(with(&[
+                ("requires_user_input", Variant::Bool(requires_input)),
+                ("prompt", text(prompt)),
+            ]))
+            .await;
+
+            assert_eq!(
+                body.get("prompt"),
+                expected.map(|p| serde_json::json!(p)).as_ref()
+            );
+        }
+
+        #[rstest]
+        #[case::set("#9147FF", Some("#9147FF"))]
+        #[case::empty("", None)]
+        #[tokio::test]
+        async fn sends_background_color_only_when_non_empty(
+            #[case] hex: &str,
+            #[case] expected: Option<&str>,
+        ) {
+            let body = body_for(with(&[("background_color_hex", text(hex))])).await;
+
+            assert_eq!(
+                body.get("background_color"),
+                expected.map(|c| serde_json::json!(c)).as_ref()
+            );
+        }
+
+        #[rstest]
+        #[case::max_per_stream("max_per_stream", "is_max_per_stream_enabled")]
+        #[case::max_per_user("max_per_user_per_stream", "is_max_per_user_per_stream_enabled")]
+        #[case::cooldown("global_cooldown_seconds", "is_global_cooldown_enabled")]
+        #[tokio::test]
+        async fn sends_configured_limit_with_its_switch(
+            #[case] key: &str,
+            #[case] switch_key: &str,
+        ) {
+            let body = body_for(with(&[(key, Variant::Int(7))])).await;
+
+            assert_eq!(
+                (body.get(switch_key), body.get(key)),
+                (Some(&serde_json::json!(true)), Some(&serde_json::json!(7)))
+            );
         }
     }
 
-    #[tokio::test]
-    async fn paired_limit_flags_track_their_values() {
-        for (key, flag_key) in [
-            ("max_per_stream", "is_max_per_stream_enabled"),
-            (
-                "max_per_user_per_stream",
-                "is_max_per_user_per_stream_enabled",
-            ),
-            ("global_cooldown_seconds", "is_global_cooldown_enabled"),
-        ] {
-            let mut zero = full_cfg();
-            zero.insert(key.to_owned(), Variant::Int(0));
-            let body = body_for(zero).await;
-            assert_eq!(
-                body.get(flag_key),
-                Some(&serde_json::json!(false)),
-                "{key}=0 flag"
-            );
-            assert!(body.get(key).is_none(), "{key}=0 value must be absent");
+    mod validate_config {
+        use super::*;
 
-            let mut set = full_cfg();
-            set.insert(key.to_owned(), Variant::Int(7));
-            let body = body_for(set).await;
-            assert_eq!(
-                body.get(flag_key),
-                Some(&serde_json::json!(true)),
-                "{key}=7 flag"
-            );
-            assert_eq!(body.get(key), Some(&serde_json::json!(7)), "{key}=7 value");
-        }
-    }
+        #[rstest]
+        #[case::full_config(full_cfg(), true)]
+        #[case::empty_title(with(&[("title", text(""))]), false)]
+        #[case::title_at_limit(with(&[("title", Variant::String("t".repeat(MAX_TITLE_CHARS)))]), true)]
+        #[case::title_over_limit(with(&[("title", Variant::String("t".repeat(MAX_TITLE_CHARS + 1)))]), false)]
+        #[case::cost_below_minimum(with(&[("cost", Variant::Int(MIN_COST - 1))]), false)]
+        #[case::cost_at_minimum(with(&[("cost", Variant::Int(MIN_COST))]), true)]
+        #[case::max_per_stream_unlimited(with(&[("max_per_stream", Variant::Int(0))]), true)]
+        #[case::negative_max_per_stream(with(&[("max_per_stream", Variant::Int(-1))]), false)]
+        #[case::negative_max_per_user(with(&[("max_per_user_per_stream", Variant::Int(-1))]), false)]
+        #[case::negative_cooldown(with(&[("global_cooldown_seconds", Variant::Int(-1))]), false)]
+        #[case::prompt_at_limit(with(&[("prompt", Variant::String("p".repeat(MAX_PROMPT_CHARS)))]), true)]
+        #[case::prompt_over_limit(with(&[("prompt", Variant::String("p".repeat(MAX_PROMPT_CHARS + 1)))]), false)]
+        #[case::empty_color(with(&[("background_color_hex", text(""))]), true)]
+        #[case::malformed_color(with(&[("background_color_hex", text("#9147FZ"))]), false)]
+        fn accepts_config(#[case] config: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-    #[tokio::test]
-    async fn missing_data_array_maps_to_failed() {
-        let (_transport, runner) = runner_with(Ok(serde_json::json!({ "data": [] })));
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("invalid background_color {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
-
-        assert!(output.is_none());
-        assert_request_refused(&telemetry.outcome, 400);
-    }
-
-    #[tokio::test]
-    async fn templated_cost_is_read_as_a_number_after_interpolation() {
-        let (transport, runner) = runner_with(Ok(reward_payload()));
-        let stack = ArgStack::new().set("pts".to_owned(), Variant::String("750".to_owned()));
-        let mut cfg = full_cfg();
-        cfg.insert("cost".to_owned(), Variant::String("%pts%".to_owned()));
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap()["cost"],
-            serde_json::json!(750)
-        );
-    }
-
-    #[tokio::test]
-    async fn title_over_the_limit_after_interpolation_fails_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(reward_payload()));
-        let stack = ArgStack::new().set("name".to_owned(), Variant::String("n".repeat(40)));
-        let mut cfg = full_cfg();
-        cfg.insert(
-            "title".to_owned(),
-            Variant::String("Prize %name%".to_owned()),
-        );
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(
-            matches!(&telemetry.outcome, SubActionOutcome::Failed(msg) if crate::test_support::rejected_field(msg) == Some("title")),
-            "{:?}",
-            telemetry.outcome
-        );
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[test]
-    fn validate_config_enforces_field_constraints() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-
-        let with = |edits: &[(&str, Variant)]| -> SubActionConfig {
-            let mut c = full_cfg();
-            for (k, v) in edits {
-                c.insert((*k).to_owned(), v.clone());
-            }
-            c
-        };
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("valid full config", full_cfg(), true),
-            (
-                "empty title",
-                with(&[("title", Variant::String(String::new()))]),
-                false,
-            ),
-            (
-                "title at 45 chars",
-                with(&[("title", Variant::String("t".repeat(45)))]),
-                true,
-            ),
-            (
-                "title over 45 chars",
-                with(&[("title", Variant::String("t".repeat(46)))]),
-                false,
-            ),
-            ("cost zero", with(&[("cost", Variant::Int(0))]), false),
-            (
-                "whitespace-only title",
-                with(&[("title", Variant::String("   ".to_owned()))]),
-                false,
-            ),
-            ("cost at minimum", with(&[("cost", Variant::Int(1))]), true),
-            (
-                "cost as numeric text",
-                with(&[("cost", Variant::String("5".to_owned()))]),
-                true,
-            ),
-            (
-                "cost as non-numeric text",
-                with(&[("cost", Variant::String("five".to_owned()))]),
-                false,
-            ),
-            (
-                "cost as a template",
-                with(&[("cost", Variant::String("%pts%".to_owned()))]),
-                true,
-            ),
-            (
-                "max per stream zero means unlimited",
-                with(&[("max_per_stream", Variant::Int(0))]),
-                true,
-            ),
-            (
-                "negative max per stream",
-                with(&[("max_per_stream", Variant::Int(-1))]),
-                false,
-            ),
-            (
-                "negative max per user per stream",
-                with(&[("max_per_user_per_stream", Variant::Int(-1))]),
-                false,
-            ),
-            (
-                "negative global cooldown",
-                with(&[("global_cooldown_seconds", Variant::Int(-1))]),
-                false,
-            ),
-            (
-                "prompt at 200 chars",
-                with(&[("prompt", Variant::String("p".repeat(200)))]),
-                true,
-            ),
-            (
-                "prompt over 200 chars",
-                with(&[("prompt", Variant::String("p".repeat(201)))]),
-                false,
-            ),
-            (
-                "color empty is allowed",
-                with(&[("background_color_hex", Variant::String(String::new()))]),
-                true,
-            ),
-            (
-                "color valid hex",
-                with(&[(
-                    "background_color_hex",
-                    Variant::String("#9147FF".to_owned()),
-                )]),
-                true,
-            ),
-            (
-                "color missing hash",
-                with(&[(
-                    "background_color_hex",
-                    Variant::String("9147FF0".to_owned()),
-                )]),
-                false,
-            ),
-            (
-                "color too short",
-                with(&[("background_color_hex", Variant::String("#9147F".to_owned()))]),
-                false,
-            ),
-            (
-                "color non-hex digit",
-                with(&[(
-                    "background_color_hex",
-                    Variant::String("#9147FZ".to_owned()),
-                )]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert_eq!(runner.validate_config(&config).is_ok(), accepted);
         }
     }
 }

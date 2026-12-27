@@ -45,45 +45,37 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    fn goal_begin_event() -> Event {
-        let payload = serde_json::json!({
-            "goal": {
-                "id": "goal-1",
-                "type": "follower",
-                "description": "Road to 1k",
-                "current_amount": 250,
-                "target_amount": 1000,
-                "started_at": "2026-06-13T18:00:00Z",
-            },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.goal.begin", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_amounts_as_int_and_metadata_as_string() {
-        let stack = SPEC.build_arg_stack(&goal_begin_event());
-        assert_eq!(
-            stack.get("goal.id"),
-            Some(&Variant::String("goal-1".to_owned()))
-        );
-        assert_eq!(
-            stack.get("goal.type"),
-            Some(&Variant::String("follower".to_owned()))
-        );
-        assert_eq!(
-            stack.get("goal.description"),
-            Some(&Variant::String("Road to 1k".to_owned()))
-        );
-        assert_eq!(stack.get("goal.current_amount"), Some(&Variant::Int(250)));
-        assert_eq!(stack.get("goal.target_amount"), Some(&Variant::Int(1000)));
-        assert_eq!(
-            stack.get("goal.started_at"),
-            Some(&instant("2026-06-13T18:00:00Z"))
-        );
+        #[test]
+        fn publishes_goal_with_typed_amounts() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "goal": {
+                        "id": "goal-1",
+                        "type": "follower",
+                        "description": "Road to 1k",
+                        "current_amount": 250,
+                        "target_amount": 1000,
+                    },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("goal.id", text("goal-1")),
+                    ("goal.type", text("follower")),
+                    ("goal.description", text("Road to 1k")),
+                    ("goal.current_amount", Variant::Int(250)),
+                    ("goal.target_amount", Variant::Int(1000)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

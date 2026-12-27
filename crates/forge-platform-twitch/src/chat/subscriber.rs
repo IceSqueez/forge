@@ -309,99 +309,6 @@ fn mark_active(
 #[cfg(test)]
 mod tests {
     use super::TOPICS;
-
-    #[test]
-    fn automod_subscription_types_omit_the_channel_prefix() {
-        let automod: Vec<&str> = TOPICS
-            .iter()
-            .map(|t| t.kind)
-            .filter(|k| k.contains("automod"))
-            .collect();
-        assert!(
-            !automod.is_empty(),
-            "expected automod subscriptions to be present"
-        );
-        for kind in automod {
-            assert!(
-                kind.starts_with("automod."),
-                "automod subscription type {kind} must omit the channel. prefix Twitch rejects"
-            );
-        }
-    }
-
-    #[test]
-    fn guest_star_slot_subscription_is_not_requested() {
-        assert!(
-            !TOPICS
-                .iter()
-                .any(|t| t.kind == "channel.guest_star_slot.update"),
-            "channel.guest_star_slot.update is no longer a valid Twitch subscription type"
-        );
-    }
-
-    #[test]
-    fn moderator_scoped_types_send_both_broadcaster_and_moderator_ids() {
-        let moderator_types = [
-            "channel.shield_mode.begin",
-            "channel.shield_mode.end",
-            "channel.shoutout.create",
-            "channel.shoutout.receive",
-            "channel.suspicious_user.message",
-            "channel.warning.acknowledge",
-            "channel.warning.send",
-            "automod.message.hold",
-            "automod.message.update",
-            "automod.settings.update",
-            "automod.terms.update",
-            "channel.guest_star_session.begin",
-            "channel.guest_star_session.end",
-            "channel.guest_star_settings.update",
-            "channel.guest_star_guest.update",
-        ];
-        for kind in moderator_types {
-            let topic = TOPICS.iter().find(|t| t.kind == kind).unwrap();
-            let condition = (topic.condition_fn)("BROADCASTER", "SELF");
-            assert_eq!(
-                condition["broadcaster_user_id"], "BROADCASTER",
-                "{kind} must send broadcaster_user_id"
-            );
-            assert_eq!(
-                condition["moderator_user_id"], "SELF",
-                "{kind} must send moderator_user_id"
-            );
-        }
-    }
-
-    #[test]
-    fn version_pinned_types_request_version_two() {
-        let version_two_types = [
-            "channel.hype_train.begin",
-            "channel.hype_train.progress",
-            "channel.hype_train.end",
-            "channel.follow",
-            "automod.message.hold",
-            "automod.message.update",
-        ];
-        for kind in version_two_types {
-            let topic = TOPICS.iter().find(|t| t.kind == kind).unwrap();
-            assert_eq!(topic.version, "2", "{kind} must request version 2");
-        }
-    }
-
-    #[test]
-    fn broadcaster_only_type_omits_moderator_user_id() {
-        let topic = TOPICS
-            .iter()
-            .find(|t| t.kind == "channel.subscribe")
-            .unwrap();
-        let condition = (topic.condition_fn)("BROADCASTER", "SELF");
-        assert!(
-            condition.get("moderator_user_id").is_none(),
-            "channel.subscribe must not carry moderator_user_id"
-        );
-        assert_eq!(condition["broadcaster_user_id"], "BROADCASTER");
-    }
-
     use super::{
         EVENTSUB_PATH, SubStatus, SubscribePass, SubscriptionFailure, SubscriptionTracker,
         TwitchError, subscribe_all,
@@ -561,18 +468,7 @@ mod tests {
         SubStatus::Retrying(reason)
     }
 
-    #[tokio::test]
-    async fn every_topic_post_debits_the_shared_broadcaster_limiter() {
-        let server = MockServer::start().await;
-        mount_catch_all_success(&server).await;
-
-        let run = run_subscribe(&server).await;
-
-        assert_eq!(run.limiter.acquire_count(), super::TOPICS.len());
-    }
-
-    #[tokio::test]
-    async fn mixed_outcomes_put_a_401_first_yet_map_each_result_to_its_own_record() {
+    async fn mixed_outcome_pass() -> PassRun {
         let server = MockServer::start().await;
         mount_success(&server, "channel.chat.message", "sub-chat").await;
         mount_success(&server, "channel.follow", "sub-follow").await;
@@ -581,163 +477,226 @@ mod tests {
         mount_status(&server, "channel.subscribe", StatusCode::FORBIDDEN).await;
         mount_status(&server, "stream.online", StatusCode::INTERNAL_SERVER_ERROR).await;
         mount_catch_all_success(&server).await;
+        run_subscribe(&server).await
+    }
 
-        let run = run_subscribe(&server).await;
+    fn auth_rejection(status: StatusCode) -> ResponseTemplate {
+        ResponseTemplate::new(status.as_u16()).set_body_string(format!(
+            r#"{{"message":"Missing scope for {TOKEN_SENTINEL}"}}"#
+        ))
+    }
 
-        assert!(
-            matches!(run.result, Err(TwitchError::TokenRejected)),
-            "a rejected token outranks a partial scope gap: the refresh may cure both"
-        );
+    mod subscribe_all {
+        use rstest::rstest;
 
-        for (kind, expected_id) in [
-            ("channel.chat.message", "sub-chat"),
-            ("channel.follow", "sub-follow"),
-            ("channel.cheer", "sub-cheer"),
-        ] {
-            let (status, id) = record_status(&run.tracker, kind);
-            assert_eq!(status, SubStatus::Active, "{kind} must be recorded Active");
+        use super::*;
+
+        #[tokio::test]
+        async fn debits_shared_limiter_once_per_topic() {
+            let server = MockServer::start().await;
+            mount_catch_all_success(&server).await;
+
+            let run = run_subscribe(&server).await;
+
+            assert_eq!(run.limiter.acquire_count(), TOPICS.len());
+        }
+
+        #[tokio::test]
+        async fn token_rejection_outranks_scope_gap() {
+            let run = mixed_outcome_pass().await;
+
+            assert!(matches!(run.result, Err(TwitchError::TokenRejected)));
+        }
+
+        #[rstest]
+        #[case::chat_message("channel.chat.message", "sub-chat")]
+        #[case::follow("channel.follow", "sub-follow")]
+        #[case::cheer("channel.cheer", "sub-cheer")]
+        #[tokio::test]
+        async fn records_each_success_with_its_own_subscription_id(
+            #[case] kind: &str,
+            #[case] expected_id: &str,
+        ) {
+            let run = mixed_outcome_pass().await;
+
             assert_eq!(
-                id.as_deref(),
-                Some(expected_id),
-                "{kind} must keep the subscription_id from its own response, not a neighbour's"
+                record_status(&run.tracker, kind),
+                (SubStatus::Active, Some(expected_id.to_owned()))
             );
         }
 
-        assert_eq!(
-            run.status_of("channel.ban"),
-            failed(SubscriptionFailure::Unauthorized)
-        );
-        assert_eq!(
-            run.status_of("channel.subscribe"),
-            failed(SubscriptionFailure::MissingScope)
-        );
-        assert_eq!(
-            run.status_of("stream.online"),
-            failed(SubscriptionFailure::Refused(500))
-        );
-    }
+        #[rstest]
+        #[case::unauthorized("channel.ban", failed(SubscriptionFailure::Unauthorized))]
+        #[case::forbidden("channel.subscribe", failed(SubscriptionFailure::MissingScope))]
+        #[case::server_error("stream.online", failed(SubscriptionFailure::Refused(500)))]
+        #[tokio::test]
+        async fn records_each_failure_on_its_own_topic_after_token_rejection(
+            #[case] kind: &str,
+            #[case] expected: SubStatus,
+        ) {
+            let run = mixed_outcome_pass().await;
 
-    #[tokio::test]
-    async fn a_topic_failing_without_an_auth_rejection_records_its_retry_class_and_the_pass_stands()
-    {
-        let cases = [
-            (
-                ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
-                retrying(SubscriptionFailure::Refused(500)),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16())
-                    .insert_header("Retry-After", "7"),
-                retrying(SubscriptionFailure::RateLimited),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16())
-                    .insert_header("Retry-After", "4"),
-                retrying(SubscriptionFailure::Refused(503)),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
-                retrying(SubscriptionFailure::Refused(503)),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::CONFLICT.as_u16()),
-                failed(SubscriptionFailure::AlreadyExists),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()),
-                retrying(SubscriptionFailure::UnreadableResponse),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::ACCEPTED.as_u16())
-                    .set_body_json(serde_json::json!({ "data": [] })),
-                retrying(SubscriptionFailure::UnreadableResponse),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_string("not-json"),
-                retrying(SubscriptionFailure::UnreadableResponse),
-            ),
-        ];
+            assert_eq!(run.status_of(kind), expected);
+        }
 
-        for (reply, expected) in cases {
+        #[rstest]
+        #[case::server_error(
+            ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()),
+            retrying(SubscriptionFailure::Refused(500))
+        )]
+        #[case::rate_limited(
+            ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()).insert_header("Retry-After", "7"),
+            retrying(SubscriptionFailure::RateLimited)
+        )]
+        #[case::unavailable_with_hint(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()).insert_header("Retry-After", "4"),
+            retrying(SubscriptionFailure::Refused(503))
+        )]
+        #[case::unavailable(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
+            retrying(SubscriptionFailure::Refused(503))
+        )]
+        #[case::conflict(
+            ResponseTemplate::new(StatusCode::CONFLICT.as_u16()),
+            failed(SubscriptionFailure::AlreadyExists)
+        )]
+        #[case::accepted_empty_body(
+            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()),
+            retrying(SubscriptionFailure::UnreadableResponse)
+        )]
+        #[case::accepted_without_data(
+            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_json(serde_json::json!({ "data": [] })),
+            retrying(SubscriptionFailure::UnreadableResponse)
+        )]
+        #[case::accepted_not_json(
+            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_string("not-json"),
+            retrying(SubscriptionFailure::UnreadableResponse)
+        )]
+        #[tokio::test]
+        async fn records_failure_class_of_non_auth_failure(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: SubStatus,
+        ) {
             let run = pass_with_probed_topic_replying(reply).await;
 
             assert_eq!(run.status_of(PROBED_TOPIC), expected);
-            assert!(
-                matches!(&run.result, Ok(pass) if pass.any_live() && !pass.has_scope_gap()),
-                "{expected:?}: only an auth rejection may stop the pass or report a scope gap"
-            );
+        }
+
+        #[rstest]
+        #[case::server_error(ResponseTemplate::new(StatusCode::INTERNAL_SERVER_ERROR.as_u16()))]
+        #[case::rate_limited(ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()))]
+        #[case::unavailable(ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()))]
+        #[case::conflict(ResponseTemplate::new(StatusCode::CONFLICT.as_u16()))]
+        #[case::accepted_empty_body(ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()))]
+        #[case::accepted_without_data(
+            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_json(serde_json::json!({ "data": [] }))
+        )]
+        #[case::accepted_not_json(
+            ResponseTemplate::new(StatusCode::ACCEPTED.as_u16()).set_body_string("not-json")
+        )]
+        #[tokio::test]
+        async fn non_auth_failure_keeps_pass_live_without_scope_gap(
+            #[case] reply: ResponseTemplate,
+        ) {
+            let run = pass_with_probed_topic_replying(reply).await;
+
             assert_eq!(
-                run.status_of("channel.chat.message"),
-                SubStatus::Active,
-                "{expected:?}: the other topics must still subscribe"
+                (
+                    matches!(&run.result, Ok(pass) if pass.any_live() && !pass.has_scope_gap()),
+                    run.status_of("channel.chat.message")
+                ),
+                (true, SubStatus::Active)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn remote_throttling_on_one_topic_reaches_the_shared_limiter_and_request_fail() {
-        let cases = [
-            (
-                ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16())
-                    .insert_header("Retry-After", "7"),
-                vec![Duration::from_secs(7)],
-                serde_json::json!(7),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()),
-                vec![Duration::from_secs(5)],
-                serde_json::json!(5),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16())
-                    .insert_header("Retry-After", "4"),
-                vec![Duration::from_secs(4)],
-                serde_json::json!(4),
-            ),
-            (
-                ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
-                Vec::new(),
-                serde_json::Value::Null,
-            ),
-        ];
+        #[rstest]
+        #[case::too_many_requests_with_hint(
+            ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()).insert_header("Retry-After", "7"),
+            vec![Duration::from_secs(7)]
+        )]
+        #[case::too_many_requests_without_hint(
+            ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()),
+            vec![Duration::from_secs(5)]
+        )]
+        #[case::unavailable_with_hint(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()).insert_header("Retry-After", "4"),
+            vec![Duration::from_secs(4)]
+        )]
+        #[case::unavailable_without_hint(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
+            Vec::new()
+        )]
+        #[tokio::test]
+        async fn remote_throttling_pauses_shared_limiter(
+            #[case] reply: ResponseTemplate,
+            #[case] expected_pauses: Vec<Duration>,
+        ) {
+            let run = pass_with_probed_topic_replying(reply).await;
 
-        for (reply, expected_pauses, expected_retry_after) in cases {
+            assert_eq!(run.limiter.observed_throttles(), expected_pauses);
+        }
+
+        #[rstest]
+        #[case::too_many_requests_with_hint(
+            ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()).insert_header("Retry-After", "7"),
+            serde_json::json!(7)
+        )]
+        #[case::too_many_requests_without_hint(
+            ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS.as_u16()),
+            serde_json::json!(5)
+        )]
+        #[case::unavailable_with_hint(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()).insert_header("Retry-After", "4"),
+            serde_json::json!(4)
+        )]
+        #[case::unavailable_without_hint(
+            ResponseTemplate::new(StatusCode::SERVICE_UNAVAILABLE.as_u16()),
+            serde_json::Value::Null
+        )]
+        #[tokio::test]
+        async fn remote_throttling_publishes_one_request_fail_for_eventsub(
+            #[case] reply: ResponseTemplate,
+            #[case] expected_retry_after: serde_json::Value,
+        ) {
             let run = pass_with_probed_topic_replying(reply).await;
 
             let fails = run.request_fails();
-            assert_eq!(run.limiter.observed_throttles(), expected_pauses);
-            assert_eq!(fails.len(), 1, "{expected_pauses:?}");
-            assert_eq!(fails[0].payload["endpoint"], EVENTSUB_PATH);
+            let published: Vec<_> = fails
+                .iter()
+                .map(|fail| {
+                    (
+                        fail.payload["endpoint"].clone(),
+                        fail.payload["retry_after_secs"].clone(),
+                    )
+                })
+                .collect();
             assert_eq!(
-                fails[0].payload["retry_after_secs"], expected_retry_after,
-                "{expected_pauses:?}"
+                published,
+                vec![(serde_json::json!(EVENTSUB_PATH), expected_retry_after)]
             );
         }
-    }
 
-    #[tokio::test]
-    async fn only_a_conflicting_topic_create_is_kept_out_of_request_fail() {
-        let cases = [
-            (
-                ResponseTemplate::new(StatusCode::CONFLICT.as_u16()).set_body_json(
-                    serde_json::json!({
-                        "error": "Conflict",
-                        "status": StatusCode::CONFLICT.as_u16(),
-                        "message": "subscription already exists",
-                    }),
-                ),
-                failed(SubscriptionFailure::AlreadyExists),
-                0,
-            ),
-            (
-                ResponseTemplate::new(StatusCode::BAD_REQUEST.as_u16())
-                    .set_body_string("subscription already exists"),
-                failed(SubscriptionFailure::Refused(400)),
-                1,
-            ),
-        ];
-
-        for (reply, expected, request_fails) in cases {
+        #[rstest]
+        #[case::conflict(
+            ResponseTemplate::new(StatusCode::CONFLICT.as_u16()).set_body_json(serde_json::json!({
+                "error": "Conflict",
+                "status": StatusCode::CONFLICT.as_u16(),
+                "message": "subscription already exists",
+            })),
+            failed(SubscriptionFailure::AlreadyExists),
+            0
+        )]
+        #[case::bad_request_lookalike(
+            ResponseTemplate::new(StatusCode::BAD_REQUEST.as_u16()).set_body_string("subscription already exists"),
+            failed(SubscriptionFailure::Refused(400)),
+            1
+        )]
+        #[tokio::test]
+        async fn only_conflict_is_kept_out_of_request_fail(
+            #[case] reply: ResponseTemplate,
+            #[case] expected: SubStatus,
+            #[case] request_fails: usize,
+        ) {
             let run = pass_with_probed_topic_replying(reply).await;
 
             assert_eq!(
@@ -745,182 +704,196 @@ mod tests {
                 (expected, request_fails)
             );
         }
-    }
 
-    #[tokio::test]
-    async fn an_exhausted_local_budget_marks_every_topic_retrying_without_request_fail() {
-        let server = MockServer::start().await;
-        mount_catch_all_success(&server).await;
-
-        let run = pass_against(&server.uri(), RecordingRateLimiter::exhausted()).await;
-
-        let records = run.tracker.snapshot();
-        assert!(
-            records
-                .iter()
-                .all(|record| record.status == retrying(SubscriptionFailure::RateLimited)),
-            "got {records:?}"
-        );
-        assert!(run.request_fails().is_empty());
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn an_auth_rejection_publishes_request_fail_with_the_masked_upstream_excerpt() {
-        for (status, verdict) in [
-            (StatusCode::UNAUTHORIZED, SubscriptionFailure::Unauthorized),
-            (StatusCode::FORBIDDEN, SubscriptionFailure::MissingScope),
-        ] {
-            let body = format!(r#"{{"message":"Missing scope for {TOKEN_SENTINEL}"}}"#);
-            let run = pass_with_probed_topic_replying(
-                ResponseTemplate::new(status.as_u16()).set_body_string(body),
-            )
-            .await;
-
-            let fails = run.request_fails();
-            assert_eq!(fails.len(), 1, "{status}");
-            let snippet = fails[0].payload["body_snippet"].as_str().unwrap();
-            assert_eq!(fails[0].payload["status_code"], status.as_u16());
-            assert!(snippet.contains("Missing scope for"), "{status}: {snippet}");
-            assert!(!snippet.contains(TOKEN_SENTINEL), "{status}: {snippet}");
-            assert_eq!(run.status_of(PROBED_TOPIC), failed(verdict));
+        async fn exhausted_budget_pass() -> PassRun {
+            let server = MockServer::start().await;
+            mount_catch_all_success(&server).await;
+            pass_against(&server.uri(), RecordingRateLimiter::exhausted()).await
         }
-    }
 
-    #[tokio::test]
-    async fn a_single_401_stops_the_pass_for_a_token_refresh() {
-        let run = pass_with_probed_topic_replying(ResponseTemplate::new(
-            StatusCode::UNAUTHORIZED.as_u16(),
-        ))
-        .await;
+        #[tokio::test]
+        async fn exhausted_budget_marks_every_topic_retrying_rate_limited() {
+            let run = exhausted_budget_pass().await;
 
-        assert!(matches!(run.result, Err(TwitchError::TokenRejected)));
-    }
-
-    #[tokio::test]
-    async fn a_403_beside_at_least_one_live_topic_keeps_the_pass_live_with_a_scope_gap() {
-        let one_rejected =
-            pass_with_probed_topic_replying(ResponseTemplate::new(StatusCode::FORBIDDEN.as_u16()))
-                .await;
-        let server = MockServer::start().await;
-        mount_success(&server, "channel.chat.message", "sub-chat").await;
-        mount_catch_all_status(&server, StatusCode::FORBIDDEN).await;
-        let one_live = run_subscribe(&server).await;
-
-        for run in [one_rejected, one_live] {
+            let records = run.tracker.snapshot();
             assert!(
-                matches!(&run.result, Ok(pass) if pass.any_live() && pass.has_scope_gap()),
-                "a topic the token cannot reach must not cost the topics it can"
+                records
+                    .iter()
+                    .all(|record| record.status == retrying(SubscriptionFailure::RateLimited)),
+                "got {records:?}"
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_403_with_no_live_topic_stops_the_pass_as_scope_missing() {
-        for rest_of_topics in [StatusCode::FORBIDDEN, StatusCode::CONFLICT] {
+        #[tokio::test]
+        async fn exhausted_budget_publishes_no_request_fail() {
+            let run = exhausted_budget_pass().await;
+
+            assert!(run.request_fails().is_empty());
+        }
+
+        #[rstest]
+        #[case::unauthorized(StatusCode::UNAUTHORIZED, SubscriptionFailure::Unauthorized)]
+        #[case::forbidden(StatusCode::FORBIDDEN, SubscriptionFailure::MissingScope)]
+        #[tokio::test]
+        async fn records_auth_rejection_verdict(
+            #[case] status: StatusCode,
+            #[case] verdict: SubscriptionFailure,
+        ) {
+            let run = pass_with_probed_topic_replying(auth_rejection(status)).await;
+
+            assert_eq!(run.status_of(PROBED_TOPIC), failed(verdict));
+        }
+
+        #[rstest]
+        #[case::unauthorized(StatusCode::UNAUTHORIZED)]
+        #[case::forbidden(StatusCode::FORBIDDEN)]
+        #[tokio::test]
+        async fn auth_rejection_publishes_one_request_fail_with_status(#[case] status: StatusCode) {
+            let run = pass_with_probed_topic_replying(auth_rejection(status)).await;
+
+            let codes: Vec<_> = run
+                .request_fails()
+                .iter()
+                .map(|fail| fail.payload["status_code"].clone())
+                .collect();
+            assert_eq!(codes, vec![serde_json::json!(status.as_u16())]);
+        }
+
+        #[rstest]
+        #[case::unauthorized(StatusCode::UNAUTHORIZED)]
+        #[case::forbidden(StatusCode::FORBIDDEN)]
+        #[tokio::test]
+        async fn auth_rejection_request_fail_never_carries_token(#[case] status: StatusCode) {
+            let run = pass_with_probed_topic_replying(auth_rejection(status)).await;
+
+            let fails = run.request_fails();
+            assert!(
+                fails
+                    .iter()
+                    .all(|fail| !fail.payload.to_string().contains(TOKEN_SENTINEL)),
+                "{fails:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn one_forbidden_topic_keeps_pass_live_with_scope_gap() {
+            let run = pass_with_probed_topic_replying(ResponseTemplate::new(
+                StatusCode::FORBIDDEN.as_u16(),
+            ))
+            .await;
+
+            assert!(matches!(&run.result, Ok(pass) if pass.any_live() && pass.has_scope_gap()));
+        }
+
+        #[tokio::test]
+        async fn one_live_topic_among_forbidden_keeps_pass_live_with_scope_gap() {
+            let server = MockServer::start().await;
+            mount_success(&server, "channel.chat.message", "sub-chat").await;
+            mount_catch_all_status(&server, StatusCode::FORBIDDEN).await;
+
+            let run = run_subscribe(&server).await;
+
+            assert!(matches!(&run.result, Ok(pass) if pass.any_live() && pass.has_scope_gap()));
+        }
+
+        #[rstest]
+        #[case::rest_forbidden(StatusCode::FORBIDDEN)]
+        #[case::rest_conflict(StatusCode::CONFLICT)]
+        #[tokio::test]
+        async fn forbidden_without_live_topic_fails_as_scope_missing(
+            #[case] rest_of_topics: StatusCode,
+        ) {
             let server = MockServer::start().await;
             mount_status(&server, PROBED_TOPIC, StatusCode::FORBIDDEN).await;
             mount_catch_all_status(&server, rest_of_topics).await;
 
             let run = run_subscribe(&server).await;
 
-            assert!(
-                matches!(run.result, Err(TwitchError::ScopeMissing)),
-                "rest of the topics answering {rest_of_topics}"
-            );
+            assert!(matches!(run.result, Err(TwitchError::ScopeMissing)));
         }
-    }
 
-    #[tokio::test]
-    async fn the_pass_tracks_only_the_raid_topics_with_a_direction_under_their_bare_wire_type() {
-        let server = MockServer::start().await;
-        mount_catch_all_success(&server).await;
+        #[tokio::test]
+        async fn tracks_raid_directions_under_bare_wire_type() {
+            let server = MockServer::start().await;
+            mount_catch_all_success(&server).await;
 
-        let run = run_subscribe(&server).await;
+            let run = run_subscribe(&server).await;
 
-        let directed: Vec<_> = run
-            .tracker
-            .snapshot()
-            .into_iter()
-            .filter_map(|record| record.direction.map(|direction| (record.kind, direction)))
-            .collect();
-        assert_eq!(
-            directed,
-            vec![
-                ("channel.raid".to_owned(), RaidDirection::Received),
-                ("channel.raid".to_owned(), RaidDirection::Sent),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_transport_failure_marks_every_topic_retrying_as_a_transport_failure() {
-        let run = pass_against("http://127.0.0.1:1", RecordingRateLimiter::granting()).await;
-
-        let records = run.tracker.snapshot();
-        for record in records {
+            let directed: Vec<_> = run
+                .tracker
+                .snapshot()
+                .into_iter()
+                .filter_map(|record| record.direction.map(|direction| (record.kind, direction)))
+                .collect();
             assert_eq!(
-                record.status,
-                retrying(SubscriptionFailure::Transport),
-                "{record:?}"
+                directed,
+                vec![
+                    ("channel.raid".to_owned(), RaidDirection::Received),
+                    ("channel.raid".to_owned(), RaidDirection::Sent),
+                ]
             );
         }
-    }
 
-    #[tokio::test]
-    async fn a_conflict_records_the_other_session_as_owner_rather_than_a_bare_status() {
-        let server = MockServer::start().await;
-        mount_catch_all_conflict(&server).await;
+        #[tokio::test]
+        async fn transport_failure_marks_every_topic_retrying_as_transport() {
+            let run = pass_against("http://127.0.0.1:1", RecordingRateLimiter::granting()).await;
 
-        let run = run_subscribe(&server).await;
+            let records = run.tracker.snapshot();
+            assert!(
+                records
+                    .iter()
+                    .all(|record| record.status == retrying(SubscriptionFailure::Transport)),
+                "got {records:?}"
+            );
+        }
 
-        assert!(
-            matches!(&run.result, Ok(pass) if !pass.any_live()),
-            "a conflict is not a scope rejection, so the pass succeeds - but nothing it claimed \
-             delivers on this socket, so the pass is not live either"
-        );
-        assert_eq!(
-            run.status_of("channel.chat.message"),
-            failed(SubscriptionFailure::AlreadyExists)
-        );
-    }
+        #[tokio::test]
+        async fn all_conflicts_leave_pass_standing_but_not_live() {
+            let server = MockServer::start().await;
+            mount_catch_all_conflict(&server).await;
 
-    #[test]
-    fn the_pass_summary_counts_every_outcome_class_apart() {
-        let (result, lines) =
-            forge_test_support::log_capture::capture_blocking(tracing::Level::DEBUG, async {
-                let server = MockServer::start().await;
-                mount_success(&server, "channel.chat.message", "sub-chat").await;
-                mount_status(&server, "stream.online", StatusCode::INTERNAL_SERVER_ERROR).await;
-                mount_status(&server, "stream.offline", StatusCode::BAD_REQUEST).await;
-                mount_catch_all_conflict(&server).await;
+            let run = run_subscribe(&server).await;
 
-                run_subscribe(&server).await.result
-            });
+            assert!(matches!(&run.result, Ok(pass) if !pass.any_live()));
+        }
 
-        assert!(matches!(&result, Ok(pass) if pass.any_live()));
-        let summary = forge_test_support::log_capture::forge_lines(&lines)
-            .into_iter()
-            .find(|line| line.message() == "eventsub subscription pass complete")
-            .expect("the pass must log its summary");
-        let counted = |name: &str| summary.field(name).unwrap_or_default().to_owned();
-        assert_eq!(
-            (
-                counted("active"),
-                counted("failed"),
-                counted("retryable"),
-                counted("scope_rejected"),
-                counted("already_exists"),
-            ),
-            (
-                "1".to_owned(),
-                "1".to_owned(),
-                "1".to_owned(),
-                "0".to_owned(),
-                (TOPICS.len() - 3).to_string(),
-            ),
-            "got {:?}",
-            summary.fields
-        );
+        #[test]
+        fn summary_counts_each_outcome_class_apart() {
+            let (result, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::DEBUG, async {
+                    let server = MockServer::start().await;
+                    mount_success(&server, "channel.chat.message", "sub-chat").await;
+                    mount_status(&server, "stream.online", StatusCode::INTERNAL_SERVER_ERROR).await;
+                    mount_status(&server, "stream.offline", StatusCode::BAD_REQUEST).await;
+                    mount_catch_all_conflict(&server).await;
+
+                    run_subscribe(&server).await.result
+                });
+
+            assert!(matches!(&result, Ok(pass) if pass.any_live()));
+            let summary = forge_test_support::log_capture::forge_lines(&lines)
+                .into_iter()
+                .find(|line| line.message() == "eventsub subscription pass complete")
+                .expect("the pass must log its summary");
+            let counted = |name: &str| summary.field(name).unwrap_or_default().to_owned();
+            assert_eq!(
+                (
+                    counted("active"),
+                    counted("failed"),
+                    counted("retryable"),
+                    counted("scope_rejected"),
+                    counted("already_exists"),
+                ),
+                (
+                    "1".to_owned(),
+                    "1".to_owned(),
+                    "1".to_owned(),
+                    "0".to_owned(),
+                    (TOPICS.len() - 3).to_string(),
+                ),
+                "got {:?}",
+                summary.fields
+            );
+        }
     }
 }

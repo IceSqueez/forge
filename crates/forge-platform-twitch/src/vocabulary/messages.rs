@@ -748,6 +748,7 @@ mod tests {
     use forge_types::MessageArg;
 
     use super::*;
+    use rstest::rstest;
 
     fn entries(source: &str) -> BTreeMap<String, BTreeSet<String>> {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -824,33 +825,63 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn each_subscription_failure_maps_to_its_own_code_and_carries_only_its_status() {
-        for (failure, code, status) in every_subscription_failure() {
-            let message = subscription_failure(&failure);
+    #[rstest]
+    #[case::unauthorized(SubscriptionFailure::Unauthorized, SUBSCRIPTION_UNAUTHORIZED, None)]
+    #[case::missing_scope(SubscriptionFailure::MissingScope, SUBSCRIPTION_MISSING_SCOPE, None)]
+    #[case::already_exists(SubscriptionFailure::AlreadyExists, SUBSCRIPTION_ALREADY_EXISTS, None)]
+    #[case::refused(
+        SubscriptionFailure::Refused(503),
+        SUBSCRIPTION_REFUSED,
+        Some(MessageArg::from(503_u32))
+    )]
+    #[case::unreadable(SubscriptionFailure::UnreadableResponse, SUBSCRIPTION_UNREADABLE, None)]
+    #[case::rate_limited(SubscriptionFailure::RateLimited, SUBSCRIPTION_RATE_LIMITED, None)]
+    #[case::transport(SubscriptionFailure::Transport, SUBSCRIPTION_TRANSPORT, None)]
+    #[case::credentials(SubscriptionFailure::Credentials, SUBSCRIPTION_CREDENTIALS, None)]
+    #[case::revoked(
+        SubscriptionFailure::Revoked("user_removed".to_owned()),
+        SUBSCRIPTION_REVOKED,
+        Some(MessageArg::Verbatim(VerbatimText::new("user_removed")))
+    )]
+    fn subscription_failure_maps_to_own_code_with_only_its_status(
+        #[case] failure: SubscriptionFailure,
+        #[case] code: MessageCode,
+        #[case] status: Option<MessageArg>,
+    ) {
+        let message = subscription_failure(&failure);
 
-            assert_eq!(message.code(), &code, "{failure:?}");
-            assert_eq!(message.arg(STATUS_ARG), status.as_ref(), "{failure:?}");
-        }
+        assert_eq!(
+            (message.code(), message.arg(STATUS_ARG)),
+            (&code, status.as_ref())
+        );
     }
 
-    #[test]
-    fn a_subscription_label_only_codes_a_raid_direction() {
-        assert_eq!(
-            subscription_label("channel.follow", None),
-            UserText::from(VerbatimText::new("channel.follow"))
-        );
-        for (direction, code) in [
-            (RaidDirection::Received, SUBSCRIPTION_INCOMING),
-            (RaidDirection::Sent, SUBSCRIPTION_OUTGOING),
-        ] {
+    mod subscription_label {
+        use super::*;
+
+        #[test]
+        fn leaves_non_raid_topic_verbatim() {
+            assert_eq!(
+                subscription_label("channel.follow", None),
+                UserText::from(VerbatimText::new("channel.follow"))
+            );
+        }
+
+        #[rstest]
+        #[case::received(RaidDirection::Received, SUBSCRIPTION_INCOMING)]
+        #[case::sent(RaidDirection::Sent, SUBSCRIPTION_OUTGOING)]
+        fn codes_raid_direction_naming_topic(
+            #[case] direction: RaidDirection,
+            #[case] code: MessageCode,
+        ) {
             let label = coded(subscription_label("channel.raid", Some(direction)));
 
-            assert_eq!(label.code(), &code, "{direction:?}");
             assert_eq!(
-                label.arg("kind"),
-                Some(&MessageArg::Verbatim(VerbatimText::new("channel.raid"))),
-                "{direction:?}"
+                (label.code(), label.arg("kind")),
+                (
+                    &code,
+                    Some(&MessageArg::Verbatim(VerbatimText::new("channel.raid")))
+                )
             );
         }
     }
@@ -962,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn every_constructor_code_is_catalogued_and_localized_with_the_variables_it_passes() {
+    fn constructor_codes_are_catalogued_with_localized_variables() {
         let en = entries(TWITCH_MESSAGES.en_ftl);
         let uk = entries(TWITCH_MESSAGES.uk_ftl);
         for message in every_constructor() {
@@ -982,7 +1013,7 @@ mod tests {
     }
 
     #[test]
-    fn every_catalogued_code_is_produced_by_a_constructor_or_is_a_plain_label() {
+    fn catalogued_codes_come_from_constructor_or_label() {
         let produced: Vec<MessageCode> = every_constructor()
             .iter()
             .map(|m| m.code().clone())
@@ -1006,7 +1037,7 @@ mod tests {
     }
 
     #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
+    fn ukrainian_mirrors_english_messages_with_variables() {
         assert_eq!(
             entries(TWITCH_MESSAGES.en_ftl),
             entries(TWITCH_MESSAGES.uk_ftl)
@@ -1014,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn refused_request_carries_the_status_and_no_upstream_detail() {
+    fn request_refused_carries_status_without_detail() {
         let refused = request_refused(429);
 
         assert_eq!(

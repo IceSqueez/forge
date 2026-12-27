@@ -353,112 +353,114 @@ pub(crate) fn build_raid_chat_payload(
 #[cfg(test)]
 mod tests {
     use forge_types::ChatEventDetail;
+    use rstest::rstest;
+    use serde_json::json;
 
     use super::*;
 
-    #[test]
-    fn map_fragments_dispatches_per_fragment_type() {
-        let cases = vec![
-            (
-                serde_json::json!([{"type": "emote", "text": "KEKW", "emote": {"id": "12345"}}]),
-                vec![ChatSegment::Emote {
-                    id: "12345".to_owned(),
-                    name: "KEKW".to_owned(),
-                }],
-            ),
-            (
-                serde_json::json!([{"type": "mention", "text": "@foo", "mention": {"user_login": "foo"}}]),
-                vec![ChatSegment::Mention {
-                    username: "foo".to_owned(),
-                }],
-            ),
-            (
-                serde_json::json!([{"type": "text", "text": "hello"}]),
-                vec![ChatSegment::Text {
-                    text: "hello".to_owned(),
-                }],
-            ),
-            (
-                serde_json::json!([{"type": "cheermote", "text": "Cheer100", "cheermote": {"prefix": "Cheer", "bits": 100, "tier": 1}}]),
-                vec![ChatSegment::Emote {
-                    id: "Cheer".to_owned(),
-                    name: "Cheer100".to_owned(),
-                }],
-            ),
-            (
-                serde_json::json!([{"type": "future_unknown", "text": "x"}]),
-                vec![],
-            ),
-            (
-                serde_json::json!([{"type": "cheermote", "text": "x", "cheermote": {}}]),
-                vec![],
-            ),
-        ];
-        for (input, expected) in cases {
-            assert_eq!(map_fragments(Some(&input)), expected, "input={input}");
+    mod map_fragments {
+        use super::*;
+
+        fn emote(id: &str, name: &str) -> Vec<ChatSegment> {
+            vec![ChatSegment::Emote {
+                id: id.to_owned(),
+                name: name.to_owned(),
+            }]
+        }
+
+        #[rstest]
+        #[case::emote(
+            json!([{"type": "emote", "text": "KEKW", "emote": {"id": "12345"}}]),
+            emote("12345", "KEKW")
+        )]
+        #[case::mention(
+            json!([{"type": "mention", "text": "@foo", "mention": {"user_login": "foo"}}]),
+            vec![ChatSegment::Mention { username: "foo".to_owned() }]
+        )]
+        #[case::text(
+            json!([{"type": "text", "text": "hello"}]),
+            vec![ChatSegment::Text { text: "hello".to_owned() }]
+        )]
+        #[case::cheermote_as_prefix_emote(
+            json!([{"type": "cheermote", "text": "Cheer100", "cheermote": {"prefix": "Cheer", "bits": 100, "tier": 1}}]),
+            emote("Cheer", "Cheer100")
+        )]
+        #[case::unknown_type_dropped(json!([{"type": "future_unknown", "text": "x"}]), vec![])]
+        #[case::cheermote_without_prefix_dropped(
+            json!([{"type": "cheermote", "text": "x", "cheermote": {}}]),
+            vec![]
+        )]
+        fn maps_fragment_to_segment(
+            #[case] fragments: serde_json::Value,
+            #[case] expected: Vec<ChatSegment>,
+        ) {
+            assert_eq!(map_fragments(Some(&fragments)), expected);
+        }
+
+        #[test]
+        fn returns_empty_when_fragments_absent() {
+            assert!(map_fragments(None).is_empty());
         }
     }
 
-    #[test]
-    fn map_fragments_none_returns_empty() {
-        assert!(map_fragments(None).is_empty());
-    }
+    mod map_badges {
+        use super::*;
 
-    #[test]
-    fn map_badges_keeps_known_sets_and_skips_unknown_ones() {
-        for (label, first_set, second_set, expected) in [
-            (
-                "map_badges_moderator_and_vip",
-                "moderator",
-                "vip",
-                vec![UserBadge::Moderator, UserBadge::Vip],
-            ),
-            (
-                "map_badges_skips_unknown_set_ids",
-                "totally-unknown-set-id",
-                "moderator",
-                vec![UserBadge::Moderator],
-            ),
-        ] {
-            let badges = serde_json::json!([
-                { "set_id": first_set, "id": "1", "info": "" },
-                { "set_id": second_set, "id": "1", "info": "" }
+        #[rstest]
+        #[case::moderator("moderator", "", UserBadge::Moderator)]
+        #[case::vip("vip", "", UserBadge::Vip)]
+        #[case::broadcaster("broadcaster", "", UserBadge::Broadcaster)]
+        #[case::partner("partner", "", UserBadge::Partner)]
+        #[case::premium("premium", "", UserBadge::Premium)]
+        #[case::founder("founder", "", UserBadge::Founder)]
+        #[case::turbo("turbo", "", UserBadge::Turbo)]
+        #[case::hype_train("hype-train", "", UserBadge::HypeTrain)]
+        #[case::bits("bits", "10000", UserBadge::Bits { amount: 10000 })]
+        #[case::bits_leader("bits-leader", "2", UserBadge::BitsLeader { rank: 2 })]
+        #[case::subscriber("subscriber", "36", UserBadge::Subscriber { months: 36 })]
+        fn maps_set_id_to_badge(
+            #[case] set_id: &str,
+            #[case] info: &str,
+            #[case] expected: UserBadge,
+        ) {
+            let badges = json!([{ "set_id": set_id, "id": "1", "info": info }]);
+
+            assert_eq!(map_badges(Some(&badges)), vec![expected]);
+        }
+
+        #[test]
+        fn skips_unknown_set_id_keeping_known_one() {
+            let badges = json!([
+                { "set_id": "totally-unknown-set-id", "id": "1", "info": "" },
+                { "set_id": "moderator", "id": "1", "info": "" }
             ]);
-            let result = map_badges(Some(&badges));
-            assert_eq!(result, expected, "{label}");
+
+            assert_eq!(map_badges(Some(&badges)), vec![UserBadge::Moderator]);
         }
     }
 
-    #[test]
-    fn map_badges_maps_each_set_id_to_its_variant() {
-        let cases = [
-            ("broadcaster", "", UserBadge::Broadcaster),
-            ("partner", "", UserBadge::Partner),
-            ("premium", "", UserBadge::Premium),
-            ("founder", "", UserBadge::Founder),
-            ("turbo", "", UserBadge::Turbo),
-            ("hype-train", "", UserBadge::HypeTrain),
-            ("bits", "10000", UserBadge::Bits { amount: 10000 }),
-            ("bits-leader", "2", UserBadge::BitsLeader { rank: 2 }),
-            ("subscriber", "36", UserBadge::Subscriber { months: 36 }),
-        ];
-        for (set_id, info, expected) in cases {
-            let badges = serde_json::json!([{ "set_id": set_id, "id": "1", "info": info }]);
-            assert_eq!(map_badges(Some(&badges)), vec![expected], "set_id={set_id}");
+    mod tier_str_to_u8 {
+        use super::*;
+
+        #[rstest]
+        #[case::tier_one("1000", 1)]
+        #[case::tier_two("2000", 2)]
+        #[case::tier_three("3000", 3)]
+        #[case::empty_is_zero("", 0)]
+        #[case::unknown_is_zero("4000", 0)]
+        fn parses_wire_tier(#[case] tier: &str, #[case] expected: u8) {
+            assert_eq!(tier_str_to_u8(tier), expected);
         }
     }
 
-    #[test]
-    fn tier_str_to_u8_reads_the_three_tiers_and_zeroes_anything_else() {
-        for (tier, expected) in [("1000", 1), ("2000", 2), ("3000", 3), ("", 0), ("4000", 0)] {
-            assert_eq!(tier_str_to_u8(tier), expected, "{tier:?}");
-        }
-    }
+    mod chat_message {
+        use super::*;
 
-    #[test]
-    fn chat_message_author_color_is_the_wire_color_and_blank_means_none() {
-        for (color, expected) in [("#FF0000", Some("#FF0000")), ("", None)] {
-            let event_data = serde_json::json!({
+        #[rstest]
+        #[case::wire_color("#FF0000", Some("#FF0000"))]
+        #[case::blank_is_none("", None)]
+        fn author_color_follows_wire_color(#[case] color: &str, #[case] expected: Option<&str>) {
+            let event_data = json!({
                 "message_id": "x",
                 "chatter_user_name": "Viewer",
                 "chatter_user_login": "viewer",
@@ -466,82 +468,120 @@ mod tests {
                 "message": { "text": "hi", "fragments": [] },
                 "badges": []
             });
+
             let payload = build_chat_message_chat_payload(&event_data);
-            assert_eq!(payload.author_color.as_deref(), expected, "{color:?}");
+
+            assert_eq!(payload.author_color.as_deref(), expected);
         }
     }
 
-    #[test]
-    fn cheer_payload_carries_the_bits_amount() {
-        let event_data = serde_json::json!({
-            "user_name": "cheerer",
-            "user_login": "cheerer",
-            "is_anonymous": false,
-            "bits": 100u64,
-            "message": "PogChamp"
-        });
-        let payload = build_cheer_chat_payload(&event_data, "meta-001");
-        match payload.event_detail.unwrap() {
-            ChatEventDetail::Cheer { bits, .. } => {
-                assert_eq!(bits, 100);
-            }
-            other => panic!("expected Cheer, got {other:?}"),
+    mod cheer {
+        use super::*;
+
+        #[test]
+        fn carries_bits_amount() {
+            let event_data = json!({
+                "user_name": "cheerer",
+                "user_login": "cheerer",
+                "is_anonymous": false,
+                "bits": 100u64,
+                "message": "PogChamp"
+            });
+
+            let payload = build_cheer_chat_payload(&event_data, "meta-001");
+
+            assert!(matches!(
+                payload.event_detail,
+                Some(ChatEventDetail::Cheer { bits: 100, .. })
+            ));
         }
     }
 
-    #[test]
-    fn raid_viewer_count_comes_from_viewers_field() {
-        let event_data = serde_json::json!({
-            "from_broadcaster_user_id": "666",
-            "from_broadcaster_user_login": "big_streamer",
-            "from_broadcaster_user_name": "BigStreamer",
-            "viewers": 250u64
-        });
-        let payload = build_raid_chat_payload(&event_data, "meta-002");
-        assert_eq!(payload.author, "BigStreamer");
-        match payload.event_detail.unwrap() {
-            ChatEventDetail::Raid { viewer_count } => assert_eq!(viewer_count, 250),
-            other => panic!("expected Raid, got {other:?}"),
+    mod raid {
+        use super::*;
+
+        fn raid_payload() -> ChatPayload {
+            build_raid_chat_payload(
+                &json!({
+                    "from_broadcaster_user_id": "666",
+                    "from_broadcaster_user_login": "big_streamer",
+                    "from_broadcaster_user_name": "BigStreamer",
+                    "viewers": 250u64
+                }),
+                "meta-002",
+            )
+        }
+
+        #[test]
+        fn viewer_count_comes_from_viewers_field() {
+            assert!(matches!(
+                raid_payload().event_detail,
+                Some(ChatEventDetail::Raid { viewer_count: 250 })
+            ));
+        }
+
+        #[test]
+        fn author_is_source_display_name() {
+            assert_eq!(raid_payload().author, "BigStreamer");
         }
     }
 
-    #[test]
-    fn subscribe_payload_is_event_with_subscription_detail() {
-        let event_data = serde_json::json!({
-            "user_id": "111",
-            "user_login": "newbie",
-            "user_name": "Newbie",
-            "tier": "1000",
-            "is_gift": false
-        });
-        let payload = build_subscribe_chat_payload(&event_data, "meta-003");
-        assert!(payload.is_event);
-        assert_eq!(payload.author, "Newbie");
-        match payload.event_detail.unwrap() {
-            ChatEventDetail::Subscription {
-                tier,
-                months,
-                message,
-            } => {
-                assert_eq!(tier, 1);
-                assert_eq!(months, None);
-                assert_eq!(message, None);
-            }
-            other => panic!("expected Subscription, got {other:?}"),
+    mod subscribe {
+        use super::*;
+
+        fn subscribe_payload() -> ChatPayload {
+            build_subscribe_chat_payload(
+                &json!({
+                    "user_id": "111",
+                    "user_login": "newbie",
+                    "user_name": "Newbie",
+                    "tier": "1000",
+                    "is_gift": false
+                }),
+                "meta-003",
+            )
+        }
+
+        #[test]
+        fn is_flagged_as_event() {
+            assert!(subscribe_payload().is_event);
+        }
+
+        #[test]
+        fn author_is_subscriber_display_name() {
+            assert_eq!(subscribe_payload().author, "Newbie");
+        }
+
+        #[test]
+        fn carries_tier_without_months_or_message() {
+            assert!(matches!(
+                subscribe_payload().event_detail,
+                Some(ChatEventDetail::Subscription {
+                    tier: 1,
+                    months: None,
+                    message: None,
+                })
+            ));
         }
     }
 
-    #[test]
-    fn gift_sub_anonymous_author_is_anonymous() {
-        let event_data = serde_json::json!({
-            "user_id": "0",
-            "user_login": "",
-            "user_name": "",
-            "tier": "1000",
-            "is_anonymous": true,
-            "total": 1
-        });
-        let payload = build_gift_sub_chat_payload(&event_data, "meta-004");
-        assert_eq!(payload.author, "anonymous");
+    mod gift_sub {
+        use super::*;
+
+        #[test]
+        fn author_is_anonymous_when_gifter_is_anonymous() {
+            let event_data = json!({
+                "user_id": "0",
+                "user_login": "",
+                "user_name": "",
+                "tier": "1000",
+                "is_anonymous": true,
+                "total": 1
+            });
+
+            let payload = build_gift_sub_chat_payload(&event_data, "meta-004");
+
+            assert_eq!(payload.author, "anonymous");
+        }
     }
 }

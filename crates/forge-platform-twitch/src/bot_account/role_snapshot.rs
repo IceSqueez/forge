@@ -166,7 +166,7 @@ mod tests {
         #[case::connected_unknown(connected(), BotModerator::Unknown)]
         #[case::reauth_not_moderator(reauth(), BotModerator::NotModerator)]
         #[case::absent_not_moderator(BotStatus::NotConnected, BotModerator::NotModerator)]
-        fn are_empty_unless_connected_and_not_moderator(
+        fn are_empty_unless_connected_bot_is_not_moderator(
             #[case] status: BotStatus,
             #[case] moderator: BotModerator,
         ) {

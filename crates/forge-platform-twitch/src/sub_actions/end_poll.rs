@@ -140,9 +140,9 @@ impl SubActionRunner for EndPollRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::TOKEN_SENTINEL;
-    use crate::test_support::{MockTransport, SELF_USER_ID, assert_request_refused, make_ctx};
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -158,110 +158,88 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn patches_polls_with_broadcaster_in_query_and_id_in_body() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner
-            .execute(&cfg("poll-42", "terminated"), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/polls");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        let body = request.body.unwrap();
-        assert_eq!(body.get("id"), Some(&serde_json::json!("poll-42")));
-        assert!(body.get("broadcaster_id").is_none());
-    }
-
-    #[tokio::test]
-    async fn status_is_uppercased_in_body() {
-        for (config_status, expected) in [("terminated", "TERMINATED"), ("archived", "ARCHIVED")] {
+        #[tokio::test]
+        async fn patches_poll_by_id_for_self_broadcaster() {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
-            let (telemetry, _) = runner
-                .execute(&cfg("poll-1", config_status), &make_ctx(&stack))
+
+            let (telemetry, output) = runner
+                .execute(&cfg("poll-42", "terminated"), &make_ctx(&ArgStack::new()))
                 .await;
-            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+
+            assert_eq!(
+                (telemetry.outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            let body = request.body.unwrap();
+            assert_eq!(
+                (
+                    request.method,
+                    request.path,
+                    request.query,
+                    body.get("id"),
+                    body.get("broadcaster_id")
+                ),
+                (
+                    HelixMethod::Patch,
+                    "/helix/polls",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    Some(&serde_json::json!("poll-42")),
+                    None
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::terminated("terminated", "TERMINATED")]
+        #[case::archived("archived", "ARCHIVED")]
+        #[tokio::test]
+        async fn sends_uppercase_status(#[case] status: &str, #[case] expected: &str) {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            runner
+                .execute(&cfg("poll-1", status), &make_ctx(&ArgStack::new()))
+                .await;
+
             assert_eq!(
                 transport.request(0).body.unwrap().get("status"),
-                Some(&serde_json::json!(expected)),
-                "config status: {config_status}"
+                Some(&serde_json::json!(expected))
+            );
+        }
+
+        #[tokio::test]
+        async fn interpolates_poll_id() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+            let stack =
+                ArgStack::new().set("poll.id".to_owned(), Variant::String("chained".to_owned()));
+
+            runner
+                .execute(&cfg("%poll.id%", "terminated"), &make_ctx(&stack))
+                .await;
+
+            assert_eq!(
+                transport.request(0).body.unwrap().get("id"),
+                Some(&serde_json::json!("chained"))
             );
         }
     }
 
-    #[tokio::test]
-    async fn poll_id_is_interpolated_from_arg_stack() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack =
-            ArgStack::new().set("poll.id".to_owned(), Variant::String("chained".to_owned()));
-        let (telemetry, _) = runner
-            .execute(&cfg("%poll.id%", "terminated"), &make_ctx(&stack))
-            .await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap().get("id"),
-            Some(&serde_json::json!("chained"))
-        );
-    }
+    mod validate_config {
+        use super::*;
 
-    #[tokio::test]
-    async fn empty_poll_id_fails_without_calling_helix() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let (telemetry, _) = runner
-            .execute(&cfg("", "terminated"), &make_ctx(&stack))
-            .await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(transport.call_count(), 0);
-    }
+        #[rstest]
+        #[case::terminated("terminated", true)]
+        #[case::archived("archived", true)]
+        #[case::unknown("cancelled", false)]
+        fn accepts_status(#[case] status: &str, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-    #[tokio::test]
-    async fn http_failure_outcome_does_not_leak_token() {
-        let (_, runner) = runner_with(Err(TwitchError::Http {
-            status: 404,
-            body: format!("poll not found {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-        let (telemetry, _) = runner
-            .execute(&cfg("poll-1", "terminated"), &make_ctx(&stack))
-            .await;
-        assert_request_refused(&telemetry.outcome, 404);
-    }
-
-    #[test]
-    fn validate_config_requires_poll_id_and_known_status() {
-        let runner = EndPollRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
-            crate::test_support::self_identity(),
-        );
-
-        let cases = [
-            ("valid terminated", cfg("poll-1", "terminated"), true),
-            ("valid archived", cfg("poll-1", "archived"), true),
-            ("empty poll_id", cfg("", "terminated"), false),
-            (
-                "uppercase status rejected",
-                cfg("poll-1", "TERMINATED"),
-                false,
-            ),
-            ("unknown status", cfg("poll-1", "cancelled"), false),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                runner.validate_config(&cfg("poll-1", status)).is_ok(),
+                accepted
             );
         }
     }

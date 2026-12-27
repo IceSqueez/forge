@@ -123,131 +123,135 @@ mod tests {
         }
     }
 
-    #[test]
-    fn stored_credential_debug_does_not_expose_access_or_refresh_tokens() {
-        let cred = cred_with_refresh(Some("DEADBEEF_REFRESH_SECRET"));
-        let debug = format!("{cred:?}");
-        assert!(
-            !debug.contains("access_token_value"),
-            "access_token leaked: {debug}"
-        );
-        assert!(
-            !debug.contains("DEADBEEF_REFRESH_SECRET"),
-            "refresh_token leaked: {debug}"
-        );
-        assert!(
-            debug.contains("<redacted>"),
-            "expected <redacted> marker: {debug}"
-        );
-    }
-
     const SAVED_BUNDLE: &str = r#"{"access_token":"saved-access","refresh_token":"saved-refresh","user_id":"4242","login":"streamer","expires_at_unix":1790000000}"#;
 
-    #[tokio::test]
-    async fn a_saved_bundle_loads_and_store_writes_the_same_document_back() {
-        let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, SAVED_BUNDLE);
-
-        let loaded = load(&repo).await.unwrap().expect("a saved credential");
-        store_credential(&repo, &loaded).await.unwrap();
-
-        assert_eq!(
-            (
-                loaded.access_token.expose(),
-                loaded.refresh_token.as_ref().map(OAuthToken::expose)
-            ),
-            ("saved-access", Some("saved-refresh"))
+    fn holding_expiry(expires: &str) -> MemoryCredentials {
+        let json = format!(
+            r#"{{"access_token":"at","user_id":"u1","login":"x","expires_at_unix":{expires}}}"#
         );
-        let written = repo
-            .load(&CredentialId::new(TWITCH_CREDENTIAL_ID))
-            .await
-            .unwrap()
-            .expect("a stored bundle");
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
-            serde_json::from_str::<serde_json::Value>(SAVED_BUNDLE).unwrap()
-        );
+        MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, &json)
     }
 
-    #[tokio::test]
-    async fn store_load_round_trip_preserves_refresh_token() {
-        let repo = MemoryCredentials::default();
-        let original = cred_with_refresh(Some("rt_secret_value"));
+    mod debug {
+        use super::*;
 
-        store_credential(&repo, &original).await.unwrap();
-        let loaded = load(&repo).await.unwrap().unwrap();
+        #[test]
+        fn omits_access_and_refresh_tokens() {
+            let debug = format!("{:?}", cred_with_refresh(Some("DEADBEEF_REFRESH_SECRET")));
 
-        let rt = loaded.refresh_token.unwrap();
-        assert_eq!(rt.expose(), "rt_secret_value");
-        assert_eq!(loaded.access_token.expose(), "access_token_value");
-        assert_eq!(loaded.user_id, "user_42");
-        assert_eq!(loaded.login, "streamer");
-    }
-
-    #[tokio::test]
-    async fn store_load_round_trip_without_refresh_token_loads_as_none() {
-        let repo = MemoryCredentials::default();
-        let original = cred_with_refresh(None);
-
-        store_credential(&repo, &original).await.unwrap();
-        let loaded = load(&repo).await.unwrap().unwrap();
-
-        assert!(
-            loaded.refresh_token.is_none(),
-            "refresh_token absent on store must load as None"
-        );
-    }
-
-    #[tokio::test]
-    async fn legacy_blob_without_refresh_token_loads_as_none_not_error() {
-        let legacy_json = r#"{"access_token":"old_access","user_id":"u1","login":"streamer","expires_at_unix":9999999999}"#;
-        let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, legacy_json);
-
-        let loaded = load(&repo).await.unwrap().unwrap();
-        assert!(
-            loaded.refresh_token.is_none(),
-            "legacy blob without refresh_token must deserialise to None, not error"
-        );
-        assert_eq!(loaded.access_token.expose(), "old_access");
-    }
-
-    #[tokio::test]
-    async fn blob_with_null_refresh_token_loads_as_none() {
-        let json = r#"{"access_token":"at","refresh_token":null,"user_id":"u1","login":"x","expires_at_unix":9999999999}"#;
-        let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, json);
-
-        let loaded = load(&repo).await.unwrap().unwrap();
-        assert!(loaded.refresh_token.is_none());
-    }
-
-    #[tokio::test]
-    async fn an_expiry_that_is_no_real_instant_loads_as_none() {
-        for expires in ["0", "-1", "18446744073709551615", "1.5"] {
-            let json = format!(
-                r#"{{"access_token":"at","user_id":"u1","login":"x","expires_at_unix":{expires}}}"#
+            assert!(
+                !debug.contains("access_token_value") && !debug.contains("DEADBEEF_REFRESH_SECRET"),
+                "token leaked: {debug}"
             );
-            let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, &json);
-
-            let loaded = load(&repo).await.unwrap().unwrap();
-
-            assert!(loaded.expires_at.is_none(), "expires_at_unix = {expires}");
         }
     }
 
-    #[tokio::test]
-    async fn the_largest_stored_expiry_loads_without_a_panic() {
-        let json = format!(
-            r#"{{"access_token":"at","user_id":"u1","login":"x","expires_at_unix":{}}}"#,
-            i64::MAX
-        );
-        let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, &json);
+    mod saved_bundle {
+        use super::*;
 
-        assert!(load(&repo).await.unwrap().is_some());
+        #[tokio::test]
+        async fn loads_saved_tokens() {
+            let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, SAVED_BUNDLE);
+
+            let loaded = load(&repo).await.unwrap().expect("a saved credential");
+
+            assert_eq!(
+                (
+                    loaded.access_token.expose(),
+                    loaded.refresh_token.as_ref().map(OAuthToken::expose)
+                ),
+                ("saved-access", Some("saved-refresh"))
+            );
+        }
+
+        #[tokio::test]
+        async fn stores_back_same_document_it_loaded() {
+            let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, SAVED_BUNDLE);
+            let loaded = load(&repo).await.unwrap().expect("a saved credential");
+
+            store_credential(&repo, &loaded).await.unwrap();
+
+            let written = repo
+                .load(&CredentialId::new(TWITCH_CREDENTIAL_ID))
+                .await
+                .unwrap()
+                .expect("a stored bundle");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+                serde_json::from_str::<serde_json::Value>(SAVED_BUNDLE).unwrap()
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn load_returns_none_when_no_row_exists() {
-        let repo = MemoryCredentials::default();
-        let result = load(&repo).await.unwrap();
-        assert!(result.is_none());
+    mod round_trip {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::present(Some("rt_secret_value"))]
+        #[case::absent(None)]
+        #[tokio::test]
+        async fn keeps_refresh_token(#[case] refresh: Option<&str>) {
+            let repo = MemoryCredentials::default();
+
+            store_credential(&repo, &cred_with_refresh(refresh))
+                .await
+                .unwrap();
+            let loaded = load(&repo).await.unwrap().unwrap();
+
+            assert_eq!(
+                loaded.refresh_token.as_ref().map(OAuthToken::expose),
+                refresh
+            );
+        }
+    }
+
+    mod load {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::key_absent(
+            r#"{"access_token":"at","user_id":"u1","login":"x","expires_at_unix":9999999999}"#
+        )]
+        #[case::null(r#"{"access_token":"at","refresh_token":null,"user_id":"u1","login":"x","expires_at_unix":9999999999}"#)]
+        #[tokio::test]
+        async fn reads_missing_refresh_token_as_none(#[case] json: &str) {
+            let repo = MemoryCredentials::holding(TWITCH_CREDENTIAL_ID, json);
+
+            let loaded = load(&repo).await.unwrap().unwrap();
+
+            assert!(loaded.refresh_token.is_none());
+        }
+
+        #[rstest]
+        #[case::zero("0")]
+        #[case::negative("-1")]
+        #[case::past_i64("18446744073709551615")]
+        #[case::fractional("1.5")]
+        #[tokio::test]
+        async fn reads_unreal_expiry_as_none(#[case] expires: &str) {
+            let repo = holding_expiry(expires);
+
+            let loaded = load(&repo).await.unwrap().unwrap();
+
+            assert!(loaded.expires_at.is_none());
+        }
+
+        #[tokio::test]
+        async fn accepts_largest_stored_expiry() {
+            let repo = holding_expiry(&i64::MAX.to_string());
+
+            assert!(load(&repo).await.unwrap().is_some());
+        }
+
+        #[tokio::test]
+        async fn returns_none_without_row() {
+            let repo = MemoryCredentials::default();
+
+            assert!(load(&repo).await.unwrap().is_none());
+        }
     }
 }

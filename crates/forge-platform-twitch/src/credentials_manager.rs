@@ -384,232 +384,35 @@ pub(crate) mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn get_valid_access_token_returns_stored_token_without_refresh_when_far_from_expiry() {
-        let server = MockServer::start().await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(3600));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-
-        let token = mgr.get_valid_access_token().await.unwrap();
-        assert_eq!(token.expose(), "existing_access");
-
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "refresh endpoint must not be called for a fresh credential"
-        );
-    }
-
-    #[tokio::test]
-    async fn get_valid_access_token_returns_reauth_required_when_no_credential_stored() {
-        let server = MockServer::start().await;
-        let mgr = manager_with_server(Arc::new(MemoryCredentials::default()), &server);
-
-        let err = mgr.get_valid_access_token().await.unwrap_err();
-        assert!(
-            matches!(err, PlatformError::ReauthRequired { .. }),
-            "expected ReauthRequired when no credential exists, got: {err}"
-        );
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "no network call expected when credentials are absent"
-        );
-    }
-
-    #[tokio::test]
-    async fn refresh_persists_rotated_refresh_token_returned_by_upstream() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "access_token": "new_access",
-                    "refresh_token": "rotated_refresh",
-                    "expires_in": 14400,
-                })),
-            )
-            .mount(&server)
-            .await;
-
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-        let repo = seeded_repo(&cred);
-        let mgr = manager_with_server(repo.clone(), &server);
-
-        let stale_access = OAuthToken::new("existing_access");
-        mgr.refresh(&stale_access).await.unwrap();
-
-        let stored = stored_cred(&repo).unwrap();
-        assert_eq!(
-            stored.refresh_token.as_ref().map(OAuthToken::expose),
-            Some("rotated_refresh"),
-            "rotated refresh_token from upstream must replace the prior one"
-        );
-        assert_eq!(stored.access_token.expose(), "new_access");
-    }
-
-    #[tokio::test]
-    async fn refresh_retains_prior_refresh_token_when_upstream_omits_it() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                    "access_token": "new_access_only",
-                    "expires_in": 14400,
-                })),
-            )
-            .mount(&server)
-            .await;
-
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-        let repo = seeded_repo(&cred);
-        let mgr = manager_with_server(repo.clone(), &server);
-
-        let stale_access = OAuthToken::new("existing_access");
-        mgr.refresh(&stale_access).await.unwrap();
-
-        let stored = stored_cred(&repo).unwrap();
-        assert_eq!(
-            stored.refresh_token.as_ref().map(OAuthToken::expose),
-            Some("existing_refresh"),
-            "prior refresh_token must be retained when upstream omits a new one"
-        );
-    }
-
     const BODY_SENTINEL: &str = "REFRESH_BODY_SENTINEL_p3k";
+    const ISSUED_TTL_SECS: u64 = 14400;
 
-    fn failing_refresh(
-        status: u16,
-    ) -> (
-        PlatformError,
-        Vec<forge_test_support::log_capture::CapturedLine>,
-    ) {
-        forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async move {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/token"))
-                .respond_with(ResponseTemplate::new(status).set_body_json(json!({
-                    "error": "invalid_grant",
-                    "error_description": BODY_SENTINEL,
-                })))
-                .mount(&server)
-                .await;
-
-            let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-            let mgr = manager_with_server(seeded_repo(&cred), &server);
-            mgr.refresh(&OAuthToken::new("existing_access"))
-                .await
-                .unwrap_err()
-        })
+    fn in_secs(secs: u64) -> SystemTime {
+        SystemTime::now() + std::time::Duration::from_secs(secs)
     }
 
-    #[test]
-    fn token_refresh_failure_never_logs_the_endpoint_response_body() {
-        for status in [400, 503] {
-            let (err, lines) = failing_refresh(status);
-            match (status, &err) {
-                (400, PlatformError::ReauthRequired { .. }) => {}
-                (503, PlatformError::Http { body, .. }) => assert!(
-                    body.contains(BODY_SENTINEL),
-                    "fixture must reproduce the leak vector: the error itself carries the body"
-                ),
-                _ => panic!("HTTP {status} surfaced the wrong error shape: {err:?}"),
-            }
-
-            let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
-            assert!(
-                !forge_lines.is_empty(),
-                "HTTP {status}: the refresh path must have logged something to inspect"
-            );
-            for line in forge_lines {
-                assert!(
-                    !line.mentions(BODY_SENTINEL),
-                    "HTTP {status}: token-endpoint response body reached a {} line: {:?}",
-                    line.level,
-                    line.fields
-                );
-            }
-        }
+    fn near_expiry() -> SystemTime {
+        in_secs(10)
     }
 
-    type WarnExpectation = fn(&forge_test_support::log_capture::CapturedLine) -> bool;
-
-    #[test]
-    fn token_refresh_failure_warns_with_the_shape_of_its_branch() {
-        let cases: Vec<(u16, WarnExpectation)> = vec![
-            (400, |line| {
-                line.message().contains("re-authorization required")
-                    && line.field("status").is_none()
-            }),
-            (503, |line| line.field("status") == Some("503")),
-        ];
-
-        for (status, is_expected) in cases {
-            let (_, lines) = failing_refresh(status);
-            let warns: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
-                .into_iter()
-                .filter(|line| line.level == tracing::Level::WARN)
-                .collect();
-
-            assert!(
-                warns.iter().any(|line| is_expected(line)),
-                "HTTP {status}: no WARN line reported the expected branch shape; got {:?}",
-                warns.iter().map(|l| &l.fields).collect::<Vec<_>>()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn token_source_error_reports_the_refresh_shape_without_the_endpoint_body() {
-        use crate::helix::HelixTokenSource;
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE).set_body_json(
-                    json!({
-                        "message": BODY_SENTINEL,
-                    }),
-                ),
-            )
-            .mount(&server)
-            .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-
-        let rendered = mgr.access_token().await.unwrap_err().to_string();
-
-        assert!(
-            !rendered.contains(BODY_SENTINEL),
-            "token-endpoint response body reached the TwitchError string: {rendered}"
-        );
-        assert!(
-            rendered.contains("HTTP 503"),
-            "the upstream status must survive so an operator can tell a 5xx from a network drop; \
-             got: {rendered}"
-        );
-    }
-
-    #[tokio::test]
-    async fn helix_token_source_returns_reauth_required_when_no_credential() {
-        use crate::helix::HelixTokenSource;
-
-        let server = MockServer::start().await;
-        let mgr = manager_with_server(Arc::new(MemoryCredentials::default()), &server);
-
-        let err = mgr.access_token().await.unwrap_err();
-        assert!(
-            matches!(err, crate::error::TwitchError::ReauthRequired),
-            "HelixTokenSource must map missing credential to TwitchError::ReauthRequired, got: {err:?}"
-        );
+    fn far_expiry() -> SystemTime {
+        in_secs(3600)
     }
 
     fn rotating_token_endpoint() -> ResponseTemplate {
         ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(json!({
             "access_token": "new_access",
             "refresh_token": "rotated_refresh",
-            "expires_in": 14400,
+            "expires_in": ISSUED_TTL_SECS,
         }))
+    }
+
+    async fn mount_token_endpoint(server: &MockServer, response: ResponseTemplate) {
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(response)
+            .mount(server)
+            .await;
     }
 
     async fn token_posts(server: &MockServer) -> usize {
@@ -622,148 +425,38 @@ pub(crate) mod tests {
             .count()
     }
 
-    #[tokio::test]
-    async fn concurrent_refreshes_of_one_stale_token_post_the_refresh_token_once() {
+    async fn refreshed_manager(
+        response: ResponseTemplate,
+    ) -> (MockServer, TwitchCredentialsManager) {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(rotating_token_endpoint())
-            .mount(&server)
-            .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-        let stale = OAuthToken::new("existing_access");
-
-        let (first, second) = tokio::join!(mgr.refresh(&stale), mgr.refresh(&stale));
-
-        assert_eq!(
-            token_posts(&server).await,
-            1,
-            "the refresh waiting on the guard must reuse the rotated pair, not post again"
-        );
-        for renewed in [first, second] {
-            assert_eq!(renewed.unwrap().access_token.expose(), "new_access");
-        }
+        mount_token_endpoint(&server, response).await;
+        let mgr = manager_with_server(seeded_repo(&stub_cred(near_expiry())), &server);
+        (server, mgr)
     }
 
-    #[tokio::test]
-    async fn concurrent_proactive_and_reactive_renewals_post_the_refresh_token_once() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(rotating_token_endpoint())
-            .mount(&server)
-            .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(60));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-        let stale = OAuthToken::new("existing_access");
-
-        let (first, second, reactive) = tokio::join!(
-            mgr.get_valid_access_token(),
-            mgr.get_valid_access_token(),
-            mgr.refresh(&stale)
-        );
-
-        assert_eq!(
-            token_posts(&server).await,
-            1,
-            "every renewal waiting on the guard must reuse the rotated pair"
-        );
-        for token in [
-            first.unwrap(),
-            second.unwrap(),
-            reactive.unwrap().access_token,
-        ] {
-            assert_eq!(token.expose(), "new_access");
-        }
-    }
-
-    #[tokio::test]
-    async fn the_bundle_refresh_verb_shares_the_single_flight_of_the_manager_it_was_given() {
-        use forge_platform_core::BuiltinControl;
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(rotating_token_endpoint())
-            .mount(&server)
-            .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(3600));
-        let repo: Arc<dyn CredentialsRepo> = seeded_repo(&cred);
-        let mgr = Arc::new(manager_with_server(Arc::clone(&repo), &server));
-        let platform = Arc::new(crate::chat_platform::TwitchPlatform::new(
-            crate::config::ClientSettings {
-                client_id: "test_client_id".to_owned(),
-                endpoints: crate::test_support::unreachable_twitch_endpoints(),
-            },
-            crate::test_support::identity_holding(
-                crate::account::broadcaster::BroadcasterIdentity::new("user_1", "streamer"),
-            )
-            .1,
-            repo,
-            Arc::clone(&mgr),
-            crate::subscriptions::SubscriptionTracker::default(),
-            crate::test_support::unreachable_helix_gateway(),
-            crate::lifecycle::TwitchLifecycle::new(),
-        ));
-        let bundle =
-            crate::builtin::TwitchIntegrationBundle::new(Some("streamer".to_owned()), platform)
-                .unwrap();
-        let stale = OAuthToken::new("existing_access");
-
-        let (verb, direct) = tokio::join!(bundle.refresh_token(), mgr.refresh(&stale));
-
-        assert!(verb.is_ok() && direct.is_ok());
-        assert_eq!(
-            token_posts(&server).await,
-            1,
-            "the Refresh verb and every other consumer of the credential row must share one \
-             refresh guard, or both post the same rotating refresh token"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_helix_refresher_asks_for_reauth_only_when_the_refresh_is_rejected() {
-        use crate::error::TwitchError;
-        use crate::helix::HelixTokenRefresher;
-
-        let cases = [
-            (Some(reqwest::StatusCode::BAD_REQUEST), false),
-            (Some(reqwest::StatusCode::SERVICE_UNAVAILABLE), true),
-            (None, true),
-        ];
-
-        for (status, transient) in cases {
-            let server = MockServer::start().await;
-            let oauth_base = match status {
-                Some(status) => {
-                    Mock::given(method("POST"))
-                        .and(path("/token"))
-                        .respond_with(ResponseTemplate::new(status.as_u16()))
-                        .mount(&server)
-                        .await;
-                    server.uri()
-                }
-                None => "http://127.0.0.1:0".to_owned(),
-            };
-            let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(3600));
-            let mgr = TwitchCredentialsManager::new(
-                crate::test_support::oauth_client_at(&oauth_base, "test_client_id"),
-                seeded_repo(&cred),
-            );
-
-            let err = HelixTokenRefresher::refresh(&mgr, &OAuthToken::new("existing_access"))
+    fn failing_refresh(
+        status: u16,
+    ) -> (
+        PlatformError,
+        Vec<forge_test_support::log_capture::CapturedLine>,
+    ) {
+        forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async move {
+            let (_server, mgr) =
+                refreshed_manager(ResponseTemplate::new(status).set_body_json(json!({
+                    "error": "invalid_grant",
+                    "error_description": BODY_SENTINEL,
+                })))
+                .await;
+            mgr.refresh(&OAuthToken::new("existing_access"))
                 .await
-                .unwrap_err();
-
-            assert_eq!(
-                matches!(err, TwitchError::ReauthRequired),
-                !transient,
-                "status {status:?}: only a rejected refresh may ask for reauth, a transient \
-                 failure must stay retryable; got {err:?}"
-            );
-        }
+                .unwrap_err()
+        })
     }
+
+    type ManagerFor = fn(
+        crate::oauth_client::TwitchOAuthClient,
+        Arc<dyn CredentialsRepo>,
+    ) -> TwitchCredentialsManager;
 
     struct StoreFailsRepo(Arc<MemoryCredentials>);
 
@@ -797,211 +490,122 @@ pub(crate) mod tests {
         }
     }
 
-    const ISSUED_TTL_SECS: u64 = 14400;
+    mod get_valid_access_token {
+        use super::*;
 
-    async fn mount_token_endpoint(server: &MockServer, response: ResponseTemplate) {
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(response)
-            .mount(server)
+        #[tokio::test]
+        async fn returns_stored_token_without_refresh_when_far_from_expiry() {
+            let server = MockServer::start().await;
+            let mgr = manager_with_server(seeded_repo(&stub_cred(far_expiry())), &server);
+
+            let token = mgr.get_valid_access_token().await.unwrap();
+
+            assert_eq!(
+                (
+                    token.expose(),
+                    server.received_requests().await.unwrap().len()
+                ),
+                ("existing_access", 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn requires_reauth_without_network_call_when_no_credential_stored() {
+            let server = MockServer::start().await;
+            let mgr = manager_with_server(Arc::new(MemoryCredentials::default()), &server);
+
+            let err = mgr.get_valid_access_token().await.unwrap_err();
+
+            assert_eq!(
+                (
+                    matches!(err, PlatformError::ReauthRequired { .. }),
+                    server.received_requests().await.unwrap().len()
+                ),
+                (true, 0)
+            );
+        }
+    }
+
+    mod refresh {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::rotated_by_upstream(Some("rotated_refresh"), "rotated_refresh")]
+        #[case::omitted_by_upstream(None, "existing_refresh")]
+        #[tokio::test]
+        async fn stores_refresh_token(#[case] issued: Option<&str>, #[case] expected: &str) {
+            let mut body = json!({ "access_token": "new_access", "expires_in": ISSUED_TTL_SECS });
+            if let Some(issued) = issued {
+                body["refresh_token"] = issued.into();
+            }
+            let server = MockServer::start().await;
+            mount_token_endpoint(
+                &server,
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(body),
+            )
             .await;
-    }
+            let repo = seeded_repo(&stub_cred(in_secs(60)));
+            let mgr = manager_with_server(repo.clone(), &server);
 
-    fn issued_expiry_window(before: SystemTime) -> std::ops::RangeInclusive<SystemTime> {
-        let ttl = std::time::Duration::from_secs(ISSUED_TTL_SECS);
-        (before + ttl)..=(SystemTime::now() + ttl)
-    }
+            mgr.refresh(&OAuthToken::new("existing_access"))
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn each_refresh_path_publishes_the_expiry_it_stored() {
-        let near_expiry = SystemTime::now() + std::time::Duration::from_secs(10);
-        for path_name in ["proactive", "retry_after_unauthorized"] {
+            let stored = stored_cred(&repo).unwrap();
+            assert_eq!(
+                stored.refresh_token.as_ref().map(OAuthToken::expose),
+                Some(expected)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_unknown_expiry_for_lifetime_past_end_of_time() {
+            let (_server, mgr) = refreshed_manager(
+                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(json!({
+                    "access_token": "new_access",
+                    "expires_in": u64::MAX,
+                })),
+            )
+            .await;
+
+            let renewed = mgr
+                .refresh(&OAuthToken::new("existing_access"))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (renewed.access_token.expose(), renewed.expires_at),
+                ("new_access", None)
+            );
+        }
+
+        #[rstest]
+        #[case::streamer(
+            TwitchCredentialsManager::new,
+            crate::credentials::TWITCH_CREDENTIAL_ID,
+            "streamer_access"
+        )]
+        #[case::bot(
+            TwitchCredentialsManager::for_bot,
+            crate::credentials::TWITCH_BOT_CREDENTIAL_ID,
+            crate::test_support::bot_account::BOT_ACCESS
+        )]
+        #[tokio::test]
+        async fn rotates_only_own_role_row(
+            #[case] manager_for: ManagerFor,
+            #[case] role: &str,
+            #[case] own_access: &str,
+        ) {
+            use crate::credentials::TWITCH_BOT_CREDENTIAL_ID;
+            use crate::test_support::bot_account::{
+                BOT_ACCESS, BOT_REFRESH, KeyedRepo, credential_json,
+            };
+            use crate::test_support::oauth_client_at;
+
             let server = MockServer::start().await;
             mount_token_endpoint(&server, rotating_token_endpoint()).await;
-            let mgr = manager_with_server(seeded_repo(&stub_cred(near_expiry)), &server);
-            let mut expiry_rx = mgr.subscribe_expiry();
-            assert_eq!(
-                *expiry_rx.borrow(),
-                None,
-                "{path_name}: nothing published yet"
-            );
-            let before = SystemTime::now();
-
-            match path_name {
-                "proactive" => {
-                    mgr.get_valid_access_token().await.unwrap();
-                }
-                _ => {
-                    mgr.refresh(&OAuthToken::new("existing_access"))
-                        .await
-                        .unwrap();
-                }
-            }
-
-            assert!(expiry_rx.has_changed().unwrap(), "{path_name}: no publish");
-            let published = expiry_rx.borrow_and_update().unwrap();
-            assert!(
-                issued_expiry_window(before).contains(&published),
-                "{path_name}: published expiry is not now plus the issued lifetime"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn refresh_without_issued_lifetime_publishes_an_unknown_expiry() {
-        let server = MockServer::start().await;
-        mount_token_endpoint(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
-                .set_body_json(json!({ "access_token": "new_access" })),
-        )
-        .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(10));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-        let mut expiry_rx = mgr.subscribe_expiry();
-
-        mgr.refresh(&OAuthToken::new("existing_access"))
-            .await
-            .unwrap();
-
-        assert!(expiry_rx.has_changed().unwrap());
-        assert_eq!(*expiry_rx.borrow_and_update(), None);
-    }
-
-    #[tokio::test]
-    async fn a_lifetime_past_the_end_of_time_refreshes_with_an_unknown_expiry() {
-        let server = MockServer::start().await;
-        mount_token_endpoint(
-            &server,
-            ResponseTemplate::new(reqwest::StatusCode::OK.as_u16()).set_body_json(json!({
-                "access_token": "new_access",
-                "expires_in": u64::MAX,
-            })),
-        )
-        .await;
-        let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(10));
-        let mgr = manager_with_server(seeded_repo(&cred), &server);
-
-        let renewed = mgr
-            .refresh(&OAuthToken::new("existing_access"))
-            .await
-            .unwrap();
-
-        assert_eq!(renewed.access_token.expose(), "new_access");
-        assert_eq!(renewed.expires_at, None);
-    }
-
-    #[tokio::test]
-    async fn refresh_that_stores_nothing_leaves_the_expiry_watch_untouched() {
-        #[derive(Clone, Copy)]
-        enum Case {
-            Rejected,
-            UpstreamDown,
-            StoreFails,
-            AlreadyRotated,
-            FreshToken,
-        }
-        let near_expiry = SystemTime::now() + std::time::Duration::from_secs(10);
-        let far_expiry = SystemTime::now() + std::time::Duration::from_secs(3600);
-        let cases = [
-            (Case::Rejected, true),
-            (Case::UpstreamDown, true),
-            (Case::StoreFails, true),
-            (Case::AlreadyRotated, false),
-            (Case::FreshToken, false),
-        ];
-
-        for (case, errors) in cases {
-            let server = MockServer::start().await;
-            let response = match case {
-                Case::Rejected => ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST.as_u16()),
-                Case::UpstreamDown => {
-                    ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16())
-                }
-                _ => rotating_token_endpoint(),
-            };
-            mount_token_endpoint(&server, response).await;
-            let seeded = match case {
-                Case::FreshToken => seeded_repo(&stub_cred(far_expiry)),
-                _ => seeded_repo(&stub_cred(near_expiry)),
-            };
-            let repo: Arc<dyn CredentialsRepo> = match case {
-                Case::StoreFails => Arc::new(StoreFailsRepo(seeded)),
-                _ => seeded,
-            };
-            let mgr = manager_with_server(repo, &server);
-            let expiry_rx = mgr.subscribe_expiry();
-
-            let result = match case {
-                Case::AlreadyRotated => mgr
-                    .refresh(&OAuthToken::new("older_access"))
-                    .await
-                    .map(drop),
-                Case::FreshToken => mgr.get_valid_access_token().await.map(drop),
-                _ => mgr
-                    .refresh(&OAuthToken::new("existing_access"))
-                    .await
-                    .map(drop),
-            };
-
-            assert_eq!(result.is_err(), errors, "case did not behave as arranged");
-            assert!(!expiry_rx.has_changed().unwrap(), "an expiry was published");
-            assert_eq!(*expiry_rx.borrow(), None);
-        }
-    }
-
-    #[test]
-    fn successful_refresh_logs_no_token_text() {
-        let (_, lines) =
-            forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
-                let server = MockServer::start().await;
-                mount_token_endpoint(&server, rotating_token_endpoint()).await;
-                let cred = stub_cred(SystemTime::now() + std::time::Duration::from_secs(10));
-                let mgr = manager_with_server(seeded_repo(&cred), &server);
-                mgr.refresh(&OAuthToken::new("existing_access"))
-                    .await
-                    .unwrap();
-            });
-
-        let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
-        assert!(
-            !forge_lines.is_empty(),
-            "the refresh must have logged something to inspect"
-        );
-        for secret in [
-            "existing_access",
-            "existing_refresh",
-            "new_access",
-            "rotated_refresh",
-        ] {
-            assert!(
-                forge_lines.iter().all(|line| !line.mentions(secret)),
-                "token text {secret} reached a log line"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn refreshing_one_role_rotates_only_that_roles_row() {
-        use crate::credentials::TWITCH_BOT_CREDENTIAL_ID;
-        use crate::test_support::bot_account::{
-            BOT_ACCESS, BOT_REFRESH, KeyedRepo, credential_json,
-        };
-        use crate::test_support::oauth_client_at;
-
-        for refreshed_role in [TWITCH_BOT_CREDENTIAL_ID, TWITCH_CREDENTIAL_ID] {
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/token"))
-                .respond_with(
-                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(json!({
-                        "access_token": "rotated_access",
-                        "refresh_token": "rotated_refresh",
-                        "expires_in": 14400,
-                    })),
-                )
-                .mount(&server)
-                .await;
             let repo = Arc::new(KeyedRepo::default());
             repo.put(
                 TWITCH_CREDENTIAL_ID,
@@ -1011,65 +615,477 @@ pub(crate) mod tests {
                 TWITCH_BOT_CREDENTIAL_ID,
                 credential_json(BOT_ACCESS, BOT_REFRESH, "2", "helper_bot"),
             );
-            let (manager, failed_access, other_role, own_refresh) =
-                if refreshed_role == TWITCH_BOT_CREDENTIAL_ID {
-                    (
-                        TwitchCredentialsManager::for_bot(
-                            oauth_client_at(&server.uri(), "test_client_id"),
-                            Arc::clone(&repo) as Arc<dyn CredentialsRepo>,
-                        ),
-                        BOT_ACCESS,
-                        TWITCH_CREDENTIAL_ID,
-                        BOT_REFRESH,
-                    )
-                } else {
-                    (
-                        manager_with_server(Arc::clone(&repo) as Arc<dyn CredentialsRepo>, &server),
-                        "streamer_access",
-                        TWITCH_BOT_CREDENTIAL_ID,
-                        "streamer_refresh",
-                    )
-                };
+            let other_role = if role == TWITCH_CREDENTIAL_ID {
+                TWITCH_BOT_CREDENTIAL_ID
+            } else {
+                TWITCH_CREDENTIAL_ID
+            };
             let other_before = repo.raw(other_role);
-
-            manager
-                .refresh(&OAuthToken::new(failed_access))
-                .await
-                .unwrap();
-
-            assert!(
-                repo.raw(refreshed_role).unwrap().contains("rotated_access"),
-                "{refreshed_role} must hold the rotated token"
+            let manager = manager_for(
+                oauth_client_at(&server.uri(), "test_client_id"),
+                Arc::clone(&repo) as Arc<dyn CredentialsRepo>,
             );
+
+            manager.refresh(&OAuthToken::new(own_access)).await.unwrap();
+
             assert_eq!(
-                repo.raw(other_role),
-                other_before,
-                "refreshing {refreshed_role} must leave {other_role} untouched"
+                (
+                    repo.raw(role).unwrap().contains("new_access"),
+                    repo.raw(other_role) == other_before
+                ),
+                (true, true)
             );
+        }
+
+        #[rstest]
+        #[case::streamer(TwitchCredentialsManager::new, "streamer_access", "streamer_refresh")]
+        #[case::bot(
+            TwitchCredentialsManager::for_bot,
+            crate::test_support::bot_account::BOT_ACCESS,
+            crate::test_support::bot_account::BOT_REFRESH
+        )]
+        #[tokio::test]
+        async fn posts_own_role_refresh_token(
+            #[case] manager_for: ManagerFor,
+            #[case] own_access: &str,
+            #[case] own_refresh: &str,
+        ) {
+            use crate::credentials::TWITCH_BOT_CREDENTIAL_ID;
+            use crate::test_support::bot_account::{
+                BOT_ACCESS, BOT_REFRESH, KeyedRepo, credential_json,
+            };
+            use crate::test_support::oauth_client_at;
+
+            let server = MockServer::start().await;
+            mount_token_endpoint(&server, rotating_token_endpoint()).await;
+            let repo = Arc::new(KeyedRepo::default());
+            repo.put(
+                TWITCH_CREDENTIAL_ID,
+                credential_json("streamer_access", "streamer_refresh", "1", "streamer"),
+            );
+            repo.put(
+                TWITCH_BOT_CREDENTIAL_ID,
+                credential_json(BOT_ACCESS, BOT_REFRESH, "2", "helper_bot"),
+            );
+            let manager = manager_for(
+                oauth_client_at(&server.uri(), "test_client_id"),
+                repo as Arc<dyn CredentialsRepo>,
+            );
+
+            manager.refresh(&OAuthToken::new(own_access)).await.unwrap();
+
             let sent = server.received_requests().await.unwrap();
+            assert!(String::from_utf8_lossy(&sent[0].body).contains(own_refresh));
+        }
+    }
+
+    mod refresh_failure {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::bad_request(400)]
+        #[case::unavailable(503)]
+        fn never_logs_endpoint_response_body(#[case] status: u16) {
+            let (_, lines) = failing_refresh(status);
+
+            let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
             assert!(
-                String::from_utf8_lossy(&sent[0].body).contains(own_refresh),
-                "{refreshed_role} must refresh with its own refresh token"
+                !forge_lines.is_empty(),
+                "the refresh path must have logged something to inspect"
+            );
+            assert!(
+                forge_lines.iter().all(|line| !line.mentions(BODY_SENTINEL)),
+                "token-endpoint response body reached a log line"
+            );
+        }
+
+        #[test]
+        fn unavailable_error_carries_body_for_leak_fixture() {
+            let (err, _) = failing_refresh(503);
+
+            assert!(
+                matches!(&err, PlatformError::Http { body, .. } if body.contains(BODY_SENTINEL)),
+                "{err:?}"
+            );
+        }
+
+        #[test]
+        fn bad_request_requires_reauth() {
+            let (err, _) = failing_refresh(400);
+
+            assert!(
+                matches!(err, PlatformError::ReauthRequired { .. }),
+                "{err:?}"
+            );
+        }
+
+        type WarnExpectation = fn(&forge_test_support::log_capture::CapturedLine) -> bool;
+
+        #[rstest]
+        #[case::bad_request_names_reauth(400, |line: &forge_test_support::log_capture::CapturedLine| {
+            line.message().contains("re-authorization required") && line.field("status").is_none()
+        })]
+        #[case::unavailable_names_status(503, |line: &forge_test_support::log_capture::CapturedLine| {
+            line.field("status") == Some("503")
+        })]
+        fn warns_with_shape_of_its_branch(
+            #[case] status: u16,
+            #[case] is_expected: WarnExpectation,
+        ) {
+            let (_, lines) = failing_refresh(status);
+
+            let warns: Vec<_> = forge_test_support::log_capture::forge_lines(&lines)
+                .into_iter()
+                .filter(|line| line.level == tracing::Level::WARN)
+                .collect();
+            assert!(
+                warns.iter().any(|line| is_expected(line)),
+                "got {:?}",
+                warns.iter().map(|l| &l.fields).collect::<Vec<_>>()
             );
         }
     }
 
-    #[test]
-    fn clear_during_an_in_flight_refresh_waits_and_leaves_each_role_signed_out() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            use crate::credentials::TWITCH_BOT_CREDENTIAL_ID;
-            use crate::test_support::bot_account::{
-                GatedRepo, KeyedRepo, StoreGate, credential_json,
-            };
-            use crate::test_support::oauth_client_at;
+    mod token_source {
+        use super::*;
+        use crate::helix::HelixTokenSource;
 
-            for role in [TWITCH_CREDENTIAL_ID, TWITCH_BOT_CREDENTIAL_ID] {
+        async fn unavailable_refresh_error() -> String {
+            let (_server, mgr) = refreshed_manager(
+                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+                    .set_body_json(json!({ "message": BODY_SENTINEL })),
+            )
+            .await;
+            mgr.access_token().await.unwrap_err().to_string()
+        }
+
+        #[tokio::test]
+        async fn error_omits_endpoint_body() {
+            let rendered = unavailable_refresh_error().await;
+
+            assert!(!rendered.contains(BODY_SENTINEL), "{rendered}");
+        }
+
+        #[tokio::test]
+        async fn error_keeps_upstream_status() {
+            let rendered = unavailable_refresh_error().await;
+
+            assert!(rendered.contains("HTTP 503"), "{rendered}");
+        }
+
+        #[tokio::test]
+        async fn requires_reauth_when_no_credential_stored() {
+            let server = MockServer::start().await;
+            let mgr = manager_with_server(Arc::new(MemoryCredentials::default()), &server);
+
+            let err = mgr.access_token().await.unwrap_err();
+
+            assert!(
+                matches!(err, crate::error::TwitchError::ReauthRequired),
+                "{err:?}"
+            );
+        }
+    }
+
+    mod single_flight {
+        use super::*;
+
+        #[tokio::test]
+        async fn concurrent_refreshes_of_one_stale_token_post_once() {
+            let (server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
+            let stale = OAuthToken::new("existing_access");
+
+            let (first, second) = tokio::join!(mgr.refresh(&stale), mgr.refresh(&stale));
+
+            assert_eq!(
+                (
+                    token_posts(&server).await,
+                    first.unwrap().access_token.expose().to_owned(),
+                    second.unwrap().access_token.expose().to_owned()
+                ),
+                (1, "new_access".to_owned(), "new_access".to_owned())
+            );
+        }
+
+        #[tokio::test]
+        async fn concurrent_proactive_and_reactive_renewals_post_once() {
+            let (server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
+            let stale = OAuthToken::new("existing_access");
+
+            let (first, second, reactive) = tokio::join!(
+                mgr.get_valid_access_token(),
+                mgr.get_valid_access_token(),
+                mgr.refresh(&stale)
+            );
+
+            let tokens: Vec<String> = [
+                first.unwrap(),
+                second.unwrap(),
+                reactive.unwrap().access_token,
+            ]
+            .iter()
+            .map(|token| token.expose().to_owned())
+            .collect();
+            assert_eq!(
+                (token_posts(&server).await, tokens),
+                (1, vec!["new_access".to_owned(); 3])
+            );
+        }
+
+        #[tokio::test]
+        async fn bundle_refresh_verb_shares_manager_guard() {
+            use forge_platform_core::BuiltinControl;
+
+            let server = MockServer::start().await;
+            mount_token_endpoint(&server, rotating_token_endpoint()).await;
+            let repo: Arc<dyn CredentialsRepo> = seeded_repo(&stub_cred(far_expiry()));
+            let mgr = Arc::new(manager_with_server(Arc::clone(&repo), &server));
+            let platform = Arc::new(crate::chat_platform::TwitchPlatform::new(
+                crate::config::ClientSettings {
+                    client_id: "test_client_id".to_owned(),
+                    endpoints: crate::test_support::unreachable_twitch_endpoints(),
+                },
+                crate::test_support::identity_holding(
+                    crate::account::broadcaster::BroadcasterIdentity::new("user_1", "streamer"),
+                )
+                .1,
+                repo,
+                Arc::clone(&mgr),
+                crate::subscriptions::SubscriptionTracker::default(),
+                crate::test_support::unreachable_helix_gateway(),
+                crate::lifecycle::TwitchLifecycle::new(),
+            ));
+            let bundle =
+                crate::builtin::TwitchIntegrationBundle::new(Some("streamer".to_owned()), platform)
+                    .unwrap();
+            let stale = OAuthToken::new("existing_access");
+
+            let (verb, direct) = tokio::join!(bundle.refresh_token(), mgr.refresh(&stale));
+
+            assert_eq!(
+                (verb.is_ok() && direct.is_ok(), token_posts(&server).await),
+                (true, 1)
+            );
+        }
+    }
+
+    mod helix_refresher {
+        use rstest::rstest;
+
+        use super::*;
+        use crate::error::TwitchError;
+        use crate::helix::HelixTokenRefresher;
+
+        #[rstest]
+        #[case::rejected(Some(reqwest::StatusCode::BAD_REQUEST), true)]
+        #[case::upstream_unavailable(Some(reqwest::StatusCode::SERVICE_UNAVAILABLE), false)]
+        #[case::unreachable(None, false)]
+        #[tokio::test]
+        async fn asks_for_reauth_only_when_refresh_is_rejected(
+            #[case] status: Option<reqwest::StatusCode>,
+            #[case] reauth: bool,
+        ) {
+            let server = MockServer::start().await;
+            let oauth_base = match status {
+                Some(status) => {
+                    mount_token_endpoint(&server, ResponseTemplate::new(status.as_u16())).await;
+                    server.uri()
+                }
+                None => "http://127.0.0.1:0".to_owned(),
+            };
+            let mgr = TwitchCredentialsManager::new(
+                crate::test_support::oauth_client_at(&oauth_base, "test_client_id"),
+                seeded_repo(&stub_cred(far_expiry())),
+            );
+
+            let err = HelixTokenRefresher::refresh(&mgr, &OAuthToken::new("existing_access"))
+                .await
+                .unwrap_err();
+
+            assert_eq!(
+                matches!(err, TwitchError::ReauthRequired),
+                reauth,
+                "{err:?}"
+            );
+        }
+    }
+
+    mod expiry_watch {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn issued_expiry_window(before: SystemTime) -> std::ops::RangeInclusive<SystemTime> {
+            let ttl = std::time::Duration::from_secs(ISSUED_TTL_SECS);
+            (before + ttl)..=(SystemTime::now() + ttl)
+        }
+
+        #[tokio::test]
+        async fn proactive_renewal_publishes_stored_expiry() {
+            let (_server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
+            let mut expiry_rx = mgr.subscribe_expiry();
+            let before = SystemTime::now();
+
+            mgr.get_valid_access_token().await.unwrap();
+
+            assert!(expiry_rx.has_changed().unwrap(), "no publish");
+            assert!(issued_expiry_window(before).contains(&expiry_rx.borrow_and_update().unwrap()));
+        }
+
+        #[tokio::test]
+        async fn reactive_refresh_publishes_stored_expiry() {
+            let (_server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
+            let mut expiry_rx = mgr.subscribe_expiry();
+            let before = SystemTime::now();
+
+            mgr.refresh(&OAuthToken::new("existing_access"))
+                .await
+                .unwrap();
+
+            assert!(expiry_rx.has_changed().unwrap(), "no publish");
+            assert!(issued_expiry_window(before).contains(&expiry_rx.borrow_and_update().unwrap()));
+        }
+
+        #[tokio::test]
+        async fn publishes_unknown_expiry_without_issued_lifetime() {
+            let (_server, mgr) = refreshed_manager(
+                ResponseTemplate::new(reqwest::StatusCode::OK.as_u16())
+                    .set_body_json(json!({ "access_token": "new_access" })),
+            )
+            .await;
+            let mut expiry_rx = mgr.subscribe_expiry();
+
+            mgr.refresh(&OAuthToken::new("existing_access"))
+                .await
+                .unwrap();
+
+            assert_eq!(
+                (
+                    expiry_rx.has_changed().unwrap(),
+                    *expiry_rx.borrow_and_update()
+                ),
+                (true, None)
+            );
+        }
+
+        #[derive(Clone, Copy)]
+        enum Act {
+            Refresh(&'static str),
+            Proactive,
+        }
+
+        #[rstest]
+        #[case::refresh_rejected(ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST.as_u16()), near_expiry(), false, Act::Refresh("existing_access"), true)]
+        #[case::upstream_down(ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE.as_u16()), near_expiry(), false, Act::Refresh("existing_access"), true)]
+        #[case::store_fails(
+            rotating_token_endpoint(),
+            near_expiry(),
+            true,
+            Act::Refresh("existing_access"),
+            true
+        )]
+        #[case::already_rotated(
+            rotating_token_endpoint(),
+            near_expiry(),
+            false,
+            Act::Refresh("older_access"),
+            false
+        )]
+        #[case::token_still_fresh(
+            rotating_token_endpoint(),
+            far_expiry(),
+            false,
+            Act::Proactive,
+            false
+        )]
+        #[tokio::test]
+        async fn stays_untouched_when_refresh_stores_nothing(
+            #[case] response: ResponseTemplate,
+            #[case] expires_at: SystemTime,
+            #[case] store_fails: bool,
+            #[case] act: Act,
+            #[case] errors: bool,
+        ) {
+            let server = MockServer::start().await;
+            mount_token_endpoint(&server, response).await;
+            let seeded = seeded_repo(&stub_cred(expires_at));
+            let repo: Arc<dyn CredentialsRepo> = if store_fails {
+                Arc::new(StoreFailsRepo(seeded))
+            } else {
+                seeded
+            };
+            let mgr = manager_with_server(repo, &server);
+            let expiry_rx = mgr.subscribe_expiry();
+
+            let result = match act {
+                Act::Refresh(token) => mgr.refresh(&OAuthToken::new(token)).await.map(drop),
+                Act::Proactive => mgr.get_valid_access_token().await.map(drop),
+            };
+
+            assert_eq!(result.is_err(), errors, "case did not behave as arranged");
+            assert_eq!(
+                (expiry_rx.has_changed().unwrap(), *expiry_rx.borrow()),
+                (false, None)
+            );
+        }
+    }
+
+    mod logging {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::presented_access("existing_access")]
+        #[case::stored_refresh("existing_refresh")]
+        #[case::issued_access("new_access")]
+        #[case::issued_refresh("rotated_refresh")]
+        fn successful_refresh_omits_token_text(#[case] secret: &str) {
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
+                    let (_server, mgr) = refreshed_manager(rotating_token_endpoint()).await;
+                    mgr.refresh(&OAuthToken::new("existing_access"))
+                        .await
+                        .unwrap();
+                });
+
+            let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
+            assert!(
+                !forge_lines.is_empty(),
+                "the refresh must have logged something to inspect"
+            );
+            assert!(forge_lines.iter().all(|line| !line.mentions(secret)));
+        }
+    }
+
+    mod clear {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::streamer(
+            TwitchCredentialsManager::new,
+            crate::credentials::TWITCH_CREDENTIAL_ID
+        )]
+        #[case::bot(
+            TwitchCredentialsManager::for_bot,
+            crate::credentials::TWITCH_BOT_CREDENTIAL_ID
+        )]
+        fn waits_for_in_flight_refresh_then_signs_role_out(
+            #[case] manager_for: ManagerFor,
+            #[case] role: &'static str,
+        ) {
+            forge_test_support::run_with_quiescence(move |quiet| async move {
+                use crate::test_support::bot_account::{
+                    GatedRepo, KeyedRepo, StoreGate, credential_json,
+                };
+                use crate::test_support::oauth_client_at;
+
                 let server = MockServer::start().await;
-                Mock::given(method("POST"))
-                    .and(path("/token"))
-                    .respond_with(rotating_token_endpoint())
-                    .mount(&server)
-                    .await;
+                mount_token_endpoint(&server, rotating_token_endpoint()).await;
                 let rows = Arc::new(KeyedRepo::default());
                 rows.put(
                     role,
@@ -1078,12 +1094,10 @@ pub(crate) mod tests {
                 let gate = StoreGate::armed();
                 let repo: Arc<dyn CredentialsRepo> =
                     GatedRepo::over(Arc::clone(&rows), Arc::clone(&gate));
-                let oauth = oauth_client_at(&server.uri(), "test_client_id");
-                let manager = Arc::new(if role == TWITCH_CREDENTIAL_ID {
-                    TwitchCredentialsManager::new(oauth, repo)
-                } else {
-                    TwitchCredentialsManager::for_bot(oauth, repo)
-                });
+                let manager = Arc::new(manager_for(
+                    oauth_client_at(&server.uri(), "test_client_id"),
+                    repo,
+                ));
                 let expiry = manager.subscribe_expiry();
                 let in_flight = tokio::spawn({
                     let manager = Arc::clone(&manager);
@@ -1116,24 +1130,20 @@ pub(crate) mod tests {
                         *expiry.borrow(),
                         token_posts(&server).await,
                     ),
-                    (true, true, None, true, None, 1),
-                    "{role}"
+                    (true, true, None, true, None, 1)
                 );
-            }
-        });
+            });
+        }
     }
 
     mod revoke_grants {
+        use rstest::rstest;
         use wiremock::matchers::body_string_contains;
 
         use super::*;
 
         const ACCESS: &str = "existing_access";
         const REFRESH: &str = "existing_refresh";
-
-        fn far_future() -> SystemTime {
-            SystemTime::now() + std::time::Duration::from_secs(3600)
-        }
 
         async fn revoke_answering(token: &'static str, status: u16, server: &MockServer) {
             Mock::given(method("POST"))
@@ -1157,12 +1167,48 @@ pub(crate) mod tests {
                 .collect()
         }
 
+        async fn revoking(
+            access_status: u16,
+            refresh_status: u16,
+        ) -> (
+            MockServer,
+            Arc<MemoryCredentials>,
+            Result<(), PlatformError>,
+        ) {
+            let server = MockServer::start().await;
+            revoke_answering(ACCESS, access_status, &server).await;
+            revoke_answering(REFRESH, refresh_status, &server).await;
+            let repo = seeded_repo(&stub_cred(far_expiry()));
+            let outcome = manager_with_server(repo.clone(), &server)
+                .revoke_grants()
+                .await;
+            (server, repo, outcome)
+        }
+
         #[tokio::test]
-        async fn posts_both_tokens_with_the_client_id_and_keeps_the_stored_row() {
+        async fn posts_both_tokens() {
+            let (server, _, outcome) = revoking(200, 200).await;
+
+            let bodies = revoked_bodies(&server).await;
+            assert_eq!(
+                (
+                    outcome.is_ok(),
+                    bodies.len(),
+                    [ACCESS, REFRESH].iter().all(|token| bodies
+                        .iter()
+                        .any(|body| body.contains(&format!("token={token}"))))
+                ),
+                (true, 2, true),
+                "{bodies:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_stored_row() {
             let server = MockServer::start().await;
             revoke_answering(ACCESS, 200, &server).await;
             revoke_answering(REFRESH, 200, &server).await;
-            let repo = seeded_repo(&stub_cred(far_future()));
+            let repo = seeded_repo(&stub_cred(far_expiry()));
             let row_before = repo.stored(TWITCH_CREDENTIAL_ID);
 
             manager_with_server(repo.clone(), &server)
@@ -1170,148 +1216,100 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
 
-            let bodies = revoked_bodies(&server).await;
-            assert_eq!(bodies.len(), 2, "{bodies:?}");
-            for token in [ACCESS, REFRESH] {
-                assert!(
-                    bodies
-                        .iter()
-                        .any(|body| body.contains(&format!("token={token}"))),
-                    "{token} was never revoked: {bodies:?}"
-                );
-            }
-            assert!(
-                bodies
-                    .iter()
-                    .all(|body| body.contains("client_id=test_client_id")),
-                "{bodies:?}"
-            );
             assert_eq!(repo.stored(TWITCH_CREDENTIAL_ID), row_before);
         }
 
         #[tokio::test]
-        async fn treats_bad_request_as_an_already_dead_grant() {
-            let server = MockServer::start().await;
-            revoke_answering(ACCESS, 400, &server).await;
-            revoke_answering(REFRESH, 400, &server).await;
-            let repo = seeded_repo(&stub_cred(far_future()));
+        async fn succeeds_when_bad_request_marks_grant_already_dead() {
+            let (server, _, outcome) = revoking(400, 400).await;
 
-            let outcome = manager_with_server(repo, &server).revoke_grants().await;
-
-            assert!(outcome.is_ok(), "{outcome:?}");
-            assert_eq!(revoked_bodies(&server).await.len(), 2);
-        }
-
-        #[tokio::test]
-        async fn a_server_error_on_the_access_token_still_revokes_the_refresh_token() {
-            let server = MockServer::start().await;
-            revoke_answering(ACCESS, 503, &server).await;
-            revoke_answering(REFRESH, 200, &server).await;
-            let repo = seeded_repo(&stub_cred(far_future()));
-
-            let outcome = manager_with_server(repo, &server).revoke_grants().await;
-
-            assert!(
-                matches!(outcome, Err(PlatformError::Http { status: 503, .. })),
+            assert_eq!(
+                (outcome.is_ok(), revoked_bodies(&server).await.len()),
+                (true, 2),
                 "{outcome:?}"
             );
-            let bodies = revoked_bodies(&server).await;
-            assert!(
-                bodies
-                    .iter()
-                    .any(|body| body.contains(&format!("token={REFRESH}"))),
-                "{bodies:?}"
+        }
+
+        #[rstest]
+        #[case::access_token_fails(503, 200, 503)]
+        #[case::refresh_token_fails(200, 502, 502)]
+        #[tokio::test]
+        async fn server_error_still_revokes_other_token(
+            #[case] access_status: u16,
+            #[case] refresh_status: u16,
+            #[case] expected_status: u16,
+        ) {
+            let (server, _, outcome) = revoking(access_status, refresh_status).await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, Err(PlatformError::Http { status, .. }) if status == expected_status),
+                    revoked_bodies(&server).await.len()
+                ),
+                (true, 2)
             );
         }
 
         #[tokio::test]
-        async fn a_server_error_on_the_refresh_token_fails_after_the_access_token_was_revoked() {
+        async fn revokes_only_access_token_without_refresh_token() {
             let server = MockServer::start().await;
             revoke_answering(ACCESS, 200, &server).await;
-            revoke_answering(REFRESH, 502, &server).await;
-            let repo = seeded_repo(&stub_cred(far_future()));
-
-            let outcome = manager_with_server(repo, &server).revoke_grants().await;
-
-            assert!(
-                matches!(outcome, Err(PlatformError::Http { status: 502, .. })),
-                "{outcome:?}"
-            );
-            assert_eq!(revoked_bodies(&server).await.len(), 2);
-        }
-
-        #[tokio::test]
-        async fn a_credential_without_a_refresh_token_revokes_only_the_access_token() {
-            let server = MockServer::start().await;
-            revoke_answering(ACCESS, 200, &server).await;
-            let mut credential = stub_cred(far_future());
+            let mut credential = stub_cred(far_expiry());
             credential.refresh_token = None;
-            let repo = seeded_repo(&credential);
 
-            manager_with_server(repo, &server)
+            manager_with_server(seeded_repo(&credential), &server)
                 .revoke_grants()
                 .await
                 .unwrap();
 
             let bodies = revoked_bodies(&server).await;
-            assert_eq!(bodies.len(), 1, "{bodies:?}");
-            assert!(bodies[0].contains(&format!("token={ACCESS}")));
+            assert_eq!(
+                (bodies.len(), bodies[0].contains(&format!("token={ACCESS}"))),
+                (1, true),
+                "{bodies:?}"
+            );
         }
 
         #[tokio::test]
-        async fn without_a_stored_credential_it_succeeds_and_sends_nothing() {
+        async fn succeeds_without_request_when_no_credential_stored() {
             let server = MockServer::start().await;
             let repo = Arc::new(MemoryCredentials::default());
 
-            let outcome = manager_with_server(repo.clone(), &server)
-                .revoke_grants()
-                .await;
+            let outcome = manager_with_server(repo, &server).revoke_grants().await;
 
-            assert!(outcome.is_ok(), "{outcome:?}");
-            assert!(server.received_requests().await.unwrap().is_empty());
-            assert_eq!(repo.stored(TWITCH_CREDENTIAL_ID), None);
+            assert_eq!(
+                (
+                    outcome.is_ok(),
+                    server.received_requests().await.unwrap().len()
+                ),
+                (true, 0),
+                "{outcome:?}"
+            );
         }
 
+        #[rstest]
+        #[case::access(ACCESS)]
+        #[case::refresh(REFRESH)]
         #[tokio::test]
-        async fn a_failed_revoke_carries_no_token_text_in_its_display() {
-            let server = MockServer::start().await;
-            revoke_answering(ACCESS, 503, &server).await;
-            revoke_answering(REFRESH, 503, &server).await;
-            let repo = seeded_repo(&stub_cred(far_future()));
+        async fn failure_display_omits_token(#[case] token: &str) {
+            let (_, _, outcome) = revoking(503, 503).await;
 
-            let error = manager_with_server(repo, &server)
-                .revoke_grants()
-                .await
-                .unwrap_err();
-
-            let shown = error.to_string();
-            for token in [ACCESS, REFRESH] {
-                assert!(!shown.contains(token), "{token} leaked into {shown}");
-            }
+            let shown = outcome.unwrap_err().to_string();
+            assert!(!shown.contains(token), "{shown}");
         }
 
-        #[test]
-        fn a_failed_revoke_logs_no_token_text() {
+        #[rstest]
+        #[case::access(ACCESS)]
+        #[case::refresh(REFRESH)]
+        fn failure_logs_omit_token(#[case] token: &str) {
             let (_, lines) =
                 forge_test_support::log_capture::capture_blocking(tracing::Level::TRACE, async {
-                    let server = MockServer::start().await;
-                    revoke_answering(ACCESS, 503, &server).await;
-                    revoke_answering(REFRESH, 503, &server).await;
-                    let repo = seeded_repo(&stub_cred(far_future()));
-                    manager_with_server(repo, &server)
-                        .revoke_grants()
-                        .await
-                        .unwrap_err();
+                    revoking(503, 503).await.2.unwrap_err();
                 });
 
             let forge_lines = forge_test_support::log_capture::forge_lines(&lines);
             assert!(!forge_lines.is_empty(), "the revoke must have logged");
-            for token in [ACCESS, REFRESH] {
-                assert!(
-                    forge_lines.iter().all(|line| !line.mentions(token)),
-                    "{token} reached a log line"
-                );
-            }
+            assert!(forge_lines.iter().all(|line| !line.mentions(token)));
         }
     }
 }

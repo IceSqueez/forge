@@ -99,79 +99,92 @@ pub(crate) async fn resolve_broadcaster_tier(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+    use serde_json::{Value, json};
+
     use super::*;
     use crate::test_support::{MockTransport, users_fixture};
 
-    #[tokio::test]
-    async fn resolve_user_id_queries_users_by_login_and_returns_first_id() {
-        let transport = MockTransport::returning(users_fixture("555"));
+    mod resolve_user_id {
+        use super::*;
 
-        let id = resolve_user_id(&transport, "target").await.unwrap();
+        #[tokio::test]
+        async fn returns_first_id() {
+            let transport = MockTransport::returning(users_fixture("555"));
 
-        assert_eq!(id, "555");
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Get);
-        assert_eq!(request.path, "/helix/users");
-        assert!(
-            request
-                .query
-                .contains(&("login".to_owned(), "target".to_owned())),
-            "lookup must be keyed by the login query parameter"
-        );
-    }
+            let id = resolve_user_id(&transport, "target").await.unwrap();
 
-    #[tokio::test]
-    async fn resolve_user_id_sends_the_lowercased_login_without_at_sign_or_padding() {
-        for raw in ["@Name", "  @name ", "NAME", "name", "@ Name"] {
+            assert_eq!(id, "555");
+        }
+
+        #[tokio::test]
+        async fn queries_users_by_login() {
+            let transport = MockTransport::returning(users_fixture("555"));
+
+            resolve_user_id(&transport, "target").await.unwrap();
+
+            let request = transport.last_request();
+            assert_eq!(
+                (request.method, request.path, request.query),
+                (
+                    HelixMethod::Get,
+                    "/helix/users",
+                    vec![("login".to_owned(), "target".to_owned())]
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::at_prefixed("@Name")]
+        #[case::padded("  @name ")]
+        #[case::uppercase("NAME")]
+        #[case::plain("name")]
+        #[case::at_then_space("@ Name")]
+        #[tokio::test]
+        async fn sends_normalized_login(#[case] raw: &str) {
             let transport = MockTransport::returning(users_fixture("555"));
 
             resolve_user_id(&transport, raw).await.unwrap();
 
-            let request = transport.last_request();
             assert_eq!(
-                request.query,
-                vec![("login".to_owned(), "name".to_owned())],
-                "raw login {raw:?}"
+                transport.last_request().query,
+                vec![("login".to_owned(), "name".to_owned())]
             );
+        }
+
+        #[tokio::test]
+        async fn returns_user_not_found_when_no_user_matches() {
+            let transport = MockTransport::returning(Ok(json!({ "data": [] })));
+
+            let err = resolve_user_id(&transport, "ghost").await.unwrap_err();
+
+            assert!(matches!(err, TwitchError::UserNotFound { .. }), "{err}");
         }
     }
 
-    #[tokio::test]
-    async fn resolve_broadcaster_tier_maps_helix_type_and_fails_soft_to_standard() {
-        for (raw, expected) in [
-            ("", BroadcasterTier::Standard),
-            ("affiliate", BroadcasterTier::Affiliate),
-            ("partner", BroadcasterTier::Partner),
-            ("gold_plus", BroadcasterTier::Standard),
-        ] {
-            let transport = MockTransport::returning(Ok(serde_json::json!({
-                "data": [{ "id": "555", "broadcaster_type": raw }],
-            })));
+    mod resolve_broadcaster_tier {
+        use super::*;
+
+        fn user_with_type(raw: &str) -> Result<Value, TwitchError> {
+            Ok(json!({ "data": [{ "id": "555", "broadcaster_type": raw }] }))
+        }
+
+        #[rstest]
+        #[case::empty(user_with_type(""), BroadcasterTier::Standard)]
+        #[case::affiliate(user_with_type("affiliate"), BroadcasterTier::Affiliate)]
+        #[case::partner(user_with_type("partner"), BroadcasterTier::Partner)]
+        #[case::unknown_type(user_with_type("gold_plus"), BroadcasterTier::Standard)]
+        #[case::field_absent(users_fixture("555"), BroadcasterTier::Standard)]
+        #[tokio::test]
+        async fn maps_broadcaster_type(
+            #[case] reply: Result<Value, TwitchError>,
+            #[case] expected: BroadcasterTier,
+        ) {
+            let transport = MockTransport::returning(reply);
 
             let tier = resolve_broadcaster_tier(&transport, "555").await.unwrap();
 
-            assert_eq!(tier, expected, "broadcaster_type {raw:?}");
+            assert_eq!(tier, expected);
         }
-    }
-
-    #[tokio::test]
-    async fn resolve_broadcaster_tier_defaults_to_standard_when_field_absent() {
-        let transport = MockTransport::returning(users_fixture("555"));
-
-        let tier = resolve_broadcaster_tier(&transport, "555").await.unwrap();
-
-        assert_eq!(tier, BroadcasterTier::Standard);
-    }
-
-    #[tokio::test]
-    async fn resolve_user_id_errs_when_no_user_matches() {
-        let transport = MockTransport::returning(Ok(serde_json::json!({ "data": [] })));
-
-        let err = resolve_user_id(&transport, "ghost").await.unwrap_err();
-
-        assert!(
-            matches!(err, TwitchError::UserNotFound { .. }),
-            "empty data array must map to a not-found error, got: {err}"
-        );
     }
 }

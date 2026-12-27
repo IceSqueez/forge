@@ -65,69 +65,56 @@ fn from_channel_field(event: &Event, key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
     fn chat_event(from_channel: Option<serde_json::Value>) -> Event {
         let mut payload = serde_json::json!({
-            "channel": "host",
             "user": { "login": "guest_viewer", "id": "42", "roles": [] },
             "message": "hi from over there",
-            "badges": [],
-            "color": ""
         });
-        if let Some(fc) = from_channel {
-            payload["from_channel"] = fc;
+        if let Some(from_channel) = from_channel {
+            payload["from_channel"] = from_channel;
         }
-        Event::new(EventSource::Twitch, "twitch.channel.chat.message", payload)
+        twitch_event("twitch.channel.chat.message", payload)
     }
 
-    #[test]
-    fn matches_trigger_requires_non_empty_from_channel_login() {
-        let cases = [
-            (
-                "from_channel with login",
-                Some(serde_json::json!({ "login": "other", "display_name": "Other" })),
-                true,
-            ),
-            ("no from_channel key", None, false),
-            (
-                "empty login",
-                Some(serde_json::json!({ "login": "", "display_name": "Other" })),
-                false,
-            ),
-            (
-                "login key missing",
-                Some(serde_json::json!({ "display_name": "Other" })),
-                false,
-            ),
-        ];
-        for (name, fc, expected) in cases {
+    mod matching {
+        use super::*;
+
+        #[rstest]
+        #[case::with_login(Some(serde_json::json!({ "login": "other", "display_name": "Other" })), true)]
+        #[case::no_source_channel(None, false)]
+        #[case::empty_login(Some(serde_json::json!({ "login": "", "display_name": "Other" })), false)]
+        #[case::login_missing(Some(serde_json::json!({ "display_name": "Other" })), false)]
+        fn requires_source_channel_login(
+            #[case] from_channel: Option<serde_json::Value>,
+            #[case] fires: bool,
+        ) {
             assert_eq!(
-                SPEC.matches_trigger(&TriggerConfig::new(), &chat_event(fc)),
-                expected,
-                "case: {name}"
+                SPEC.matches_trigger(&TriggerConfig::new(), &chat_event(from_channel)),
+                fires
             );
         }
     }
 
-    #[test]
-    fn build_arg_stack_adds_from_channel_args_to_base_chat_args() {
-        let event = chat_event(Some(
-            serde_json::json!({ "login": "other_chan", "display_name": "OtherChan" }),
-        ));
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("chat.from_channel.login"),
-            Some(&Variant::String("other_chan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("chat.from_channel.display_name"),
-            Some(&Variant::String("OtherChan".to_owned()))
-        );
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("hi from over there".to_owned()))
-        );
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_source_channel() {
+            let stack = SPEC.build_arg_stack(&chat_event(Some(
+                serde_json::json!({ "login": "other_chan", "display_name": "OtherChan" }),
+            )));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("chat.from_channel.login", text("other_chan")),
+                    ("chat.from_channel.display_name", text("OtherChan")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

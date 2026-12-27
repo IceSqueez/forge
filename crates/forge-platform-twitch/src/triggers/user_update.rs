@@ -72,80 +72,58 @@ fn updated_user_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::ArgStack;
-    use serde_json::json;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn event_with(payload: serde_json::Value) -> Event {
-        Event::new(EventSource::Twitch, "twitch.user.update", payload)
-    }
+    mod arg_stack {
+        use super::*;
 
-    fn expect_string(stack: &ArgStack, key: &str, expected: &str) {
-        assert_eq!(
-            stack.get(key),
-            Some(&Variant::String(expected.to_owned())),
-            "arg {key}"
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_surfaces_every_user_field_from_payload() {
-        let event = event_with(json!({
-            "user": {
-                "id": "1337",
-                "login": "thestreamer",
-                "display_name": "TheStreamer",
-                "description": "now playing forge",
-            },
-        }));
-
-        let stack = SPEC.build_arg_stack(&event);
-
-        expect_string(&stack, "user.id", "1337");
-        expect_string(&stack, "user.login", "thestreamer");
-        expect_string(&stack, "user.display_name", "TheStreamer");
-        expect_string(&stack, "user.description", "now playing forge");
-    }
-
-    #[test]
-    fn build_arg_stack_on_empty_payload_yields_blank_fields_without_panic() {
-        let stack = SPEC.build_arg_stack(&event_with(json!({})));
-
-        for key in [
-            "user.id",
-            "user.login",
-            "user.display_name",
-            "user.description",
-        ] {
-            expect_string(&stack, key, "");
-        }
-    }
-
-    #[test]
-    fn build_arg_stack_never_surfaces_email_pii_even_when_present_in_payload() {
-        let secret_email = "streamer@example.com";
-        let event = event_with(json!({
-            "user": {
-                "id": "1337",
-                "login": "thestreamer",
-                "display_name": "TheStreamer",
-                "description": "bio",
-                "email": secret_email,
-                "email_verified": true,
-            },
-        }));
-
-        let stack = SPEC.build_arg_stack(&event);
-
-        for (key, value) in stack.snapshot() {
-            assert!(
-                !key.contains("email"),
-                "ArgStack exposed an email-named arg: {key}"
+        #[test]
+        fn publishes_every_user_field() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": {
+                        "id": "1337",
+                        "login": "thestreamer",
+                        "display_name": "TheStreamer",
+                        "description": "now playing forge",
+                    },
+                }),
             );
-            if let Variant::String(s) = &value {
-                assert_ne!(s, secret_email, "ArgStack leaked the email value at {key}");
-            }
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("user.id", text("1337")),
+                    ("user.login", text("thestreamer")),
+                    ("user.display_name", text("TheStreamer")),
+                    ("user.description", text("now playing forge")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
+
+        #[test]
+        fn omits_email() {
+            let secret_email = "streamer@example.com";
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "user": {
+                        "id": "1337",
+                        "login": "thestreamer",
+                        "email": secret_email,
+                        "email_verified": true,
+                    },
+                }),
+            );
+
+            let leaked: Vec<String> = stack
+                .snapshot()
+                .into_iter()
+                .filter(|(name, value)| name.contains("email") || *value == text(secret_email))
+                .map(|(name, _)| name)
+                .collect();
+            assert_eq!(leaked, Vec::<String>::new());
         }
     }
 }

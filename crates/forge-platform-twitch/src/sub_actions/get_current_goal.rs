@@ -153,11 +153,8 @@ impl SubActionRunner for GetCurrentGoalRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::TOKEN_SENTINEL;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, assert_request_refused, make_ctx, self_identity,
-        signed_out_identity,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn goal_payload(current: i64, target: i64) -> serde_json::Value {
@@ -174,154 +171,115 @@ mod tests {
 
     fn runner_with(
         response: Result<serde_json::Value, TwitchError>,
-        identity: Arc<SelfIdentity>,
     ) -> (Arc<MockTransport>, GetCurrentGoalRunner) {
-        let transport = Arc::new(MockTransport::returning(response));
-        let runner =
-            GetCurrentGoalRunner::new(Arc::clone(&transport) as Arc<dyn HelixTransport>, identity);
-        (transport, runner)
+        crate::test_support::runner_with(vec![response], GetCurrentGoalRunner::new)
     }
 
-    #[tokio::test]
-    async fn execute_gets_goals_and_pushes_all_outputs() {
-        let (transport, runner) = runner_with(Ok(goal_payload(80, 100)), self_identity());
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Get);
-        assert_eq!(request.path, "/helix/goals");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-
-        let out = output.unwrap();
-        assert_eq!(out.get("goal.exists"), Some(&Variant::Bool(true)));
-        assert_eq!(
-            out.get("goal.id"),
-            Some(&Variant::String("goal-1".to_owned()))
-        );
-        assert_eq!(
-            out.get("goal.type"),
-            Some(&Variant::String("follower".to_owned()))
-        );
-        assert_eq!(out.get("goal.current_amount"), Some(&Variant::Int(80)));
-        assert_eq!(out.get("goal.target_amount"), Some(&Variant::Int(100)));
-        assert_eq!(out.get("goal.is_achieved"), Some(&Variant::Bool(false)));
+    async fn output_for(response: serde_json::Value) -> (SubActionOutcome, Option<ArgStack>) {
+        let (_transport, runner) = runner_with(Ok(response));
+        let (telemetry, output) = runner
+            .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+            .await;
+        (telemetry.outcome, output)
     }
 
-    #[tokio::test]
-    async fn is_achieved_is_current_greater_or_equal_target() {
-        for (label, current, target, expected) in [
-            ("below target", 80, 100, false),
-            ("exactly at target", 100, 100, true),
-            ("above target", 101, 100, true),
-        ] {
-            let (_transport, runner) =
-                runner_with(Ok(goal_payload(current, target)), self_identity());
-            let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-            let (_telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn reads_goals_of_self_broadcaster() {
+            let (transport, runner) = runner_with(Ok(goal_payload(80, 100)));
+
+            runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query),
+                (
+                    HelixMethod::Get,
+                    "/helix/goals",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())]
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::id(serde_json::json!({ "type": "follower", "current_amount": 1, "target_amount": 2 }))]
+        #[case::kind(serde_json::json!({ "id": "g", "current_amount": 1, "target_amount": 2 }))]
+        #[case::current_amount(serde_json::json!({ "id": "g", "type": "follower", "target_amount": 2 }))]
+        #[case::target_amount(serde_json::json!({ "id": "g", "type": "follower", "current_amount": 1 }))]
+        #[tokio::test]
+        async fn fails_without_output_when_goal_field_missing(#[case] goal: serde_json::Value) {
+            let (outcome, output) = output_for(serde_json::json!({ "data": [goal] })).await;
+
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert!(output.is_none());
+        }
+    }
+
+    mod output {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_current_goal() {
+            let (outcome, output) = output_for(goal_payload(80, 100)).await;
+
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let out = output.unwrap();
+            assert_eq!(
+                (
+                    out.get("goal.exists"),
+                    out.get("goal.id"),
+                    out.get("goal.type"),
+                    out.get("goal.current_amount"),
+                    out.get("goal.target_amount")
+                ),
+                (
+                    Some(&Variant::Bool(true)),
+                    Some(&Variant::String("goal-1".to_owned())),
+                    Some(&Variant::String("follower".to_owned())),
+                    Some(&Variant::Int(80)),
+                    Some(&Variant::Int(100))
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::below_target(80, false)]
+        #[case::at_target(100, true)]
+        #[case::above_target(101, true)]
+        #[tokio::test]
+        async fn marks_goal_achieved_from_target(#[case] current: i64, #[case] achieved: bool) {
+            let (_, output) = output_for(goal_payload(current, 100)).await;
 
             assert_eq!(
                 output.unwrap().get("goal.is_achieved"),
-                Some(&Variant::Bool(expected)),
-                "case: {label}"
+                Some(&Variant::Bool(achieved))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn empty_data_sets_exists_false_and_omits_goal_fields() {
-        let (_transport, runner) =
-            runner_with(Ok(serde_json::json!({ "data": [] })), self_identity());
-        let stack = ArgStack::new();
+        #[tokio::test]
+        async fn marks_absent_goal_without_goal_fields() {
+            let (outcome, output) = output_for(serde_json::json!({ "data": [] })).await;
 
-        let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let out = output.unwrap();
-        assert_eq!(out.get("goal.exists"), Some(&Variant::Bool(false)));
-        for absent in [
-            "goal.id",
-            "goal.type",
-            "goal.current_amount",
-            "goal.target_amount",
-            "goal.is_achieved",
-        ] {
-            assert!(out.get(absent).is_none(), "{absent} must be absent");
-        }
-    }
-
-    #[tokio::test]
-    async fn missing_required_goal_field_maps_to_failed() {
-        let bases: [(&str, serde_json::Value); 4] = [
-            (
-                "id",
-                serde_json::json!({ "type": "follower", "current_amount": 1, "target_amount": 2 }),
-            ),
-            (
-                "type",
-                serde_json::json!({ "id": "g", "current_amount": 1, "target_amount": 2 }),
-            ),
-            (
-                "current_amount",
-                serde_json::json!({ "id": "g", "type": "follower", "target_amount": 2 }),
-            ),
-            (
-                "target_amount",
-                serde_json::json!({ "id": "g", "type": "follower", "current_amount": 1 }),
-            ),
-        ];
-        for (missing, goal) in bases {
-            let (_transport, runner) =
-                runner_with(Ok(serde_json::json!({ "data": [goal] })), self_identity());
-            let stack = ArgStack::new();
-
-            let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-            assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-                "missing {missing} must fail"
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let out = output.unwrap();
+            let present: Vec<&str> = [
+                "goal.id",
+                "goal.type",
+                "goal.current_amount",
+                "goal.target_amount",
+                "goal.is_achieved",
+            ]
+            .into_iter()
+            .filter(|key| out.get(key).is_some())
+            .collect();
+            assert_eq!(
+                (out.get("goal.exists"), present),
+                (Some(&Variant::Bool(false)), Vec::<&str>::new())
             );
-            assert!(output.is_none(), "missing {missing} must yield no outputs");
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_leaking_token() {
-        let (_transport, runner) = runner_with(
-            Err(TwitchError::Http {
-                status: 401,
-                body: format!("unauthorized {TOKEN_SENTINEL}"),
-            }),
-            self_identity(),
-        );
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert!(output.is_none());
-        assert_request_refused(&telemetry.outcome, 401);
-    }
-
-    #[tokio::test]
-    async fn missing_identity_maps_to_failed_without_calling_helix() {
-        let (transport, runner) = runner_with(Ok(goal_payload(80, 100)), signed_out_identity());
-        let stack = ArgStack::new();
-
-        let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "must not reach Helix without identity"
-        );
     }
 }

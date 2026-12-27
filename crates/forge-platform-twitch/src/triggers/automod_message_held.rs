@@ -118,75 +118,54 @@ fn held_author_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{published, stack_of, text, texts};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
-    fn hold_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.automod.message.hold",
-            serde_json::json!({
-                "automod": {
-                    "message_id": "hold-abc-123",
-                    "category": "harassment",
-                    "level": 3,
-                    "held_at": "2026-06-13T20:00:00Z",
-                },
-                "user": {
-                    "id": "777",
-                    "login": "viewer_one",
-                    "display_name": "ViewerOne",
-                },
-                "message_text": "borderline message",
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_message_id_chaining_var_and_typed_level() {
-        let stack = SPEC.build_arg_stack(&hold_event());
-        assert_eq!(
-            stack.get("automod.message_id"),
-            Some(&Variant::String("hold-abc-123".to_owned()))
-        );
-        assert_eq!(stack.get("automod.level"), Some(&Variant::Int(3)));
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("borderline message".to_owned()))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_reads_blocked_term_fields_and_defaults_them_on_classification_holds() {
-        let blocked = Event::new(
-            EventSource::Twitch,
-            "twitch.automod.message.hold",
-            serde_json::json!({
-                "automod": { "message_id": "hold-blocked", "category": null, "level": null },
-                "reason": "blocked_term",
-                "blocked_term": { "terms_found": ["term-1", 42, "term-2"] },
-            }),
-        );
-
-        for (event, reason, terms) in [
-            (blocked, "blocked_term", vec!["term-1", "term-2"]),
-            (hold_event(), "", vec![]),
-        ] {
-            let stack = SPEC.build_arg_stack(&event);
-            assert_eq!(
-                stack.get("automod.reason"),
-                Some(&Variant::String(reason.to_owned())),
+        #[test]
+        fn publishes_message_id_with_typed_level() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "automod": { "message_id": "hold-abc-123", "category": "harassment", "level": 3 },
+                    "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
+                    "message_text": "borderline message",
+                }),
             );
-            assert_eq!(
-                stack.get("automod.terms_found"),
-                Some(&Variant::Array(
-                    terms
-                        .into_iter()
-                        .map(|t| Variant::String(t.to_owned()))
-                        .collect()
-                )),
-                "terms for reason {reason:?}",
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("automod.message_id", text("hold-abc-123")),
+                    ("automod.level", Variant::Int(3)),
+                    ("message_text", text("borderline message")),
+                ],
             );
+            assert_eq!(actual, wanted);
+        }
+
+        #[rstest]
+        #[case::held(&SPEC)]
+        #[case::updated(&crate::triggers::automod_message_updated::SPEC)]
+        fn publishes_blocked_terms_found(#[case] descriptor: &dyn TriggerKindDescriptor) {
+            let stack = stack_of(
+                descriptor,
+                serde_json::json!({
+                    "automod": { "message_id": "hold-blocked" },
+                    "reason": "blocked_term",
+                    "blocked_term": { "terms_found": ["term-1", "term-2"] },
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("automod.reason", text("blocked_term")),
+                    ("automod.terms_found", texts(&["term-1", "term-2"])),
+                ],
+            );
+            assert_eq!(actual, wanted);
         }
     }
 }

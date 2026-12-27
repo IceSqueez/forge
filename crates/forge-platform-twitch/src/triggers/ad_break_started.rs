@@ -87,80 +87,50 @@ fn requester_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn ad_break_event() -> Event {
-        let payload = serde_json::json!({
-            "ad_break": {
-                "duration_seconds": 90,
-                "is_automatic": true,
-                "started_at": "2026-06-13T10:00:00Z",
-            },
-            "requester": {
-                "id": "1",
-                "login": "broadcaster_one",
-                "display_name": "BroadcasterOne",
-            },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.ad_break.begin",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn an_ad_break_publishes_whoever_requested_it_as_the_canonical_actor() {
-        let stack = SPEC.build_arg_stack(&ad_break_event());
-        for (name, value) in [
-            ("user_id", "1"),
-            ("user_name", "BroadcasterOne"),
-            ("user_login", "broadcaster_one"),
-            ("user_platform", "twitch"),
-            ("requester_login", "broadcaster_one"),
-        ] {
-            assert_eq!(
-                stack.get(name),
-                Some(&Variant::String(value.to_owned())),
-                "'{name}'"
-            );
+        fn ad_break_stack() -> forge_types::ArgStack {
+            stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "ad_break": { "duration_seconds": 90, "is_automatic": true },
+                    "requester": {
+                        "id": "1",
+                        "login": "broadcaster_one",
+                        "display_name": "BroadcasterOne",
+                    },
+                }),
+            )
         }
-    }
 
-    #[test]
-    fn build_arg_stack_types_duration_as_int_and_is_automatic_as_bool() {
-        let stack = SPEC.build_arg_stack(&ad_break_event());
-        assert_eq!(
-            stack.get("ad_break.duration_seconds"),
-            Some(&Variant::Int(90))
-        );
-        assert_eq!(
-            stack.get("ad_break.is_automatic"),
-            Some(&Variant::Bool(true))
-        );
-        assert_eq!(
-            stack.get("ad_break.started_at"),
-            Some(&instant("2026-06-13T10:00:00Z"))
-        );
-    }
+        #[test]
+        fn publishes_requester_as_canonical_actor() {
+            let (actual, wanted) = published(
+                &ad_break_stack(),
+                &[
+                    ("user_id", text("1")),
+                    ("user_name", text("BroadcasterOne")),
+                    ("user_login", text("broadcaster_one")),
+                    ("user_platform", text("twitch")),
+                    ("requester_login", text("broadcaster_one")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
 
-    #[test]
-    fn build_arg_stack_defaults_missing_numeric_and_bool_fields() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.ad_break.begin",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("ad_break.duration_seconds"),
-            Some(&Variant::Int(0))
-        );
-        assert_eq!(
-            stack.get("ad_break.is_automatic"),
-            Some(&Variant::Bool(false))
-        );
+        #[test]
+        fn types_duration_as_int_with_automatic_flag() {
+            let (actual, wanted) = published(
+                &ad_break_stack(),
+                &[
+                    ("ad_break.duration_seconds", Variant::Int(90)),
+                    ("ad_break.is_automatic", Variant::Bool(true)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

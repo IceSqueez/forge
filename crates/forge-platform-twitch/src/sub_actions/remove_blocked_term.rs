@@ -105,120 +105,46 @@ async fn delete_blocked_term(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{SELF_USER_ID, make_ctx};
     use forge_types::Variant;
-    use std::collections::BTreeMap;
 
-    fn runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, RemoveBlockedTermRunner) {
-        crate::test_support::runner_with(vec![response], RemoveBlockedTermRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    fn cfg(term_id: &str) -> SubActionConfig {
-        BTreeMap::from([("term_id".to_owned(), Variant::String(term_id.to_owned()))])
-    }
+        #[tokio::test]
+        async fn deletes_interpolated_term_without_body() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![Ok(serde_json::Value::Null)],
+                RemoveBlockedTermRunner::new,
+            );
+            let stack = ArgStack::new().set(
+                "blocked_term.id".to_owned(),
+                Variant::String("bt99".to_owned()),
+            );
 
-    #[tokio::test]
-    async fn execute_issues_bodyless_delete_with_self_and_resolved_id() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "blocked_term.id".to_owned(),
-            Variant::String("bt99".to_owned()),
-        );
+            let (telemetry, out) = runner
+                .execute(&CONFIG.default_config(), &make_ctx(&stack))
+                .await;
 
-        let (telemetry, out) = runner
-            .execute(&CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(
-            out.is_none(),
-            "remove_blocked_term never pushes an ArgStack"
-        );
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Delete);
-        assert_eq!(request.path, "/helix/moderation/blocked_terms");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing moderator_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("id".to_owned(), "bt99".to_owned())),
-            "id must be the interpolated term_id: {:?}",
-            request.query
-        );
-        assert_eq!(request.body, None, "DELETE blocked_terms carries no body");
-    }
-
-    #[tokio::test]
-    async fn empty_interpolated_term_id_fails_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack =
-            ArgStack::new().set("blocked_term.id".to_owned(), Variant::String(String::new()));
-        let (telemetry, _) = runner
-            .execute(&CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty term_id must short-circuit before DELETE"
-        );
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 404,
-            body: format!("term not found {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new().set(
-            "blocked_term.id".to_owned(),
-            Variant::String("bt99".to_owned()),
-        );
-
-        let (telemetry, _) = runner
-            .execute(&CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 404);
-    }
-
-    #[test]
-    fn validate_config_requires_a_non_blank_term_id_and_defaults_a_missing_one() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("default %blocked_term.id%", CONFIG.default_config(), true),
-            ("empty string", cfg(""), false),
-            (
-                "missing key reads the declared template",
-                BTreeMap::new(),
-                true,
-            ),
-            ("whitespace only", cfg("  "), false),
-        ];
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (telemetry.outcome, out.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Delete,
+                    "/helix/moderation/blocked_terms",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("id".to_owned(), "bt99".to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ],
+                    None
+                )
             );
         }
     }

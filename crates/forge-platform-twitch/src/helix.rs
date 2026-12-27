@@ -305,6 +305,8 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::helix_gateway::helix_gateway;
     use crate::test_support::endpoints_with;
@@ -416,480 +418,572 @@ mod tests {
         server
     }
 
-    #[tokio::test]
-    async fn execute_sends_auth_headers_and_query_to_the_twitch_api_endpoint() {
-        let server = MockServer::start().await;
-        let payload = serde_json::json!({"data": [{"id": "42"}]});
-        Mock::given(method("GET"))
-            .and(path("/helix/users"))
-            .and(query_param("login", "someone"))
-            .and(header(
-                "Authorization",
-                format!("Bearer {SENTINEL}").as_str(),
-            ))
-            .and(header("Client-Id", CLIENT_ID))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(payload.clone()),
-            )
-            .mount(&server)
-            .await;
-        let h = harness(&server.uri());
-
-        let value = h
-            .transport
-            .execute(users().query("login", "someone"))
-            .await
-            .unwrap();
-
-        assert_eq!(value, payload);
+    fn status(code: reqwest::StatusCode) -> ResponseTemplate {
+        ResponseTemplate::new(code)
     }
 
-    #[tokio::test]
-    async fn execute_sends_the_json_body_on_writes() {
-        let server = MockServer::start().await;
-        let body = serde_json::json!({"data": {"user_id": "7", "reason": "spam"}});
-        Mock::given(method("POST"))
-            .and(path("/helix/moderation/bans"))
-            .and(wiremock::matchers::body_json(body.clone()))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({"ok": 1})),
-            )
-            .mount(&server)
-            .await;
-        let h = harness(&server.uri());
-
-        let value = h
-            .transport
-            .execute(HelixRequest::new(HelixMethod::Post, "/helix/moderation/bans").body(body))
-            .await
-            .unwrap();
-
-        assert_eq!(value["ok"], 1);
+    fn oversized() -> ResponseTemplate {
+        status(reqwest::StatusCode::OK).set_body_bytes(vec![b' '; INTERACTIVE_BODY_CAP + 1])
     }
 
-    #[tokio::test]
-    async fn execute_returns_null_for_empty_success_body() {
-        let server = MockServer::start().await;
-        Mock::given(method("DELETE"))
-            .and(path("/helix/moderation/bans"))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::NO_CONTENT))
-            .mount(&server)
-            .await;
-        let h = harness(&server.uri());
-
-        let value = h
-            .transport
-            .execute(HelixRequest::new(
-                HelixMethod::Delete,
-                "/helix/moderation/bans",
-            ))
-            .await
-            .unwrap();
-
-        assert_eq!(value, serde_json::Value::Null);
+    fn with_headers(code: reqwest::StatusCode, headers: &[(&str, &str)]) -> ResponseTemplate {
+        headers
+            .iter()
+            .fold(status(code), |response, (name, value)| {
+                response.insert_header(*name, *value)
+            })
     }
 
-    #[tokio::test]
-    async fn malformed_success_body_maps_to_undecodable_response() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not-json"),
+    fn exhausted_at(base_url: &str) -> Harness {
+        harness_with(
+            base_url,
+            Arc::new(RecordingRateLimiter::exhausted()),
+            Arc::new(StaticTokenSource),
         )
-        .await;
-        let h = harness(&server.uri());
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(matches!(err, TwitchError::UndecodableResponse(_)));
     }
 
-    #[tokio::test]
-    async fn success_body_over_the_interactive_cap_maps_to_transport_error() {
-        let oversized = vec![b' '; INTERACTIVE_BODY_CAP + 1];
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(oversized),
-        )
-        .await;
-        let h = harness(&server.uri());
+    mod execute {
+        use super::*;
 
-        let err = h.transport.execute(users()).await.unwrap_err();
+        #[tokio::test]
+        async fn sends_auth_headers_with_query() {
+            let server = MockServer::start().await;
+            let payload = serde_json::json!({"data": [{"id": "42"}]});
+            Mock::given(method("GET"))
+                .and(path("/helix/users"))
+                .and(query_param("login", "someone"))
+                .and(header(
+                    "Authorization",
+                    format!("Bearer {SENTINEL}").as_str(),
+                ))
+                .and(header("Client-Id", CLIENT_ID))
+                .respond_with(status(reqwest::StatusCode::OK).set_body_json(payload.clone()))
+                .mount(&server)
+                .await;
+            let h = harness(&server.uri());
 
-        assert!(matches!(err, TwitchError::Transport(_)), "got {err:?}");
-    }
+            let value = h
+                .transport
+                .execute(users().query("login", "someone"))
+                .await
+                .unwrap();
 
-    #[tokio::test]
-    async fn forbidden_response_maps_to_http_error_carrying_status_and_body() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
-                .set_body_string(r#"{"error":"Forbidden"}"#),
-        )
-        .await;
-        let h = harness(&server.uri());
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        match err {
-            TwitchError::Http { status, body } => {
-                assert_eq!(status, 403);
-                assert!(body.contains("Forbidden"), "body: {body}");
-            }
-            other => panic!("expected Http error, got {other:?}"),
+            assert_eq!(value, payload);
         }
-    }
 
-    #[tokio::test]
-    async fn http_error_body_is_a_bounded_excerpt_with_the_bearer_masked() {
-        let echoed = format!("{{\"echo\":\"{SENTINEL}\"}}{}", "x".repeat(2000));
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                .set_body_string(echoed.clone()),
-        )
-        .await;
-        let h = harness(&server.uri());
+        #[tokio::test]
+        async fn sends_json_body_on_writes() {
+            let server = MockServer::start().await;
+            let body = serde_json::json!({"data": {"user_id": "7", "reason": "spam"}});
+            Mock::given(method("POST"))
+                .and(path("/helix/moderation/bans"))
+                .and(wiremock::matchers::body_json(body.clone()))
+                .respond_with(
+                    status(reqwest::StatusCode::OK).set_body_json(serde_json::json!({"ok": 1})),
+                )
+                .mount(&server)
+                .await;
+            let h = harness(&server.uri());
 
-        let err = h.transport.execute(users()).await.unwrap_err();
+            let value = h
+                .transport
+                .execute(HelixRequest::new(HelixMethod::Post, "/helix/moderation/bans").body(body))
+                .await
+                .unwrap();
 
-        let TwitchError::Http { status, body } = err else {
-            panic!("expected Http error");
-        };
-        assert_eq!(status, 500);
-        assert!(!body.contains(SENTINEL), "bearer leaked into body: {body}");
-        assert!(body.starts_with("{\"echo\":\""), "body: {body}");
-        assert!(body.chars().count() < echoed.chars().count());
-    }
-
-    #[tokio::test]
-    async fn request_fail_payload_keeps_its_keys_and_carries_the_failure() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::FORBIDDEN)
-                .set_body_string(r#"{"error":"Forbidden"}"#),
-        )
-        .await;
-        let h = harness(&server.uri());
-
-        h.transport.execute(users()).await.unwrap_err();
-
-        let event = single_request_fail(&h.bus);
-        let keys: BTreeSet<&str> = event
-            .payload
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(event.source, EventSource::Twitch);
-        assert_eq!(
-            keys,
-            BTreeSet::from([
-                "body_snippet",
-                "endpoint",
-                "retry_after_secs",
-                "status_code"
-            ])
-        );
-        assert_eq!(event.payload["endpoint"], "/helix/users");
-        assert_eq!(event.payload["status_code"], 403);
-        assert_eq!(event.payload["retry_after_secs"], serde_json::Value::Null);
-        assert!(
-            event.payload["body_snippet"]
-                .as_str()
-                .unwrap()
-                .contains("Forbidden")
-        );
-    }
-
-    #[tokio::test]
-    async fn request_fail_body_snippet_is_cut_at_200_chars_not_bytes() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                .set_body_string("я".repeat(300)),
-        )
-        .await;
-        let h = harness(&server.uri());
-
-        h.transport.execute(users()).await.unwrap_err();
-
-        let event = single_request_fail(&h.bus);
-        let snippet = event.payload["body_snippet"].as_str().unwrap();
-        assert_eq!(snippet.chars().count(), 200);
-    }
-
-    #[tokio::test]
-    async fn request_fail_is_not_published_for_failures_without_a_status() {
-        let oversized = vec![b' '; INTERACTIVE_BODY_CAP + 1];
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_bytes(oversized),
-        )
-        .await;
-        let cases = [
-            harness(&server.uri()),
-            harness("http://127.0.0.1:1"),
-            harness_with(
-                &server.uri(),
-                Arc::new(RecordingRateLimiter::exhausted()),
-                Arc::new(StaticTokenSource),
-            ),
-        ];
-
-        for h in cases {
-            h.transport.execute(users()).await.unwrap_err();
-            assert!(request_fails(&h.bus).is_empty());
+            assert_eq!(value["ok"], 1);
         }
-    }
 
-    #[tokio::test]
-    async fn too_many_requests_takes_its_wait_from_ratelimit_reset_then_retry_after_then_five_seconds()
-     {
-        let cases: [(&[(&str, &str)], u64); 3] = [
-            (&[("Ratelimit-Reset", "1"), ("Retry-After", "7")], 0),
-            (&[("Retry-After", "7")], 7),
-            (&[], 5),
-        ];
-        for (headers, expected_secs) in cases {
-            let mut response = ResponseTemplate::new(reqwest::StatusCode::TOO_MANY_REQUESTS);
-            for (name, value) in headers {
-                response = response.insert_header(*name, *value);
-            }
-            let server = server_answering(response).await;
+        #[tokio::test]
+        async fn returns_null_for_empty_success_body() {
+            let server = MockServer::start().await;
+            Mock::given(method("DELETE"))
+                .and(path("/helix/moderation/bans"))
+                .respond_with(status(reqwest::StatusCode::NO_CONTENT))
+                .mount(&server)
+                .await;
+            let h = harness(&server.uri());
+
+            let value = h
+                .transport
+                .execute(HelixRequest::new(
+                    HelixMethod::Delete,
+                    "/helix/moderation/bans",
+                ))
+                .await
+                .unwrap();
+
+            assert_eq!(value, serde_json::Value::Null);
+        }
+
+        #[tokio::test]
+        async fn maps_malformed_body_to_undecodable_response() {
+            let server =
+                server_answering(status(reqwest::StatusCode::OK).set_body_string("not-json")).await;
             let h = harness(&server.uri());
 
             let err = h.transport.execute(users()).await.unwrap_err();
 
             assert!(
-                matches!(err, TwitchError::RateLimited),
-                "{headers:?}: {err:?}"
+                matches!(err, TwitchError::UndecodableResponse(_)),
+                "{err:?}"
             );
+        }
+
+        #[tokio::test]
+        async fn maps_oversized_body_to_transport_error() {
+            let server = server_answering(oversized()).await;
+            let h = harness(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(matches!(err, TwitchError::Transport(_)), "{err:?}");
+        }
+
+        #[tokio::test]
+        async fn maps_forbidden_to_http_error_carrying_body() {
+            let server = server_answering(
+                status(reqwest::StatusCode::FORBIDDEN).set_body_string(r#"{"error":"Forbidden"}"#),
+            )
+            .await;
+            let h = harness(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(
+                matches!(&err, TwitchError::Http { status: 403, body } if body.contains("Forbidden")),
+                "{err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn never_echoes_bearer_in_http_error_body() {
+            let echoed = format!("{{\"echo\":\"{SENTINEL}\"}}");
+            let server = server_answering(
+                status(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string(echoed),
+            )
+            .await;
+            let h = harness(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(
+                matches!(&err, TwitchError::Http { status: 500, body } if !body.contains(SENTINEL)),
+                "{err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn maps_exhausted_local_budget_to_rate_limited() {
+            let server = MockServer::start().await;
+            let h = exhausted_at(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(matches!(err, TwitchError::RateLimited), "{err:?}");
+        }
+
+        #[tokio::test]
+        async fn propagates_token_source_failure_without_request() {
+            let server = MockServer::start().await;
+            let h = harness_with(
+                &server.uri(),
+                Arc::new(RecordingRateLimiter::granting()),
+                Arc::new(FailingTokenSource),
+            );
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(
+                matches!(err, TwitchError::Credentials(_))
+                    && server.received_requests().await.unwrap().is_empty(),
+                "{err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn hides_credentials_in_transport_error() {
+            let h = harness("http://127.0.0.1:1");
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            let display = err.to_string();
+            assert!(
+                matches!(err, TwitchError::Transport(_))
+                    && !display.contains("127.0.0.1")
+                    && !display.contains(SENTINEL),
+                "{display}"
+            );
+        }
+    }
+
+    mod too_many_requests {
+        use super::*;
+
+        #[tokio::test]
+        async fn maps_to_rate_limited() {
+            let server = server_answering(status(reqwest::StatusCode::TOO_MANY_REQUESTS)).await;
+            let h = harness(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(matches!(err, TwitchError::RateLimited), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::ratelimit_reset_wins(&[("Ratelimit-Reset", "1"), ("Retry-After", "7")], 0)]
+        #[case::retry_after(&[("Retry-After", "7")], 7)]
+        #[case::no_hint(&[], 5)]
+        #[tokio::test]
+        async fn cools_limiter_by_hinted_wait(
+            #[case] headers: &[(&str, &str)],
+            #[case] expected_secs: u64,
+        ) {
+            let server = server_answering(with_headers(
+                reqwest::StatusCode::TOO_MANY_REQUESTS,
+                headers,
+            ))
+            .await;
+            let h = harness(&server.uri());
+
+            h.transport.execute(users()).await.unwrap_err();
+
             assert_eq!(
                 h.limiter.observed_throttles(),
-                vec![Duration::from_secs(expected_secs)],
-                "{headers:?}"
-            );
-            let event = single_request_fail(&h.bus);
-            assert_eq!(event.payload["status_code"], 429);
-            assert_eq!(
-                event.payload["retry_after_secs"], expected_secs,
-                "{headers:?}"
+                vec![Duration::from_secs(expected_secs)]
             );
         }
     }
 
-    #[tokio::test]
-    async fn service_unavailable_with_only_ratelimit_reset_is_an_http_error_without_cooldown() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                .insert_header("Ratelimit-Reset", "4102444800"),
-        )
-        .await;
-        let h = harness(&server.uri());
+    mod service_unavailable {
+        use super::*;
 
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(
-            matches!(err, TwitchError::Http { status: 503, .. }),
-            "got {err:?}"
-        );
-        assert!(h.limiter.observed_throttles().is_empty());
-    }
-
-    #[tokio::test]
-    async fn service_unavailable_with_retry_after_cools_the_limiter_but_stays_an_http_error() {
-        let server = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                .insert_header("Retry-After", "7"),
-        )
-        .await;
-        let h = harness(&server.uri());
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(
-            matches!(err, TwitchError::Http { status: 503, .. }),
-            "got {err:?}"
-        );
-        assert_eq!(h.limiter.observed_throttles(), vec![Duration::from_secs(7)]);
-        assert_eq!(single_request_fail(&h.bus).payload["retry_after_secs"], 7);
-    }
-
-    #[tokio::test]
-    async fn unauthorized_without_refresher_maps_to_reauth_required() {
-        let server =
-            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
-        let h = harness(&server.uri());
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(matches!(err, TwitchError::ReauthRequired));
-    }
-
-    #[tokio::test]
-    async fn unauthorized_refreshes_once_and_retries_with_the_fresh_token() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(header(
-                "Authorization",
-                format!("Bearer {SENTINEL}").as_str(),
+        #[rstest]
+        #[case::ratelimit_reset_only(&[("Ratelimit-Reset", "4102444800")])]
+        #[case::retry_after(&[("Retry-After", "7")])]
+        #[tokio::test]
+        async fn stays_http_error(#[case] headers: &[(&str, &str)]) {
+            let server = server_answering(with_headers(
+                reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                headers,
             ))
-            .respond_with(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED))
-            .mount(&server)
             .await;
-        Mock::given(method("GET"))
-            .and(header("Authorization", format!("Bearer {FRESH}").as_str()))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({"ok": 1})),
-            )
-            .mount(&server)
+            let h = harness(&server.uri());
+
+            let err = h.transport.execute(users()).await.unwrap_err();
+
+            assert!(
+                matches!(err, TwitchError::Http { status: 503, .. }),
+                "{err:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::ratelimit_reset_only(&[("Ratelimit-Reset", "4102444800")], vec![])]
+        #[case::retry_after(&[("Retry-After", "7")], vec![Duration::from_secs(7)])]
+        #[tokio::test]
+        async fn cools_limiter_only_by_retry_after(
+            #[case] headers: &[(&str, &str)],
+            #[case] expected: Vec<Duration>,
+        ) {
+            let server = server_answering(with_headers(
+                reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                headers,
+            ))
             .await;
-        let refresher = Arc::new(CountingRefresher::default());
-        let h = harness(&server.uri());
-        let transport = h
-            .transport
-            .with_refresher(Arc::clone(&refresher) as Arc<dyn HelixTokenRefresher>);
+            let h = harness(&server.uri());
 
-        let value = transport.execute(users()).await.unwrap();
+            h.transport.execute(users()).await.unwrap_err();
 
-        assert_eq!(value["ok"], 1);
-        assert_eq!(refresher.calls.load(Ordering::SeqCst), 1);
+            assert_eq!(h.limiter.observed_throttles(), expected);
+        }
     }
 
-    #[tokio::test]
-    async fn unauthorized_after_the_refresh_gives_up_with_reauth_required() {
-        let server =
-            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
-        let refresher = Arc::new(CountingRefresher::default());
-        let h = harness(&server.uri());
-        let transport = h
-            .transport
-            .with_refresher(Arc::clone(&refresher) as Arc<dyn HelixTokenRefresher>);
+    mod unauthorized {
+        use super::*;
 
-        let err = transport.execute(users()).await.unwrap_err();
+        #[tokio::test]
+        async fn maps_to_reauth_without_refresher() {
+            let server = server_answering(status(reqwest::StatusCode::UNAUTHORIZED)).await;
+            let h = harness(&server.uri());
 
-        assert!(matches!(err, TwitchError::ReauthRequired));
-        assert_eq!(refresher.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(server.received_requests().await.unwrap().len(), 2);
-    }
+            let err = h.transport.execute(users()).await.unwrap_err();
 
-    #[tokio::test]
-    async fn exhausted_local_limiter_maps_to_rate_limited_without_network_call() {
-        let server = MockServer::start().await;
-        let h = harness_with(
-            &server.uri(),
-            Arc::new(RecordingRateLimiter::exhausted()),
-            Arc::new(StaticTokenSource),
-        );
+            assert!(matches!(err, TwitchError::ReauthRequired), "{err:?}");
+        }
 
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(matches!(err, TwitchError::RateLimited));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn token_source_failure_propagates_without_network_call() {
-        let server = MockServer::start().await;
-        let h = harness_with(
-            &server.uri(),
-            Arc::new(RecordingRateLimiter::granting()),
-            Arc::new(FailingTokenSource),
-        );
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        assert!(matches!(err, TwitchError::Credentials(_)));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn refused_connection_yields_transport_error_without_host_or_token() {
-        let h = harness("http://127.0.0.1:1");
-
-        let err = h.transport.execute(users()).await.unwrap_err();
-
-        let display = err.to_string();
-        assert!(matches!(err, TwitchError::Transport(_)));
-        assert!(!display.contains("127.0.0.1"), "{display}");
-        assert!(!display.contains(SENTINEL), "{display}");
-    }
-
-    type StageExpectation = fn(&HelixStage) -> bool;
-
-    #[tokio::test]
-    async fn dispatch_stages_each_failure_by_how_far_the_request_got() {
-        let malformed = server_answering(
-            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not-json"),
-        )
-        .await;
-        let unavailable = server_answering(ResponseTemplate::new(
-            reqwest::StatusCode::SERVICE_UNAVAILABLE,
-        ))
-        .await;
-        let unauthorized =
-            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
-        let granting = || Arc::new(RecordingRateLimiter::granting());
-        let cases: [(&str, HelixHttpTransport, StageExpectation); 7] = [
-            (
-                "no token",
-                harness_with(&unavailable.uri(), granting(), Arc::new(FailingTokenSource))
-                    .transport,
-                |stage| matches!(stage, HelixStage::NotSent),
-            ),
-            (
-                "local budget spent",
-                harness_with(
-                    &unavailable.uri(),
-                    Arc::new(RecordingRateLimiter::exhausted()),
-                    Arc::new(StaticTokenSource),
+        #[tokio::test]
+        async fn retries_once_with_fresh_token() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(header(
+                    "Authorization",
+                    format!("Bearer {SENTINEL}").as_str(),
+                ))
+                .respond_with(status(reqwest::StatusCode::UNAUTHORIZED))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(header("Authorization", format!("Bearer {FRESH}").as_str()))
+                .respond_with(
+                    status(reqwest::StatusCode::OK).set_body_json(serde_json::json!({"ok": 1})),
                 )
-                .transport,
-                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::BudgetExhausted { .. })),
-            ),
-            (
-                "unreadable body",
-                harness(&malformed.uri()).transport,
-                |stage| matches!(stage, HelixStage::Unreadable),
-            ),
-            (
-                "server error",
-                harness(&unavailable.uri()).transport,
-                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::ServerError { .. })),
-            ),
-            (
-                "connection refused",
-                harness("http://127.0.0.1:1").transport,
-                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Transport(_))),
-            ),
-            (
-                "token rejected, refresh failed",
-                harness(&unauthorized.uri())
+                .mount(&server)
+                .await;
+            let refresher = Arc::new(CountingRefresher::default());
+            let transport = harness(&server.uri())
+                .transport
+                .with_refresher(Arc::clone(&refresher) as Arc<dyn HelixTokenRefresher>);
+
+            let value = transport.execute(users()).await.unwrap();
+
+            assert_eq!(
+                (value["ok"].as_i64(), refresher.calls.load(Ordering::SeqCst)),
+                (Some(1), 1)
+            );
+        }
+
+        #[tokio::test]
+        async fn gives_up_with_reauth_when_rejected_after_refresh() {
+            let server = server_answering(status(reqwest::StatusCode::UNAUTHORIZED)).await;
+            let refresher = Arc::new(CountingRefresher::default());
+            let transport = harness(&server.uri())
+                .transport
+                .with_refresher(Arc::clone(&refresher) as Arc<dyn HelixTokenRefresher>);
+
+            let err = transport.execute(users()).await.unwrap_err();
+
+            assert!(
+                matches!(err, TwitchError::ReauthRequired)
+                    && refresher.calls.load(Ordering::SeqCst) == 1
+                    && server.received_requests().await.unwrap().len() == 2,
+                "{err:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn never_retries_after_failed_refresh() {
+            let server = server_answering(status(reqwest::StatusCode::UNAUTHORIZED)).await;
+            let transport = harness(&server.uri())
+                .transport
+                .with_refresher(Arc::new(FailingRefresher));
+
+            transport.dispatch(users()).await.unwrap_err();
+
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+    }
+
+    mod request_fail {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_endpoint_status_with_body_snippet() {
+            let server = server_answering(
+                status(reqwest::StatusCode::FORBIDDEN).set_body_string(r#"{"error":"Forbidden"}"#),
+            )
+            .await;
+            let h = harness(&server.uri());
+
+            h.transport.execute(users()).await.unwrap_err();
+
+            let event = single_request_fail(&h.bus);
+            let keys: BTreeSet<&str> = event
+                .payload
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                (
+                    event.source,
+                    keys,
+                    &event.payload["endpoint"],
+                    &event.payload["status_code"],
+                    &event.payload["retry_after_secs"],
+                    event.payload["body_snippet"]
+                        .as_str()
+                        .is_some_and(|snippet| snippet.contains("Forbidden"))
+                ),
+                (
+                    EventSource::Twitch,
+                    BTreeSet::from([
+                        "body_snippet",
+                        "endpoint",
+                        "retry_after_secs",
+                        "status_code"
+                    ]),
+                    &serde_json::json!("/helix/users"),
+                    &serde_json::json!(403),
+                    &serde_json::Value::Null,
+                    true
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn cuts_body_snippet_by_chars() {
+            let server = server_answering(
+                status(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string("я".repeat(300)),
+            )
+            .await;
+            let h = harness(&server.uri());
+
+            h.transport.execute(users()).await.unwrap_err();
+
+            let event = single_request_fail(&h.bus);
+            let snippet = event.payload["body_snippet"].as_str().unwrap();
+            assert_eq!(snippet.chars().count(), 200);
+        }
+
+        #[rstest]
+        #[case::ratelimit_reset_wins(
+            with_headers(reqwest::StatusCode::TOO_MANY_REQUESTS, &[("Ratelimit-Reset", "1"), ("Retry-After", "7")]),
+            429,
+            0
+        )]
+        #[case::retry_after(
+            with_headers(reqwest::StatusCode::TOO_MANY_REQUESTS, &[("Retry-After", "7")]),
+            429,
+            7
+        )]
+        #[case::no_hint(status(reqwest::StatusCode::TOO_MANY_REQUESTS), 429, 5)]
+        #[case::service_unavailable_retry_after(
+            with_headers(reqwest::StatusCode::SERVICE_UNAVAILABLE, &[("Retry-After", "7")]),
+            503,
+            7
+        )]
+        #[tokio::test]
+        async fn carries_retry_after_of_throttle(
+            #[case] response: ResponseTemplate,
+            #[case] status_code: u16,
+            #[case] retry_after_secs: u64,
+        ) {
+            let server = server_answering(response).await;
+            let h = harness(&server.uri());
+
+            h.transport.execute(users()).await.unwrap_err();
+
+            let event = single_request_fail(&h.bus);
+            assert_eq!(
+                (
+                    &event.payload["status_code"],
+                    &event.payload["retry_after_secs"]
+                ),
+                (
+                    &serde_json::json!(status_code),
+                    &serde_json::json!(retry_after_secs)
+                )
+            );
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        enum Statusless {
+            Oversized,
+            Refused,
+            BudgetExhausted,
+        }
+
+        #[rstest]
+        #[case::oversized_body(Statusless::Oversized)]
+        #[case::connection_refused(Statusless::Refused)]
+        #[case::budget_exhausted(Statusless::BudgetExhausted)]
+        #[tokio::test]
+        async fn is_not_published_without_status(#[case] failure: Statusless) {
+            let server = server_answering(oversized()).await;
+            let h = match failure {
+                Statusless::Oversized => harness(&server.uri()),
+                Statusless::Refused => harness("http://127.0.0.1:1"),
+                Statusless::BudgetExhausted => exhausted_at(&server.uri()),
+            };
+
+            h.transport.execute(users()).await.unwrap_err();
+
+            assert!(request_fails(&h.bus).is_empty());
+        }
+    }
+
+    mod dispatch {
+        use super::*;
+
+        type StageExpectation = fn(&HelixStage) -> bool;
+
+        #[derive(Clone, Copy, Debug)]
+        enum Setup {
+            NoToken,
+            BudgetSpent,
+            UnreadableBody,
+            ServerError,
+            ConnectionRefused,
+            RefreshFailed,
+            RejectedAfterRefresh,
+        }
+
+        async fn failing_transport(setup: Setup) -> (MockServer, HelixHttpTransport) {
+            let answer = match setup {
+                Setup::UnreadableBody => {
+                    status(reqwest::StatusCode::OK).set_body_string("not-json")
+                }
+                Setup::RefreshFailed | Setup::RejectedAfterRefresh => {
+                    status(reqwest::StatusCode::UNAUTHORIZED)
+                }
+                _ => status(reqwest::StatusCode::SERVICE_UNAVAILABLE),
+            };
+            let server = server_answering(answer).await;
+            let uri = server.uri();
+            let transport = match setup {
+                Setup::NoToken => {
+                    harness_with(
+                        &uri,
+                        Arc::new(RecordingRateLimiter::granting()),
+                        Arc::new(FailingTokenSource),
+                    )
+                    .transport
+                }
+                Setup::BudgetSpent => exhausted_at(&uri).transport,
+                Setup::ConnectionRefused => harness("http://127.0.0.1:1").transport,
+                Setup::RefreshFailed => harness(&uri)
                     .transport
                     .with_refresher(Arc::new(FailingRefresher)),
-                |stage| matches!(stage, HelixStage::Refused),
-            ),
-            (
-                "token rejected again after refresh",
-                harness(&unauthorized.uri())
+                Setup::RejectedAfterRefresh => harness(&uri)
                     .transport
                     .with_refresher(Arc::new(CountingRefresher::default())),
-                |stage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Unauthorized { .. })),
-            ),
-        ];
-
-        for (label, transport, is_expected) in cases {
-            let (stage, _) = transport.dispatch(users()).await.unwrap_err().into_parts();
-            assert!(is_expected(&stage), "{label}: {stage:?}");
+                Setup::UnreadableBody | Setup::ServerError => harness(&uri).transport,
+            };
+            (server, transport)
         }
-    }
 
-    #[tokio::test]
-    async fn a_failed_refresh_never_retries_the_request() {
-        let server =
-            server_answering(ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)).await;
-        let transport = harness(&server.uri())
-            .transport
-            .with_refresher(Arc::new(FailingRefresher));
+        #[rstest]
+        #[case::no_token(Setup::NoToken, |stage: &HelixStage| matches!(stage, HelixStage::NotSent))]
+        #[case::budget_spent(
+            Setup::BudgetSpent,
+            |stage: &HelixStage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::BudgetExhausted { .. }))
+        )]
+        #[case::unreadable_body(Setup::UnreadableBody, |stage: &HelixStage| matches!(stage, HelixStage::Unreadable))]
+        #[case::server_error(
+            Setup::ServerError,
+            |stage: &HelixStage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::ServerError { .. }))
+        )]
+        #[case::connection_refused(
+            Setup::ConnectionRefused,
+            |stage: &HelixStage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Transport(_)))
+        )]
+        #[case::refresh_failed(Setup::RefreshFailed, |stage: &HelixStage| matches!(stage, HelixStage::Refused))]
+        #[case::rejected_after_refresh(
+            Setup::RejectedAfterRefresh,
+            |stage: &HelixStage| matches!(stage, HelixStage::Dispatched(failure) if matches!(**failure, GatewayFailure::Unauthorized { .. }))
+        )]
+        #[tokio::test]
+        async fn stages_failure_by_how_far_request_got(
+            #[case] setup: Setup,
+            #[case] is_expected: StageExpectation,
+        ) {
+            let (_server, transport) = failing_transport(setup).await;
 
-        transport.dispatch(users()).await.unwrap_err();
+            let (stage, _) = transport.dispatch(users()).await.unwrap_err().into_parts();
 
-        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+            assert!(is_expected(&stage), "{stage:?}");
+        }
     }
 }

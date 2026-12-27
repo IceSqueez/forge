@@ -388,10 +388,12 @@ impl LifecycleSnapshot {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+    use serde_json::{Value, json};
+
     use super::*;
     use crate::error::TwitchError;
     use crate::test_support::MockTransport;
-    use serde_json::{Value, json};
 
     const SELF_ID: &str = "1234";
 
@@ -404,339 +406,21 @@ mod tests {
         })
     }
 
-    #[test]
-    fn lifecycle_topics_move_the_poll_and_prediction_phases() {
-        let cases = [
-            (
-                "channel.poll.begin",
-                PollPhase::Active,
-                PredictionPhase::Unknown,
-            ),
-            (
-                "channel.poll.progress",
-                PollPhase::Active,
-                PredictionPhase::Unknown,
-            ),
-            (
-                "channel.poll.end",
-                PollPhase::Absent,
-                PredictionPhase::Unknown,
-            ),
-            (
-                "channel.prediction.begin",
-                PollPhase::Unknown,
-                PredictionPhase::Active,
-            ),
-            (
-                "channel.prediction.progress",
-                PollPhase::Unknown,
-                PredictionPhase::Active,
-            ),
-            (
-                "channel.prediction.lock",
-                PollPhase::Unknown,
-                PredictionPhase::Locked,
-            ),
-            (
-                "channel.prediction.end",
-                PollPhase::Unknown,
-                PredictionPhase::Absent,
-            ),
-            (
-                "channel.chat.message",
-                PollPhase::Unknown,
-                PredictionPhase::Unknown,
-            ),
-            (
-                "channel.shield_mode.begin",
-                PollPhase::Unknown,
-                PredictionPhase::Unknown,
-            ),
-        ];
-        for (topic, poll, prediction) in cases {
-            let lifecycle = TwitchLifecycle::new();
+    fn after(topics: &[&str]) -> TwitchLifecycle {
+        let lifecycle = TwitchLifecycle::new();
+        for topic in topics {
             lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-            let snapshot = lifecycle.snapshot();
-            assert_eq!(snapshot.poll, poll, "poll phase after {topic}");
-            assert_eq!(
-                snapshot.prediction, prediction,
-                "prediction phase after {topic}"
-            );
         }
+        lifecycle
     }
 
-    #[test]
-    fn prediction_progress_does_not_demote_a_locked_prediction() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.prediction.lock", &Value::Null, SELF_ID);
-
-        lifecycle.apply_notification("channel.prediction.progress", &Value::Null, SELF_ID);
-
-        assert_eq!(lifecycle.snapshot().prediction, PredictionPhase::Locked);
+    fn with_poll_and_locked_prediction() -> TwitchLifecycle {
+        after(&["channel.poll.begin", "channel.prediction.lock"])
     }
 
-    #[test]
-    fn a_started_raid_stays_pending_until_it_is_canceled() {
-        let lifecycle = TwitchLifecycle::new();
-        assert!(!lifecycle.snapshot().raid_pending);
-
-        lifecycle.raid_started();
-        assert!(lifecycle.snapshot().raid_pending);
-
-        lifecycle.raid_canceled();
-        assert!(!lifecycle.snapshot().raid_pending);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_started_raid_stops_being_pending_when_the_countdown_runs_out() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.raid_started();
-
-        tokio::time::advance(RAID_COUNTDOWN - Duration::from_millis(1)).await;
-        assert!(lifecycle.snapshot().raid_pending);
-
-        tokio::time::advance(Duration::from_millis(1)).await;
-        assert!(!lifecycle.snapshot().raid_pending);
-    }
-
-    #[test]
-    fn our_own_outgoing_raid_notification_clears_the_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.raid_started();
-
-        lifecycle.apply_notification(
-            "channel.raid",
-            &json!({ "from_broadcaster_user_id": SELF_ID }),
-            SELF_ID,
-        );
-
-        assert!(!lifecycle.snapshot().raid_pending);
-    }
-
-    #[test]
-    fn a_raid_notification_that_is_not_ours_leaves_the_pending_raid() {
-        let cases = [
-            (
-                "incoming raid from another channel",
-                json!({ "from_broadcaster_user_id": "9999" }),
-                SELF_ID,
-            ),
-            (
-                "payload without a from-broadcaster",
-                json!({ "to_broadcaster_user_id": SELF_ID }),
-                SELF_ID,
-            ),
-            (
-                "unresolved self id must not match a blank sender",
-                json!({ "from_broadcaster_user_id": "" }),
-                "",
-            ),
-        ];
-        for (case, event, self_id) in cases {
-            let lifecycle = TwitchLifecycle::new();
-            lifecycle.raid_started();
-
-            lifecycle.apply_notification("channel.raid", &event, self_id);
-
-            assert!(lifecycle.snapshot().raid_pending, "cleared for {case}");
-        }
-    }
-
-    #[test]
-    fn forgetting_phases_keeps_the_locally_recorded_pending_raid() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.poll.begin", &Value::Null, SELF_ID);
-        lifecycle.apply_notification("channel.prediction.lock", &Value::Null, SELF_ID);
-        lifecycle.raid_started();
-
-        lifecycle.forget_phases();
-
+    fn phases(lifecycle: &TwitchLifecycle) -> (PollPhase, PredictionPhase) {
         let snapshot = lifecycle.snapshot();
-        assert_eq!(snapshot.poll, PollPhase::Unknown);
-        assert_eq!(snapshot.prediction, PredictionPhase::Unknown);
-        assert!(
-            snapshot.raid_pending,
-            "a local countdown is not something the notification stream could have corrected"
-        );
-    }
-
-    #[tokio::test]
-    async fn seeding_queries_polls_and_predictions_scoped_to_the_broadcaster() {
-        let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
-        let lifecycle = TwitchLifecycle::new();
-
-        lifecycle.seed_from_helix(&transport, "4242").await;
-
-        assert_eq!(transport.call_count(), 2);
-        for (index, path) in [(0, "/helix/polls"), (1, "/helix/predictions")] {
-            let request = transport.request(index);
-            assert_eq!(request.method, HelixMethod::Get);
-            assert_eq!(request.path, path);
-            assert_eq!(
-                request.query,
-                vec![("broadcaster_id".to_owned(), "4242".to_owned())],
-                "{path} must be scoped to our own broadcaster"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn seeding_maps_helix_statuses_to_phases() {
-        let cases = [
-            (
-                rows(&["ACTIVE"]),
-                rows(&["ACTIVE"]),
-                PollPhase::Active,
-                PredictionPhase::Active,
-            ),
-            (
-                rows(&[]),
-                rows(&[]),
-                PollPhase::Absent,
-                PredictionPhase::Absent,
-            ),
-            (
-                rows(&["COMPLETED"]),
-                rows(&["RESOLVED", "LOCKED"]),
-                PollPhase::Absent,
-                PredictionPhase::Locked,
-            ),
-            (
-                rows(&["TERMINATED", "ACTIVE"]),
-                rows(&["LOCKED", "ACTIVE"]),
-                PollPhase::Active,
-                PredictionPhase::Active,
-            ),
-        ];
-        for (polls, predictions, poll_phase, prediction_phase) in cases {
-            let transport =
-                MockTransport::returning_sequence(vec![Ok(polls.clone()), Ok(predictions.clone())]);
-            let lifecycle = TwitchLifecycle::new();
-
-            lifecycle.seed_from_helix(&transport, SELF_ID).await;
-
-            let snapshot = lifecycle.snapshot();
-            assert_eq!(snapshot.poll, poll_phase, "polls {polls}");
-            assert_eq!(
-                snapshot.prediction, prediction_phase,
-                "predictions {predictions}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_failed_seed_leaves_the_known_phases_untouched() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.poll.begin", &Value::Null, SELF_ID);
-        lifecycle.apply_notification("channel.prediction.lock", &Value::Null, SELF_ID);
-        let transport = MockTransport::returning_sequence(vec![
-            Err(TwitchError::RateLimited),
-            Err(TwitchError::Http {
-                status: reqwest::StatusCode::UNAUTHORIZED.as_u16(),
-                body: "unauthorized".to_owned(),
-            }),
-        ]);
-
-        lifecycle.seed_from_helix(&transport, SELF_ID).await;
-
-        let snapshot = lifecycle.snapshot();
-        assert_eq!(snapshot.poll, PollPhase::Active);
-        assert_eq!(snapshot.prediction, PredictionPhase::Locked);
-    }
-
-    #[tokio::test]
-    async fn a_seed_body_without_a_readable_row_list_leaves_the_known_phases_untouched() {
-        let unreadable = [
-            json!({}),
-            json!({ "data": { "id": "abc", "status": "ACTIVE" } }),
-            json!({ "error": "Unauthorized", "status": 401 }),
-            Value::Null,
-        ];
-        for body in unreadable {
-            let lifecycle = TwitchLifecycle::new();
-            lifecycle.apply_notification("channel.poll.begin", &Value::Null, SELF_ID);
-            lifecycle.apply_notification("channel.prediction.lock", &Value::Null, SELF_ID);
-            let transport =
-                MockTransport::returning_sequence(vec![Ok(body.clone()), Ok(body.clone())]);
-
-            lifecycle.seed_from_helix(&transport, SELF_ID).await;
-
-            let snapshot = lifecycle.snapshot();
-            assert_eq!(snapshot.poll, PollPhase::Active, "poll for {body}");
-            assert_eq!(
-                snapshot.prediction,
-                PredictionPhase::Locked,
-                "prediction for {body}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_readable_but_empty_row_list_still_retires_a_known_phase() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.poll.begin", &Value::Null, SELF_ID);
-        lifecycle.apply_notification("channel.prediction.lock", &Value::Null, SELF_ID);
-        let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
-
-        lifecycle.seed_from_helix(&transport, SELF_ID).await;
-
-        let snapshot = lifecycle.snapshot();
-        assert_eq!(snapshot.poll, PollPhase::Absent);
-        assert_eq!(snapshot.prediction, PredictionPhase::Absent);
-    }
-
-    #[test]
-    fn snapshot_maps_phases_to_the_liveness_of_every_gated_action() {
-        use QuickActionLiveness::{Absent, Live, Unknown};
-
-        let cases = [
-            (
-                PollPhase::Unknown,
-                PredictionPhase::Unknown,
-                false,
-                [
-                    Unknown, Unknown, Unknown, Unknown, Unknown, Unknown, Unknown,
-                ],
-            ),
-            (
-                PollPhase::Active,
-                PredictionPhase::Active,
-                false,
-                [Live, Absent, Live, Live, Absent, Unknown, Unknown],
-            ),
-            (
-                PollPhase::Absent,
-                PredictionPhase::Locked,
-                true,
-                [Absent, Unknown, Absent, Live, Absent, Live, Absent],
-            ),
-            (
-                PollPhase::Absent,
-                PredictionPhase::Absent,
-                false,
-                [Absent, Unknown, Absent, Absent, Unknown, Unknown, Unknown],
-            ),
-        ];
-        for (poll, prediction, raid_pending, expected) in cases {
-            let snapshot = LifecycleSnapshot {
-                poll,
-                prediction,
-                raid_pending,
-            };
-            let actual = [
-                snapshot.poll_in_flight(),
-                snapshot.poll_slot_free(),
-                snapshot.prediction_lockable(),
-                snapshot.prediction_settleable(),
-                snapshot.prediction_slot_free(),
-                snapshot.raid_in_flight(),
-                snapshot.raid_slot_free(),
-            ];
-            assert_eq!(
-                actual, expected,
-                "{poll:?} / {prediction:?} / raid_pending={raid_pending}"
-            );
-        }
+        (snapshot.poll, snapshot.prediction)
     }
 
     fn revision_moved(revisions: &mut CollectionRevisions) -> bool {
@@ -748,368 +432,313 @@ mod tests {
         )
     }
 
-    #[test]
-    fn every_reward_lifecycle_topic_bumps_the_reward_revision() {
-        for topic in [
-            "channel.channel_points_custom_reward.add",
-            "channel.channel_points_custom_reward.update",
-            "channel.channel_points_custom_reward.remove",
-        ] {
-            let lifecycle = TwitchLifecycle::new();
-            let mut revisions = lifecycle.reward_revisions();
-
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-
-            assert!(revision_moved(&mut revisions), "{topic}");
-        }
-    }
-
-    #[test]
-    fn redemptions_and_other_topics_leave_the_reward_revision_alone() {
-        for topic in [
-            "channel.channel_points_custom_reward_redemption.add",
-            "channel.channel_points_custom_reward_redemption.update",
-            "channel.poll.begin",
-            "channel.chat.message",
-        ] {
-            let lifecycle = TwitchLifecycle::new();
-            let mut revisions = lifecycle.reward_revisions();
-
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-
-            assert!(!revision_moved(&mut revisions), "{topic}");
-        }
-    }
-
-    #[test]
-    fn every_topic_that_changes_a_pickable_item_bumps_the_live_item_revision() {
-        for topic in [
-            "channel.poll.begin",
-            "channel.poll.end",
-            "channel.prediction.begin",
-            "channel.prediction.lock",
-            "channel.prediction.end",
-            "channel.channel_points_custom_reward.add",
-            "channel.channel_points_custom_reward.update",
-            "channel.channel_points_custom_reward.remove",
-            "channel.channel_points_custom_reward_redemption.add",
-            "channel.channel_points_custom_reward_redemption.update",
-        ] {
-            let lifecycle = TwitchLifecycle::new();
-            let mut revisions = lifecycle.live_item_revisions();
-
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-
-            assert!(revision_moved(&mut revisions), "{topic}");
-        }
-    }
-
-    #[test]
-    fn progress_and_unrelated_topics_leave_the_live_item_revision_alone() {
-        for topic in [
-            "channel.poll.progress",
-            "channel.prediction.progress",
-            "channel.chat.message",
-            "channel.raid",
-        ] {
-            let lifecycle = TwitchLifecycle::new();
-            let mut revisions = lifecycle.live_item_revisions();
-
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-
-            assert!(!revision_moved(&mut revisions), "{topic}");
-        }
-    }
-
-    #[test]
-    fn forgetting_phases_bumps_the_live_item_revision() {
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.live_item_revisions();
-
-        lifecycle.forget_phases();
-
-        assert!(revision_moved(&mut revisions));
-    }
-
-    #[tokio::test]
-    async fn seeding_bumps_the_live_item_revision() {
-        let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.live_item_revisions();
-
-        lifecycle.seed_from_helix(&transport, SELF_ID).await;
-
-        assert!(revision_moved(&mut revisions));
-    }
-
     fn shield_row(is_active: Value) -> Value {
         json!({ "data": [{ "broadcaster_id": SELF_ID, "is_active": is_active }] })
     }
 
-    #[test]
-    fn shield_topics_move_the_shield_phase() {
-        let cases: [(&[&str], ShieldPhase); 4] = [
-            (&["channel.shield_mode.begin"], ShieldPhase::Active),
-            (&["channel.shield_mode.end"], ShieldPhase::Inactive),
-            (
-                &["channel.shield_mode.begin", "channel.shield_mode.end"],
-                ShieldPhase::Inactive,
-            ),
-            (
-                &["channel.poll.begin", "channel.chat.message"],
-                ShieldPhase::Unknown,
-            ),
-        ];
-        for (topics, expected) in cases {
+    fn bad_request() -> TwitchError {
+        TwitchError::Http {
+            status: reqwest::StatusCode::BAD_REQUEST.as_u16(),
+            body: "bad request".to_owned(),
+        }
+    }
+
+    fn connection_reset() -> TwitchError {
+        TwitchError::Transport("connection reset".to_owned())
+    }
+
+    mod apply_notification {
+        use super::*;
+
+        #[rstest]
+        #[case::poll_begin("channel.poll.begin", PollPhase::Active, PredictionPhase::Unknown)]
+        #[case::poll_progress("channel.poll.progress", PollPhase::Active, PredictionPhase::Unknown)]
+        #[case::poll_end("channel.poll.end", PollPhase::Absent, PredictionPhase::Unknown)]
+        #[case::prediction_begin(
+            "channel.prediction.begin",
+            PollPhase::Unknown,
+            PredictionPhase::Active
+        )]
+        #[case::prediction_progress(
+            "channel.prediction.progress",
+            PollPhase::Unknown,
+            PredictionPhase::Active
+        )]
+        #[case::prediction_lock(
+            "channel.prediction.lock",
+            PollPhase::Unknown,
+            PredictionPhase::Locked
+        )]
+        #[case::prediction_end(
+            "channel.prediction.end",
+            PollPhase::Unknown,
+            PredictionPhase::Absent
+        )]
+        #[case::chat_message("channel.chat.message", PollPhase::Unknown, PredictionPhase::Unknown)]
+        #[case::shield_begin(
+            "channel.shield_mode.begin",
+            PollPhase::Unknown,
+            PredictionPhase::Unknown
+        )]
+        fn moves_poll_and_prediction_phases(
+            #[case] topic: &str,
+            #[case] poll: PollPhase,
+            #[case] prediction: PredictionPhase,
+        ) {
+            assert_eq!(phases(&after(&[topic])), (poll, prediction));
+        }
+
+        #[test]
+        fn prediction_progress_keeps_locked_prediction() {
+            let lifecycle = after(&["channel.prediction.lock", "channel.prediction.progress"]);
+
+            assert_eq!(lifecycle.snapshot().prediction, PredictionPhase::Locked);
+        }
+    }
+
+    mod raid {
+        use super::*;
+
+        #[test]
+        fn starts_not_pending() {
+            assert!(!TwitchLifecycle::new().snapshot().raid_pending);
+        }
+
+        #[test]
+        fn stays_pending_after_start() {
             let lifecycle = TwitchLifecycle::new();
-            for topic in topics {
-                lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-            }
-            assert_eq!(lifecycle.shield_phase(), expected, "after {topics:?}");
+
+            lifecycle.raid_started();
+
+            assert!(lifecycle.snapshot().raid_pending);
+        }
+
+        #[test]
+        fn ends_pending_on_cancel() {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            lifecycle.raid_canceled();
+
+            assert!(!lifecycle.snapshot().raid_pending);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stays_pending_until_last_moment_of_countdown() {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            tokio::time::advance(RAID_COUNTDOWN - Duration::from_millis(1)).await;
+
+            assert!(lifecycle.snapshot().raid_pending);
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn ends_pending_when_countdown_runs_out() {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            tokio::time::advance(RAID_COUNTDOWN).await;
+
+            assert!(!lifecycle.snapshot().raid_pending);
+        }
+
+        #[test]
+        fn own_outgoing_notification_clears_pending() {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            lifecycle.apply_notification(
+                "channel.raid",
+                &json!({ "from_broadcaster_user_id": SELF_ID }),
+                SELF_ID,
+            );
+
+            assert!(!lifecycle.snapshot().raid_pending);
+        }
+
+        #[rstest]
+        #[case::incoming_from_other_channel(json!({ "from_broadcaster_user_id": "9999" }), SELF_ID)]
+        #[case::payload_without_sender(json!({ "to_broadcaster_user_id": SELF_ID }), SELF_ID)]
+        #[case::blank_sender_with_unresolved_self_id(json!({ "from_broadcaster_user_id": "" }), "")]
+        fn foreign_notification_keeps_pending(#[case] event: Value, #[case] self_id: &str) {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            lifecycle.apply_notification("channel.raid", &event, self_id);
+
+            assert!(lifecycle.snapshot().raid_pending);
         }
     }
 
-    #[test]
-    fn every_shield_transition_bumps_the_quick_action_revision() {
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.quick_action_revisions();
-        let mut moved = Vec::new();
+    mod forget_phases {
+        use super::*;
 
-        for topic in ["channel.shield_mode.begin", "channel.shield_mode.end"] {
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-            moved.push(revision_moved(&mut revisions));
+        #[test]
+        fn resets_poll_and_prediction_phases() {
+            let lifecycle = with_poll_and_locked_prediction();
+
+            lifecycle.forget_phases();
+
+            assert_eq!(
+                phases(&lifecycle),
+                (PollPhase::Unknown, PredictionPhase::Unknown)
+            );
         }
 
-        assert_eq!(moved, vec![true, true]);
+        #[test]
+        fn keeps_locally_recorded_pending_raid() {
+            let lifecycle = TwitchLifecycle::new();
+            lifecycle.raid_started();
+
+            lifecycle.forget_phases();
+
+            assert!(lifecycle.snapshot().raid_pending);
+        }
+
+        #[test]
+        fn resets_shield_phase() {
+            let lifecycle = after(&["channel.shield_mode.begin"]);
+
+            lifecycle.forget_phases();
+
+            assert_eq!(lifecycle.shield_phase(), ShieldPhase::Unknown);
+        }
+
+        #[test]
+        fn bumps_quick_action_revision() {
+            let lifecycle = after(&["channel.shield_mode.begin"]);
+            let mut revisions = lifecycle.quick_action_revisions();
+
+            lifecycle.forget_phases();
+
+            assert!(revision_moved(&mut revisions));
+        }
+
+        #[test]
+        fn bumps_live_item_revision() {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.live_item_revisions();
+
+            lifecycle.forget_phases();
+
+            assert!(revision_moved(&mut revisions));
+        }
     }
 
-    #[test]
-    fn a_repeated_shield_notification_leaves_the_quick_action_revision_alone() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.shield_mode.begin", &Value::Null, SELF_ID);
-        let mut revisions = lifecycle.quick_action_revisions();
+    mod seed {
+        use super::*;
 
-        lifecycle.apply_notification("channel.shield_mode.begin", &Value::Null, SELF_ID);
+        #[tokio::test]
+        async fn queries_polls_then_predictions_scoped_to_broadcaster() {
+            let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
+            let lifecycle = TwitchLifecycle::new();
 
-        assert!(!revision_moved(&mut revisions));
-    }
+            lifecycle.seed_from_helix(&transport, "4242").await;
 
-    #[test]
-    fn forgetting_phases_resets_the_shield_phase_and_bumps_the_quick_action_revision() {
-        let lifecycle = TwitchLifecycle::new();
-        lifecycle.apply_notification("channel.shield_mode.begin", &Value::Null, SELF_ID);
-        let mut revisions = lifecycle.quick_action_revisions();
-
-        lifecycle.forget_phases();
-
-        assert_eq!(
-            (lifecycle.shield_phase(), revision_moved(&mut revisions)),
-            (ShieldPhase::Unknown, true)
-        );
-    }
-
-    #[tokio::test]
-    async fn shield_seed_asks_for_our_own_channel_with_us_as_the_moderator() {
-        let transport = MockTransport::returning(Ok(shield_row(json!(false))));
-        let lifecycle = TwitchLifecycle::new();
-
-        lifecycle.seed_shield_from_helix(&transport, "4242").await;
-
-        assert_eq!(transport.call_count(), 1);
-        let request = transport.request(0);
-        assert_eq!(
-            (request.method, request.path, request.query),
-            (
-                HelixMethod::Get,
-                "/helix/moderation/shield_mode",
+            let scoped = vec![("broadcaster_id".to_owned(), "4242".to_owned())];
+            let requests: Vec<_> = (0..transport.call_count())
+                .map(|index| {
+                    let request = transport.request(index);
+                    (request.method, request.path, request.query)
+                })
+                .collect();
+            assert_eq!(
+                requests,
                 vec![
-                    ("broadcaster_id".to_owned(), "4242".to_owned()),
-                    ("moderator_id".to_owned(), "4242".to_owned()),
-                ],
-            )
-        );
-    }
+                    (HelixMethod::Get, "/helix/polls", scoped.clone()),
+                    (HelixMethod::Get, "/helix/predictions", scoped),
+                ]
+            );
+        }
 
-    #[tokio::test]
-    async fn shield_seed_maps_the_helix_answer_to_a_shield_phase() {
-        let forbidden = || TwitchError::Http {
-            status: reqwest::StatusCode::FORBIDDEN.as_u16(),
-            body: "Missing scope: moderator:read:shield_mode".to_owned(),
-        };
-        let cases: Vec<(&str, Result<Value, TwitchError>, ShieldPhase)> = vec![
-            ("active", Ok(shield_row(json!(true))), ShieldPhase::Active),
-            (
-                "inactive",
-                Ok(shield_row(json!(false))),
-                ShieldPhase::Inactive,
-            ),
-            (
-                "401 still rejected after the refresh",
-                Err(TwitchError::ReauthRequired),
-                ShieldPhase::Unauthorized,
-            ),
-            (
-                "403 missing scope",
-                Err(forbidden()),
-                ShieldPhase::Unauthorized,
-            ),
-            (
-                "other HTTP failure",
-                Err(TwitchError::Http {
-                    status: reqwest::StatusCode::BAD_REQUEST.as_u16(),
-                    body: "bad request".to_owned(),
-                }),
-                ShieldPhase::Unknown,
-            ),
-            (
-                "rate limited",
-                Err(TwitchError::RateLimited),
-                ShieldPhase::Unknown,
-            ),
-            (
-                "transport failure",
-                Err(TwitchError::Transport("connection reset".to_owned())),
-                ShieldPhase::Unknown,
-            ),
-            (
-                "empty row list",
-                Ok(json!({ "data": [] })),
-                ShieldPhase::Unknown,
-            ),
-            ("no data key", Ok(json!({})), ShieldPhase::Unknown),
-            ("empty body", Ok(Value::Null), ShieldPhase::Unknown),
-            (
-                "row without is_active",
-                Ok(json!({ "data": [{ "broadcaster_id": SELF_ID }] })),
-                ShieldPhase::Unknown,
-            ),
-            (
-                "is_active as a string",
-                Ok(shield_row(json!("true"))),
-                ShieldPhase::Unknown,
-            ),
-        ];
-        for (case, response, expected) in cases {
-            let transport = MockTransport::returning(response);
+        #[rstest]
+        #[case::active(rows(&["ACTIVE"]), rows(&["ACTIVE"]), PollPhase::Active, PredictionPhase::Active)]
+        #[case::empty(rows(&[]), rows(&[]), PollPhase::Absent, PredictionPhase::Absent)]
+        #[case::finished_and_locked(rows(&["COMPLETED"]), rows(&["RESOLVED", "LOCKED"]), PollPhase::Absent, PredictionPhase::Locked)]
+        #[case::any_active_row_wins(rows(&["TERMINATED", "ACTIVE"]), rows(&["LOCKED", "ACTIVE"]), PollPhase::Active, PredictionPhase::Active)]
+        #[tokio::test]
+        async fn maps_helix_statuses_to_phases(
+            #[case] polls: Value,
+            #[case] predictions: Value,
+            #[case] poll_phase: PollPhase,
+            #[case] prediction_phase: PredictionPhase,
+        ) {
+            let transport = MockTransport::returning_sequence(vec![Ok(polls), Ok(predictions)]);
             let lifecycle = TwitchLifecycle::new();
 
-            lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
+            lifecycle.seed_from_helix(&transport, SELF_ID).await;
 
-            assert_eq!(lifecycle.shield_phase(), expected, "{case}");
+            assert_eq!(phases(&lifecycle), (poll_phase, prediction_phase));
         }
-    }
 
-    #[tokio::test]
-    async fn a_shield_phase_learned_from_a_notification_survives_a_failed_or_unreadable_seed() {
-        let failures: Vec<(&str, Result<Value, TwitchError>)> = vec![
-            ("rate limited", Err(TwitchError::RateLimited)),
-            (
-                "transport failure",
-                Err(TwitchError::Transport("connection reset".to_owned())),
-            ),
-            (
-                "other HTTP failure",
-                Err(TwitchError::Http {
-                    status: reqwest::StatusCode::BAD_REQUEST.as_u16(),
-                    body: "bad request".to_owned(),
-                }),
-            ),
-            ("empty row list", Ok(json!({ "data": [] }))),
-            ("is_active as a string", Ok(shield_row(json!("true")))),
-        ];
-        for (case, response) in failures {
+        #[rstest]
+        #[case::failed_requests(
+            Err(TwitchError::RateLimited),
+            Err(TwitchError::Http {
+                status: reqwest::StatusCode::UNAUTHORIZED.as_u16(),
+                body: "unauthorized".to_owned(),
+            })
+        )]
+        #[case::empty_object(Ok(json!({})), Ok(json!({})))]
+        #[case::data_object_not_list(
+            Ok(json!({ "data": { "id": "abc", "status": "ACTIVE" } })),
+            Ok(json!({ "data": { "id": "abc", "status": "ACTIVE" } }))
+        )]
+        #[case::error_body(
+            Ok(json!({ "error": "Unauthorized", "status": 401 })),
+            Ok(json!({ "error": "Unauthorized", "status": 401 }))
+        )]
+        #[case::null_body(Ok(Value::Null), Ok(Value::Null))]
+        #[tokio::test]
+        async fn keeps_known_phases_without_readable_rows(
+            #[case] polls: Result<Value, TwitchError>,
+            #[case] predictions: Result<Value, TwitchError>,
+        ) {
+            let lifecycle = with_poll_and_locked_prediction();
+            let transport = MockTransport::returning_sequence(vec![polls, predictions]);
+
+            lifecycle.seed_from_helix(&transport, SELF_ID).await;
+
+            assert_eq!(
+                phases(&lifecycle),
+                (PollPhase::Active, PredictionPhase::Locked)
+            );
+        }
+
+        #[tokio::test]
+        async fn empty_row_list_retires_known_phase() {
+            let lifecycle = with_poll_and_locked_prediction();
+            let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
+
+            lifecycle.seed_from_helix(&transport, SELF_ID).await;
+
+            assert_eq!(
+                phases(&lifecycle),
+                (PollPhase::Absent, PredictionPhase::Absent)
+            );
+        }
+
+        #[tokio::test]
+        async fn bumps_live_item_revision() {
+            let transport = MockTransport::returning_sequence(vec![Ok(rows(&[])), Ok(rows(&[]))]);
             let lifecycle = TwitchLifecycle::new();
-            lifecycle.apply_notification("channel.shield_mode.begin", &Value::Null, SELF_ID);
-            let transport = MockTransport::returning(response);
+            let mut revisions = lifecycle.live_item_revisions();
 
-            lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
+            lifecycle.seed_from_helix(&transport, SELF_ID).await;
 
-            assert_eq!(lifecycle.shield_phase(), ShieldPhase::Active, "{case}");
+            assert!(revision_moved(&mut revisions));
         }
-    }
 
-    #[tokio::test]
-    async fn a_shield_seed_that_learns_the_phase_bumps_the_quick_action_revision() {
-        let transport = MockTransport::returning(Ok(shield_row(json!(true))));
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.quick_action_revisions();
-
-        lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
-
-        assert!(revision_moved(&mut revisions));
-    }
-
-    #[test]
-    fn a_liveness_change_bumps_the_quick_action_revision_and_a_repeat_does_not() {
-        let cases = [
-            ("channel.poll.begin", true),
-            ("channel.poll.progress", false),
-            ("channel.poll.end", true),
-            ("channel.prediction.begin", true),
-            ("channel.prediction.progress", false),
-            ("channel.prediction.lock", true),
-            ("channel.prediction.progress", false),
-            ("channel.prediction.end", true),
-            ("channel.chat.message", false),
-        ];
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.quick_action_revisions();
-
-        for (topic, bumps) in cases {
-            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
-            assert_eq!(revision_moved(&mut revisions), bumps, "{topic}");
-        }
-    }
-
-    #[test]
-    fn every_raid_transition_bumps_the_quick_action_revision() {
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.quick_action_revisions();
-        let ours = json!({ "from_broadcaster_user_id": SELF_ID });
-
-        lifecycle.raid_started();
-        let started = revision_moved(&mut revisions);
-        lifecycle.apply_notification("channel.raid", &ours, SELF_ID);
-        let landed = revision_moved(&mut revisions);
-        lifecycle.raid_started();
-        assert!(revision_moved(&mut revisions));
-        lifecycle.raid_canceled();
-        let canceled = revision_moved(&mut revisions);
-
-        assert_eq!((started, landed, canceled), (true, true, true));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_end_of_the_raid_countdown_bumps_the_quick_action_revision() {
-        let lifecycle = TwitchLifecycle::new();
-        let mut revisions = lifecycle.quick_action_revisions();
-        let started = tokio::time::Instant::now();
-        lifecycle.raid_started();
-        assert!(revision_moved(&mut revisions));
-
-        let wait = revisions.changed().await;
-
-        assert!(matches!(wait, forge_platform_core::RevisionWait::Changed));
-        assert_eq!(started.elapsed(), RAID_COUNTDOWN);
-    }
-
-    #[tokio::test]
-    async fn each_seeded_phase_bumps_the_quick_action_revision() {
-        let cases = [
-            (
-                vec![Ok(rows(&["ACTIVE"])), Err(TwitchError::RateLimited)],
-                true,
-            ),
-            (
-                vec![Err(TwitchError::RateLimited), Ok(rows(&["LOCKED"]))],
-                true,
-            ),
-            (
-                vec![Err(TwitchError::RateLimited), Err(TwitchError::RateLimited)],
-                false,
-            ),
-        ];
-        for (responses, bumps) in cases {
+        #[rstest]
+        #[case::poll_learned(vec![Ok(rows(&["ACTIVE"])), Err(TwitchError::RateLimited)], true)]
+        #[case::prediction_learned(vec![Err(TwitchError::RateLimited), Ok(rows(&["LOCKED"]))], true)]
+        #[case::nothing_learned(vec![Err(TwitchError::RateLimited), Err(TwitchError::RateLimited)], false)]
+        #[tokio::test]
+        async fn bumps_quick_action_revision_per_learned_phase(
+            #[case] responses: Vec<Result<Value, TwitchError>>,
+            #[case] bumps: bool,
+        ) {
             let transport = MockTransport::returning_sequence(responses);
             let lifecycle = TwitchLifecycle::new();
             let mut revisions = lifecycle.quick_action_revisions();
@@ -1117,6 +746,288 @@ mod tests {
             lifecycle.seed_from_helix(&transport, SELF_ID).await;
 
             assert_eq!(revision_moved(&mut revisions), bumps);
+        }
+    }
+
+    mod snapshot {
+        use super::*;
+        use QuickActionLiveness::{Absent, Live, Unknown};
+
+        #[rstest]
+        #[case::nothing_known(PollPhase::Unknown, PredictionPhase::Unknown, false, [Unknown, Unknown, Unknown, Unknown, Unknown, Unknown, Unknown])]
+        #[case::poll_and_prediction_active(PollPhase::Active, PredictionPhase::Active, false, [Live, Absent, Live, Live, Absent, Unknown, Unknown])]
+        #[case::locked_prediction_with_raid(PollPhase::Absent, PredictionPhase::Locked, true, [Absent, Unknown, Absent, Live, Absent, Live, Absent])]
+        #[case::nothing_running(PollPhase::Absent, PredictionPhase::Absent, false, [Absent, Unknown, Absent, Absent, Unknown, Unknown, Unknown])]
+        fn maps_phases_to_gated_action_liveness(
+            #[case] poll: PollPhase,
+            #[case] prediction: PredictionPhase,
+            #[case] raid_pending: bool,
+            #[case] expected: [QuickActionLiveness; 7],
+        ) {
+            let snapshot = LifecycleSnapshot {
+                poll,
+                prediction,
+                raid_pending,
+            };
+
+            let actual = [
+                snapshot.poll_in_flight(),
+                snapshot.poll_slot_free(),
+                snapshot.prediction_lockable(),
+                snapshot.prediction_settleable(),
+                snapshot.prediction_slot_free(),
+                snapshot.raid_in_flight(),
+                snapshot.raid_slot_free(),
+            ];
+            assert_eq!(actual, expected);
+        }
+    }
+
+    mod reward_revision {
+        use super::*;
+
+        #[rstest]
+        #[case::reward_added("channel.channel_points_custom_reward.add", true)]
+        #[case::reward_updated("channel.channel_points_custom_reward.update", true)]
+        #[case::reward_removed("channel.channel_points_custom_reward.remove", true)]
+        #[case::redemption_added("channel.channel_points_custom_reward_redemption.add", false)]
+        #[case::redemption_updated("channel.channel_points_custom_reward_redemption.update", false)]
+        #[case::poll_begin("channel.poll.begin", false)]
+        #[case::chat_message("channel.chat.message", false)]
+        fn moves_only_on_reward_topics(#[case] topic: &str, #[case] bumps: bool) {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.reward_revisions();
+
+            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+
+            assert_eq!(revision_moved(&mut revisions), bumps);
+        }
+    }
+
+    mod live_item_revision {
+        use super::*;
+
+        #[rstest]
+        #[case::poll_begin("channel.poll.begin", true)]
+        #[case::poll_end("channel.poll.end", true)]
+        #[case::prediction_begin("channel.prediction.begin", true)]
+        #[case::prediction_lock("channel.prediction.lock", true)]
+        #[case::prediction_end("channel.prediction.end", true)]
+        #[case::reward_added("channel.channel_points_custom_reward.add", true)]
+        #[case::reward_updated("channel.channel_points_custom_reward.update", true)]
+        #[case::reward_removed("channel.channel_points_custom_reward.remove", true)]
+        #[case::redemption_added("channel.channel_points_custom_reward_redemption.add", true)]
+        #[case::redemption_updated("channel.channel_points_custom_reward_redemption.update", true)]
+        #[case::poll_progress("channel.poll.progress", false)]
+        #[case::prediction_progress("channel.prediction.progress", false)]
+        #[case::chat_message("channel.chat.message", false)]
+        #[case::raid("channel.raid", false)]
+        fn moves_only_when_pickable_item_changes(#[case] topic: &str, #[case] bumps: bool) {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.live_item_revisions();
+
+            lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+
+            assert_eq!(revision_moved(&mut revisions), bumps);
+        }
+    }
+
+    mod shield {
+        use super::*;
+
+        #[rstest]
+        #[case::begin(&["channel.shield_mode.begin"], ShieldPhase::Active)]
+        #[case::end(&["channel.shield_mode.end"], ShieldPhase::Inactive)]
+        #[case::begin_then_end(&["channel.shield_mode.begin", "channel.shield_mode.end"], ShieldPhase::Inactive)]
+        #[case::unrelated_topics(&["channel.poll.begin", "channel.chat.message"], ShieldPhase::Unknown)]
+        fn phase_follows_shield_topics(#[case] topics: &[&str], #[case] expected: ShieldPhase) {
+            assert_eq!(after(topics).shield_phase(), expected);
+        }
+
+        #[test]
+        fn every_transition_bumps_quick_action_revision() {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.quick_action_revisions();
+            let mut moved = Vec::new();
+
+            for topic in ["channel.shield_mode.begin", "channel.shield_mode.end"] {
+                lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+                moved.push(revision_moved(&mut revisions));
+            }
+
+            assert_eq!(moved, vec![true, true]);
+        }
+
+        #[test]
+        fn repeated_notification_keeps_quick_action_revision() {
+            let lifecycle = after(&["channel.shield_mode.begin"]);
+            let mut revisions = lifecycle.quick_action_revisions();
+
+            lifecycle.apply_notification("channel.shield_mode.begin", &Value::Null, SELF_ID);
+
+            assert!(!revision_moved(&mut revisions));
+        }
+    }
+
+    mod shield_seed {
+        use super::*;
+
+        #[tokio::test]
+        async fn queries_own_channel_as_moderator() {
+            let transport = MockTransport::returning(Ok(shield_row(json!(false))));
+            let lifecycle = TwitchLifecycle::new();
+
+            lifecycle.seed_shield_from_helix(&transport, "4242").await;
+
+            let requests: Vec<_> = (0..transport.call_count())
+                .map(|index| {
+                    let request = transport.request(index);
+                    (request.method, request.path, request.query)
+                })
+                .collect();
+            assert_eq!(
+                requests,
+                vec![(
+                    HelixMethod::Get,
+                    "/helix/moderation/shield_mode",
+                    vec![
+                        ("broadcaster_id".to_owned(), "4242".to_owned()),
+                        ("moderator_id".to_owned(), "4242".to_owned()),
+                    ],
+                )]
+            );
+        }
+
+        #[rstest]
+        #[case::active(Ok(shield_row(json!(true))), ShieldPhase::Active)]
+        #[case::inactive(Ok(shield_row(json!(false))), ShieldPhase::Inactive)]
+        #[case::rejected_after_refresh(Err(TwitchError::ReauthRequired), ShieldPhase::Unauthorized)]
+        #[case::missing_scope(
+            Err(TwitchError::Http {
+                status: reqwest::StatusCode::FORBIDDEN.as_u16(),
+                body: "Missing scope: moderator:read:shield_mode".to_owned(),
+            }),
+            ShieldPhase::Unauthorized
+        )]
+        #[case::other_http_failure(Err(bad_request()), ShieldPhase::Unknown)]
+        #[case::rate_limited(Err(TwitchError::RateLimited), ShieldPhase::Unknown)]
+        #[case::transport_failure(Err(connection_reset()), ShieldPhase::Unknown)]
+        #[case::empty_row_list(Ok(json!({ "data": [] })), ShieldPhase::Unknown)]
+        #[case::no_data_key(Ok(json!({})), ShieldPhase::Unknown)]
+        #[case::empty_body(Ok(Value::Null), ShieldPhase::Unknown)]
+        #[case::row_without_is_active(Ok(json!({ "data": [{ "broadcaster_id": SELF_ID }] })), ShieldPhase::Unknown)]
+        #[case::is_active_as_string(Ok(shield_row(json!("true"))), ShieldPhase::Unknown)]
+        #[tokio::test]
+        async fn maps_helix_answer_to_phase(
+            #[case] response: Result<Value, TwitchError>,
+            #[case] expected: ShieldPhase,
+        ) {
+            let transport = MockTransport::returning(response);
+            let lifecycle = TwitchLifecycle::new();
+
+            lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
+
+            assert_eq!(lifecycle.shield_phase(), expected);
+        }
+
+        #[rstest]
+        #[case::rate_limited(Err(TwitchError::RateLimited))]
+        #[case::transport_failure(Err(connection_reset()))]
+        #[case::other_http_failure(Err(bad_request()))]
+        #[case::empty_row_list(Ok(json!({ "data": [] })))]
+        #[case::is_active_as_string(Ok(shield_row(json!("true"))))]
+        #[tokio::test]
+        async fn keeps_notified_phase_when_seed_is_unreadable(
+            #[case] response: Result<Value, TwitchError>,
+        ) {
+            let lifecycle = after(&["channel.shield_mode.begin"]);
+            let transport = MockTransport::returning(response);
+
+            lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
+
+            assert_eq!(lifecycle.shield_phase(), ShieldPhase::Active);
+        }
+
+        #[tokio::test]
+        async fn learned_phase_bumps_quick_action_revision() {
+            let transport = MockTransport::returning(Ok(shield_row(json!(true))));
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.quick_action_revisions();
+
+            lifecycle.seed_shield_from_helix(&transport, SELF_ID).await;
+
+            assert!(revision_moved(&mut revisions));
+        }
+    }
+
+    mod quick_action_revision {
+        use super::*;
+
+        #[test]
+        fn moves_only_on_liveness_change() {
+            let sequence = [
+                ("channel.poll.begin", true),
+                ("channel.poll.progress", false),
+                ("channel.poll.end", true),
+                ("channel.prediction.begin", true),
+                ("channel.prediction.progress", false),
+                ("channel.prediction.lock", true),
+                ("channel.prediction.progress", false),
+                ("channel.prediction.end", true),
+                ("channel.chat.message", false),
+            ];
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.quick_action_revisions();
+
+            let moved: Vec<_> = sequence
+                .iter()
+                .map(|(topic, _)| {
+                    lifecycle.apply_notification(topic, &Value::Null, SELF_ID);
+                    (*topic, revision_moved(&mut revisions))
+                })
+                .collect();
+
+            assert_eq!(moved, sequence.to_vec());
+        }
+
+        #[test]
+        fn moves_on_every_raid_transition() {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.quick_action_revisions();
+            let ours = json!({ "from_broadcaster_user_id": SELF_ID });
+
+            lifecycle.raid_started();
+            let started = revision_moved(&mut revisions);
+            lifecycle.apply_notification("channel.raid", &ours, SELF_ID);
+            let landed = revision_moved(&mut revisions);
+            lifecycle.raid_started();
+            let restarted = revision_moved(&mut revisions);
+            lifecycle.raid_canceled();
+            let canceled = revision_moved(&mut revisions);
+
+            assert_eq!(
+                (started, landed, restarted, canceled),
+                (true, true, true, true)
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn moves_at_end_of_raid_countdown() {
+            let lifecycle = TwitchLifecycle::new();
+            let mut revisions = lifecycle.quick_action_revisions();
+            let started = tokio::time::Instant::now();
+            lifecycle.raid_started();
+            assert!(revision_moved(&mut revisions));
+
+            let wait = revisions.changed().await;
+
+            assert_eq!(
+                (
+                    matches!(wait, forge_platform_core::RevisionWait::Changed),
+                    started.elapsed()
+                ),
+                (true, RAID_COUNTDOWN)
+            );
         }
     }
 }

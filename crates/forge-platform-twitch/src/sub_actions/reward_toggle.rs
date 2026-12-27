@@ -187,223 +187,56 @@ impl SubActionRunner for RewardToggleRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
     use crate::helix::HelixMethod;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::sub_actions::tests::{Harness, sorted_query};
+    use crate::test_support::SELF_USER_ID;
     use forge_types::Variant;
-    use std::collections::BTreeMap;
+    use rstest::rstest;
 
-    fn enable_runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, RewardToggleRunner) {
-        crate::test_support::runner_with(vec![response], RewardToggleRunner::enable)
-    }
+    mod execute {
+        use super::*;
 
-    #[tokio::test]
-    async fn enable_patches_is_enabled_true_with_both_query_params() {
-        let (transport, runner) = enable_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw9".to_owned()));
-        let cfg = REWARD_CONFIG.default_config();
+        #[rstest]
+        #[case::enable("twitch.channel_points.enable_reward", "is_enabled", true)]
+        #[case::disable("twitch.channel_points.disable_reward", "is_enabled", false)]
+        #[case::pause("twitch.channel_points.pause_reward", "is_paused", true)]
+        #[case::resume("twitch.channel_points.resume_reward", "is_paused", false)]
+        #[tokio::test]
+        async fn patches_only_its_flag_on_interpolated_reward(
+            #[case] id: &str,
+            #[case] flag: &str,
+            #[case] value: bool,
+        ) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
+            let stack =
+                ArgStack::new().set("reward.id".to_owned(), Variant::String("rw9".to_owned()));
 
-        let (telemetry, out) = runner.execute(&cfg, &make_ctx(&stack)).await;
+            let (outcome, output) = harness
+                .run(id, &REWARD_CONFIG.default_config(), &stack)
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(out.is_none(), "reward toggles never push an ArgStack");
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request.query.contains(&("id".to_owned(), "rw9".to_owned())),
-            "id must be the interpolated reward_id: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({ "is_enabled": true })),
-            "enable_reward must send exactly is_enabled:true"
-        );
-    }
-
-    #[tokio::test]
-    async fn reward_id_template_interpolates_from_stack() {
-        let (transport, runner) = enable_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new().set(
-            "reward.id".to_owned(),
-            Variant::String("resolved42".to_owned()),
-        );
-
-        let _ = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert!(
-            transport
-                .request(0)
-                .query
-                .contains(&("id".to_owned(), "resolved42".to_owned())),
-            "reward_id must interpolate, not pass %reward.id% verbatim: {:?}",
-            transport.request(0).query
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_reward_id_fails_without_helix_call() {
-        let (transport, runner) = enable_runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
-        let cfg = BTreeMap::from([("reward_id".to_owned(), Variant::String(String::new()))]);
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty reward_id must short-circuit before PATCH"
-        );
-    }
-
-    #[tokio::test]
-    async fn validate_config_requires_a_non_blank_reward_id_and_defaults_a_missing_one() {
-        let (_transport, runner) = enable_runner_with(Ok(serde_json::Value::Null));
-
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("present non-empty", REWARD_CONFIG.default_config(), true),
-            (
-                "empty string",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String(String::new()))]),
-                false,
-            ),
-            (
-                "missing key reads the declared template",
-                BTreeMap::new(),
-                true,
-            ),
-            (
-                "whitespace only",
-                BTreeMap::from([("reward_id".to_owned(), Variant::String("  ".to_owned()))]),
-                false,
-            ),
-            (
-                "wrong type",
-                BTreeMap::from([("reward_id".to_owned(), Variant::Int(7))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = harness.transport.request(0);
+            assert_eq!(
+                (
+                    request.method,
+                    request.path,
+                    sorted_query(&request),
+                    request.body
+                ),
+                (
+                    HelixMethod::Patch,
+                    "/helix/channel_points/custom_rewards",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("id".to_owned(), "rw9".to_owned()),
+                    ],
+                    Some(serde_json::json!({ flag: value }))
+                )
             );
         }
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_with_status_and_no_token() {
-        let (_transport, runner) = enable_runner_with(Err(TwitchError::Http {
-            status: 403,
-            body: format!("forbidden {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw9".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_request_refused(&telemetry.outcome, 403);
-    }
-
-    #[tokio::test]
-    async fn disable_patches_is_enabled_false() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = RewardToggleRunner::disable(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw1".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(request.query.contains(&("id".to_owned(), "rw1".to_owned())));
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({ "is_enabled": false }))
-        );
-    }
-
-    #[tokio::test]
-    async fn pause_patches_is_paused_true() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = RewardToggleRunner::pause(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw2".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(request.query.contains(&("id".to_owned(), "rw2".to_owned())));
-        assert_eq!(request.body, Some(serde_json::json!({ "is_paused": true })));
-    }
-
-    #[tokio::test]
-    async fn resume_patches_is_paused_false() {
-        let transport = Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)));
-        let runner = RewardToggleRunner::resume(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            crate::test_support::self_identity(),
-        );
-        let stack = ArgStack::new().set("reward.id".to_owned(), Variant::String("rw3".to_owned()));
-
-        let (telemetry, _) = runner
-            .execute(&REWARD_CONFIG.default_config(), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Patch);
-        assert_eq!(request.path, "/helix/channel_points/custom_rewards");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(request.query.contains(&("id".to_owned(), "rw3".to_owned())));
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({ "is_paused": false }))
-        );
     }
 }

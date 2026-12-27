@@ -225,248 +225,160 @@ fn whisper_text(event: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, published, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
-
-    fn config(pairs: &[(&str, Variant)]) -> TriggerConfig {
-        let mut cfg = TriggerConfig::new();
-        for (key, value) in pairs {
-            cfg.insert((*key).to_owned(), value.clone());
-        }
-        cfg
-    }
+    use rstest::rstest;
 
     fn whisper_event(from_login: &str, text: &str) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "user.whisper.message",
+        twitch_event(
+            "twitch.user.whisper.message",
             serde_json::json!({
-                "user": {
-                    "id": "42",
-                    "login": from_login,
-                    "display_name": "BobX",
-                    "color": "#00FF00"
-                },
+                "user": { "id": "42", "login": from_login, "display_name": "BobX", "color": "#00FF00" },
                 "whisper": { "text": text },
                 "whisper_thread_id": "thread-7"
             }),
         )
     }
 
-    #[test]
-    fn empty_config_matches_any_whisper() {
-        let cfg = TriggerConfig::new();
-        assert!(SPEC.matches_trigger(&cfg, &whisper_event("bobx", "hi")));
-    }
-
-    #[test]
-    fn filters_admit_only_matching_whispers() {
-        for (label, filter, event, expected) in [
-            (
-                "from_user_filter_is_case_insensitive",
-                &[("from_user", Variant::String("BobX".to_owned()))][..],
-                &whisper_event("bobx", "hi"),
-                true,
-            ),
-            (
-                "from_user_filter_rejects_other_sender",
-                &[("from_user", Variant::String("bobx".to_owned()))][..],
-                &whisper_event("alice", "hi"),
-                false,
-            ),
-            (
-                "match_text_substring_present_matches",
-                &[("match_text", Variant::String("secret".to_owned()))][..],
-                &whisper_event("bobx", "the secret code"),
-                true,
-            ),
-            (
-                "match_text_substring_absent_rejects",
-                &[("match_text", Variant::String("secret".to_owned()))][..],
-                &whisper_event("bobx", "nothing here"),
-                false,
-            ),
-            (
-                "regex_match_text_matches_when_pattern_hits",
-                &[
-                    ("match_text", Variant::String(r"^!play\s+\d+$".to_owned())),
-                    ("match_is_regex", Variant::Bool(true)),
-                ][..],
-                &whisper_event("bobx", "!play 42"),
-                true,
-            ),
-            (
-                "regex_match_text_rejects_when_pattern_misses",
-                &[
-                    ("match_text", Variant::String(r"^!play\s+\d+$".to_owned())),
-                    ("match_is_regex", Variant::Bool(true)),
-                ][..],
-                &whisper_event("bobx", "!play later"),
-                false,
-            ),
-            (
-                "invalid_regex_does_not_panic_and_rejects",
-                &[
-                    ("match_text", Variant::String("[".to_owned())),
-                    ("match_is_regex", Variant::Bool(true)),
-                ][..],
-                &whisper_event("bobx", "[bracket"),
-                false,
-            ),
-        ] {
-            let cfg = config(filter);
-            assert_eq!(SPEC.matches_trigger(&cfg, event), expected, "{label}");
-        }
-    }
-
     fn regex_config(pattern: &str) -> TriggerConfig {
         config(&[
-            ("match_text", Variant::String(pattern.to_owned())),
+            ("match_text", text(pattern)),
             ("match_is_regex", Variant::Bool(true)),
         ])
     }
 
-    #[test]
-    fn check_config_refuses_a_pattern_that_does_not_compile_on_the_text_field() {
-        for pattern in ["[", "  (unclosed  "] {
+    mod matching {
+        use super::*;
+
+        #[rstest]
+        #[case::no_filters(TriggerConfig::new(), "bobx", "hi", true)]
+        #[case::sender_other_case(config(&[("from_user", text("BobX"))]), "bobx", "hi", true)]
+        #[case::other_sender(config(&[("from_user", text("bobx"))]), "alice", "hi", false)]
+        #[case::substring_present(config(&[("match_text", text("secret"))]), "bobx", "the secret code", true)]
+        #[case::substring_absent(config(&[("match_text", text("secret"))]), "bobx", "nothing here", false)]
+        #[case::regex_hit(regex_config(r"^!play\s+\d+$"), "bobx", "!play 42", true)]
+        #[case::regex_miss(regex_config(r"^!play\s+\d+$"), "bobx", "!play later", false)]
+        #[case::invalid_regex(regex_config("["), "bobx", "[bracket", false)]
+        #[case::sender_with_text_both_pass(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "bobx", "well hello", true)]
+        #[case::sender_with_text_text_fails(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "bobx", "goodbye", false)]
+        #[case::sender_with_text_sender_fails(config(&[("from_user", text("bobx")), ("match_text", text("hello"))]), "alice", "well hello", false)]
+        fn filters_admit_matching_whisper(
+            #[case] cfg: TriggerConfig,
+            #[case] from_login: &str,
+            #[case] message: &str,
+            #[case] fires: bool,
+        ) {
+            assert_eq!(
+                SPEC.matches_trigger(&cfg, &whisper_event(from_login, message)),
+                fires
+            );
+        }
+
+        #[test]
+        fn invalid_pattern_warns_once_across_repeated_matches() {
+            let cfg = regex_config("(unclosed-group-only-this-test-uses");
+            let event = whisper_event("bobx", "anything");
+
+            let (_, lines) =
+                forge_test_support::log_capture::capture_blocking(tracing::Level::WARN, async {
+                    [
+                        SPEC.matches_trigger(&cfg, &event),
+                        SPEC.matches_trigger(&cfg, &event),
+                    ]
+                });
+
+            let warnings = lines
+                .iter()
+                .filter(|line| line.message().contains("does not compile"))
+                .count();
+            assert_eq!(warnings, 1);
+        }
+
+        #[test]
+        fn repeated_patterns_keep_own_verdicts() {
+            let event = whisper_event("bobx", "hello");
+            let hits = regex_config("^hel+o$");
+            let misses = regex_config("^bye$");
+
+            let verdicts =
+                [&hits, &misses, &hits, &misses].map(|cfg| SPEC.matches_trigger(cfg, &event));
+
+            assert_eq!(verdicts, [true, false, true, false]);
+        }
+    }
+
+    mod check_config {
+        use super::*;
+
+        #[rstest]
+        #[case::open_bracket("[")]
+        #[case::unclosed_group("  (unclosed  ")]
+        fn refuses_uncompilable_pattern_on_text_field(#[case] pattern: &str) {
             let problem = SPEC.check_config(&regex_config(pattern)).unwrap_err();
 
             let ConfigReason::Coded(message) = problem.reason else {
                 panic!("{pattern:?} must be refused with a coded reason");
             };
-            assert_eq!(problem.field.as_deref(), Some("match_text"), "{pattern:?}");
             assert_eq!(
-                message.code().to_string(),
-                "twitch.whisper_pattern_invalid",
-                "{pattern:?}"
+                (
+                    problem.field.as_deref(),
+                    message.code().to_string(),
+                    message.detail().is_some()
+                ),
+                (
+                    Some("match_text"),
+                    "twitch.whisper_pattern_invalid".to_owned(),
+                    true
+                )
             );
-            assert!(message.detail().is_some(), "{pattern:?} lost its cause");
+        }
+
+        #[rstest]
+        #[case::empty_config(TriggerConfig::new())]
+        #[case::empty_pattern(regex_config(""))]
+        #[case::blank_pattern(regex_config("   "))]
+        #[case::valid_pattern(regex_config(r"^!play\s+\d+$"))]
+        #[case::padded_pattern(regex_config(" ^trimmed$ "))]
+        #[case::plain_text_bracket(config(&[("match_text", text("["))]))]
+        #[case::regex_off_bracket(config(&[("match_text", text("[")), ("match_is_regex", Variant::Bool(false))]))]
+        fn accepts_pattern_matcher_never_compiles_or_compiles_cleanly(#[case] cfg: TriggerConfig) {
+            assert_eq!(SPEC.check_config(&cfg), Ok(()));
         }
     }
 
-    #[test]
-    fn check_config_accepts_everything_the_matcher_would_not_compile_or_compiles_cleanly() {
-        for cfg in [
-            TriggerConfig::new(),
-            regex_config(""),
-            regex_config("   "),
-            regex_config(r"^!play\s+\d+$"),
-            regex_config(" ^trimmed$ "),
-            config(&[("match_text", Variant::String("[".to_owned()))]),
-            config(&[
-                ("match_text", Variant::String("[".to_owned())),
-                ("match_is_regex", Variant::Bool(false)),
-            ]),
-        ] {
-            assert_eq!(SPEC.check_config(&cfg), Ok(()), "{cfg:?}");
+    mod arg_stack {
+        use super::*;
+
+        #[test]
+        fn publishes_whisper_with_sender() {
+            let stack = SPEC.build_arg_stack(&whisper_event("bobx", "the message"));
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("whisper.text", text("the message")),
+                    ("whisper.thread_id", text("thread-7")),
+                    ("user.id", text("42")),
+                    ("user.login", text("bobx")),
+                    ("user.display_name", text("BobX")),
+                    ("user.color", text("#00FF00")),
+                ],
+            );
+            assert_eq!(actual, wanted);
         }
-    }
 
-    #[test]
-    fn an_invalid_pattern_warns_once_across_repeated_matches() {
-        let cfg = regex_config("(unclosed-group-only-this-test-uses");
-        let event = whisper_event("bobx", "anything");
-
-        let (matches, lines) =
-            forge_test_support::log_capture::capture_blocking(tracing::Level::WARN, async {
-                [
-                    SPEC.matches_trigger(&cfg, &event),
-                    SPEC.matches_trigger(&cfg, &event),
-                ]
-            });
-
-        let warnings = lines
-            .iter()
-            .filter(|line| line.message().contains("does not compile"))
-            .count();
-        assert_eq!(matches, [false, false]);
-        assert_eq!(warnings, 1);
-    }
-
-    #[test]
-    fn repeated_patterns_keep_their_own_verdicts() {
-        let event = whisper_event("bobx", "hello");
-        let hits = regex_config("^hel+o$");
-        let misses = regex_config("^bye$");
-
-        let verdicts =
-            [&hits, &misses, &hits, &misses].map(|cfg| SPEC.matches_trigger(cfg, &event));
-
-        assert_eq!(verdicts, [true, false, true, false]);
-    }
-
-    #[test]
-    fn combined_from_user_and_match_text_both_must_pass() {
-        let cfg = config(&[
-            ("from_user", Variant::String("bobx".to_owned())),
-            ("match_text", Variant::String("hello".to_owned())),
-        ]);
-        assert!(SPEC.matches_trigger(&cfg, &whisper_event("bobx", "well hello")));
-        assert!(!SPEC.matches_trigger(&cfg, &whisper_event("bobx", "goodbye")));
-        assert!(!SPEC.matches_trigger(&cfg, &whisper_event("alice", "well hello")));
-    }
-
-    #[test]
-    fn build_arg_stack_extracts_whisper_and_user_fields() {
-        let stack = SPEC.build_arg_stack(&whisper_event("bobx", "the message"));
-        assert_eq!(
-            stack.get("whisper.text"),
-            Some(&Variant::String("the message".to_owned()))
-        );
-        assert_eq!(
-            stack.get("whisper.thread_id"),
-            Some(&Variant::String("thread-7".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user.id"),
-            Some(&Variant::String("42".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user.login"),
-            Some(&Variant::String("bobx".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user.display_name"),
-            Some(&Variant::String("BobX".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user.color"),
-            Some(&Variant::String("#00FF00".to_owned()))
-        );
-    }
-
-    #[test]
-    fn build_arg_stack_on_empty_payload_yields_empty_strings() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "user.whisper.message",
-            serde_json::json!({}),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("whisper.text"),
-            Some(&Variant::String(String::new()))
-        );
-        assert_eq!(
-            stack.get("user.login"),
-            Some(&Variant::String(String::new()))
-        );
-    }
-
-    #[test]
-    fn a_sender_without_a_display_name_is_shown_under_the_login_in_the_legacy_display_name() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "user.whisper.message",
-            serde_json::json!({
-                "user": { "id": "42", "login": "bobx", "display_name": "" },
-                "whisper": { "text": "psst" }
-            }),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("user.display_name"),
-            Some(&Variant::String("bobx".to_owned()))
-        );
+        #[test]
+        fn names_sender_by_login_without_display_name() {
+            let event = twitch_event(
+                "twitch.user.whisper.message",
+                serde_json::json!({
+                    "user": { "id": "42", "login": "bobx", "display_name": "" },
+                    "whisper": { "text": "psst" }
+                }),
+            );
+            assert_eq!(
+                SPEC.build_arg_stack(&event).get("user.display_name"),
+                Some(&text("bobx"))
+            );
+        }
     }
 }

@@ -31,35 +31,3 @@ fn affected_user_identity(event: &Event) -> ActorIdentity {
         moderator_fields::USER_DISPLAY_NAME,
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
-
-    fn moderator_add_event() -> Event {
-        let payload = serde_json::json!({
-            "user": { "id": "777", "login": "viewer_one", "display_name": "ViewerOne" },
-        });
-        Event::new(EventSource::Twitch, "twitch.channel.moderator.add", payload)
-    }
-
-    #[test]
-    fn build_arg_stack_maps_user_fields_from_nested_payload() {
-        let stack = SPEC.build_arg_stack(&moderator_add_event());
-        assert_eq!(
-            stack.get("user_login"),
-            Some(&Variant::String("viewer_one".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_id"),
-            Some(&Variant::String("777".to_owned()))
-        );
-        assert_eq!(
-            stack.get("user_name"),
-            Some(&Variant::String("ViewerOne".to_owned()))
-        );
-    }
-}

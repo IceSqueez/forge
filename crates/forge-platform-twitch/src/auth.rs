@@ -492,276 +492,6 @@ mod tests {
         String::from_utf8_lossy(&reqs[0].body).into_owned()
     }
 
-    #[tokio::test]
-    async fn start_requests_scopes_and_parses_device_code_response() {
-        let server = MockServer::start().await;
-        mount_device(&server, 1800, 5).await;
-        let mut flow = flow_at(&server);
-
-        let info = flow.start().await.unwrap();
-
-        assert_eq!(info.user_code, "WXYZ-1234");
-        assert_eq!(info.verification_uri, "https://www.twitch.tv/activate");
-        let remaining = info.expires_at.duration_since(SystemTime::now()).unwrap();
-        assert!(
-            remaining > Duration::from_secs(1700) && remaining <= Duration::from_secs(1800),
-            "expires_at must reflect expires_in, got {remaining:?}",
-        );
-
-        let body = first_body(&server).await;
-        assert!(body.contains("client_id=test_client"), "{body}");
-        assert!(body.contains("scopes="), "{body}");
-    }
-
-    #[rstest::rstest]
-    #[case::advertised(7, Duration::from_secs(7))]
-    #[case::zero_clamped_to_minimum(0, Duration::from_secs(MIN_POLL_INTERVAL_SECS))]
-    #[tokio::test]
-    async fn start_paces_polls_at_advertised_interval(
-        #[case] advertised_secs: u64,
-        #[case] expected: Duration,
-    ) {
-        let server = MockServer::start().await;
-        mount_device(&server, 1800, advertised_secs).await;
-
-        let info = flow_at(&server).start().await.unwrap();
-
-        assert_eq!(info.poll_cadence.current(), expected);
-    }
-
-    #[tokio::test]
-    async fn start_maps_non_200_device_response_to_http_error() {
-        let server = MockServer::start().await;
-        mount(
-            &server,
-            "/device",
-            ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST).set_body_string("bad client"),
-        )
-        .await;
-
-        let err = flow_at(&server).start().await.unwrap_err();
-
-        assert!(matches!(err, PlatformError::Http { status: 400, .. }));
-    }
-
-    #[tokio::test]
-    async fn wait_before_start_reports_auth_error() {
-        let mut flow = TwitchAuthFlow::new(
-            crate::test_support::unreachable_oauth_client(CLIENT),
-            crate::test_support::unreachable_helix_gateway(),
-            TwitchAuthFlowConfig::default(),
-        );
-
-        let err = flow
-            .wait_for_authorization(CancellationToken::new())
-            .await
-            .unwrap_err();
-
-        assert!(matches!(err, PlatformError::Auth { .. }));
-    }
-
-    #[tokio::test]
-    async fn wait_cancelled_before_first_poll_returns_promptly_without_polling() {
-        let server = MockServer::start().await;
-        mount_device(&server, 3600, 5).await;
-        mount(
-            &server,
-            "/token",
-            ResponseTemplate::new(reqwest::StatusCode::OK),
-        )
-        .await;
-        let mut flow = flow_at(&server);
-        flow.start().await.unwrap();
-
-        let cancel = CancellationToken::new();
-        cancel.cancel();
-        let err = flow.wait_for_authorization(cancel).await.unwrap_err();
-
-        assert!(
-            matches!(
-                err,
-                PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled)
-            ),
-            "{err:?}"
-        );
-        let polled = server
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .any(|request| request.url.path() == "/token");
-        assert!(!polled, "cancellation must abort before any token poll");
-    }
-
-    #[tokio::test]
-    async fn wait_polls_again_after_authorization_pending_until_terminal() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/token"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST)
-                    .set_body_json(serde_json::json!({ "message": "authorization_pending" })),
-            )
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        mount(
-            &server,
-            "/token",
-            ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST)
-                .set_body_json(serde_json::json!({ "message": "access_denied" })),
-        )
-        .await;
-        let mut flow = armed(flow_at(&server));
-
-        let err = flow
-            .wait_for_authorization(CancellationToken::new())
-            .await
-            .unwrap_err();
-
-        assert!(
-            matches!(err, PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied)),
-            "{err:?}"
-        );
-        assert_eq!(
-            server.received_requests().await.unwrap().len(),
-            2,
-            "loop must poll again after authorization_pending",
-        );
-    }
-
-    #[tokio::test]
-    async fn finish_identifies_the_validated_user_through_the_helix_users_lookup() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/validate"))
-            .and(header("Authorization", format!("OAuth {ACCESS}")))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(validate_body(CLIENT, None)),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(HELIX_USERS_PATH))
-            .and(query_param("id", USER_ID))
-            .and(header("Client-Id", CLIENT))
-            .and(header("Authorization", format!("Bearer {ACCESS}")))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(users_body()),
-            )
-            .mount(&server)
-            .await;
-
-        let bundle = finish_against(&server, grant(None)).await.unwrap();
-
-        assert_eq!(
-            (
-                bundle.user_info.id.as_str(),
-                bundle.user_info.login.as_str(),
-            ),
-            (USER_ID, "streamer")
-        );
-    }
-
-    #[tokio::test]
-    async fn finish_failure_reason_names_the_step_that_failed() {
-        let ok_validate = || {
-            ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(validate_body(CLIENT, None))
-        };
-        let ok_users =
-            || ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(users_body());
-        let cases = [
-            (
-                ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED)
-                    .set_body_string("invalid access token"),
-                ok_users(),
-                "token validate failed: HTTP 401",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-                ok_users(),
-                "token validate failed: malformed response",
-            ),
-            (
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(validate_body("other_client", None)),
-                ok_users(),
-                "token client_id does not match configured client_id",
-            ),
-            (
-                ok_validate(),
-                ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
-                    .set_body_string(format!("Bearer {ACCESS} rejected")),
-                "helix get_user failed: HTTP 500",
-            ),
-            (
-                ok_validate(),
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
-                "helix get_user failed: malformed response",
-            ),
-            (
-                ok_validate(),
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(serde_json::json!({ "data": [] })),
-                "helix returned empty user list",
-            ),
-        ];
-
-        for (validate, users, expected) in cases {
-            let server = sign_in_server(validate, users).await;
-
-            let Err(PlatformError::Auth { reason }) = finish_against(&server, grant(None)).await
-            else {
-                panic!("{expected}: finishing must fail with an Auth error");
-            };
-
-            assert!(reason.starts_with(expected), "{expected}: got {reason}");
-            assert!(
-                !reason.contains(ACCESS),
-                "{expected}: token leaked into {reason}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn finish_expiry_prefers_the_grant_lifetime_then_the_validated_one() {
-        const GRANT_SECS: u64 = 3600;
-        const VALIDATE_SECS: u64 = 7200;
-        let cases = [
-            (Some(GRANT_SECS), Some(VALIDATE_SECS), Some(GRANT_SECS)),
-            (Some(0), Some(VALIDATE_SECS), Some(VALIDATE_SECS)),
-            (None, Some(VALIDATE_SECS), Some(VALIDATE_SECS)),
-            (Some(0), Some(0), None),
-            (None, None, None),
-        ];
-
-        for (granted, validated, expected) in cases {
-            let server = sign_in_server(
-                ResponseTemplate::new(reqwest::StatusCode::OK)
-                    .set_body_json(validate_body(CLIENT, validated)),
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(users_body()),
-            )
-            .await;
-            let before = SystemTime::now();
-
-            let bundle = finish_against(&server, grant(granted)).await.unwrap();
-
-            let lifetime = bundle
-                .expires_at
-                .map(|at| at.duration_since(before).unwrap().as_secs());
-            assert!(
-                match (lifetime, expected) {
-                    (Some(got), Some(want)) => got == want || got == want + 1,
-                    (None, None) => true,
-                    _ => false,
-                },
-                "grant {granted:?} validate {validated:?}: lifetime {lifetime:?}, want {expected:?}"
-            );
-        }
-    }
-
     struct HeldAnswer(Arc<Notify>);
 
     impl Respond for HeldAnswer {
@@ -776,89 +506,6 @@ mod tests {
         TokenPoll,
         Validate,
         HelixUsers,
-    }
-
-    #[tokio::test]
-    async fn cancelling_aborts_the_in_flight_sign_in_call_without_publishing_a_failure() {
-        for stage in [
-            InFlight::TokenPoll,
-            InFlight::Validate,
-            InFlight::HelixUsers,
-        ] {
-            let server = MockServer::start().await;
-            let reached = Arc::new(Notify::new());
-            let held = || HeldAnswer(Arc::clone(&reached));
-            let token =
-                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
-                    "access_token": ACCESS,
-                    "expires_in": 3600,
-                }));
-            let validate = ResponseTemplate::new(reqwest::StatusCode::OK)
-                .set_body_json(validate_body(CLIENT, None));
-            match stage {
-                InFlight::TokenPoll => mount(&server, "/token", held()).await,
-                InFlight::Validate => {
-                    mount(&server, "/token", token).await;
-                    mount(&server, "/validate", held()).await;
-                }
-                InFlight::HelixUsers => {
-                    mount(&server, "/token", token).await;
-                    mount(&server, "/validate", validate).await;
-                    mount(&server, HELIX_USERS_PATH, held()).await;
-                }
-            }
-            let bus = Arc::new(RecordingBus::default());
-            let helix = crate::helix_gateway::helix_gateway(
-                &endpoints_with(&[(crate::endpoint_surfaces::TWITCH_API, server.uri().as_str())]),
-                Arc::new(forge_net::TokenBucketRateLimiter::new(
-                    crate::config::HELIX_BUDGET_CAPACITY,
-                    crate::config::HELIX_BUDGET_WINDOW,
-                )),
-                Arc::clone(&bus) as Arc<dyn EventPublisher>,
-            )
-            .unwrap();
-            let mut flow = armed(TwitchAuthFlow::new(
-                oauth_client_at(&server.uri(), CLIENT),
-                helix,
-                TwitchAuthFlowConfig::default(),
-            ));
-            let cancel = CancellationToken::new();
-
-            let (outcome, ()) = tokio::join!(flow.wait_for_authorization(cancel.clone()), async {
-                reached.notified().await;
-                cancel.cancel();
-            });
-
-            assert!(
-                matches!(
-                    outcome,
-                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
-                ),
-                "{stage:?}: a cancelled sign-in must stay a typed cancellation: {:?}",
-                outcome.as_ref().err()
-            );
-            assert!(
-                bus.of_kind("request.fail").is_empty(),
-                "{stage:?}: a cancelled call must not publish a failure"
-            );
-        }
-    }
-
-    #[test]
-    fn resolve_client_id_prefers_runtime_then_compile_ignoring_empties() {
-        for (runtime, compile, expected) in [
-            (Some("runtime_id"), Some("compile_id"), Some("runtime_id")),
-            (None, Some("compile_id"), Some("compile_id")),
-            (Some(""), Some("compile_id"), Some("compile_id")),
-            (None, Some(""), None),
-            (None, None, None),
-        ] {
-            assert_eq!(
-                resolve_client_id(runtime, compile),
-                expected.map(str::to_owned),
-                "runtime={runtime:?} compile={compile:?}",
-            );
-        }
     }
 
     const POLL_INTERVAL: Duration = Duration::from_millis(150);
@@ -1017,211 +664,621 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_throttled_poll_waits_the_longer_of_the_retry_hint_and_the_poll_interval() {
-        const HINT: Duration = Duration::from_secs(1);
-        let mut rig = PollRig::start(
-            vec![throttled(HINT.as_secs()), throttled(0)],
-            poll_answer("authorization_pending"),
-            forge_net::test_support::RecordingRateLimiter::granting(),
-            timing(POLL_INTERVAL, LIFETIME),
-        )
-        .await;
+    mod device_start {
+        use super::*;
 
-        let first = rig.next_poll().await;
-        let after_longer_hint = rig.next_poll().await;
-        let after_shorter_hint = rig.next_poll().await;
+        #[tokio::test]
+        async fn parses_device_code_response() {
+            let server = MockServer::start().await;
+            mount_device(&server, 1800, 5).await;
 
-        assert_eq!(
-            (
-                first.duration_since(rig.started) >= POLL_INTERVAL,
-                after_longer_hint.duration_since(first) >= HINT,
-                after_shorter_hint.duration_since(after_longer_hint) >= POLL_INTERVAL,
-            ),
-            (true, true, true)
-        );
-        assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
+            let info = flow_at(&server).start().await.unwrap();
+
+            let remaining = info.expires_at.duration_since(SystemTime::now()).unwrap();
+            assert_eq!(
+                (
+                    info.user_code.as_str(),
+                    info.verification_uri.as_str(),
+                    remaining > Duration::from_secs(1700) && remaining <= Duration::from_secs(1800),
+                ),
+                ("WXYZ-1234", "https://www.twitch.tv/activate", true)
+            );
+        }
+
+        #[rstest::rstest]
+        #[case::client_id("client_id=test_client")]
+        #[case::scopes("scopes=")]
+        #[tokio::test]
+        async fn posts_form_field(#[case] field: &str) {
+            let server = MockServer::start().await;
+            mount_device(&server, 1800, 5).await;
+
+            flow_at(&server).start().await.unwrap();
+
+            let body = first_body(&server).await;
+            assert!(body.contains(field), "{body}");
+        }
+
+        #[rstest::rstest]
+        #[case::advertised(7, Duration::from_secs(7))]
+        #[case::zero_clamped_to_minimum(0, Duration::from_secs(MIN_POLL_INTERVAL_SECS))]
+        #[tokio::test]
+        async fn paces_polls_at_advertised_interval(
+            #[case] advertised_secs: u64,
+            #[case] expected: Duration,
+        ) {
+            let server = MockServer::start().await;
+            mount_device(&server, 1800, advertised_secs).await;
+
+            let info = flow_at(&server).start().await.unwrap();
+
+            assert_eq!(info.poll_cadence.current(), expected);
+        }
+
+        #[tokio::test]
+        async fn returns_http_error_when_device_endpoint_rejects() {
+            let server = MockServer::start().await;
+            mount(
+                &server,
+                "/device",
+                ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST)
+                    .set_body_string("bad client"),
+            )
+            .await;
+
+            let err = flow_at(&server).start().await.unwrap_err();
+
+            assert!(matches!(err, PlatformError::Http { status: 400, .. }));
+        }
+
+        #[tokio::test]
+        async fn rejects_lifetime_past_clock_range() {
+            let server = MockServer::start().await;
+            mount_device(&server, u64::MAX, 5).await;
+            let mut flow = flow_at(&server);
+
+            let Err(PlatformError::MalformedResponse { reason }) = flow.start().await else {
+                panic!("an out-of-range device lifetime must be a malformed response");
+            };
+
+            assert_eq!(reason, DEVICE_LIFETIME_OUT_OF_RANGE_REASON);
+            assert!(flow.pending.is_none());
+        }
     }
 
-    #[tokio::test]
-    async fn only_slow_down_raises_the_poll_interval() {
-        let mut rig = PollRig::start(
-            vec![throttled(0), poll_answer("authorization_pending")],
-            poll_answer("slow_down"),
-            forge_net::test_support::RecordingRateLimiter::granting(),
-            DeviceTiming {
-                slow_down_increment: UNREACHABLE_INCREMENT,
-                ..timing(FAST_POLL_INTERVAL, LIFETIME)
-            },
-        )
-        .await;
+    mod wait {
+        use super::*;
 
-        for _ in 0..3 {
+        #[tokio::test]
+        async fn reports_auth_error_before_start() {
+            let mut flow = TwitchAuthFlow::new(
+                crate::test_support::unreachable_oauth_client(CLIENT),
+                crate::test_support::unreachable_helix_gateway(),
+                TwitchAuthFlowConfig::default(),
+            );
+
+            let err = flow
+                .wait_for_authorization(CancellationToken::new())
+                .await
+                .unwrap_err();
+
+            assert!(matches!(err, PlatformError::Auth { .. }));
+        }
+
+        #[tokio::test]
+        async fn ends_cancelled_without_polling_when_cancelled_before_first_poll() {
+            let server = MockServer::start().await;
+            mount_device(&server, 3600, 5).await;
+            mount(
+                &server,
+                "/token",
+                ResponseTemplate::new(reqwest::StatusCode::OK),
+            )
+            .await;
+            let mut flow = flow_at(&server);
+            flow.start().await.unwrap();
+
+            let cancel = CancellationToken::new();
+            cancel.cancel();
+            let err = flow.wait_for_authorization(cancel).await.unwrap_err();
+
+            assert!(
+                matches!(
+                    err,
+                    PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled)
+                ),
+                "{err:?}"
+            );
+            let polled = server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .any(|request| request.url.path() == "/token");
+            assert!(!polled, "cancellation must abort before any token poll");
+        }
+
+        #[tokio::test]
+        async fn polls_again_after_authorization_pending() {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/token"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST)
+                        .set_body_json(serde_json::json!({ "message": "authorization_pending" })),
+                )
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            mount(
+                &server,
+                "/token",
+                ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST)
+                    .set_body_json(serde_json::json!({ "message": "access_denied" })),
+            )
+            .await;
+            let mut flow = armed(flow_at(&server));
+
+            let err = flow
+                .wait_for_authorization(CancellationToken::new())
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(err, PlatformError::DeviceAuthEnded(DeviceAuthEnd::Denied)),
+                "{err:?}"
+            );
+            assert_eq!(
+                server.received_requests().await.unwrap().len(),
+                2,
+                "loop must poll again after authorization_pending",
+            );
+        }
+
+        #[tokio::test]
+        async fn ends_expired_without_polling_when_code_already_expired() {
+            let server = MockServer::start().await;
+            mount(&server, "/token", poll_answer("authorization_pending")).await;
+            let mut flow = armed(flow_at(&server));
+            flow.pending.as_mut().unwrap().deadline = tokio::time::Instant::now();
+
+            let outcome = flow.wait_for_authorization(CancellationToken::new()).await;
+
+            assert!(
+                matches!(
+                    outcome,
+                    Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired))
+                ),
+                "{:?}",
+                outcome.as_ref().err()
+            );
+            assert!(server.received_requests().await.unwrap().is_empty());
+        }
+    }
+
+    mod finish {
+        use super::*;
+
+        fn ok_validate() -> ResponseTemplate {
+            ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(validate_body(CLIENT, None))
+        }
+
+        fn ok_users() -> ResponseTemplate {
+            ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(users_body())
+        }
+
+        async fn failure_reason(validate: ResponseTemplate, users: ResponseTemplate) -> String {
+            let server = sign_in_server(validate, users).await;
+            let Err(PlatformError::Auth { reason }) = finish_against(&server, grant(None)).await
+            else {
+                panic!("finishing must fail with an Auth error");
+            };
+            reason
+        }
+
+        #[rstest::rstest]
+        #[case::validate_unauthorized(
+    ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED).set_body_string("invalid access token"),
+    ok_users(),
+    "token validate failed: HTTP 401"
+)]
+        #[case::validate_malformed(
+    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
+    ok_users(),
+    "token validate failed: malformed response"
+)]
+        #[case::client_id_mismatch(
+    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(validate_body("other_client", None)),
+    ok_users(),
+    "token client_id does not match configured client_id"
+)]
+        #[case::users_server_error(
+            ok_validate(),
+            ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
+            "helix get_user failed: HTTP 500"
+        )]
+        #[case::users_malformed(
+    ok_validate(),
+    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_string("not json"),
+    "helix get_user failed: malformed response"
+)]
+        #[case::users_empty(
+    ok_validate(),
+    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({ "data": [] })),
+    "helix returned empty user list"
+)]
+        #[tokio::test]
+        async fn failure_reason_names_failed_step(
+            #[case] validate: ResponseTemplate,
+            #[case] users: ResponseTemplate,
+            #[case] expected: &str,
+        ) {
+            let reason = failure_reason(validate, users).await;
+
+            assert!(reason.starts_with(expected), "got {reason}");
+        }
+
+        #[rstest::rstest]
+        #[case::validate_echo(
+    ResponseTemplate::new(reqwest::StatusCode::UNAUTHORIZED).set_body_string(format!("OAuth {ACCESS} invalid")),
+    ok_users()
+)]
+        #[case::users_echo(
+    ok_validate(),
+    ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR).set_body_string(format!("Bearer {ACCESS} rejected"))
+)]
+        #[tokio::test]
+        async fn failure_reason_omits_access_token(
+            #[case] validate: ResponseTemplate,
+            #[case] users: ResponseTemplate,
+        ) {
+            let reason = failure_reason(validate, users).await;
+
+            assert!(!reason.contains(ACCESS), "token leaked into {reason}");
+        }
+
+        const GRANT_SECS: u64 = 3600;
+        const VALIDATE_SECS: u64 = 7200;
+
+        #[rstest::rstest]
+        #[case::grant_lifetime_wins(Some(GRANT_SECS), Some(VALIDATE_SECS), Some(GRANT_SECS))]
+        #[case::zero_grant_uses_validated(Some(0), Some(VALIDATE_SECS), Some(VALIDATE_SECS))]
+        #[case::missing_grant_uses_validated(None, Some(VALIDATE_SECS), Some(VALIDATE_SECS))]
+        #[case::both_zero_unknown(Some(0), Some(0), None)]
+        #[case::both_missing_unknown(None, None, None)]
+        #[tokio::test]
+        async fn expiry_prefers_grant_lifetime_over_validated_one(
+            #[case] granted: Option<u64>,
+            #[case] validated: Option<u64>,
+            #[case] expected: Option<u64>,
+        ) {
+            let server = sign_in_server(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(validate_body(CLIENT, validated)),
+                ok_users(),
+            )
+            .await;
+            let before = SystemTime::now();
+
+            let bundle = finish_against(&server, grant(granted)).await.unwrap();
+
+            let lifetime = bundle
+                .expires_at
+                .map(|at| at.duration_since(before).unwrap().as_secs());
+            assert!(
+                match (lifetime, expected) {
+                    (Some(got), Some(want)) => got == want || got == want + 1,
+                    (None, None) => true,
+                    _ => false,
+                },
+                "lifetime {lifetime:?}, want {expected:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn identifies_validated_user_through_helix_users() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/validate"))
+                .and(header("Authorization", format!("OAuth {ACCESS}")))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK)
+                        .set_body_json(validate_body(CLIENT, None)),
+                )
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(HELIX_USERS_PATH))
+                .and(query_param("id", USER_ID))
+                .and(header("Client-Id", CLIENT))
+                .and(header("Authorization", format!("Bearer {ACCESS}")))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(users_body()),
+                )
+                .mount(&server)
+                .await;
+
+            let bundle = finish_against(&server, grant(None)).await.unwrap();
+
+            assert_eq!(
+                (
+                    bundle.user_info.id.as_str(),
+                    bundle.user_info.login.as_str(),
+                ),
+                (USER_ID, "streamer")
+            );
+        }
+    }
+
+    mod cancel {
+        use super::*;
+
+        #[rstest::rstest]
+        #[case::token_poll(InFlight::TokenPoll)]
+        #[case::validate(InFlight::Validate)]
+        #[case::helix_users(InFlight::HelixUsers)]
+        #[tokio::test]
+        async fn aborts_in_flight_call_without_publishing_failure(#[case] stage: InFlight) {
+            let server = MockServer::start().await;
+            let reached = Arc::new(Notify::new());
+            let held = || HeldAnswer(Arc::clone(&reached));
+            let token =
+                ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(serde_json::json!({
+                    "access_token": ACCESS,
+                    "expires_in": 3600,
+                }));
+            let validate = ResponseTemplate::new(reqwest::StatusCode::OK)
+                .set_body_json(validate_body(CLIENT, None));
+            match stage {
+                InFlight::TokenPoll => mount(&server, "/token", held()).await,
+                InFlight::Validate => {
+                    mount(&server, "/token", token).await;
+                    mount(&server, "/validate", held()).await;
+                }
+                InFlight::HelixUsers => {
+                    mount(&server, "/token", token).await;
+                    mount(&server, "/validate", validate).await;
+                    mount(&server, HELIX_USERS_PATH, held()).await;
+                }
+            }
+            let bus = Arc::new(RecordingBus::default());
+            let helix = crate::helix_gateway::helix_gateway(
+                &endpoints_with(&[(crate::endpoint_surfaces::TWITCH_API, server.uri().as_str())]),
+                Arc::new(forge_net::TokenBucketRateLimiter::new(
+                    crate::config::HELIX_BUDGET_CAPACITY,
+                    crate::config::HELIX_BUDGET_WINDOW,
+                )),
+                Arc::clone(&bus) as Arc<dyn EventPublisher>,
+            )
+            .unwrap();
+            let mut flow = armed(TwitchAuthFlow::new(
+                oauth_client_at(&server.uri(), CLIENT),
+                helix,
+                TwitchAuthFlowConfig::default(),
+            ));
+            let cancel = CancellationToken::new();
+
+            let (outcome, ()) = tokio::join!(flow.wait_for_authorization(cancel.clone()), async {
+                reached.notified().await;
+                cancel.cancel();
+            });
+
+            assert_eq!(
+                (
+                    matches!(
+                        outcome,
+                        Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Cancelled))
+                    ),
+                    bus.of_kind("request.fail").len(),
+                ),
+                (true, 0),
+                "{:?}",
+                outcome.as_ref().err()
+            );
+        }
+
+        #[tokio::test]
+        async fn ends_wait_without_poll_during_throttle_pause() {
+            let mut rig = PollRig::start(
+                Vec::new(),
+                throttled(LIFETIME.as_secs()),
+                forge_net::test_support::RecordingRateLimiter::granting(),
+                timing(FAST_POLL_INTERVAL, LIFETIME),
+            )
+            .await;
             rig.next_poll().await;
+            rig.answered.notified().await;
+            let limiter = Arc::clone(&rig.limiter);
+
+            let end = rig.cancelled().await;
+
+            assert_eq!(end, DeviceAuthEnd::Cancelled);
+            assert_eq!(
+                limiter.acquire_count(),
+                2,
+                "the device request and one poll"
+            );
+        }
+    }
+
+    mod poll_cadence {
+        use super::*;
+
+        #[tokio::test]
+        async fn throttled_poll_waits_longer_of_retry_hint_and_interval() {
+            const HINT: Duration = Duration::from_secs(1);
+            let mut rig = PollRig::start(
+                vec![throttled(HINT.as_secs()), throttled(0)],
+                poll_answer("authorization_pending"),
+                forge_net::test_support::RecordingRateLimiter::granting(),
+                timing(POLL_INTERVAL, LIFETIME),
+            )
+            .await;
+
+            let first = rig.next_poll().await;
+            let after_longer_hint = rig.next_poll().await;
+            let after_shorter_hint = rig.next_poll().await;
+
+            assert_eq!(
+                (
+                    first.duration_since(rig.started) >= POLL_INTERVAL,
+                    after_longer_hint.duration_since(first) >= HINT,
+                    after_shorter_hint.duration_since(after_longer_hint) >= POLL_INTERVAL,
+                ),
+                (true, true, true)
+            );
+            assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
         }
 
-        assert!(
-            rig.no_poll_arrives_for(NEVER_WITHIN).await,
-            "a slow_down answer must lengthen the pause before the next poll"
-        );
-        assert_eq!(
-            rig.cadence.current(),
-            FAST_POLL_INTERVAL + UNREACHABLE_INCREMENT,
-            "the sign-in card reads the interval slow_down raised"
-        );
-        assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
-    }
+        #[tokio::test]
+        async fn only_slow_down_raises_interval() {
+            let mut rig = PollRig::start(
+                vec![throttled(0), poll_answer("authorization_pending")],
+                poll_answer("slow_down"),
+                forge_net::test_support::RecordingRateLimiter::granting(),
+                DeviceTiming {
+                    slow_down_increment: UNREACHABLE_INCREMENT,
+                    ..timing(FAST_POLL_INTERVAL, LIFETIME)
+                },
+            )
+            .await;
 
-    #[tokio::test]
-    async fn an_exhausted_local_budget_waits_one_poll_interval_and_keeps_polling() {
-        use forge_net::RateLimitOutcome::{Exhausted, Granted};
-        let mut rig = PollRig::start(
-            Vec::new(),
-            poll_answer("authorization_pending"),
-            forge_net::test_support::RecordingRateLimiter::granting().with_script([
-                Ok(Granted),
-                Ok(Exhausted),
-                Ok(Exhausted),
-            ]),
-            timing(POLL_INTERVAL, LIFETIME),
-        )
-        .await;
+            for _ in 0..3 {
+                rig.next_poll().await;
+            }
 
-        let reached_twitch = rig.next_poll().await;
-
-        assert!(
-            reached_twitch.duration_since(rig.started) >= POLL_INTERVAL * 3,
-            "a poll without budget left must not reach Twitch"
-        );
-        assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
-    }
-
-    #[tokio::test]
-    async fn a_throttle_pause_past_expiry_polls_once_at_the_deadline_then_reports_expired() {
-        const SHORT_LIFETIME: Duration = Duration::from_secs(6);
-        let mut rig = PollRig::start(
-            Vec::new(),
-            throttled(2 * LIFETIME.as_secs()),
-            forge_net::test_support::RecordingRateLimiter::granting(),
-            timing(FAST_POLL_INTERVAL, SHORT_LIFETIME),
-        )
-        .await;
-        rig.next_poll().await;
-
-        let at_deadline = rig.next_poll().await;
-        let started = rig.started;
-        let limiter = Arc::clone(&rig.limiter);
-
-        assert!(
-            at_deadline.duration_since(started) >= SHORT_LIFETIME,
-            "the pause must be cut at the code's expiry"
-        );
-        assert_eq!(rig.ended().await, DeviceAuthEnd::Expired);
-        assert_eq!(
-            limiter.acquire_count(),
-            3,
-            "one device request, the first poll and the poll at the deadline; none after it"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_started_device_code_expires_after_a_final_poll_at_its_lifetime() {
-        const SHORT_LIFETIME: Duration = Duration::from_secs(3);
-        let mut rig = PollRig::start(
-            Vec::new(),
-            poll_answer("authorization_pending"),
-            forge_net::test_support::RecordingRateLimiter::granting(),
-            timing(POLL_INTERVAL, SHORT_LIFETIME),
-        )
-        .await;
-        let started = rig.started;
-
-        let end = rig.ended().await;
-
-        let mut last = None;
-        while let Ok(arrival) = rig.arrivals.try_recv() {
-            last = Some(arrival);
+            assert!(
+                rig.no_poll_arrives_for(NEVER_WITHIN).await,
+                "a slow_down answer must lengthen the pause before the next poll"
+            );
+            assert_eq!(
+                rig.cadence.current(),
+                FAST_POLL_INTERVAL + UNREACHABLE_INCREMENT,
+                "the sign-in card reads the interval slow_down raised"
+            );
+            assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
         }
-        assert!(
-            last.is_some_and(|at| at.duration_since(started) >= SHORT_LIFETIME),
-            "the last poll must land at the lifetime, not before it"
-        );
-        assert_eq!(end, DeviceAuthEnd::Expired);
+
+        #[tokio::test]
+        async fn exhausted_local_budget_delays_poll_by_one_interval() {
+            use forge_net::RateLimitOutcome::{Exhausted, Granted};
+            let mut rig = PollRig::start(
+                Vec::new(),
+                poll_answer("authorization_pending"),
+                forge_net::test_support::RecordingRateLimiter::granting().with_script([
+                    Ok(Granted),
+                    Ok(Exhausted),
+                    Ok(Exhausted),
+                ]),
+                timing(POLL_INTERVAL, LIFETIME),
+            )
+            .await;
+
+            let reached_twitch = rig.next_poll().await;
+
+            assert!(
+                reached_twitch.duration_since(rig.started) >= POLL_INTERVAL * 3,
+                "a poll without budget left must not reach Twitch"
+            );
+            assert_eq!(rig.cancelled().await, DeviceAuthEnd::Cancelled);
+        }
+
+        #[tokio::test]
+        async fn throttle_past_expiry_polls_once_at_deadline_then_expires() {
+            const SHORT_LIFETIME: Duration = Duration::from_secs(6);
+            let mut rig = PollRig::start(
+                Vec::new(),
+                throttled(2 * LIFETIME.as_secs()),
+                forge_net::test_support::RecordingRateLimiter::granting(),
+                timing(FAST_POLL_INTERVAL, SHORT_LIFETIME),
+            )
+            .await;
+            rig.next_poll().await;
+
+            let at_deadline = rig.next_poll().await;
+            let started = rig.started;
+            let limiter = Arc::clone(&rig.limiter);
+
+            assert!(
+                at_deadline.duration_since(started) >= SHORT_LIFETIME,
+                "the pause must be cut at the code's expiry"
+            );
+            assert_eq!(rig.ended().await, DeviceAuthEnd::Expired);
+            assert_eq!(
+                limiter.acquire_count(),
+                3,
+                "one device request, the first poll and the poll at the deadline; none after it"
+            );
+        }
+
+        #[tokio::test]
+        async fn device_code_expires_after_final_poll_at_lifetime() {
+            const SHORT_LIFETIME: Duration = Duration::from_secs(3);
+            let mut rig = PollRig::start(
+                Vec::new(),
+                poll_answer("authorization_pending"),
+                forge_net::test_support::RecordingRateLimiter::granting(),
+                timing(POLL_INTERVAL, SHORT_LIFETIME),
+            )
+            .await;
+            let started = rig.started;
+
+            let end = rig.ended().await;
+
+            let mut last = None;
+            while let Ok(arrival) = rig.arrivals.try_recv() {
+                last = Some(arrival);
+            }
+            assert!(
+                last.is_some_and(|at| at.duration_since(started) >= SHORT_LIFETIME),
+                "the last poll must land at the lifetime, not before it"
+            );
+            assert_eq!(end, DeviceAuthEnd::Expired);
+        }
     }
 
-    #[tokio::test]
-    async fn start_rejects_a_device_lifetime_past_the_clock_range_and_stays_unarmed() {
-        let server = MockServer::start().await;
-        mount_device(&server, u64::MAX, 5).await;
-        let mut flow = flow_at(&server);
+    mod auth_bundle {
+        use super::*;
 
-        let Err(PlatformError::MalformedResponse { reason }) = flow.start().await else {
-            panic!("an out-of-range device lifetime must be a malformed response");
-        };
+        #[test]
+        fn debug_omits_tokens() {
+            let bundle = TwitchAuthBundle {
+                access_token: OAuthToken::new("bundle-access-sentinel"),
+                refresh_token: Some(OAuthToken::new("bundle-refresh-sentinel")),
+                user_info: UserInfo {
+                    id: USER_ID.to_owned(),
+                    login: "streamer".to_owned(),
+                },
+                expires_at: None,
+            };
 
-        assert_eq!(reason, DEVICE_LIFETIME_OUT_OF_RANGE_REASON);
-        assert!(flow.pending.is_none());
+            let rendered = format!("{bundle:?} {bundle:#?}");
+
+            for secret in ["bundle-access-sentinel", "bundle-refresh-sentinel"] {
+                assert!(!rendered.contains(secret), "leaked: {rendered}");
+            }
+        }
     }
 
-    #[tokio::test]
-    async fn cancelling_during_a_throttle_pause_ends_the_wait_without_another_poll() {
-        let mut rig = PollRig::start(
-            Vec::new(),
-            throttled(LIFETIME.as_secs()),
-            forge_net::test_support::RecordingRateLimiter::granting(),
-            timing(FAST_POLL_INTERVAL, LIFETIME),
-        )
-        .await;
-        rig.next_poll().await;
-        rig.answered.notified().await;
-        let limiter = Arc::clone(&rig.limiter);
+    mod resolve_client_id {
+        use super::*;
 
-        let end = rig.cancelled().await;
-
-        assert_eq!(end, DeviceAuthEnd::Cancelled);
-        assert_eq!(
-            limiter.acquire_count(),
-            2,
-            "the device request and one poll"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_already_expired_device_code_ends_the_wait_without_polling() {
-        let server = MockServer::start().await;
-        mount(&server, "/token", poll_answer("authorization_pending")).await;
-        let mut flow = armed(flow_at(&server));
-        flow.pending.as_mut().unwrap().deadline = tokio::time::Instant::now();
-
-        let outcome = flow.wait_for_authorization(CancellationToken::new()).await;
-
-        assert!(
-            matches!(
-                outcome,
-                Err(PlatformError::DeviceAuthEnded(DeviceAuthEnd::Expired))
-            ),
-            "{:?}",
-            outcome.as_ref().err()
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn debug_of_an_auth_bundle_never_carries_a_token() {
-        let bundle = TwitchAuthBundle {
-            access_token: OAuthToken::new("bundle-access-sentinel"),
-            refresh_token: Some(OAuthToken::new("bundle-refresh-sentinel")),
-            user_info: UserInfo {
-                id: USER_ID.to_owned(),
-                login: "streamer".to_owned(),
-            },
-            expires_at: None,
-        };
-
-        let rendered = format!("{bundle:?} {bundle:#?}");
-
-        for secret in ["bundle-access-sentinel", "bundle-refresh-sentinel"] {
-            assert!(!rendered.contains(secret), "leaked: {rendered}");
+        #[rstest::rstest]
+        #[case::runtime_wins(Some("runtime_id"), Some("compile_id"), Some("runtime_id"))]
+        #[case::compile_only(None, Some("compile_id"), Some("compile_id"))]
+        #[case::empty_runtime_uses_compile(Some(""), Some("compile_id"), Some("compile_id"))]
+        #[case::empty_compile_is_none(None, Some(""), None)]
+        #[case::neither_is_none(None, None, None)]
+        fn prefers_runtime_over_compiled_ignoring_empties(
+            #[case] runtime: Option<&str>,
+            #[case] compile: Option<&'static str>,
+            #[case] expected: Option<&str>,
+        ) {
+            assert_eq!(
+                resolve_client_id(runtime, compile),
+                expected.map(str::to_owned)
+            );
         }
     }
 }

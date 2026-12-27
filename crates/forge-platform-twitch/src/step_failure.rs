@@ -56,7 +56,8 @@ fn bot_unavailable_message(reason: BotUnavailable) -> MessageRef {
 
 #[cfg(test)]
 mod tests {
-    use forge_types::{MessageArg, UserText};
+    use forge_types::{MessageArg, UserText, VerbatimText};
+    use rstest::rstest;
 
     use super::*;
 
@@ -68,217 +69,189 @@ mod tests {
         message.detail().map(|d| d.as_str())
     }
 
-    #[test]
-    fn an_unknown_login_reports_the_login_not_a_refused_request() {
-        let message = helix_message(&TwitchError::UserNotFound {
-            login: "ghost_viewer".to_owned(),
-        });
+    mod helix_message {
+        use super::*;
 
-        assert_eq!(code(&message), "twitch.user_not_found");
-        assert_eq!(
-            message.arg("login"),
-            Some(&MessageArg::Verbatim(forge_types::VerbatimText::new(
-                "ghost_viewer"
-            )))
-        );
-    }
-
-    #[test]
-    fn each_helix_error_maps_to_its_own_code_with_status_and_detail_only_where_they_exist() {
-        let cases: [(TwitchError, &str, Option<i64>, Option<&str>); 6] = [
-            (TwitchError::RateLimited, "twitch.rate_limited", None, None),
-            (
-                TwitchError::ReauthRequired,
-                "twitch.reauth_required",
-                None,
-                None,
-            ),
-            (
-                TwitchError::Credentials("keyring locked".into()),
-                "twitch.credentials_unavailable",
-                None,
-                Some("keyring locked"),
-            ),
-            (
-                TwitchError::Http {
-                    status: 418,
-                    body: "teapot".into(),
-                },
-                "twitch.request_refused",
-                Some(418),
-                None,
-            ),
-            (
-                TwitchError::Transport("connection reset".into()),
-                "twitch.request_failed",
-                None,
-                Some("connection reset"),
-            ),
-            (
-                TwitchError::UndecodableResponse("expected object".into()),
-                "twitch.response_unreadable",
-                None,
-                Some("expected object"),
-            ),
-        ];
-        for (error, expected_code, status, expected_detail) in cases {
+        #[rstest]
+        #[case::rate_limited(TwitchError::RateLimited, "twitch.rate_limited", None)]
+        #[case::moderation_throttled(TwitchError::ModerationThrottled, "twitch.rate_limited", None)]
+        #[case::reauth_required(TwitchError::ReauthRequired, "twitch.reauth_required", None)]
+        #[case::credentials(
+            TwitchError::Credentials("keyring locked".into()),
+            "twitch.credentials_unavailable",
+            Some("keyring locked")
+        )]
+        #[case::transport(
+            TwitchError::Transport("connection reset".into()),
+            "twitch.request_failed",
+            Some("connection reset")
+        )]
+        #[case::send_failed(
+            TwitchError::SendFailed("socket closed".into()),
+            "twitch.request_failed",
+            Some("socket closed")
+        )]
+        #[case::send_refused(
+            TwitchError::SendRefused("HTTP 400: offline".into()),
+            "twitch.request_failed",
+            Some("HTTP 400: offline")
+        )]
+        #[case::undecodable_response(
+            TwitchError::UndecodableResponse("expected object".into()),
+            "twitch.response_unreadable",
+            Some("expected object")
+        )]
+        #[case::chat_not_connected(TwitchError::NotConnected, "twitch.chat_not_connected", None)]
+        #[case::message_forbidden(
+            TwitchError::MessageForbidden("followers only".into()),
+            "twitch.message_forbidden",
+            Some("followers only")
+        )]
+        #[case::recipient_empty(TwitchError::WhisperRecipientEmpty, "twitch.recipient_empty", None)]
+        #[case::message_empty(TwitchError::WhisperMessageEmpty, "twitch.message_empty", None)]
+        #[case::recipient_rejects_whispers(
+            TwitchError::RecipientRejectsWhispers,
+            "twitch.recipient_rejects_whispers",
+            None
+        )]
+        #[case::bot_not_signed_in(
+            TwitchError::BotNotConnected(BotUnavailable::NotConnected),
+            "twitch.bot_not_signed_in",
+            None
+        )]
+        #[case::bot_reauth_required(
+            TwitchError::BotNotConnected(BotUnavailable::ReauthRequired),
+            "twitch.bot_reauth_required",
+            None
+        )]
+        #[case::bot_credentials_unreadable(
+            TwitchError::BotNotConnected(BotUnavailable::StorageFailure),
+            "twitch.bot_credentials_unreadable",
+            None
+        )]
+        #[case::bot_phone_unverified(
+            TwitchError::BotPhoneUnverified,
+            "twitch.bot_phone_unverified",
+            None
+        )]
+        #[case::bot_not_moderator(TwitchError::BotNotModerator, "twitch.bot_not_moderator", None)]
+        #[case::permission_denied(
+            TwitchError::PermissionDenied("HTTP 403: no".into()),
+            "twitch.permission_denied",
+            Some("HTTP 403: no")
+        )]
+        fn maps_error_to_code_with_detail(
+            #[case] error: TwitchError,
+            #[case] expected_code: &str,
+            #[case] expected_detail: Option<&str>,
+        ) {
             let message = helix_message(&error);
-            assert_eq!(code(&message), expected_code);
-            assert_eq!(message.arg("status"), status.map(MessageArg::Int).as_ref());
-            assert_eq!(detail(&message), expected_detail);
+
+            assert_eq!(
+                (code(&message), detail(&message)),
+                (expected_code.to_owned(), expected_detail)
+            );
         }
-    }
 
-    #[test]
-    fn failed_wraps_the_mapped_message_and_outcome_is_success_only_for_ok() {
-        let error = || TwitchError::Http {
-            status: reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
-            body: "boom".into(),
-        };
+        #[test]
+        fn refused_request_carries_status_without_detail() {
+            let message = helix_message(&TwitchError::Http {
+                status: 418,
+                body: "teapot".into(),
+            });
 
-        let failed_outcome = outcome::<()>(&Err(error()));
-
-        assert_eq!(
-            failed_outcome,
-            SubActionOutcome::Failed(UserText::Message(helix_message(&error())))
-        );
-        assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
-    }
-
-    #[test]
-    fn bot_unavailable_reasons_map_to_distinct_bot_codes() {
-        for (reason, expected) in [
-            (BotUnavailable::NotConnected, "twitch.bot_not_signed_in"),
-            (BotUnavailable::ReauthRequired, "twitch.bot_reauth_required"),
-            (
-                BotUnavailable::StorageFailure,
-                "twitch.bot_credentials_unreadable",
-            ),
-        ] {
-            let message = helix_message(&TwitchError::BotNotConnected(reason));
-            assert_eq!(code(&message), expected);
-            assert_eq!(detail(&message), None);
+            assert_eq!(
+                (code(&message), message.arg("status"), detail(&message)),
+                (
+                    "twitch.request_refused".to_owned(),
+                    Some(&MessageArg::Int(418)),
+                    None
+                )
+            );
         }
-    }
 
-    #[test]
-    fn chat_send_errors_map_to_codes_with_limit_and_detail_arguments() {
-        let too_long = helix_message(&TwitchError::MessageTooLong);
-        let dropped = helix_message(&TwitchError::MessageDropped {
-            code: "msg_duplicate".into(),
-            message: "duplicate".into(),
-        });
+        #[test]
+        fn unknown_login_carries_login() {
+            let message = helix_message(&TwitchError::UserNotFound {
+                login: "ghost_viewer".to_owned(),
+            });
 
-        assert_eq!(code(&too_long), "twitch.message_too_long");
-        assert_eq!(
-            too_long.arg("limit"),
-            Some(&MessageArg::Int(MAX_MESSAGE_LEN as i64))
-        );
-        assert_eq!(code(&dropped), "twitch.message_dropped");
-        assert_eq!(detail(&dropped), Some("duplicate"));
-        assert_eq!(
-            dropped.arg("code"),
-            Some(&MessageArg::Verbatim(forge_types::VerbatimText::new(
-                "msg_duplicate"
-            )))
-        );
-    }
+            assert_eq!(
+                (code(&message), message.arg("login")),
+                (
+                    "twitch.user_not_found".to_owned(),
+                    Some(&MessageArg::Verbatim(VerbatimText::new("ghost_viewer")))
+                )
+            );
+        }
 
-    #[test]
-    fn remaining_chat_send_errors_map_to_their_codes() {
-        for (error, expected, expected_detail) in [
-            (TwitchError::RateLimited, "twitch.rate_limited", None),
-            (TwitchError::NotConnected, "twitch.chat_not_connected", None),
-            (TwitchError::ReauthRequired, "twitch.reauth_required", None),
-            (
-                TwitchError::SendFailed("socket closed".into()),
-                "twitch.request_failed",
-                Some("socket closed"),
-            ),
-            (
-                TwitchError::MessageForbidden("followers only".into()),
-                "twitch.message_forbidden",
-                Some("followers only"),
-            ),
-        ] {
+        #[rstest]
+        #[case::chat_message(TwitchError::MessageTooLong, MAX_MESSAGE_LEN)]
+        #[case::whisper(TwitchError::WhisperTooLong, MAX_WHISPER_CHARS)]
+        fn over_long_text_carries_its_limit(#[case] error: TwitchError, #[case] limit: usize) {
             let message = helix_message(&error);
-            assert_eq!(code(&message), expected);
-            assert_eq!(detail(&message), expected_detail);
+
+            assert_eq!(
+                (code(&message), message.arg("limit")),
+                (
+                    "twitch.message_too_long".to_owned(),
+                    Some(&MessageArg::Int(limit as i64))
+                )
+            );
+        }
+
+        #[test]
+        fn dropped_message_carries_drop_code_with_detail() {
+            let message = helix_message(&TwitchError::MessageDropped {
+                code: "msg_duplicate".into(),
+                message: "duplicate".into(),
+            });
+
+            assert_eq!(
+                (code(&message), message.arg("code"), detail(&message)),
+                (
+                    "twitch.message_dropped".to_owned(),
+                    Some(&MessageArg::Verbatim(VerbatimText::new("msg_duplicate"))),
+                    Some("duplicate")
+                )
+            );
+        }
+
+        #[test]
+        fn shoutout_cooldown_carries_seconds() {
+            let message = helix_message(&TwitchError::ShoutoutCooldown {
+                retry_after: std::time::Duration::from_secs(90),
+            });
+
+            assert_eq!(
+                (code(&message), message.arg("seconds")),
+                (
+                    "twitch.shoutout_cooldown".to_owned(),
+                    Some(&MessageArg::Int(90))
+                )
+            );
         }
     }
 
-    #[test]
-    fn whisper_errors_map_to_codes_and_helix_failures_delegate_to_the_helix_mapping() {
-        let whisper_limit = helix_message(&TwitchError::WhisperTooLong);
-        assert_eq!(code(&whisper_limit), "twitch.message_too_long");
-        assert_eq!(
-            whisper_limit.arg("limit"),
-            Some(&MessageArg::Int(MAX_WHISPER_CHARS as i64))
-        );
+    mod outcome {
+        use super::*;
 
-        for (error, expected) in [
-            (TwitchError::WhisperRecipientEmpty, "twitch.recipient_empty"),
-            (TwitchError::WhisperMessageEmpty, "twitch.message_empty"),
-            (
-                TwitchError::RecipientRejectsWhispers,
-                "twitch.recipient_rejects_whispers",
-            ),
-        ] {
-            assert_eq!(code(&helix_message(&error)), expected);
+        #[test]
+        fn failure_wraps_mapped_message() {
+            let error = || TwitchError::Http {
+                status: reqwest::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
+                body: "boom".into(),
+            };
+
+            assert_eq!(
+                outcome::<()>(&Err(error())),
+                SubActionOutcome::Failed(UserText::Message(helix_message(&error())))
+            );
         }
 
-        let wrapped = helix_message(&TwitchError::Http {
-            status: reqwest::StatusCode::FORBIDDEN.as_u16(),
-            body: "scope".into(),
-        });
-        assert_eq!(
-            wrapped.arg("status"),
-            Some(&MessageArg::Int(i64::from(
-                reqwest::StatusCode::FORBIDDEN.as_u16()
-            )))
-        );
-        assert_eq!(code(&wrapped), "twitch.request_refused");
-    }
-
-    #[test]
-    fn moderation_failures_map_to_throttle_cooldown_permission_and_refusal_codes() {
-        let cooldown = helix_message(&TwitchError::ShoutoutCooldown {
-            retry_after: std::time::Duration::from_secs(90),
-        });
-        assert_eq!(code(&cooldown), "twitch.shoutout_cooldown");
-        assert_eq!(cooldown.arg("seconds"), Some(&MessageArg::Int(90)));
-
-        for (failure, expected, expected_detail) in [
-            (
-                TwitchError::ModerationThrottled,
-                "twitch.rate_limited",
-                None,
-            ),
-            (
-                TwitchError::BotPhoneUnverified,
-                "twitch.bot_phone_unverified",
-                None,
-            ),
-            (
-                TwitchError::BotNotModerator,
-                "twitch.bot_not_moderator",
-                None,
-            ),
-            (
-                TwitchError::PermissionDenied("HTTP 403: no".into()),
-                "twitch.permission_denied",
-                Some("HTTP 403: no"),
-            ),
-            (
-                TwitchError::SendRefused("HTTP 400: offline".into()),
-                "twitch.request_failed",
-                Some("HTTP 400: offline"),
-            ),
-            (TwitchError::ReauthRequired, "twitch.reauth_required", None),
-        ] {
-            let message = helix_message(&failure);
-            assert_eq!(code(&message), expected, "{failure:?}");
-            assert_eq!(detail(&message), expected_detail, "{failure:?}");
+        #[test]
+        fn ok_is_success() {
+            assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
         }
     }
 }

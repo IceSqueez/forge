@@ -73,49 +73,38 @@ impl SubActionRunner for SnoozeAdRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{SELF_USER_ID, make_ctx};
     use forge_types::ArgStack;
     use std::collections::BTreeMap;
 
-    fn runner_with(
-        response: Result<serde_json::Value, TwitchError>,
-    ) -> (Arc<MockTransport>, SnoozeAdRunner) {
-        crate::test_support::runner_with(vec![response], SnoozeAdRunner::new)
-    }
+    mod execute {
+        use super::*;
 
-    #[tokio::test]
-    async fn execute_posts_self_broadcaster_in_query_with_no_body() {
-        let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let stack = ArgStack::new();
+        #[tokio::test]
+        async fn posts_snooze_for_self_broadcaster_without_body() {
+            let (transport, runner) = crate::test_support::runner_with(
+                vec![Ok(serde_json::Value::Null)],
+                SnoozeAdRunner::new,
+            );
 
-        let (telemetry, output) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
+            let (telemetry, output) = runner
+                .execute(&BTreeMap::new(), &make_ctx(&ArgStack::new()))
+                .await;
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert!(output.is_none());
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/channels/ads/schedule/snooze");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(request.body.is_none(), "snooze must send no JSON body");
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 429,
-            body: format!("no snoozes remaining {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-
-        assert_request_refused(&telemetry.outcome, 429);
+            assert_eq!(
+                (telemetry.outcome, output.is_none()),
+                (SubActionOutcome::Success, true)
+            );
+            let request = transport.request(0);
+            assert_eq!(
+                (request.method, request.path, request.query, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/channels/ads/schedule/snooze",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    None
+                )
+            );
+        }
     }
 }

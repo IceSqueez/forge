@@ -147,14 +147,23 @@ mod tests {
     use crate::error::TwitchError;
     use crate::sub_actions::fields::MAX_REASON_CHARS;
     use crate::test_support::{MockTransport, make_ctx, signed_out_identity, users_fixture};
-    use forge_registry::{ConfigReason, RegistryError, ValueBounds};
+    use forge_registry::{ConfigProblem, ConfigReason, RegistryError, ValueBounds};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
         responses: Vec<Result<serde_json::Value, TwitchError>>,
     ) -> (Arc<MockTransport>, TimeoutUserRunner) {
         crate::test_support::runner_with(responses, TimeoutUserRunner::new)
+    }
+
+    fn offline_runner() -> TimeoutUserRunner {
+        TimeoutUserRunner::new(
+            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)))
+                as Arc<dyn HelixTransport>,
+            signed_out_identity(),
+        )
     }
 
     fn config(target: &str, reason: &str, duration: i64) -> SubActionConfig {
@@ -168,130 +177,130 @@ mod tests {
         ])
     }
 
-    #[tokio::test]
-    async fn execute_posts_timeout_with_resolved_id_and_duration_in_body() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(&config("target", "calm down", 60), &make_ctx(&stack))
-            .await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.last_request();
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/moderation/bans");
-        assert_eq!(
-            request.body,
-            Some(serde_json::json!({
-                "data": { "user_id": "555", "duration": 60, "reason": "calm down" }
-            })),
-            "duration is what distinguishes a timeout from a permanent ban"
-        );
+    fn duration_problem() -> Option<ConfigProblem> {
+        Some(ConfigProblem::field(
+            "duration_seconds",
+            ConfigReason::OutOfRange(ValueBounds::between(
+                MIN_DURATION_SECONDS,
+                MAX_DURATION_SECONDS,
+            )),
+        ))
     }
 
-    #[tokio::test]
-    async fn execute_fails_an_out_of_range_duration_without_calling_helix() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new();
-
-        let (telemetry, _) = runner
-            .execute(
-                &config("target", "", MAX_DURATION_SECONDS + 1),
-                &make_ctx(&stack),
-            )
-            .await;
-
-        assert!(
-            matches!(telemetry.outcome, SubActionOutcome::Failed(_)),
-            "{:?}",
-            telemetry.outcome
-        );
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn execute_reads_a_templated_duration_after_interpolation() {
-        let (transport, runner) =
-            runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
-        let stack = ArgStack::new().set("secs".to_owned(), Variant::Int(90));
-        let mut templated = config("target", "", 0);
-        templated.insert(
-            "duration_seconds".to_owned(),
-            Variant::String("%secs%".to_owned()),
-        );
-
-        let (telemetry, _) = runner.execute(&templated, &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.last_request().body.unwrap()["data"]["duration"],
-            serde_json::json!(90)
-        );
-    }
-
-    #[test]
-    fn validate_config_keys_out_of_range_durations_and_over_long_reasons_to_their_fields() {
-        let runner = TimeoutUserRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)))
-                as Arc<dyn HelixTransport>,
-            signed_out_identity(),
-        );
-        let duration_problem = || {
-            Some(forge_registry::ConfigProblem::field(
-                "duration_seconds",
-                ConfigReason::OutOfRange(ValueBounds::between(
-                    MIN_DURATION_SECONDS,
-                    MAX_DURATION_SECONDS,
-                )),
-            ))
-        };
-        let reason_problem = Some(forge_registry::ConfigProblem::field(
+    fn reason_problem() -> Option<ConfigProblem> {
+        Some(ConfigProblem::field(
             "reason",
             ConfigReason::LengthOutOfRange(ValueBounds::at_most(MAX_REASON_CHARS)),
-        ));
-        for (duration, reason_chars, expected) in [
-            (MIN_DURATION_SECONDS, 0, None),
-            (MIN_DURATION_SECONDS - 1, 0, duration_problem()),
-            (1_209_600, 0, None),
-            (1_209_601, 0, duration_problem()),
-            (DEFAULT_DURATION_SECONDS, MAX_REASON_CHARS, None),
-            (
-                DEFAULT_DURATION_SECONDS,
-                MAX_REASON_CHARS + 1,
-                reason_problem,
-            ),
-        ] {
-            let reason = "ї".repeat(usize::try_from(reason_chars).unwrap());
-            let problem = runner
-                .validate_config(&config("target", &reason, duration))
-                .err()
-                .map(RegistryError::into_config_problem);
+        ))
+    }
+
+    mod execute {
+        use super::*;
+
+        #[tokio::test]
+        async fn posts_timeout_of_resolved_user_with_duration() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+            let (telemetry, _) = runner
+                .execute(
+                    &config("target", "calm down", 60),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.last_request();
             assert_eq!(
-                problem, expected,
-                "duration {duration}, reason {reason_chars} chars"
+                (request.method, request.path, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/moderation/bans",
+                    Some(serde_json::json!({
+                        "data": { "user_id": "555", "duration": 60, "reason": "calm down" }
+                    }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn fails_without_request_on_out_of_range_duration() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+
+            let (telemetry, _) = runner
+                .execute(
+                    &config("target", "", MAX_DURATION_SECONDS + 1),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+            assert_eq!(transport.call_count(), 0);
+        }
+
+        #[tokio::test]
+        async fn interpolates_duration() {
+            let (transport, runner) =
+                runner_with(vec![users_fixture("555"), Ok(serde_json::Value::Null)]);
+            let stack = ArgStack::new().set("secs".to_owned(), Variant::Int(90));
+            let mut templated = config("target", "", 0);
+            templated.insert(
+                "duration_seconds".to_owned(),
+                Variant::String("%secs%".to_owned()),
+            );
+
+            runner.execute(&templated, &make_ctx(&stack)).await;
+
+            assert_eq!(
+                transport.last_request().body.unwrap()["data"]["duration"],
+                serde_json::json!(90)
             );
         }
     }
 
-    #[test]
-    fn the_longest_viewer_timeout_step_passes_this_steps_config_check() {
-        let runner = TimeoutUserRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null)))
-                as Arc<dyn HelixTransport>,
-            signed_out_identity(),
-        );
-        let step = crate::viewer_step::viewer_step(
-            forge_platform_core::ViewerRef {
-                name: "Alice",
-                viewer_id: Some("555"),
-            },
-            &forge_platform_core::ViewerAction::Timeout { seconds: 1_209_600 },
-        )
-        .unwrap();
+    mod validate_config {
+        use super::*;
 
-        assert_eq!(runner.validate_config(&step.config).ok(), Some(()));
+        #[rstest]
+        #[case::duration_at_minimum(MIN_DURATION_SECONDS, 0, None)]
+        #[case::duration_below_minimum(MIN_DURATION_SECONDS - 1, 0, duration_problem())]
+        #[case::duration_at_maximum(MAX_DURATION_SECONDS, 0, None)]
+        #[case::duration_above_maximum(MAX_DURATION_SECONDS + 1, 0, duration_problem())]
+        #[case::reason_at_limit(DEFAULT_DURATION_SECONDS, MAX_REASON_CHARS, None)]
+        #[case::reason_over_limit(DEFAULT_DURATION_SECONDS, MAX_REASON_CHARS + 1, reason_problem())]
+        fn reports_problem_on_its_field(
+            #[case] duration: i64,
+            #[case] reason_chars: i64,
+            #[case] expected: Option<ConfigProblem>,
+        ) {
+            let reason = "ї".repeat(usize::try_from(reason_chars).unwrap());
+
+            let problem = offline_runner()
+                .validate_config(&config("target", &reason, duration))
+                .err()
+                .map(RegistryError::into_config_problem);
+
+            assert_eq!(problem, expected);
+        }
+
+        #[test]
+        fn accepts_longest_viewer_timeout_step() {
+            let step = crate::viewer_step::viewer_step(
+                forge_platform_core::ViewerRef {
+                    name: "Alice",
+                    viewer_id: Some("555"),
+                },
+                &forge_platform_core::ViewerAction::Timeout {
+                    seconds: MAX_DURATION_SECONDS,
+                },
+            )
+            .unwrap();
+
+            assert_eq!(
+                offline_runner().validate_config(&step.config).ok(),
+                Some(())
+            );
+        }
     }
 }

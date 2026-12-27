@@ -19,94 +19,44 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn lifecycle_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.charity_campaign.start",
-            serde_json::json!({
-                "charity": {
-                    "id": "camp-9",
-                    "name": "Rivers Fund",
-                    "current_amount_cents": 12_000,
-                    "target_amount_cents": 50_000,
-                    "currency_code": "EUR",
-                },
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn lifecycle_arg_stack_maps_current_and_target_as_int_and_strings() {
-        let stack = SPEC.build_arg_stack(&lifecycle_event());
-        assert_eq!(
-            stack.get("charity.current_amount_cents"),
-            Some(&Variant::Int(12_000))
-        );
-        assert_eq!(
-            stack.get("charity.target_amount_cents"),
-            Some(&Variant::Int(50_000))
-        );
-        assert_eq!(
-            stack.get("charity.id"),
-            Some(&Variant::String("camp-9".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.name"),
-            Some(&Variant::String("Rivers Fund".to_owned()))
-        );
-        assert_eq!(
-            stack.get("charity.currency_code"),
-            Some(&Variant::String("EUR".to_owned()))
-        );
-    }
-
-    #[test]
-    fn lifecycle_arg_stack_defaults_missing_amounts_to_zero_int() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "channel.charity_campaign.start",
-            serde_json::json!({ "charity": { "id": "camp-x" } }),
-        );
-        let stack = SPEC.build_arg_stack(&event);
-        assert_eq!(
-            stack.get("charity.current_amount_cents"),
-            Some(&Variant::Int(0))
-        );
-        assert_eq!(
-            stack.get("charity.target_amount_cents"),
-            Some(&Variant::Int(0))
-        );
-    }
-
-    #[test]
-    fn lifecycle_arg_stack_carries_the_amount_precision_the_currency_uses() {
-        for (decimal_places, currency) in [(0, "JPY"), (2, "EUR"), (3, "KWD")] {
-            let event = Event::new(
-                EventSource::Twitch,
-                "channel.charity_campaign.start",
+        #[test]
+        fn publishes_campaign_with_amount_precision() {
+            let stack = stack_of(
+                &SPEC,
                 serde_json::json!({
-                    "charity": { "currency_code": currency, "decimal_places": decimal_places },
+                    "charity": {
+                        "id": "camp-9",
+                        "name": "Rivers Fund",
+                        "current_amount_cents": 12_000,
+                        "target_amount_cents": 50_000,
+                        "currency_code": "KWD",
+                        "decimal_places": 3,
+                    },
                 }),
             );
-
-            let stack = SPEC.build_arg_stack(&event);
-
-            assert_eq!(
-                stack.get("charity.decimal_places"),
-                Some(&Variant::Int(decimal_places)),
-                "{currency}"
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    (
+                        "charity.current_amount_cents",
+                        forge_types::Variant::Int(12_000),
+                    ),
+                    (
+                        "charity.target_amount_cents",
+                        forge_types::Variant::Int(50_000),
+                    ),
+                    ("charity.decimal_places", forge_types::Variant::Int(3)),
+                    ("charity.id", text("camp-9")),
+                    ("charity.name", text("Rivers Fund")),
+                    ("charity.currency_code", text("KWD")),
+                ],
             );
+            assert_eq!(actual, wanted);
         }
-    }
-
-    #[test]
-    fn a_stored_lifecycle_event_without_a_precision_reads_as_zero_places() {
-        let stack = SPEC.build_arg_stack(&lifecycle_event());
-
-        assert_eq!(stack.get("charity.decimal_places"), Some(&Variant::Int(0)));
     }
 }

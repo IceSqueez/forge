@@ -92,6 +92,7 @@ impl TwitchBotAccount {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
     use wiremock::ResponseTemplate;
 
     use super::*;
@@ -104,6 +105,8 @@ mod tests {
 
     const ROTATED_BOT_ACCESS: &str = "ROTATED_BOT_ACCESS_q4x";
     const ROTATED_BOT_REFRESH: &str = "ROTATED_BOT_REFRESH_q4x";
+    const GRANT_ACCESS: &str = "GRANT_ACCESS_SENTINEL_p3";
+    const GRANT_REFRESH: &str = "GRANT_REFRESH_SENTINEL_p3";
 
     async fn revoked_tokens(harness: &BotHarness) -> Vec<String> {
         harness
@@ -114,104 +117,30 @@ mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn logout_revokes_both_bot_tokens_and_deletes_only_the_bot_row() {
-        let harness = BotHarness::connected().await;
+    async fn revoked_pair(harness: &BotHarness, access: &str, refresh: &str) -> bool {
+        let revoked = revoked_tokens(harness).await;
+        revoked.len() == 2
+            && revoked.iter().any(|body| body.contains(access))
+            && revoked.iter().any(|body| body.contains(refresh))
+    }
+
+    async fn revoking(harness: BotHarness, status: reqwest::StatusCode) -> BotHarness {
         harness
-            .mount(
-                "POST",
-                "/revoke",
-                ResponseTemplate::new(reqwest::StatusCode::OK),
-            )
+            .mount("POST", "/revoke", ResponseTemplate::new(status))
             .await;
-        let broadcaster_before = harness.repo.raw(TWITCH_CREDENTIAL_ID);
-
-        harness.bot.logout().await.unwrap();
-
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-        assert_eq!(harness.repo.raw(TWITCH_CREDENTIAL_ID), broadcaster_before);
-        let revoked = revoked_tokens(&harness).await;
-        assert_eq!(revoked.len(), 2, "access and refresh token: {revoked:?}");
-        assert!(revoked.iter().any(|body| body.contains(BOT_ACCESS)));
-        assert!(revoked.iter().any(|body| body.contains(BOT_REFRESH)));
-        assert!(
-            revoked.iter().all(|body| !body.contains(TOKEN_SENTINEL)),
-            "the streamer token must never be revoked by a bot logout"
-        );
+        harness
     }
 
-    #[tokio::test]
-    async fn a_logout_that_cannot_read_the_bot_credentials_reports_them_not_cleared() {
-        let harness = BotHarness::connected().await;
-        harness.repo.fail_loads_with(offline_store);
-
-        let result = harness.bot.logout().await;
-
-        assert!(
-            matches!(result, Err(TwitchError::BotCredentialsNotCleared(_))),
-            "{result:?}"
-        );
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_some());
-    }
-
-    #[test]
-    fn each_device_auth_end_becomes_its_own_login_outcome() {
-        for (end, expected) in [
-            (DeviceAuthEnd::Cancelled, TwitchError::BotLoginCancelled),
-            (DeviceAuthEnd::Denied, TwitchError::BotLoginDenied),
-            (DeviceAuthEnd::Expired, TwitchError::BotLoginExpired),
-        ] {
-            let mapped = TwitchError::from(PlatformError::DeviceAuthEnded(end));
-
-            assert_eq!(
-                std::mem::discriminant(&mapped),
-                std::mem::discriminant(&expected),
-                "{end:?}"
-            );
+    fn offline_store() -> forge_storage::StorageError {
+        forge_storage::StorageError::Connection {
+            reason: "offline".to_owned(),
         }
-    }
-
-    #[test]
-    fn any_other_platform_failure_stays_a_platform_login_error() {
-        let mapped = TwitchError::from(PlatformError::Auth {
-            reason: "refused".to_owned(),
-        });
-
-        assert!(matches!(mapped, TwitchError::Platform(_)), "{mapped:?}");
-    }
-
-    #[tokio::test]
-    async fn logout_still_forgets_the_bot_when_twitch_cannot_revoke() {
-        let harness = BotHarness::connected().await;
-        harness
-            .mount(
-                "POST",
-                "/revoke",
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE),
-            )
-            .await;
-
-        harness.bot.logout().await.unwrap();
-
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
-        assert!(harness.bot.connected_user_id().is_none());
-        let last_status = harness
-            .bus
-            .of_kind(BOT_STATUS_CHANGED_KIND)
-            .pop()
-            .unwrap()
-            .payload;
-        assert_eq!(
-            last_status,
-            serde_json::json!({"status": "not_connected", "login": null, "moderator": "unknown"})
-        );
     }
 
     fn grant_for(user_id: &str, login: &str) -> TwitchAuthBundle {
         TwitchAuthBundle {
-            access_token: OAuthToken::new("GRANT_ACCESS_SENTINEL_p3"),
-            refresh_token: Some(OAuthToken::new("GRANT_REFRESH_SENTINEL_p3")),
+            access_token: OAuthToken::new(GRANT_ACCESS),
+            refresh_token: Some(OAuthToken::new(GRANT_REFRESH)),
             user_info: crate::auth::UserInfo {
                 id: user_id.to_owned(),
                 login: login.to_owned(),
@@ -220,187 +149,324 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn adopting_a_grant_for_the_streamer_account_revokes_it_and_stores_nothing() {
-        let harness = BotHarness::without_bot_row().await;
-        harness
-            .mount(
-                "POST",
-                "/revoke",
-                ResponseTemplate::new(reqwest::StatusCode::OK),
-            )
-            .await;
-        let broadcaster_before = harness.repo.raw(TWITCH_CREDENTIAL_ID);
+    mod logout {
+        use super::*;
 
-        let result = harness
-            .bot
-            .adopt_grant(grant_for(SELF_USER_ID, "streamer"))
-            .await;
-
-        assert!(
-            matches!(result, Err(TwitchError::SameAsBroadcaster)),
-            "{result:?}"
-        );
-        assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-        assert_eq!(harness.repo.raw(TWITCH_CREDENTIAL_ID), broadcaster_before);
-        assert_eq!(harness.bot.current_status(), BotStatus::NotConnected);
-        let revoked = revoked_tokens(&harness).await;
-        assert_eq!(revoked.len(), 2, "{revoked:?}");
-        assert!(
-            revoked
-                .iter()
-                .any(|body| body.contains("GRANT_ACCESS_SENTINEL_p3"))
-        );
-        assert!(
-            revoked
-                .iter()
-                .any(|body| body.contains("GRANT_REFRESH_SENTINEL_p3"))
-        );
-    }
-
-    type FailStage = fn(&KeyedRepo, fn() -> forge_storage::StorageError);
-
-    fn offline_store() -> forge_storage::StorageError {
-        forge_storage::StorageError::Connection {
-            reason: "offline".to_owned(),
+        async fn logged_out() -> (BotHarness, Option<String>) {
+            let harness = revoking(BotHarness::connected().await, reqwest::StatusCode::OK).await;
+            let broadcaster_before = harness.repo.raw(TWITCH_CREDENTIAL_ID);
+            harness.bot.logout().await.unwrap();
+            (harness, broadcaster_before)
         }
-    }
 
-    #[tokio::test]
-    async fn a_storage_failure_while_adopting_revokes_the_grant_and_stores_nothing() {
-        let stages: [FailStage; 2] = [KeyedRepo::fail_loads_with, KeyedRepo::fail_stores_with];
-        for fail_stage in stages {
-            let harness = BotHarness::without_bot_row().await;
-            harness
-                .mount(
-                    "POST",
-                    "/revoke",
-                    ResponseTemplate::new(reqwest::StatusCode::OK),
-                )
-                .await;
-            fail_stage(&harness.repo, offline_store);
+        #[tokio::test]
+        async fn revokes_both_bot_tokens() {
+            let (harness, _) = logged_out().await;
 
-            let result = harness
-                .bot
-                .adopt_grant(grant_for("9001", "other_account"))
-                .await;
+            assert!(revoked_pair(&harness, BOT_ACCESS, BOT_REFRESH).await);
+        }
+
+        #[tokio::test]
+        async fn never_revokes_streamer_token() {
+            let (harness, _) = logged_out().await;
+
+            let revoked = revoked_tokens(&harness).await;
+            assert!(
+                revoked.iter().all(|body| !body.contains(TOKEN_SENTINEL)),
+                "{revoked:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn deletes_only_bot_row() {
+            let (harness, broadcaster_before) = logged_out().await;
+
+            assert_eq!(
+                (
+                    harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID),
+                    harness.repo.raw(TWITCH_CREDENTIAL_ID)
+                ),
+                (None, broadcaster_before)
+            );
+        }
+
+        #[tokio::test]
+        async fn reports_not_cleared_when_credentials_unreadable() {
+            let harness = BotHarness::connected().await;
+            harness.repo.fail_loads_with(offline_store);
+
+            let result = harness.bot.logout().await;
 
             assert!(
-                matches!(result, Err(TwitchError::CredentialStorage(_))),
+                matches!(result, Err(TwitchError::BotCredentialsNotCleared(_)))
+                    && harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_some(),
                 "{result:?}"
             );
-            assert!(harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none());
-            let revoked = revoked_tokens(&harness).await;
-            assert_eq!(revoked.len(), 2, "{revoked:?}");
-            assert!(
-                revoked
-                    .iter()
-                    .any(|body| body.contains("GRANT_ACCESS_SENTINEL_p3"))
-            );
-            assert!(
-                revoked
-                    .iter()
-                    .any(|body| body.contains("GRANT_REFRESH_SENTINEL_p3"))
-            );
         }
-    }
 
-    #[tokio::test]
-    async fn adopting_a_grant_for_another_account_stores_the_bot_row_and_connects() {
-        let harness = BotHarness::without_bot_row().await;
+        #[tokio::test]
+        async fn forgets_bot_when_twitch_cannot_revoke() {
+            let harness = revoking(
+                BotHarness::connected().await,
+                reqwest::StatusCode::SERVICE_UNAVAILABLE,
+            )
+            .await;
 
-        let status = harness
-            .bot
-            .adopt_grant(grant_for(BOT_USER_ID, BOT_LOGIN))
-            .await
-            .unwrap();
+            harness.bot.logout().await.unwrap();
 
-        let expected = BotStatus::Connected {
-            login: BOT_LOGIN.to_owned(),
-        };
-        assert_eq!(status, expected);
-        assert_eq!(harness.bot.current_status(), expected);
-        assert_eq!(
-            harness.bot.connected_user_id().as_deref(),
-            Some(BOT_USER_ID)
-        );
-        let stored = crate::credentials::load_at(harness.repo.as_ref(), TWITCH_BOT_CREDENTIAL_ID)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(stored.user_id, BOT_USER_ID);
-        assert_eq!(stored.access_token.expose(), "GRANT_ACCESS_SENTINEL_p3");
-        assert!(harness.requests_to("/revoke").await.is_empty());
-        assert_eq!(
-            crate::credentials::load(harness.repo.as_ref())
-                .await
+            let last_status = harness
+                .bus
+                .of_kind(BOT_STATUS_CHANGED_KIND)
+                .pop()
                 .unwrap()
-                .unwrap()
-                .user_id,
-            SELF_USER_ID,
-            "the streamer row must stay the streamer's"
-        );
-    }
-
-    #[test]
-    fn logout_during_a_bot_refresh_revokes_the_rotated_pair_and_stays_signed_out() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            use crate::auth::TWITCH_BOT_SCOPES;
-            use crate::test_support::bot_account::{CLIENT_ID, StoreGate};
-
-            let gate = StoreGate::armed();
-            let harness = BotHarness::with_bot_row_gated_by(Arc::clone(&gate)).await;
-            harness
-                .mount(
-                    "POST",
-                    "/token",
-                    ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
-                        serde_json::json!({
-                            "access_token": ROTATED_BOT_ACCESS,
-                            "refresh_token": ROTATED_BOT_REFRESH,
-                            "expires_in": 14400,
-                        }),
-                    ),
-                )
-                .await;
-            harness
-                .mount(
-                    "POST",
-                    "/revoke",
-                    ResponseTemplate::new(reqwest::StatusCode::OK),
-                )
-                .await;
-            let refreshing = tokio::spawn({
-                let bot = Arc::clone(&harness.bot);
-                async move { bot.manager.refresh(&OAuthToken::new(BOT_ACCESS)).await }
-            });
-            gate.arrival().await;
-            let logging_out = tokio::spawn({
-                let bot = Arc::clone(&harness.bot);
-                async move { bot.logout().await }
-            });
-            quiet.reached().await;
-            gate.open();
-            refreshing.await.unwrap().unwrap();
-            logging_out.await.unwrap().unwrap();
-            harness
-                .mount_validate(200, TWITCH_BOT_SCOPES, CLIENT_ID)
-                .await;
-
-            harness.bot.sync_status().await;
-
-            let revoked = revoked_tokens(&harness).await;
+                .payload;
             assert_eq!(
                 (
                     harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID),
                     harness.bot.current_status(),
-                    revoked.iter().any(|body| body.contains(ROTATED_BOT_ACCESS)),
-                    revoked
-                        .iter()
-                        .any(|body| body.contains(ROTATED_BOT_REFRESH)),
+                    harness.bot.connected_user_id(),
+                    last_status
                 ),
-                (None, BotStatus::NotConnected, true, true)
+                (
+                    None,
+                    BotStatus::NotConnected,
+                    None,
+                    serde_json::json!({"status": "not_connected", "login": null, "moderator": "unknown"})
+                )
             );
-        });
+        }
+
+        #[test]
+        fn revokes_rotated_pair_when_racing_refresh() {
+            forge_test_support::run_with_quiescence(|quiet| async move {
+                use crate::auth::TWITCH_BOT_SCOPES;
+                use crate::test_support::bot_account::{CLIENT_ID, StoreGate};
+
+                let gate = StoreGate::armed();
+                let harness = BotHarness::with_bot_row_gated_by(Arc::clone(&gate)).await;
+                harness
+                    .mount(
+                        "POST",
+                        "/token",
+                        ResponseTemplate::new(reqwest::StatusCode::OK).set_body_json(
+                            serde_json::json!({
+                                "access_token": ROTATED_BOT_ACCESS,
+                                "refresh_token": ROTATED_BOT_REFRESH,
+                                "expires_in": 14400,
+                            }),
+                        ),
+                    )
+                    .await;
+                let harness = revoking(harness, reqwest::StatusCode::OK).await;
+                let refreshing = tokio::spawn({
+                    let bot = Arc::clone(&harness.bot);
+                    async move { bot.manager.refresh(&OAuthToken::new(BOT_ACCESS)).await }
+                });
+                gate.arrival().await;
+                let logging_out = tokio::spawn({
+                    let bot = Arc::clone(&harness.bot);
+                    async move { bot.logout().await }
+                });
+                quiet.reached().await;
+                gate.open();
+                refreshing.await.unwrap().unwrap();
+                logging_out.await.unwrap().unwrap();
+                harness
+                    .mount_validate(200, TWITCH_BOT_SCOPES, CLIENT_ID)
+                    .await;
+
+                harness.bot.sync_status().await;
+
+                let revoked = revoked_tokens(&harness).await;
+                assert_eq!(
+                    (
+                        harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID),
+                        harness.bot.current_status(),
+                        revoked.iter().any(|body| body.contains(ROTATED_BOT_ACCESS)),
+                        revoked
+                            .iter()
+                            .any(|body| body.contains(ROTATED_BOT_REFRESH)),
+                    ),
+                    (None, BotStatus::NotConnected, true, true)
+                );
+            });
+        }
+    }
+
+    mod login_error {
+        use super::*;
+
+        #[rstest]
+        #[case::cancelled(DeviceAuthEnd::Cancelled, TwitchError::BotLoginCancelled)]
+        #[case::denied(DeviceAuthEnd::Denied, TwitchError::BotLoginDenied)]
+        #[case::expired(DeviceAuthEnd::Expired, TwitchError::BotLoginExpired)]
+        fn maps_device_auth_end(#[case] end: DeviceAuthEnd, #[case] expected: TwitchError) {
+            let mapped = TwitchError::from(PlatformError::DeviceAuthEnded(end));
+
+            assert_eq!(
+                std::mem::discriminant(&mapped),
+                std::mem::discriminant(&expected)
+            );
+        }
+
+        #[test]
+        fn keeps_other_platform_failure_as_platform() {
+            let mapped = TwitchError::from(PlatformError::Auth {
+                reason: "refused".to_owned(),
+            });
+
+            assert!(matches!(mapped, TwitchError::Platform(_)), "{mapped:?}");
+        }
+    }
+
+    mod adopt_grant {
+        use super::*;
+
+        type FailStage = fn(&KeyedRepo, fn() -> forge_storage::StorageError);
+
+        async fn adopting_streamer_account()
+        -> (BotHarness, Option<String>, Result<BotStatus, TwitchError>) {
+            let harness =
+                revoking(BotHarness::without_bot_row().await, reqwest::StatusCode::OK).await;
+            let broadcaster_before = harness.repo.raw(TWITCH_CREDENTIAL_ID);
+            let result = harness
+                .bot
+                .adopt_grant(grant_for(SELF_USER_ID, "streamer"))
+                .await;
+            (harness, broadcaster_before, result)
+        }
+
+        async fn adopting_with_failing(
+            fail_stage: FailStage,
+        ) -> (BotHarness, Result<BotStatus, TwitchError>) {
+            let harness =
+                revoking(BotHarness::without_bot_row().await, reqwest::StatusCode::OK).await;
+            fail_stage(&harness.repo, offline_store);
+            let result = harness
+                .bot
+                .adopt_grant(grant_for("9001", "other_account"))
+                .await;
+            (harness, result)
+        }
+
+        #[tokio::test]
+        async fn refuses_streamer_account() {
+            let (_, _, result) = adopting_streamer_account().await;
+
+            assert!(
+                matches!(result, Err(TwitchError::SameAsBroadcaster)),
+                "{result:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn revokes_streamer_account_grant() {
+            let (harness, _, _) = adopting_streamer_account().await;
+
+            assert!(revoked_pair(&harness, GRANT_ACCESS, GRANT_REFRESH).await);
+        }
+
+        #[tokio::test]
+        async fn stores_nothing_for_streamer_account() {
+            let (harness, broadcaster_before, _) = adopting_streamer_account().await;
+
+            assert_eq!(
+                (
+                    harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID),
+                    harness.repo.raw(TWITCH_CREDENTIAL_ID),
+                    harness.bot.current_status()
+                ),
+                (None, broadcaster_before, BotStatus::NotConnected)
+            );
+        }
+
+        #[rstest]
+        #[case::load(KeyedRepo::fail_loads_with)]
+        #[case::store(KeyedRepo::fail_stores_with)]
+        #[tokio::test]
+        async fn fails_without_bot_row_when_storage_fails(#[case] fail_stage: FailStage) {
+            let (harness, result) = adopting_with_failing(fail_stage).await;
+
+            assert!(
+                matches!(result, Err(TwitchError::CredentialStorage(_)))
+                    && harness.repo.raw(TWITCH_BOT_CREDENTIAL_ID).is_none(),
+                "{result:?}"
+            );
+        }
+
+        #[rstest]
+        #[case::load(KeyedRepo::fail_loads_with)]
+        #[case::store(KeyedRepo::fail_stores_with)]
+        #[tokio::test]
+        async fn revokes_grant_when_storage_fails(#[case] fail_stage: FailStage) {
+            let (harness, _) = adopting_with_failing(fail_stage).await;
+
+            assert!(revoked_pair(&harness, GRANT_ACCESS, GRANT_REFRESH).await);
+        }
+
+        #[tokio::test]
+        async fn connects_other_account_as_bot() {
+            let harness = BotHarness::without_bot_row().await;
+
+            let status = harness
+                .bot
+                .adopt_grant(grant_for(BOT_USER_ID, BOT_LOGIN))
+                .await
+                .unwrap();
+
+            let expected = BotStatus::Connected {
+                login: BOT_LOGIN.to_owned(),
+            };
+            assert_eq!(
+                (
+                    status,
+                    harness.bot.current_status(),
+                    harness.bot.connected_user_id()
+                ),
+                (expected.clone(), expected, Some(BOT_USER_ID.to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn stores_bot_row_without_revoking() {
+            let harness = BotHarness::without_bot_row().await;
+
+            harness
+                .bot
+                .adopt_grant(grant_for(BOT_USER_ID, BOT_LOGIN))
+                .await
+                .unwrap();
+
+            let stored =
+                crate::credentials::load_at(harness.repo.as_ref(), TWITCH_BOT_CREDENTIAL_ID)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(
+                (
+                    stored.user_id.as_str(),
+                    stored.access_token.expose(),
+                    harness.requests_to("/revoke").await.len()
+                ),
+                (BOT_USER_ID, GRANT_ACCESS, 0)
+            );
+        }
+
+        #[tokio::test]
+        async fn keeps_streamer_row_for_other_account() {
+            let harness = BotHarness::without_bot_row().await;
+
+            harness
+                .bot
+                .adopt_grant(grant_for(BOT_USER_ID, BOT_LOGIN))
+                .await
+                .unwrap();
+
+            let streamer = crate::credentials::load(harness.repo.as_ref())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(streamer.user_id, SELF_USER_ID);
+        }
     }
 }

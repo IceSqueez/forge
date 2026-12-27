@@ -48,35 +48,29 @@ fn terms_moderator_identity(event: &Event) -> ActorIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn terms_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.automod.terms.update",
-            serde_json::json!({
-                "moderator": {
-                    "id": "mod-7",
-                    "login": "mod_login",
-                    "display_name": "ModLogin",
-                },
-                "action": "add_blocked",
-                "terms": ["badword"],
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_reads_top_level_action_into_automod_action_var() {
-        let stack = SPEC.build_arg_stack(&terms_event());
-        assert_eq!(
-            stack.get("moderator_login"),
-            Some(&Variant::String("mod_login".to_owned()))
-        );
-        assert_eq!(
-            stack.get("automod.action"),
-            Some(&Variant::String("add_blocked".to_owned()))
-        );
+        #[test]
+        fn publishes_top_level_action_with_moderator() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "moderator": { "id": "mod-7", "login": "mod_login", "display_name": "ModLogin" },
+                    "action": "add_blocked",
+                    "terms": ["badword"],
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("moderator_login", text("mod_login")),
+                    ("automod.action", text("add_blocked")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

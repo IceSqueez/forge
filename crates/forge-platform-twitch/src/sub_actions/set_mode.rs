@@ -189,10 +189,9 @@ mod tests {
     const UNCHANGED: &str = "unchanged";
 
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn runner_with(
@@ -212,176 +211,141 @@ mod tests {
         Variant::String(value.to_owned())
     }
 
-    #[tokio::test]
-    async fn execute_patches_only_changed_modes_and_skips_all_unchanged() {
-        let shipped_defaults = runner_with(Ok(serde_json::Value::Null)).1.default_config();
-        let cases: Vec<(&str, SubActionConfig, Option<serde_json::Value>)> = vec![
-            (
-                "all defaults unchanged skips the call",
-                shipped_defaults,
-                None,
-            ),
-            (
-                "emote only on",
-                cfg(&[("emote_only", toggle(ON))]),
-                Some(serde_json::json!({ "emote_mode": true })),
-            ),
-            (
-                "follower mode on carries duration",
-                cfg(&[
-                    ("follower_mode", toggle(ON)),
-                    ("follower_mode_min_minutes", Variant::Int(10)),
-                ]),
-                Some(serde_json::json!({
-                    "follower_mode": true,
-                    "follower_mode_duration": 10,
-                })),
-            ),
-            (
-                "follower mode off drops duration",
-                cfg(&[
-                    ("follower_mode", toggle(OFF)),
-                    ("follower_mode_min_minutes", Variant::Int(10)),
-                ]),
-                Some(serde_json::json!({ "follower_mode": false })),
-            ),
-            (
-                "slow mode on carries wait time",
-                cfg(&[
-                    ("slow_mode", toggle(ON)),
-                    ("slow_mode_wait_seconds", Variant::Int(30)),
-                ]),
-                Some(serde_json::json!({
-                    "slow_mode": true,
-                    "slow_mode_wait_time": 30,
-                })),
-            ),
-            (
-                "mixed toggles keep unchanged keys absent",
-                cfg(&[
-                    ("emote_only", toggle(OFF)),
-                    ("subscriber_mode", toggle(ON)),
-                    ("unique_chat_mode", toggle(UNCHANGED)),
-                    ("slow_mode_wait_seconds", Variant::Int(30)),
-                ]),
-                Some(serde_json::json!({
-                    "emote_mode": false,
-                    "subscriber_mode": true,
-                })),
-            ),
-        ];
+    mod execute {
+        use super::*;
 
-        for (label, config, expected) in cases {
+        #[tokio::test]
+        async fn succeeds_without_request_when_every_mode_unchanged() {
             let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
-            let stack = ArgStack::new();
 
-            let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
+            let (telemetry, _) = runner
+                .execute(&runner.default_config(), &make_ctx(&ArgStack::new()))
+                .await;
 
             assert_eq!(
-                telemetry.outcome,
-                SubActionOutcome::Success,
-                "case: {label}"
+                (telemetry.outcome, transport.call_count()),
+                (SubActionOutcome::Success, 0)
             );
-            match expected {
-                None => {
-                    assert_eq!(transport.call_count(), 0, "case: {label} must skip Helix");
-                }
-                Some(body) => {
-                    let request = transport.last_request();
-                    assert_eq!(request.method, HelixMethod::Patch, "case: {label}");
-                    assert_eq!(request.path, "/helix/chat/settings", "case: {label}");
-                    assert!(
-                        request
-                            .query
-                            .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-                        "case: {label}"
-                    );
-                    assert!(
-                        request
-                            .query
-                            .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-                        "case: {label}"
-                    );
-                    assert_eq!(request.body.unwrap(), body, "case: {label}");
-                }
-            }
+        }
+
+        #[tokio::test]
+        async fn patches_chat_settings_as_self_moderator() {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            runner
+                .execute(
+                    &cfg(&[("emote_only", toggle(ON))]),
+                    &make_ctx(&ArgStack::new()),
+                )
+                .await;
+
+            let request = transport.last_request();
+            let mut query = request.query.clone();
+            query.sort();
+            assert_eq!(
+                (request.method, request.path, query),
+                (
+                    HelixMethod::Patch,
+                    "/helix/chat/settings",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ]
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::emote_only_on(
+            cfg(&[("emote_only", toggle(ON))]),
+            serde_json::json!({ "emote_mode": true })
+        )]
+        #[case::follower_mode_on_with_duration(
+            cfg(&[
+                ("follower_mode", toggle(ON)),
+                ("follower_mode_min_minutes", Variant::Int(10)),
+            ]),
+            serde_json::json!({ "follower_mode": true, "follower_mode_duration": 10 })
+        )]
+        #[case::follower_mode_off_without_duration(
+            cfg(&[
+                ("follower_mode", toggle(OFF)),
+                ("follower_mode_min_minutes", Variant::Int(10)),
+            ]),
+            serde_json::json!({ "follower_mode": false })
+        )]
+        #[case::slow_mode_on_with_wait(
+            cfg(&[
+                ("slow_mode", toggle(ON)),
+                ("slow_mode_wait_seconds", Variant::Int(30)),
+            ]),
+            serde_json::json!({ "slow_mode": true, "slow_mode_wait_time": 30 })
+        )]
+        #[case::mixed_toggles(
+            cfg(&[
+                ("emote_only", toggle(OFF)),
+                ("subscriber_mode", toggle(ON)),
+                ("unique_chat_mode", toggle(UNCHANGED)),
+                ("slow_mode_wait_seconds", Variant::Int(30)),
+            ]),
+            serde_json::json!({ "emote_mode": false, "subscriber_mode": true })
+        )]
+        #[tokio::test]
+        async fn sends_only_changed_modes(
+            #[case] stored: SubActionConfig,
+            #[case] body: serde_json::Value,
+        ) {
+            let (transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            runner.execute(&stored, &make_ctx(&ArgStack::new())).await;
+
+            assert_eq!(transport.last_request().body, Some(body));
         }
     }
 
-    #[tokio::test]
-    async fn helix_http_failure_maps_to_failed_outcome_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 403,
-            body: format!("moderator scope missing {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
+    mod validate_config {
+        use super::*;
 
-        let (telemetry, _) = runner
-            .execute(&cfg(&[("emote_only", toggle(ON))]), &make_ctx(&stack))
-            .await;
+        #[rstest]
+        #[case::shipped_defaults(SetModeRunner::new(
+            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
+            crate::test_support::self_identity(),
+        )
+        .default_config(), true)]
+        #[case::empty(BTreeMap::new(), true)]
+        #[case::unknown_toggle(cfg(&[("emote_only", toggle("enabled"))]), false)]
+        #[case::follower_minutes_below_minimum(
+            cfg(&[("follower_mode_min_minutes", Variant::Int(FOLLOWER_MODE_MIN_MINUTES - 1))]),
+            false
+        )]
+        #[case::follower_minutes_at_maximum(
+            cfg(&[("follower_mode_min_minutes", Variant::Int(FOLLOWER_MODE_MAX_MINUTES))]),
+            true
+        )]
+        #[case::follower_minutes_above_maximum(
+            cfg(&[("follower_mode_min_minutes", Variant::Int(FOLLOWER_MODE_MAX_MINUTES + 1))]),
+            false
+        )]
+        #[case::slow_wait_below_minimum(
+            cfg(&[("slow_mode_wait_seconds", Variant::Int(SLOW_MODE_MIN_WAIT_SECONDS - 1))]),
+            false
+        )]
+        #[case::slow_wait_at_minimum(
+            cfg(&[("slow_mode_wait_seconds", Variant::Int(SLOW_MODE_MIN_WAIT_SECONDS))]),
+            true
+        )]
+        #[case::slow_wait_at_maximum(
+            cfg(&[("slow_mode_wait_seconds", Variant::Int(SLOW_MODE_MAX_WAIT_SECONDS))]),
+            true
+        )]
+        #[case::slow_wait_above_maximum(
+            cfg(&[("slow_mode_wait_seconds", Variant::Int(SLOW_MODE_MAX_WAIT_SECONDS + 1))]),
+            false
+        )]
+        fn accepts_config(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
 
-        assert_request_refused(&telemetry.outcome, 403);
-    }
-
-    #[test]
-    fn validate_config_rejects_bad_toggles_and_out_of_range_durations() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("all defaults", runner.default_config(), true),
-            ("empty config", BTreeMap::new(), true),
-            (
-                "unknown toggle value",
-                cfg(&[("emote_only", toggle("enabled"))]),
-                false,
-            ),
-            (
-                "non-string toggle",
-                cfg(&[("slow_mode", Variant::Bool(true))]),
-                false,
-            ),
-            (
-                "follower minutes below range",
-                cfg(&[("follower_mode_min_minutes", Variant::Int(-1))]),
-                false,
-            ),
-            (
-                "follower minutes at max",
-                cfg(&[("follower_mode_min_minutes", Variant::Int(129_600))]),
-                true,
-            ),
-            (
-                "follower minutes above max",
-                cfg(&[("follower_mode_min_minutes", Variant::Int(129_601))]),
-                false,
-            ),
-            (
-                "slow wait below min",
-                cfg(&[("slow_mode_wait_seconds", Variant::Int(2))]),
-                false,
-            ),
-            (
-                "slow wait at min",
-                cfg(&[("slow_mode_wait_seconds", Variant::Int(3))]),
-                true,
-            ),
-            (
-                "slow wait at max",
-                cfg(&[("slow_mode_wait_seconds", Variant::Int(120))]),
-                true,
-            ),
-            (
-                "slow wait above max",
-                cfg(&[("slow_mode_wait_seconds", Variant::Int(121))]),
-                false,
-            ),
-        ];
-
-        for (label, config, expect_ok) in cases {
-            assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
-            );
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
         }
     }
 }

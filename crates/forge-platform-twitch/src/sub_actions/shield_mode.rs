@@ -121,102 +121,44 @@ mod tests {
     use std::collections::BTreeMap;
 
     use forge_types::{ArgStack, SubActionOutcome};
+    use rstest::rstest;
 
-    use super::*;
     use crate::helix::HelixMethod;
-    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
+    use crate::sub_actions::tests::{Harness, sorted_query};
+    use crate::test_support::SELF_USER_ID;
 
-    #[tokio::test]
-    async fn shield_mode_on_and_off_each_post_with_correct_is_active_flag() {
-        struct Case {
-            label: &'static str,
-            runner: Box<dyn SubActionRunner>,
-            transport: Arc<MockTransport>,
-            expected_is_active: bool,
-        }
+    mod execute {
+        use super::*;
 
-        fn make_transport() -> Arc<MockTransport> {
-            Arc::new(MockTransport::returning_sequence(vec![Ok(
-                serde_json::Value::Null,
-            )]))
-        }
+        #[rstest]
+        #[case::on("twitch.moderation.shield_mode_on", true)]
+        #[case::off("twitch.moderation.shield_mode_off", false)]
+        #[tokio::test]
+        async fn puts_shield_state_as_self_moderator(#[case] id: &str, #[case] active: bool) {
+            let harness = Harness::signed_in(vec![Ok(serde_json::Value::Null)]);
 
-        fn identity() -> Arc<SelfIdentity> {
-            crate::test_support::self_identity()
-        }
+            let (outcome, _) = harness.run(id, &BTreeMap::new(), &ArgStack::new()).await;
 
-        let t_on = make_transport();
-        let t_off = make_transport();
-
-        let cases: Vec<Case> = vec![
-            Case {
-                label: "shield_mode_on",
-                runner: Box::new(ShieldModeRunner::on(
-                    Arc::clone(&t_on) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_on,
-                expected_is_active: true,
-            },
-            Case {
-                label: "shield_mode_off",
-                runner: Box::new(ShieldModeRunner::off(
-                    Arc::clone(&t_off) as Arc<dyn HelixTransport>,
-                    identity(),
-                )),
-                transport: t_off,
-                expected_is_active: false,
-            },
-        ];
-
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let empty_config = BTreeMap::new();
-
-        for case in cases {
-            let (telemetry, _) = case.runner.execute(&empty_config, &ctx).await;
-
+            assert_eq!(outcome, SubActionOutcome::Success);
+            let request = harness.transport.last_request();
             assert_eq!(
-                telemetry.outcome,
-                SubActionOutcome::Success,
-                "{}: expected Success",
-                case.label
-            );
-            assert_eq!(
-                case.transport.call_count(),
-                1,
-                "{}: shield_mode must issue exactly one Helix call (no resolve step)",
-                case.label
-            );
-            let req = case.transport.last_request();
-            assert_eq!(
-                req.method,
-                HelixMethod::Put,
-                "{}: must PUT to shield_mode",
-                case.label
-            );
-            assert_eq!(
-                req.path, "/helix/moderation/shield_mode",
-                "{}: wrong endpoint",
-                case.label
-            );
-            assert!(
-                req.query
-                    .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-                "{}: broadcaster_id must equal self id",
-                case.label
-            );
-            assert!(
-                req.query
-                    .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-                "{}: moderator_id must equal self id",
-                case.label
-            );
-            assert_eq!(
-                req.body,
-                Some(serde_json::json!({ "is_active": case.expected_is_active })),
-                "{}: body must carry the correct is_active value",
-                case.label
+                (
+                    harness.transport.call_count(),
+                    request.method,
+                    request.path,
+                    sorted_query(&request),
+                    request.body
+                ),
+                (
+                    1,
+                    HelixMethod::Put,
+                    "/helix/moderation/shield_mode",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ],
+                    Some(serde_json::json!({ "is_active": active }))
+                )
             );
         }
     }

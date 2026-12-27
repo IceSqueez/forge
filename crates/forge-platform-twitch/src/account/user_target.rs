@@ -92,6 +92,7 @@ mod tests {
 
     use forge_registry::{ConfigProblem, ConfigReason, RegistryError, SubActionRunner};
     use forge_types::{ArgStack, SubActionOutcome, Variant};
+    use rstest::rstest;
 
     use super::super::identity::SelfIdentity;
     use crate::error::TwitchError;
@@ -128,49 +129,59 @@ mod tests {
             .map(|(_, value)| value.clone())
     }
 
-    fn cases() -> [Case; 5] {
-        [
-            Case {
-                kind: "ban_user",
-                build: |t, i| Box::new(BanUserRunner::new(t, i)),
-                id_key: "target_user_id",
-                login_key: "target_user_login",
-                extra: &[("reason", "spam")],
-                sent_id: body_user_id,
-            },
-            Case {
-                kind: "timeout_user",
-                build: |t, i| Box::new(TimeoutUserRunner::new(t, i)),
-                id_key: "target_user_id",
-                login_key: "target_user_login",
-                extra: &[],
-                sent_id: body_user_id,
-            },
-            Case {
-                kind: "unban_user",
-                build: |t, i| Box::new(UnbanUserRunner::new(t, i)),
-                id_key: "target_user_id",
-                login_key: "target_user_login",
-                extra: &[],
-                sent_id: |r| query_value(r, "user_id"),
-            },
-            Case {
-                kind: "send_shoutout",
-                build: |t, i| Box::new(SendShoutoutRunner::new(t, i)),
-                id_key: "to_broadcaster_id",
-                login_key: "to_broadcaster_login",
-                extra: &[],
-                sent_id: |r| query_value(r, "to_broadcaster_id"),
-            },
-            Case {
-                kind: "send_whisper",
-                build: |t, i| Box::new(SendWhisperRunner::new(t, i)),
-                id_key: "to_user_id",
-                login_key: "to_user_login",
-                extra: &[("message", "hi")],
-                sent_id: |r| query_value(r, "to_user_id"),
-            },
-        ]
+    fn ban_user() -> Case {
+        Case {
+            kind: "ban_user",
+            build: |t, i| Box::new(BanUserRunner::new(t, i)),
+            id_key: "target_user_id",
+            login_key: "target_user_login",
+            extra: &[("reason", "spam")],
+            sent_id: body_user_id,
+        }
+    }
+
+    fn timeout_user() -> Case {
+        Case {
+            kind: "timeout_user",
+            build: |t, i| Box::new(TimeoutUserRunner::new(t, i)),
+            id_key: "target_user_id",
+            login_key: "target_user_login",
+            extra: &[],
+            sent_id: body_user_id,
+        }
+    }
+
+    fn unban_user() -> Case {
+        Case {
+            kind: "unban_user",
+            build: |t, i| Box::new(UnbanUserRunner::new(t, i)),
+            id_key: "target_user_id",
+            login_key: "target_user_login",
+            extra: &[],
+            sent_id: |r| query_value(r, "user_id"),
+        }
+    }
+
+    fn send_shoutout() -> Case {
+        Case {
+            kind: "send_shoutout",
+            build: |t, i| Box::new(SendShoutoutRunner::new(t, i)),
+            id_key: "to_broadcaster_id",
+            login_key: "to_broadcaster_login",
+            extra: &[],
+            sent_id: |r| query_value(r, "to_broadcaster_id"),
+        }
+    }
+
+    fn send_whisper() -> Case {
+        Case {
+            kind: "send_whisper",
+            build: |t, i| Box::new(SendWhisperRunner::new(t, i)),
+            id_key: "to_user_id",
+            login_key: "to_user_login",
+            extra: &[("message", "hi")],
+            sent_id: |r| query_value(r, "to_user_id"),
+        }
     }
 
     impl Case {
@@ -235,184 +246,303 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn id_key_targets_the_helix_call_without_a_users_lookup() {
-        for case in cases() {
-            let (transport, outcome) = case
-                .run(&case.config(Some("1001"), None), &ArgStack::new())
-                .await;
-
-            assert_single_call_carrying(&case, &transport, &outcome, "1001");
-        }
+    #[derive(Clone, Copy, Debug)]
+    enum Key {
+        Id,
+        Login,
     }
 
-    #[tokio::test]
-    async fn id_key_wins_over_login_key_when_both_are_set() {
-        for case in cases() {
-            let (transport, outcome) = case
-                .run(&case.config(Some("1001"), Some("target")), &ArgStack::new())
-                .await;
-
-            assert_single_call_carrying(&case, &transport, &outcome, "1001");
-        }
+    fn with_non_text(runner: &Case, key: Key) -> BTreeMap<String, Variant> {
+        let (non_text_key, mut config) = match key {
+            Key::Id => (runner.id_key, runner.config(None, Some("target"))),
+            Key::Login => (runner.login_key, runner.config(Some(""), None)),
+        };
+        config.insert(non_text_key.to_owned(), Variant::Int(1001));
+        config
     }
 
-    #[tokio::test]
-    async fn id_key_is_interpolated_from_variables() {
-        let stack = ArgStack::new().set("viewer_id".to_owned(), Variant::String("2002".to_owned()));
-        for case in cases() {
-            let (transport, outcome) = case
-                .run(&case.config(Some("%viewer_id%"), None), &stack)
-                .await;
-
-            assert_single_call_carrying(&case, &transport, &outcome, "2002");
-        }
+    fn assert_failed_without_call(transport: &MockTransport, outcome: &SubActionOutcome) {
+        assert!(
+            matches!(outcome, SubActionOutcome::Failed(_)) && transport.call_count() == 0,
+            "{outcome:?} after {} calls",
+            transport.call_count()
+        );
     }
 
-    #[tokio::test]
-    async fn empty_id_after_interpolation_falls_back_to_the_login_lookup() {
-        let stack = ArgStack::new().set("viewer_id".to_owned(), Variant::String(String::new()));
-        for case in cases() {
-            let (transport, outcome) = case
-                .run(&case.config(Some("%viewer_id%"), Some("target")), &stack)
+    mod id_key {
+        use super::*;
+
+        #[rstest]
+        #[tokio::test]
+        async fn targets_call_without_users_lookup(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (transport, outcome) = runner
+                .run(&runner.config(Some("1001"), None), &ArgStack::new())
                 .await;
 
-            assert_eq!(outcome, SubActionOutcome::Success, "{}", case.kind);
-            assert_eq!(transport.call_count(), 2, "{}", case.kind);
-            assert_eq!(transport.request(0).path, USERS_PATH, "{}", case.kind);
+            assert_single_call_carrying(&runner, &transport, &outcome, "1001");
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn wins_over_login_key(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (transport, outcome) = runner
+                .run(
+                    &runner.config(Some("1001"), Some("target")),
+                    &ArgStack::new(),
+                )
+                .await;
+
+            assert_single_call_carrying(&runner, &transport, &outcome, "1001");
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn interpolates_variables(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let stack =
+                ArgStack::new().set("viewer_id".to_owned(), Variant::String("2002".to_owned()));
+
+            let (transport, outcome) = runner
+                .run(&runner.config(Some("%viewer_id%"), None), &stack)
+                .await;
+
+            assert_single_call_carrying(&runner, &transport, &outcome, "2002");
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn falls_back_to_login_lookup_when_interpolated_empty(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let stack = ArgStack::new().set("viewer_id".to_owned(), Variant::String(String::new()));
+
+            let (transport, outcome) = runner
+                .run(&runner.config(Some("%viewer_id%"), Some("target")), &stack)
+                .await;
+
             assert_eq!(
-                (case.sent_id)(&transport.last_request()).as_deref(),
-                Some("555"),
+                (
+                    outcome,
+                    transport.call_count(),
+                    transport.request(0).path,
+                    (runner.sent_id)(&transport.last_request())
+                ),
+                (
+                    SubActionOutcome::Success,
+                    2,
+                    USERS_PATH,
+                    Some("555".to_owned())
+                ),
                 "{}",
-                case.kind
+                runner.kind
             );
         }
     }
 
-    #[tokio::test]
-    async fn both_keys_empty_after_interpolation_fail_without_any_helix_call() {
-        let stack = ArgStack::new()
-            .set("viewer_id".to_owned(), Variant::String(String::new()))
-            .set("user_login".to_owned(), Variant::String(String::new()));
-        for case in cases() {
-            let (transport, outcome) = case
+    mod execute {
+        use super::*;
+
+        #[rstest]
+        #[tokio::test]
+        async fn fails_without_helix_call_when_both_keys_interpolate_empty(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let stack = ArgStack::new()
+                .set("viewer_id".to_owned(), Variant::String(String::new()))
+                .set("user_login".to_owned(), Variant::String(String::new()));
+
+            let (transport, outcome) = runner
                 .run(
-                    &case.config(Some("%viewer_id%"), Some("%user_login%")),
+                    &runner.config(Some("%viewer_id%"), Some("%user_login%")),
                     &stack,
                 )
                 .await;
 
-            assert!(
-                matches!(outcome, SubActionOutcome::Failed(_)),
-                "{}: {outcome:?}",
-                case.kind
+            assert_failed_without_call(&transport, &outcome);
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn fails_without_helix_call_when_key_non_text(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+            #[values(Key::Id, Key::Login)] key: Key,
+        ) {
+            let (transport, outcome) = runner
+                .run(&with_non_text(&runner, key), &ArgStack::new())
+                .await;
+
+            assert_failed_without_call(&transport, &outcome);
+        }
+
+        #[rstest]
+        #[case::blank_id_blank_login(Some("  "), Some("  "))]
+        #[case::blank_id_bare_at_login(Some("  "), Some("@"))]
+        #[case::blank_id_padded_at_login(Some(" "), Some(" @ "))]
+        #[case::no_id_bare_at_login(None, Some("@"))]
+        #[tokio::test]
+        async fn fails_without_helix_call_when_id_blank_with_unusable_login(
+            #[case] id: Option<&str>,
+            #[case] login: Option<&str>,
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (transport, outcome) = runner
+                .run(&runner.config(id, login), &ArgStack::new())
+                .await;
+
+            assert_failed_without_call(&transport, &outcome);
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        fn rejects_non_text_key(
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+            #[values(Key::Id, Key::Login)] key: Key,
+        ) {
+            let (_, built) = runner.runner_with(Vec::new());
+
+            assert!(built.validate_config(&with_non_text(&runner, key)).is_err());
+        }
+
+        #[rstest]
+        #[case::blank_id_blank_login(Some("  "), Some("  "))]
+        #[case::blank_id_bare_at_login(Some("  "), Some("@"))]
+        #[case::blank_id_padded_at_login(Some(" "), Some(" @ "))]
+        #[case::no_id_bare_at_login(None, Some("@"))]
+        fn requires_login_key_when_id_blank_with_unusable_login(
+            #[case] id: Option<&str>,
+            #[case] login: Option<&str>,
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (_, built) = runner.runner_with(Vec::new());
+
+            let validated = built.validate_config(&runner.config(id, login));
+
+            assert_eq!(
+                validated.err().map(|e| e.to_string()),
+                Some(
+                    RegistryError::InvalidConfig(ConfigProblem::field(
+                        runner.login_key,
+                        ConfigReason::Required,
+                    ))
+                    .to_string()
+                )
             );
-            assert_eq!(transport.call_count(), 0, "{}", case.kind);
         }
-    }
 
-    #[tokio::test]
-    async fn bare_at_sign_or_blank_login_fails_without_any_helix_call() {
-        for login in ["@", "   ", " @ "] {
-            for case in cases() {
-                let (transport, outcome) = case
-                    .run(&case.config(Some("  "), Some(login)), &ArgStack::new())
-                    .await;
+        #[rstest]
+        #[case::id_only(Some("1001"), None)]
+        #[case::login_only(None, Some("target"))]
+        #[case::id_with_empty_login(Some("1001"), Some(""))]
+        #[case::empty_id_with_login(Some(""), Some("target"))]
+        fn accepts_non_empty_id_or_login(
+            #[case] id: Option<&str>,
+            #[case] login: Option<&str>,
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (_, built) = runner.runner_with(Vec::new());
 
-                assert!(
-                    matches!(outcome, SubActionOutcome::Failed(_)),
-                    "{} login {login:?}: {outcome:?}",
-                    case.kind
-                );
-                assert_eq!(transport.call_count(), 0, "{} login {login:?}", case.kind);
-            }
+            let result = built.validate_config(&runner.config(id, login));
+
+            assert!(result.is_ok(), "{result:?}");
         }
-    }
 
-    #[tokio::test]
-    async fn a_non_text_id_or_login_fails_validation_and_execution_without_any_helix_call() {
-        for case in cases() {
-            for (non_text_key, other) in [
-                (case.id_key, (None, Some("target"))),
-                (case.login_key, (Some(""), None)),
-            ] {
-                let mut config = case.config(other.0, other.1);
-                config.insert(non_text_key.to_owned(), Variant::Int(1001));
-                let (_, runner) = case.runner_with(Vec::new());
+        #[rstest]
+        #[case::neither(None, None)]
+        #[case::both_empty(Some(""), Some(""))]
+        #[case::empty_id_only(Some(""), None)]
+        fn rejects_without_id_or_login(
+            #[case] id: Option<&str>,
+            #[case] login: Option<&str>,
+            #[values(
+                ban_user(),
+                timeout_user(),
+                unban_user(),
+                send_shoutout(),
+                send_whisper()
+            )]
+            runner: Case,
+        ) {
+            let (_, built) = runner.runner_with(Vec::new());
 
-                assert!(
-                    runner.validate_config(&config).is_err(),
-                    "{} {non_text_key}",
-                    case.kind
-                );
-                let (transport, outcome) = case.run(&config, &ArgStack::new()).await;
-                assert!(
-                    matches!(outcome, SubActionOutcome::Failed(_)),
-                    "{} {non_text_key}: {outcome:?}",
-                    case.kind
-                );
-                assert_eq!(transport.call_count(), 0, "{} {non_text_key}", case.kind);
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn whitespace_id_with_whitespace_or_bare_at_login_is_required_on_the_login_key() {
-        for (id, login) in [
-            (Some("  "), Some("  ")),
-            (Some("  "), Some("@")),
-            (Some(" "), Some(" @ ")),
-            (None, Some("@")),
-        ] {
-            for case in cases() {
-                let config = case.config(id, login);
-                let (_, runner) = case.runner_with(Vec::new());
-
-                let validated = runner.validate_config(&config);
-                let (transport, outcome) = case.run(&config, &ArgStack::new()).await;
-
-                let label = format!("{} id={id:?} login={login:?}", case.kind);
-                assert_eq!(
-                    validated.err().map(|e| e.to_string()),
-                    Some(
-                        RegistryError::InvalidConfig(ConfigProblem::field(
-                            case.login_key,
-                            ConfigReason::Required,
-                        ))
-                        .to_string()
-                    ),
-                    "{label}"
-                );
-                assert!(
-                    matches!(outcome, SubActionOutcome::Failed(_)),
-                    "{label}: {outcome:?}"
-                );
-                assert_eq!(transport.call_count(), 0, "{label}");
-            }
-        }
-    }
-
-    #[test]
-    fn validate_config_requires_a_non_empty_id_or_login() {
-        for case in cases() {
-            let (_, runner) = case.runner_with(Vec::new());
-            for (id, login, expected_ok) in [
-                (Some("1001"), None, true),
-                (None, Some("target"), true),
-                (Some("1001"), Some(""), true),
-                (Some(""), Some("target"), true),
-                (None, None, false),
-                (Some(""), Some(""), false),
-                (Some(""), None, false),
-            ] {
-                let result = runner.validate_config(&case.config(id, login));
-                assert_eq!(
-                    result.is_ok(),
-                    expected_ok,
-                    "{} id={id:?} login={login:?}: {result:?}",
-                    case.kind
-                );
-            }
+            assert!(built.validate_config(&runner.config(id, login)).is_err());
         }
     }
 }

@@ -108,30 +108,64 @@ mod tests {
         })
     }
 
-    #[tokio::test]
-    async fn a_credential_load_failure_asks_for_sign_in_only_when_the_secret_is_lost() {
-        let cases: [(fn() -> StorageError, ControlFailure); 2] = [
-            (undecryptable, ControlFailure::Unauthorized),
-            (offline, ControlFailure::Transport),
-        ];
-        for (error, want) in cases {
+    #[derive(Clone, Copy)]
+    enum Verb {
+        Reconnect,
+        RefreshToken,
+    }
+
+    async fn run(bundle: &TwitchIntegrationBundle, verb: Verb) -> Result<(), ControlFailure> {
+        match verb {
+            Verb::Reconnect => bundle.reconnect().await,
+            Verb::RefreshToken => bundle.refresh_token().await,
+        }
+    }
+
+    mod credential_load_failure {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::undecryptable_reconnect(
+            undecryptable,
+            Verb::Reconnect,
+            ControlFailure::Unauthorized
+        )]
+        #[case::undecryptable_refresh_token(
+            undecryptable,
+            Verb::RefreshToken,
+            ControlFailure::Unauthorized
+        )]
+        #[case::offline_reconnect(offline, Verb::Reconnect, ControlFailure::Transport)]
+        #[case::offline_refresh_token(offline, Verb::RefreshToken, ControlFailure::Transport)]
+        #[tokio::test]
+        async fn asks_for_sign_in_only_when_secret_is_lost(
+            #[case] error: fn() -> StorageError,
+            #[case] verb: Verb,
+            #[case] want: ControlFailure,
+        ) {
             let repo = Arc::new(KeyedRepo::default());
             repo.fail_loads_with(error);
             let bundle = bundle_over(repo);
 
-            assert_eq!(bundle.reconnect().await, Err(want.clone()));
-            assert_eq!(bundle.refresh_token().await, Err(want));
+            assert_eq!(run(&bundle, verb).await, Err(want));
         }
     }
 
-    #[tokio::test]
-    async fn a_missing_credential_is_not_connected_at_the_control_boundary() {
-        let bundle = bundle_over(Arc::new(KeyedRepo::default()));
+    mod missing_credential {
+        use rstest::rstest;
 
-        assert_eq!(bundle.reconnect().await, Err(ControlFailure::NotConnected));
-        assert_eq!(
-            bundle.refresh_token().await,
-            Err(ControlFailure::NotConnected)
-        );
+        use super::*;
+
+        #[rstest]
+        #[case::reconnect(Verb::Reconnect)]
+        #[case::refresh_token(Verb::RefreshToken)]
+        #[tokio::test]
+        async fn reports_not_connected(#[case] verb: Verb) {
+            let bundle = bundle_over(Arc::new(KeyedRepo::default()));
+
+            assert_eq!(run(&bundle, verb).await, Err(ControlFailure::NotConnected));
+        }
     }
 }

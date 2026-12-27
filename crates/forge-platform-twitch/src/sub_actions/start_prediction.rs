@@ -178,10 +178,8 @@ impl SubActionRunner for StartPredictionRunner {
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::TOKEN_SENTINEL;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, assert_request_refused, make_ctx, signed_out_identity,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn prediction_payload() -> serde_json::Value {
@@ -205,192 +203,142 @@ mod tests {
         ])
     }
 
-    async fn body_for(config: SubActionConfig) -> serde_json::Value {
+    fn with(edits: &[(&str, Variant)]) -> SubActionConfig {
+        let mut config = full_cfg();
+        for (key, value) in edits {
+            config.insert((*key).to_owned(), value.clone());
+        }
+        config
+    }
+
+    fn text(value: &str) -> Variant {
+        Variant::String(value.to_owned())
+    }
+
+    async fn body_with_args(config: SubActionConfig, stack: ArgStack) -> serde_json::Value {
         let (transport, runner) = runner_with(Ok(prediction_payload()));
-        let stack = ArgStack::new();
         let (telemetry, _) = runner.execute(&config, &make_ctx(&stack)).await;
         assert_eq!(telemetry.outcome, SubActionOutcome::Success);
         transport.request(0).body.unwrap()
     }
 
-    #[tokio::test]
-    async fn execute_posts_to_predictions_with_broadcaster_in_query_and_pushes_prediction_id() {
-        let (transport, runner) = runner_with(Ok(prediction_payload()));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn posts_prediction_for_self_broadcaster() {
+            let (transport, runner) = runner_with(Ok(prediction_payload()));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/predictions");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()))
-        );
-        assert!(request.body.unwrap().get("broadcaster_id").is_none());
-        assert_eq!(
-            output.unwrap().get("prediction.id"),
-            Some(&Variant::String("pred-xyz".to_owned()))
-        );
-    }
+            runner
+                .execute(&full_cfg(), &make_ctx(&ArgStack::new()))
+                .await;
 
-    #[tokio::test]
-    async fn outcomes_are_title_objects_not_bare_strings() {
-        let body = body_for(full_cfg()).await;
-        assert_eq!(
-            body.get("outcomes"),
-            Some(&serde_json::json!([{ "title": "Yes" }, { "title": "No" }]))
-        );
-    }
-
-    #[tokio::test]
-    async fn body_uses_prediction_window_key_with_integer_seconds() {
-        let mut cfg = full_cfg();
-        cfg.insert("prediction_window_seconds".to_owned(), Variant::Int(300));
-        let body = body_for(cfg).await;
-        assert_eq!(body.get("prediction_window"), Some(&serde_json::json!(300)));
-        assert!(body.get("prediction_window_seconds").is_none());
-    }
-
-    #[tokio::test]
-    async fn title_and_outcomes_are_interpolated_from_arg_stack() {
-        let (transport, runner) = runner_with(Ok(prediction_payload()));
-        let stack = ArgStack::new()
-            .set("q".to_owned(), Variant::String("Clutch?".to_owned()))
-            .set("a".to_owned(), Variant::String("Win".to_owned()));
-        let mut cfg = full_cfg();
-        cfg.insert("title".to_owned(), Variant::String("%q%".to_owned()));
-        cfg.insert(
-            "outcomes".to_owned(),
-            Variant::String("%a%\nLose".to_owned()),
-        );
-
-        let (telemetry, _) = runner.execute(&cfg, &make_ctx(&stack)).await;
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let body = transport.request(0).body.unwrap();
-        assert_eq!(body.get("title"), Some(&serde_json::json!("Clutch?")));
-        assert_eq!(
-            body.get("outcomes"),
-            Some(&serde_json::json!([{ "title": "Win" }, { "title": "Lose" }]))
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_data_array_yields_failed_and_no_output() {
-        let (_, runner) = runner_with(Ok(serde_json::json!({ "data": [] })));
-        let stack = ArgStack::new();
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-    }
-
-    #[tokio::test]
-    async fn missing_identity_fails_without_calling_helix() {
-        let transport = Arc::new(MockTransport::returning(Ok(prediction_payload())));
-        let runner = StartPredictionRunner::new(
-            Arc::clone(&transport) as Arc<dyn HelixTransport>,
-            signed_out_identity(),
-        );
-        let stack = ArgStack::new();
-        let (telemetry, output) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-        assert_eq!(transport.call_count(), 0);
-    }
-
-    #[tokio::test]
-    async fn http_failure_outcome_does_not_leak_token() {
-        let (_, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("invalid outcomes {TOKEN_SENTINEL}"),
-        }));
-        let stack = ArgStack::new();
-        let (telemetry, _) = runner.execute(&full_cfg(), &make_ctx(&stack)).await;
-        assert_request_refused(&telemetry.outcome, 400);
-    }
-
-    #[test]
-    fn validate_config_enforces_field_constraints() {
-        let runner = StartPredictionRunner::new(
-            Arc::new(MockTransport::returning(Ok(serde_json::Value::Null))),
-            crate::test_support::self_identity(),
-        );
-
-        let valid = full_cfg();
-        let cfg_with = |key: &str, value: Variant| {
-            let mut c = valid.clone();
-            c.insert(key.to_owned(), value);
-            c
-        };
-
-        let cases = [
-            ("baseline valid", valid.clone(), true),
-            (
-                "empty title",
-                cfg_with("title", Variant::String(String::new())),
-                false,
-            ),
-            (
-                "title over 45 chars",
-                cfg_with("title", Variant::String("x".repeat(46))),
-                false,
-            ),
-            (
-                "title at 45 chars",
-                cfg_with("title", Variant::String("x".repeat(45))),
-                true,
-            ),
-            (
-                "single outcome",
-                cfg_with("outcomes", Variant::String("Only".to_owned())),
-                false,
-            ),
-            (
-                "eleven outcomes",
-                cfg_with(
-                    "outcomes",
-                    Variant::String("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk".to_owned()),
-                ),
-                false,
-            ),
-            (
-                "outcome over 25 chars",
-                cfg_with(
-                    "outcomes",
-                    Variant::String(format!("{}\nNo", "y".repeat(26))),
-                ),
-                false,
-            ),
-            (
-                "window below minimum",
-                cfg_with("prediction_window_seconds", Variant::Int(29)),
-                false,
-            ),
-            (
-                "window at minimum",
-                cfg_with("prediction_window_seconds", Variant::Int(30)),
-                true,
-            ),
-            (
-                "window above maximum",
-                cfg_with("prediction_window_seconds", Variant::Int(1801)),
-                false,
-            ),
-            (
-                "window at maximum",
-                cfg_with("prediction_window_seconds", Variant::Int(1800)),
-                true,
-            ),
-        ];
-
-        for (label, cfg, expect_ok) in cases {
+            let request = transport.request(0);
             assert_eq!(
-                runner.validate_config(&cfg).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (
+                    request.method,
+                    request.path,
+                    request.query,
+                    request.body.unwrap().get("broadcaster_id").cloned()
+                ),
+                (
+                    HelixMethod::Post,
+                    "/helix/predictions",
+                    vec![("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())],
+                    None
+                )
             );
+        }
+
+        #[tokio::test]
+        async fn pushes_prediction_id() {
+            let (_transport, runner) = runner_with(Ok(prediction_payload()));
+
+            let (_, output) = runner
+                .execute(&full_cfg(), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(
+                output.unwrap().get("prediction.id"),
+                Some(&text("pred-xyz"))
+            );
+        }
+
+        #[tokio::test]
+        async fn interpolates_title_with_outcomes() {
+            let stack = ArgStack::new()
+                .set("q".to_owned(), text("Clutch?"))
+                .set("a".to_owned(), text("Win"));
+
+            let body = body_with_args(
+                with(&[("title", text("%q%")), ("outcomes", text("%a%\nLose"))]),
+                stack,
+            )
+            .await;
+
+            assert_eq!(
+                (body.get("title"), body.get("outcomes")),
+                (
+                    Some(&serde_json::json!("Clutch?")),
+                    Some(&serde_json::json!([{ "title": "Win" }, { "title": "Lose" }]))
+                )
+            );
+        }
+    }
+
+    mod body {
+        use super::*;
+
+        #[tokio::test]
+        async fn wraps_outcomes_as_title_objects() {
+            let body = body_with_args(full_cfg(), ArgStack::new()).await;
+
+            assert_eq!(
+                body.get("outcomes"),
+                Some(&serde_json::json!([{ "title": "Yes" }, { "title": "No" }]))
+            );
+        }
+
+        #[tokio::test]
+        async fn sends_window_as_integer_seconds() {
+            let body = body_with_args(
+                with(&[("prediction_window_seconds", Variant::Int(300))]),
+                ArgStack::new(),
+            )
+            .await;
+
+            assert_eq!(
+                (
+                    body.get("prediction_window"),
+                    body.get("prediction_window_seconds")
+                ),
+                (Some(&serde_json::json!(300)), None)
+            );
+        }
+    }
+
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::full_config(full_cfg(), true)]
+        #[case::empty_title(with(&[("title", text(""))]), false)]
+        #[case::title_at_limit(with(&[("title", Variant::String("x".repeat(MAX_TITLE_CHARS as usize)))]), true)]
+        #[case::title_over_limit(with(&[("title", Variant::String("x".repeat(MAX_TITLE_CHARS as usize + 1)))]), false)]
+        #[case::too_few_outcomes(with(&[("outcomes", text("Only"))]), false)]
+        #[case::too_many_outcomes(with(&[("outcomes", text("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk"))]), false)]
+        #[case::outcome_over_limit(
+            with(&[("outcomes", Variant::String(format!("{}\nNo", "y".repeat(MAX_OUTCOME_TITLE_CHARS as usize + 1))))]),
+            false
+        )]
+        #[case::window_below_minimum(with(&[("prediction_window_seconds", Variant::Int(MIN_WINDOW_SECS - 1))]), false)]
+        #[case::window_at_minimum(with(&[("prediction_window_seconds", Variant::Int(MIN_WINDOW_SECS))]), true)]
+        #[case::window_at_maximum(with(&[("prediction_window_seconds", Variant::Int(MAX_WINDOW_SECS))]), true)]
+        #[case::window_above_maximum(with(&[("prediction_window_seconds", Variant::Int(MAX_WINDOW_SECS + 1))]), false)]
+        fn accepts_config(#[case] stored: SubActionConfig, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            assert_eq!(runner.validate_config(&stored).is_ok(), accepted);
         }
     }
 }

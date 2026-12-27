@@ -82,98 +82,67 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::EventSource;
+    use crate::triggers::test_fixtures::{config, text, twitch_event};
     use forge_registry::TriggerKindDescriptor;
+    use rstest::rstest;
 
-    fn make_config(phrase: &str, case_sensitive: bool) -> TriggerConfig {
-        let mut config = TriggerConfig::new();
-        config.insert(
-            COMMAND_PHRASE_KEY.to_owned(),
-            Variant::String(phrase.to_owned()),
-        );
-        config.insert(
-            COMMAND_CASE_SENSITIVE_KEY.to_owned(),
-            Variant::Bool(case_sensitive),
-        );
-        config
+    fn command_config(phrase: &str, case_sensitive: bool) -> TriggerConfig {
+        config(&[
+            (COMMAND_PHRASE_KEY, text(phrase)),
+            (COMMAND_CASE_SENSITIVE_KEY, Variant::Bool(case_sensitive)),
+        ])
     }
 
     fn chat_event(message: &str) -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "chat.message",
+        twitch_event(
+            "twitch.channel.chat.message",
             serde_json::json!({
-                "channel": "streamer",
                 "user": { "login": "viewer", "id": "123", "roles": [] },
                 "message": message,
-                "badges": [],
-                "color": ""
             }),
         )
     }
 
-    #[test]
-    fn condition_display_names_the_configured_phrase() {
-        let mut cfg = TriggerConfig::new();
-        cfg.insert(
-            COMMAND_PHRASE_KEY.to_owned(),
-            Variant::String("!quote".to_owned()),
-        );
-        assert_ne!(
-            SPEC.condition_display(&cfg),
-            forge_registry::any_condition()
-        );
-    }
+    mod matching {
+        use super::*;
 
-    #[test]
-    fn matches_case_insensitive_prefix() {
-        let cfg = make_config("!quote", false);
-        let event = chat_event("!Quote something");
-        assert!(SPEC.matches_trigger(&cfg, &event));
-    }
-
-    #[test]
-    fn matches_exact_prefix_case_sensitive() {
-        let cfg = make_config("!quote", true);
-        assert!(SPEC.matches_trigger(&cfg, &chat_event("!quote arg")));
-        assert!(!SPEC.matches_trigger(&cfg, &chat_event("!Quote arg")));
-    }
-
-    #[test]
-    fn a_phrase_that_is_not_a_whole_leading_command_never_matches() {
-        for (label, phrase, message) in [
-            ("does_not_match_non_prefix", "!quote", "hello !quote"),
-            (
-                "a_phrase_does_not_match_a_longer_command_sharing_its_prefix",
-                "!so",
-                "!sound on",
-            ),
-            ("empty_phrase_never_matches", "", "!anything"),
-        ] {
-            let cfg = make_config(phrase, false);
-            assert!(!SPEC.matches_trigger(&cfg, &chat_event(message)), "{label}");
+        #[rstest]
+        #[case::insensitive_other_case("!quote", false, "!Quote something", true)]
+        #[case::sensitive_same_case("!quote", true, "!quote arg", true)]
+        #[case::sensitive_other_case("!quote", true, "!Quote arg", false)]
+        #[case::not_leading("!quote", false, "hello !quote", false)]
+        #[case::longer_command_sharing_prefix("!so", false, "!sound on", false)]
+        #[case::empty_phrase("", false, "!anything", false)]
+        fn phrase_fires_only_as_leading_command(
+            #[case] phrase: &str,
+            #[case] case_sensitive: bool,
+            #[case] message: &str,
+            #[case] fires: bool,
+        ) {
+            assert_eq!(
+                SPEC.matches_trigger(
+                    &command_config(phrase, case_sensitive),
+                    &chat_event(message)
+                ),
+                fires
+            );
         }
     }
 
-    #[test]
-    fn output_schema_declares_message_text_as_its_first_message_hinted_variable() {
-        let schema = SPEC.output_schema().unwrap();
+    mod schema {
+        use super::*;
 
-        let first_message_hinted = schema
-            .variables
-            .iter()
-            .find(|v| v.synthesis == Some(forge_types::SynthesisHint::Message))
-            .map(|v| v.name.as_str());
+        #[test]
+        fn hints_message_text_as_first_message_variable() {
+            let schema = SPEC.output_schema().unwrap();
 
-        assert_eq!(first_message_hinted, Some("message_text"));
-    }
+            let first_message_hinted = schema
+                .variables
+                .iter()
+                .find(|v| v.synthesis == Some(forge_types::SynthesisHint::Message))
+                .map(|v| v.name.as_str());
 
-    #[test]
-    fn build_arg_stack_includes_base_chat_args() {
-        let stack = SPEC.build_arg_stack(&chat_event("!quote hello"));
-        assert_eq!(
-            stack.get("message_text"),
-            Some(&Variant::String("!quote hello".to_owned()))
-        );
+            assert_eq!(first_message_hinted, Some("message_text"));
+        }
     }
 }

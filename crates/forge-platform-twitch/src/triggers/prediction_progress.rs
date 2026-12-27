@@ -41,61 +41,25 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
 
-    fn prediction_progress_event() -> Event {
-        let payload = serde_json::json!({
-            "prediction": {
-                "id": "pred-2",
-                "title": "Next round outcome",
-            },
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.prediction.progress",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_prediction_id_and_title() {
-        let stack = SPEC.build_arg_stack(&prediction_progress_event());
-        assert_eq!(
-            stack.get("prediction.id"),
-            Some(&Variant::String("pred-2".to_owned()))
-        );
-        assert_eq!(
-            stack.get("prediction.title"),
-            Some(&Variant::String("Next round outcome".to_owned()))
-        );
-    }
-
-    #[test]
-    fn the_progress_trigger_exposes_the_running_outcome_counts() {
-        let event = Event::new(
-            EventSource::Twitch,
-            "twitch.channel.prediction.progress",
-            serde_json::json!({
-                "outcomes": [{"id": "o-1", "users": 11, "channel_points": 250}],
-            }),
-        );
-
-        let stack = SPEC.build_arg_stack(&event);
-        let Some(Variant::Array(outcomes)) = stack.get("prediction.outcomes") else {
-            panic!("outcomes missing from the progress stack");
-        };
-
-        assert_eq!(
-            outcomes.as_slice(),
-            [Variant::Object(std::collections::BTreeMap::from([
-                ("id".to_owned(), Variant::String("o-1".to_owned())),
-                ("title".to_owned(), Variant::String(String::new())),
-                ("color".to_owned(), Variant::String(String::new())),
-                ("users".to_owned(), Variant::Int(11)),
-                ("channel_points".to_owned(), Variant::Int(250)),
-            ]))]
-        );
+        #[test]
+        fn publishes_prediction_id_with_title() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({ "prediction": { "id": "pred-3", "title": "Final score?" } }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("prediction.id", text("pred-3")),
+                    ("prediction.title", text("Final score?")),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

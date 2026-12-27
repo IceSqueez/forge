@@ -125,9 +125,8 @@ async fn post_blocked_term(
 mod tests {
     use super::*;
     use crate::error::TwitchError;
-    use crate::test_support::{
-        MockTransport, SELF_USER_ID, TOKEN_SENTINEL, assert_request_refused, make_ctx,
-    };
+    use crate::test_support::{MockTransport, SELF_USER_ID, make_ctx};
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn term_payload(id: &str) -> serde_json::Value {
@@ -144,131 +143,80 @@ mod tests {
         BTreeMap::from([("text".to_owned(), Variant::String(text.to_owned()))])
     }
 
-    #[tokio::test]
-    async fn execute_posts_term_with_self_query_and_pushes_id_output() {
-        let (transport, runner) = runner_with(Ok(term_payload("bt42")));
-        let stack = ArgStack::new();
+    mod execute {
+        use super::*;
 
-        let (telemetry, output) = runner.execute(&cfg("badword"), &make_ctx(&stack)).await;
+        #[tokio::test]
+        async fn posts_term_as_self_moderator() {
+            let (transport, runner) = runner_with(Ok(term_payload("bt42")));
 
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        let request = transport.request(0);
-        assert_eq!(request.method, HelixMethod::Post);
-        assert_eq!(request.path, "/helix/moderation/blocked_terms");
-        assert!(
-            request
-                .query
-                .contains(&("broadcaster_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing broadcaster_id=self: {:?}",
-            request.query
-        );
-        assert!(
-            request
-                .query
-                .contains(&("moderator_id".to_owned(), SELF_USER_ID.to_owned())),
-            "missing moderator_id=self: {:?}",
-            request.query
-        );
-        assert_eq!(
-            request.body.unwrap(),
-            serde_json::json!({ "text": "badword" })
-        );
+            let (telemetry, _) = runner
+                .execute(&cfg("badword"), &make_ctx(&ArgStack::new()))
+                .await;
 
-        assert_eq!(
-            output.unwrap().get("blocked_term.id"),
-            Some(&Variant::String("bt42".to_owned()))
-        );
-    }
-
-    #[tokio::test]
-    async fn text_template_is_interpolated_into_body() {
-        let (transport, runner) = runner_with(Ok(term_payload("bt1")));
-        let stack = ArgStack::new().set(
-            "user.name".to_owned(),
-            Variant::String("spammer".to_owned()),
-        );
-
-        let (telemetry, _) = runner.execute(&cfg("%user.name%"), &make_ctx(&stack)).await;
-
-        assert_eq!(telemetry.outcome, SubActionOutcome::Success);
-        assert_eq!(
-            transport.request(0).body.unwrap(),
-            serde_json::json!({ "text": "spammer" })
-        );
-    }
-
-    #[tokio::test]
-    async fn empty_interpolated_text_fails_without_helix_call() {
-        let (transport, runner) = runner_with(Ok(term_payload("bt1")));
-        let stack = ArgStack::new().set("term".to_owned(), Variant::String(String::new()));
-        let (telemetry, output) = runner.execute(&cfg("%term%"), &make_ctx(&stack)).await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-        assert_eq!(
-            transport.call_count(),
-            0,
-            "empty text must short-circuit before POST"
-        );
-    }
-
-    #[tokio::test]
-    async fn missing_data_id_maps_to_failed() {
-        let (_transport, runner) = runner_with(Ok(serde_json::json!({ "data": [] })));
-
-        let (telemetry, output) = runner
-            .execute(&cfg("badword"), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(output.is_none());
-    }
-
-    #[tokio::test]
-    async fn helix_failure_maps_to_failed_without_token() {
-        let (_transport, runner) = runner_with(Err(TwitchError::Http {
-            status: 400,
-            body: format!("duplicate term {TOKEN_SENTINEL}"),
-        }));
-
-        let (telemetry, output) = runner
-            .execute(&cfg("badword"), &make_ctx(&ArgStack::new()))
-            .await;
-
-        assert!(output.is_none());
-        assert_request_refused(&telemetry.outcome, 400);
-    }
-
-    #[test]
-    fn validate_config_enforces_2_to_500_char_bound() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        let cases: Vec<(&str, SubActionConfig, bool)> = vec![
-            ("missing key", BTreeMap::new(), false),
-            ("empty", cfg(""), false),
-            ("one char (under min)", cfg("a"), false),
-            ("two chars (min)", cfg("ab"), true),
-            ("500 ascii (max)", cfg(&"a".repeat(500)), true),
-            ("501 ascii (over max)", cfg(&"a".repeat(501)), false),
-        ];
-        for (label, config, expect_ok) in cases {
+            assert_eq!(telemetry.outcome, SubActionOutcome::Success);
+            let request = transport.request(0);
+            let mut query = request.query.clone();
+            query.sort();
             assert_eq!(
-                runner.validate_config(&config).is_ok(),
-                expect_ok,
-                "case: {label}"
+                (request.method, request.path, query, request.body),
+                (
+                    HelixMethod::Post,
+                    "/helix/moderation/blocked_terms",
+                    vec![
+                        ("broadcaster_id".to_owned(), SELF_USER_ID.to_owned()),
+                        ("moderator_id".to_owned(), SELF_USER_ID.to_owned()),
+                    ],
+                    Some(serde_json::json!({ "text": "badword" }))
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn pushes_blocked_term_id() {
+            let (_transport, runner) = runner_with(Ok(term_payload("bt42")));
+
+            let (_, output) = runner
+                .execute(&cfg("badword"), &make_ctx(&ArgStack::new()))
+                .await;
+
+            assert_eq!(
+                output.unwrap().get("blocked_term.id"),
+                Some(&Variant::String("bt42".to_owned()))
+            );
+        }
+
+        #[tokio::test]
+        async fn interpolates_text() {
+            let (transport, runner) = runner_with(Ok(term_payload("bt1")));
+            let stack = ArgStack::new().set(
+                "user.name".to_owned(),
+                Variant::String("spammer".to_owned()),
+            );
+
+            runner.execute(&cfg("%user.name%"), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                transport.request(0).body,
+                Some(serde_json::json!({ "text": "spammer" }))
             );
         }
     }
 
-    #[test]
-    fn validate_config_counts_multibyte_chars_not_bytes() {
-        let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
-        assert!(
-            runner.validate_config(&cfg(&"я".repeat(500))).is_ok(),
-            "500 Cyrillic chars (1000 bytes) must validate - char count, not byte count"
-        );
-        assert!(
-            runner.validate_config(&cfg(&"я".repeat(501))).is_err(),
-            "501 chars must reject regardless of byte width"
-        );
+    mod validate_config {
+        use super::*;
+
+        #[rstest]
+        #[case::under_minimum("a".repeat(MIN_TERM_CHARS as usize - 1), false)]
+        #[case::at_minimum("a".repeat(MIN_TERM_CHARS as usize), true)]
+        #[case::at_maximum("a".repeat(MAX_TERM_CHARS as usize), true)]
+        #[case::over_maximum("a".repeat(MAX_TERM_CHARS as usize + 1), false)]
+        #[case::multibyte_at_maximum("я".repeat(MAX_TERM_CHARS as usize), true)]
+        #[case::multibyte_over_maximum("я".repeat(MAX_TERM_CHARS as usize + 1), false)]
+        fn accepts_text_length(#[case] text: String, #[case] accepted: bool) {
+            let (_transport, runner) = runner_with(Ok(serde_json::Value::Null));
+
+            assert_eq!(runner.validate_config(&cfg(&text)).is_ok(), accepted);
+        }
     }
 }

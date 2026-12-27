@@ -6,6 +6,7 @@ use forge_registry::{
     declared_variables, synthesize_args,
 };
 use forge_types::{Variant, VariantKind};
+use rstest::rstest;
 use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -71,7 +72,7 @@ fn event_for(descriptor: &dyn TriggerKindDescriptor, payload: Value) -> Event {
 }
 
 #[test]
-fn every_twitch_trigger_variable_named_for_a_moment_is_declared_as_a_datetime() {
+fn every_moment_named_variable_is_declared_as_datetime() {
     let reg = twitch_triggers();
     for descriptor in reg.all() {
         for variable in declared_variables(descriptor).unwrap_or_default() {
@@ -90,7 +91,7 @@ fn every_twitch_trigger_variable_named_for_a_moment_is_declared_as_a_datetime() 
 }
 
 #[test]
-fn every_declared_datetime_variable_is_emitted_as_the_instant_in_the_payload() {
+fn every_declared_datetime_is_emitted_as_payload_instant() {
     let reg = twitch_triggers();
     let expected = Variant::Datetime(OffsetDateTime::parse(MOMENT, &Rfc3339).unwrap());
     let mut checked = 0;
@@ -114,7 +115,7 @@ fn every_declared_datetime_variable_is_emitted_as_the_instant_in_the_payload() {
 }
 
 #[test]
-fn every_emitted_datetime_value_is_declared_as_a_datetime() {
+fn every_emitted_datetime_is_declared_as_datetime() {
     let reg = twitch_triggers();
     for descriptor in reg.all() {
         let declared = datetime_names(descriptor);
@@ -132,31 +133,23 @@ fn every_emitted_datetime_value_is_declared_as_a_datetime() {
     }
 }
 
-#[test]
-fn a_missing_or_unreadable_moment_leaves_its_variable_off_the_stack() {
+#[rstest]
+#[case::no_nested_objects(json!({}))]
+#[case::null(every_moment_set_to(Value::Null))]
+#[case::empty(every_moment_set_to(json!("")))]
+#[case::garbage(every_moment_set_to(json!("not a time")))]
+fn missing_moment_leaves_variable_off_stack(#[case] payload: Value) {
     let reg = twitch_triggers();
-    for (payload, what) in [
-        (json!({}), "no nested objects at all"),
-        (every_moment_set_to(Value::Null), "null moments"),
-        (every_moment_set_to(json!("")), "empty moments"),
-        (every_moment_set_to(json!("not a time")), "garbage moments"),
-    ] {
-        for descriptor in reg.all() {
-            let stack = descriptor.build_arg_stack(&event_for(descriptor, payload.clone()));
-            for name in datetime_names(descriptor) {
-                assert_eq!(
-                    stack.get(&name),
-                    None,
-                    "{} kept {name} for {what}",
-                    descriptor.id(),
-                );
-            }
+    for descriptor in reg.all() {
+        let stack = descriptor.build_arg_stack(&event_for(descriptor, payload.clone()));
+        for name in datetime_names(descriptor) {
+            assert_eq!(stack.get(&name), None, "{} kept {name}", descriptor.id());
         }
     }
 }
 
 #[test]
-fn a_test_run_previews_every_datetime_variable_as_the_sample_clock() {
+fn synthesized_preview_sets_every_datetime_to_sample_clock() {
     let reg = twitch_triggers();
     let sample = SynthesisSample::stable(KindPlatformContract::PlatformSpecific(
         forge_types::PlatformId::Twitch,

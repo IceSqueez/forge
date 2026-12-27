@@ -56,48 +56,31 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
+    use crate::triggers::test_fixtures::{published, stack_of, text};
     use forge_types::Variant;
 
-    fn begin_event() -> Event {
-        let payload = serde_json::json!({
-            "hype": {
-                "id": "ht-1",
-                "level": 3,
-                "goal": 1000,
-                "progress": 450,
-                "total": 450,
-                "started_at": "2026-06-13T18:00:00Z",
-                "expires_at": "2026-06-13T18:05:00Z",
-            }
-        });
-        Event::new(
-            EventSource::Twitch,
-            "twitch.channel.hype_train.begin",
-            payload,
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_maps_all_vars_with_int_progress_fields() {
-        let stack = SPEC.build_arg_stack(&begin_event());
-        assert_eq!(
-            stack.get("hype.id"),
-            Some(&Variant::String("ht-1".to_owned()))
-        );
-        assert_eq!(stack.get("hype.level"), Some(&Variant::Int(3)));
-        assert_eq!(stack.get("hype.goal"), Some(&Variant::Int(1000)));
-        assert_eq!(stack.get("hype.progress"), Some(&Variant::Int(450)));
-        assert_eq!(stack.get("hype.total"), Some(&Variant::Int(450)));
-        assert_eq!(
-            stack.get("hype.started_at"),
-            Some(&instant("2026-06-13T18:00:00Z"))
-        );
-        assert_eq!(
-            stack.get("hype.expires_at"),
-            Some(&instant("2026-06-13T18:05:00Z"))
-        );
+        #[test]
+        fn publishes_train_with_typed_progress() {
+            let stack = stack_of(
+                &SPEC,
+                serde_json::json!({
+                    "hype": { "id": "ht-1", "level": 3, "goal": 1000, "progress": 450, "total": 450 }
+                }),
+            );
+            let (actual, wanted) = published(
+                &stack,
+                &[
+                    ("hype.id", text("ht-1")),
+                    ("hype.level", Variant::Int(3)),
+                    ("hype.goal", Variant::Int(1000)),
+                    ("hype.progress", Variant::Int(450)),
+                    ("hype.total", Variant::Int(450)),
+                ],
+            );
+            assert_eq!(actual, wanted);
+        }
     }
 }

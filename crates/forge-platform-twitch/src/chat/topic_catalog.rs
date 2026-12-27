@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn every_topic_constant_is_subscribed() {
+    fn includes_every_topic_constant() {
         let constants = wire_topics::eventsub_topics!(topic_constants);
 
         let unsubscribed: Vec<&str> = constants
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn every_subscribed_topic_is_a_named_constant_with_a_route() {
+    fn holds_only_routed_named_constants() {
         let constants = wire_topics::eventsub_topics!(topic_constants);
 
         let orphaned: Vec<&str> = TOPICS
@@ -507,7 +507,7 @@ mod tests {
     }
 
     #[test]
-    fn subscribed_topics_match_the_pinned_wire_catalog_in_order() {
+    fn matches_pinned_wire_catalog_in_order() {
         let actual: Vec<serde_json::Value> = TOPICS
             .iter()
             .map(|topic| {

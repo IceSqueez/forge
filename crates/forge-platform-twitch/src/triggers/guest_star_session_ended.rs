@@ -38,31 +38,15 @@ pub(super) const SPEC: TwitchTriggerSpec = TwitchTriggerSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timestamp::tests::instant;
-    use forge_events::{Event, EventSource};
-    use forge_registry::TriggerKindDescriptor;
-    use forge_types::Variant;
+    use crate::triggers::test_fixtures::{stack_of, text};
 
-    fn end_event() -> Event {
-        Event::new(
-            EventSource::Twitch,
-            "channel.guest_star_session.end",
-            serde_json::json!({
-                "session": { "id": "sess-42", "ended_at": "2026-06-13T21:00:00Z" },
-            }),
-        )
-    }
+    mod arg_stack {
+        use super::*;
 
-    #[test]
-    fn build_arg_stack_exposes_session_id_chaining_var_and_ended_at() {
-        let stack = SPEC.build_arg_stack(&end_event());
-        assert_eq!(
-            stack.get("guest_star.session_id"),
-            Some(&Variant::String("sess-42".to_owned()))
-        );
-        assert_eq!(
-            stack.get("guest_star.ended_at"),
-            Some(&instant("2026-06-13T21:00:00Z"))
-        );
+        #[test]
+        fn publishes_session_id() {
+            let stack = stack_of(&SPEC, serde_json::json!({ "session": { "id": "sess-42" } }));
+            assert_eq!(stack.get("guest_star.session_id"), Some(&text("sess-42")));
+        }
     }
 }

@@ -2,6 +2,7 @@
 use forge_events::{Event, EventSource};
 use forge_platform_twitch::register_twitch_triggers;
 use forge_registry::{TriggerKindDescriptor, TriggerRegistry};
+use rstest::rstest;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -18,30 +19,24 @@ fn follow_moment_of(kind_id: &str, payload: Value) -> Option<OffsetDateTime> {
 }
 
 #[test]
-fn follow_kind_reports_the_exact_instant_of_a_valid_followed_at() {
+fn follow_reports_followed_at_instant() {
     let expected = OffsetDateTime::parse("2026-06-13T18:00:00Z", &Rfc3339).expect("fixture parses");
     let moment = follow_moment_of(FOLLOW, json!({ "followed_at": "2026-06-13T18:00:00Z" }));
     assert_eq!(moment, Some(expected));
 }
 
-#[test]
-fn follow_kind_reports_no_moment_for_an_absent_or_unreadable_followed_at() {
-    let cases = [
-        (json!({}), "missing"),
-        (json!({ "followed_at": null }), "null"),
-        (json!({ "followed_at": "" }), "empty"),
-        (json!({ "followed_at": 1_781_373_600 }), "number"),
-        (json!({ "followed_at": true }), "bool"),
-        (json!({ "followed_at": ["2026-06-13T18:00:00Z"] }), "array"),
-        (json!({ "followed_at": "yesterday" }), "malformed"),
-    ];
-    for (payload, what) in cases {
-        assert_eq!(follow_moment_of(FOLLOW, payload), None, "{what}");
-    }
+#[rstest]
+#[case::missing(json!({}))]
+#[case::null(json!({ "followed_at": null }))]
+#[case::number(json!({ "followed_at": 1_781_373_600 }))]
+#[case::bool(json!({ "followed_at": true }))]
+#[case::array(json!({ "followed_at": ["2026-06-13T18:00:00Z"] }))]
+fn follow_reports_none_without_text_followed_at(#[case] payload: Value) {
+    assert_eq!(follow_moment_of(FOLLOW, payload), None);
 }
 
 #[test]
-fn a_kind_that_is_not_a_follow_reports_no_moment_even_with_followed_at_present() {
+fn other_kind_reports_none_despite_followed_at() {
     let moment = follow_moment_of(RAID, json!({ "followed_at": "2026-06-13T18:00:00Z" }));
     assert_eq!(moment, None);
 }

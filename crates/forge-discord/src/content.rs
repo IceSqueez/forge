@@ -184,78 +184,101 @@ mod tests {
     use super::*;
     use crate::client::DiscordClient;
 
-    #[test]
-    fn recent_posts_projects_the_history_newest_first() {
-        let client = DiscordClient::new_for_test(Arc::new(
+    fn client() -> Arc<DiscordClient> {
+        DiscordClient::new_for_test(Arc::new(
             forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        {
-            let mut snap = client.content_state().lock().unwrap();
-            record_send(&mut snap, "oldest", None, false, true);
-            record_send(&mut snap, "middle", None, true, true);
-            record_send(&mut snap, "newest", None, false, false);
-        }
-
-        let names: Vec<String> = client
-            .recent_posts()
-            .into_iter()
-            .map(|post| post.webhook_name)
-            .collect();
-
-        assert_eq!(names, ["newest", "middle", "oldest"]);
+        ))
     }
 
-    #[test]
-    fn recent_posts_carries_the_embed_and_outcome_flags_of_each_send() {
-        let client = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        {
-            let mut snap = client.content_state().lock().unwrap();
-            record_send(&mut snap, "alerts", None, true, false);
+    mod recent_posts {
+        use super::*;
+
+        #[test]
+        fn are_newest_first() {
+            let client = client();
+            {
+                let mut snap = client.content_state().lock().unwrap();
+                record_send(&mut snap, "oldest", None, false, true);
+                record_send(&mut snap, "middle", None, true, true);
+                record_send(&mut snap, "newest", None, false, false);
+            }
+
+            let names: Vec<String> = client
+                .recent_posts()
+                .into_iter()
+                .map(|post| post.webhook_name)
+                .collect();
+
+            assert_eq!(names, ["newest", "middle", "oldest"]);
         }
 
-        let post = client.recent_posts().remove(0);
+        #[test]
+        fn carry_embed_flag_with_outcome() {
+            let client = client();
+            {
+                let mut snap = client.content_state().lock().unwrap();
+                record_send(&mut snap, "alerts", None, true, false);
+            }
 
-        assert!(post.had_embed);
-        assert!(!post.ok);
-    }
+            let post = client.recent_posts().remove(0);
 
-    #[test]
-    fn record_send_adds_a_recent_post_and_leaves_the_webhook_list_to_the_store() {
-        let snap_arc = make_content_state();
-        {
+            assert_eq!((post.had_embed, post.ok), (true, false));
+        }
+
+        #[test]
+        fn evict_oldest_at_capacity() {
+            let snap_arc = make_content_state();
             let mut snap = snap_arc.lock().unwrap();
+            for i in 0..RECENT_POSTS_CAP + 1 {
+                record_send(&mut snap, &format!("send-{i}"), None, false, true);
+            }
+
+            assert_eq!(snap.recent_posts.len(), RECENT_POSTS_CAP);
+            assert_eq!(snap.recent_posts.front().unwrap().webhook_name, "send-20");
+            assert_eq!(snap.recent_posts.back().unwrap().webhook_name, "send-1");
+        }
+    }
+
+    mod record_send {
+        use super::*;
+
+        #[test]
+        fn keeps_message_id_of_send() {
+            let snap_arc = make_content_state();
+            let mut snap = snap_arc.lock().unwrap();
+
             record_send(&mut snap, "alerts", Some("msg123".to_owned()), false, true);
-        }
-        let snap = snap_arc.lock().unwrap();
-        assert!(snap.registry.is_empty());
-        assert_eq!(snap.recent_posts.len(), 1);
-        assert_eq!(snap.recent_posts[0].webhook_name, "alerts");
-        assert_eq!(snap.recent_posts[0].message_id.as_deref(), Some("msg123"));
-        assert!(snap.recent_posts[0].ok);
-    }
 
-    #[test]
-    fn recent_posts_at_capacity_evicts_the_oldest_send() {
-        let snap_arc = make_content_state();
-        let mut snap = snap_arc.lock().unwrap();
-        for i in 0..RECENT_POSTS_CAP + 1 {
-            record_send(&mut snap, &format!("send-{i}"), None, false, true);
+            let post = &snap.recent_posts[0];
+            assert_eq!(
+                (
+                    post.webhook_name.as_str(),
+                    post.message_id.as_deref(),
+                    post.ok
+                ),
+                ("alerts", Some("msg123"), true)
+            );
         }
 
-        assert_eq!(snap.recent_posts.len(), RECENT_POSTS_CAP);
-        assert_eq!(snap.recent_posts.front().unwrap().webhook_name, "send-20");
-        assert_eq!(snap.recent_posts.back().unwrap().webhook_name, "send-1");
-    }
+        #[test]
+        fn leaves_registry_unchanged() {
+            let snap_arc = make_content_state();
+            let mut snap = snap_arc.lock().unwrap();
 
-    #[test]
-    fn record_send_tracks_last_ok_per_webhook() {
-        let snap_arc = make_content_state();
-        let mut snap = snap_arc.lock().unwrap();
-        record_send(&mut snap, "alerts", None, false, true);
-        record_send(&mut snap, "alerts", None, false, false);
-        assert_eq!(snap.registry.last_ok("alerts"), Some(false));
+            record_send(&mut snap, "alerts", Some("msg123".to_owned()), false, true);
+
+            assert!(snap.registry.is_empty());
+        }
+
+        #[test]
+        fn last_ok_reflects_latest_send() {
+            let snap_arc = make_content_state();
+            let mut snap = snap_arc.lock().unwrap();
+            record_send(&mut snap, "alerts", None, false, true);
+            record_send(&mut snap, "alerts", None, false, false);
+
+            assert_eq!(snap.registry.last_ok("alerts"), Some(false));
+        }
     }
 
     mod binding_row {
@@ -266,9 +289,7 @@ mod tests {
         const BINDING: &str = "alerts";
 
         fn binding_badge(last_send_ok: Option<bool>) -> (bool, Vec<TrailingToken>) {
-            let client = DiscordClient::new_for_test(Arc::new(
-                forge_storage::test_support::MemoryCredentials::default(),
-            ));
+            let client = client();
             {
                 let mut snap = client.content_state().lock().unwrap();
                 snap.registry.insert(BINDING);

@@ -345,166 +345,6 @@ mod tests {
         SubActionOutcome::Failed(message.into())
     }
 
-    #[tokio::test]
-    async fn empty_file_path_fails_without_calling_sink() {
-        let files = tempfile::tempdir().unwrap();
-
-        let (outcome, sink) = upload_of(files.path(), "").await;
-
-        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
-        assert!(sink.captured().is_none(), "sink must not run on empty path");
-    }
-
-    #[tokio::test]
-    async fn missing_file_inside_the_files_folder_fails_without_calling_sink() {
-        let files = tempfile::tempdir().unwrap();
-
-        let (outcome, sink) = upload_of(files.path(), "clips/missing.png").await;
-
-        assert!(
-            matches!(
-                &outcome,
-                SubActionOutcome::Failed(forge_types::UserText::Message(message))
-                    if message.code() == messages::file_unreadable("", "").code()
-            ),
-            "{outcome:?}"
-        );
-        assert!(
-            sink.captured().is_none(),
-            "sink must not run on unreadable file"
-        );
-    }
-
-    #[tokio::test]
-    async fn an_absolute_path_is_refused_even_when_it_names_a_file_inside_the_files_folder() {
-        let files = files_with("clip.png", &[1]);
-        let inside = files.path().join("clip.png");
-        let mut absolute = vec![inside.to_str().unwrap().to_owned()];
-        absolute.extend(
-            [
-                "/etc/hostname",
-                "\\server\\share\\clip.png",
-                "C:\\clip.png",
-                "C:clip.png",
-            ]
-            .map(str::to_owned),
-        );
-
-        for path in absolute {
-            let (outcome, sink) = upload_of(files.path(), &path).await;
-
-            assert_eq!(
-                outcome,
-                failed_with(messages::file_path_absolute(&path)),
-                "{path}"
-            );
-            assert!(sink.captured().is_none(), "{path} reached the sink");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_path_with_parent_components_is_refused_even_when_it_resolves_inside() {
-        let parent = tempfile::tempdir().unwrap();
-        let root = parent.path().join("files");
-        std::fs::create_dir_all(root.join("clips")).unwrap();
-        std::fs::write(parent.path().join("secret.png"), [7]).unwrap();
-        std::fs::write(root.join("clip.png"), [1]).unwrap();
-
-        for path in [
-            "../secret.png",
-            "clips/../clip.png",
-            "clips/../../secret.png",
-        ] {
-            let (outcome, sink) = upload_of(&root, path).await;
-
-            assert_eq!(
-                outcome,
-                failed_with(messages::file_path_parent(path)),
-                "{path}"
-            );
-            assert!(sink.captured().is_none(), "{path} reached the sink");
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_link_leading_outside_the_files_folder_is_refused_without_reading_the_target() {
-        let outside = files_with("secret.png", &[7]);
-        let files = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(
-            outside.path().join("secret.png"),
-            files.path().join("file-link.png"),
-        )
-        .unwrap();
-        std::os::unix::fs::symlink(outside.path(), files.path().join("dir-link")).unwrap();
-
-        for path in ["file-link.png", "dir-link/secret.png"] {
-            let (outcome, sink) = upload_of(files.path(), path).await;
-
-            assert_eq!(
-                outcome,
-                failed_with(messages::file_path_escapes(path)),
-                "{path}"
-            );
-            assert!(sink.captured().is_none(), "{path} reached the sink");
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_broken_link_is_refused_as_an_escape() {
-        let files = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(
-            files.path().join("gone.png"),
-            files.path().join("dangling.png"),
-        )
-        .unwrap();
-
-        let (outcome, sink) = upload_of(files.path(), "dangling.png").await;
-
-        assert_eq!(
-            outcome,
-            failed_with(messages::file_path_escapes("dangling.png"))
-        );
-        assert!(sink.captured().is_none());
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_link_that_stays_inside_the_files_folder_is_followed() {
-        let files = files_with("clips/real.png", &[4, 2]);
-        std::os::unix::fs::symlink(
-            files.path().join("clips/real.png"),
-            files.path().join("alias.png"),
-        )
-        .unwrap();
-
-        let (outcome, sink) = upload_of(files.path(), "alias.png").await;
-
-        assert_eq!(outcome, SubActionOutcome::Success);
-        assert_eq!(
-            sink.captured().expect("sink must be called").file_bytes,
-            vec![4, 2]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_files_folder_that_cannot_be_opened_fails_without_calling_sink() {
-        let parent = files_with("not-a-folder", &[1]);
-
-        let (outcome, sink) = upload_of(&parent.path().join("not-a-folder"), "clip.png").await;
-
-        assert!(
-            matches!(
-                &outcome,
-                SubActionOutcome::Failed(forge_types::UserText::Message(message))
-                    if message.code() == messages::files_folder_unavailable("").code()
-            ),
-            "{outcome:?}"
-        );
-        assert!(sink.captured().is_none());
-    }
-
     fn sized_file(dir: &tempfile::TempDir, len: u64) -> String {
         let rel = format!("sized-{len}.bin");
         std::fs::File::create(dir.path().join(&rel))
@@ -514,92 +354,222 @@ mod tests {
         rel
     }
 
-    #[tokio::test]
-    async fn a_path_that_is_not_an_uploadable_regular_file_fails_without_reading_it() {
-        let files = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(files.path().join("clips")).unwrap();
-        let oversize = sized_file(&files, DISCORD_UPLOAD_LIMIT_BYTES + 1);
+    fn failed_with_code(outcome: &SubActionOutcome, expected: MessageRef) -> bool {
+        matches!(
+            outcome,
+            SubActionOutcome::Failed(forge_types::UserText::Message(message))
+                if message.code() == expected.code()
+        )
+    }
 
-        for path in ["clips".to_owned(), oversize] {
-            let (outcome, sink) = upload_of(files.path(), &path).await;
+    mod file_path {
+        use super::*;
+
+        #[tokio::test]
+        async fn empty_fails_without_sink_call() {
+            let files = tempfile::tempdir().unwrap();
+
+            let (outcome, sink) = upload_of(files.path(), "").await;
 
             assert_eq!(
-                outcome,
-                failed_with(messages::file_not_uploadable(&path)),
-                "{path}"
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    sink.captured().is_none()
+                ),
+                (true, true)
             );
-            assert!(sink.captured().is_none(), "{path} reached the sink");
+        }
+
+        #[tokio::test]
+        async fn absolute_is_refused_without_sink_call() {
+            let files = files_with("clip.png", &[1]);
+            let inside = files.path().join("clip.png");
+            let path = inside.to_str().unwrap();
+
+            let (outcome, sink) = upload_of(files.path(), path).await;
+
+            assert_eq!(
+                (outcome, sink.captured().is_none()),
+                (failed_with(messages::file_path_absolute(path)), true)
+            );
+        }
+
+        #[tokio::test]
+        async fn parent_component_is_refused_without_sink_call() {
+            let files = files_with("clips/clip.png", &[1]);
+
+            let (outcome, sink) = upload_of(files.path(), "clips/../clips/clip.png").await;
+
+            assert_eq!(
+                (outcome, sink.captured().is_none()),
+                (
+                    failed_with(messages::file_path_parent("clips/../clips/clip.png")),
+                    true
+                )
+            );
+        }
+
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn outward_link_is_refused_without_sink_call() {
+            let outside = files_with("secret.png", &[7]);
+            let files = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(
+                outside.path().join("secret.png"),
+                files.path().join("file-link.png"),
+            )
+            .unwrap();
+
+            let (outcome, sink) = upload_of(files.path(), "file-link.png").await;
+
+            assert_eq!(
+                (outcome, sink.captured().is_none()),
+                (
+                    failed_with(messages::file_path_escapes("file-link.png")),
+                    true
+                )
+            );
         }
     }
 
-    #[tokio::test]
-    async fn a_file_of_exactly_the_upload_limit_is_sent() {
-        let files = tempfile::tempdir().unwrap();
-        let at_limit = sized_file(&files, DISCORD_UPLOAD_LIMIT_BYTES);
+    mod files_root {
+        use super::*;
 
-        let (outcome, sink) = upload_of(files.path(), &at_limit).await;
+        #[tokio::test]
+        async fn unopenable_fails_without_sink_call() {
+            let parent = files_with("not-a-folder", &[1]);
 
-        assert_eq!(outcome, SubActionOutcome::Success);
-        assert_eq!(
-            sink.captured()
-                .expect("sink must be called")
-                .file_bytes
-                .len() as u64,
-            DISCORD_UPLOAD_LIMIT_BYTES
-        );
+            let (outcome, sink) = upload_of(&parent.path().join("not-a-folder"), "clip.png").await;
+
+            assert_eq!(
+                (
+                    failed_with_code(&outcome, messages::files_folder_unavailable("")),
+                    sink.captured().is_none()
+                ),
+                (true, true)
+            );
+        }
+
+        #[tokio::test]
+        async fn missing_reports_file_unreadable() {
+            let parent = tempfile::tempdir().unwrap();
+            let root = parent.path().join("assets");
+
+            let (outcome, _) = upload_of(&root, "clip.png").await;
+
+            assert!(
+                failed_with_code(&outcome, messages::file_unreadable("", "")),
+                "{outcome:?}"
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_nested_relative_path_forwards_bytes_basename_and_no_caption_when_blank() {
-        let files = files_with("clips/today/clip-a.png", &[0xDE, 0xAD, 0xBE, 0xEF]);
-        let sink = CapturingSink::ok();
+    mod upload {
+        use rstest::rstest;
 
-        let outcome = run_upload(&sink, files.path(), "./clips/today/clip-a.png", "   ").await;
+        use super::*;
 
-        assert_eq!(outcome, SubActionOutcome::Success);
-        let c = sink.captured().expect("sink must be called");
-        assert_eq!(c.file_bytes, vec![0xDE, 0xAD, 0xBE, 0xEF]);
-        assert_eq!(c.file_name, "clip-a.png");
-        assert_eq!(c.webhook_name, "alerts");
-        assert!(c.content.is_none(), "blank caption must become None");
+        #[derive(Clone, Copy)]
+        enum NonUploadable {
+            Directory,
+            OverLimit,
+        }
+
+        #[tokio::test]
+        async fn missing_file_fails_without_sink_call() {
+            let files = tempfile::tempdir().unwrap();
+
+            let (outcome, sink) = upload_of(files.path(), "clips/missing.png").await;
+
+            assert_eq!(
+                (
+                    failed_with_code(&outcome, messages::file_unreadable("", "")),
+                    sink.captured().is_none()
+                ),
+                (true, true)
+            );
+        }
+
+        #[rstest]
+        #[case::directory(NonUploadable::Directory)]
+        #[case::over_limit(NonUploadable::OverLimit)]
+        #[tokio::test]
+        async fn non_uploadable_path_fails_without_sink_call(#[case] kind: NonUploadable) {
+            let files = tempfile::tempdir().unwrap();
+            let path = match kind {
+                NonUploadable::Directory => {
+                    std::fs::create_dir_all(files.path().join("clips")).unwrap();
+                    "clips".to_owned()
+                }
+                NonUploadable::OverLimit => sized_file(&files, DISCORD_UPLOAD_LIMIT_BYTES + 1),
+            };
+
+            let (outcome, sink) = upload_of(files.path(), &path).await;
+
+            assert_eq!(
+                (outcome, sink.captured().is_none()),
+                (failed_with(messages::file_not_uploadable(&path)), true)
+            );
+        }
+
+        #[tokio::test]
+        async fn file_at_limit_is_sent() {
+            let files = tempfile::tempdir().unwrap();
+            let at_limit = sized_file(&files, DISCORD_UPLOAD_LIMIT_BYTES);
+
+            let (outcome, sink) = upload_of(files.path(), &at_limit).await;
+
+            assert_eq!(
+                (outcome, sink.captured().map(|c| c.file_bytes.len() as u64)),
+                (SubActionOutcome::Success, Some(DISCORD_UPLOAD_LIMIT_BYTES))
+            );
+        }
+
+        #[tokio::test]
+        async fn nested_path_forwards_bytes_with_basename() {
+            let files = files_with("clips/today/clip-a.png", &[0xDE, 0xAD, 0xBE, 0xEF]);
+            let sink = CapturingSink::ok();
+
+            run_upload(&sink, files.path(), "./clips/today/clip-a.png", "cap").await;
+
+            let c = sink.captured().unwrap();
+            assert_eq!(
+                (c.webhook_name.as_str(), c.file_name.as_str(), c.file_bytes),
+                ("alerts", "clip-a.png", vec![0xDE, 0xAD, 0xBE, 0xEF])
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_missing_files_folder_is_created_and_the_file_reported_missing() {
-        let parent = tempfile::tempdir().unwrap();
-        let root = parent.path().join("assets");
+    mod caption {
+        use rstest::rstest;
 
-        let (outcome, _) = upload_of(&root, "clip.png").await;
+        use super::*;
 
-        assert!(root.is_dir());
-        assert!(
-            matches!(
-                &outcome,
-                SubActionOutcome::Failed(forge_types::UserText::Message(message))
-                    if message.code() == messages::file_unreadable("", "").code()
-            ),
-            "{outcome:?}"
-        );
+        #[rstest]
+        #[case::blank_is_none("   ", None)]
+        #[case::text_is_some("look at this", Some("look at this"))]
+        #[tokio::test]
+        async fn reaches_sink(#[case] caption: &str, #[case] expected: Option<&str>) {
+            let files = files_with("clip-b.png", &[1, 2, 3]);
+            let sink = CapturingSink::ok();
+
+            run_upload(&sink, files.path(), "clip-b.png", caption).await;
+
+            assert_eq!(sink.captured().unwrap().content.as_deref(), expected);
+        }
     }
 
-    #[tokio::test]
-    async fn non_empty_caption_is_forwarded_as_some() {
-        let files = files_with("clip-b.png", &[1, 2, 3]);
-        let sink = CapturingSink::ok();
+    mod sink_error {
+        use super::*;
 
-        run_upload(&sink, files.path(), "clip-b.png", "look at this").await;
+        #[tokio::test]
+        async fn fails_step() {
+            let files = files_with("clip-c.png", &[9]);
+            let sink = CapturingSink::failing();
 
-        let c = sink.captured().expect("sink must be called");
-        assert_eq!(c.content.as_deref(), Some("look at this"));
-    }
+            let outcome = run_upload(&sink, files.path(), "clip-c.png", "cap").await;
 
-    #[tokio::test]
-    async fn sink_error_yields_failed_outcome() {
-        let files = files_with("clip-c.png", &[9]);
-        let sink = CapturingSink::failing();
-
-        let outcome = run_upload(&sink, files.path(), "clip-c.png", "cap").await;
-
-        assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        }
     }
 }

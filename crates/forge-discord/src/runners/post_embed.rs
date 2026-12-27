@@ -148,48 +148,53 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn an_embed_needs_a_title_or_a_description_that_is_not_blank() {
-        for (title, description, accepted) in [
-            ("", "", false),
-            ("   ", "\t", false),
-            ("Hydrate", "", true),
-            ("", "Drink water", true),
-        ] {
-            let config = config(&[
-                (config_keys::WEBHOOK_NAME, "alerts"),
-                (config_keys::EMBED_TITLE, title),
-                (config_keys::EMBED_DESCRIPTION, description),
-            ]);
-
-            match read_config(&config, &ArgStack::new()) {
-                Ok(_) => assert!(accepted, "accepted {title:?} / {description:?}"),
-                Err(problem) => {
-                    assert!(!accepted, "refused {title:?} / {description:?}");
-                    assert!(matches!(problem.reason, ConfigReason::AnyOfRequired(_)));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_embed_title_and_description_interpolate() {
-        let args = ArgStack::new().set("who".to_owned(), Variant::String("alice".to_owned()));
+    fn read(title: &str, description: &str, args: &ArgStack) -> Result<EmbedPost, ConfigProblem> {
         let config = config(&[
             (config_keys::WEBHOOK_NAME, "alerts"),
-            (config_keys::EMBED_TITLE, "for %who%"),
-            (config_keys::EMBED_DESCRIPTION, "hi %who%"),
+            (config_keys::EMBED_TITLE, title),
+            (config_keys::EMBED_DESCRIPTION, description),
         ]);
+        read_config(&config, args)
+    }
 
-        let post = read_config(&config, &args).expect("the embed has content");
+    mod read_config {
+        use rstest::rstest;
 
-        assert_eq!(
-            post.embed,
-            DiscordEmbed {
-                title: Some("for alice".to_owned()),
-                description: Some("hi alice".to_owned()),
-                ..Default::default()
-            }
-        );
+        use super::*;
+
+        #[rstest]
+        #[case::empty("", "")]
+        #[case::whitespace("   ", "\t")]
+        fn refuses_blank_title_with_blank_description(
+            #[case] title: &str,
+            #[case] description: &str,
+        ) {
+            let refused = read(title, description, &ArgStack::new()).err().unwrap();
+
+            assert!(matches!(refused.reason, ConfigReason::AnyOfRequired(_)));
+        }
+
+        #[rstest]
+        #[case::title_only("Hydrate", "")]
+        #[case::description_only("", "Drink water")]
+        fn accepts_one_present_part(#[case] title: &str, #[case] description: &str) {
+            assert!(read(title, description, &ArgStack::new()).is_ok());
+        }
+
+        #[test]
+        fn interpolates_title_with_description() {
+            let args = ArgStack::new().set("who".to_owned(), Variant::String("alice".to_owned()));
+
+            let post = read("for %who%", "hi %who%", &args).unwrap();
+
+            assert_eq!(
+                post.embed,
+                DiscordEmbed {
+                    title: Some("for alice".to_owned()),
+                    description: Some("hi alice".to_owned()),
+                    ..Default::default()
+                }
+            );
+        }
     }
 }

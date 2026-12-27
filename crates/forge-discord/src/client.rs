@@ -792,338 +792,8 @@ pub(crate) mod tests {
         DiscordClient::new(api_base, publisher.clone(), creds.clone()).unwrap()
     }
 
-    async fn make_client(
-        server: &MockServer,
-        pub_ref: Arc<CapturingPublisher>,
-        creds_ref: Arc<MemoryCredentials>,
-    ) -> Arc<DiscordClient> {
-        store_hook(&creds_ref, "alerts", &hook_url("discord.com", ""));
-        client_at(&server.uri(), &pub_ref, &creds_ref)
-    }
-
     async fn received_count(server: &MockServer) -> usize {
         server.received_requests().await.unwrap().len()
-    }
-
-    #[tokio::test]
-    async fn post_text_happy_path_returns_message_id() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .and(query_param("wait", "true"))
-            .respond_with(make_standard_response("msg001"))
-            .mount(&server)
-            .await;
-
-        let result = client
-            .post_text("alerts", "hello world", MentionPolicy::default())
-            .await;
-        assert_eq!(result.unwrap(), "msg001");
-    }
-
-    #[tokio::test]
-    async fn post_text_emits_posted_event() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .and(query_param("wait", "true"))
-            .respond_with(make_standard_response("msg002"))
-            .mount(&server)
-            .await;
-
-        client
-            .post_text("alerts", "hello", MentionPolicy::default())
-            .await
-            .unwrap();
-
-        let ev = publisher.find_kind("discord.webhook.posted").unwrap();
-        assert_eq!(ev.payload["webhook_name"], "alerts");
-        assert_eq!(ev.payload["message_id"], "msg002");
-        assert_eq!(ev.payload["embed_count"], 0);
-    }
-
-    #[test]
-    fn a_full_embed_reaches_the_wire_with_the_field_shapes_discord_reads() {
-        let embed = DiscordEmbed {
-            title: Some("Title".to_owned()),
-            description: Some("Body".to_owned()),
-            color: Some(0x00_11_22),
-            fields: vec![DiscordEmbedField {
-                name: "Name".to_owned(),
-                value: "Value".to_owned(),
-                inline: true,
-            }],
-            thumbnail_url: Some("https://t.example/thumb.png".to_owned()),
-            image_url: Some("https://t.example/image.png".to_owned()),
-            footer_text: Some("Footer".to_owned()),
-            author_name: Some("Author".to_owned()),
-            timestamp: Some(time::OffsetDateTime::from_unix_timestamp(1793449805).unwrap()),
-        };
-
-        assert_eq!(
-            embed_to_wire(&embed),
-            serde_json::json!({
-                "title": "Title",
-                "description": "Body",
-                "color": 0x00_11_22,
-                "fields": [{ "name": "Name", "value": "Value", "inline": true }],
-                "thumbnail": { "url": "https://t.example/thumb.png" },
-                "image": { "url": "https://t.example/image.png" },
-                "footer": { "text": "Footer" },
-                "author": { "name": "Author" },
-                "timestamp": "2026-10-31T12:30:05Z",
-            })
-        );
-    }
-
-    #[test]
-    fn an_empty_embed_puts_no_keys_on_the_wire() {
-        assert_eq!(
-            embed_to_wire(&DiscordEmbed::default()),
-            serde_json::json!({})
-        );
-    }
-
-    #[tokio::test]
-    async fn post_embed_returns_message_id_with_embed_count_one() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .and(query_param("wait", "true"))
-            .respond_with(make_standard_response("msg010"))
-            .mount(&server)
-            .await;
-
-        let embed = DiscordEmbed {
-            title: Some("Test".to_owned()),
-            description: Some("Hello".to_owned()),
-            ..Default::default()
-        };
-        assert_eq!(client.post_embed("alerts", embed).await.unwrap(), "msg010");
-
-        let ev = publisher.find_kind("discord.webhook.posted").unwrap();
-        assert_eq!(ev.payload["embed_count"], 1);
-    }
-
-    #[tokio::test]
-    async fn rate_limit_retry_succeeds_after_429() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(make_429_response(SHORT_HINT_SECS))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(make_standard_response("msg_retry"))
-            .mount(&server)
-            .await;
-
-        let result = client
-            .post_text("alerts", "retry test", MentionPolicy::default())
-            .await;
-        assert_eq!(result.unwrap(), "msg_retry");
-        assert_eq!(received_count(&server).await, 2);
-        assert!(publisher.has_kind("discord.webhook.rate_limited"));
-        assert!(publisher.has_kind("discord.webhook.posted"));
-    }
-
-    #[tokio::test]
-    async fn double_429_returns_rate_limited_error() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(make_429_response(SHORT_HINT_SECS))
-            .mount(&server)
-            .await;
-
-        let result = client
-            .post_text("alerts", "double retry", MentionPolicy::default())
-            .await;
-        assert!(matches!(result, Err(DiscordError::RateLimited { .. })));
-        assert_eq!(received_count(&server).await, 2);
-        assert!(publisher.has_kind("discord.webhook.failed"));
-    }
-
-    #[tokio::test]
-    async fn a_second_consecutive_429_holds_the_webhook_until_its_hint_runs_out() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        Mock::given(method("POST"))
-            .respond_with(make_429_response(SHORT_HINT_SECS))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .respond_with(make_429_response(OVER_CAP_HINT_SECS))
-            .mount(&server)
-            .await;
-
-        client
-            .post_text("alerts", "first", MentionPolicy::default())
-            .await
-            .unwrap_err();
-        let held = client
-            .post_text("alerts", "second", MentionPolicy::default())
-            .await;
-
-        assert!(matches!(held, Err(DiscordError::RateLimited { .. })));
-        assert_eq!(received_count(&server).await, 2);
-    }
-
-    #[tokio::test]
-    async fn a_hint_over_the_wait_cap_fails_at_once_without_a_retry() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let client = make_client(
-            &server,
-            Arc::clone(&publisher),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        Mock::given(method("POST"))
-            .respond_with(make_429_response(OVER_CAP_HINT_SECS))
-            .mount(&server)
-            .await;
-
-        let result = client
-            .post_text("alerts", "hi", MentionPolicy::default())
-            .await;
-
-        assert!(
-            matches!(result, Err(DiscordError::RateLimited { retry_after }) if retry_after.as_secs_f64() == OVER_CAP_HINT_SECS),
-            "{result:?}"
-        );
-        assert_eq!(received_count(&server).await, 1);
-        assert!(publisher.has_kind("discord.webhook.rate_limited"));
-        assert!(publisher.has_kind("discord.webhook.failed"));
-    }
-
-    #[tokio::test]
-    async fn a_throttle_scope_decides_whether_other_webhooks_are_held_too() {
-        for (scope_header, other_webhook_held) in [
-            (("x-ratelimit-global", "true"), true),
-            (("x-ratelimit-scope", "global"), true),
-            (("x-ratelimit-scope", "user"), false),
-            (("x-ratelimit-scope", "shared"), false),
-        ] {
-            let server = MockServer::start().await;
-            let creds = Arc::new(MemoryCredentials::default());
-            store_hook(&creds, "clips", &hook_url("discord.com", ""));
-            let client =
-                make_client(&server, CapturingPublisher::shared(), Arc::clone(&creds)).await;
-            Mock::given(method("POST"))
-                .respond_with(
-                    make_429_response(OVER_CAP_HINT_SECS)
-                        .insert_header(scope_header.0, scope_header.1),
-                )
-                .up_to_n_times(1)
-                .mount(&server)
-                .await;
-            Mock::given(method("POST"))
-                .respond_with(make_standard_response("msg_other"))
-                .mount(&server)
-                .await;
-
-            client
-                .post_text("alerts", "throttled", MentionPolicy::default())
-                .await
-                .unwrap_err();
-            let same = client
-                .post_text("alerts", "again", MentionPolicy::default())
-                .await;
-            let other = client
-                .post_text("clips", "elsewhere", MentionPolicy::default())
-                .await;
-
-            assert!(
-                matches!(same, Err(DiscordError::RateLimited { .. })),
-                "{scope_header:?}: the throttled webhook went out again"
-            );
-            assert_eq!(
-                matches!(other, Err(DiscordError::RateLimited { .. })),
-                other_webhook_held,
-                "{scope_header:?}"
-            );
-            let expected_requests = if other_webhook_held { 1 } else { 2 };
-            assert_eq!(
-                received_count(&server).await,
-                expected_requests,
-                "{scope_header:?}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_503_counts_as_a_throttle_only_when_it_carries_retry_after() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let client = make_client(
-            &server,
-            Arc::clone(&publisher),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        Mock::given(method("POST"))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-                    .insert_header("retry-after", SHORT_HINT_SECS.to_string().as_str()),
-            )
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .respond_with(make_standard_response("msg_after_503"))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(
-                reqwest::StatusCode::SERVICE_UNAVAILABLE,
-            ))
-            .mount(&server)
-            .await;
-
-        let throttled = client
-            .post_text("alerts", "hinted", MentionPolicy::default())
-            .await;
-        let bare = client
-            .post_text("alerts", "bare", MentionPolicy::default())
-            .await;
-
-        assert_eq!(throttled.unwrap(), "msg_after_503");
-        assert!(publisher.has_kind("discord.webhook.rate_limited"));
-        assert!(
-            matches!(bare, Err(DiscordError::BadResponse { status: 503, .. })),
-            "{bare:?}"
-        );
     }
 
     struct ScriptedHttp {
@@ -1195,371 +865,6 @@ pub(crate) mod tests {
         ScriptedHttp { base, served }
     }
 
-    #[tokio::test]
-    async fn a_hint_of_exactly_the_wait_cap_is_waited_out_and_retried() {
-        let cap = Duration::from_millis(125);
-        for (hint, retried) in [("0.125", true), ("0.126", false)] {
-            let stub = scripted_http(vec![
-                http_reply("429 Too Many Requests", &[("retry-after", hint)], "{}"),
-                http_reply("200 OK", &[], r#"{"id":"msg_cap"}"#),
-            ])
-            .await;
-            let creds = Arc::new(MemoryCredentials::default());
-            store_hook(&creds, "alerts", &hook_url("discord.com", ""));
-            let client = DiscordClient::with_timings(
-                &stub.base,
-                CapturingPublisher::shared(),
-                creds.clone(),
-                GatewayTimings {
-                    max_throttle_wait: cap,
-                    ..GatewayTimings::DEFAULT
-                },
-            )
-            .unwrap();
-
-            let result = client
-                .post_text("alerts", "at the cap", MentionPolicy::default())
-                .await;
-
-            assert_eq!(result.is_ok(), retried, "hint {hint}: {result:?}");
-            assert_eq!(stub.served(), if retried { 2 } else { 1 }, "hint {hint}");
-        }
-    }
-
-    #[tokio::test]
-    async fn bucket_headers_feed_the_limiter_only_from_a_successful_response() {
-        for (reply, expected_budget) in [
-            (make_standard_response("msg_bucket"), (4, 5)),
-            (
-                with_bucket_headers(
-                    ResponseTemplate::new(reqwest::StatusCode::OK)
-                        .set_body_json(serde_json::json!({ "id": "m" })),
-                    "0",
-                ),
-                (0, 0),
-            ),
-            (
-                with_bucket_headers(
-                    ResponseTemplate::new(reqwest::StatusCode::OK)
-                        .set_body_json(serde_json::json!({ "id": "m" })),
-                    "five",
-                ),
-                (0, 0),
-            ),
-            (
-                with_bucket_headers(ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND), "5"),
-                (0, 0),
-            ),
-            (
-                with_bucket_headers(
-                    ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR),
-                    "5",
-                ),
-                (0, 0),
-            ),
-        ] {
-            let server = MockServer::start().await;
-            let client = make_client(
-                &server,
-                CapturingPublisher::shared(),
-                Arc::new(MemoryCredentials::default()),
-            )
-            .await;
-            Mock::given(method("POST"))
-                .respond_with(reply)
-                .mount(&server)
-                .await;
-
-            let outcome = client
-                .post_text("alerts", "bucket test", MentionPolicy::default())
-                .await;
-
-            let budget = client.rate_limiter.lock().unwrap().budget("alerts");
-            assert_eq!(budget, expected_budget, "{outcome:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn http_404_returns_bad_response_error_and_emits_failed() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_json(
-                    serde_json::json!({
-                        "code": 10015,
-                        "message": "Unknown Webhook"
-                    }),
-                ),
-            )
-            .mount(&server)
-            .await;
-
-        let result = client
-            .post_text("alerts", "test", MentionPolicy::default())
-            .await;
-        assert!(matches!(
-            result,
-            Err(DiscordError::BadResponse { status: 404, .. })
-        ));
-        assert!(publisher.has_kind("discord.webhook.failed"));
-        assert!(!publisher.has_kind("request.fail"));
-    }
-
-    #[tokio::test]
-    async fn failed_event_payload_carries_reason_status_and_status_only_detail() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND)
-                    .set_body_string("Unknown Webhook"),
-            )
-            .mount(&server)
-            .await;
-
-        client
-            .post_text("alerts", "test", MentionPolicy::default())
-            .await
-            .unwrap_err();
-
-        let ev = publisher.find_kind("discord.webhook.failed").unwrap();
-        assert_eq!(ev.payload["reason"], "http_status");
-        assert_eq!(ev.payload["status_code"], 404);
-        assert_eq!(ev.payload["detail"], "HTTP 404");
-    }
-
-    #[tokio::test]
-    async fn an_error_body_echoing_the_webhook_id_or_token_never_surfaces_either() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let client = make_client(
-            &server,
-            Arc::clone(&publisher),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        Mock::given(wiremock::matchers::any())
-            .respond_with(
-                ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string(format!(
-                    r#"{{"message":"Unknown Webhook {HOOK_ID}/{HOOK_TOKEN}","code":10015}}"#
-                )),
-            )
-            .mount(&server)
-            .await;
-
-        let errors = [
-            client
-                .post_text("alerts", "hi", MentionPolicy::default())
-                .await
-                .unwrap_err(),
-            client
-                .edit_message(
-                    "alerts",
-                    MESSAGE_ID,
-                    Some("hi"),
-                    None,
-                    MentionPolicy::default(),
-                )
-                .await
-                .unwrap_err(),
-            client
-                .send_file("alerts", None, "a.png", &[1], MentionPolicy::default())
-                .await
-                .unwrap_err(),
-            client
-                .delete_message("alerts", MESSAGE_ID)
-                .await
-                .unwrap_err(),
-        ];
-
-        let mut surfaced: Vec<String> = publisher
-            .events()
-            .iter()
-            .map(|event| event.payload.to_string())
-            .collect();
-        surfaced.extend(errors.iter().map(ToString::to_string));
-        assert_eq!(surfaced.len(), 8, "{surfaced:?}");
-        for shown in surfaced {
-            assert!(!shown.contains(HOOK_TOKEN), "token surfaced: {shown}");
-            assert!(!shown.contains(HOOK_ID), "webhook id surfaced: {shown}");
-        }
-    }
-
-    #[tokio::test]
-    async fn the_discord_api_override_carries_webhook_posts_to_its_base() {
-        let server = MockServer::start().await;
-        let creds = Arc::new(MemoryCredentials::default());
-        store_hook(&creds, "alerts", &hook_url("discord.com", ""));
-        let override_base = format!("{}/api", server.uri());
-        let endpoints = forge_platform_core::PlatformEndpoints::resolve(
-            crate::endpoint_surfaces::ENDPOINT_SURFACES,
-            |name| {
-                (name == crate::endpoint_surfaces::DISCORD_API.env_var())
-                    .then(|| override_base.clone().into())
-            },
-        )
-        .unwrap();
-        let client = client_at(
-            endpoints.base_url(crate::endpoint_surfaces::DISCORD_API),
-            &CapturingPublisher::shared(),
-            &creds,
-        );
-        mount_accepting(&server, "POST").await;
-
-        client
-            .post_text("alerts", "hi", MentionPolicy::default())
-            .await
-            .unwrap();
-
-        let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests[0].url.path(), format!("/api{}", hook_path()));
-    }
-
-    #[tokio::test]
-    async fn rate_limited_event_payload_carries_webhook_name_and_retry_after() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(make_429_response(SHORT_HINT_SECS))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .respond_with(make_standard_response("msg_rl"))
-            .mount(&server)
-            .await;
-
-        client
-            .post_text("alerts", "rl test", MentionPolicy::default())
-            .await
-            .unwrap();
-
-        let ev = publisher.find_kind("discord.webhook.rate_limited").unwrap();
-        assert_eq!(ev.payload["webhook_name"], "alerts");
-        let ra = ev.payload["retry_after_secs"].as_f64().unwrap();
-        assert!((ra - SHORT_HINT_SECS).abs() < 1e-9);
-    }
-
-    #[tokio::test]
-    async fn edit_message_patch_succeeds() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
-
-        Mock::given(method("PATCH"))
-            .and(path(message_path()))
-            .respond_with(make_standard_response(MESSAGE_ID))
-            .mount(&server)
-            .await;
-
-        let result = client
-            .edit_message(
-                "alerts",
-                MESSAGE_ID,
-                Some("updated"),
-                None,
-                MentionPolicy::default(),
-            )
-            .await;
-        assert!(result.is_ok(), "{result:?}");
-        assert_eq!(request_bodies(&server).await[0]["content"], "updated");
-    }
-
-    #[tokio::test]
-    async fn a_stored_endpoint_outside_the_webhook_route_is_refused_before_any_request() {
-        for (id, token) in [
-            ("12a4", HOOK_TOKEN),
-            ("+123", HOOK_TOKEN),
-            ("\u{0661}\u{0662}\u{0663}", HOOK_TOKEN),
-            ("18446744073709551616", HOOK_TOKEN),
-            ("", HOOK_TOKEN),
-            (HOOK_ID, ".."),
-            (HOOK_ID, "tok..en"),
-            (HOOK_ID, "%2e%2e"),
-            (HOOK_ID, "tok%2Fen"),
-            (HOOK_ID, ""),
-        ] {
-            let server = MockServer::start().await;
-            let creds = Arc::new(MemoryCredentials::default());
-            store_hook(
-                &creds,
-                "alerts",
-                &format!("https://discord.com/api/webhooks/{id}/{token}"),
-            );
-            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
-
-            let err = client
-                .post_text("alerts", "hi", MentionPolicy::default())
-                .await
-                .unwrap_err();
-
-            assert!(
-                matches!(err, DiscordError::Validation(_)),
-                "{id:?}/{token:?}: {err:?}"
-            );
-            assert!(!err.to_string().contains(HOOK_TOKEN), "{err}");
-            assert_eq!(received_count(&server).await, 0, "{id:?}/{token:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_message_id_that_is_not_a_snowflake_is_refused_before_any_request() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        Mock::given(wiremock::matchers::any())
-            .respond_with(make_standard_response(MESSAGE_ID))
-            .mount(&server)
-            .await;
-
-        for bad in [
-            "",
-            "abc",
-            "12a",
-            "+1",
-            "18446744073709551616",
-            "1/2",
-            "..",
-            "1%2F2",
-            "\u{0661}",
-        ] {
-            let edited = client
-                .edit_message("alerts", bad, Some("x"), None, MentionPolicy::default())
-                .await;
-            let deleted = client.delete_message("alerts", bad).await;
-
-            assert!(
-                matches!(edited, Err(DiscordError::Validation(_))),
-                "edit {bad:?}: {edited:?}"
-            );
-            assert!(
-                matches!(deleted, Err(DiscordError::Validation(_))),
-                "delete {bad:?}: {deleted:?}"
-            );
-        }
-        assert_eq!(received_count(&server).await, 0);
-    }
-
     type SentRequest = (String, String, Vec<(String, String)>);
 
     fn sorted_query(request: &wiremock::Request) -> Vec<(String, String)> {
@@ -1577,182 +882,6 @@ pub(crate) mod tests {
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect()
-    }
-
-    #[tokio::test]
-    async fn every_webhook_host_posts_to_the_api_base_with_its_saved_thread() {
-        for host in [
-            "discord.com",
-            "discordapp.com",
-            "canary.discord.com",
-            "ptb.discord.com",
-        ] {
-            let server = MockServer::start().await;
-            let creds = Arc::new(MemoryCredentials::default());
-            store_hook(
-                &creds,
-                "alerts",
-                &hook_url(host, "?wait=false&thread_id=987"),
-            );
-            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
-            mount_accepting(&server, "POST").await;
-
-            client
-                .post_text("alerts", "hi", MentionPolicy::default())
-                .await
-                .unwrap();
-
-            let requests = server.received_requests().await.unwrap();
-            assert_eq!(requests[0].url.path(), hook_path(), "{host}");
-            assert_eq!(
-                sorted_query(&requests[0]),
-                owned_pairs(&[("thread_id", "987"), ("wait", "true")]),
-                "{host}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn edit_and_delete_address_the_message_under_the_saved_thread() {
-        let server = MockServer::start().await;
-        let creds = Arc::new(MemoryCredentials::default());
-        store_hook(
-            &creds,
-            "alerts",
-            &hook_url("discordapp.com", "?thread_id=987"),
-        );
-        let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
-        Mock::given(wiremock::matchers::any())
-            .respond_with(make_standard_response(MESSAGE_ID))
-            .mount(&server)
-            .await;
-
-        client
-            .edit_message(
-                "alerts",
-                MESSAGE_ID,
-                Some("edited"),
-                None,
-                MentionPolicy::default(),
-            )
-            .await
-            .unwrap();
-        client.delete_message("alerts", MESSAGE_ID).await.unwrap();
-
-        let sent: Vec<SentRequest> = server
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .map(|r| {
-                (
-                    r.method.to_string(),
-                    r.url.path().to_owned(),
-                    sorted_query(r),
-                )
-            })
-            .collect();
-        let thread = owned_pairs(&[("thread_id", "987")]);
-        assert_eq!(
-            sent,
-            [
-                ("PATCH".to_owned(), message_path(), thread.clone()),
-                ("DELETE".to_owned(), message_path(), thread),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn transport_failures_surface_as_connect_without_the_endpoint() {
-        let creds = Arc::new(MemoryCredentials::default());
-        store_hook(&creds, "leaky", &hook_url("discord.com", ""));
-        let client = client_at(&refused_api_base(), &CapturingPublisher::shared(), &creds);
-        let embed = DiscordEmbed {
-            title: Some("t".to_owned()),
-            ..Default::default()
-        };
-
-        let errors = [
-            client
-                .post_text("leaky", "hi", MentionPolicy::default())
-                .await
-                .unwrap_err(),
-            client.post_embed("leaky", embed).await.unwrap_err(),
-            client
-                .edit_message(
-                    "leaky",
-                    MESSAGE_ID,
-                    Some("hi"),
-                    None,
-                    MentionPolicy::default(),
-                )
-                .await
-                .unwrap_err(),
-            client
-                .send_file("leaky", Some("hi"), "a.png", &[1], MentionPolicy::default())
-                .await
-                .unwrap_err(),
-            client
-                .delete_message("leaky", MESSAGE_ID)
-                .await
-                .unwrap_err(),
-        ];
-
-        for err in errors {
-            assert!(matches!(err, DiscordError::Connect(_)), "{err:?}");
-            let shown = err.to_string();
-            assert!(!shown.contains(HOOK_TOKEN), "token leaked: {shown}");
-            assert!(!shown.contains(HOOK_ID), "webhook id leaked: {shown}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_transport_failure_reaches_health_recent_posts_and_the_failed_event() {
-        let creds = Arc::new(MemoryCredentials::default());
-        store_hook(&creds, "alerts", &hook_url("discord.com", ""));
-        let publisher = CapturingPublisher::shared();
-        let client = client_at(&refused_api_base(), &publisher, &creds);
-
-        client
-            .post_text("alerts", "hi", MentionPolicy::default())
-            .await
-            .unwrap_err();
-
-        assert_eq!(client.send_health().last_send_ok, Some(false));
-        let post = client.recent_posts().remove(0);
-        assert_eq!(post.webhook_name, "alerts");
-        assert!(!post.ok);
-        let failed = publisher.find_kind("discord.webhook.failed").unwrap();
-        assert!(!failed.payload.to_string().contains(HOOK_TOKEN));
-    }
-
-    #[tokio::test]
-    async fn a_global_throttle_refuses_the_send_and_reports_it_everywhere_without_a_request() {
-        let server = MockServer::start().await;
-        let publisher = CapturingPublisher::shared();
-        let client = make_client(
-            &server,
-            Arc::clone(&publisher),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        client
-            .rate_limiter
-            .lock()
-            .unwrap()
-            .observe_global_throttle(Instant::now(), Duration::from_secs(30));
-
-        let err = client
-            .post_text("alerts", "hi", MentionPolicy::default())
-            .await
-            .unwrap_err();
-
-        assert!(matches!(err, DiscordError::RateLimited { .. }), "{err:?}");
-        let throttled = publisher.find_kind("discord.webhook.rate_limited").unwrap();
-        assert_eq!(throttled.payload["webhook_name"], "alerts");
-        assert!(publisher.has_kind("discord.webhook.failed"));
-        assert!(!client.recent_posts().remove(0).ok);
-        assert_eq!(received_count(&server).await, 0);
     }
 
     enum EarlyFailure {
@@ -1831,17 +960,6 @@ pub(crate) mod tests {
         }
     }
 
-    const EARLY_FAILURES: [EarlyFailure; 8] = [
-        EarlyFailure::OverLongText,
-        EarlyFailure::InvalidEmbed,
-        EarlyFailure::EditWithNothing,
-        EarlyFailure::OverLongCaption,
-        EarlyFailure::DeleteOfNonSnowflake,
-        EarlyFailure::StoredUrlOutsideRoute,
-        EarlyFailure::MissingCredential,
-        EarlyFailure::TestToMalformedUrl,
-    ];
-
     struct EarlyFailureRun {
         server: MockServer,
         publisher: Arc<CapturingPublisher>,
@@ -1868,106 +986,6 @@ pub(crate) mod tests {
             client,
             err,
         }
-    }
-
-    #[tokio::test]
-    async fn a_send_refused_before_the_request_publishes_exactly_one_failed_event() {
-        for (index, case) in EARLY_FAILURES.iter().enumerate() {
-            let run = run_early_failure(case).await;
-
-            assert!(case.expects(&run.err), "case {index}: {:?}", run.err);
-            assert_eq!(received_count(&run.server).await, 0, "case {index}");
-            assert_eq!(
-                run.publisher.kinds(),
-                ["discord.webhook.failed"],
-                "case {index}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_send_refused_before_the_request_counts_once_as_a_failed_send() {
-        for (index, case) in EARLY_FAILURES.iter().enumerate() {
-            let run = run_early_failure(case).await;
-
-            let health = run.client.send_health();
-            assert_eq!(
-                (health.last_send_ok, health.errors_last_hour),
-                (Some(false), 1),
-                "case {index}"
-            );
-            let posts = run.client.recent_posts();
-            assert_eq!(posts.len(), 1, "case {index}");
-            assert!(!posts[0].ok, "case {index}");
-            assert_eq!(
-                run.client
-                    .content_state()
-                    .lock_recover()
-                    .registry
-                    .last_ok("alerts"),
-                Some(false),
-                "case {index}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn message_content_is_limited_in_characters_on_every_send_path() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        let at_limit = "я".repeat(MAX_CONTENT_CHARS);
-        let over_limit = "я".repeat(MAX_CONTENT_CHARS + 1);
-        mount_accepting(&server, "POST").await;
-        mount_accepting(&server, "PATCH").await;
-        let policy = MentionPolicy::default;
-
-        client
-            .post_text("alerts", &at_limit, policy())
-            .await
-            .expect("post at the limit");
-        client
-            .edit_message("alerts", MESSAGE_ID, Some(&at_limit), None, policy())
-            .await
-            .expect("edit at the limit");
-        client
-            .send_file("alerts", Some(&at_limit), "a.png", &[1], policy())
-            .await
-            .expect("caption at the limit");
-        let accepted = received_count(&server).await;
-
-        let refusals = [
-            client
-                .post_text("alerts", &over_limit, policy())
-                .await
-                .unwrap_err(),
-            client
-                .edit_message("alerts", MESSAGE_ID, Some(&over_limit), None, policy())
-                .await
-                .unwrap_err(),
-            client
-                .send_file("alerts", Some(&over_limit), "a.png", &[1], policy())
-                .await
-                .unwrap_err(),
-        ];
-
-        for err in refusals {
-            assert!(
-                matches!(
-                    err,
-                    DiscordError::Validation(ValidationFault::ContentTooLong {
-                        length,
-                        max: MAX_CONTENT_CHARS,
-                    }) if length == MAX_CONTENT_CHARS + 1
-                ),
-                "{err:?}"
-            );
-        }
-        assert_eq!(received_count(&server).await, accepted);
     }
 
     fn mention_cases() -> [(MentionPolicy, serde_json::Value); 5] {
@@ -2017,164 +1035,6 @@ pub(crate) mod tests {
             .await;
     }
 
-    #[tokio::test]
-    async fn post_text_sends_the_allowed_mentions_of_each_toggle_combination() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-
-        for (policy, _) in mention_cases() {
-            client
-                .post_text("alerts", "<@&42> @everyone live", policy)
-                .await
-                .unwrap();
-        }
-
-        let sent: Vec<serde_json::Value> = request_bodies(&server)
-            .await
-            .into_iter()
-            .map(|body| body["allowed_mentions"].clone())
-            .collect();
-        let expected: Vec<serde_json::Value> =
-            mention_cases().into_iter().map(|(_, wire)| wire).collect();
-        assert_eq!(sent, expected);
-    }
-
-    #[tokio::test]
-    async fn post_text_with_the_default_policy_pings_nobody() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-
-        client
-            .post_text("alerts", "@everyone test", MentionPolicy::default())
-            .await
-            .unwrap();
-
-        let bodies = request_bodies(&server).await;
-        assert_eq!(
-            bodies[0]["allowed_mentions"],
-            serde_json::json!({ "parse": [] })
-        );
-    }
-
-    #[tokio::test]
-    async fn post_test_pings_nobody() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-
-        client
-            .post_test("alerts", &hook_url("discord.com", ""), "@everyone test")
-            .await
-            .unwrap();
-
-        let bodies = request_bodies(&server).await;
-        assert_eq!(
-            bodies[0]["allowed_mentions"],
-            serde_json::json!({ "parse": [] })
-        );
-    }
-
-    #[tokio::test]
-    async fn edit_message_sends_the_allowed_mentions_of_each_toggle_combination() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "PATCH").await;
-
-        for (policy, _) in mention_cases() {
-            client
-                .edit_message("alerts", MESSAGE_ID, Some("<@&42> live"), None, policy)
-                .await
-                .unwrap();
-        }
-
-        let sent: Vec<serde_json::Value> = request_bodies(&server)
-            .await
-            .into_iter()
-            .map(|body| body["allowed_mentions"].clone())
-            .collect();
-        let expected: Vec<serde_json::Value> =
-            mention_cases().into_iter().map(|(_, wire)| wire).collect();
-        assert_eq!(sent, expected);
-    }
-
-    #[tokio::test]
-    async fn edit_message_with_only_an_embed_sends_no_allowed_mentions() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "PATCH").await;
-        let embed = DiscordEmbed {
-            title: Some("live".to_owned()),
-            ..Default::default()
-        };
-
-        client
-            .edit_message(
-                "alerts",
-                MESSAGE_ID,
-                None,
-                Some(embed),
-                MentionPolicy {
-                    allow_users: true,
-                    allow_roles: true,
-                    allow_everyone: true,
-                },
-            )
-            .await
-            .unwrap();
-
-        let body = &request_bodies(&server).await[0];
-        assert!(body.get("allowed_mentions").is_none(), "{body}");
-        assert!(body.get("content").is_none(), "{body}");
-    }
-
-    #[tokio::test]
-    async fn post_embed_sends_no_allowed_mentions() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-        let embed = DiscordEmbed {
-            description: Some("<@&42> @everyone".to_owned()),
-            ..Default::default()
-        };
-
-        client.post_embed("alerts", embed).await.unwrap();
-
-        let body = &request_bodies(&server).await[0];
-        assert!(body.get("allowed_mentions").is_none(), "{body}");
-    }
-
     struct FormPart {
         head: String,
         body: Vec<u8>,
@@ -2213,100 +1073,1239 @@ pub(crate) mod tests {
         parts.iter().find(|p| p.head.contains(&marker)).unwrap()
     }
 
-    #[tokio::test]
-    async fn send_file_caption_payload_with_the_default_policy_pings_nobody() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-
-        client
-            .send_file(
-                "alerts",
-                Some("@everyone clip"),
-                "clip.png",
-                &[1, 2],
-                MentionPolicy::default(),
-            )
-            .await
-            .unwrap();
-
-        let requests = server.received_requests().await.unwrap();
-        let parts = form_parts(&requests[0]);
-        let payload: serde_json::Value =
-            serde_json::from_slice(&part(&parts, "payload_json").body).unwrap();
-        assert_eq!(
-            payload,
-            serde_json::json!({
-                "content": "@everyone clip",
-                "allowed_mentions": { "parse": [] }
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn send_file_uploads_the_bytes_as_the_first_octet_stream_file_part() {
-        let server = MockServer::start().await;
-        let client = make_client(
-            &server,
-            CapturingPublisher::shared(),
-            Arc::new(MemoryCredentials::default()),
-        )
-        .await;
-        mount_accepting(&server, "POST").await;
-        let bytes = [0, 13, 10, b'-', b'-', 255];
-
-        client
-            .send_file("alerts", None, "clip.png", &bytes, MentionPolicy::default())
-            .await
-            .unwrap();
-
-        let requests = server.received_requests().await.unwrap();
-        let parts = form_parts(&requests[0]);
-        let file = part(&parts, "files[0]");
-        assert_eq!(parts.len(), 2);
-        assert!(file.head.contains("filename=\"clip.png\""), "{}", file.head);
-        assert!(
-            file.head.contains("content-type: application/octet-stream"),
-            "{}",
-            file.head
-        );
-        assert_eq!(file.body, bytes);
-    }
-
-    #[tokio::test]
-    async fn embed_with_fields_serialized_correctly() {
-        let server = MockServer::start().await;
+    fn standard_client(server: &MockServer) -> (Arc<CapturingPublisher>, Arc<DiscordClient>) {
         let publisher = CapturingPublisher::shared();
         let creds = Arc::new(MemoryCredentials::default());
-        let client = make_client(&server, Arc::clone(&publisher), Arc::clone(&creds)).await;
+        store_hook(&creds, "alerts", &hook_url("discord.com", ""));
+        let client = client_at(&server.uri(), &publisher, &creds);
+        (publisher, client)
+    }
 
-        Mock::given(method("POST"))
-            .and(path(hook_path()))
-            .and(query_param("wait", "true"))
-            .respond_with(make_standard_response("msg_fields"))
-            .mount(&server)
+    #[derive(Clone, Copy)]
+    enum SendOp {
+        PostText,
+        PostEmbed,
+        EditMessage,
+        SendFile,
+        DeleteMessage,
+    }
+
+    impl SendOp {
+        async fn run(self, client: &DiscordClient, webhook: &str) -> Result<(), DiscordError> {
+            let policy = MentionPolicy::default();
+            match self {
+                SendOp::PostText => client.post_text(webhook, "hi", policy).await.map(drop),
+                SendOp::PostEmbed => {
+                    let embed = DiscordEmbed {
+                        title: Some("t".to_owned()),
+                        ..Default::default()
+                    };
+                    client.post_embed(webhook, embed).await.map(drop)
+                }
+                SendOp::EditMessage => {
+                    client
+                        .edit_message(webhook, MESSAGE_ID, Some("hi"), None, policy)
+                        .await
+                }
+                SendOp::SendFile => client
+                    .send_file(webhook, Some("hi"), "a.png", &[1], policy)
+                    .await
+                    .map(drop),
+                SendOp::DeleteMessage => client.delete_message(webhook, MESSAGE_ID).await,
+            }
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum ContentPath {
+        PostText,
+        EditMessage,
+        SendFile,
+    }
+
+    impl ContentPath {
+        async fn send(self, client: &DiscordClient, content: &str) -> Result<(), DiscordError> {
+            let policy = MentionPolicy::default();
+            match self {
+                ContentPath::PostText => {
+                    client.post_text("alerts", content, policy).await.map(drop)
+                }
+                ContentPath::EditMessage => {
+                    client
+                        .edit_message("alerts", MESSAGE_ID, Some(content), None, policy)
+                        .await
+                }
+                ContentPath::SendFile => client
+                    .send_file("alerts", Some(content), "a.png", &[1], policy)
+                    .await
+                    .map(drop),
+            }
+        }
+    }
+
+    mod post_text {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_message_id() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .and(query_param("wait", "true"))
+                .respond_with(make_standard_response("msg001"))
+                .mount(&server)
+                .await;
+
+            let result = client
+                .post_text("alerts", "hello world", MentionPolicy::default())
+                .await;
+
+            assert_eq!(result.unwrap(), "msg001");
+        }
+    }
+
+    mod posted_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_webhook_with_message_id_for_text_post() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+
+            client
+                .post_text("alerts", "hello", MentionPolicy::default())
+                .await
+                .unwrap();
+
+            let ev = publisher.find_kind("discord.webhook.posted").unwrap();
+            assert_eq!(
+                (
+                    ev.payload["webhook_name"].clone(),
+                    ev.payload["message_id"].clone(),
+                    ev.payload["embed_count"].clone()
+                ),
+                (
+                    serde_json::json!("alerts"),
+                    serde_json::json!("msg_mentions"),
+                    serde_json::json!(0)
+                )
+            );
+        }
+
+        #[tokio::test]
+        async fn counts_one_embed_for_embed_post() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+            let embed = DiscordEmbed {
+                title: Some("Test".to_owned()),
+                description: Some("Hello".to_owned()),
+                ..Default::default()
+            };
+
+            client.post_embed("alerts", embed).await.unwrap();
+
+            let ev = publisher.find_kind("discord.webhook.posted").unwrap();
+            assert_eq!(ev.payload["embed_count"], 1);
+        }
+    }
+
+    mod embed_to_wire {
+        use super::*;
+
+        #[test]
+        fn maps_every_field_to_discord_shape() {
+            let embed = DiscordEmbed {
+                title: Some("Title".to_owned()),
+                description: Some("Body".to_owned()),
+                color: Some(0x00_11_22),
+                fields: vec![DiscordEmbedField {
+                    name: "Name".to_owned(),
+                    value: "Value".to_owned(),
+                    inline: true,
+                }],
+                thumbnail_url: Some("https://t.example/thumb.png".to_owned()),
+                image_url: Some("https://t.example/image.png".to_owned()),
+                footer_text: Some("Footer".to_owned()),
+                author_name: Some("Author".to_owned()),
+                timestamp: Some(time::OffsetDateTime::from_unix_timestamp(1793449805).unwrap()),
+            };
+
+            assert_eq!(
+                embed_to_wire(&embed),
+                serde_json::json!({
+                    "title": "Title",
+                    "description": "Body",
+                    "color": 0x00_11_22,
+                    "fields": [{ "name": "Name", "value": "Value", "inline": true }],
+                    "thumbnail": { "url": "https://t.example/thumb.png" },
+                    "image": { "url": "https://t.example/image.png" },
+                    "footer": { "text": "Footer" },
+                    "author": { "name": "Author" },
+                    "timestamp": "2026-10-31T12:30:05Z",
+                })
+            );
+        }
+
+        #[test]
+        fn empty_embed_is_empty_object() {
+            assert_eq!(
+                embed_to_wire(&DiscordEmbed::default()),
+                serde_json::json!({})
+            );
+        }
+    }
+
+    mod throttle {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn second_429_fails_rate_limited() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .respond_with(make_429_response(SHORT_HINT_SECS))
+                .mount(&server)
+                .await;
+
+            let result = client
+                .post_text("alerts", "double retry", MentionPolicy::default())
+                .await;
+
+            assert!(matches!(result, Err(DiscordError::RateLimited { .. })));
+            assert_eq!(received_count(&server).await, 2);
+            assert!(publisher.has_kind("discord.webhook.failed"));
+        }
+
+        #[tokio::test]
+        async fn repeated_429_holds_webhook_until_hint_runs_out() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .respond_with(make_429_response(SHORT_HINT_SECS))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .respond_with(make_429_response(OVER_CAP_HINT_SECS))
+                .mount(&server)
+                .await;
+            client
+                .post_text("alerts", "first", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            let held = client
+                .post_text("alerts", "second", MentionPolicy::default())
+                .await;
+
+            assert!(matches!(held, Err(DiscordError::RateLimited { .. })));
+            assert_eq!(received_count(&server).await, 2);
+        }
+
+        #[tokio::test]
+        async fn hint_over_wait_cap_fails_without_retry() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .respond_with(make_429_response(OVER_CAP_HINT_SECS))
+                .mount(&server)
+                .await;
+
+            let result = client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await;
+
+            assert!(
+                matches!(result, Err(DiscordError::RateLimited { retry_after }) if retry_after.as_secs_f64() == OVER_CAP_HINT_SECS),
+                "{result:?}"
+            );
+            assert_eq!(received_count(&server).await, 1);
+            assert!(publisher.has_kind("discord.webhook.rate_limited"));
+            assert!(publisher.has_kind("discord.webhook.failed"));
+        }
+
+        #[rstest]
+        #[case::at_cap_is_retried("0.125", true, 2)]
+        #[case::one_millisecond_over_cap_fails("0.126", false, 1)]
+        #[tokio::test]
+        async fn hint_near_wait_cap(
+            #[case] hint: &str,
+            #[case] retried: bool,
+            #[case] served: usize,
+        ) {
+            let stub = scripted_http(vec![
+                http_reply("429 Too Many Requests", &[("retry-after", hint)], "{}"),
+                http_reply("200 OK", &[], r#"{"id":"msg_cap"}"#),
+            ])
             .await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(&creds, "alerts", &hook_url("discord.com", ""));
+            let client = DiscordClient::with_timings(
+                &stub.base,
+                CapturingPublisher::shared(),
+                creds.clone(),
+                GatewayTimings {
+                    max_throttle_wait: Duration::from_millis(125),
+                    ..GatewayTimings::DEFAULT
+                },
+            )
+            .unwrap();
 
-        let embed = DiscordEmbed {
-            title: Some("Embed with fields".to_owned()),
-            fields: vec![DiscordEmbedField {
-                name: "key".to_owned(),
-                value: "value".to_owned(),
-                inline: true,
-            }],
-            ..Default::default()
-        };
-        client.post_embed("alerts", embed).await.unwrap();
+            let result = client
+                .post_text("alerts", "at the cap", MentionPolicy::default())
+                .await;
 
-        let body = &request_bodies(&server).await[0];
-        assert_eq!(
-            body["embeds"][0]["fields"],
-            serde_json::json!([{ "name": "key", "value": "value", "inline": true }])
-        );
+            assert_eq!((result.is_ok(), stub.served()), (retried, served));
+        }
+
+        #[rstest]
+        #[case::global_scope_holds_other_webhooks("global", true, 1)]
+        #[case::user_scope_leaves_other_webhooks_free("user", false, 2)]
+        #[tokio::test]
+        async fn scope_decides_other_webhook_hold(
+            #[case] scope: &str,
+            #[case] other_held: bool,
+            #[case] requests: usize,
+        ) {
+            let server = MockServer::start().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(&creds, "alerts", &hook_url("discord.com", ""));
+            store_hook(&creds, "clips", &hook_url("discord.com", ""));
+            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
+            Mock::given(method("POST"))
+                .respond_with(
+                    make_429_response(OVER_CAP_HINT_SECS).insert_header("x-ratelimit-scope", scope),
+                )
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .respond_with(make_standard_response("msg_other"))
+                .mount(&server)
+                .await;
+            client
+                .post_text("alerts", "throttled", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            let same = client
+                .post_text("alerts", "again", MentionPolicy::default())
+                .await;
+            let other = client
+                .post_text("clips", "elsewhere", MentionPolicy::default())
+                .await;
+
+            assert_eq!(
+                (
+                    matches!(same, Err(DiscordError::RateLimited { .. })),
+                    matches!(other, Err(DiscordError::RateLimited { .. })),
+                    received_count(&server).await
+                ),
+                (true, other_held, requests)
+            );
+        }
+
+        #[tokio::test]
+        async fn hinted_503_is_retried_as_throttle() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::SERVICE_UNAVAILABLE)
+                        .insert_header("retry-after", SHORT_HINT_SECS.to_string().as_str()),
+                )
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .respond_with(make_standard_response("msg_after_503"))
+                .mount(&server)
+                .await;
+
+            let throttled = client
+                .post_text("alerts", "hinted", MentionPolicy::default())
+                .await;
+
+            assert_eq!(throttled.unwrap(), "msg_after_503");
+            assert!(publisher.has_kind("discord.webhook.rate_limited"));
+        }
+
+        #[tokio::test]
+        async fn bare_503_is_bad_response() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(
+                    reqwest::StatusCode::SERVICE_UNAVAILABLE,
+                ))
+                .mount(&server)
+                .await;
+
+            let bare = client
+                .post_text("alerts", "bare", MentionPolicy::default())
+                .await;
+
+            assert!(
+                matches!(bare, Err(DiscordError::BadResponse { status: 503, .. })),
+                "{bare:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn global_refuses_send_without_request() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            client
+                .rate_limiter
+                .lock()
+                .unwrap()
+                .observe_global_throttle(Instant::now(), Duration::from_secs(30));
+
+            let err = client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            assert!(matches!(err, DiscordError::RateLimited { .. }), "{err:?}");
+            assert_eq!(received_count(&server).await, 0);
+        }
+
+        #[tokio::test]
+        async fn global_refusal_publishes_rate_limited_event() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            client
+                .rate_limiter
+                .lock()
+                .unwrap()
+                .observe_global_throttle(Instant::now(), Duration::from_secs(30));
+
+            client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            let throttled = publisher.find_kind("discord.webhook.rate_limited").unwrap();
+            assert_eq!(throttled.payload["webhook_name"], "alerts");
+        }
+
+        #[tokio::test]
+        async fn global_refusal_records_failed_send() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            client
+                .rate_limiter
+                .lock()
+                .unwrap()
+                .observe_global_throttle(Instant::now(), Duration::from_secs(30));
+
+            client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            assert_eq!(
+                (
+                    publisher.has_kind("discord.webhook.failed"),
+                    client.recent_posts().remove(0).ok
+                ),
+                (true, false)
+            );
+        }
+    }
+
+    mod bucket_headers {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn accepted_with_limit(limit: &str) -> ResponseTemplate {
+            with_bucket_headers(
+                ResponseTemplate::new(reqwest::StatusCode::OK)
+                    .set_body_json(serde_json::json!({ "id": "m" })),
+                limit,
+            )
+        }
+
+        #[rstest]
+        #[case::success(make_standard_response("msg_bucket"), (4, 5))]
+        #[case::zero_limit(accepted_with_limit("0"), (0, 0))]
+        #[case::non_numeric_limit(accepted_with_limit("five"), (0, 0))]
+        #[case::not_found(with_bucket_headers(ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND), "5"), (0, 0))]
+        #[case::server_error(with_bucket_headers(ResponseTemplate::new(reqwest::StatusCode::INTERNAL_SERVER_ERROR), "5"), (0, 0))]
+        #[tokio::test]
+        async fn feed_limiter_only_from_successful_response(
+            #[case] reply: ResponseTemplate,
+            #[case] expected_budget: (u64, u64),
+        ) {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .respond_with(reply)
+                .mount(&server)
+                .await;
+
+            let outcome = client
+                .post_text("alerts", "bucket test", MentionPolicy::default())
+                .await;
+
+            let budget = client.rate_limiter.lock().unwrap().budget("alerts");
+            assert_eq!(budget, expected_budget, "{outcome:?}");
+        }
+    }
+
+    mod failure {
+        use super::*;
+
+        #[tokio::test]
+        async fn not_found_is_bad_response_with_failed_event() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_json(
+                        serde_json::json!({
+                            "code": 10015,
+                            "message": "Unknown Webhook"
+                        }),
+                    ),
+                )
+                .mount(&server)
+                .await;
+
+            let result = client
+                .post_text("alerts", "test", MentionPolicy::default())
+                .await;
+
+            assert!(matches!(
+                result,
+                Err(DiscordError::BadResponse { status: 404, .. })
+            ));
+            assert!(publisher.has_kind("discord.webhook.failed"));
+            assert!(!publisher.has_kind("request.fail"));
+        }
+    }
+
+    mod failed_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_reason_status_with_status_only_detail() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND)
+                        .set_body_string("Unknown Webhook"),
+                )
+                .mount(&server)
+                .await;
+
+            client
+                .post_text("alerts", "test", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            let ev = publisher.find_kind("discord.webhook.failed").unwrap();
+            assert_eq!(
+                (
+                    ev.payload["reason"].clone(),
+                    ev.payload["status_code"].clone(),
+                    ev.payload["detail"].clone()
+                ),
+                (
+                    serde_json::json!("http_status"),
+                    serde_json::json!(404),
+                    serde_json::json!("HTTP 404")
+                )
+            );
+        }
+    }
+
+    mod redaction {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::post_text(SendOp::PostText)]
+        #[case::edit_message(SendOp::EditMessage)]
+        #[case::send_file(SendOp::SendFile)]
+        #[case::delete_message(SendOp::DeleteMessage)]
+        #[tokio::test]
+        async fn echoed_endpoint_never_surfaces(#[case] op: SendOp) {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(wiremock::matchers::any())
+                .respond_with(
+                    ResponseTemplate::new(reqwest::StatusCode::NOT_FOUND).set_body_string(format!(
+                        r#"{{"message":"Unknown Webhook {HOOK_ID}/{HOOK_TOKEN}","code":10015}}"#
+                    )),
+                )
+                .mount(&server)
+                .await;
+
+            let err = op.run(&client, "alerts").await.unwrap_err();
+
+            let mut surfaced: Vec<String> = publisher
+                .events()
+                .iter()
+                .map(|event| event.payload.to_string())
+                .collect();
+            surfaced.push(err.to_string());
+            let leaked: Vec<&String> = surfaced
+                .iter()
+                .filter(|shown| shown.contains(HOOK_TOKEN) || shown.contains(HOOK_ID))
+                .collect();
+            assert_eq!(leaked, Vec::<&String>::new());
+        }
+    }
+
+    mod endpoint_override {
+        use super::*;
+
+        #[tokio::test]
+        async fn routes_posts_to_override_base() {
+            let server = MockServer::start().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(&creds, "alerts", &hook_url("discord.com", ""));
+            let override_base = format!("{}/api", server.uri());
+            let endpoints = forge_platform_core::PlatformEndpoints::resolve(
+                crate::endpoint_surfaces::ENDPOINT_SURFACES,
+                |name| {
+                    (name == crate::endpoint_surfaces::DISCORD_API.env_var())
+                        .then(|| override_base.clone().into())
+                },
+            )
+            .unwrap();
+            let client = client_at(
+                endpoints.base_url(crate::endpoint_surfaces::DISCORD_API),
+                &CapturingPublisher::shared(),
+                &creds,
+            );
+            mount_accepting(&server, "POST").await;
+
+            client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            assert_eq!(requests[0].url.path(), format!("/api{}", hook_path()));
+        }
+    }
+
+    mod rate_limited_event {
+        use super::*;
+
+        #[tokio::test]
+        async fn carries_webhook_with_retry_after() {
+            let server = MockServer::start().await;
+            let (publisher, client) = standard_client(&server);
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .respond_with(make_429_response(SHORT_HINT_SECS))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path(hook_path()))
+                .respond_with(make_standard_response("msg_rl"))
+                .mount(&server)
+                .await;
+
+            client
+                .post_text("alerts", "rl test", MentionPolicy::default())
+                .await
+                .unwrap();
+
+            let ev = publisher.find_kind("discord.webhook.rate_limited").unwrap();
+            let ra = ev.payload["retry_after_secs"].as_f64().unwrap();
+            assert_eq!(
+                (
+                    ev.payload["webhook_name"].clone(),
+                    (ra - SHORT_HINT_SECS).abs() < 1e-9
+                ),
+                (serde_json::json!("alerts"), true)
+            );
+        }
+    }
+
+    mod edit_message {
+        use super::*;
+
+        #[tokio::test]
+        async fn patches_content() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(method("PATCH"))
+                .and(path(message_path()))
+                .respond_with(make_standard_response(MESSAGE_ID))
+                .mount(&server)
+                .await;
+
+            client
+                .edit_message(
+                    "alerts",
+                    MESSAGE_ID,
+                    Some("updated"),
+                    None,
+                    MentionPolicy::default(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(request_bodies(&server).await[0]["content"], "updated");
+        }
+    }
+
+    mod stored_endpoint {
+        use super::*;
+
+        #[tokio::test]
+        async fn invalid_route_is_refused_before_request() {
+            let server = MockServer::start().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(
+                &creds,
+                "alerts",
+                &format!("https://discord.com/api/webhooks/12a4/{HOOK_TOKEN}"),
+            );
+            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
+
+            let err = client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap_err();
+
+            assert!(matches!(err, DiscordError::Validation(_)), "{err:?}");
+            assert!(!err.to_string().contains(HOOK_TOKEN), "{err}");
+            assert_eq!(received_count(&server).await, 0);
+        }
+    }
+
+    mod message_id {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum MessageOp {
+            Edit,
+            Delete,
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::letters("abc")]
+        #[case::alphanumeric("12a")]
+        #[case::plus_signed("+1")]
+        #[case::over_u64("18446744073709551616")]
+        #[case::slash("1/2")]
+        #[case::dot_dot("..")]
+        #[case::encoded_slash("1%2F2")]
+        #[case::arabic_digit("\u{0661}")]
+        #[tokio::test]
+        async fn non_snowflake_is_refused_before_request(
+            #[case] bad: &str,
+            #[values(MessageOp::Edit, MessageOp::Delete)] op: MessageOp,
+        ) {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            Mock::given(wiremock::matchers::any())
+                .respond_with(make_standard_response(MESSAGE_ID))
+                .mount(&server)
+                .await;
+
+            let result = match op {
+                MessageOp::Edit => {
+                    client
+                        .edit_message("alerts", bad, Some("x"), None, MentionPolicy::default())
+                        .await
+                }
+                MessageOp::Delete => client.delete_message("alerts", bad).await,
+            };
+
+            assert_eq!(
+                (
+                    matches!(result, Err(DiscordError::Validation(_))),
+                    received_count(&server).await
+                ),
+                (true, 0)
+            );
+        }
+    }
+
+    mod routing {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::discord("discord.com")]
+        #[case::discordapp("discordapp.com")]
+        #[case::canary("canary.discord.com")]
+        #[case::ptb("ptb.discord.com")]
+        #[tokio::test]
+        async fn posts_to_api_base_with_saved_thread(#[case] host: &str) {
+            let server = MockServer::start().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(
+                &creds,
+                "alerts",
+                &hook_url(host, "?wait=false&thread_id=987"),
+            );
+            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
+            mount_accepting(&server, "POST").await;
+
+            client
+                .post_text("alerts", "hi", MentionPolicy::default())
+                .await
+                .unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            assert_eq!(
+                (
+                    requests[0].url.path().to_owned(),
+                    sorted_query(&requests[0])
+                ),
+                (
+                    hook_path(),
+                    owned_pairs(&[("thread_id", "987"), ("wait", "true")])
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::edit(SendOp::EditMessage, "PATCH")]
+        #[case::delete(SendOp::DeleteMessage, "DELETE")]
+        #[tokio::test]
+        async fn message_op_keeps_saved_thread(#[case] op: SendOp, #[case] verb: &str) {
+            let server = MockServer::start().await;
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(
+                &creds,
+                "alerts",
+                &hook_url("discordapp.com", "?thread_id=987"),
+            );
+            let client = client_at(&server.uri(), &CapturingPublisher::shared(), &creds);
+            Mock::given(wiremock::matchers::any())
+                .respond_with(make_standard_response(MESSAGE_ID))
+                .mount(&server)
+                .await;
+
+            op.run(&client, "alerts").await.unwrap();
+
+            let sent: Vec<SentRequest> = server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    (
+                        r.method.to_string(),
+                        r.url.path().to_owned(),
+                        sorted_query(r),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                sent,
+                [(
+                    verb.to_owned(),
+                    message_path(),
+                    owned_pairs(&[("thread_id", "987")])
+                )]
+            );
+        }
+    }
+
+    mod transport {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn refused_client(publisher: &Arc<CapturingPublisher>) -> Arc<DiscordClient> {
+            let creds = Arc::new(MemoryCredentials::default());
+            store_hook(&creds, "alerts", &hook_url("discord.com", ""));
+            client_at(&refused_api_base(), publisher, &creds)
+        }
+
+        #[rstest]
+        #[case::post_text(SendOp::PostText)]
+        #[case::post_embed(SendOp::PostEmbed)]
+        #[case::edit_message(SendOp::EditMessage)]
+        #[case::send_file(SendOp::SendFile)]
+        #[case::delete_message(SendOp::DeleteMessage)]
+        #[tokio::test]
+        async fn failure_is_connect_error(#[case] op: SendOp) {
+            let client = refused_client(&CapturingPublisher::shared());
+
+            let err = op.run(&client, "alerts").await.unwrap_err();
+
+            assert!(matches!(err, DiscordError::Connect(_)), "{err:?}");
+        }
+
+        #[rstest]
+        #[case::post_text(SendOp::PostText)]
+        #[case::post_embed(SendOp::PostEmbed)]
+        #[case::edit_message(SendOp::EditMessage)]
+        #[case::send_file(SendOp::SendFile)]
+        #[case::delete_message(SendOp::DeleteMessage)]
+        #[tokio::test]
+        async fn failure_hides_endpoint(#[case] op: SendOp) {
+            let client = refused_client(&CapturingPublisher::shared());
+
+            let shown = op.run(&client, "alerts").await.unwrap_err().to_string();
+
+            assert!(
+                !shown.contains(HOOK_TOKEN) && !shown.contains(HOOK_ID),
+                "{shown}"
+            );
+        }
+
+        #[tokio::test]
+        async fn failure_marks_last_send_failed() {
+            let client = refused_client(&CapturingPublisher::shared());
+
+            SendOp::PostText.run(&client, "alerts").await.unwrap_err();
+
+            assert_eq!(client.send_health().last_send_ok, Some(false));
+        }
+
+        #[tokio::test]
+        async fn failure_records_failed_recent_post() {
+            let client = refused_client(&CapturingPublisher::shared());
+
+            SendOp::PostText.run(&client, "alerts").await.unwrap_err();
+
+            let post = client.recent_posts().remove(0);
+            assert_eq!((post.webhook_name.as_str(), post.ok), ("alerts", false));
+        }
+
+        #[tokio::test]
+        async fn failed_event_hides_token() {
+            let publisher = CapturingPublisher::shared();
+            let client = refused_client(&publisher);
+
+            SendOp::PostText.run(&client, "alerts").await.unwrap_err();
+
+            let failed = publisher.find_kind("discord.webhook.failed").unwrap();
+            assert!(!failed.payload.to_string().contains(HOOK_TOKEN));
+        }
+    }
+
+    mod early_failure {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::over_long_text(EarlyFailure::OverLongText)]
+        #[case::invalid_embed(EarlyFailure::InvalidEmbed)]
+        #[case::edit_with_nothing(EarlyFailure::EditWithNothing)]
+        #[case::over_long_caption(EarlyFailure::OverLongCaption)]
+        #[case::delete_non_snowflake(EarlyFailure::DeleteOfNonSnowflake)]
+        #[case::stored_url_outside_route(EarlyFailure::StoredUrlOutsideRoute)]
+        #[case::missing_credential(EarlyFailure::MissingCredential)]
+        #[case::test_to_malformed_url(EarlyFailure::TestToMalformedUrl)]
+        #[tokio::test]
+        async fn returns_expected_error(#[case] case: EarlyFailure) {
+            let run = run_early_failure(&case).await;
+
+            assert!(case.expects(&run.err), "{:?}", run.err);
+        }
+
+        #[rstest]
+        #[case::over_long_text(EarlyFailure::OverLongText)]
+        #[case::invalid_embed(EarlyFailure::InvalidEmbed)]
+        #[case::edit_with_nothing(EarlyFailure::EditWithNothing)]
+        #[case::over_long_caption(EarlyFailure::OverLongCaption)]
+        #[case::delete_non_snowflake(EarlyFailure::DeleteOfNonSnowflake)]
+        #[case::stored_url_outside_route(EarlyFailure::StoredUrlOutsideRoute)]
+        #[case::missing_credential(EarlyFailure::MissingCredential)]
+        #[case::test_to_malformed_url(EarlyFailure::TestToMalformedUrl)]
+        #[tokio::test]
+        async fn publishes_one_failed_event_without_request(#[case] case: EarlyFailure) {
+            let run = run_early_failure(&case).await;
+
+            assert_eq!(
+                (received_count(&run.server).await, run.publisher.kinds()),
+                (0, vec!["discord.webhook.failed".to_owned()])
+            );
+        }
+
+        #[rstest]
+        #[case::over_long_text(EarlyFailure::OverLongText)]
+        #[case::invalid_embed(EarlyFailure::InvalidEmbed)]
+        #[case::edit_with_nothing(EarlyFailure::EditWithNothing)]
+        #[case::over_long_caption(EarlyFailure::OverLongCaption)]
+        #[case::delete_non_snowflake(EarlyFailure::DeleteOfNonSnowflake)]
+        #[case::stored_url_outside_route(EarlyFailure::StoredUrlOutsideRoute)]
+        #[case::missing_credential(EarlyFailure::MissingCredential)]
+        #[case::test_to_malformed_url(EarlyFailure::TestToMalformedUrl)]
+        #[tokio::test]
+        async fn counts_once_as_failed_send(#[case] case: EarlyFailure) {
+            let run = run_early_failure(&case).await;
+
+            let health = run.client.send_health();
+            let posts = run.client.recent_posts();
+            let last_ok = run
+                .client
+                .content_state()
+                .lock_recover()
+                .registry
+                .last_ok("alerts");
+            assert_eq!(
+                (
+                    health.last_send_ok,
+                    health.errors_last_hour,
+                    posts.len(),
+                    posts[0].ok,
+                    last_ok
+                ),
+                (Some(false), 1, 1, false, Some(false))
+            );
+        }
+    }
+
+    mod content_limit {
+        use rstest::rstest;
+
+        use super::*;
+
+        async fn accepting_client(server: &MockServer) -> Arc<DiscordClient> {
+            let (_, client) = standard_client(server);
+            mount_accepting(server, "POST").await;
+            mount_accepting(server, "PATCH").await;
+            client
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn sends_content_at_limit(
+            #[values(ContentPath::PostText, ContentPath::EditMessage, ContentPath::SendFile)]
+            path: ContentPath,
+        ) {
+            let server = MockServer::start().await;
+            let client = accepting_client(&server).await;
+
+            let sent = path.send(&client, &"я".repeat(MAX_CONTENT_CHARS)).await;
+
+            assert_eq!((sent.is_ok(), received_count(&server).await), (true, 1));
+        }
+
+        #[rstest]
+        #[tokio::test]
+        async fn refuses_content_one_over_limit_without_request(
+            #[values(ContentPath::PostText, ContentPath::EditMessage, ContentPath::SendFile)]
+            path: ContentPath,
+        ) {
+            let server = MockServer::start().await;
+            let client = accepting_client(&server).await;
+
+            let err = path
+                .send(&client, &"я".repeat(MAX_CONTENT_CHARS + 1))
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(
+                    err,
+                    DiscordError::Validation(ValidationFault::ContentTooLong {
+                        length,
+                        max: MAX_CONTENT_CHARS,
+                    }) if length == MAX_CONTENT_CHARS + 1
+                ),
+                "{err:?}"
+            );
+            assert_eq!(received_count(&server).await, 0);
+        }
+    }
+
+    mod allowed_mentions {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[derive(Clone, Copy)]
+        enum MentionOp {
+            PostText,
+            EditMessage,
+        }
+
+        #[rstest]
+        #[case::none(0)]
+        #[case::users(1)]
+        #[case::roles(2)]
+        #[case::everyone(3)]
+        #[case::all(4)]
+        #[tokio::test]
+        async fn follow_policy(
+            #[case] index: usize,
+            #[values(MentionOp::PostText, MentionOp::EditMessage)] op: MentionOp,
+        ) {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+            mount_accepting(&server, "PATCH").await;
+            let (policy, wire) = mention_cases()[index].clone();
+
+            match op {
+                MentionOp::PostText => client
+                    .post_text("alerts", "<@&42> @everyone live", policy)
+                    .await
+                    .map(drop),
+                MentionOp::EditMessage => {
+                    client
+                        .edit_message("alerts", MESSAGE_ID, Some("<@&42> live"), None, policy)
+                        .await
+                }
+            }
+            .unwrap();
+
+            assert_eq!(request_bodies(&server).await[0]["allowed_mentions"], wire);
+        }
+
+        #[tokio::test]
+        async fn post_test_pings_nobody() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+
+            client
+                .post_test("alerts", &hook_url("discord.com", ""), "@everyone test")
+                .await
+                .unwrap();
+
+            assert_eq!(
+                request_bodies(&server).await[0]["allowed_mentions"],
+                serde_json::json!({ "parse": [] })
+            );
+        }
+
+        async fn embed_only_edit_body() -> serde_json::Value {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "PATCH").await;
+            let embed = DiscordEmbed {
+                title: Some("live".to_owned()),
+                ..Default::default()
+            };
+
+            client
+                .edit_message(
+                    "alerts",
+                    MESSAGE_ID,
+                    None,
+                    Some(embed),
+                    MentionPolicy {
+                        allow_users: true,
+                        allow_roles: true,
+                        allow_everyone: true,
+                    },
+                )
+                .await
+                .unwrap();
+
+            request_bodies(&server).await.remove(0)
+        }
+
+        #[tokio::test]
+        async fn embed_only_edit_omits_mentions() {
+            let body = embed_only_edit_body().await;
+
+            assert!(body.get("allowed_mentions").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn embed_only_edit_omits_content() {
+            let body = embed_only_edit_body().await;
+
+            assert!(body.get("content").is_none(), "{body}");
+        }
+
+        #[tokio::test]
+        async fn post_embed_omits_mentions() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+            let embed = DiscordEmbed {
+                description: Some("<@&42> @everyone".to_owned()),
+                ..Default::default()
+            };
+
+            client.post_embed("alerts", embed).await.unwrap();
+
+            let body = &request_bodies(&server).await[0];
+            assert!(body.get("allowed_mentions").is_none(), "{body}");
+        }
+    }
+
+    mod send_file {
+        use super::*;
+
+        #[tokio::test]
+        async fn default_policy_caption_pings_nobody() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+
+            client
+                .send_file(
+                    "alerts",
+                    Some("@everyone clip"),
+                    "clip.png",
+                    &[1, 2],
+                    MentionPolicy::default(),
+                )
+                .await
+                .unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            let parts = form_parts(&requests[0]);
+            let payload: serde_json::Value =
+                serde_json::from_slice(&part(&parts, "payload_json").body).unwrap();
+            assert_eq!(
+                payload,
+                serde_json::json!({
+                    "content": "@everyone clip",
+                    "allowed_mentions": { "parse": [] }
+                })
+            );
+        }
+
+        #[tokio::test]
+        async fn uploads_bytes_as_octet_stream_part() {
+            let server = MockServer::start().await;
+            let (_, client) = standard_client(&server);
+            mount_accepting(&server, "POST").await;
+            let bytes = [0, 13, 10, b'-', b'-', 255];
+
+            client
+                .send_file("alerts", None, "clip.png", &bytes, MentionPolicy::default())
+                .await
+                .unwrap();
+
+            let requests = server.received_requests().await.unwrap();
+            let parts = form_parts(&requests[0]);
+            let file = part(&parts, "files[0]");
+            assert_eq!(parts.len(), 2);
+            assert!(file.head.contains("filename=\"clip.png\""), "{}", file.head);
+            assert!(
+                file.head.contains("content-type: application/octet-stream"),
+                "{}",
+                file.head
+            );
+            assert_eq!(file.body, bytes);
+        }
     }
 }

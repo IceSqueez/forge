@@ -180,39 +180,63 @@ mod tests {
         RunContext::leaf(stack, 0, EventId::new(), publisher)
     }
 
-    #[tokio::test]
-    async fn empty_message_id_fails_without_calling_sink() {
-        let sink = CapturingSink::ok();
-        let runner = DeleteMessageRunner::new(Arc::clone(&sink) as Arc<dyn DiscordSink>);
-        let stack = ArgStack::new();
+    async fn run(
+        sink: &Arc<CapturingSink>,
+        message_id: &str,
+        stack: &ArgStack,
+    ) -> SubActionOutcome {
+        let runner = DeleteMessageRunner::new(Arc::clone(sink) as Arc<dyn DiscordSink>);
         let publisher = NullPublisher;
-        let (telemetry, _) = runner.execute(&config(""), &ctx(&stack, &publisher)).await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
-        assert!(sink.deleted_id().is_none(), "sink must not run on empty id");
+        runner
+            .execute(&config(message_id), &ctx(stack, &publisher))
+            .await
+            .0
+            .outcome
     }
 
-    #[tokio::test]
-    async fn interpolated_message_id_reaches_sink() {
-        let sink = CapturingSink::ok();
-        let runner = DeleteMessageRunner::new(Arc::clone(&sink) as Arc<dyn DiscordSink>);
-        let stack = ArgStack::new().set("msg".to_owned(), Variant::String("987654321".to_owned()));
-        let publisher = NullPublisher;
-        let (telemetry, _) = runner
-            .execute(&config("%msg%"), &ctx(&stack, &publisher))
-            .await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Success));
-        assert_eq!(sink.deleted_id().as_deref(), Some("987654321"));
+    mod message_id {
+        use super::*;
+
+        #[tokio::test]
+        async fn empty_fails_without_sink_call() {
+            let sink = CapturingSink::ok();
+
+            let outcome = run(&sink, "", &ArgStack::new()).await;
+
+            assert_eq!(
+                (
+                    matches!(outcome, SubActionOutcome::Failed(_)),
+                    sink.deleted_id()
+                ),
+                (true, None)
+            );
+        }
+
+        #[tokio::test]
+        async fn is_interpolated_before_sink() {
+            let sink = CapturingSink::ok();
+            let stack =
+                ArgStack::new().set("msg".to_owned(), Variant::String("987654321".to_owned()));
+
+            let outcome = run(&sink, "%msg%", &stack).await;
+
+            assert_eq!(
+                (outcome, sink.deleted_id().as_deref()),
+                (SubActionOutcome::Success, Some("987654321"))
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn sink_error_yields_failed_outcome() {
-        let sink = CapturingSink::failing();
-        let runner = DeleteMessageRunner::new(Arc::clone(&sink) as Arc<dyn DiscordSink>);
-        let stack = ArgStack::new();
-        let publisher = NullPublisher;
-        let (telemetry, _) = runner
-            .execute(&config("123"), &ctx(&stack, &publisher))
-            .await;
-        assert!(matches!(telemetry.outcome, SubActionOutcome::Failed(_)));
+    mod sink_error {
+        use super::*;
+
+        #[tokio::test]
+        async fn fails_step() {
+            let sink = CapturingSink::failing();
+
+            let outcome = run(&sink, "123", &ArgStack::new()).await;
+
+            assert!(matches!(outcome, SubActionOutcome::Failed(_)));
+        }
     }
 }

@@ -109,56 +109,73 @@ impl DiscordError {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn bad_response_display_names_status_and_class_but_not_the_body() {
-        let e = DiscordError::BadResponse { status: 404 };
-        assert_eq!(e.to_string(), "HTTP 404 (client error)");
-        assert_eq!(e.detail(), "HTTP 404");
+    fn serde_error() -> DiscordError {
+        serde_json::from_str::<serde_json::Value>("{bad}")
+            .unwrap_err()
+            .into()
     }
 
-    #[test]
-    fn reason_token_and_status_code_map_per_variant() {
-        let serde_variant: DiscordError = serde_json::from_str::<serde_json::Value>("{bad}")
-            .unwrap_err()
-            .into();
-        let cases: [(DiscordError, &str, Option<u16>); 7] = [
-            (DiscordError::Connect("x".to_owned()), "network", None),
-            (
-                DiscordError::RateLimited {
-                    retry_after: Duration::from_secs(1),
-                },
-                "rate_limited",
-                None,
-            ),
-            (
-                DiscordError::WebhookNotFound {
-                    name: "a".to_owned(),
-                },
-                "webhook_not_found",
-                None,
-            ),
-            (
-                DiscordError::Validation(ValidationFault::WebhookNameEmpty),
-                "validation_failed",
-                None,
-            ),
-            (serde_variant, "serialization_error", None),
-            (
-                DiscordError::Credential("c".to_owned()),
-                "credential_error",
-                None,
-            ),
-            (
-                DiscordError::BadResponse { status: 503 },
-                "http_status",
-                Some(503),
-            ),
-        ];
-        for (err, token, status) in cases {
+    mod bad_response {
+        use super::*;
+
+        #[test]
+        fn display_names_status_with_class() {
+            let e = DiscordError::BadResponse { status: 404 };
+
+            assert_eq!(e.to_string(), "HTTP 404 (client error)");
+        }
+
+        #[test]
+        fn detail_names_status_only() {
+            let e = DiscordError::BadResponse { status: 404 };
+
+            assert_eq!(e.detail(), "HTTP 404");
+        }
+    }
+
+    mod reason_token {
+        use super::*;
+
+        #[rstest]
+        #[case::connect(DiscordError::Connect("x".to_owned()), "network")]
+        #[case::rate_limited(DiscordError::RateLimited { retry_after: Duration::from_secs(1) }, "rate_limited")]
+        #[case::webhook_not_found(DiscordError::WebhookNotFound { name: "a".to_owned() }, "webhook_not_found")]
+        #[case::validation(
+            DiscordError::Validation(ValidationFault::WebhookNameEmpty),
+            "validation_failed"
+        )]
+        #[case::serde(serde_error(), "serialization_error")]
+        #[case::credential(DiscordError::Credential("c".to_owned()), "credential_error")]
+        #[case::bad_response(DiscordError::BadResponse { status: 503 }, "http_status")]
+        fn names_variant(#[case] err: DiscordError, #[case] token: &str) {
             assert_eq!(err.reason_token(), token);
-            assert_eq!(err.status_code(), status);
+        }
+    }
+
+    mod status_code {
+        use super::*;
+
+        #[test]
+        fn is_carried_by_bad_response() {
+            assert_eq!(
+                DiscordError::BadResponse { status: 503 }.status_code(),
+                Some(503)
+            );
+        }
+
+        #[rstest]
+        #[case::connect(DiscordError::Connect("x".to_owned()))]
+        #[case::rate_limited(DiscordError::RateLimited { retry_after: Duration::from_secs(1) })]
+        #[case::webhook_not_found(DiscordError::WebhookNotFound { name: "a".to_owned() })]
+        #[case::validation(DiscordError::Validation(ValidationFault::WebhookNameEmpty))]
+        #[case::serde(serde_error())]
+        #[case::credential(DiscordError::Credential("c".to_owned()))]
+        fn is_none_without_http_answer(#[case] err: DiscordError) {
+            assert_eq!(err.status_code(), None);
         }
     }
 }

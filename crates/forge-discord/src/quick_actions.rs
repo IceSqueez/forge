@@ -72,85 +72,83 @@ mod tests {
     use std::sync::Arc;
 
     use forge_platform_core::QuickActions;
+    use rstest::rstest;
 
     use super::*;
     use crate::client::DiscordClient;
 
-    #[test]
-    fn send_actions_disabled_when_no_webhooks() {
-        let c = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-
-        let enabled_sends: Vec<String> = c
-            .actions()
-            .into_iter()
-            .filter(|action| action.collection.is_none() && action.enabled)
-            .map(|action| action.label.code_or_text())
-            .collect();
-
-        assert_eq!(enabled_sends, Vec::<String>::new());
-    }
-
-    #[test]
-    fn webhook_collection_opens_when_no_webhooks() {
-        let c = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-
-        let collection_enabled = c
-            .actions()
-            .into_iter()
-            .find(|action| action.collection == Some(CollectionId::new(WEBHOOKS_COLLECTION)))
-            .map(|action| action.enabled);
-
-        assert_eq!(collection_enabled, Some(true));
-    }
-
-    #[test]
-    fn actions_enabled_after_webhook_registered() {
-        let c = DiscordClient::new_for_test(Arc::new(
+    fn client_with(webhooks: &[&str]) -> Arc<DiscordClient> {
+        let client = DiscordClient::new_for_test(Arc::new(
             forge_storage::test_support::MemoryCredentials::default(),
         ));
         {
-            let mut snap = c.content_state().lock().unwrap();
-            snap.registry.insert("alerts");
+            let mut snap = client.content_state().lock().unwrap();
+            for name in webhooks {
+                snap.registry.insert(name);
+            }
         }
-        let actions = c.actions();
-        for action in &actions {
-            assert!(
-                action.enabled,
-                "{} must be enabled with webhooks",
-                action.label.code_or_text()
-            );
+        client
+    }
+
+    mod actions {
+        use super::*;
+
+        #[test]
+        fn send_actions_are_disabled_without_webhooks() {
+            let enabled_sends: Vec<String> = client_with(&[])
+                .actions()
+                .into_iter()
+                .filter(|action| action.collection.is_none() && action.enabled)
+                .map(|action| action.label.code_or_text())
+                .collect();
+
+            assert_eq!(enabled_sends, Vec::<String>::new());
+        }
+
+        #[test]
+        fn webhook_collection_opens_without_webhooks() {
+            let collection_enabled = client_with(&[])
+                .actions()
+                .into_iter()
+                .find(|action| action.collection == Some(CollectionId::new(WEBHOOKS_COLLECTION)))
+                .map(|action| action.enabled);
+
+            assert_eq!(collection_enabled, Some(true));
+        }
+
+        #[test]
+        fn all_are_enabled_with_registered_webhook() {
+            let disabled: Vec<String> = client_with(&["alerts"])
+                .actions()
+                .into_iter()
+                .filter(|action| !action.enabled)
+                .map(|action| action.label.code_or_text())
+                .collect();
+
+            assert_eq!(disabled, Vec::<String>::new());
         }
     }
 
-    #[test]
-    fn every_code_shown_with_and_without_webhooks_is_catalogued_in_both_languages() {
-        use crate::vocabulary::messages::DISCORD_MESSAGES;
+    mod content_codes {
         use forge_platform_core::BuiltinContent;
         use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-        let bare = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        let configured = DiscordClient::new_for_test(Arc::new(
-            forge_storage::test_support::MemoryCredentials::default(),
-        ));
-        configured
-            .content_state()
-            .lock()
-            .unwrap()
-            .registry
-            .insert("alerts");
-        for client in [bare, configured] {
+        use super::*;
+        use crate::vocabulary::messages::DISCORD_MESSAGES;
+
+        #[rstest]
+        #[case::no_webhooks(&[])]
+        #[case::with_webhook(&["alerts"])]
+        fn are_catalogued(#[case] webhooks: &[&str]) {
+            let client = client_with(webhooks);
             let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
-            assert!(!emitted.is_empty());
             assert_eq!(
-                uncatalogued(&emitted, &[DISCORD_MESSAGES, forge_types::COMMON_MESSAGES]),
-                Vec::<String>::new()
+                (
+                    emitted.is_empty(),
+                    uncatalogued(&emitted, &[DISCORD_MESSAGES, forge_types::COMMON_MESSAGES])
+                ),
+                (false, Vec::<String>::new())
             );
         }
     }

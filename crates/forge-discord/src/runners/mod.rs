@@ -114,49 +114,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn registering_all_runners_exposes_every_expected_id() {
-        let mut reg = SubActionRegistry::new();
-        register_runners(&mut reg, Arc::new(MockSink), std::env::temp_dir()).unwrap();
-        for id in &[
-            "discord.webhook.send_message",
-            "discord.webhook.send_embed",
-            "discord.webhook.update_message",
-            "discord.webhook.send_file",
-            "discord.webhook.delete_message",
-        ] {
-            assert!(reg.get(id).is_some(), "missing runner: {id}");
-        }
-    }
-
-    #[test]
-    fn post_text_keys_a_missing_webhook_before_a_missing_content() {
-        use forge_registry::SubActionRunner;
-        use forge_types::Variant;
-
-        let runner = PostTextRunner::new(Arc::new(MockSink));
-        let text = |value: &str| Variant::String(value.to_owned());
-        for (entries, expected) in [
-            (vec![], Some("webhook_name")),
-            (vec![("content", text("hi"))], Some("webhook_name")),
-            (vec![("webhook_name", text("alerts"))], Some("content")),
-            (
-                vec![("webhook_name", text("alerts")), ("content", text("hi"))],
-                None,
-            ),
-        ] {
-            let config = entries
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect();
-            let field = runner
-                .validate_config(&config)
-                .err()
-                .and_then(|error| error.into_config_problem().field);
-            assert_eq!(field.as_deref(), expected);
-        }
-    }
-
     struct IdSink {
         fail: bool,
     }
@@ -213,94 +170,91 @@ mod tests {
         Variant::String(value.to_owned())
     }
 
-    async fn run_posting_runners(
-        fail: bool,
-        files_root: &std::path::Path,
-        file_path: &str,
-    ) -> Vec<(&'static str, Option<ArgStack>, SubActionIo)> {
+    #[derive(Clone, Copy)]
+    enum Posting {
+        Text,
+        Embed,
+        File,
+    }
+
+    async fn run_posting(posting: Posting, fail: bool) -> (Option<ArgStack>, SubActionIo) {
         use forge_registry::{RunContext, SubActionRunner};
         use forge_types::EventId;
 
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("clip.txt"), b"data").unwrap();
         let sink: Arc<dyn DiscordSink> = Arc::new(IdSink { fail });
         let stack = ArgStack::new().set("user".to_owned(), text("alice"));
         let publisher = NullPublisher;
         let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
-
-        let post_text_runner = PostTextRunner::new(Arc::clone(&sink));
-        let post_embed_runner = PostEmbedRunner::new(Arc::clone(&sink));
-        let send_file_runner = SendFileRunner::new(Arc::clone(&sink), files_root.to_path_buf());
-
-        let mut text_config = post_text_runner.default_config();
-        text_config.insert("webhook_name".to_owned(), text("alerts"));
-        text_config.insert("content".to_owned(), text("hello"));
-        let mut embed_config = post_embed_runner.default_config();
-        embed_config.insert("webhook_name".to_owned(), text("alerts"));
-        embed_config.insert("embed_title".to_owned(), text("title"));
-        let mut file_config = send_file_runner.default_config();
-        file_config.insert("webhook_name".to_owned(), text("alerts"));
-        file_config.insert("file_path".to_owned(), text(file_path));
-
-        vec![
-            (
-                "post_text",
-                post_text_runner.execute(&text_config, &ctx).await.1,
-                post_text_runner.scope_io(),
+        let (runner, content): (Box<dyn SubActionRunner>, (&str, &str)) = match posting {
+            Posting::Text => (Box::new(PostTextRunner::new(sink)), ("content", "hello")),
+            Posting::Embed => (
+                Box::new(PostEmbedRunner::new(sink)),
+                ("embed_title", "title"),
             ),
-            (
-                "post_embed",
-                post_embed_runner.execute(&embed_config, &ctx).await.1,
-                post_embed_runner.scope_io(),
+            Posting::File => (
+                Box::new(SendFileRunner::new(sink, dir.path().to_path_buf())),
+                ("file_path", "clip.txt"),
             ),
-            (
-                "send_file",
-                send_file_runner.execute(&file_config, &ctx).await.1,
-                send_file_runner.scope_io(),
-            ),
-        ]
+        };
+        let mut config = runner.default_config();
+        config.insert("webhook_name".to_owned(), text("alerts"));
+        config.insert(content.0.to_owned(), text(content.1));
+
+        (runner.execute(&config, &ctx).await.1, runner.scope_io())
     }
 
-    #[tokio::test]
-    async fn posting_runners_keep_existing_variables_and_publish_the_message_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("clip.txt");
-        std::fs::write(&file, b"data").unwrap();
+    mod posting_runners {
+        use rstest::rstest;
 
-        for (name, produced, _) in run_posting_runners(false, dir.path(), "clip.txt").await {
-            let stack = produced.unwrap_or_else(|| panic!("{name} returned no stack"));
-            assert_eq!(
-                stack.get("user"),
-                Some(&text("alice")),
-                "{name} dropped a variable"
-            );
-            assert_eq!(
-                stack.get(variables::MESSAGE_ID),
-                Some(&text("987654321")),
-                "{name} did not publish the id"
-            );
-            assert_eq!(stack.interpolate("%discord.message_id%"), "987654321");
+        use super::*;
+
+        #[rstest]
+        #[case::post_text(Posting::Text)]
+        #[case::post_embed(Posting::Embed)]
+        #[case::send_file(Posting::File)]
+        #[tokio::test]
+        async fn keep_existing_variables(#[case] posting: Posting) {
+            let (produced, _) = run_posting(posting, false).await;
+
+            assert_eq!(produced.unwrap().get("user"), Some(&text("alice")));
         }
-    }
 
-    #[tokio::test]
-    async fn posting_runners_return_no_stack_when_the_sink_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("clip.txt");
-        std::fs::write(&file, b"data").unwrap();
+        #[rstest]
+        #[case::post_text(Posting::Text)]
+        #[case::post_embed(Posting::Embed)]
+        #[case::send_file(Posting::File)]
+        #[tokio::test]
+        async fn publish_message_id(#[case] posting: Posting) {
+            let (produced, _) = run_posting(posting, false).await;
 
-        for (name, produced, _) in run_posting_runners(true, dir.path(), "clip.txt").await {
-            assert!(produced.is_none(), "{name} returned a stack on failure");
-        }
-    }
-
-    #[tokio::test]
-    async fn posting_runners_declare_the_message_id_as_a_fixed_output() {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, _, io) in run_posting_runners(true, dir.path(), "").await {
             assert_eq!(
-                io.fixed_outputs,
-                vec![variables::MESSAGE_ID.to_owned()],
-                "{name}"
+                produced.unwrap().interpolate("%discord.message_id%"),
+                "987654321"
             );
+        }
+
+        #[rstest]
+        #[case::post_text(Posting::Text)]
+        #[case::post_embed(Posting::Embed)]
+        #[case::send_file(Posting::File)]
+        #[tokio::test]
+        async fn return_no_stack_on_sink_failure(#[case] posting: Posting) {
+            let (produced, _) = run_posting(posting, true).await;
+
+            assert!(produced.is_none());
+        }
+
+        #[rstest]
+        #[case::post_text(Posting::Text)]
+        #[case::post_embed(Posting::Embed)]
+        #[case::send_file(Posting::File)]
+        #[tokio::test]
+        async fn declare_message_id_as_fixed_output(#[case] posting: Posting) {
+            let (_, io) = run_posting(posting, true).await;
+
+            assert_eq!(io.fixed_outputs, vec![variables::MESSAGE_ID.to_owned()]);
         }
     }
 
@@ -350,24 +304,83 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
-        let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
-        let runners = all_runners(&sink, &std::env::temp_dir());
-        assert_eq!(runners.len(), STORED_DEFAULT_CONFIGS.len());
+    fn runner_by_id(
+        sink: &Arc<dyn DiscordSink>,
+        files_root: &std::path::Path,
+        id: &str,
+    ) -> Box<dyn forge_registry::SubActionRunner> {
+        all_runners(sink, files_root)
+            .into_iter()
+            .find(|runner| runner.id() == id)
+            .unwrap_or_else(|| panic!("missing runner: {id}"))
+    }
 
-        for (id, stored) in STORED_DEFAULT_CONFIGS {
-            let runner = runners
-                .iter()
-                .find(|runner| runner.id() == id)
-                .unwrap_or_else(|| panic!("missing runner: {id}"));
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+    mod register_runners {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::send_message("discord.webhook.send_message")]
+        #[case::send_embed("discord.webhook.send_embed")]
+        #[case::update_message("discord.webhook.update_message")]
+        #[case::send_file("discord.webhook.send_file")]
+        #[case::delete_message("discord.webhook.delete_message")]
+        fn registers_runner(#[case] id: &str) {
+            let mut reg = SubActionRegistry::new();
+            register_runners(&mut reg, Arc::new(MockSink), std::env::temp_dir()).unwrap();
+
+            assert!(reg.get(id).is_some());
+        }
+    }
+
+    mod default_config {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::send_message(STORED_DEFAULT_CONFIGS[0])]
+        #[case::send_embed(STORED_DEFAULT_CONFIGS[1])]
+        #[case::update_message(STORED_DEFAULT_CONFIGS[2])]
+        #[case::send_file(STORED_DEFAULT_CONFIGS[3])]
+        #[case::delete_message(STORED_DEFAULT_CONFIGS[4])]
+        fn matches_stored_shape(#[case] stored: (&str, &str)) {
+            let (id, shape) = stored;
+            let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
+            let runner = runner_by_id(&sink, &std::env::temp_dir(), id);
+            let expected: serde_json::Value = serde_json::from_str(shape).unwrap();
 
             assert_eq!(
                 serde_json::to_value(runner.default_config()).unwrap(),
-                expected,
-                "{id} seeds a different default config"
+                expected
             );
+        }
+    }
+
+    mod post_text {
+        use forge_registry::SubActionRunner;
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::empty(vec![], Some("webhook_name"))]
+        #[case::content_only(vec![("content", "hi")], Some("webhook_name"))]
+        #[case::webhook_only(vec![("webhook_name", "alerts")], Some("content"))]
+        #[case::complete_is_valid(vec![("webhook_name", "alerts"), ("content", "hi")], None)]
+        fn validation_reports_first_missing_field(
+            #[case] entries: Vec<(&str, &str)>,
+            #[case] expected: Option<&str>,
+        ) {
+            let runner = PostTextRunner::new(Arc::new(MockSink));
+
+            let field = runner
+                .validate_config(&config_of(&entries))
+                .err()
+                .and_then(|error| error.into_config_problem().field);
+
+            assert_eq!(field.as_deref(), expected);
         }
     }
 
@@ -440,55 +453,56 @@ mod tests {
         forge_types::SubActionOutcome::Failed(message.into())
     }
 
-    #[tokio::test]
-    async fn required_fields_that_resolve_to_blank_fail_without_calling_the_sink() {
+    fn base_config(id: &str) -> forge_types::SubActionConfig {
+        let entries: &[(&str, &str)] = match id {
+            "discord.webhook.send_message" => &[("content", "hi")],
+            "discord.webhook.send_embed" => &[("embed_title", "Live")],
+            "discord.webhook.update_message" => &[("message_id", "42"), ("content", "hi")],
+            "discord.webhook.send_file" => &[("file_path", "clip.txt")],
+            _ => &[("message_id", "42")],
+        };
+        config_of(entries)
+    }
+
+    mod required_field {
         use forge_registry::{ConfigProblem, ConfigReason, RunContext};
         use forge_types::EventId;
+        use rstest::rstest;
 
-        let base = [
-            ("discord.webhook.send_message", vec![("content", "hi")]),
-            ("discord.webhook.send_embed", vec![("embed_title", "Live")]),
-            (
-                "discord.webhook.update_message",
-                vec![("message_id", "42"), ("content", "hi")],
-            ),
-            ("discord.webhook.send_file", vec![("file_path", "clip.png")]),
-            ("discord.webhook.delete_message", vec![("message_id", "42")]),
-        ];
-        let cases = [
-            ("discord.webhook.send_message", "webhook_name"),
-            ("discord.webhook.send_message", "content"),
-            ("discord.webhook.send_embed", "webhook_name"),
-            ("discord.webhook.update_message", "webhook_name"),
-            ("discord.webhook.update_message", "message_id"),
-            ("discord.webhook.send_file", "webhook_name"),
-            ("discord.webhook.send_file", "file_path"),
-            ("discord.webhook.delete_message", "webhook_name"),
-            ("discord.webhook.delete_message", "message_id"),
-        ];
-        let stack = ArgStack::new().set("blank".to_owned(), text(" \t "));
-        let publisher = NullPublisher;
+        use super::*;
 
-        for (id, key) in cases {
+        #[rstest]
+        #[case::send_message_webhook("discord.webhook.send_message", "webhook_name")]
+        #[case::send_message_content("discord.webhook.send_message", "content")]
+        #[case::send_embed_webhook("discord.webhook.send_embed", "webhook_name")]
+        #[case::update_message_webhook("discord.webhook.update_message", "webhook_name")]
+        #[case::update_message_message_id("discord.webhook.update_message", "message_id")]
+        #[case::send_file_webhook("discord.webhook.send_file", "webhook_name")]
+        #[case::send_file_file_path("discord.webhook.send_file", "file_path")]
+        #[case::delete_message_webhook("discord.webhook.delete_message", "webhook_name")]
+        #[case::delete_message_message_id("discord.webhook.delete_message", "message_id")]
+        #[tokio::test]
+        async fn blank_resolution_fails_without_sink_call(#[case] id: &str, #[case] key: &str) {
             let counting = Arc::new(CountingSink::default());
             let sink: Arc<dyn DiscordSink> = counting.clone();
-            let runners = all_runners(&sink, &std::env::temp_dir());
-            let runner = runners.iter().find(|runner| runner.id() == id).unwrap();
-            let entries = base.iter().find(|(base_id, _)| *base_id == id).unwrap();
-            let mut config = config_of(&entries.1);
+            let runner = runner_by_id(&sink, &std::env::temp_dir(), id);
+            let mut config = base_config(id);
             config.insert("webhook_name".to_owned(), text("alerts"));
             config.insert(key.to_owned(), text("%blank%"));
-
-            assert!(runner.validate_config(&config).is_ok(), "{id} {key}");
+            assert!(runner.validate_config(&config).is_ok());
+            let stack = ArgStack::new().set("blank".to_owned(), text(" \t "));
+            let publisher = NullPublisher;
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+
             let (telemetry, _) = runner.execute(&config, &ctx).await;
 
             assert_eq!(
-                telemetry.outcome,
-                invalid_config(id, ConfigProblem::field(key, ConfigReason::Required)),
-                "{id} {key}"
+                (telemetry.outcome, counting.calls()),
+                (
+                    invalid_config(id, ConfigProblem::field(key, ConfigReason::Required)),
+                    0
+                )
             );
-            assert_eq!(counting.calls(), 0, "{id} {key}");
         }
     }
 
@@ -496,154 +510,101 @@ mod tests {
         forge_registry::ConfigProblem::whole(forge_registry::ConfigReason::any_of(keys))
     }
 
-    #[test]
-    fn content_steps_validate_only_with_at_least_one_content_field() {
-        use forge_registry::SubActionRunner;
+    #[derive(Clone, Copy)]
+    enum ContentStep {
+        Embed,
+        Edit,
+    }
 
-        let embed = PostEmbedRunner::new(Arc::new(MockSink));
-        let edit = EditMessageRunner::new(Arc::new(MockSink));
-        let embed_needs = Some(any_of(["embed_title", "embed_description"]));
-        let edit_needs = Some(any_of(["content"]));
-        type Case<'a> = (
-            &'a dyn SubActionRunner,
-            Vec<(&'a str, &'a str)>,
-            Option<forge_registry::ConfigProblem>,
-        );
-        let cases: [Case<'_>; 9] = [
-            (&embed, vec![], embed_needs.clone()),
-            (
-                &embed,
-                vec![("embed_title", ""), ("embed_description", "")],
-                embed_needs,
-            ),
-            (&embed, vec![("embed_title", "Live")], None),
-            (&embed, vec![("embed_description", "Now playing")], None),
-            (&embed, vec![("embed_title", "%title%")], None),
-            (&edit, vec![], edit_needs.clone()),
-            (&edit, vec![("content", "")], edit_needs),
-            (&edit, vec![("content", "Ended")], None),
-            (&edit, vec![("content", "%summary%")], None),
-        ];
+    impl ContentStep {
+        fn runner(self, sink: Arc<dyn DiscordSink>) -> Box<dyn forge_registry::SubActionRunner> {
+            match self {
+                ContentStep::Embed => Box::new(PostEmbedRunner::new(sink)),
+                ContentStep::Edit => Box::new(EditMessageRunner::new(sink)),
+            }
+        }
 
-        for (runner, entries, expected) in cases {
-            let mut config = config_of(&entries);
-            config.insert("webhook_name".to_owned(), text("alerts"));
-            config.insert("message_id".to_owned(), text("42"));
-            let problem = runner
-                .validate_config(&config)
-                .err()
-                .map(|error| error.into_config_problem());
-
-            assert_eq!(problem, expected, "{} {entries:?}", runner.id());
+        fn needs(self) -> forge_registry::ConfigProblem {
+            match self {
+                ContentStep::Embed => any_of(["embed_title", "embed_description"]),
+                ContentStep::Edit => any_of(["content"]),
+            }
         }
     }
 
-    #[test]
-    fn content_steps_holding_only_whitespace_content_fail_validation() {
-        use forge_registry::SubActionRunner;
-
-        let embed = PostEmbedRunner::new(Arc::new(MockSink));
-        let edit = EditMessageRunner::new(Arc::new(MockSink));
-        type Case<'a> = (
-            &'a dyn SubActionRunner,
-            Vec<(&'a str, &'a str)>,
-            forge_registry::ConfigProblem,
-        );
-        let cases: [Case<'_>; 2] = [
-            (
-                &embed,
-                vec![("embed_title", "  "), ("embed_description", "\t")],
-                any_of(["embed_title", "embed_description"]),
-            ),
-            (&edit, vec![("content", "  ")], any_of(["content"])),
-        ];
-
-        for (runner, entries, needs) in cases {
-            let mut config = config_of(&entries);
-            config.insert("webhook_name".to_owned(), text("alerts"));
-            config.insert("message_id".to_owned(), text("42"));
-            let problem = runner
-                .validate_config(&config)
-                .err()
-                .map(|error| error.into_config_problem());
-
-            assert_eq!(problem, Some(needs), "{} {entries:?}", runner.id());
-        }
-    }
-
-    #[test]
-    fn edit_message_validation_refuses_literal_blank_content_and_defers_a_template() {
-        use forge_registry::SubActionRunner as _;
-        let sink: Arc<dyn DiscordSink> = Arc::new(MockSink);
-        let runner = EditMessageRunner::new(sink);
-        let config_with = |content: Option<&str>| -> forge_types::SubActionConfig {
-            [
-                (crate::vocabulary::config_keys::WEBHOOK_NAME, Some("alerts")),
-                (
-                    crate::vocabulary::config_keys::MESSAGE_ID,
-                    Some("123456789012345678"),
-                ),
-                (crate::vocabulary::config_keys::CONTENT, content),
-            ]
-            .into_iter()
-            .filter_map(|(key, value)| {
-                value.map(|text| (key.to_owned(), Variant::String(text.to_owned())))
-            })
-            .collect()
-        };
-        for (case, content, accepted) in [
-            ("no key", None, false),
-            ("empty", Some(""), false),
-            ("blank", Some("   "), false),
-            ("text", Some("new text"), true),
-            ("template", Some("%title%"), true),
-        ] {
-            let outcome = runner.check_config(
-                &config_with(content),
-                forge_registry::Interpolation::Deferred,
-            );
-            assert_eq!(outcome.is_ok(), accepted, "{case}: {outcome:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn content_steps_whose_content_resolves_empty_fail_without_calling_the_sink() {
-        use forge_registry::{RunContext, SubActionRunner};
+    mod content_steps {
+        use forge_registry::RunContext;
         use forge_types::EventId;
+        use rstest::rstest;
 
-        let counting = Arc::new(CountingSink::default());
-        let sink: Arc<dyn DiscordSink> = counting.clone();
-        let embed = PostEmbedRunner::new(Arc::clone(&sink));
-        let edit = EditMessageRunner::new(Arc::clone(&sink));
-        let cases: [(&dyn SubActionRunner, &str, _); 2] = [
-            (
-                &embed,
-                "embed_title",
-                any_of(["embed_title", "embed_description"]),
-            ),
-            (&edit, "content", any_of(["content"])),
-        ];
-        let stack = ArgStack::new().set("empty".to_owned(), text(""));
-        let publisher = NullPublisher;
+        use super::*;
 
-        for (runner, key, problem) in cases {
+        fn validation_problem(
+            step: ContentStep,
+            entries: &[(&str, &str)],
+        ) -> Option<forge_registry::ConfigProblem> {
+            let mut config = config_of(entries);
+            config.insert("webhook_name".to_owned(), text("alerts"));
+            config.insert("message_id".to_owned(), text("42"));
+            step.runner(Arc::new(MockSink))
+                .validate_config(&config)
+                .err()
+                .map(|error| error.into_config_problem())
+        }
+
+        #[rstest]
+        #[case::embed_without_content(ContentStep::Embed, vec![])]
+        #[case::embed_empty_strings(ContentStep::Embed, vec![("embed_title", ""), ("embed_description", "")])]
+        #[case::embed_whitespace(ContentStep::Embed, vec![("embed_title", "  "), ("embed_description", "\t")])]
+        #[case::edit_without_content(ContentStep::Edit, vec![])]
+        #[case::edit_empty_string(ContentStep::Edit, vec![("content", "")])]
+        #[case::edit_whitespace(ContentStep::Edit, vec![("content", "  ")])]
+        fn validation_refuses_missing_content(
+            #[case] step: ContentStep,
+            #[case] entries: Vec<(&str, &str)>,
+        ) {
+            assert_eq!(validation_problem(step, &entries), Some(step.needs()));
+        }
+
+        #[rstest]
+        #[case::embed_title(ContentStep::Embed, vec![("embed_title", "Live")])]
+        #[case::embed_description(ContentStep::Embed, vec![("embed_description", "Now playing")])]
+        #[case::embed_template(ContentStep::Embed, vec![("embed_title", "%title%")])]
+        #[case::edit_text(ContentStep::Edit, vec![("content", "Ended")])]
+        #[case::edit_template(ContentStep::Edit, vec![("content", "%summary%")])]
+        fn validation_accepts_one_content_field(
+            #[case] step: ContentStep,
+            #[case] entries: Vec<(&str, &str)>,
+        ) {
+            assert_eq!(validation_problem(step, &entries), None);
+        }
+
+        #[rstest]
+        #[case::embed(ContentStep::Embed, "embed_title")]
+        #[case::edit(ContentStep::Edit, "content")]
+        #[tokio::test]
+        async fn empty_resolution_fails_without_sink_call(
+            #[case] step: ContentStep,
+            #[case] key: &str,
+        ) {
+            let counting = Arc::new(CountingSink::default());
+            let runner = step.runner(counting.clone());
             let config = config_of(&[
                 ("webhook_name", "alerts"),
                 ("message_id", "42"),
                 (key, "%empty%"),
             ]);
+            let stack = ArgStack::new().set("empty".to_owned(), text(""));
+            let publisher = NullPublisher;
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
 
             let (telemetry, _) = runner.execute(&config, &ctx).await;
 
             assert_eq!(
-                telemetry.outcome,
-                invalid_config(runner.id(), problem),
-                "{}",
-                runner.id()
+                (telemetry.outcome, counting.calls()),
+                (invalid_config(runner.id(), step.needs()), 0)
             );
         }
-        assert_eq!(counting.calls(), 0);
     }
 
     #[derive(Default)]
@@ -704,52 +665,48 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_step_posts_to_the_picked_or_variable_webhook_name() {
+    mod webhook_name {
         use forge_registry::RunContext;
         use forge_types::EventId;
+        use rstest::rstest;
 
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("clip.txt"), b"data").unwrap();
-        let content = [
-            ("discord.webhook.send_message", vec![("content", "hi")]),
-            ("discord.webhook.send_embed", vec![("embed_title", "Live")]),
-            (
+        use super::*;
+
+        #[rstest]
+        #[case::picked("Stream Alerts")]
+        #[case::variable("%hook%")]
+        #[tokio::test]
+        async fn reaches_sink(
+            #[case] stored: &str,
+            #[values(
+                "discord.webhook.send_message",
+                "discord.webhook.send_embed",
                 "discord.webhook.update_message",
-                vec![("message_id", "42"), ("content", "hi")],
-            ),
-            ("discord.webhook.send_file", vec![("file_path", "clip.txt")]),
-            ("discord.webhook.delete_message", vec![("message_id", "42")]),
-        ];
-        let stack = ArgStack::new().set("hook".to_owned(), text("Stream Alerts"));
-        let publisher = NullPublisher;
+                "discord.webhook.send_file",
+                "discord.webhook.delete_message"
+            )]
+            id: &str,
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join("clip.txt"), b"data").unwrap();
+            let recording = Arc::new(WebhookRecordingSink::default());
+            let sink: Arc<dyn DiscordSink> = recording.clone();
+            let runner = runner_by_id(&sink, dir.path(), id);
+            let mut config = base_config(id);
+            config.insert("webhook_name".to_owned(), text(stored));
+            let stack = ArgStack::new().set("hook".to_owned(), text("Stream Alerts"));
+            let publisher = NullPublisher;
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
 
-        for (stored, posted) in [
-            ("Stream Alerts", "Stream Alerts"),
-            ("%hook%", "Stream Alerts"),
-        ] {
-            for (id, entries) in &content {
-                let recording = Arc::new(WebhookRecordingSink::default());
-                let sink: Arc<dyn DiscordSink> = recording.clone();
-                let runners = all_runners(&sink, dir.path());
-                let runner = runners.iter().find(|runner| runner.id() == *id).unwrap();
-                let mut config = config_of(entries);
-                config.insert("webhook_name".to_owned(), text(stored));
-                let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+            let (telemetry, _) = runner.execute(&config, &ctx).await;
 
-                let (telemetry, _) = runner.execute(&config, &ctx).await;
-
-                assert_eq!(
-                    telemetry.outcome,
+            assert_eq!(
+                (telemetry.outcome, recording.webhooks()),
+                (
                     forge_types::SubActionOutcome::Success,
-                    "{id} {stored}"
-                );
-                assert_eq!(
-                    recording.webhooks(),
-                    vec![posted.to_owned()],
-                    "{id} {stored}"
-                );
-            }
+                    vec!["Stream Alerts".to_owned()]
+                )
+            );
         }
     }
 }

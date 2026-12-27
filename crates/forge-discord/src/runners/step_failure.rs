@@ -60,208 +60,213 @@ pub(crate) fn outcome<T>(result: &Result<T, DiscordError>) -> SubActionOutcome {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
     use forge_types::{MessageArg, UserText, VerbatimText};
+    use rstest::rstest;
 
     use super::*;
 
-    type FaultCase = (
-        ValidationFault,
-        &'static str,
-        Vec<(&'static str, MessageArg)>,
-    );
-
-    #[test]
-    fn every_discord_error_variant_maps_to_its_own_code_with_the_upstream_text_as_detail() {
-        let serde = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
-        let serde_text = serde.to_string();
-        let cases: Vec<(DiscordError, &str, Option<String>)> = vec![
-            (
-                DiscordError::Connect("dns failure".to_owned()),
-                "msg-discord-network_failed",
-                Some("dns failure".to_owned()),
-            ),
-            (
-                DiscordError::RateLimited {
-                    retry_after: std::time::Duration::from_secs_f64(2.5),
-                },
-                "msg-discord-rate_limited",
-                None,
-            ),
-            (
-                DiscordError::WebhookNotFound {
-                    name: "alerts".to_owned(),
-                },
-                "msg-discord-webhook_not_found",
-                None,
-            ),
-            (
-                DiscordError::Validation(ValidationFault::WebhookNameEmpty),
-                "msg-discord-webhook_name_empty",
-                None,
-            ),
-            (
-                DiscordError::Serde(serde),
-                "msg-discord-serialization_failed",
-                Some(serde_text),
-            ),
-            (
-                DiscordError::Credential("keystore locked".to_owned()),
-                "msg-discord-credential_failed",
-                Some("keystore locked".to_owned()),
-            ),
-            (
-                DiscordError::BadResponse { status: 400 },
-                "msg-discord-http_rejected",
-                None,
-            ),
-        ];
-
-        for (error, expected_key, expected_detail) in cases {
-            let mapped = message(&error);
-
-            assert_eq!(mapped.code().ftl_key(), expected_key, "{error}");
-            assert_eq!(
-                mapped.detail().map(|d| d.as_str().to_owned()),
-                expected_detail,
-                "{error}"
-            );
-        }
+    fn verbatim(text: &str) -> MessageArg {
+        MessageArg::Verbatim(VerbatimText::new(text))
     }
 
-    #[test]
-    fn every_validation_fault_maps_to_its_own_code_with_typed_arguments() {
-        let verbatim = |text: &str| MessageArg::Verbatim(VerbatimText::new(text));
-        let cases: Vec<FaultCase> = vec![
-            (
-                ValidationFault::ColorOutOfRange { color: 0x1000000 },
-                "msg-discord-embed_color_out_of_range",
-                vec![("color", verbatim("0x1000000"))],
-            ),
-            (
-                ValidationFault::TooManyFields { count: 26, max: 25 },
-                "msg-discord-embed_too_many_fields",
-                vec![("count", MessageArg::Int(26)), ("max", MessageArg::Int(25))],
-            ),
-            (
-                ValidationFault::PartTooLong {
-                    part: "title",
-                    length: 300,
-                    max: 256,
-                },
-                "msg-discord-embed_part_too_long",
-                vec![
-                    ("part", verbatim("title")),
-                    ("length", MessageArg::Int(300)),
-                    ("max", MessageArg::Int(256)),
-                ],
-            ),
-            (
-                ValidationFault::TotalTooLong {
-                    total: 7000,
-                    max: 6000,
-                },
-                "msg-discord-embed_total_too_long",
-                vec![
-                    ("total", MessageArg::Int(7000)),
-                    ("max", MessageArg::Int(6000)),
-                ],
-            ),
-            (
-                ValidationFault::ControlCharacter { part: "footer" },
-                "msg-discord-embed_control_character",
-                vec![("part", verbatim("footer"))],
-            ),
-            (
-                ValidationFault::MessageIdNotSnowflake,
-                "msg-discord-message_id_invalid",
-                vec![],
-            ),
-            (
-                ValidationFault::NotWebhookEndpoint,
-                "msg-discord-not_webhook_endpoint",
-                vec![],
-            ),
-            (
-                ValidationFault::WebhookNameEmpty,
-                "msg-discord-webhook_name_empty",
-                vec![],
-            ),
-            (
-                ValidationFault::WebhookNameTaken {
-                    name: "alerts".to_owned(),
-                },
-                "msg-discord-webhook_name_taken",
-                vec![("webhook", verbatim("alerts"))],
-            ),
-            (
-                ValidationFault::ContentTooLong {
-                    length: 2001,
-                    max: 2000,
-                },
-                "msg-discord-content_too_long",
-                vec![
-                    ("length", MessageArg::Int(2001)),
-                    ("max", MessageArg::Int(2000)),
-                ],
-            ),
-            (
-                ValidationFault::NothingToEdit,
-                "msg-discord-nothing_to_edit",
-                vec![],
-            ),
-        ];
+    fn serde_error() -> serde_json::Error {
+        serde_json::from_str::<serde_json::Value>("{").unwrap_err()
+    }
 
-        for (fault, expected_key, expected_args) in cases {
+    mod message {
+        use super::*;
+
+        #[rstest]
+        #[case::connect(
+            DiscordError::Connect("dns failure".to_owned()),
+            "msg-discord-network_failed",
+            Some("dns failure".to_owned())
+        )]
+        #[case::rate_limited(
+            DiscordError::RateLimited { retry_after: Duration::from_secs_f64(2.5) },
+            "msg-discord-rate_limited",
+            None
+        )]
+        #[case::webhook_not_found(
+            DiscordError::WebhookNotFound { name: "alerts".to_owned() },
+            "msg-discord-webhook_not_found",
+            None
+        )]
+        #[case::validation(
+            DiscordError::Validation(ValidationFault::WebhookNameEmpty),
+            "msg-discord-webhook_name_empty",
+            None
+        )]
+        #[case::serde(
+            DiscordError::Serde(serde_error()),
+            "msg-discord-serialization_failed",
+            Some(serde_error().to_string())
+        )]
+        #[case::credential(
+            DiscordError::Credential("keystore locked".to_owned()),
+            "msg-discord-credential_failed",
+            Some("keystore locked".to_owned())
+        )]
+        #[case::bad_response(
+            DiscordError::BadResponse { status: 400 },
+            "msg-discord-http_rejected",
+            None
+        )]
+        fn maps_error_to_code_with_upstream_detail(
+            #[case] error: DiscordError,
+            #[case] expected_key: &str,
+            #[case] expected_detail: Option<String>,
+        ) {
+            let mapped = message(&error);
+
+            assert_eq!(
+                (
+                    mapped.code().ftl_key(),
+                    mapped.detail().map(|d| d.as_str().to_owned())
+                ),
+                (expected_key.to_owned(), expected_detail)
+            );
+        }
+
+        #[rstest]
+        #[case::color_out_of_range(
+            ValidationFault::ColorOutOfRange { color: 0x1000000 },
+            "msg-discord-embed_color_out_of_range",
+            vec![("color", verbatim("0x1000000"))]
+        )]
+        #[case::too_many_fields(
+            ValidationFault::TooManyFields { count: 26, max: 25 },
+            "msg-discord-embed_too_many_fields",
+            vec![("count", MessageArg::Int(26)), ("max", MessageArg::Int(25))]
+        )]
+        #[case::part_too_long(
+            ValidationFault::PartTooLong { part: "title", length: 300, max: 256 },
+            "msg-discord-embed_part_too_long",
+            vec![("part", verbatim("title")), ("length", MessageArg::Int(300)), ("max", MessageArg::Int(256))]
+        )]
+        #[case::total_too_long(
+            ValidationFault::TotalTooLong { total: 7000, max: 6000 },
+            "msg-discord-embed_total_too_long",
+            vec![("total", MessageArg::Int(7000)), ("max", MessageArg::Int(6000))]
+        )]
+        #[case::control_character(
+            ValidationFault::ControlCharacter { part: "footer" },
+            "msg-discord-embed_control_character",
+            vec![("part", verbatim("footer"))]
+        )]
+        #[case::image_url_scheme(
+            ValidationFault::ImageUrlScheme { part: "image_url" },
+            "msg-discord-embed_image_url_scheme",
+            vec![("part", verbatim("image_url"))]
+        )]
+        #[case::message_id_not_snowflake(
+            ValidationFault::MessageIdNotSnowflake,
+            "msg-discord-message_id_invalid",
+            vec![]
+        )]
+        #[case::not_webhook_endpoint(
+            ValidationFault::NotWebhookEndpoint,
+            "msg-discord-not_webhook_endpoint",
+            vec![]
+        )]
+        #[case::webhook_name_empty(
+            ValidationFault::WebhookNameEmpty,
+            "msg-discord-webhook_name_empty",
+            vec![]
+        )]
+        #[case::webhook_name_taken(
+            ValidationFault::WebhookNameTaken { name: "alerts".to_owned() },
+            "msg-discord-webhook_name_taken",
+            vec![("webhook", verbatim("alerts"))]
+        )]
+        #[case::content_too_long(
+            ValidationFault::ContentTooLong { length: 2001, max: 2000 },
+            "msg-discord-content_too_long",
+            vec![("length", MessageArg::Int(2001)), ("max", MessageArg::Int(2000))]
+        )]
+        #[case::nothing_to_edit(
+            ValidationFault::NothingToEdit,
+            "msg-discord-nothing_to_edit",
+            vec![]
+        )]
+        fn maps_fault_to_code_with_typed_args(
+            #[case] fault: ValidationFault,
+            #[case] expected_key: &str,
+            #[case] expected_args: Vec<(&'static str, MessageArg)>,
+        ) {
             let mapped = message(&DiscordError::Validation(fault));
-
-            assert_eq!(mapped.code().ftl_key(), expected_key);
             let args: BTreeMap<&str, MessageArg> = mapped
                 .args()
                 .map(|(name, value)| (name, value.clone()))
                 .collect();
-            assert_eq!(args, expected_args.into_iter().collect(), "{expected_key}");
-            assert!(mapped.detail().is_none(), "{expected_key}");
+
+            assert_eq!(
+                (mapped.code().ftl_key(), args, mapped.detail().is_none()),
+                (
+                    expected_key.to_owned(),
+                    expected_args.into_iter().collect(),
+                    true
+                )
+            );
+        }
+
+        #[test]
+        fn body_encoding_fault_carries_text_as_detail() {
+            let mapped = message(&DiscordError::Validation(ValidationFault::BodyEncoding(
+                "invalid utf-8".to_owned(),
+            )));
+
+            assert_eq!(
+                (
+                    mapped.code().ftl_key(),
+                    mapped.detail().map(|d| d.as_str().to_owned())
+                ),
+                (
+                    "msg-discord-body_encoding_failed".to_owned(),
+                    Some("invalid utf-8".to_owned())
+                )
+            );
+        }
+
+        #[test]
+        fn rate_limit_carries_wait_as_numeric_arg() {
+            let mapped = message(&DiscordError::RateLimited {
+                retry_after: Duration::from_secs_f64(2.5),
+            });
+
+            assert!(matches!(mapped.arg("seconds"), Some(MessageArg::Float(_))));
+        }
+
+        #[test]
+        fn bad_response_carries_status_without_detail() {
+            let mapped = message(&DiscordError::BadResponse { status: 502 });
+
+            assert_eq!(
+                (mapped.arg("status"), mapped.detail().is_none()),
+                (Some(&MessageArg::Int(502)), true)
+            );
         }
     }
 
-    #[test]
-    fn a_body_encoding_fault_carries_its_text_as_detail() {
-        let mapped = message(&DiscordError::Validation(ValidationFault::BodyEncoding(
-            "invalid utf-8".to_owned(),
-        )));
+    mod outcome {
+        use super::*;
 
-        assert_eq!(mapped.code().ftl_key(), "msg-discord-body_encoding_failed");
-        assert_eq!(mapped.detail().map(|d| d.as_str()), Some("invalid utf-8"));
-    }
+        #[test]
+        fn failed_result_becomes_catalogued_failure() {
+            let failed_outcome = outcome::<()>(&Err(DiscordError::Connect("x".to_owned())));
 
-    #[test]
-    fn a_rate_limit_carries_the_wait_as_a_numeric_argument() {
-        let mapped = message(&DiscordError::RateLimited {
-            retry_after: std::time::Duration::from_secs_f64(2.5),
-        });
+            assert!(matches!(
+                failed_outcome,
+                SubActionOutcome::Failed(UserText::Message(ref m))
+                    if m.code().ftl_key() == "msg-discord-network_failed"
+            ));
+        }
 
-        assert!(matches!(mapped.arg("seconds"), Some(MessageArg::Float(_))));
-    }
-
-    #[test]
-    fn a_bad_response_carries_its_status_without_detail() {
-        let mapped = message(&DiscordError::BadResponse { status: 502 });
-
-        assert!(mapped.detail().is_none());
-        assert_eq!(mapped.arg("status"), Some(&MessageArg::Int(502)));
-    }
-
-    #[test]
-    fn a_failed_result_becomes_a_catalogued_failure_and_an_ok_result_succeeds() {
-        let failed_outcome = outcome::<()>(&Err(DiscordError::Connect("x".to_owned())));
-        let ok_outcome = outcome(&Ok(()));
-
-        assert!(matches!(
-            failed_outcome,
-            SubActionOutcome::Failed(UserText::Message(ref m))
-                if m.code().ftl_key() == "msg-discord-network_failed"
-        ));
-        assert_eq!(ok_outcome, SubActionOutcome::Success);
+        #[test]
+        fn ok_result_succeeds() {
+            assert_eq!(outcome(&Ok(())), SubActionOutcome::Success);
+        }
     }
 }

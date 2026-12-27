@@ -144,17 +144,19 @@ mod tests {
         read_config(&config, &ArgStack::new())
     }
 
-    #[test]
-    fn an_edit_without_content_is_refused() {
-        for content in ["", "  ", "\n"] {
-            let refused = edit(content).err().expect("nothing to edit");
+    mod read_config {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::spaces("  ")]
+        #[case::newline("\n")]
+        fn refuses_blank_content(#[case] content: &str) {
+            let refused = edit(content).err().unwrap();
+
             assert!(matches!(refused.reason, ConfigReason::AnyOfRequired(_)));
         }
-    }
-
-    #[test]
-    fn an_edit_carries_its_content() {
-        let edited = edit("new text").expect("content is an edit");
-        assert_eq!(edited.content, "new text");
     }
 }

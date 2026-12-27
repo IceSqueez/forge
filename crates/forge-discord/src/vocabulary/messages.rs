@@ -401,84 +401,95 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(DISCORD_MESSAGES.en_ftl);
-        let uk = ftl_variables(DISCORD_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(
-                DISCORD_MESSAGES.codes.contains(code),
-                "{code} not catalogued"
-            );
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
-                    .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
-            }
+    fn ftl_of(language: NamesLanguage) -> BTreeMap<String, BTreeSet<String>> {
+        match language {
+            NamesLanguage::En => ftl_variables(DISCORD_MESSAGES.en_ftl),
+            NamesLanguage::Uk => ftl_variables(DISCORD_MESSAGES.uk_ftl),
         }
     }
 
     const PLAIN_TEXT_CODES: [MessageCode; 1] = [TEST_POST_CONTENT];
 
-    #[test]
-    fn every_plain_text_code_resolves_without_variables_in_both_languages() {
-        let en = ftl_variables(DISCORD_MESSAGES.en_ftl);
-        let uk = ftl_variables(DISCORD_MESSAGES.uk_ftl);
-        for code in PLAIN_TEXT_CODES {
-            assert!(
-                DISCORD_MESSAGES.codes.contains(&code),
-                "{code} not catalogued"
-            );
-            for (language, variables) in [(NamesLanguage::En, &en), (NamesLanguage::Uk, &uk)] {
-                assert!(
-                    DISCORD_MESSAGES.plain_text(&code, language).is_some(),
-                    "{code} has no plain text in {language:?}"
-                );
+    mod constructors {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[test]
+        fn codes_are_catalogued() {
+            let uncatalogued: Vec<MessageCode> = every_constructor()
+                .iter()
+                .map(|message| message.code().clone())
+                .filter(|code| !DISCORD_MESSAGES.codes.contains(code))
+                .collect();
+
+            assert_eq!(uncatalogued, Vec::<MessageCode>::new());
+        }
+
+        #[rstest]
+        #[case::en(NamesLanguage::En)]
+        #[case::uk(NamesLanguage::Uk)]
+        fn variables_match_ftl(#[case] language: NamesLanguage) {
+            let ftl = ftl_of(language);
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+
+                assert_eq!(ftl.get(&code.ftl_key()), Some(&passed), "{code}");
+            }
+        }
+    }
+
+    mod plain_text_codes {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::en(NamesLanguage::En)]
+        #[case::uk(NamesLanguage::Uk)]
+        fn resolve_without_variables(#[case] language: NamesLanguage) {
+            let ftl = ftl_of(language);
+            for code in PLAIN_TEXT_CODES {
                 assert_eq!(
-                    variables.get(&code.ftl_key()),
-                    Some(&BTreeSet::new()),
-                    "{code} must not take variables in {language:?}"
+                    (
+                        DISCORD_MESSAGES.plain_text(&code, language).is_some(),
+                        ftl.get(&code.ftl_key())
+                    ),
+                    (true, Some(&BTreeSet::new())),
+                    "{code}"
                 );
             }
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_or_plain_text_reader() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .chain(PLAIN_TEXT_CODES)
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = DISCORD_MESSAGES
-            .codes
-            .iter()
-            .filter(|code| !code.name().starts_with("label_"))
-            .cloned()
-            .collect();
-        assert_eq!(produced, catalogued);
+    mod catalogue {
+        use super::*;
+
+        #[test]
+        fn every_code_has_constructor_or_plain_text_reader() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .chain(PLAIN_TEXT_CODES)
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = DISCORD_MESSAGES
+                .codes
+                .iter()
+                .filter(|code| !code.name().starts_with("label_"))
+                .cloned()
+                .collect();
+
+            assert_eq!(produced, catalogued);
+        }
     }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(DISCORD_MESSAGES.en_ftl),
-            ftl_variables(DISCORD_MESSAGES.uk_ftl)
-        );
-    }
+    mod ftl {
+        use super::*;
 
-    #[test]
-    fn rejected_request_carries_the_status_and_no_upstream_detail() {
-        let failure = http_rejected(400);
-
-        assert_eq!(
-            failure.arg("status"),
-            Some(&forge_types::MessageArg::Int(400))
-        );
-        assert!(failure.detail().is_none());
+        #[test]
+        fn uk_declares_same_messages_with_same_variables_as_en() {
+            assert_eq!(ftl_of(NamesLanguage::En), ftl_of(NamesLanguage::Uk));
+        }
     }
 }

@@ -210,163 +210,230 @@ mod tests {
         matches!(outcome, RateLimitOutcome::Granted)
     }
 
-    #[test]
-    fn bucket_without_header_state_grants() {
-        let t0 = Instant::now();
-        assert!(granted(DiscordBucket::new_at(t0).check(t0)));
-    }
+    mod bucket {
+        use rstest::rstest;
 
-    #[test]
-    fn bucket_with_remaining_grants_and_debits_one() {
-        let t0 = Instant::now();
-        let mut b = DiscordBucket::new_at(t0);
-        b.update_from_headers(t0, 5, 1, 3600.0);
-        assert!(granted(b.check(t0)));
-        assert_eq!(wait_of(b.check(t0)), secs(3600));
-    }
+        use super::*;
 
-    #[test]
-    fn exhausted_bucket_waits_out_the_header_window_then_refills() {
-        let t0 = Instant::now();
-        let mut b = DiscordBucket::new_at(t0);
-        b.update_from_headers(t0, 5, 0, 10.0);
-        assert_eq!(wait_of(b.check(t0 + secs(4))), secs(6));
-        assert!(granted(b.check(t0 + secs(10))));
-    }
+        #[test]
+        fn grants_without_header_state() {
+            let t0 = Instant::now();
 
-    #[test]
-    fn stale_refill_opens_one_window_counted_from_the_refill_moment() {
-        let t0 = Instant::now();
-        let cases = [
-            ("refill at the window edge", secs(10)),
-            ("refill after a long idle", secs(25)),
-            ("refill after a day idle", secs(86_400)),
-        ];
-        for (label, refill_at) in cases {
+            assert!(granted(DiscordBucket::new_at(t0).check(t0)));
+        }
+
+        #[test]
+        fn grant_debits_one_from_remaining() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 5, 1, 3600.0);
+
+            assert!(granted(b.check(t0)));
+            assert_eq!(wait_of(b.check(t0)), secs(3600));
+        }
+
+        #[test]
+        fn exhausted_waits_out_window_then_refills() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 5, 0, 10.0);
+
+            assert_eq!(wait_of(b.check(t0 + secs(4))), secs(6));
+            assert!(granted(b.check(t0 + secs(10))));
+        }
+
+        #[rstest]
+        #[case::at_window_edge(secs(10))]
+        #[case::after_long_idle(secs(25))]
+        #[case::after_day_idle(secs(86_400))]
+        fn stale_refill_opens_one_window_from_refill_moment(#[case] refill_at: Duration) {
+            let t0 = Instant::now();
             let mut b = DiscordBucket::new_at(t0);
             b.update_from_headers(t0, 3, 0, 10.0);
             let r = t0 + refill_at;
             for _ in 0..3 {
-                assert!(granted(b.check(r)), "{label}");
+                assert!(granted(b.check(r)));
             }
-            assert_eq!(wait_of(b.check(r)), secs(10), "{label}");
-            assert_eq!(wait_of(b.check(r + secs(5))), secs(5), "{label}");
-            assert_eq!(b.reset_hint_secs(r + secs(5)), Some(5.0), "{label}");
-            assert!(granted(b.check(r + secs(10))), "{label}");
+
+            assert_eq!(wait_of(b.check(r)), secs(10));
+            assert_eq!(wait_of(b.check(r + secs(5))), secs(5));
+            assert_eq!(b.reset_hint_secs(r + secs(5)), Some(5.0));
+            assert!(granted(b.check(r + secs(10))));
+        }
+
+        #[test]
+        fn earlier_now_never_moves_window_back() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 2, 0, 10.0);
+            assert!(granted(b.check(t0 + secs(20))));
+            assert!(granted(b.check(t0 + secs(12))));
+
+            assert_eq!(wait_of(b.check(t0 + secs(12))), secs(10));
+            assert_eq!(wait_of(b.check(t0 + secs(25))), secs(5));
+            assert!(granted(b.check(t0 + secs(30))));
+        }
+
+        #[test]
+        fn zero_window_refills_on_every_check() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 2, 0, 0.0);
+
+            let grants = (0..5).filter(|_| granted(b.check(t0))).count();
+
+            assert_eq!(grants, 5);
+        }
+
+        #[test]
+        fn zero_window_reports_no_reset_hint() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 2, 0, 0.0);
+
+            assert_eq!(b.reset_hint_secs(t0), None);
+        }
+
+        #[test]
+        fn remote_throttle_gates_without_header_state() {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.observe_remote_throttle(t0, secs(5));
+
+            assert_eq!(wait_of(b.check(t0 + secs(1))), secs(4));
+            assert!(granted(b.check(t0 + secs(5))));
+        }
+
+        #[rstest]
+        #[case::nan(f64::NAN, Duration::ZERO)]
+        #[case::neg_infinity(f64::NEG_INFINITY, Duration::ZERO)]
+        #[case::negative(-1.0, Duration::ZERO)]
+        #[case::zero(0.0, Duration::ZERO)]
+        #[case::quarter_second(0.25, Duration::from_millis(250))]
+        #[case::at_cap(3600.0, MAX_REMOTE_COOLDOWN)]
+        #[case::over_cap(3600.5, MAX_REMOTE_COOLDOWN)]
+        #[case::huge(1e300, MAX_REMOTE_COOLDOWN)]
+        #[case::infinity(f64::INFINITY, MAX_REMOTE_COOLDOWN)]
+        fn header_window_is_clamped(#[case] window: f64, #[case] expected: Duration) {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+
+            b.update_from_headers(t0, 5, 0, window);
+
+            assert_eq!(b.reset_after, expected);
+        }
+
+        #[rstest]
+        #[case::nan(f64::NAN)]
+        #[case::neg_infinity(f64::NEG_INFINITY)]
+        #[case::negative(-1.0)]
+        fn invalid_window_does_not_lock(#[case] window: f64) {
+            let t0 = Instant::now();
+            let mut b = DiscordBucket::new_at(t0);
+            b.update_from_headers(t0, 5, 0, window);
+
+            assert!(granted(b.check(t0)));
         }
     }
 
-    #[test]
-    fn earlier_now_after_a_refill_never_moves_the_window_back() {
-        let t0 = Instant::now();
-        let mut b = DiscordBucket::new_at(t0);
-        b.update_from_headers(t0, 2, 0, 10.0);
-        assert!(granted(b.check(t0 + secs(20))));
-        assert!(granted(b.check(t0 + secs(12))));
-        assert_eq!(wait_of(b.check(t0 + secs(12))), secs(10));
-        assert_eq!(wait_of(b.check(t0 + secs(25))), secs(5));
-        assert!(granted(b.check(t0 + secs(30))));
-    }
+    mod limiter {
+        use rstest::rstest;
 
-    #[test]
-    fn zero_reset_window_refills_on_every_check() {
-        let t0 = Instant::now();
-        let mut b = DiscordBucket::new_at(t0);
-        b.update_from_headers(t0, 2, 0, 0.0);
-        for n in 0..5 {
-            assert!(granted(b.check(t0)), "check {n}");
+        use super::*;
+
+        #[test]
+        fn remote_throttle_gates_unseen_webhook() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+
+            rl.observe_remote_throttle(t0, "alerts", secs(5));
+
+            assert_eq!(wait_of(rl.acquire(t0, "alerts")), secs(5));
         }
-        assert_eq!(b.reset_hint_secs(t0), None);
-    }
 
-    #[test]
-    fn remote_throttle_gates_a_bucket_with_no_header_state() {
-        let t0 = Instant::now();
-        let mut b = DiscordBucket::new_at(t0);
-        b.observe_remote_throttle(t0, secs(5));
-        assert_eq!(wait_of(b.check(t0 + secs(1))), secs(4));
-        assert!(granted(b.check(t0 + secs(5))));
-    }
+        #[test]
+        fn remote_throttle_leaves_other_webhooks_free() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
 
-    #[test]
-    fn limiter_remote_throttle_gates_an_unseen_webhook() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.observe_remote_throttle(t0, "alerts", secs(5));
-        assert_eq!(wait_of(rl.acquire(t0, "alerts")), secs(5));
-        assert!(granted(rl.acquire(t0, "clips")));
-    }
+            rl.observe_remote_throttle(t0, "alerts", secs(5));
 
-    #[test]
-    fn header_update_does_not_cancel_an_active_remote_throttle() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.observe_remote_throttle(t0, "alerts", secs(10));
-        rl.record_response(t0 + secs(1), "alerts", 5, 5, 0.5);
-        assert_eq!(wait_of(rl.acquire(t0 + secs(2), "alerts")), secs(8));
-    }
+            assert!(granted(rl.acquire(t0, "clips")));
+        }
 
-    #[test]
-    fn shorter_later_remote_throttle_does_not_shorten_the_bucket_cooldown() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.observe_remote_throttle(t0, "alerts", secs(30));
-        rl.observe_remote_throttle(t0 + secs(10), "alerts", secs(1));
-        assert_eq!(wait_of(rl.acquire(t0 + secs(10), "alerts")), secs(20));
-    }
+        #[test]
+        fn header_update_keeps_active_remote_throttle() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.observe_remote_throttle(t0, "alerts", secs(10));
 
-    #[test]
-    fn remote_throttle_zeroes_the_reported_budget() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.record_response(t0, "alerts", 5, 3, 1.0);
-        rl.observe_remote_throttle(t0, "alerts", secs(2));
-        assert_eq!(rl.budget("alerts"), (0, 5));
-    }
+            rl.record_response(t0 + secs(1), "alerts", 5, 5, 0.5);
 
-    #[test]
-    fn acquire_uses_the_per_webhook_bucket() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.record_response(t0, "alerts", 5, 2, 3600.0);
-        rl.record_response(t0, "clips", 5, 0, 3600.0);
-        assert!(granted(rl.acquire(t0, "alerts")));
-        assert!(!granted(rl.acquire(t0, "clips")));
-    }
+            assert_eq!(wait_of(rl.acquire(t0 + secs(2), "alerts")), secs(8));
+        }
 
-    #[test]
-    fn budget_reports_remaining_and_limit_or_zero_for_unknown() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.record_response(t0, "alerts", 5, 3, 1.0);
-        assert_eq!(rl.budget("alerts"), (3, 5));
-        assert_eq!(rl.budget("unknown"), (0, 0));
-    }
+        #[test]
+        fn shorter_later_remote_throttle_keeps_longer_cooldown() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.observe_remote_throttle(t0, "alerts", secs(30));
 
-    type HintCase = (&'static str, Option<u64>, Option<(u32, f64)>, Option<f64>);
+            rl.observe_remote_throttle(t0 + secs(10), "alerts", secs(1));
 
-    #[test]
-    fn reset_hint_is_the_longer_of_window_and_cooldown() {
-        let t0 = Instant::now();
-        let cases: [HintCase; 6] = [
-            ("no state", None, None, None),
-            ("budget left, no cooldown", None, Some((3, 30.0)), None),
-            ("exhausted window only", None, Some((0, 30.0)), Some(30.0)),
-            ("cooldown only", Some(20), None, Some(20.0)),
-            (
-                "window longer than cooldown",
-                Some(10),
-                Some((0, 30.0)),
-                Some(30.0),
-            ),
-            (
-                "cooldown longer than window",
-                Some(20),
-                Some((0, 5.0)),
-                Some(20.0),
-            ),
-        ];
-        for (label, cooldown, headers, expected) in cases {
+            assert_eq!(wait_of(rl.acquire(t0 + secs(10), "alerts")), secs(20));
+        }
+
+        #[test]
+        fn remote_throttle_zeroes_budget() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.record_response(t0, "alerts", 5, 3, 1.0);
+
+            rl.observe_remote_throttle(t0, "alerts", secs(2));
+
+            assert_eq!(rl.budget("alerts"), (0, 5));
+        }
+
+        #[test]
+        fn buckets_are_per_webhook() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.record_response(t0, "alerts", 5, 2, 3600.0);
+            rl.record_response(t0, "clips", 5, 0, 3600.0);
+
+            assert_eq!(
+                (
+                    granted(rl.acquire(t0, "alerts")),
+                    granted(rl.acquire(t0, "clips"))
+                ),
+                (true, false)
+            );
+        }
+
+        #[rstest]
+        #[case::known_webhook("alerts", (3, 5))]
+        #[case::unknown_is_zero("unknown", (0, 0))]
+        fn budget_reports_remaining_of_limit(#[case] webhook: &str, #[case] expected: (u64, u64)) {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.record_response(t0, "alerts", 5, 3, 1.0);
+
+            assert_eq!(rl.budget(webhook), expected);
+        }
+
+        #[rstest]
+        #[case::no_state(None, None, None)]
+        #[case::budget_left_without_cooldown(None, Some((3, 30.0)), None)]
+        #[case::exhausted_window_only(None, Some((0, 30.0)), Some(30.0))]
+        #[case::cooldown_only(Some(20), None, Some(20.0))]
+        #[case::window_longer_than_cooldown(Some(10), Some((0, 30.0)), Some(30.0))]
+        #[case::cooldown_longer_than_window(Some(20), Some((0, 5.0)), Some(20.0))]
+        fn reset_hint_is_longer_of_window_or_cooldown(
+            #[case] cooldown: Option<u64>,
+            #[case] headers: Option<(u32, f64)>,
+            #[case] expected: Option<f64>,
+        ) {
+            let t0 = Instant::now();
             let mut rl = DiscordRateLimiter::new();
             rl.record_response(t0, "alerts", 0, 0, 0.0);
             if let Some(cooldown) = cooldown {
@@ -375,89 +442,64 @@ mod tests {
             if let Some((remaining, window)) = headers {
                 rl.record_response(t0, "alerts", 5, remaining, window);
             }
-            assert_eq!(rl.reset_hint_secs(t0, "alerts"), expected, "{label}");
+
+            assert_eq!(rl.reset_hint_secs(t0, "alerts"), expected);
         }
-    }
 
-    #[test]
-    fn reset_hint_keeps_the_cooldown_when_budget_is_left() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.observe_remote_throttle(t0, "alerts", secs(20));
-        rl.record_response(t0, "alerts", 5, 3, 1.0);
-        assert_eq!(rl.reset_hint_secs(t0 + secs(5), "alerts"), Some(15.0));
-    }
+        #[test]
+        fn reset_hint_keeps_cooldown_with_budget_left() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.observe_remote_throttle(t0, "alerts", secs(20));
+            rl.record_response(t0, "alerts", 5, 3, 1.0);
 
-    #[test]
-    fn reset_hint_counts_down_and_clears_after_expiry() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.record_response(t0, "alerts", 5, 0, 10.0);
-        assert_eq!(rl.reset_hint_secs(t0 + secs(4), "alerts"), Some(6.0));
-        assert_eq!(rl.reset_hint_secs(t0 + secs(10), "alerts"), None);
-        assert_eq!(rl.reset_hint_secs(t0, "unknown"), None);
-    }
-
-    #[test]
-    fn header_window_is_clamped_and_never_panics() {
-        let t0 = Instant::now();
-        let cases = [
-            (f64::NAN, Duration::ZERO),
-            (f64::NEG_INFINITY, Duration::ZERO),
-            (-1.0, Duration::ZERO),
-            (0.0, Duration::ZERO),
-            (0.25, Duration::from_millis(250)),
-            (3600.0, MAX_REMOTE_COOLDOWN),
-            (3600.5, MAX_REMOTE_COOLDOWN),
-            (1e300, MAX_REMOTE_COOLDOWN),
-            (f64::INFINITY, MAX_REMOTE_COOLDOWN),
-        ];
-        for (window, expected) in cases {
-            let mut b = DiscordBucket::new_at(t0);
-            b.update_from_headers(t0, 5, 0, window);
-            assert_eq!(b.reset_after, expected, "window {window}");
+            assert_eq!(rl.reset_hint_secs(t0 + secs(5), "alerts"), Some(15.0));
         }
-    }
 
-    #[test]
-    fn non_finite_or_negative_window_does_not_lock_the_bucket() {
-        let t0 = Instant::now();
-        for window in [f64::NAN, f64::NEG_INFINITY, -1.0] {
-            let mut b = DiscordBucket::new_at(t0);
-            b.update_from_headers(t0, 5, 0, window);
-            assert!(granted(b.check(t0)), "window {window}");
+        #[rstest]
+        #[case::mid_window("alerts", 4, Some(6.0))]
+        #[case::after_expiry("alerts", 10, None)]
+        #[case::unknown_webhook("unknown", 0, None)]
+        fn reset_hint_counts_down(
+            #[case] webhook: &str,
+            #[case] elapsed: u64,
+            #[case] expected: Option<f64>,
+        ) {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.record_response(t0, "alerts", 5, 0, 10.0);
+
+            assert_eq!(rl.reset_hint_secs(t0 + secs(elapsed), webhook), expected);
         }
-    }
 
-    #[test]
-    fn global_throttle_extends_monotonically_and_clamps() {
-        let t0 = Instant::now();
-        let later = t0 + secs(1);
-        let cases = [
-            ("shorter later hint", secs(30), secs(5), Some(secs(29))),
-            ("longer later hint", secs(30), secs(60), Some(secs(60))),
-            (
-                "huge later hint",
-                secs(30),
-                Duration::MAX,
-                Some(MAX_REMOTE_COOLDOWN),
-            ),
-            ("zero hints", Duration::ZERO, Duration::ZERO, None),
-        ];
-        for (label, first, second, expected) in cases {
+        #[rstest]
+        #[case::shorter_later_hint(secs(30), secs(5), Some(secs(29)))]
+        #[case::longer_later_hint(secs(30), secs(60), Some(secs(60)))]
+        #[case::huge_later_hint_capped(secs(30), Duration::MAX, Some(MAX_REMOTE_COOLDOWN))]
+        #[case::zero_hints(Duration::ZERO, Duration::ZERO, None)]
+        fn global_throttle_extends_monotonically(
+            #[case] first: Duration,
+            #[case] second: Duration,
+            #[case] expected: Option<Duration>,
+        ) {
+            let t0 = Instant::now();
+            let later = t0 + secs(1);
             let mut rl = DiscordRateLimiter::new();
             rl.observe_global_throttle(t0, first);
-            rl.observe_global_throttle(later, second);
-            assert_eq!(rl.global_wait_duration(later), expected, "{label}");
-        }
-    }
 
-    #[test]
-    fn global_throttle_clears_once_the_deadline_passes() {
-        let t0 = Instant::now();
-        let mut rl = DiscordRateLimiter::new();
-        rl.observe_global_throttle(t0, secs(30));
-        assert_eq!(rl.global_wait_duration(t0 + secs(29)), Some(secs(1)));
-        assert_eq!(rl.global_wait_duration(t0 + secs(30)), None);
+            rl.observe_global_throttle(later, second);
+
+            assert_eq!(rl.global_wait_duration(later), expected);
+        }
+
+        #[test]
+        fn global_throttle_clears_after_deadline() {
+            let t0 = Instant::now();
+            let mut rl = DiscordRateLimiter::new();
+            rl.observe_global_throttle(t0, secs(30));
+
+            assert_eq!(rl.global_wait_duration(t0 + secs(29)), Some(secs(1)));
+            assert_eq!(rl.global_wait_duration(t0 + secs(30)), None);
+        }
     }
 }

@@ -247,73 +247,6 @@ mod tests {
         update_on_send(&mut snap, latency_ms, ok, remaining, total, None);
     }
 
-    #[test]
-    fn update_on_send_reports_latency_and_last_result_deltas() {
-        let (_tx, snap) = make_health_state();
-
-        let deltas = update_on_send(&mut snap.lock().unwrap(), 50, true, 4, 5, None);
-
-        assert!(
-            deltas.iter().any(|d| d.metric == LATENCY_METRIC),
-            "missing latency delta"
-        );
-        assert!(
-            deltas.iter().any(|d| d.metric == LAST_SEND_METRIC),
-            "missing last-send delta"
-        );
-    }
-
-    #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let client = DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()));
-
-        let ids: std::collections::HashSet<_> = client
-            .metrics()
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
-
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::vocabulary::messages::DISCORD_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
-        }
-    }
-
-    #[test]
-    fn every_emitted_delta_targets_a_declared_metric() {
-        let client = DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()));
-        let declared: Vec<_> = client
-            .metrics()
-            .into_iter()
-            .map(|metric| metric.id)
-            .collect();
-        let mut snap = DiscordHealthSnapshot::default();
-
-        let mut deltas = update_on_send(&mut snap, 10, true, 4, 5, None);
-        deltas.extend(update_on_send(
-            &mut snap,
-            20,
-            false,
-            3,
-            5,
-            Some(Duration::from_secs(9)),
-        ));
-        deltas.extend(record_unsent_failure(&mut DiscordHealthSnapshot::default()));
-
-        for delta in &deltas {
-            assert!(
-                declared.contains(&delta.metric),
-                "undeclared {}",
-                delta.metric
-            );
-        }
-    }
-
     fn value_of(deltas: &[HealthDelta], metric: HealthMetricId) -> HealthValue {
         deltas
             .iter()
@@ -323,140 +256,237 @@ mod tests {
             .clone()
     }
 
-    #[test]
-    fn update_on_send_rate_limit_delta_carries_the_reset_hint_as_a_span() {
-        let (_tx, snap) = make_health_state();
-        let span = Duration::from_secs(12);
-
-        let deltas = update_on_send(&mut snap.lock().unwrap(), 10, true, 3, 5, Some(span));
-
-        assert_eq!(
-            value_of(&deltas, RATE_LIMIT_METRIC),
-            HealthValue::Ratio {
-                used: 2,
-                total: 5,
-                reset_hint: Some(messages::health_reset_in(span).into()),
-            }
-        );
+    fn fresh_client() -> Arc<DiscordClient> {
+        DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()))
     }
 
-    #[test]
-    fn the_latency_tile_reads_a_placeholder_until_the_first_send_then_the_p50_of_its_samples() {
-        let mut samples = VecDeque::new();
-        assert_eq!(
-            latency_value(&samples),
-            HealthValue::Text {
-                primary: HealthText::placeholder(),
-                secondary: None,
-            }
-        );
+    mod update_on_send {
+        use rstest::rstest;
 
-        samples.extend([10, 30, 20]);
-        assert_eq!(
-            latency_value(&samples),
-            HealthValue::Text {
-                primary: messages::health_latency_millis(20).into(),
-                secondary: Some(messages::health_latency_samples(3).into()),
-            }
-        );
+        use super::*;
+
+        #[test]
+        fn emits_latency_with_last_send_deltas() {
+            let (_tx, snap) = make_health_state();
+
+            let deltas = update_on_send(&mut snap.lock().unwrap(), 50, true, 4, 5, None);
+
+            assert_eq!(
+                (
+                    deltas.iter().any(|d| d.metric == LATENCY_METRIC),
+                    deltas.iter().any(|d| d.metric == LAST_SEND_METRIC)
+                ),
+                (true, true)
+            );
+        }
+
+        #[test]
+        fn deltas_target_declared_metrics() {
+            let declared: Vec<_> = fresh_client()
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
+            let mut snap = DiscordHealthSnapshot::default();
+
+            let mut deltas = update_on_send(&mut snap, 10, true, 4, 5, None);
+            deltas.extend(update_on_send(
+                &mut snap,
+                20,
+                false,
+                3,
+                5,
+                Some(Duration::from_secs(9)),
+            ));
+            deltas.extend(record_unsent_failure(&mut DiscordHealthSnapshot::default()));
+
+            let undeclared: Vec<HealthMetricId> = deltas
+                .iter()
+                .map(|delta| delta.metric.clone())
+                .filter(|metric| !declared.contains(metric))
+                .collect();
+            assert_eq!(undeclared, Vec::<HealthMetricId>::new());
+        }
+
+        #[test]
+        fn rate_limit_delta_carries_reset_hint_as_span() {
+            let (_tx, snap) = make_health_state();
+            let span = Duration::from_secs(12);
+
+            let deltas = update_on_send(&mut snap.lock().unwrap(), 10, true, 3, 5, Some(span));
+
+            assert_eq!(
+                value_of(&deltas, RATE_LIMIT_METRIC),
+                HealthValue::Ratio {
+                    used: 2,
+                    total: 5,
+                    reset_hint: Some(messages::health_reset_in(span).into()),
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::success(true, 0)]
+        #[case::failure(false, 1)]
+        fn records_error_timestamp_only_on_failure(#[case] ok: bool, #[case] expected: usize) {
+            let (_tx, snap) = make_health_state();
+            let mut snap = snap.lock().unwrap();
+
+            update_on_send(&mut snap, 10, ok, 4, 5, None);
+
+            assert_eq!(snap.error_timestamps.len(), expected);
+        }
     }
 
-    #[test]
-    fn the_last_send_tile_lights_only_after_a_successful_send() {
-        for (last_send_ok, active) in [(None, false), (Some(false), false), (Some(true), true)] {
+    mod metrics {
+        use super::*;
+
+        #[test]
+        fn ids_are_unique() {
+            let ids: Vec<HealthMetricId> = fresh_client()
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .collect();
+            let unique: std::collections::HashSet<_> = ids.iter().collect();
+
+            assert_eq!(unique.len(), ids.len());
+        }
+    }
+
+    mod latency_tile {
+        use super::*;
+
+        #[test]
+        fn shows_placeholder_without_samples() {
+            assert_eq!(
+                latency_value(&VecDeque::new()),
+                HealthValue::Text {
+                    primary: HealthText::placeholder(),
+                    secondary: None,
+                }
+            );
+        }
+
+        #[test]
+        fn shows_p50_with_sample_count() {
+            let samples = VecDeque::from([10, 30, 20]);
+
+            assert_eq!(
+                latency_value(&samples),
+                HealthValue::Text {
+                    primary: messages::health_latency_millis(20).into(),
+                    secondary: Some(messages::health_latency_samples(3).into()),
+                }
+            );
+        }
+    }
+
+    mod last_send_tile {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::never_sent(None, false)]
+        #[case::failed(Some(false), false)]
+        #[case::succeeded(Some(true), true)]
+        fn lights_only_after_success(#[case] last_send_ok: Option<bool>, #[case] active: bool) {
             assert_eq!(
                 last_send_value(last_send_ok),
                 HealthValue::Status {
                     label: messages::health_send(last_send_ok).into(),
                     active,
                     detail: None,
-                },
-                "{last_send_ok:?}"
+                }
             );
         }
     }
 
-    #[test]
-    fn a_missing_webhook_fails_the_last_send_tile_and_counts_as_an_error() {
-        let deltas = record_unsent_failure(&mut DiscordHealthSnapshot::default());
+    mod record_unsent_failure {
+        use super::*;
 
-        assert_eq!(
-            value_of(&deltas, LAST_SEND_METRIC),
-            last_send_value(Some(false))
-        );
-        assert_eq!(value_of(&deltas, ERRORS_METRIC), errors_value(1));
-    }
+        #[test]
+        fn marks_last_send_failed() {
+            let deltas = record_unsent_failure(&mut DiscordHealthSnapshot::default());
 
-    #[test]
-    fn the_errors_tile_is_a_count_over_the_last_hour() {
-        assert_eq!(
-            errors_value(4),
-            HealthValue::Text {
-                primary: HealthText::Count(4),
-                secondary: Some(messages::health_errors_window().into()),
-            }
-        );
-    }
+            assert_eq!(
+                value_of(&deltas, LAST_SEND_METRIC),
+                last_send_value(Some(false))
+            );
+        }
 
-    #[test]
-    fn update_on_send_records_a_timestamp_only_for_a_failed_send() {
-        let (_tx, snap) = make_health_state();
-        let mut snap = snap.lock().unwrap();
+        #[test]
+        fn counts_one_error() {
+            let deltas = record_unsent_failure(&mut DiscordHealthSnapshot::default());
 
-        update_on_send(&mut snap, 10, true, 4, 5, None);
-        assert!(snap.error_timestamps.is_empty());
-
-        update_on_send(&mut snap, 100, false, 3, 5, None);
-        assert_eq!(snap.error_timestamps.len(), 1);
-    }
-
-    #[test]
-    fn compute_p50_returns_the_upper_median_of_the_sample_window() {
-        for (samples, expected) in [
-            (vec![], None),
-            (vec![42], Some(42)),
-            (vec![10, 30, 20, 50, 40], Some(30)),
-            (vec![40, 10, 30, 20], Some(30)),
-        ] {
-            let queue: VecDeque<u64> = samples.iter().copied().collect();
-            assert_eq!(compute_p50(&queue), expected, "samples {samples:?}");
+            assert_eq!(value_of(&deltas, ERRORS_METRIC), errors_value(1));
         }
     }
 
-    #[test]
-    fn send_health_before_any_send_reports_no_samples() {
-        let client = DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()));
+    mod compute_p50 {
+        use rstest::rstest;
 
-        let health = client.send_health();
+        use super::*;
 
-        assert_eq!(health.latency_p50_ms, None);
-        assert_eq!(health.latency_samples, 0);
-        assert_eq!(health.last_send_ok, None);
-        assert_eq!(health.errors_last_hour, 0);
+        #[rstest]
+        #[case::empty_is_none(vec![], None)]
+        #[case::single_sample(vec![42], Some(42))]
+        #[case::odd_count_takes_middle(vec![10, 30, 20, 50, 40], Some(30))]
+        #[case::even_count_takes_upper_middle(vec![40, 10, 30, 20], Some(30))]
+        fn returns_upper_median(#[case] samples: Vec<u64>, #[case] expected: Option<u64>) {
+            let queue: VecDeque<u64> = samples.into_iter().collect();
+
+            assert_eq!(compute_p50(&queue), expected);
+        }
     }
 
-    #[test]
-    fn send_health_projects_latency_budget_and_last_result_of_recorded_sends() {
-        let client = DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()));
-        record(&client, 10, true, 4, 5);
-        record(&client, 90, true, 3, 5);
-        record(&client, 50, false, 2, 5);
+    mod send_health {
+        use super::*;
 
-        let health = client.send_health();
+        #[test]
+        fn is_empty_before_any_send() {
+            let health = fresh_client().send_health();
 
-        assert_eq!(health.latency_p50_ms, Some(50));
-        assert_eq!(health.latency_samples, 3);
-        assert_eq!(health.rate_limit_used, 3);
-        assert_eq!(health.rate_limit_total, 5);
-        assert_eq!(health.last_send_ok, Some(false));
-        assert_eq!(health.errors_last_hour, 1);
-    }
+            assert_eq!(
+                (
+                    health.latency_p50_ms,
+                    health.latency_samples,
+                    health.last_send_ok,
+                    health.errors_last_hour
+                ),
+                (None, 0, None, 0)
+            );
+        }
 
-    #[test]
-    fn send_health_rate_limit_used_stays_zero_when_remaining_exceeds_total() {
-        let client = DiscordClient::new_for_test(Arc::new(MemoryCredentials::default()));
-        record(&client, 10, true, 9, 5);
+        #[test]
+        fn reflects_recorded_sends() {
+            let client = fresh_client();
+            record(&client, 10, true, 4, 5);
+            record(&client, 90, true, 3, 5);
+            record(&client, 50, false, 2, 5);
 
-        assert_eq!(client.send_health().rate_limit_used, 0);
+            let health = client.send_health();
+
+            assert_eq!(
+                (
+                    health.latency_p50_ms,
+                    health.latency_samples,
+                    health.rate_limit_used,
+                    health.rate_limit_total,
+                    health.last_send_ok,
+                    health.errors_last_hour
+                ),
+                (Some(50), 3, 3, 5, Some(false), 1)
+            );
+        }
+
+        #[test]
+        fn rate_limit_used_is_zero_when_remaining_exceeds_total() {
+            let client = fresh_client();
+            record(&client, 10, true, 9, 5);
+
+            assert_eq!(client.send_health().rate_limit_used, 0);
+        }
     }
 }

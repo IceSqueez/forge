@@ -76,114 +76,93 @@ mod tests {
         config
     }
 
-    #[test]
-    fn mention_policy_reads_each_toggle_combination() {
-        for (users, roles, everyone) in [
-            (true, false, false),
-            (false, true, false),
-            (false, false, true),
-            (true, true, true),
-            (false, false, false),
-        ] {
+    #[derive(Clone, Copy)]
+    enum Step {
+        PostText,
+        EditMessage,
+        SendFile,
+    }
+
+    fn runner(
+        step: Step,
+        sink: &Arc<PolicySink>,
+        files: &std::path::Path,
+    ) -> Box<dyn SubActionRunner> {
+        let sink = Arc::clone(sink) as Arc<dyn DiscordSink>;
+        match step {
+            Step::PostText => Box::new(PostTextRunner::new(sink)),
+            Step::EditMessage => Box::new(EditMessageRunner::new(sink)),
+            Step::SendFile => Box::new(SendFileRunner::new(sink, files.to_path_buf())),
+        }
+    }
+
+    mod read_mention_policy {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::users(true, false, false)]
+        #[case::roles(false, true, false)]
+        #[case::everyone(false, false, true)]
+        #[case::all(true, true, true)]
+        #[case::none(false, false, false)]
+        fn maps_bool_toggles(#[case] users: bool, #[case] roles: bool, #[case] everyone: bool) {
             let config = step_config(&[
                 (config_keys::ALLOW_USER_PINGS, Variant::Bool(users)),
                 (config_keys::ALLOW_ROLE_PINGS, Variant::Bool(roles)),
                 (config_keys::ALLOW_EVERYONE_PINGS, Variant::Bool(everyone)),
             ]);
+
             assert_eq!(
                 read_mention_policy(&config, &ArgStack::new()),
                 Ok(policy(users, roles, everyone))
             );
         }
-    }
 
-    #[test]
-    fn mention_policy_for_a_step_saved_before_the_toggles_pings_nobody() {
-        assert_eq!(
-            read_mention_policy(&step_config(&[]), &ArgStack::new()),
-            Ok(policy(false, false, false))
-        );
-    }
-
-    #[test]
-    fn mention_policy_reads_toggle_text_and_templates() {
-        let stack = ArgStack::new().set("ping".to_owned(), Variant::String("true".to_owned()));
-        let config = step_config(&[
-            (
-                config_keys::ALLOW_USER_PINGS,
-                Variant::String("%ping%".to_owned()),
-            ),
-            (
-                config_keys::ALLOW_ROLE_PINGS,
-                Variant::String("false".to_owned()),
-            ),
-            (
-                config_keys::ALLOW_EVERYONE_PINGS,
-                Variant::String("%ping%".to_owned()),
-            ),
-        ]);
-
-        assert_eq!(
-            read_mention_policy(&config, &stack),
-            Ok(policy(true, false, true))
-        );
-    }
-
-    #[test]
-    fn mention_policy_rejects_a_toggle_that_is_not_a_boolean() {
-        for (key, value) in [
-            (config_keys::ALLOW_USER_PINGS, Variant::Float(1.0)),
-            (config_keys::ALLOW_ROLE_PINGS, Variant::Int(0)),
-            (
-                config_keys::ALLOW_EVERYONE_PINGS,
-                Variant::String("yes".to_owned()),
-            ),
-        ] {
-            let problem =
-                read_mention_policy(&step_config(&[(key, value.clone())]), &ArgStack::new())
-                    .unwrap_err();
-
-            assert_eq!(problem.field.as_deref(), Some(key), "{value:?}");
-            assert!(
-                matches!(problem.reason, ConfigReason::InvalidChoice(_)),
-                "{value:?}"
+        #[test]
+        fn missing_toggles_ping_nobody() {
+            assert_eq!(
+                read_mention_policy(&step_config(&[]), &ArgStack::new()),
+                Ok(policy(false, false, false))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn post_and_edit_runners_fail_on_a_non_boolean_toggle_without_posting() {
-        let config = step_config(&[(config_keys::ALLOW_ROLE_PINGS, Variant::Int(1))]);
-        let sink = Arc::new(PolicySink::default());
-        let runners: [Box<dyn SubActionRunner>; 2] = [
-            Box::new(PostTextRunner::new(
-                Arc::clone(&sink) as Arc<dyn DiscordSink>
-            )),
-            Box::new(EditMessageRunner::new(
-                Arc::clone(&sink) as Arc<dyn DiscordSink>
-            )),
-        ];
-        let stack = ArgStack::new();
-        let publisher = NullPublisher;
-        for runner in &runners {
-            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
-            let (telemetry, _) = runner.execute(&config, &ctx).await;
-            assert!(
-                matches!(
-                    &telemetry.outcome,
-                    SubActionOutcome::Failed(forge_types::UserText::Message(message))
-                        if message.arg("field")
-                            == Some(&forge_types::MessageArg::StepFields {
-                                kind: runner.id().to_owned(),
-                                keys: vec![config_keys::ALLOW_ROLE_PINGS.to_owned()],
-                            })
+        #[test]
+        fn parses_toggle_text_with_templates() {
+            let stack = ArgStack::new().set("ping".to_owned(), Variant::String("true".to_owned()));
+            let config = step_config(&[
+                (
+                    config_keys::ALLOW_USER_PINGS,
+                    Variant::String("%ping%".to_owned()),
                 ),
-                "{}: {:?}",
-                runner.id(),
-                telemetry.outcome
+                (
+                    config_keys::ALLOW_ROLE_PINGS,
+                    Variant::String("false".to_owned()),
+                ),
+                (
+                    config_keys::ALLOW_EVERYONE_PINGS,
+                    Variant::String("%ping%".to_owned()),
+                ),
+            ]);
+
+            assert_eq!(
+                read_mention_policy(&config, &stack),
+                Ok(policy(true, false, true))
             );
         }
-        assert!(sink.seen.lock().unwrap().is_empty());
+
+        #[rstest]
+        #[case::float_users(config_keys::ALLOW_USER_PINGS, Variant::Float(1.0))]
+        #[case::int_roles(config_keys::ALLOW_ROLE_PINGS, Variant::Int(0))]
+        #[case::word_everyone(config_keys::ALLOW_EVERYONE_PINGS, Variant::String("yes".to_owned()))]
+        fn rejects_non_boolean_toggle_naming_its_key(#[case] key: &str, #[case] value: Variant) {
+            let problem =
+                read_mention_policy(&step_config(&[(key, value)]), &ArgStack::new()).unwrap_err();
+
+            assert_eq!(problem.field.as_deref(), Some(key));
+            assert!(matches!(problem.reason, ConfigReason::InvalidChoice(_)));
+        }
     }
 
     #[derive(Default)]
@@ -232,43 +211,86 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn post_edit_and_file_runners_hand_the_step_toggles_to_the_sink() {
-        let files = tempfile::tempdir().unwrap();
-        std::fs::write(files.path().join("clip.png"), [1]).unwrap();
-        let config = step_config(&[
-            (config_keys::ALLOW_USER_PINGS, Variant::Bool(true)),
-            (config_keys::ALLOW_ROLE_PINGS, Variant::Bool(false)),
-            (config_keys::ALLOW_EVERYONE_PINGS, Variant::Bool(true)),
-            (
-                config_keys::FILE_PATH,
-                Variant::String("clip.png".to_owned()),
-            ),
-        ]);
-        let sink = Arc::new(PolicySink::default());
-        let runners: [Box<dyn SubActionRunner>; 3] = [
-            Box::new(PostTextRunner::new(
-                Arc::clone(&sink) as Arc<dyn DiscordSink>
-            )),
-            Box::new(EditMessageRunner::new(
-                Arc::clone(&sink) as Arc<dyn DiscordSink>
-            )),
-            Box::new(SendFileRunner::new(
-                Arc::clone(&sink) as Arc<dyn DiscordSink>,
-                files.path().to_path_buf(),
-            )),
-        ];
-        let stack = ArgStack::new();
-        let publisher = NullPublisher;
-        for runner in &runners {
+    mod runners {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[rstest]
+        #[case::post_text(Step::PostText)]
+        #[case::edit_message(Step::EditMessage)]
+        #[tokio::test]
+        async fn non_boolean_toggle_fails_naming_field(#[case] step: Step) {
+            let config = step_config(&[(config_keys::ALLOW_ROLE_PINGS, Variant::Int(1))]);
+            let sink = Arc::new(PolicySink::default());
+            let runner = runner(step, &sink, &std::env::temp_dir());
+            let stack = ArgStack::new();
+            let publisher = NullPublisher;
             let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+
             let (telemetry, _) = runner.execute(&config, &ctx).await;
+
             assert!(
-                matches!(telemetry.outcome, SubActionOutcome::Success),
-                "{}",
-                runner.id()
+                matches!(
+                    &telemetry.outcome,
+                    SubActionOutcome::Failed(forge_types::UserText::Message(message))
+                        if message.arg("field")
+                            == Some(&forge_types::MessageArg::StepFields {
+                                kind: runner.id().to_owned(),
+                                keys: vec![config_keys::ALLOW_ROLE_PINGS.to_owned()],
+                            })
+                ),
+                "{:?}",
+                telemetry.outcome
             );
         }
-        assert_eq!(*sink.seen.lock().unwrap(), [policy(true, false, true); 3]);
+
+        #[rstest]
+        #[case::post_text(Step::PostText)]
+        #[case::edit_message(Step::EditMessage)]
+        #[tokio::test]
+        async fn non_boolean_toggle_skips_sink(#[case] step: Step) {
+            let config = step_config(&[(config_keys::ALLOW_ROLE_PINGS, Variant::Int(1))]);
+            let sink = Arc::new(PolicySink::default());
+            let runner = runner(step, &sink, &std::env::temp_dir());
+            let stack = ArgStack::new();
+            let publisher = NullPublisher;
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+
+            runner.execute(&config, &ctx).await;
+
+            assert!(sink.seen.lock().unwrap().is_empty());
+        }
+
+        #[rstest]
+        #[case::post_text(Step::PostText)]
+        #[case::edit_message(Step::EditMessage)]
+        #[case::send_file(Step::SendFile)]
+        #[tokio::test]
+        async fn forward_step_toggles_to_sink(#[case] step: Step) {
+            let files = tempfile::tempdir().unwrap();
+            std::fs::write(files.path().join("clip.png"), [1]).unwrap();
+            let config = step_config(&[
+                (config_keys::ALLOW_USER_PINGS, Variant::Bool(true)),
+                (config_keys::ALLOW_ROLE_PINGS, Variant::Bool(false)),
+                (config_keys::ALLOW_EVERYONE_PINGS, Variant::Bool(true)),
+                (
+                    config_keys::FILE_PATH,
+                    Variant::String("clip.png".to_owned()),
+                ),
+            ]);
+            let sink = Arc::new(PolicySink::default());
+            let runner = runner(step, &sink, files.path());
+            let stack = ArgStack::new();
+            let publisher = NullPublisher;
+            let ctx = RunContext::leaf(&stack, 0, EventId::new(), &publisher);
+
+            let (telemetry, _) = runner.execute(&config, &ctx).await;
+
+            assert_eq!(
+                (telemetry.outcome, sink.seen.lock().unwrap().clone()),
+                (SubActionOutcome::Success, vec![policy(true, false, true)])
+            );
+        }
     }
 }

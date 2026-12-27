@@ -70,108 +70,136 @@ fn rate_limited() -> ResponseTemplate {
         .insert_header("retry-after", RETRY_AFTER_SECS.to_string().as_str())
 }
 
-#[tokio::test]
-async fn a_saved_webhook_posts_and_reports_the_event_and_a_healthy_send() {
-    let fixture = Fixture::with_saved_webhook().await;
-    Mock::given(method("POST"))
-        .and(path(hook_path()))
-        .respond_with(accepted("msg-1"))
-        .mount(&fixture.server)
-        .await;
-
-    let message_id = fixture
-        .client
-        .post_text(WEBHOOK, "hello", MentionPolicy::default())
-        .await
-        .unwrap();
-
-    assert_eq!(message_id, "msg-1");
-    assert_eq!(fixture.kinds(), [POSTED_KIND]);
-    let health = fixture.client.send_health();
-    assert_eq!(
-        (
-            health.last_send_ok,
-            health.latency_samples,
-            health.errors_last_hour
-        ),
-        (Some(true), 1, 0)
-    );
-}
-
-#[tokio::test]
-async fn a_rate_limited_post_is_retried_and_recovers() {
-    let fixture = Fixture::with_saved_webhook().await;
-    Mock::given(method("POST"))
-        .and(path(hook_path()))
-        .respond_with(rate_limited())
-        .up_to_n_times(1)
-        .mount(&fixture.server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path(hook_path()))
-        .respond_with(accepted("msg-2"))
-        .mount(&fixture.server)
-        .await;
-
-    let message_id = fixture
-        .client
-        .post_text(WEBHOOK, "again", MentionPolicy::default())
-        .await
-        .unwrap();
-
-    assert_eq!(message_id, "msg-2");
-    assert_eq!(fixture.kinds(), [RATE_LIMITED_KIND, POSTED_KIND]);
-    assert_eq!(fixture.client.send_health().last_send_ok, Some(true));
-}
-
-#[tokio::test]
-async fn a_rejected_post_reports_a_failure_without_the_webhook_token() {
-    let fixture = Fixture::with_saved_webhook().await;
-    Mock::given(method("POST"))
-        .and(path(hook_path()))
-        .respond_with(ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST))
-        .mount(&fixture.server)
-        .await;
-
-    let error = fixture
-        .client
-        .post_text(WEBHOOK, "rejected", MentionPolicy::default())
-        .await
-        .unwrap_err();
-
-    assert!(
-        matches!(error, DiscordError::BadResponse { .. }),
-        "{error:?}"
-    );
-    assert!(!error.to_string().contains(HOOK_TOKEN));
-    assert_eq!(fixture.kinds(), [FAILED_KIND]);
-    let failure = fixture.publisher.events().remove(0);
-    assert!(!failure.payload.to_string().contains(HOOK_TOKEN));
-    assert_eq!(fixture.client.send_health().last_send_ok, Some(false));
-}
-
-#[tokio::test]
-async fn a_webhook_stored_before_boot_is_listed_and_a_deleted_one_can_no_longer_post() {
+async fn boot_client_with_stored_webhook() -> Arc<DiscordClient> {
     let server = MockServer::start().await;
     let creds = Arc::new(MemoryCredentials::default());
     let credential = CredentialId::new(format!("{DISCORD_CRED_PREFIX}{WEBHOOK}"));
     let stored = serde_json::json!({ "name": WEBHOOK, "url": webhook_url() });
     creds.store(&credential, &stored.to_string()).await.unwrap();
-    let client = DiscordClient::new(
+    DiscordClient::new(
         &server.uri(),
         Arc::new(CapturingPublisher::default()),
         Arc::clone(&creds) as Arc<dyn CredentialsRepo>,
     )
-    .unwrap();
+    .unwrap()
+}
 
-    assert_eq!(client.list_webhooks().await.unwrap(), [WEBHOOK]);
-    assert!(client.delete_webhook(WEBHOOK).await.unwrap());
+mod post_text {
+    use super::*;
 
-    let after_delete = client
-        .post_text(WEBHOOK, "gone", MentionPolicy::default())
-        .await;
-    assert!(
-        matches!(after_delete, Err(DiscordError::WebhookNotFound { .. })),
-        "{after_delete:?}"
-    );
+    #[tokio::test]
+    async fn returns_message_id_with_posted_event_and_healthy_send() {
+        let fixture = Fixture::with_saved_webhook().await;
+        Mock::given(method("POST"))
+            .and(path(hook_path()))
+            .respond_with(accepted("msg-1"))
+            .mount(&fixture.server)
+            .await;
+
+        let message_id = fixture
+            .client
+            .post_text(WEBHOOK, "hello", MentionPolicy::default())
+            .await
+            .unwrap();
+
+        let health = fixture.client.send_health();
+        assert_eq!(
+            (
+                message_id.as_str(),
+                fixture.kinds(),
+                health.last_send_ok,
+                health.latency_samples,
+                health.errors_last_hour
+            ),
+            ("msg-1", vec![POSTED_KIND.to_owned()], Some(true), 1, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn rate_limited_post_is_retried_until_posted() {
+        let fixture = Fixture::with_saved_webhook().await;
+        Mock::given(method("POST"))
+            .and(path(hook_path()))
+            .respond_with(rate_limited())
+            .up_to_n_times(1)
+            .mount(&fixture.server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(hook_path()))
+            .respond_with(accepted("msg-2"))
+            .mount(&fixture.server)
+            .await;
+
+        let message_id = fixture
+            .client
+            .post_text(WEBHOOK, "again", MentionPolicy::default())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (
+                message_id.as_str(),
+                fixture.kinds(),
+                fixture.client.send_health().last_send_ok
+            ),
+            (
+                "msg-2",
+                vec![RATE_LIMITED_KIND.to_owned(), POSTED_KIND.to_owned()],
+                Some(true)
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn rejected_post_reports_failure_without_webhook_token() {
+        let fixture = Fixture::with_saved_webhook().await;
+        Mock::given(method("POST"))
+            .and(path(hook_path()))
+            .respond_with(ResponseTemplate::new(reqwest::StatusCode::BAD_REQUEST))
+            .mount(&fixture.server)
+            .await;
+
+        let error = fixture
+            .client
+            .post_text(WEBHOOK, "rejected", MentionPolicy::default())
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(error, DiscordError::BadResponse { .. }),
+            "{error:?}"
+        );
+        assert!(!error.to_string().contains(HOOK_TOKEN));
+        assert_eq!(fixture.kinds(), [FAILED_KIND]);
+        let failure = fixture.publisher.events().remove(0);
+        assert!(!failure.payload.to_string().contains(HOOK_TOKEN));
+        assert_eq!(fixture.client.send_health().last_send_ok, Some(false));
+    }
+}
+
+mod boot {
+    use super::*;
+
+    #[tokio::test]
+    async fn lists_webhook_stored_before_boot() {
+        let client = boot_client_with_stored_webhook().await;
+
+        assert_eq!(client.list_webhooks().await.unwrap(), [WEBHOOK]);
+    }
+
+    #[tokio::test]
+    async fn deleted_webhook_can_no_longer_post() {
+        let client = boot_client_with_stored_webhook().await;
+        client.list_webhooks().await.unwrap();
+        assert!(client.delete_webhook(WEBHOOK).await.unwrap());
+
+        let after_delete = client
+            .post_text(WEBHOOK, "gone", MentionPolicy::default())
+            .await;
+
+        assert!(
+            matches!(after_delete, Err(DiscordError::WebhookNotFound { .. })),
+            "{after_delete:?}"
+        );
+    }
 }

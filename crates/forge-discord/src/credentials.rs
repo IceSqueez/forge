@@ -18,21 +18,39 @@ mod tests {
     const SAVED_BUNDLE: &str =
         r#"{"name":"alerts","url":"https://discord.com/api/webhooks/123/super-secret-token"}"#;
 
-    #[test]
-    fn a_saved_webhook_loads_its_url_and_saves_back_byte_identical() {
-        let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
+    mod webhook_credential {
+        use super::*;
 
-        assert_eq!(loaded.url.expose(), WEBHOOK_URL);
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
-    }
+        #[test]
+        fn loads_stored_url() {
+            let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
 
-    #[test]
-    fn debug_shows_the_webhook_name_but_never_its_url() {
-        let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
+            assert_eq!(loaded.url.expose(), WEBHOOK_URL);
+        }
 
-        let rendered = format!("{loaded:?}");
+        #[test]
+        fn saves_back_byte_identical() {
+            let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
 
-        assert!(!rendered.contains("super-secret-token"), "{rendered}");
-        assert!(rendered.contains("alerts"), "{rendered}");
+            assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
+        }
+
+        #[test]
+        fn debug_hides_url() {
+            let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
+
+            let rendered = format!("{loaded:?}");
+
+            assert!(!rendered.contains("super-secret-token"), "{rendered}");
+        }
+
+        #[test]
+        fn debug_shows_name() {
+            let loaded: WebhookCredential = serde_json::from_str(SAVED_BUNDLE).unwrap();
+
+            let rendered = format!("{loaded:?}");
+
+            assert!(rendered.contains("alerts"), "{rendered}");
+        }
     }
 }

@@ -127,4 +127,52 @@ mod tests {
             assert_eq!(SettingDisclosure::Withheld.render(SECRET), None);
         }
     }
+
+    mod disclose_rows {
+        use std::collections::BTreeMap;
+
+        use super::*;
+        use crate::settings::portability::SettingPortability;
+        use crate::settings::row::{RowClasses, SettingRow};
+
+        fn row(key: &str, value: &str, disclosure: SettingDisclosure) -> SettingRow {
+            SettingRow::new(
+                key.to_owned(),
+                value.to_owned(),
+                RowClasses {
+                    portability: SettingPortability::MachineLocal,
+                    disclosure,
+                },
+            )
+        }
+
+        #[test]
+        fn renders_each_row_by_its_stored_class() {
+            let rows = [
+                row("server.port", "8080", SettingDisclosure::Verbatim),
+                row(
+                    "server.overlay_root",
+                    "/home/nova",
+                    SettingDisclosure::Presence,
+                ),
+                row(
+                    "script.domains",
+                    r#"["nova.example"]"#,
+                    SettingDisclosure::Kind,
+                ),
+                row("twitch.account_login", SECRET, SettingDisclosure::Withheld),
+            ];
+
+            let disclosed = crate::settings::disclosure::disclose_rows(&rows);
+
+            assert_eq!(
+                disclosed,
+                BTreeMap::from([
+                    ("script.domains".to_owned(), "list(1)".to_owned()),
+                    ("server.overlay_root".to_owned(), "set".to_owned()),
+                    ("server.port".to_owned(), "8080".to_owned()),
+                ])
+            );
+        }
+    }
 }

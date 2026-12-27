@@ -423,29 +423,29 @@ mod tests {
             Arc::new(crate::NullEventLogRepo),
             crate::EventBusConfig::default(),
         );
-        let chat = event(EventSource::Twitch, "twitch.channel.chat.message");
-        let bulk_chat = || {
-            registry(vec![LaneDescriptor {
-                source: Some(EventSource::Twitch),
-                kind_prefix: "twitch.channel.chat.message",
-                lane: DeliveryLane::Bulk,
-            }])
+        let mut critical = bus.subscribe_critical("probe");
+        let mut chat_delivered_first = || {
+            bus.publish(Arc::unwrap_or_clone(event(
+                EventSource::Twitch,
+                "twitch.channel.chat.message",
+            )));
+            bus.publish(Arc::unwrap_or_clone(core("global.set")));
+            let first = critical.try_recv().map(|event| event.source);
+            critical.try_recv();
+            first == Some(EventSource::Twitch)
         };
 
-        let undeclared = bus.lane_of(&chat);
-        bus.declare_lanes(&bulk_chat());
-        let declared = bus.lane_of(&chat);
+        let undeclared = chat_delivered_first();
+        bus.declare_lanes(&registry(vec![LaneDescriptor {
+            source: Some(EventSource::Twitch),
+            kind_prefix: "twitch.channel.chat.message",
+            lane: DeliveryLane::Bulk,
+        }]));
+        let declared = chat_delivered_first();
         bus.declare_lanes(&registry(Vec::new()));
-        let redeclared = bus.lane_of(&chat);
+        let redeclared = chat_delivered_first();
 
-        assert_eq!(
-            (undeclared, declared, redeclared),
-            (
-                DeliveryLane::Priority,
-                DeliveryLane::Bulk,
-                DeliveryLane::Priority
-            )
-        );
+        assert_eq!((undeclared, declared, redeclared), (true, false, true));
     }
 
     #[test]

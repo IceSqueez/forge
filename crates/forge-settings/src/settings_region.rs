@@ -350,9 +350,11 @@ mod tests {
     use gpui::{Entity, TestAppContext};
     use time::{Date, Month, Time};
 
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::install_language;
-    use crate::test_support::{install_presentation, pump, runtime, test_backend};
+    use crate::test_support::{in_test_app, install_presentation, pump, runtime, test_backend};
 
     static PROCESS_FORMATS_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -405,240 +407,265 @@ mod tests {
         (view, writes)
     }
 
-    #[gpui::test]
-    fn picking_a_format_persists_its_code_and_applies_it_live(cx: &mut TestAppContext) {
-        let _turn = process_formats_turn();
+    fn picked_live(cx: &mut TestAppContext, pick: RegionPick) -> Option<(String, String)> {
         let rt = runtime();
         let (view, mut writes) = mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
 
-        view.update(cx, |view, cx| {
-            view.pick(
-                RegionPick::DateFormat(FormatChoice::Fixed(DateFormatChoice::YearMonthDay)),
-                cx,
-            )
-        });
+        view.update(cx, |view, cx| view.pick(pick, cx));
         pump(&rt);
-
-        assert_eq!(
-            (
-                writes.try_recv().ok(),
-                active_display_formats().date_format,
-                cx.update(|cx| cx
-                    .global::<forge_ui_base::LocaleState>()
-                    .formats
-                    .date_format),
-            ),
-            (
-                Some((DATE_FORMAT.name().to_owned(), "ymd".to_owned())),
-                DateFormatChoice::YearMonthDay,
-                FormatChoice::Fixed(DateFormatChoice::YearMonthDay),
-            )
-        );
+        writes.try_recv().ok()
     }
 
-    #[gpui::test]
-    fn picking_a_region_persists_its_code_and_moves_region_default_rows_live(
-        cx: &mut TestAppContext,
-    ) {
-        let _turn = process_formats_turn();
-        let rt = runtime();
-        let (view, mut writes) = mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
-
-        view.update(cx, |view, cx| {
-            view.pick(RegionPick::Region(Region::UnitedStates), cx)
-        });
-        pump(&rt);
-
-        assert_eq!(
-            (writes.try_recv().ok(), active_display_formats()),
-            (
-                Some((REGION.name().to_owned(), "US".to_owned())),
-                DisplayFormatChoices::following(Region::UnitedStates).resolve(),
-            )
-        );
+    fn ymd() -> RegionPick {
+        RegionPick::DateFormat(FormatChoice::Fixed(DateFormatChoice::YearMonthDay))
     }
 
-    #[gpui::test]
-    fn each_regional_pick_stamps_the_declared_row_classes(cx: &mut TestAppContext) {
-        let _turn = process_formats_turn();
-        let rt = runtime();
-        install_presentation(cx);
-        install_language(Language::En);
-        let memory = Arc::new(MemorySettings::new());
-        let repo: Arc<dyn SettingsRepo> = memory.clone();
-        let view = cx.update(|cx| {
-            cx.new(|cx| {
-                SettingsRegionView::new(
-                    repo,
-                    rt.handle().clone(),
-                    DisplayFormatChoices::following(Region::Ukraine),
-                    cx,
-                )
-            })
-        });
+    mod pick {
+        use super::*;
 
-        view.update(cx, |view, cx| {
-            view.pick(RegionPick::Region(Region::UnitedStates), cx);
-            view.pick(
-                RegionPick::DateFormat(FormatChoice::Fixed(DateFormatChoice::YearMonthDay)),
-                cx,
-            );
-            view.pick(
-                RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour)),
-                cx,
-            );
-            view.pick(
-                RegionPick::FirstDay(FormatChoice::Fixed(FirstWeekday::Saturday)),
-                cx,
-            );
-        });
-        pump(&rt);
+        #[gpui::test]
+        fn persists_format_code(cx: &mut TestAppContext) {
+            let _turn = process_formats_turn();
 
-        let portable_verbatim = RowClasses {
-            portability: Portable,
-            disclosure: Verbatim,
-        };
-        for (key, value) in [
-            (REGION.name(), "US"),
-            (DATE_FORMAT.name(), "ymd"),
-            (TIME_FORMAT.name(), "12h"),
-            (FIRST_DAY_OF_WEEK.name(), "sat"),
-        ] {
+            let written = picked_live(cx, ymd());
+
             assert_eq!(
-                memory.row(key),
-                Some(StoredSettingRow {
-                    key: key.to_owned(),
-                    value: value.to_owned(),
-                    classes: portable_verbatim,
-                })
+                written,
+                Some((DATE_FORMAT.name().to_owned(), "ymd".to_owned()))
             );
+        }
+
+        #[gpui::test]
+        fn applies_format_live(cx: &mut TestAppContext) {
+            let _turn = process_formats_turn();
+
+            picked_live(cx, ymd());
+
+            assert_eq!(
+                (
+                    active_display_formats().date_format,
+                    cx.update(|cx| cx
+                        .global::<forge_ui_base::LocaleState>()
+                        .formats
+                        .date_format),
+                ),
+                (
+                    DateFormatChoice::YearMonthDay,
+                    FormatChoice::Fixed(DateFormatChoice::YearMonthDay),
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn persists_region_code(cx: &mut TestAppContext) {
+            let _turn = process_formats_turn();
+
+            let written = picked_live(cx, RegionPick::Region(Region::UnitedStates));
+
+            assert_eq!(written, Some((REGION.name().to_owned(), "US".to_owned())));
+        }
+
+        #[gpui::test]
+        fn moves_region_default_rows_live(cx: &mut TestAppContext) {
+            let _turn = process_formats_turn();
+
+            picked_live(cx, RegionPick::Region(Region::UnitedStates));
+
+            assert_eq!(
+                active_display_formats(),
+                DisplayFormatChoices::following(Region::UnitedStates).resolve()
+            );
+        }
+
+        #[rstest]
+        #[case::region(RegionPick::Region(Region::UnitedStates), REGION.name(), "US")]
+        #[case::date(ymd(), DATE_FORMAT.name(), "ymd")]
+        #[case::time(
+            RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour)),
+            TIME_FORMAT.name(),
+            "12h"
+        )]
+        #[case::first_day(
+            RegionPick::FirstDay(FormatChoice::Fixed(FirstWeekday::Saturday)),
+            FIRST_DAY_OF_WEEK.name(),
+            "sat"
+        )]
+        fn stamps_declared_row_classes(
+            #[case] pick: RegionPick,
+            #[case] key: &'static str,
+            #[case] value: &'static str,
+        ) {
+            let _turn = process_formats_turn();
+            in_test_app(move |cx| {
+                let rt = runtime();
+                install_presentation(cx);
+                install_language(Language::En);
+                let memory = Arc::new(MemorySettings::new());
+                let repo: Arc<dyn SettingsRepo> = memory.clone();
+                let view = cx.update(|cx| {
+                    cx.new(|cx| {
+                        SettingsRegionView::new(
+                            repo,
+                            rt.handle().clone(),
+                            DisplayFormatChoices::following(Region::Ukraine),
+                            cx,
+                        )
+                    })
+                });
+
+                view.update(cx, |view, cx| view.pick(pick, cx));
+                pump(&rt);
+
+                assert_eq!(
+                    memory.row(key),
+                    Some(StoredSettingRow {
+                        key: key.to_owned(),
+                        value: value.to_owned(),
+                        classes: RowClasses {
+                            portability: Portable,
+                            disclosure: Verbatim,
+                        },
+                    })
+                );
+            });
         }
     }
 
-    #[gpui::test]
-    fn re_picking_the_current_choice_writes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let mut choices = DisplayFormatChoices::following(Region::Ukraine);
-        choices.clock = FormatChoice::Fixed(ClockStyle::TwelveHour);
-        let (view, _writes) = mount(cx, &rt, choices);
+    mod apply_pick {
+        use super::*;
 
-        let writes = view.update(cx, |view, _| {
-            [
-                RegionPick::Region(Region::Ukraine),
-                RegionPick::DateFormat(FormatChoice::RegionDefault),
-                RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour)),
-                RegionPick::FirstDay(FormatChoice::RegionDefault),
-            ]
-            .map(|pick| view.apply_pick(pick))
-        });
+        #[rstest]
+        #[case::region(RegionPick::Region(Region::Ukraine))]
+        #[case::date(RegionPick::DateFormat(FormatChoice::RegionDefault))]
+        #[case::time(RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour)))]
+        #[case::first_day(RegionPick::FirstDay(FormatChoice::RegionDefault))]
+        fn current_choice_writes_nothing(#[case] pick: RegionPick) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let mut choices = DisplayFormatChoices::following(Region::Ukraine);
+                choices.clock = FormatChoice::Fixed(ClockStyle::TwelveHour);
+                let (view, _writes) = mount(cx, &rt, choices);
 
-        assert_eq!(writes, [None; 4]);
+                let write = view.update(cx, |view, _| view.apply_pick(pick));
+
+                assert_eq!(write, None);
+            });
+        }
+
+        #[rstest]
+        #[case::time(RegionPick::TimeFormat(FormatChoice::RegionDefault), TIME_FORMAT.name())]
+        #[case::first_day(RegionPick::FirstDay(FormatChoice::RegionDefault), FIRST_DAY_OF_WEEK.name())]
+        fn region_default_stores_follow_code(#[case] pick: RegionPick, #[case] key: &'static str) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let mut choices = DisplayFormatChoices::following(Region::Ukraine);
+                choices.clock = FormatChoice::Fixed(ClockStyle::TwelveHour);
+                choices.first_day = FormatChoice::Fixed(FirstWeekday::Saturday);
+                let (view, _writes) = mount(cx, &rt, choices);
+
+                let write = view.update(cx, |view, _| view.apply_pick(pick));
+
+                assert_eq!(
+                    write.map(|(setting, code)| (setting.name(), code)),
+                    Some((key, FOLLOW_REGION_CODE))
+                );
+            });
+        }
     }
 
-    #[gpui::test]
-    fn returning_a_manual_row_to_region_default_stores_the_follow_region_code(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let mut choices = DisplayFormatChoices::following(Region::Ukraine);
-        choices.clock = FormatChoice::Fixed(ClockStyle::TwelveHour);
-        choices.first_day = FormatChoice::Fixed(FirstWeekday::Saturday);
-        let (view, _writes) = mount(cx, &rt, choices);
+    mod options {
+        use super::*;
 
-        let writes = view.update(cx, |view, _| {
-            [
-                view.apply_pick(RegionPick::TimeFormat(FormatChoice::RegionDefault)),
-                view.apply_pick(RegionPick::FirstDay(FormatChoice::RegionDefault)),
-            ]
-        });
+        type Shape = fn(&str) -> String;
 
-        assert_eq!(
-            writes.map(|write| write.map(|(setting, code)| (setting.name(), code))),
-            [
-                Some((TIME_FORMAT.name(), FOLLOW_REGION_CODE)),
-                Some((FIRST_DAY_OF_WEEK.name(), FOLLOW_REGION_CODE)),
-            ]
-        );
-    }
+        fn label_across_region_change(
+            row: RegionRow,
+            pick: RegionPick,
+            shape: Shape,
+        ) -> (String, String) {
+            let labels = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let read = std::rc::Rc::clone(&labels);
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (view, _writes) =
+                    mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
 
-    #[gpui::test]
-    fn region_default_labels_follow_a_region_change_while_manual_labels_stay(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (view, _writes) = mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
-        let labels = |view: &SettingsRegionView| {
-            [
-                digit_shape(&label_of(
-                    view,
-                    RegionRow::DateFormat,
-                    RegionPick::DateFormat(FormatChoice::RegionDefault),
-                )),
-                digit_shape(&label_of(
-                    view,
-                    RegionRow::DateFormat,
-                    RegionPick::DateFormat(FormatChoice::Fixed(DateFormatChoice::YearMonthDay)),
-                )),
-                plain(&label_of(
-                    view,
-                    RegionRow::TimeFormat,
-                    RegionPick::TimeFormat(FormatChoice::RegionDefault),
-                )),
-                plain(&label_of(
-                    view,
-                    RegionRow::FirstDay,
-                    RegionPick::FirstDay(FormatChoice::RegionDefault),
-                )),
-            ]
-        };
+                let before = view.update(cx, |view, _| shape(&label_of(view, row, pick)));
+                let after = view.update(cx, |view, _| {
+                    view.apply_pick(RegionPick::Region(Region::UnitedStates));
+                    shape(&label_of(view, row, pick))
+                });
+                *read.borrow_mut() = Some((before, after));
+            });
+            labels.take().expect("labels read")
+        }
 
-        let before = view.update(cx, |view, _| labels(view));
-        let after = view.update(cx, |view, _| {
-            view.apply_pick(RegionPick::Region(Region::UnitedStates));
-            labels(view)
-        });
-
-        assert_eq!(
-            (before, after),
-            (
-                [
-                    "Region default (dd.dd.dddd)".to_owned(),
-                    "dddd-dd-dd".to_owned(),
-                    "Region default (24-hour)".to_owned(),
-                    "Region default (Monday)".to_owned(),
-                ],
-                [
-                    "Region default (dd/dd/dddd)".to_owned(),
-                    "dddd-dd-dd".to_owned(),
-                    "Region default (12-hour)".to_owned(),
-                    "Region default (Sunday)".to_owned(),
-                ],
-            )
-        );
-    }
-
-    #[gpui::test]
-    fn time_options_preview_a_sample_in_their_own_clock(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (view, _writes) = mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
-
-        let samples = view.update(cx, |view, _| {
-            view.options(RegionRow::TimeFormat, noon())
-                .into_iter()
-                .map(|option| (option.pick, option.sample.unwrap_or_default()))
-                .collect::<Vec<_>>()
-        });
-
-        for (pick, sample) in samples {
-            let twelve_hour = matches!(
-                pick,
-                RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour))
-            );
+        #[rstest]
+        #[case::date(
+            RegionRow::DateFormat,
+            RegionPick::DateFormat(FormatChoice::RegionDefault),
+            digit_shape as Shape,
+            "Region default (dd.dd.dddd)",
+            "Region default (dd/dd/dddd)"
+        )]
+        #[case::time(
+            RegionRow::TimeFormat,
+            RegionPick::TimeFormat(FormatChoice::RegionDefault),
+            plain as Shape,
+            "Region default (24-hour)",
+            "Region default (12-hour)"
+        )]
+        #[case::first_day(
+            RegionRow::FirstDay,
+            RegionPick::FirstDay(FormatChoice::RegionDefault),
+            plain as Shape,
+            "Region default (Monday)",
+            "Region default (Sunday)"
+        )]
+        fn region_default_label_follows_region(
+            #[case] row: RegionRow,
+            #[case] pick: RegionPick,
+            #[case] shape: Shape,
+            #[case] before: &'static str,
+            #[case] after: &'static str,
+        ) {
             assert_eq!(
-                sample.ends_with(" AM") || sample.ends_with(" PM"),
-                twelve_hour,
-                "{pick:?} {sample:?}"
+                label_across_region_change(row, pick, shape),
+                (before.to_owned(), after.to_owned())
             );
+        }
+
+        #[test]
+        fn manual_label_stays_across_region_change() {
+            assert_eq!(
+                label_across_region_change(RegionRow::DateFormat, ymd(), digit_shape),
+                ("dddd-dd-dd".to_owned(), "dddd-dd-dd".to_owned())
+            );
+        }
+
+        #[gpui::test]
+        fn time_sample_uses_own_clock(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, _writes) = mount(cx, &rt, DisplayFormatChoices::following(Region::Ukraine));
+
+            let samples = view.update(cx, |view, _| {
+                view.options(RegionRow::TimeFormat, noon())
+                    .into_iter()
+                    .map(|option| (option.pick, option.sample.unwrap_or_default()))
+                    .collect::<Vec<_>>()
+            });
+
+            for (pick, sample) in samples {
+                let twelve_hour = matches!(
+                    pick,
+                    RegionPick::TimeFormat(FormatChoice::Fixed(ClockStyle::TwelveHour))
+                );
+                assert_eq!(
+                    sample.ends_with(" AM") || sample.ends_with(" PM"),
+                    twelve_hour,
+                    "{pick:?} {sample:?}"
+                );
+            }
         }
     }
 }

@@ -758,6 +758,8 @@ mod tests {
 
     use forge_host::SPEECH_ROUTE;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::install_language;
     use crate::test_support::{
@@ -795,230 +797,287 @@ mod tests {
         Arc::new(repo)
     }
 
-    #[test]
-    fn every_route_is_named_from_the_catalog_rather_than_by_its_stored_token() {
-        install_language(Language::En);
-        let mut labels = BTreeSet::new();
+    mod route_label {
+        use super::*;
 
-        for route in [AudioRoute::Local, AudioRoute::Overlay, AudioRoute::Both] {
+        #[rstest]
+        #[case::local(AudioRoute::Local)]
+        #[case::overlay(AudioRoute::Overlay)]
+        #[case::both(AudioRoute::Both)]
+        fn reads_from_catalog(#[case] route: AudioRoute) {
+            install_language(Language::En);
+
             let label = route_label(route);
 
-            assert_ne!(
-                label,
-                route.as_str(),
-                "{route:?} fell through to its stored token"
-            );
             assert!(
-                !reads_as_a_raw_key(&label),
-                "{route:?} has no catalog entry, so {label} reaches the pane"
+                label != route.as_str() && !reads_as_a_raw_key(&label),
+                "{label}"
             );
-            assert!(
-                labels.insert(label),
-                "{route:?} shares another route's name"
-            );
+        }
+
+        #[test]
+        fn distinct_per_route() {
+            install_language(Language::En);
+
+            let labels: BTreeSet<String> =
+                [AudioRoute::Local, AudioRoute::Overlay, AudioRoute::Both]
+                    .into_iter()
+                    .map(route_label)
+                    .collect();
+
+            assert_eq!(labels.len(), 3);
         }
     }
 
-    #[test]
-    fn every_route_fallback_reason_is_read_out_in_the_language_the_user_reads() {
-        install_language(Language::Uk);
-        let mut reasons = BTreeSet::new();
+    mod fallback_label {
+        use super::*;
 
-        for fallback in EVERY_FALLBACK {
+        #[rstest]
+        #[case::no_destination(RouteFallback::NoDestinationChosen)]
+        #[case::server_unavailable(RouteFallback::ServerUnavailable)]
+        #[case::destination_unreadable(RouteFallback::DestinationUnreadable)]
+        #[case::destination_not_found(RouteFallback::DestinationNotFound)]
+        fn reads_in_user_language(#[case] fallback: RouteFallback) {
+            install_language(Language::Uk);
+
             let reason = fallback_label(fallback);
 
             assert!(
-                !reads_as_a_raw_key(&reason),
-                "{fallback:?} has no catalog entry, so {reason} reaches the pane"
+                !reads_as_a_raw_key(&reason) && reason != fallback.to_string(),
+                "{reason}"
             );
-            assert_ne!(
-                reason,
-                fallback.to_string(),
-                "{fallback:?} puts its English log wording inside a Ukrainian sentence"
-            );
+        }
+
+        #[test]
+        fn distinct_per_fallback() {
+            install_language(Language::Uk);
+
+            let reasons: BTreeSet<String> =
+                EVERY_FALLBACK.into_iter().map(fallback_label).collect();
+
+            assert_eq!(reasons.len(), EVERY_FALLBACK.len());
+        }
+    }
+
+    mod in_effect_text {
+        use super::*;
+
+        fn fell_back() -> RoutePlan {
+            RoutePlan {
+                route: AudioRoute::Local,
+                destination: None,
+                fallback: Some(RouteFallback::ServerUnavailable),
+            }
+        }
+
+        #[test]
+        fn standing_plan_names_only_route() {
+            install_language(Language::En);
+            let standing = RoutePlan {
+                route: AudioRoute::Overlay,
+                destination: Some(OverlayId::new(CHOSEN)),
+                fallback: None,
+            };
+
+            assert_eq!(in_effect_text(&standing), route_label(AudioRoute::Overlay));
+        }
+
+        #[test]
+        fn fallback_names_playing_route() {
+            install_language(Language::En);
+
+            let line = in_effect_text(&fell_back());
+
+            assert!(line.contains(&route_label(AudioRoute::Local)), "{line}");
+        }
+
+        #[test]
+        fn fallback_names_reason() {
+            install_language(Language::En);
+
+            let line = in_effect_text(&fell_back());
+
             assert!(
-                reasons.insert(reason),
-                "{fallback:?} shares another fallback's wording, so the pane cannot tell them apart"
+                line.contains(&fallback_label(RouteFallback::ServerUnavailable)),
+                "{line}"
             );
         }
     }
 
-    #[test]
-    fn the_in_effect_line_names_a_reason_only_once_the_route_has_fallen_back() {
-        install_language(Language::En);
-        let standing = RoutePlan {
-            route: AudioRoute::Overlay,
-            destination: Some(OverlayId::new(CHOSEN)),
-            fallback: None,
-        };
-        let fell_back = RoutePlan {
-            route: AudioRoute::Local,
-            destination: None,
-            fallback: Some(RouteFallback::ServerUnavailable),
-        };
+    mod no_overlays_text {
+        use super::*;
 
-        assert_eq!(
-            in_effect_text(&standing),
-            route_label(AudioRoute::Overlay),
-            "a plan that stands was dressed up as a fallback"
-        );
+        #[test]
+        fn empty_picker_shows_note() {
+            install_language(Language::En);
 
-        let line = in_effect_text(&fell_back);
-        assert!(
-            line.contains(&route_label(AudioRoute::Local)),
-            "the fallback line dropped the route that is actually playing: {line}"
-        );
-        assert!(
-            line.contains(&fallback_label(RouteFallback::ServerUnavailable)),
-            "the fallback line dropped the reason: {line}"
-        );
+            let note = no_overlays_text(&[]);
+
+            assert!(
+                note.as_deref()
+                    .is_some_and(|note| !reads_as_a_raw_key(note)),
+                "{note:?}"
+            );
+        }
+
+        #[test]
+        fn offered_overlay_hides_note() {
+            install_language(Language::En);
+            let offered = [OverlayChoice {
+                id: OverlayId::new(CHOSEN),
+                name: "Stage audio".to_owned(),
+            }];
+
+            assert_eq!(no_overlays_text(&offered), None);
+        }
     }
 
-    #[test]
-    fn the_empty_picker_note_shows_only_while_no_audio_overlay_exists() {
-        install_language(Language::En);
-        let offered = [OverlayChoice {
-            id: OverlayId::new(CHOSEN),
-            name: "Stage audio".to_owned(),
-        }];
+    mod connected_pages_text {
+        use super::*;
 
-        let note = no_overlays_text(&[]).expect("an empty picker explains itself");
-        assert!(
-            !reads_as_a_raw_key(&note),
-            "the note has no catalog entry, so {note} reaches the pane"
-        );
-        assert_eq!(
-            no_overlays_text(&offered),
-            None,
-            "the note stayed up while an audio overlay was on offer"
-        );
-    }
-
-    #[test]
-    fn the_page_count_is_worded_for_the_count_in_both_languages() {
-        for language in [Language::En, Language::Uk] {
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn zero_uses_wording_without_number(#[case] language: Language) {
             install_language(language);
+
             let empty = connected_pages_text(0);
 
             assert!(
-                !empty.contains(|c: char| c.is_ascii_digit()),
-                "{language:?} counted zero pages with a number instead of the empty wording: {empty}"
+                !empty.contains(|c: char| c.is_ascii_digit()) && !reads_as_a_raw_key(&empty),
+                "{empty}"
             );
-            assert!(
-                !reads_as_a_raw_key(&empty),
-                "{language:?} has no catalog entry for an empty overlay: {empty}"
-            );
+        }
 
-            for connected in [1_usize, 2, 5] {
-                let text = connected_pages_text(connected);
+        #[rstest]
+        fn carries_count(
+            #[values(Language::En, Language::Uk)] language: Language,
+            #[values(1, 2, 5)] connected: usize,
+        ) {
+            install_language(language);
 
-                assert!(
-                    text.contains(&connected.to_string()),
-                    "{language:?} lost the count of {connected}: {text}"
-                );
-            }
+            let text = connected_pages_text(connected);
+
+            assert!(text.contains(&connected.to_string()), "{text}");
+        }
+
+        #[test]
+        fn uk_declines_per_plural_category() {
+            install_language(Language::Uk);
+
+            let wordings: BTreeSet<String> = [1_usize, 2, 5]
+                .into_iter()
+                .map(|connected| without_digits(&connected_pages_text(connected)))
+                .collect();
+
+            assert_eq!(wordings.len(), 3, "{wordings:?}");
         }
     }
 
-    #[test]
-    fn ukrainian_page_counts_are_declined_per_plural_category() {
-        install_language(Language::Uk);
+    mod duplicate_pages_text {
+        use super::*;
 
-        let wordings: BTreeSet<String> = [1_usize, 2, 5]
-            .into_iter()
-            .map(|connected| without_digits(&connected_pages_text(connected)))
-            .collect();
+        #[rstest]
+        #[case::zero(0)]
+        #[case::single(SINGLE_PAGE)]
+        fn silent_below_second_page(#[case] connected: usize) {
+            install_language(Language::En);
 
-        assert_eq!(
-            wordings.len(),
-            3,
-            "one wording serves several plural categories: {wordings:?}"
-        );
+            assert_eq!(duplicate_pages_text(connected), None);
+        }
+
+        #[rstest]
+        #[case::two(2)]
+        #[case::seven(7)]
+        fn warning_carries_count(#[case] connected: usize) {
+            install_language(Language::En);
+
+            let warning = duplicate_pages_text(connected);
+
+            assert!(
+                warning
+                    .as_deref()
+                    .is_some_and(|warning| warning.contains(&connected.to_string())),
+                "{warning:?}"
+            );
+        }
     }
 
-    #[test]
-    fn the_duplicate_audio_warning_waits_for_a_second_connected_page() {
-        install_language(Language::En);
+    mod load_routing {
+        use super::*;
 
-        for quiet in [0, SINGLE_PAGE] {
+        async fn stored_overlay_with_server_off() -> Loaded {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Overlay.as_str());
+            backend.seed_raw(&AUDIO_OVERLAY_ID, CHOSEN);
+            let overlays = catalog(vec![overlay_named(CHOSEN, BLANK_OVERLAY_KIND)]);
+
+            load_routing(backend.settings_repo(), overlays, false)
+                .await
+                .expect("the routing settings load")
+        }
+
+        #[tokio::test]
+        async fn offers_every_overlay_whatever_its_look() {
+            let (backend, _writes) = test_backend();
+            let overlays = catalog(vec![
+                overlay_named("alert-box", ALERT_OVERLAY_KIND),
+                overlay_named(CHOSEN, BLANK_OVERLAY_KIND),
+            ]);
+
+            let loaded = load_routing(backend.settings_repo(), overlays, true)
+                .await
+                .expect("the routing settings load");
+
             assert_eq!(
-                duplicate_pages_text(quiet),
-                None,
-                "{quiet} connected page(s) warned about hearing the clip more than once"
+                loaded
+                    .choices
+                    .iter()
+                    .map(|choice| choice.id.as_str().to_owned())
+                    .collect::<Vec<_>>(),
+                vec!["alert-box".to_owned(), CHOSEN.to_owned()]
             );
         }
 
-        for connected in [2_usize, 7] {
-            let warning =
-                duplicate_pages_text(connected).expect("a second page is worth warning about");
+        #[tokio::test]
+        async fn fails_on_unreadable_overlay_list() {
+            let (backend, _writes) = test_backend();
+            let mut repo = MockOverlayRepo::new();
+            repo.expect_list().returning(|| {
+                Err(StorageError::Connection {
+                    reason: "the database went away".to_owned(),
+                })
+            });
 
-            assert!(
-                warning.contains(&connected.to_string()),
-                "the warning never says how many times the clip is heard: {warning}"
+            let refused = load_routing(
+                backend.settings_repo(),
+                Arc::new(repo) as Arc<dyn OverlayRepo>,
+                true,
+            )
+            .await;
+
+            assert!(refused.is_err());
+        }
+
+        #[tokio::test]
+        async fn keeps_stored_choice_on_fallback() {
+            let loaded = stored_overlay_with_server_off().await;
+
+            assert_eq!(
+                (loaded.speech, loaded.destination),
+                (AudioRoute::Overlay, Some(OverlayId::new(CHOSEN)))
             );
         }
-    }
 
-    #[tokio::test]
-    async fn every_overlay_is_offered_as_a_destination_whatever_its_look() {
-        let (backend, _writes) = test_backend();
-        let overlays = catalog(vec![
-            overlay_named("alert-box", ALERT_OVERLAY_KIND),
-            overlay_named(CHOSEN, BLANK_OVERLAY_KIND),
-        ]);
+        #[tokio::test]
+        async fn plans_local_fallback_while_server_off() {
+            let loaded = stored_overlay_with_server_off().await;
 
-        let loaded = load_routing(backend.settings_repo(), overlays, true)
-            .await
-            .expect("the routing settings load");
-
-        assert_eq!(
-            loaded
-                .choices
-                .iter()
-                .map(|choice| choice.id.as_str().to_owned())
-                .collect::<Vec<_>>(),
-            vec!["alert-box".to_owned(), CHOSEN.to_owned()]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_overlay_list_that_cannot_be_read_fails_the_load() {
-        let (backend, _writes) = test_backend();
-        let mut repo = MockOverlayRepo::new();
-        repo.expect_list().returning(|| {
-            Err(StorageError::Connection {
-                reason: "the database went away".to_owned(),
-            })
-        });
-
-        let refused = load_routing(
-            backend.settings_repo(),
-            Arc::new(repo) as Arc<dyn OverlayRepo>,
-            true,
-        )
-        .await;
-
-        assert!(refused.is_err());
-    }
-
-    #[tokio::test]
-    async fn the_stored_choice_stays_visible_while_the_plan_it_produced_falls_back() {
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&SPEECH_ROUTE, AudioRoute::Overlay.as_str());
-        backend.seed_raw(&AUDIO_OVERLAY_ID, CHOSEN);
-        let overlays = catalog(vec![overlay_named(CHOSEN, BLANK_OVERLAY_KIND)]);
-
-        let loaded = load_routing(backend.settings_repo(), overlays, false)
-            .await
-            .expect("the routing settings load");
-
-        assert_eq!(loaded.speech, AudioRoute::Overlay);
-        assert_eq!(loaded.destination, Some(OverlayId::new(CHOSEN)));
-        assert_eq!(loaded.speech_plan.route, AudioRoute::Local);
-        assert_eq!(
-            loaded.speech_plan.fallback,
-            Some(RouteFallback::ServerUnavailable)
-        );
+            assert_eq!(
+                (loaded.speech_plan.route, loaded.speech_plan.fallback),
+                (AudioRoute::Local, Some(RouteFallback::ServerUnavailable))
+            );
+        }
     }
 
     fn routing_view(
@@ -1085,40 +1144,42 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn an_apply_overtaken_by_a_newer_choice_never_reports_what_is_in_effect(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rt = crate::test_support::runtime();
-        let view = routing_view(cx, &rt);
+    mod settle_apply {
+        use super::*;
 
-        let (after_stale, after_current) = view.update(cx, |this, cx| {
-            let stale = this.apply_gen.next();
-            let current = this.apply_gen.next();
-            this.settle_apply(stale, Ok(Some(applied())), cx);
-            let after_stale = this.in_effect.is_some();
-            this.settle_apply(current, Ok(Some(applied())), cx);
-            (after_stale, this.in_effect.is_some())
-        });
+        #[gpui::test]
+        fn ignores_stale_success(cx: &mut gpui::TestAppContext) {
+            let rt = crate::test_support::runtime();
+            let view = routing_view(cx, &rt);
 
-        assert_eq!((after_stale, after_current), (false, true));
-    }
-
-    #[gpui::test]
-    fn a_refused_write_is_shown_even_after_a_newer_choice(cx: &mut gpui::TestAppContext) {
-        let rt = crate::test_support::runtime();
-        let view = routing_view(cx, &rt);
-
-        let shown = view.update(cx, |this, cx| {
-            let stale = this.apply_gen.next();
-            this.apply_gen.next();
-            let refused = RepoFailure::from(StorageError::Connection {
-                reason: "the database went away".to_owned(),
+            let (after_stale, after_current) = view.update(cx, |this, cx| {
+                let stale = this.apply_gen.next();
+                let current = this.apply_gen.next();
+                this.settle_apply(stale, Ok(Some(applied())), cx);
+                let after_stale = this.in_effect.is_some();
+                this.settle_apply(current, Ok(Some(applied())), cx);
+                (after_stale, this.in_effect.is_some())
             });
-            this.settle_apply(stale, Err(refused), cx);
-            this.persist_error.is_some()
-        });
 
-        assert!(shown);
+            assert_eq!((after_stale, after_current), (false, true));
+        }
+
+        #[gpui::test]
+        fn shows_stale_refusal(cx: &mut gpui::TestAppContext) {
+            let rt = crate::test_support::runtime();
+            let view = routing_view(cx, &rt);
+
+            let shown = view.update(cx, |this, cx| {
+                let stale = this.apply_gen.next();
+                this.apply_gen.next();
+                let refused = RepoFailure::from(StorageError::Connection {
+                    reason: "the database went away".to_owned(),
+                });
+                this.settle_apply(stale, Err(refused), cx);
+                this.persist_error.is_some()
+            });
+
+            assert!(shown);
+        }
     }
 }

@@ -618,10 +618,12 @@ mod tests {
     use forge_storage::settings::core_settings::SERVER_OVERLAY_ROOT;
     use gpui::{App, TestAppContext};
 
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::{
-        NullEventLogRepo, StubOverlays, TestBackend, pump, pump_until, runtime, settle_until,
-        stopped_handle, test_backend,
+        NullEventLogRepo, StubOverlays, TestBackend, in_test_app, pump, pump_until, runtime,
+        settle_until, stopped_handle, test_backend,
     };
 
     const STORED_ORIGIN: &str = "http://stored.test:9000";
@@ -695,44 +697,47 @@ mod tests {
         cx.run_until_parked();
     }
 
-    #[gpui::test]
-    fn leaving_the_pane_persists_origins_typed_but_never_committed(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        let view = settings_view(cx, &rt, backend);
-        settle(cx, &rt);
+    mod release {
+        use super::*;
 
-        type_origins(cx, &view, TYPED_ORIGIN);
-        release(cx, view);
-        pump(&rt);
-
-        let written: Vec<Vec<String>> = origin_writes(&mut writes)
-            .iter()
-            .map(|value| serde_json::from_str(value).expect("origins json"))
-            .collect();
-        assert_eq!(written, vec![vec![TYPED_ORIGIN.to_owned()]]);
-    }
-
-    #[gpui::test]
-    fn leaving_the_pane_writes_nothing_when_the_typed_origins_add_nothing(cx: &mut TestAppContext) {
-        for (typed, case) in [
-            ("http://:not-an-origin", "text that is not a valid origin"),
-            (STORED_ORIGIN, "the list that is already stored"),
-        ] {
+        #[gpui::test]
+        fn persists_uncommitted_origins(cx: &mut TestAppContext) {
             let rt = runtime();
             let (backend, mut writes) = test_backend();
-            backend.seed_raw(
-                &ADDITIONAL_ORIGINS,
-                &serde_json::to_string(&[STORED_ORIGIN]).unwrap(),
-            );
             let view = settings_view(cx, &rt, backend);
             settle(cx, &rt);
 
-            type_origins(cx, &view, typed);
+            type_origins(cx, &view, TYPED_ORIGIN);
             release(cx, view);
             pump(&rt);
 
-            assert_eq!(origin_writes(&mut writes), Vec::<String>::new(), "{case}");
+            let written: Vec<Vec<String>> = origin_writes(&mut writes)
+                .iter()
+                .map(|value| serde_json::from_str(value).expect("origins json"))
+                .collect();
+            assert_eq!(written, vec![vec![TYPED_ORIGIN.to_owned()]]);
+        }
+
+        #[rstest]
+        #[case::invalid_origin("http://:not-an-origin")]
+        #[case::already_stored(STORED_ORIGIN)]
+        fn writes_nothing_without_new_origins(#[case] typed: &'static str) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (backend, mut writes) = test_backend();
+                backend.seed_raw(
+                    &ADDITIONAL_ORIGINS,
+                    &serde_json::to_string(&[STORED_ORIGIN]).unwrap(),
+                );
+                let view = settings_view(cx, &rt, backend);
+                settle(cx, &rt);
+
+                type_origins(cx, &view, typed);
+                release(cx, view);
+                pump(&rt);
+
+                assert_eq!(origin_writes(&mut writes), Vec::<String>::new());
+            });
         }
     }
 
@@ -755,181 +760,226 @@ mod tests {
         pump(rt);
     }
 
-    #[gpui::test]
-    fn unreadable_stored_origins_lock_origin_edits_while_other_toggles_still_save(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        backend.seed_raw(&ADDITIONAL_ORIGINS, "not json");
-        let view = settings_view(cx, &rt, Arc::clone(&backend));
-        settle(cx, &rt);
+    mod unreadable_origins {
+        use super::*;
 
-        let flagged = view.read_with(cx, |this, _| this.additional_origins_unreadable);
-        view.update(cx, |this, cx| this.toggle_require_ws_token(cx));
-        settle(cx, &rt);
-        commit_and_leave(cx, &rt, view);
-        let written: Vec<_> = std::iter::from_fn(|| writes.try_recv().ok()).collect();
-        let written_to = |key: &str| -> Vec<String> {
-            written
-                .iter()
-                .filter(|(written, _)| written == key)
-                .map(|(_, value)| value.clone())
-                .collect()
-        };
+        struct Outcome {
+            flagged: bool,
+            written: Vec<(String, String)>,
+            stored: Option<String>,
+        }
 
-        assert_eq!(
-            (
-                flagged,
-                written_to(AUTH_REQUIRED_FOR_READS.name()),
-                written_to(ADDITIONAL_ORIGINS.name()),
-                backend.row(ADDITIONAL_ORIGINS.name()).map(|row| row.value),
-            ),
-            (
-                true,
-                vec!["false".to_owned()],
-                Vec::<String>::new(),
-                Some("not json".to_owned()),
-            )
-        );
-    }
+        impl Outcome {
+            fn written_to(&self, key: &str) -> Vec<String> {
+                self.written
+                    .iter()
+                    .filter(|(written, _)| written == key)
+                    .map(|(_, value)| value.clone())
+                    .collect()
+            }
+        }
 
-    #[gpui::test]
-    fn no_origin_edit_writes_while_the_settings_are_still_loading(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        backend.fault_reads(
-            ADDITIONAL_ORIGINS.name(),
-            crate::test_support::ReadFault::Held(Arc::new(tokio::sync::Notify::new())),
-        );
-        let view = settings_view(cx, &rt, backend);
-        settle(cx, &rt);
-
-        commit_and_leave(cx, &rt, view);
-
-        assert_eq!(origin_writes(&mut writes), Vec::<String>::new());
-    }
-
-    #[gpui::test]
-    fn no_origin_edit_writes_after_the_settings_fail_to_load(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        backend.fault_reads(
-            ADDITIONAL_ORIGINS.name(),
-            crate::test_support::ReadFault::Fails,
-        );
-        let view = settings_view(cx, &rt, backend);
-        settle(cx, &rt);
-
-        commit_and_leave(cx, &rt, view);
-
-        assert_eq!(origin_writes(&mut writes), Vec::<String>::new());
-    }
-    #[gpui::test]
-    fn restart_is_offered_only_once_an_enabled_server_is_loaded_and_idle(cx: &mut TestAppContext) {
-        for (with_server, restarting, loading, enable_server, disabled, case) in [
-            (
-                true,
-                false,
-                false,
-                true,
-                false,
-                "an enabled, loaded, idle server",
-            ),
-            (true, true, false, true, true, "a restart already in flight"),
-            (
-                true,
-                false,
-                true,
-                true,
-                true,
-                "the settings are still loading",
-            ),
-            (
-                true,
-                false,
-                false,
-                false,
-                true,
-                "the server is switched off",
-            ),
-            (false, false, false, true, true, "there is no server handle"),
-        ] {
+        fn edited(cx: &mut TestAppContext) -> Outcome {
             let rt = runtime();
-            let (backend, _writes) = test_backend();
-            let server = with_server.then(|| stopped_handle(&rt, &backend));
-            let view = settings_view_with_server(cx, &rt, backend, server);
+            let (backend, mut writes) = test_backend();
+            backend.seed_raw(&ADDITIONAL_ORIGINS, "not json");
+            let view = settings_view(cx, &rt, Arc::clone(&backend));
+            settle(cx, &rt);
 
-            view.update(cx, |this, _| {
-                this.restarting = restarting;
-                this.loading = loading;
-                this.enable_server = enable_server;
-                assert_eq!(this.restart_disabled(), disabled, "{case}");
+            let flagged = view.read_with(cx, |this, _| this.additional_origins_unreadable);
+            view.update(cx, |this, cx| this.toggle_require_ws_token(cx));
+            settle(cx, &rt);
+            commit_and_leave(cx, &rt, view);
+            Outcome {
+                flagged,
+                written: std::iter::from_fn(|| writes.try_recv().ok()).collect(),
+                stored: backend.row(ADDITIONAL_ORIGINS.name()).map(|row| row.value),
+            }
+        }
+
+        #[gpui::test]
+        fn flag_unreadable_list(cx: &mut TestAppContext) {
+            assert!(edited(cx).flagged);
+        }
+
+        #[gpui::test]
+        fn lock_origin_edits(cx: &mut TestAppContext) {
+            let outcome = edited(cx);
+
+            assert_eq!(
+                (
+                    outcome.written_to(ADDITIONAL_ORIGINS.name()),
+                    outcome.stored
+                ),
+                (Vec::<String>::new(), Some("not json".to_owned()))
+            );
+        }
+
+        #[gpui::test]
+        fn other_toggles_still_save(cx: &mut TestAppContext) {
+            let outcome = edited(cx);
+
+            assert_eq!(
+                outcome.written_to(AUTH_REQUIRED_FOR_READS.name()),
+                vec!["false".to_owned()]
+            );
+        }
+    }
+
+    mod origins_unloaded {
+        use super::*;
+
+        #[rstest]
+        #[case::pending(crate::test_support::ReadFault::Held(Arc::new(
+            tokio::sync::Notify::new()
+        )))]
+        #[case::failed(crate::test_support::ReadFault::Fails)]
+        fn edit_writes_nothing(#[case] fault: crate::test_support::ReadFault) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (backend, mut writes) = test_backend();
+                backend.fault_reads(ADDITIONAL_ORIGINS.name(), fault);
+                let view = settings_view(cx, &rt, backend);
+                settle(cx, &rt);
+
+                commit_and_leave(cx, &rt, view);
+
+                assert_eq!(origin_writes(&mut writes), Vec::<String>::new());
             });
         }
     }
 
-    #[gpui::test]
-    fn a_change_during_an_in_flight_restart_queues_exactly_one_rerun(cx: &mut TestAppContext) {
+    mod restart_disabled {
+        use super::*;
+
+        #[rstest]
+        #[case::enabled_idle(true, false, false, true, false)]
+        #[case::restarting(true, true, false, true, true)]
+        #[case::loading(true, false, true, true, true)]
+        #[case::switched_off(true, false, false, false, true)]
+        #[case::no_server(false, false, false, true, true)]
+        fn offered_only_for_loaded_idle_enabled_server(
+            #[case] with_server: bool,
+            #[case] restarting: bool,
+            #[case] loading: bool,
+            #[case] enable_server: bool,
+            #[case] disabled: bool,
+        ) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (backend, _writes) = test_backend();
+                let server = with_server.then(|| stopped_handle(&rt, &backend));
+                let view = settings_view_with_server(cx, &rt, backend, server);
+
+                let shown = view.update(cx, |this, _| {
+                    this.restarting = restarting;
+                    this.loading = loading;
+                    this.enable_server = enable_server;
+                    this.restart_disabled()
+                });
+
+                assert_eq!(shown, disabled);
+            });
+        }
+    }
+
+    fn restart_rig(
+        cx: &mut TestAppContext,
+    ) -> (tokio::runtime::Runtime, Entity<SettingsWebSocketView>) {
         let rt = runtime();
         let (backend, _writes) = test_backend();
         let server = stopped_handle(&rt, &backend);
         let view = settings_view_with_server(cx, &rt, backend, Some(server));
-
-        view.update(cx, |this, cx| {
-            this.restart_server(cx);
-            assert!(this.restarting, "the first request goes out immediately");
-            assert!(!this.restart_queued);
-
-            this.restart_server(cx);
-            this.restart_server(cx);
-            assert!(
-                this.restart_queued,
-                "changes arriving mid-flight must queue a rerun",
-            );
-
-            this.finish_restart(Ok(()), cx);
-            assert!(this.restarting, "the queued rerun must go out");
-            assert!(
-                !this.restart_queued,
-                "two mid-flight changes must not book two reruns",
-            );
-
-            this.finish_restart(Ok(()), cx);
-            assert!(!this.restarting);
-        });
+        (rt, view)
     }
 
-    #[gpui::test]
-    fn a_failed_restart_never_leaves_a_rerun_stuck_in_the_queue(cx: &mut TestAppContext) {
-        for (changed_mid_flight, expect_rerun, case) in [
-            (
-                false,
-                false,
-                "nothing changed while the restart was in flight",
-            ),
-            (
-                true,
-                true,
-                "a change landed while the restart was in flight",
-            ),
-        ] {
-            let rt = runtime();
-            let (backend, _writes) = test_backend();
-            let server = stopped_handle(&rt, &backend);
-            let view = settings_view_with_server(cx, &rt, backend, Some(server));
+    fn restart_state(
+        view: &Entity<SettingsWebSocketView>,
+        cx: &mut TestAppContext,
+    ) -> (bool, bool) {
+        view.read_with(cx, |this, _| (this.restarting, this.restart_queued))
+    }
+
+    mod restart {
+        use super::*;
+
+        #[gpui::test]
+        fn first_request_goes_out_immediately(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
+
+            view.update(cx, |this, cx| this.restart_server(cx));
+
+            assert_eq!(restart_state(&view, cx), (true, false));
+        }
+
+        #[gpui::test]
+        fn mid_flight_changes_queue_rerun(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
 
             view.update(cx, |this, cx| {
                 this.restart_server(cx);
-                if changed_mid_flight {
-                    this.restart_server(cx);
-                }
-
-                this.finish_restart(Err(RepoFailure::operation(RESTART_FAILURE)), cx);
-
-                assert!(!this.restart_queued, "{case}");
-                assert_eq!(this.restarting, expect_rerun, "{case}");
+                this.restart_server(cx);
+                this.restart_server(cx);
             });
+
+            assert_eq!(restart_state(&view, cx), (true, true));
+        }
+
+        #[gpui::test]
+        fn queued_rerun_goes_out_once(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
+
+            view.update(cx, |this, cx| {
+                this.restart_server(cx);
+                this.restart_server(cx);
+                this.restart_server(cx);
+                this.finish_restart(Ok(()), cx);
+            });
+
+            assert_eq!(restart_state(&view, cx), (true, false));
+        }
+
+        #[gpui::test]
+        fn finished_rerun_leaves_restart_idle(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
+
+            view.update(cx, |this, cx| {
+                this.restart_server(cx);
+                this.restart_server(cx);
+                this.finish_restart(Ok(()), cx);
+                this.finish_restart(Ok(()), cx);
+            });
+
+            assert_eq!(restart_state(&view, cx), (false, false));
+        }
+    }
+
+    mod restart_failure {
+        use super::*;
+
+        #[gpui::test]
+        fn goes_idle_without_mid_flight_change(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
+
+            view.update(cx, |this, cx| {
+                this.restart_server(cx);
+                this.finish_restart(Err(RepoFailure::operation(RESTART_FAILURE)), cx);
+            });
+
+            assert_eq!(restart_state(&view, cx), (false, false));
+        }
+
+        #[gpui::test]
+        fn sends_queued_rerun_after_mid_flight_change(cx: &mut TestAppContext) {
+            let (_rt, view) = restart_rig(cx);
+
+            view.update(cx, |this, cx| {
+                this.restart_server(cx);
+                this.restart_server(cx);
+                this.finish_restart(Err(RepoFailure::operation(RESTART_FAILURE)), cx);
+            });
+
+            assert_eq!(restart_state(&view, cx), (true, false));
         }
     }
 
@@ -1005,279 +1055,342 @@ mod tests {
         )
     }
 
-    #[gpui::test]
-    fn a_failed_save_puts_the_edited_field_back_and_reports_the_error(cx: &mut TestAppContext) {
-        type Edit = fn(&mut SettingsWebSocketView, &mut Context<SettingsWebSocketView>);
-        let edits: [(&str, Edit); 7] = [
-            (ENABLED.name(), |this, cx| this.toggle_enable(cx)),
-            (AUTH_REQUIRED_FOR_READS.name(), |this, cx| {
-                this.toggle_require_ws_token(cx)
-            }),
-            (HTTP_OVERLAY_REQUIRE_TOKEN.name(), |this, cx| {
-                this.toggle_require_overlay_token(cx)
-            }),
-            (OVERLAY_CORS_ANY_ORIGIN.name(), |this, cx| {
-                this.toggle_cors(cx)
-            }),
-            (BIND_ADDRESS.name(), |this, cx| this.confirm_lan(cx)),
-            (PORT.name(), |this, cx| {
-                this.port_input
-                    .update(cx, |input, cx| input.set_content("9321", cx));
-                this.commit_port(cx);
-            }),
-            (ADDITIONAL_ORIGINS.name(), |this, cx| {
-                this.origins_input
-                    .update(cx, |input, cx| input.set_content(TYPED_ORIGIN, cx));
-                this.commit_origins(cx);
-            }),
-        ];
-        for (key, edit) in edits {
+    type Edit = fn(&mut SettingsWebSocketView, &mut Context<SettingsWebSocketView>);
+
+    fn toggle_enable(this: &mut SettingsWebSocketView, cx: &mut Context<SettingsWebSocketView>) {
+        this.toggle_enable(cx);
+    }
+
+    fn toggle_read_auth(this: &mut SettingsWebSocketView, cx: &mut Context<SettingsWebSocketView>) {
+        this.toggle_require_ws_token(cx);
+    }
+
+    fn toggle_overlay_token(
+        this: &mut SettingsWebSocketView,
+        cx: &mut Context<SettingsWebSocketView>,
+    ) {
+        this.toggle_require_overlay_token(cx);
+    }
+
+    fn toggle_cors(this: &mut SettingsWebSocketView, cx: &mut Context<SettingsWebSocketView>) {
+        this.toggle_cors(cx);
+    }
+
+    fn confirm_lan(this: &mut SettingsWebSocketView, cx: &mut Context<SettingsWebSocketView>) {
+        this.confirm_lan(cx);
+    }
+
+    fn commit_new_port(this: &mut SettingsWebSocketView, cx: &mut Context<SettingsWebSocketView>) {
+        this.port_input
+            .update(cx, |input, cx| input.set_content("9321", cx));
+        this.commit_port(cx);
+    }
+
+    fn commit_new_origins(
+        this: &mut SettingsWebSocketView,
+        cx: &mut Context<SettingsWebSocketView>,
+    ) {
+        this.origins_input
+            .update(cx, |input, cx| input.set_content(TYPED_ORIGIN, cx));
+        this.commit_origins(cx);
+    }
+
+    mod save_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::enabled(ENABLED.name(), toggle_enable as Edit)]
+        #[case::read_auth(AUTH_REQUIRED_FOR_READS.name(), toggle_read_auth as Edit)]
+        #[case::overlay_token(HTTP_OVERLAY_REQUIRE_TOKEN.name(), toggle_overlay_token as Edit)]
+        #[case::cors(OVERLAY_CORS_ANY_ORIGIN.name(), toggle_cors as Edit)]
+        #[case::bind_address(BIND_ADDRESS.name(), confirm_lan as Edit)]
+        #[case::port(PORT.name(), commit_new_port as Edit)]
+        #[case::origins(ADDITIONAL_ORIGINS.name(), commit_new_origins as Edit)]
+        fn restores_edited_field(#[case] key: &'static str, #[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let rt = runtime();
+                let (backend, _writes) = test_backend();
+                backend.fail_writes(key);
+                let view = settings_view(cx, &rt, backend);
+                settle(cx, &rt);
+                let before = view.read_with(cx, shown_fields);
+
+                view.update(cx, edit);
+                pump_until(&rt, || {
+                    cx.run_until_parked();
+                    view.read_with(cx, |this, _| matches!(this.save_state, SaveState::Error(_)))
+                });
+
+                assert_eq!(view.read_with(cx, shown_fields), before);
+            });
+        }
+    }
+
+    mod commit_port {
+        use super::*;
+
+        #[gpui::test]
+        fn unchanged_port_writes_nothing(cx: &mut TestAppContext) {
             let rt = runtime();
-            let (backend, _writes) = test_backend();
-            backend.fail_writes(key);
+            let (backend, mut writes) = test_backend();
             let view = settings_view(cx, &rt, backend);
             settle(cx, &rt);
-            let before = view.read_with(cx, shown_fields);
+            let shown = view.read_with(cx, |this, _| this.port.to_string());
 
-            view.update(cx, edit);
+            view.update(cx, |this, cx| {
+                this.port_input
+                    .update(cx, |input, cx| input.set_content(shown.clone(), cx));
+                this.commit_port(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!(
+                crate::test_support::writes_to(&mut writes, PORT.name()),
+                Vec::<String>::new()
+            );
+        }
+
+        #[gpui::test]
+        fn new_port_writes_once(cx: &mut TestAppContext) {
+            const NEXT_PORT: &str = "9321";
+            let rt = runtime();
+            let (backend, mut writes) = test_backend();
+            let view = settings_view(cx, &rt, backend);
+            settle(cx, &rt);
+
+            view.update(cx, |this, cx| {
+                this.port_input
+                    .update(cx, |input, cx| input.set_content(NEXT_PORT, cx));
+                this.commit_port(cx);
+            });
+            settle(cx, &rt);
+
+            assert_eq!(
+                crate::test_support::writes_to(&mut writes, PORT.name()),
+                [NEXT_PORT]
+            );
+        }
+    }
+
+    mod enable_start_failure {
+        use super::*;
+
+        fn enabled_on_taken_port(cx: &mut TestAppContext) -> (bool, Option<String>) {
+            let rt = runtime();
+            let squatter = rt
+                .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+                .expect("squatter bind");
+            let port = squatter.local_addr().expect("squatter addr").port();
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&ENABLED, "false");
+            backend.seed_raw(&BIND_ADDRESS, "127.0.0.1");
+            backend.seed_raw(&PORT, &port.to_string());
+            let server = stopped_handle(&rt, &backend);
+            let view = settings_view_with_server(cx, &rt, Arc::clone(&backend), Some(server));
+            settle(cx, &rt);
+
+            view.update(cx, |this, cx| this.toggle_enable(cx));
             pump_until(&rt, || {
                 cx.run_until_parked();
                 view.read_with(cx, |this, _| matches!(this.save_state, SaveState::Error(_)))
             });
 
-            assert_eq!(view.read_with(cx, shown_fields), before, "{key}");
+            let shown = view.read_with(cx, |this, _| this.enable_server);
+            drop(squatter);
+            (shown, backend.row(ENABLED.name()).map(|row| row.value))
+        }
+
+        #[gpui::test]
+        fn keeps_shown_switch_on(cx: &mut TestAppContext) {
+            assert!(enabled_on_taken_port(cx).0);
+        }
+
+        #[gpui::test]
+        fn keeps_saved_switch_on(cx: &mut TestAppContext) {
+            assert_eq!(enabled_on_taken_port(cx).1, Some("true".to_owned()));
         }
     }
 
-    #[gpui::test]
-    fn committing_an_unchanged_port_writes_nothing(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        let view = settings_view(cx, &rt, backend);
-        settle(cx, &rt);
-        let shown = view.read_with(cx, |this, _| this.port.to_string());
+    mod overlay_token_requirement {
+        use super::*;
 
-        view.update(cx, |this, cx| {
-            this.port_input
-                .update(cx, |input, cx| input.set_content(shown.clone(), cx));
-            this.commit_port(cx);
-        });
-        settle(cx, &rt);
+        #[gpui::test]
+        fn switch_off_persists(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (backend, mut writes) = test_backend();
+            let server = stopped_handle(&rt, &backend);
+            let view = settings_view_with_server(cx, &rt, backend, Some(server));
+            settle(cx, &rt);
+            while writes.try_recv().is_ok() {}
 
-        assert_eq!(
-            crate::test_support::writes_to(&mut writes, PORT.name()),
-            Vec::<String>::new()
-        );
+            view.update(cx, |this, cx| this.toggle_require_overlay_token(cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                crate::test_support::writes_to(&mut writes, HTTP_OVERLAY_REQUIRE_TOKEN.name()),
+                vec!["false".to_owned()]
+            );
+        }
+
+        #[gpui::test]
+        fn switch_off_reaches_running_server(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let overlay_root = tempfile::tempdir().expect("tempdir");
+            let (backend, _writes) = test_backend();
+            let server =
+                running_server_serving_one_overlay_page(&rt, &backend, overlay_root.path());
+            let refused_before = overlay_page_status(&rt, &server);
+            let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
+            settle(cx, &rt);
+
+            view.update(cx, |this, cx| this.toggle_require_overlay_token(cx));
+            settle(cx, &rt);
+
+            assert_eq!(
+                (refused_before, overlay_page_status(&rt, &server)),
+                (PAGE_REFUSED.to_owned(), PAGE_SERVED.to_owned())
+            );
+            rt.block_on(server.stop()).expect("server stops");
+        }
     }
 
-    #[gpui::test]
-    fn committing_a_new_port_writes_it_once(cx: &mut TestAppContext) {
-        const NEXT_PORT: &str = "9321";
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        let view = settings_view(cx, &rt, backend);
-        settle(cx, &rt);
+    mod read_auth {
+        use super::*;
 
-        view.update(cx, |this, cx| {
-            this.port_input
-                .update(cx, |input, cx| input.set_content(NEXT_PORT, cx));
-            this.commit_port(cx);
-        });
-        settle(cx, &rt);
+        fn toggled_with_server(cx: &mut TestAppContext) -> (bool, ServerHandle, Vec<String>) {
+            let rt = runtime();
+            let (backend, mut writes) = test_backend();
+            let server = stopped_handle(&rt, &backend);
+            let before = server.reads_require_auth();
+            let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
+            settle(cx, &rt);
+            while writes.try_recv().is_ok() {}
 
-        assert_eq!(
-            crate::test_support::writes_to(&mut writes, PORT.name()),
-            [NEXT_PORT]
-        );
+            view.update(cx, |this, cx| this.toggle_require_ws_token(cx));
+            settle(cx, &rt);
+            let written =
+                crate::test_support::writes_to(&mut writes, AUTH_REQUIRED_FOR_READS.name());
+            (before, server, written)
+        }
+
+        #[gpui::test]
+        fn toggle_persists(cx: &mut TestAppContext) {
+            assert_eq!(toggled_with_server(cx).2, vec!["false".to_owned()]);
+        }
+
+        #[gpui::test]
+        fn toggle_flips_live_policy(cx: &mut TestAppContext) {
+            let (before, server, _) = toggled_with_server(cx);
+
+            assert_eq!((before, server.reads_require_auth()), (true, false));
+        }
     }
 
-    #[gpui::test]
-    fn enabling_keeps_the_saved_switch_on_and_reports_a_server_that_cannot_start(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let squatter = rt
-            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
-            .expect("squatter bind");
-        let port = squatter.local_addr().expect("squatter addr").port();
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&ENABLED, "false");
-        backend.seed_raw(&BIND_ADDRESS, "127.0.0.1");
-        backend.seed_raw(&PORT, &port.to_string());
-        let server = stopped_handle(&rt, &backend);
-        let view = settings_view_with_server(cx, &rt, Arc::clone(&backend), Some(server));
-        settle(cx, &rt);
+    mod regenerate {
+        use super::*;
 
-        view.update(cx, |this, cx| this.toggle_enable(cx));
-        pump_until(&rt, || {
-            cx.run_until_parked();
-            view.read_with(cx, |this, _| matches!(this.save_state, SaveState::Error(_)))
-        });
+        fn confirmed_with_root(
+            cx: &mut TestAppContext,
+            overlay_root: &std::path::Path,
+        ) -> (ServerHandle, Secret, Entity<SettingsWebSocketView>) {
+            let rt = runtime();
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&SERVER_OVERLAY_ROOT, &overlay_root.to_string_lossy());
+            let server = stopped_handle(&rt, &backend);
+            let before = server.overlay_token();
+            cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+            let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
+            settle(cx, &rt);
 
-        assert_eq!(
-            (
-                view.read_with(cx, |this, _| this.enable_server),
-                backend.row(ENABLED.name()).map(|row| row.value),
-            ),
-            (true, Some("true".to_owned()))
-        );
-        drop(squatter);
-    }
+            view.update(cx, |this, cx| {
+                this.request_overlay_token_regenerate(cx);
+                this.confirm_overlay_token_regenerate(cx);
+            });
+            settle_until(cx, &rt, |cx| {
+                view.read_with(cx, |this, _| !this.overlay_token_regenerating)
+            });
+            (server, before, view)
+        }
 
-    #[gpui::test]
-    fn switching_off_the_overlay_token_requirement_persists_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        let server = stopped_handle(&rt, &backend);
-        let view = settings_view_with_server(cx, &rt, backend, Some(server));
-        settle(cx, &rt);
-        while writes.try_recv().is_ok() {}
+        #[gpui::test]
+        fn request_waits_for_confirmation(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (backend, _writes) = test_backend();
+            let server = stopped_handle(&rt, &backend);
+            let view = settings_view_with_server(cx, &rt, backend, Some(server));
 
-        view.update(cx, |this, cx| this.toggle_require_overlay_token(cx));
-        settle(cx, &rt);
+            view.update(cx, |this, cx| this.request_overlay_token_regenerate(cx));
 
-        assert_eq!(
-            crate::test_support::writes_to(&mut writes, HTTP_OVERLAY_REQUIRE_TOKEN.name()),
-            vec!["false".to_owned()]
-        );
-    }
+            assert!(view.read_with(cx, |this, _| this.overlay_token_confirm_open));
+        }
 
-    #[gpui::test]
-    fn switching_off_the_overlay_token_requirement_opens_the_running_gate(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let overlay_root = tempfile::tempdir().expect("tempdir");
-        let (backend, _writes) = test_backend();
-        let server = running_server_serving_one_overlay_page(&rt, &backend, overlay_root.path());
-        let refused_before = overlay_page_status(&rt, &server);
-        let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
-        settle(cx, &rt);
+        #[gpui::test]
+        fn cancel_keeps_token(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (backend, _writes) = test_backend();
+            let server = stopped_handle(&rt, &backend);
+            let before = server.overlay_token();
+            let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
 
-        view.update(cx, |this, cx| this.toggle_require_overlay_token(cx));
-        settle(cx, &rt);
+            view.update(cx, |this, cx| {
+                this.request_overlay_token_regenerate(cx);
+                this.cancel_overlay_token_regenerate(cx);
+            });
+            settle(cx, &rt);
 
-        assert_eq!(
-            (refused_before, overlay_page_status(&rt, &server)),
-            (PAGE_REFUSED.to_owned(), PAGE_SERVED.to_owned())
-        );
-        rt.block_on(server.stop()).expect("server stops");
-    }
+            assert_eq!(
+                (
+                    view.read_with(cx, |this, _| this.overlay_token_confirm_open),
+                    server.overlay_token()
+                ),
+                (false, before)
+            );
+        }
 
-    #[gpui::test]
-    fn toggling_the_read_auth_requirement_with_a_server_persists_it_and_flips_the_live_policy(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let (backend, mut writes) = test_backend();
-        let server = stopped_handle(&rt, &backend);
-        let before = server.reads_require_auth();
-        let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
-        settle(cx, &rt);
-        while writes.try_recv().is_ok() {}
+        #[gpui::test]
+        fn unavailable_without_server(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (backend, _writes) = test_backend();
+            let view = settings_view(cx, &rt, backend);
 
-        view.update(cx, |this, cx| this.toggle_require_ws_token(cx));
-        settle(cx, &rt);
+            view.update(cx, |this, cx| this.request_overlay_token_regenerate(cx));
 
-        assert_eq!(
-            (
-                before,
-                server.reads_require_auth(),
-                crate::test_support::writes_to(&mut writes, AUTH_REQUIRED_FOR_READS.name()),
-            ),
-            (true, false, vec!["false".to_owned()])
-        );
-    }
+            assert!(!view.read_with(cx, |this, _| this.overlay_token_confirm_open));
+        }
 
-    #[gpui::test]
-    fn regenerate_waits_for_confirmation_and_cancel_keeps_the_token(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, _writes) = test_backend();
-        let server = stopped_handle(&rt, &backend);
-        let before = server.overlay_token();
-        let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
+        #[gpui::test]
+        fn confirm_rotates_live_token(cx: &mut TestAppContext) {
+            let overlay_root = tempfile::tempdir().expect("tempdir");
 
-        view.update(cx, |this, cx| this.request_overlay_token_regenerate(cx));
-        assert!(view.read_with(cx, |this, _| this.overlay_token_confirm_open));
-        view.update(cx, |this, cx| this.cancel_overlay_token_regenerate(cx));
-        settle(cx, &rt);
+            let (server, before, _view) = confirmed_with_root(cx, overlay_root.path());
 
-        assert!(!view.read_with(cx, |this, _| this.overlay_token_confirm_open));
-        assert_eq!(server.overlay_token(), before);
-    }
+            assert_ne!(server.overlay_token(), before);
+        }
 
-    #[gpui::test]
-    fn regenerate_is_not_offered_without_a_server(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (backend, _writes) = test_backend();
-        let view = settings_view(cx, &rt, backend);
+        #[gpui::test]
+        fn confirm_shows_rotated_token(cx: &mut TestAppContext) {
+            let overlay_root = tempfile::tempdir().expect("tempdir");
 
-        view.update(cx, |this, cx| this.request_overlay_token_regenerate(cx));
+            let (server, _before, view) = confirmed_with_root(cx, overlay_root.path());
 
-        assert!(!view.read_with(cx, |this, _| this.overlay_token_confirm_open));
-    }
+            assert_eq!(
+                view.read_with(cx, |this, _| this.overlay_token.clone()),
+                Some(server.overlay_token())
+            );
+        }
 
-    #[gpui::test]
-    fn a_confirmed_regenerate_rotates_the_live_token_and_shows_the_new_one(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let overlay_root = tempfile::tempdir().expect("tempdir");
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&SERVER_OVERLAY_ROOT, &overlay_root.path().to_string_lossy());
-        let server = stopped_handle(&rt, &backend);
-        let before = server.overlay_token();
-        let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
-        settle(cx, &rt);
+        #[gpui::test]
+        fn shows_live_token_when_page_rewrite_fails(cx: &mut TestAppContext) {
+            let scratch = tempfile::tempdir().expect("tempdir");
+            let not_a_directory = scratch.path().join("overlays-file");
+            std::fs::write(&not_a_directory, b"x").expect("write file");
 
-        view.update(cx, |this, cx| {
-            this.request_overlay_token_regenerate(cx);
-            this.confirm_overlay_token_regenerate(cx);
-        });
-        settle_until(cx, &rt, |cx| {
-            view.read_with(cx, |this, _| !this.overlay_token_regenerating)
-        });
+            let (server, _before, view) = confirmed_with_root(cx, &not_a_directory);
 
-        let after = server.overlay_token();
-        assert_ne!(
-            after, before,
-            "the confirmed regenerate never rotated the token"
-        );
-        assert_eq!(
-            view.read_with(cx, |this, _| this.overlay_token.clone()),
-            Some(after),
-            "the pane still shows the retired token"
-        );
-    }
-
-    #[gpui::test]
-    fn a_regenerate_whose_pages_fail_to_rewrite_still_shows_the_live_token(
-        cx: &mut TestAppContext,
-    ) {
-        let rt = runtime();
-        let scratch = tempfile::tempdir().expect("tempdir");
-        let not_a_directory = scratch.path().join("overlays-file");
-        std::fs::write(&not_a_directory, b"x").expect("write file");
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&SERVER_OVERLAY_ROOT, &not_a_directory.to_string_lossy());
-        let server = stopped_handle(&rt, &backend);
-        let before = server.overlay_token();
-        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-        let view = settings_view_with_server(cx, &rt, backend, Some(server.clone()));
-        settle(cx, &rt);
-
-        view.update(cx, |this, cx| {
-            this.request_overlay_token_regenerate(cx);
-            this.confirm_overlay_token_regenerate(cx);
-        });
-        settle_until(cx, &rt, |cx| {
-            view.read_with(cx, |this, _| !this.overlay_token_regenerating)
-        });
-
-        let live = server.overlay_token();
-        assert_ne!(live, before);
-        assert_eq!(
-            view.read_with(cx, |this, _| this.overlay_token.clone()),
-            Some(live),
-            "the pane offers a token the server already refuses"
-        );
+            assert_eq!(
+                view.read_with(cx, |this, _| this.overlay_token.clone()),
+                Some(server.overlay_token())
+            );
+        }
     }
 }

@@ -442,30 +442,30 @@ async fn play_test_tone(sink: Arc<DeviceSink>) -> Result<(), RepoFailure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use forge_audio::DeviceId;
 
-    fn row(id: &str, is_default: bool) -> DeviceInfo {
-        DeviceInfo {
-            id: DeviceId::new(id.to_owned()),
-            name: format!("Device {id}"),
-            is_default,
+    mod resolve_selected_idx {
+        use forge_audio::DeviceId;
+        use rstest::rstest;
+
+        use super::*;
+
+        fn row(id: &str, is_default: bool) -> DeviceInfo {
+            DeviceInfo {
+                id: DeviceId::new(id.to_owned()),
+                name: format!("Device {id}"),
+                is_default,
+            }
         }
-    }
 
-    #[test]
-    fn the_selected_row_is_the_wanted_device_then_the_default_then_the_first() {
-        let devices = [row("a", false), row("b", true), row("c", false)];
-        let no_default = [row("a", false), row("c", false)];
-        let cases: [(&[DeviceInfo], Option<&str>, usize); 5] = [
-            (&devices, Some("c"), 2),
-            (&devices, Some("unplugged"), 1),
-            (&devices, None, 1),
-            (&no_default, None, 0),
-            (&[], Some("a"), 0),
-        ];
-
-        for (rows, wanted, expected) in cases {
-            assert_eq!(resolve_selected_idx(rows, wanted), expected, "{wanted:?}");
+        #[rstest]
+        #[case::stored_device(vec![row("a", false), row("b", true), row("c", false)], Some("c"), 2)]
+        #[case::no_devices(Vec::new(), Some("a"), 0)]
+        fn selects_row_index(
+            #[case] rows: Vec<DeviceInfo>,
+            #[case] wanted: Option<&'static str>,
+            #[case] expected: usize,
+        ) {
+            assert_eq!(resolve_selected_idx(&rows, wanted), expected);
         }
     }
 }

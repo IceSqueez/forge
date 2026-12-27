@@ -10,8 +10,8 @@ pub(crate) use forge_host::test_support::{
     stopped_handle, test_backend, within_hang_guard, writes_to,
 };
 pub(crate) use forge_ui_base::test_support::{
-    FORMAT_ISOLATES, error_toasts, install_presentation, quiet_bus, settle_paused_runtime_work,
-    settle_runtime_work, settle_until,
+    FORMAT_ISOLATES, error_toasts, in_test_app, install_presentation, quiet_bus,
+    settle_paused_runtime_work, settle_runtime_work, settle_until,
 };
 
 use crate::locale_fragment;

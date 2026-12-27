@@ -669,10 +669,12 @@ mod tests {
     use gpui::{Modifiers, TestAppContext};
     use tokio::sync::mpsc::UnboundedReceiver;
 
+    use rstest::rstest;
+
     use super::*;
     use crate::test_support::{
         ReadFault, SETTINGS_READ_FAILED, SETTINGS_WRITE_FAILED, SettingWrite, TestBackend,
-        install_presentation, runtime, test_backend, writes_to,
+        in_test_app, install_presentation, runtime, test_backend, writes_to,
     };
     use forge_binding_capture::KEYBOARD_SHORTCUTS as SHORTCUTS_SETTING;
 
@@ -767,44 +769,119 @@ mod tests {
 
     type Edit = fn(&mut SettingsShortcutsView, &mut Context<SettingsShortcutsView>);
 
-    fn edit_paths() -> [(&'static str, Edit); 5] {
-        [
-            ("rebind by capture", |v, cx| {
-                v.start_rebind(HOME, cx);
-                v.on_capture_keystroke(ctrl("9"), cx);
-            }),
-            ("a keystroke for an already armed capture", |v, cx| {
-                v.rebinding = Some(HOME);
-                v.on_capture_keystroke(ctrl("9"), cx);
-            }),
-            ("steal a taken chord", |v, cx| {
-                v.conflict = Some(ShortcutConflict {
-                    target_id: HOME,
-                    owner_id: CHAT,
-                    chord: CHAT_DEFAULT.to_owned(),
-                });
-                v.conflict_steal(cx);
-            }),
-            ("reset one shortcut", |v, cx| v.reset_entry(CHAT, cx)),
-            ("reset every shortcut", |v, cx| v.reset_all(cx)),
-        ]
+    fn rebind_by_capture(v: &mut SettingsShortcutsView, cx: &mut Context<SettingsShortcutsView>) {
+        v.start_rebind(HOME, cx);
+        v.on_capture_keystroke(ctrl("9"), cx);
     }
 
-    #[gpui::test]
-    fn no_edit_after_a_failed_load_writes_over_the_stored_shortcuts(cx: &mut TestAppContext) {
-        let unreachable = crate::test_support::shown_in_english(StorageError::Connection {
-            reason: SETTINGS_READ_FAILED.to_owned(),
+    fn keystroke_for_armed_capture(
+        v: &mut SettingsShortcutsView,
+        cx: &mut Context<SettingsShortcutsView>,
+    ) {
+        v.rebinding = Some(HOME);
+        v.on_capture_keystroke(ctrl("9"), cx);
+    }
+
+    fn steal_taken_chord(v: &mut SettingsShortcutsView, cx: &mut Context<SettingsShortcutsView>) {
+        v.conflict = Some(ShortcutConflict {
+            target_id: HOME,
+            owner_id: CHAT,
+            chord: CHAT_DEFAULT.to_owned(),
         });
-        let undecodable = crate::test_support::shown_in_english(StorageError::UndecodableSetting {
-            key: KEYBOARD_SHORTCUTS.to_owned(),
+        v.conflict_steal(cx);
+    }
+
+    fn reset_one(v: &mut SettingsShortcutsView, cx: &mut Context<SettingsShortcutsView>) {
+        v.reset_entry(CHAT, cx);
+    }
+
+    fn reset_every(v: &mut SettingsShortcutsView, cx: &mut Context<SettingsShortcutsView>) {
+        v.reset_all(cx);
+    }
+
+    fn rebound_home(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+        view.update(cx, rebind_by_capture);
+        harness.settle(cx);
+        (harness, view)
+    }
+
+    fn captured_plain(
+        cx: &mut TestAppContext,
+        key: &str,
+    ) -> (Harness, Entity<SettingsShortcutsView>) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+        let keystroke = Keystroke {
+            modifiers: Modifiers::default(),
+            key: key.to_owned(),
+            key_char: None,
+        };
+        view.update(cx, |v, cx| {
+            v.start_rebind(HOME, cx);
+            v.on_capture_keystroke(keystroke, cx);
         });
-        for (fault, stored, failing_read, reason) in [
-            ("unreachable store", STORED, true, unreachable),
-            ("undecodable value", "not json", false, undecodable),
-        ] {
-            for (case, edit) in edit_paths() {
+        harness.settle(cx);
+        (harness, view)
+    }
+
+    fn taken_chord(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+        let harness = Harness::new("{}");
+        let view = harness.open(cx);
+        view.update(cx, |v, cx| {
+            v.start_rebind(HOME, cx);
+            v.on_capture_keystroke(primary("2"), cx);
+        });
+        harness.settle(cx);
+        (harness, view)
+    }
+
+    fn stolen_chord(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+        let (harness, view) = taken_chord(cx);
+        view.update(cx, |v, cx| v.conflict_steal(cx));
+        harness.settle(cx);
+        (harness, view)
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum LoadFault {
+        Unreachable,
+        Undecodable,
+    }
+
+    mod load_failed {
+        use super::*;
+
+        #[rstest]
+        fn edit_writes_nothing(
+            #[values(LoadFault::Unreachable, LoadFault::Undecodable)] fault: LoadFault,
+            #[values(
+                rebind_by_capture as Edit,
+                keystroke_for_armed_capture as Edit,
+                steal_taken_chord as Edit,
+                reset_one as Edit,
+                reset_every as Edit
+            )]
+            edit: Edit,
+        ) {
+            let (stored, reason) = match fault {
+                LoadFault::Unreachable => (
+                    STORED,
+                    crate::test_support::shown_in_english(StorageError::Connection {
+                        reason: SETTINGS_READ_FAILED.to_owned(),
+                    }),
+                ),
+                LoadFault::Undecodable => (
+                    "not json",
+                    crate::test_support::shown_in_english(StorageError::UndecodableSetting {
+                        key: KEYBOARD_SHORTCUTS.to_owned(),
+                    }),
+                ),
+            };
+            in_test_app(move |cx| {
                 let mut harness = Harness::new(stored);
-                if failing_read {
+                if matches!(fault, LoadFault::Unreachable) {
                     harness
                         .backend
                         .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Fails);
@@ -817,18 +894,19 @@ mod tests {
                 let failure = view.read_with(cx, |v, _| v.overrides.failure());
                 assert_eq!(
                     (harness.shortcut_writes(), failure),
-                    (Vec::<String>::new(), Some(reason.clone())),
-                    "{fault}: {case}"
+                    (Vec::<String>::new(), Some(reason))
                 );
-            }
+            });
         }
     }
 
-    #[gpui::test]
-    fn no_edit_while_the_load_is_pending_writes_and_the_load_still_lands_intact(
-        cx: &mut TestAppContext,
-    ) {
-        for (case, edit) in edit_paths() {
+    mod load_pending {
+        use super::*;
+
+        fn edited_while_pending(
+            cx: &mut TestAppContext,
+            edit: Edit,
+        ) -> (Harness, Entity<SettingsShortcutsView>, Vec<String>) {
             let mut harness = Harness::new(STORED);
             let gate = Arc::new(tokio::sync::Notify::new());
             harness
@@ -842,213 +920,295 @@ mod tests {
             harness.backend.heal_reads(KEYBOARD_SHORTCUTS);
             gate.notify_one();
             harness.settle(cx);
+            (harness, view, writes_while_pending)
+        }
+
+        #[rstest]
+        #[case::rebind_by_capture(rebind_by_capture)]
+        #[case::keystroke_for_armed_capture(keystroke_for_armed_capture)]
+        #[case::steal_taken_chord(steal_taken_chord)]
+        #[case::reset_one(reset_one)]
+        #[case::reset_every(reset_every)]
+        fn edit_writes_nothing(#[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let (_harness, _view, writes_while_pending) = edited_while_pending(cx, edit);
+
+                assert_eq!(writes_while_pending, Vec::<String>::new());
+            });
+        }
+
+        #[rstest]
+        #[case::rebind_by_capture(rebind_by_capture)]
+        #[case::keystroke_for_armed_capture(keystroke_for_armed_capture)]
+        #[case::steal_taken_chord(steal_taken_chord)]
+        #[case::reset_one(reset_one)]
+        #[case::reset_every(reset_every)]
+        fn load_lands_intact_after_edit(#[case] edit: Edit) {
+            in_test_app(move |cx| {
+                let (_harness, view, _) = edited_while_pending(cx, edit);
+
+                assert_eq!(shown_chord(&view, CHAT, cx).as_deref(), Some("ctrl-8"));
+            });
+        }
+    }
+
+    mod retry_load {
+        use super::*;
+
+        fn retried(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+            let harness = Harness::new(STORED);
+            harness
+                .backend
+                .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Fails);
+            let view = harness.open(cx);
+            harness.backend.heal_reads(KEYBOARD_SHORTCUTS);
+
+            view.update(cx, |v, cx| v.retry_load(cx));
+            harness.settle(cx);
+            (harness, view)
+        }
+
+        #[gpui::test]
+        fn restores_stored_shortcuts(cx: &mut TestAppContext) {
+            let (_harness, view) = retried(cx);
+
+            assert_eq!(shown_chord(&view, CHAT, cx).as_deref(), Some("ctrl-8"));
+        }
+
+        #[gpui::test]
+        fn rebind_keeps_other_overrides(cx: &mut TestAppContext) {
+            let (mut harness, view) = retried(cx);
+
+            view.update(cx, rebind_by_capture);
+            harness.settle(cx);
+
+            let written: Vec<(Option<String>, Option<String>)> = harness
+                .shortcut_writes()
+                .iter()
+                .map(|raw| {
+                    let restored =
+                        crate::test_support::stored_shortcut_overrides(Some(raw)).unwrap();
+                    let chord_of = |id| restored.resolved_chord_of(shortcut_entry(id).unwrap());
+                    (chord_of(HOME), chord_of(CHAT))
+                })
+                .collect();
+            assert_eq!(
+                written,
+                vec![(Some("ctrl-9".to_owned()), Some("ctrl-8".to_owned()))]
+            );
+        }
+    }
+
+    mod write_failure {
+        use super::*;
+
+        fn failed_rebind(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+            let harness = Harness::new(STORED);
+            harness.backend.fail_writes(KEYBOARD_SHORTCUTS);
+            let view = harness.open(cx);
+
+            view.update(cx, rebind_by_capture);
+            harness.settle(cx);
+            (harness, view)
+        }
+
+        #[gpui::test]
+        fn shows_save_error(cx: &mut TestAppContext) {
+            let read_only = crate::test_support::shown_in_english(StorageError::Connection {
+                reason: SETTINGS_WRITE_FAILED.to_owned(),
+            });
+            let (_harness, view) = failed_rebind(cx);
 
             assert_eq!(
-                (writes_while_pending, shown_chord(&view, CHAT, cx)),
-                (Vec::<String>::new(), Some("ctrl-8".to_owned())),
-                "{case}"
+                view.read_with(cx, |v, _| v.save_error.clone()),
+                Some(read_only)
+            );
+        }
+
+        #[gpui::test]
+        fn rolls_back_chord(cx: &mut TestAppContext) {
+            let (_harness, view) = failed_rebind(cx);
+
+            assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some(HOME_DEFAULT));
+        }
+    }
+
+    mod capture {
+        use super::*;
+
+        #[gpui::test]
+        fn binds_free_chord(cx: &mut TestAppContext) {
+            let (_harness, view) = rebound_home(cx);
+
+            assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some("ctrl-9"));
+        }
+
+        #[gpui::test]
+        fn persists_free_chord_once(cx: &mut TestAppContext) {
+            let (mut harness, _view) = rebound_home(cx);
+
+            let writes = harness.shortcut_writes();
+
+            assert_eq!(writes.len(), 1);
+            assert!(writes[0].contains("ctrl-9"), "{writes:?}");
+        }
+
+        #[gpui::test]
+        fn escape_ends_capture(cx: &mut TestAppContext) {
+            let (_harness, view) = captured_plain(cx, forge_components::ESCAPE_KEY);
+
+            assert_eq!(view.read_with(cx, |v, _| v.rebinding), None);
+        }
+
+        #[gpui::test]
+        fn escape_keeps_chord_unwritten(cx: &mut TestAppContext) {
+            let (mut harness, view) = captured_plain(cx, forge_components::ESCAPE_KEY);
+
+            assert_eq!(
+                (
+                    shown_chord(&view, HOME, cx),
+                    harness.shortcut_writes().is_empty()
+                ),
+                (Some(HOME_DEFAULT.to_owned()), true)
+            );
+        }
+
+        #[gpui::test]
+        fn bare_key_shows_error(cx: &mut TestAppContext) {
+            let (_harness, view) = captured_plain(cx, "9");
+
+            assert!(view.read_with(cx, |v, _| v.rebind_error.is_some()));
+        }
+
+        #[gpui::test]
+        fn bare_key_ends_capture(cx: &mut TestAppContext) {
+            let (_harness, view) = captured_plain(cx, "9");
+
+            assert_eq!(view.read_with(cx, |v, _| v.rebinding), None);
+        }
+
+        #[gpui::test]
+        fn bare_key_keeps_chord_unwritten(cx: &mut TestAppContext) {
+            let (mut harness, view) = captured_plain(cx, "9");
+
+            assert_eq!(
+                (
+                    shown_chord(&view, HOME, cx),
+                    harness.shortcut_writes().is_empty()
+                ),
+                (Some(HOME_DEFAULT.to_owned()), true)
             );
         }
     }
 
-    #[gpui::test]
-    fn retry_after_a_failed_load_restores_the_stored_shortcuts_and_a_rebind_keeps_them(
-        cx: &mut TestAppContext,
-    ) {
-        let mut harness = Harness::new(STORED);
-        harness
-            .backend
-            .fault_reads(KEYBOARD_SHORTCUTS, ReadFault::Fails);
-        let view = harness.open(cx);
-        harness.backend.heal_reads(KEYBOARD_SHORTCUTS);
+    mod conflict {
+        use super::*;
 
-        view.update(cx, |v, cx| v.retry_load(cx));
-        harness.settle(cx);
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(ctrl("9"), cx);
-        });
-        harness.settle(cx);
+        #[gpui::test]
+        fn taken_chord_names_target_and_owner(cx: &mut TestAppContext) {
+            let (_harness, view) = taken_chord(cx);
 
-        let written: Vec<(Option<String>, Option<String>)> = harness
-            .shortcut_writes()
-            .iter()
-            .map(|raw| {
-                let restored = crate::test_support::stored_shortcut_overrides(Some(raw)).unwrap();
-                let chord_of = |id| restored.resolved_chord_of(shortcut_entry(id).unwrap());
-                (chord_of(HOME), chord_of(CHAT))
-            })
-            .collect();
-        assert_eq!(
-            written,
-            vec![(Some("ctrl-9".to_owned()), Some("ctrl-8".to_owned()))]
-        );
-    }
-
-    #[gpui::test]
-    fn a_failed_write_reports_the_error_and_rolls_back_to_the_stored_shortcuts(
-        cx: &mut TestAppContext,
-    ) {
-        let read_only = crate::test_support::shown_in_english(StorageError::Connection {
-            reason: SETTINGS_WRITE_FAILED.to_owned(),
-        });
-        let harness = Harness::new(STORED);
-        harness.backend.fail_writes(KEYBOARD_SHORTCUTS);
-        let view = harness.open(cx);
-
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(ctrl("9"), cx);
-        });
-        harness.settle(cx);
-
-        let save_error = view.read_with(cx, |v, _| v.save_error.clone());
-        assert_eq!(
-            (save_error, shown_chord(&view, HOME, cx)),
-            (Some(read_only), Some(HOME_DEFAULT.to_owned()))
-        );
-    }
-
-    #[gpui::test]
-    fn a_free_chord_binds_and_persists_once(cx: &mut TestAppContext) {
-        let mut harness = Harness::new("{}");
-        let view = harness.open(cx);
-
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(ctrl("9"), cx);
-        });
-        harness.settle(cx);
-
-        assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some("ctrl-9"));
-        let writes = harness.shortcut_writes();
-        assert_eq!(writes.len(), 1);
-        assert!(writes[0].contains("ctrl-9"), "{writes:?}");
-    }
-
-    #[gpui::test]
-    fn escape_ends_the_capture_and_changes_nothing(cx: &mut TestAppContext) {
-        let mut harness = Harness::new("{}");
-        let view = harness.open(cx);
-
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(
-                Keystroke {
-                    modifiers: Modifiers::default(),
-                    key: forge_components::ESCAPE_KEY.to_owned(),
-                    key_char: None,
-                },
-                cx,
-            );
-        });
-        harness.settle(cx);
-
-        assert_eq!(view.read_with(cx, |v, _| v.rebinding), None);
-        assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some(HOME_DEFAULT));
-        assert!(harness.shortcut_writes().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_bare_key_is_refused_with_an_error_and_ends_the_capture(cx: &mut TestAppContext) {
-        let mut harness = Harness::new("{}");
-        let view = harness.open(cx);
-
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(
-                Keystroke {
-                    modifiers: Modifiers::default(),
-                    key: "9".to_owned(),
-                    key_char: None,
-                },
-                cx,
-            );
-        });
-        harness.settle(cx);
-
-        view.read_with(cx, |v, _| {
-            assert!(v.rebind_error.is_some());
-            assert_eq!(v.rebinding, None);
-        });
-        assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some(HOME_DEFAULT));
-        assert!(harness.shortcut_writes().is_empty());
-    }
-
-    #[gpui::test]
-    fn a_taken_chord_asks_first_and_writes_nothing_until_the_steal(cx: &mut TestAppContext) {
-        let mut harness = Harness::new("{}");
-        let view = harness.open(cx);
-
-        view.update(cx, |v, cx| {
-            v.start_rebind(HOME, cx);
-            v.on_capture_keystroke(primary("2"), cx);
-        });
-        harness.settle(cx);
-
-        let (target, owner) = view.read_with(cx, |v, _| {
-            let conflict = v.conflict.as_ref().expect("a conflict");
-            (conflict.target_id, conflict.owner_id)
-        });
-        assert_eq!((target, owner), (HOME, CHAT));
-        assert!(harness.shortcut_writes().is_empty());
-
-        view.update(cx, |v, cx| v.conflict_steal(cx));
-        harness.settle(cx);
-
-        assert_eq!(shown_chord(&view, HOME, cx).as_deref(), Some(CHAT_DEFAULT));
-        assert_eq!(shown_chord(&view, CHAT, cx), None);
-        assert!(view.read_with(cx, |v, _| v.conflict.is_none()));
-        assert_eq!(harness.shortcut_writes().len(), 1);
-    }
-
-    #[gpui::test]
-    fn resetting_everything_restores_the_defaults_and_persists_it(cx: &mut TestAppContext) {
-        let mut harness = Harness::new(STORED);
-        let view = harness.open(cx);
-        assert_eq!(shown_chord(&view, CHAT, cx).as_deref(), Some("ctrl-8"));
-
-        view.update(cx, |v, cx| v.reset_all(cx));
-        harness.settle(cx);
-
-        assert_eq!(shown_chord(&view, CHAT, cx).as_deref(), Some(CHAT_DEFAULT));
-        assert_eq!(harness.shortcut_writes().len(), 1);
-    }
-
-    #[gpui::test]
-    fn a_hold_ceiling_outside_its_range_is_marked_invalid_and_keeps_the_value(
-        cx: &mut TestAppContext,
-    ) {
-        let harness = Harness::new("{}");
-        let view = harness.open(cx);
-        let start = view.read_with(cx, |v, _| v.hold_ceiling_secs);
-        for bad in [
-            (CEILING_MIN_SECS - 1).to_string(),
-            (CEILING_MAX_SECS + 1).to_string(),
-            "soon".to_owned(),
-            String::new(),
-        ] {
-            view.update(cx, |v, cx| v.commit_hold_ceiling(&bad, cx));
-
-            view.read_with(cx, |v, _| {
-                assert!(v.hold_ceiling_invalid, "{bad:?}");
-                assert_eq!(v.hold_ceiling_secs, start, "{bad:?}");
+            let pair = view.read_with(cx, |v, _| {
+                v.conflict
+                    .as_ref()
+                    .map(|conflict| (conflict.target_id, conflict.owner_id))
             });
+            assert_eq!(pair, Some((HOME, CHAT)));
+        }
+
+        #[gpui::test]
+        fn taken_chord_writes_nothing_before_steal(cx: &mut TestAppContext) {
+            let (mut harness, _view) = taken_chord(cx);
+
+            assert!(harness.shortcut_writes().is_empty());
+        }
+
+        #[gpui::test]
+        fn steal_moves_chord(cx: &mut TestAppContext) {
+            let (_harness, view) = stolen_chord(cx);
+
+            assert_eq!(
+                (shown_chord(&view, HOME, cx), shown_chord(&view, CHAT, cx)),
+                (Some(CHAT_DEFAULT.to_owned()), None)
+            );
+        }
+
+        #[gpui::test]
+        fn steal_clears_conflict(cx: &mut TestAppContext) {
+            let (_harness, view) = stolen_chord(cx);
+
+            assert!(view.read_with(cx, |v, _| v.conflict.is_none()));
+        }
+
+        #[gpui::test]
+        fn steal_persists_once(cx: &mut TestAppContext) {
+            let (mut harness, _view) = stolen_chord(cx);
+
+            assert_eq!(harness.shortcut_writes().len(), 1);
         }
     }
 
-    #[gpui::test]
-    fn a_hold_ceiling_at_each_end_of_its_range_is_accepted(cx: &mut TestAppContext) {
-        let harness = Harness::new("{}");
-        let view = harness.open(cx);
-        for secs in [CEILING_MIN_SECS, CEILING_MAX_SECS] {
-            view.update(cx, |v, cx| {
-                v.commit_hold_ceiling(&format!(" {secs} "), cx);
-            });
+    mod reset_all {
+        use super::*;
 
-            view.read_with(cx, |v, _| {
-                assert!(!v.hold_ceiling_invalid);
-                assert_eq!(v.hold_ceiling_secs, secs);
+        fn reset(cx: &mut TestAppContext) -> (Harness, Entity<SettingsShortcutsView>) {
+            let harness = Harness::new(STORED);
+            let view = harness.open(cx);
+            view.update(cx, reset_every);
+            harness.settle(cx);
+            (harness, view)
+        }
+
+        #[gpui::test]
+        fn restores_defaults(cx: &mut TestAppContext) {
+            let (_harness, view) = reset(cx);
+
+            assert_eq!(shown_chord(&view, CHAT, cx).as_deref(), Some(CHAT_DEFAULT));
+        }
+
+        #[gpui::test]
+        fn persists_once(cx: &mut TestAppContext) {
+            let (mut harness, _view) = reset(cx);
+
+            assert_eq!(harness.shortcut_writes().len(), 1);
+        }
+    }
+
+    mod hold_ceiling {
+        use super::*;
+
+        #[rstest]
+        #[case::below_min((CEILING_MIN_SECS - 1).to_string())]
+        #[case::above_max((CEILING_MAX_SECS + 1).to_string())]
+        #[case::word("soon".to_owned())]
+        #[case::empty(String::new())]
+        fn refuses_keeping_value(#[case] bad: String) {
+            in_test_app(move |cx| {
+                let harness = Harness::new("{}");
+                let view = harness.open(cx);
+                let start = view.read_with(cx, |v, _| v.hold_ceiling_secs);
+
+                view.update(cx, |v, cx| v.commit_hold_ceiling(&bad, cx));
+
+                let shown =
+                    view.read_with(cx, |v, _| (v.hold_ceiling_invalid, v.hold_ceiling_secs));
+                assert_eq!(shown, (true, start));
+            });
+        }
+
+        #[rstest]
+        #[case::min(CEILING_MIN_SECS)]
+        #[case::max(CEILING_MAX_SECS)]
+        fn accepts_padded_bound(#[case] secs: u64) {
+            in_test_app(move |cx| {
+                let harness = Harness::new("{}");
+                let view = harness.open(cx);
+
+                view.update(cx, |v, cx| v.commit_hold_ceiling(&format!(" {secs} "), cx));
+
+                let shown =
+                    view.read_with(cx, |v, _| (v.hold_ceiling_invalid, v.hold_ceiling_secs));
+                assert_eq!(shown, (false, secs));
             });
         }
     }

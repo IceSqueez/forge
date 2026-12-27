@@ -243,22 +243,26 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn opening_the_screen_repeatedly_starts_one_collection(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (view, vcx) = about_in_window(&rt, cx);
-        let idle_tasks = alive_tasks(&rt);
+    mod begin_collection {
+        use super::*;
 
-        view.update(vcx, |view, cx| {
-            view.begin_collection(cx);
-            view.begin_collection(cx);
-        });
-        vcx.run_until_parked();
-        view.update(vcx, |view, cx| view.begin_collection(cx));
-        vcx.run_until_parked();
+        #[gpui::test]
+        fn repeated_calls_start_one_collection(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (view, vcx) = about_in_window(&rt, cx);
+            let idle_tasks = alive_tasks(&rt);
 
-        let collecting =
-            view.read_with(vcx, |view, _| matches!(view.state, AboutState::Collecting));
-        assert_eq!((collecting, alive_tasks(&rt) - idle_tasks), (true, 1));
+            view.update(vcx, |view, cx| {
+                view.begin_collection(cx);
+                view.begin_collection(cx);
+            });
+            vcx.run_until_parked();
+            view.update(vcx, |view, cx| view.begin_collection(cx));
+            vcx.run_until_parked();
+
+            let collecting =
+                view.read_with(vcx, |view, _| matches!(view.state, AboutState::Collecting));
+            assert_eq!((collecting, alive_tasks(&rt) - idle_tasks), (true, 1));
+        }
     }
 }

@@ -67,6 +67,7 @@ mod tests {
     use std::time::Duration;
 
     use forge_components::FORGE_DEFAULT;
+    use rstest::rstest;
     use time::OffsetDateTime;
 
     use super::*;
@@ -94,55 +95,78 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn no_lines_show_nothing() {
-        let shown = log_tail_text(&[]);
-
-        assert_eq!(shown.text, "");
-        assert!(shown.tints.is_empty());
+    fn three_lines() -> LogTailText {
+        log_tail_text(&[
+            line(Level::INFO, "перший", "повідомлення"),
+            line(Level::WARN, "second", "другий рядок"),
+            line(Level::ERROR, "third", "третій"),
+        ])
     }
 
-    #[test]
-    fn a_line_reads_time_level_target_message_with_a_tint_on_each_column() {
-        let shown = log_tail_text(&[line(Level::ERROR, "hyper::client", "закрито")]);
-        let time = fmt_display(DateShape::TimeWithMillis, at());
+    mod log_tail_text {
+        use super::*;
 
-        assert_eq!(shown.text, format!("{time}  ERROR  hyper::client  закрито"));
-        assert_eq!(
-            slices(&shown),
-            vec![time.as_str(), "ERROR", "hyper::client", "закрито"],
-        );
-    }
+        #[test]
+        fn empty_without_lines() {
+            let shown = log_tail_text(&[]);
 
-    #[test]
-    fn every_level_pads_to_the_same_width_so_the_targets_line_up() {
-        let target_starts: Vec<usize> = [
-            (Level::ERROR, "ERROR"),
-            (Level::WARN, "WARN "),
-            (Level::INFO, "INFO "),
-            (Level::DEBUG, "DEBUG"),
-            (Level::TRACE, "TRACE"),
-        ]
-        .into_iter()
-        .map(|(level, column)| {
+            assert_eq!((shown.text.as_str(), shown.tints.len()), ("", 0));
+        }
+
+        #[test]
+        fn orders_columns() {
+            let shown = log_tail_text(&[line(Level::ERROR, "hyper::client", "закрито")]);
+            let time = fmt_display(DateShape::TimeWithMillis, at());
+
+            assert_eq!(shown.text, format!("{time}  ERROR  hyper::client  закрито"));
+        }
+
+        #[test]
+        fn tints_each_column() {
+            let shown = log_tail_text(&[line(Level::ERROR, "hyper::client", "закрито")]);
+            let time = fmt_display(DateShape::TimeWithMillis, at());
+
+            assert_eq!(
+                slices(&shown),
+                vec![time.as_str(), "ERROR", "hyper::client", "закрито"],
+            );
+        }
+
+        #[rstest]
+        #[case::error(Level::ERROR, "ERROR")]
+        #[case::warn(Level::WARN, "WARN ")]
+        #[case::info(Level::INFO, "INFO ")]
+        #[case::debug(Level::DEBUG, "DEBUG")]
+        #[case::trace(Level::TRACE, "TRACE")]
+        fn pads_level_to_column_width(#[case] level: Level, #[case] column: &'static str) {
             let shown = log_tail_text(&[line(level, "probe", "m")]);
+
             assert_eq!(slices(&shown)[1], column);
-            shown.tints[2].range.start
-        })
-        .collect();
+        }
 
-        assert!(target_starts.iter().all(|start| *start == target_starts[0]));
-    }
+        #[rstest]
+        #[case::warn(Level::WARN)]
+        #[case::info(Level::INFO)]
+        #[case::debug(Level::DEBUG)]
+        #[case::trace(Level::TRACE)]
+        fn aligns_target_column_across_levels(#[case] level: Level) {
+            let reference = log_tail_text(&[line(Level::ERROR, "probe", "m")]);
 
-    #[test]
-    fn the_level_column_alone_is_weighted_and_colored_by_severity() {
-        for (level, expected) in [
-            (Level::ERROR, FORGE_DEFAULT.danger),
-            (Level::WARN, FORGE_DEFAULT.warning),
-            (Level::INFO, FORGE_DEFAULT.success),
-            (Level::DEBUG, FORGE_DEFAULT.text_muted),
-            (Level::TRACE, FORGE_DEFAULT.text_muted),
-        ] {
+            let shown = log_tail_text(&[line(level, "probe", "m")]);
+
+            assert_eq!(shown.tints[2].range.start, reference.tints[2].range.start);
+        }
+
+        #[rstest]
+        #[case::error(Level::ERROR, FORGE_DEFAULT.danger)]
+        #[case::warn(Level::WARN, FORGE_DEFAULT.warning)]
+        #[case::info(Level::INFO, FORGE_DEFAULT.success)]
+        #[case::debug(Level::DEBUG, FORGE_DEFAULT.text_muted)]
+        #[case::trace(Level::TRACE, FORGE_DEFAULT.text_muted)]
+        fn weights_and_colors_only_level_by_severity(
+            #[case] level: Level,
+            #[case] expected: gpui::Rgba,
+        ) {
             let shown = log_tail_text(&[line(level, "probe", "m")]);
             let columns: Vec<_> = shown
                 .tints
@@ -158,33 +182,48 @@ mod tests {
                     (FORGE_DEFAULT.brand, None),
                     (FORGE_DEFAULT.text_primary, None),
                 ],
-                "{level}",
             );
         }
-    }
 
-    #[test]
-    fn lines_sit_on_their_own_rows_with_tints_in_order_on_character_boundaries() {
-        let shown = log_tail_text(&[
-            line(Level::INFO, "перший", "повідомлення"),
-            line(Level::WARN, "second", "другий рядок"),
-            line(Level::ERROR, "third", "третій"),
-        ]);
+        #[test]
+        fn puts_each_line_on_its_own_row() {
+            let shown = three_lines();
 
-        assert_eq!(shown.text.lines().count(), 3);
-        assert!(!shown.text.ends_with('\n'));
-        assert_eq!(shown.tints.len(), 3 * COLUMNS);
-        assert_eq!(slices(&shown)[2 * COLUMNS - 1], "другий рядок");
-        assert!(
-            shown
-                .tints
-                .windows(2)
-                .all(|pair| pair[0].range.end <= pair[1].range.start),
-            "a tint out of order is skipped when the text is painted",
-        );
-        assert_eq!(
-            shown.tints.last().map(|tint| tint.range.end),
-            Some(shown.text.len()),
-        );
+            assert_eq!(
+                (shown.text.lines().count(), shown.text.ends_with('\n')),
+                (3, false)
+            );
+        }
+
+        #[test]
+        fn tints_every_column_of_every_line() {
+            let shown = three_lines();
+
+            assert_eq!(shown.tints.len(), 3 * COLUMNS);
+            assert_eq!(slices(&shown)[2 * COLUMNS - 1], "другий рядок");
+        }
+
+        #[test]
+        fn keeps_tints_in_text_order() {
+            let shown = three_lines();
+
+            assert!(
+                shown
+                    .tints
+                    .windows(2)
+                    .all(|pair| pair[0].range.end <= pair[1].range.start),
+                "a tint out of order is skipped when the text is painted",
+            );
+        }
+
+        #[test]
+        fn ends_last_tint_at_text_end() {
+            let shown = three_lines();
+
+            assert_eq!(
+                shown.tints.last().map(|tint| tint.range.end),
+                Some(shown.text.len()),
+            );
+        }
     }
 }

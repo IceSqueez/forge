@@ -53,6 +53,7 @@ mod tests {
     use forge_components::tr_find_warned;
     use forge_storage::Language;
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use crate::test_support::install_language;
@@ -95,60 +96,94 @@ mod tests {
         })
     }
 
-    #[test]
-    fn a_warning_recorded_twice_is_listed_once_in_first_seen_order() {
-        let mut warnings = BootWarnings::default();
-
-        for warning in [
-            BootWarning::Queues,
-            BootWarning::Scripts,
-            BootWarning::Queues,
-        ] {
-            warnings.record(warning);
-        }
-
-        assert_eq!(
-            warnings.iter().collect::<Vec<_>>(),
-            [BootWarning::Queues, BootWarning::Scripts]
-        );
-    }
-
-    #[test]
-    fn every_warning_has_its_own_text_in_both_languages() {
-        for language in [Language::En, Language::Uk] {
-            install_language(language);
-            let mut seen = std::collections::BTreeSet::new();
-            for warning in EVERY_WARNING {
-                assert!(
-                    tr_find_warned(message_key(warning), None).is_some(),
-                    "{warning:?} has no text"
-                );
-                assert!(
-                    seen.insert(boot_warning_message(warning)),
-                    "{warning:?} repeats a text"
-                );
-            }
-        }
-    }
-
-    #[gpui::test]
-    fn a_clean_boot_raises_no_notice(cx: &mut TestAppContext) {
-        assert_eq!(raised(&BootWarnings::default(), cx), Vec::new());
-    }
-
-    #[gpui::test]
-    fn a_degraded_boot_raises_one_warning_that_counts_the_failures_and_offers_the_details(
-        cx: &mut TestAppContext,
-    ) {
+    fn degraded_boot(cx: &mut TestAppContext) -> Vec<(ToastKind, String, bool)> {
         let mut warnings = BootWarnings::default();
         warnings.record(BootWarning::Queues);
         warnings.record(BootWarning::VoiceGate);
+        raised(&warnings, cx)
+    }
 
-        let toasts = raised(&warnings, cx);
+    mod record {
+        use super::*;
 
-        assert_eq!(toasts.len(), 1);
-        let (kind, message, offers_details) = &toasts[0];
-        assert_eq!((*kind, *offers_details), (ToastKind::Warn, true));
-        assert!(message.contains('2'), "{message}");
+        #[test]
+        fn dedupes_in_first_seen_order() {
+            let mut warnings = BootWarnings::default();
+
+            for warning in [
+                BootWarning::Queues,
+                BootWarning::Scripts,
+                BootWarning::Queues,
+            ] {
+                warnings.record(warning);
+            }
+
+            assert_eq!(
+                warnings.iter().collect::<Vec<_>>(),
+                [BootWarning::Queues, BootWarning::Scripts]
+            );
+        }
+    }
+
+    mod message {
+        use super::*;
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn every_warning_has_text(#[case] language: Language) {
+            install_language(language);
+
+            let missing: Vec<BootWarning> = EVERY_WARNING
+                .into_iter()
+                .filter(|warning| tr_find_warned(message_key(*warning), None).is_none())
+                .collect();
+
+            assert_eq!(missing, Vec::new());
+        }
+
+        #[rstest]
+        #[case::en(Language::En)]
+        #[case::uk(Language::Uk)]
+        fn every_warning_text_is_distinct(#[case] language: Language) {
+            install_language(language);
+
+            let texts: std::collections::BTreeSet<String> = EVERY_WARNING
+                .into_iter()
+                .map(boot_warning_message)
+                .collect();
+
+            assert_eq!(texts.len(), EVERY_WARNING.len());
+        }
+    }
+
+    mod raise {
+        use super::*;
+
+        #[gpui::test]
+        fn clean_boot_raises_nothing(cx: &mut TestAppContext) {
+            assert_eq!(raised(&BootWarnings::default(), cx), Vec::new());
+        }
+
+        #[gpui::test]
+        fn degraded_boot_raises_one_warning(cx: &mut TestAppContext) {
+            let kinds: Vec<ToastKind> = degraded_boot(cx).into_iter().map(|t| t.0).collect();
+
+            assert_eq!(kinds, vec![ToastKind::Warn]);
+        }
+
+        #[gpui::test]
+        fn warning_counts_failures(cx: &mut TestAppContext) {
+            let toasts = degraded_boot(cx);
+
+            assert!(toasts[0].1.contains('2'), "{}", toasts[0].1);
+        }
+
+        #[gpui::test]
+        fn warning_offers_details(cx: &mut TestAppContext) {
+            let toasts = degraded_boot(cx);
+
+            assert!(toasts[0].2);
+        }
     }
 }

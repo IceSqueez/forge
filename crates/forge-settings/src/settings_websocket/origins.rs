@@ -248,77 +248,117 @@ pub(crate) fn host_is_valid(host: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn an_origin_is_kept_lowercased_for_each_host_form_and_scheme() {
-        for (typed, stored) in [
-            ("http://localhost", "http://localhost"),
-            ("HTTPS://Overlay.Example.COM", "https://overlay.example.com"),
-            ("http://a-b.test:8080", "http://a-b.test:8080"),
-            ("http://127.0.0.1:65535", "http://127.0.0.1:65535"),
-            ("http://[::1]", "http://[::1]"),
-            ("https://[FE80::1]:443", "https://[fe80::1]:443"),
-            ("  http://spaced.test  ", "http://spaced.test"),
-        ] {
-            assert_eq!(normalize_origin(typed).as_deref(), Some(stored), "{typed}");
+    mod host_is_valid {
+        use super::*;
+
+        #[rstest]
+        #[case::name("localhost")]
+        #[case::hyphen_labels("a-b.test")]
+        #[case::ipv4("127.0.0.1")]
+        #[case::ipv6("[::1]")]
+        fn accepts(#[case] host: &'static str) {
+            assert!(host_is_valid(host));
+        }
+
+        #[rstest]
+        #[case::empty_label("a..b")]
+        #[case::leading_dot(".a.test")]
+        #[case::trailing_dot("a.test.")]
+        #[case::underscore("a_b.test")]
+        #[case::space("exa mple.com")]
+        #[case::user_info("user@a.test")]
+        #[case::non_ascii("зірка.test")]
+        #[case::empty_brackets("[]")]
+        #[case::non_hex_ipv6("[zz::1]")]
+        fn refuses(#[case] host: &'static str) {
+            assert!(!host_is_valid(host));
         }
     }
 
-    #[test]
-    fn an_origin_the_cors_check_could_not_match_is_refused() {
-        for bad in [
-            "localhost",
-            "ftp://a.test",
-            "http://",
-            "http://[::1]:",
-            "http://[]",
-            "http://[::1",
-            "http://[::1]8080",
-            "http://[zz::1]",
-            "http://a..b",
-            "http://.a.test",
-            "http://a.test.",
-            "http://a.test/",
-            "http://a.test/path",
-            "http://a_b.test",
-            "http://зірка.test",
-            "http://user@a.test",
-            "http://a.test:",
-            "http://a.test:0",
-            "http://a.test:65536",
-            "http://a.test:80:81",
-            "http://a.test:http",
-        ] {
-            assert_eq!(normalize_origin(bad), None, "{bad}");
-        }
-    }
+    mod normalize_origin {
+        use super::*;
 
-    #[test]
-    fn normalizing_a_kept_origin_again_changes_nothing() {
-        for typed in ["HTTP://A.Test:81", "https://[FE80::1]:443", "http://x"] {
+        #[rstest]
+        #[case::localhost("http://localhost", "http://localhost")]
+        #[case::upper_https("HTTPS://Overlay.Example.COM", "https://overlay.example.com")]
+        #[case::hyphen_port("http://a-b.test:8080", "http://a-b.test:8080")]
+        #[case::ipv4_max_port("http://127.0.0.1:65535", "http://127.0.0.1:65535")]
+        #[case::ipv6("http://[::1]", "http://[::1]")]
+        #[case::ipv6_upper_port("https://[FE80::1]:443", "https://[fe80::1]:443")]
+        #[case::padded("  http://spaced.test  ", "http://spaced.test")]
+        fn keeps_lowercased(#[case] typed: &'static str, #[case] stored: &'static str) {
+            assert_eq!(normalize_origin(typed).as_deref(), Some(stored));
+        }
+
+        #[rstest]
+        #[case::no_scheme("localhost")]
+        #[case::ftp_scheme("ftp://a.test")]
+        #[case::no_host("http://")]
+        #[case::ipv6_empty_port("http://[::1]:")]
+        #[case::ipv6_unclosed("http://[::1")]
+        #[case::ipv6_port_without_colon("http://[::1]8080")]
+        #[case::invalid_host("http://a_b.test")]
+        #[case::trailing_slash("http://a.test/")]
+        #[case::path("http://a.test/path")]
+        #[case::empty_port("http://a.test:")]
+        #[case::zero_port("http://a.test:0")]
+        #[case::port_over_max("http://a.test:65536")]
+        #[case::two_ports("http://a.test:80:81")]
+        #[case::named_port("http://a.test:http")]
+        fn refuses(#[case] bad: &'static str) {
+            assert_eq!(normalize_origin(bad), None);
+        }
+
+        #[rstest]
+        #[case::upper_port("HTTP://A.Test:81")]
+        #[case::ipv6_port("https://[FE80::1]:443")]
+        #[case::bare("http://x")]
+        fn is_idempotent(#[case] typed: &'static str) {
             let once = normalize_origin(typed).expect("a valid origin");
+
             assert_eq!(normalize_origin(&once).as_deref(), Some(once.as_str()));
         }
     }
 
-    #[test]
-    fn origin_lines_are_trimmed_deduplicated_after_normalizing_and_kept_in_order() {
-        let raw = "http://b.test\n\n   \n  HTTP://B.test \nhttp://a.test\r\n";
+    mod parse_origins {
+        use super::*;
 
-        assert_eq!(
-            parse_origins(raw),
-            Ok(vec!["http://b.test".to_owned(), "http://a.test".to_owned()])
-        );
-    }
+        #[test]
+        fn skips_blank_lines() {
+            assert_eq!(
+                parse_origins("\n   \nhttp://a.test\r\n\n"),
+                Ok(vec!["http://a.test".to_owned()])
+            );
+        }
 
-    #[test]
-    fn the_first_bad_origin_line_refuses_the_whole_list_and_is_named_as_typed() {
-        let raw = "http://ok.test\n  Not An Origin \nalso bad";
+        #[test]
+        fn dedupes_after_normalizing() {
+            assert_eq!(
+                parse_origins("http://b.test\n  HTTP://B.test "),
+                Ok(vec!["http://b.test".to_owned()])
+            );
+        }
 
-        assert_eq!(
-            parse_origins(raw),
-            Err(RejectedOrigin("Not An Origin".to_owned()))
-        );
+        #[test]
+        fn keeps_typed_order() {
+            assert_eq!(
+                parse_origins("http://b.test\nhttp://a.test"),
+                Ok(vec!["http://b.test".to_owned(), "http://a.test".to_owned()])
+            );
+        }
+
+        #[test]
+        fn refuses_list_naming_first_bad_line_as_typed() {
+            let raw = "http://ok.test\n  Not An Origin \nalso bad";
+
+            assert_eq!(
+                parse_origins(raw),
+                Err(RejectedOrigin("Not An Origin".to_owned()))
+            );
+        }
     }
 }

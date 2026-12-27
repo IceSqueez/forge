@@ -111,53 +111,68 @@ fn shown_audio(info: &SystemInfo) -> Option<String> {
 mod tests {
     use super::shown_value;
     use forge_diagnostics::InfoField;
+    use forge_diagnostics::SystemInfo;
     use forge_diagnostics::test_support::{full_host, full_window, info, scrubber};
+    use forge_storage::Language;
 
-    #[test]
-    fn the_build_line_follows_the_interface_language() {
-        let dev = |language| {
-            crate::test_support::install_language(language);
+    mod shown_value {
+        use rstest::rstest;
+
+        use super::*;
+
+        fn dev_build() -> SystemInfo {
             let mut shown = info(full_window(), full_host());
             shown.release_build = false;
-            shown_value(&shown, InfoField::Build)
-        };
-        let release = |language| {
-            crate::test_support::install_language(language);
+            shown
+        }
+
+        fn release_build_without_install() -> SystemInfo {
             let mut host = full_host();
             host.install = None;
-            shown_value(&info(full_window(), host), InfoField::Build)
-        };
+            info(full_window(), host)
+        }
 
-        assert_eq!(dev(forge_storage::Language::En).as_deref(), Some("dev"));
-        assert_eq!(
-            dev(forge_storage::Language::Uk).as_deref(),
-            Some("\u{440}\u{43e}\u{437}\u{440}\u{43e}\u{431}\u{43a}\u{430}")
-        );
-        assert_eq!(
-            release(forge_storage::Language::En).as_deref(),
-            Some("release")
-        );
-        assert_eq!(
-            release(forge_storage::Language::Uk).as_deref(),
-            Some("\u{440}\u{435}\u{43b}\u{456}\u{437}")
-        );
-        crate::test_support::install_language(forge_storage::Language::En);
-    }
+        #[rstest]
+        #[case::dev_en(dev_build(), Language::En, "dev")]
+        #[case::dev_uk(
+            dev_build(),
+            Language::Uk,
+            "\u{440}\u{43e}\u{437}\u{440}\u{43e}\u{431}\u{43a}\u{430}"
+        )]
+        #[case::release_en(release_build_without_install(), Language::En, "release")]
+        #[case::release_uk(
+            release_build_without_install(),
+            Language::Uk,
+            "\u{440}\u{435}\u{43b}\u{456}\u{437}"
+        )]
+        fn build_follows_interface_language(
+            #[case] system: SystemInfo,
+            #[case] language: Language,
+            #[case] expected: &'static str,
+        ) {
+            crate::test_support::install_language(language);
 
-    #[test]
-    fn a_shown_value_never_carries_the_identity_the_host_scrubs() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let mut host = full_host();
-        host.cpu_model = Some("Ryzen of streamer".to_owned());
-        host.identity = scrubber(&["streamer"]);
+            let shown = shown_value(&system, InfoField::Build);
 
-        let shown = shown_value(&info(full_window(), host), InfoField::Cpu);
+            crate::test_support::install_language(Language::En);
+            assert_eq!(shown.as_deref(), Some(expected));
+        }
 
-        assert!(
-            shown
-                .as_deref()
-                .is_some_and(|cpu| !cpu.contains("streamer")),
-            "{shown:?}"
-        );
+        #[test]
+        fn scrubs_host_identity() {
+            crate::test_support::install_language(Language::En);
+            let mut host = full_host();
+            host.cpu_model = Some("Ryzen of streamer".to_owned());
+            host.identity = scrubber(&["streamer"]);
+
+            let shown = shown_value(&info(full_window(), host), InfoField::Cpu);
+
+            assert!(
+                shown
+                    .as_deref()
+                    .is_some_and(|cpu| !cpu.contains("streamer")),
+                "{shown:?}"
+            );
+        }
     }
 }

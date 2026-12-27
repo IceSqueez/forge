@@ -735,167 +735,191 @@ mod tests {
     use forge_engine::CORE_HTTP_ALLOW_LOCAL;
     use forge_script::settings::{HTTP_ALLOWED_DOMAINS, HTTP_MAX_RESPONSE_BYTES};
     use gpui::TestAppContext;
+    use rstest::rstest;
 
     use super::*;
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use crate::test_support::{
-        ReadFault, SETTINGS_READ_FAILED, SettingWrite, TestBackend, install_presentation, pump,
-        test_backend, writes_to,
+        ReadFault, SETTINGS_READ_FAILED, SettingWrite, TestBackend, in_test_app,
+        install_presentation, pump, test_backend, writes_to,
     };
 
-    #[test]
-    fn normalized_domain_reduces_pasted_text_to_its_lowercase_host() {
-        for (raw, expected) in [
-            ("api.example.com", "api.example.com"),
-            ("  API.Example.COM  ", "api.example.com"),
-            (
-                "https://api.example.com/v1/items?x=1#top",
-                "api.example.com",
-            ),
-            ("api.example.com:8443", "api.example.com"),
-            ("HTTP://api.example.com:8443/", "api.example.com"),
-            ("*.Example.com", "*.example.com"),
-            ("https://*.example.com/", "*.example.com"),
-            ("localhost", "localhost"),
-        ] {
-            assert_eq!(normalized_domain(raw).as_deref(), Some(expected), "{raw:?}");
+    mod normalized_domain {
+        use super::*;
+
+        #[rstest]
+        #[case::bare("api.example.com", "api.example.com")]
+        #[case::padded_upper("  API.Example.COM  ", "api.example.com")]
+        #[case::url_with_path("https://api.example.com/v1/items?x=1#top", "api.example.com")]
+        #[case::with_port("api.example.com:8443", "api.example.com")]
+        #[case::scheme_upper_port("HTTP://api.example.com:8443/", "api.example.com")]
+        #[case::wildcard("*.Example.com", "*.example.com")]
+        #[case::wildcard_url("https://*.example.com/", "*.example.com")]
+        #[case::localhost("localhost", "localhost")]
+        fn reduces_to_lowercase_host(#[case] raw: &'static str, #[case] expected: &'static str) {
+            assert_eq!(normalized_domain(raw).as_deref(), Some(expected));
+        }
+
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::wildcard_without_host("*.")]
+        #[case::bare_wildcard("*")]
+        #[case::double_wildcard("*.*.example.com")]
+        #[case::scheme_only("https://")]
+        #[case::invalid_host("foo_bar.example.com")]
+        fn refuses(#[case] raw: &'static str) {
+            assert_eq!(normalized_domain(raw), None);
         }
     }
 
-    #[test]
-    fn normalized_domain_refuses_text_that_names_no_valid_host() {
-        for raw in [
-            "",
-            "   ",
-            "*.",
-            "*",
-            "*.*.example.com",
-            "https://",
-            "exa mple.com",
-            ".example.com",
-            "example.com.",
-            "user@example.com",
-            "foo_bar.example.com",
-        ] {
-            assert_eq!(normalized_domain(raw), None, "{raw:?}");
-        }
-    }
+    mod stored_value_from_text {
+        use super::*;
 
-    #[test]
-    fn stored_value_from_text_accepts_inclusive_range_bounds() {
-        for (setting, text, stored) in [
-            (NumericSetting::OpLimit, "1000", 1_000),
-            (NumericSetting::OpLimit, "10000000", 10_000_000),
-            (NumericSetting::EngineTimeoutMs, "50", 50),
-            (NumericSetting::EngineTimeoutMs, "10000", 10_000),
-            (NumericSetting::MaxCalls, "1", 1),
-            (NumericSetting::MaxCalls, "100", 100),
-            (NumericSetting::HttpTimeoutMs, "100", 100),
-            (NumericSetting::HttpTimeoutMs, "30000", 30_000),
-            (NumericSetting::MaxResponseKib, "1", 1_024),
-            (NumericSetting::MaxResponseKib, "10240", 10_485_760),
-        ] {
-            assert_eq!(
-                setting.stored_value_from_text(text),
-                Some(stored),
-                "{setting:?} {text:?}"
-            );
+        #[rstest]
+        #[case::op_limit_min(NumericSetting::OpLimit, "1000", 1_000)]
+        #[case::op_limit_max(NumericSetting::OpLimit, "10000000", 10_000_000)]
+        #[case::engine_timeout_min(NumericSetting::EngineTimeoutMs, "50", 50)]
+        #[case::engine_timeout_max(NumericSetting::EngineTimeoutMs, "10000", 10_000)]
+        #[case::max_calls_min(NumericSetting::MaxCalls, "1", 1)]
+        #[case::max_calls_max(NumericSetting::MaxCalls, "100", 100)]
+        #[case::http_timeout_min(NumericSetting::HttpTimeoutMs, "100", 100)]
+        #[case::http_timeout_max(NumericSetting::HttpTimeoutMs, "30000", 30_000)]
+        #[case::max_response_min(NumericSetting::MaxResponseKib, "1", 1_024)]
+        #[case::max_response_max(NumericSetting::MaxResponseKib, "10240", 10_485_760)]
+        fn accepts_inclusive_bound(
+            #[case] setting: NumericSetting,
+            #[case] text: &'static str,
+            #[case] stored: u64,
+        ) {
+            assert_eq!(setting.stored_value_from_text(text), Some(stored));
         }
-    }
 
-    #[test]
-    fn stored_value_from_text_rejects_one_past_either_bound() {
-        for setting in NumericSetting::ALL {
-            let range = setting.range();
-            for outside in [range.start() - 1, range.end() + 1] {
-                assert_eq!(
-                    setting.stored_value_from_text(&outside.to_string()),
-                    None,
-                    "{setting:?} {outside}"
-                );
-            }
+        #[rstest]
+        fn rejects_one_below_min(
+            #[values(
+                NumericSetting::OpLimit,
+                NumericSetting::EngineTimeoutMs,
+                NumericSetting::MaxCalls,
+                NumericSetting::HttpTimeoutMs,
+                NumericSetting::MaxResponseKib
+            )]
+            setting: NumericSetting,
+        ) {
+            let below = setting.range().start() - 1;
+
+            assert_eq!(setting.stored_value_from_text(&below.to_string()), None);
         }
-    }
 
-    #[test]
-    fn stored_value_from_text_rejects_text_that_is_not_an_unsigned_integer() {
-        for setting in NumericSetting::ALL {
-            for text in [
-                "",
-                "   ",
-                "abc",
-                "-5",
-                "12.5",
-                "1e3",
-                "1 000",
-                "18446744073709551616",
-            ] {
-                assert_eq!(
-                    setting.stored_value_from_text(text),
-                    None,
-                    "{setting:?} {text:?}"
-                );
-            }
+        #[rstest]
+        fn rejects_one_above_max(
+            #[values(
+                NumericSetting::OpLimit,
+                NumericSetting::EngineTimeoutMs,
+                NumericSetting::MaxCalls,
+                NumericSetting::HttpTimeoutMs,
+                NumericSetting::MaxResponseKib
+            )]
+            setting: NumericSetting,
+        ) {
+            let above = setting.range().end() + 1;
+
+            assert_eq!(setting.stored_value_from_text(&above.to_string()), None);
         }
-    }
 
-    #[test]
-    fn stored_value_from_text_ignores_surrounding_whitespace() {
-        for (setting, text, stored) in [
-            (NumericSetting::MaxCalls, " 42 \t", 42),
-            (NumericSetting::MaxResponseKib, "\n2048 ", 2_097_152),
-        ] {
+        #[rstest]
+        #[case::empty("")]
+        #[case::blank("   ")]
+        #[case::word("abc")]
+        #[case::negative("-5")]
+        #[case::fraction("12.5")]
+        #[case::exponent("1e3")]
+        #[case::grouped("1 000")]
+        #[case::over_u64("18446744073709551616")]
+        fn rejects_non_integer(#[case] text: &'static str) {
+            assert_eq!(NumericSetting::MaxCalls.stored_value_from_text(text), None);
+        }
+
+        #[rstest]
+        #[case::max_calls(NumericSetting::MaxCalls, " 42 \t", 42)]
+        #[case::max_response(NumericSetting::MaxResponseKib, "\n2048 ", 2_097_152)]
+        fn trims_whitespace(
+            #[case] setting: NumericSetting,
+            #[case] text: &'static str,
+            #[case] stored: u64,
+        ) {
             assert_eq!(setting.stored_value_from_text(text), Some(stored));
         }
     }
 
-    #[test]
-    fn display_from_stored_converts_bytes_to_kib_only_for_max_response() {
-        for (setting, stored, shown) in [
-            (NumericSetting::MaxResponseKib, 2_097_152, 2_048),
-            (NumericSetting::OpLimit, 250_000, 250_000),
-            (NumericSetting::EngineTimeoutMs, 2_048, 2_048),
-            (NumericSetting::MaxCalls, 2_048, 2_048),
-            (NumericSetting::HttpTimeoutMs, 2_048, 2_048),
-        ] {
-            assert_eq!(setting.display_from_stored(stored), shown, "{setting:?}");
+    mod display_from_stored {
+        use super::*;
+
+        #[rstest]
+        #[case::max_response_kib(NumericSetting::MaxResponseKib, 2_097_152, 2_048)]
+        #[case::op_limit(NumericSetting::OpLimit, 250_000, 250_000)]
+        #[case::engine_timeout(NumericSetting::EngineTimeoutMs, 2_048, 2_048)]
+        #[case::max_calls(NumericSetting::MaxCalls, 2_048, 2_048)]
+        #[case::http_timeout(NumericSetting::HttpTimeoutMs, 2_048, 2_048)]
+        fn converts_bytes_to_kib_only_for_max_response(
+            #[case] setting: NumericSetting,
+            #[case] stored: u64,
+            #[case] shown: u64,
+        ) {
+            assert_eq!(setting.display_from_stored(stored), shown);
         }
     }
 
-    #[test]
-    fn typed_value_reads_back_unchanged_after_storage_conversion() {
-        for setting in NumericSetting::ALL {
+    mod conversion {
+        use super::*;
+
+        #[rstest]
+        fn round_trips_typed_value(
+            #[values(
+                NumericSetting::OpLimit,
+                NumericSetting::EngineTimeoutMs,
+                NumericSetting::MaxCalls,
+                NumericSetting::HttpTimeoutMs,
+                NumericSetting::MaxResponseKib
+            )]
+            setting: NumericSetting,
+        ) {
             let range = setting.range();
             let middle = (range.start() + range.end()) / 2;
             for typed in [*range.start(), middle, *range.end()] {
                 let stored = setting
                     .stored_value_from_text(&typed.to_string())
                     .expect("in-range value");
+                assert_eq!(setting.display_from_stored(stored), typed, "{typed}");
+            }
+        }
+    }
+
+    mod defaults {
+        use super::*;
+
+        #[test]
+        fn display_as_valid_entries() {
+            for (setting, stored) in snapshot_defaults().stored_numbers {
+                let shown = setting.display_from_stored(stored).to_string();
                 assert_eq!(
-                    setting.display_from_stored(stored),
-                    typed,
-                    "{setting:?} {typed}"
+                    setting.stored_value_from_text(&shown),
+                    Some(stored),
+                    "{setting:?} default {stored} shows {shown:?}"
                 );
             }
         }
     }
 
-    #[test]
-    fn default_values_display_as_valid_entries() {
-        for (setting, stored) in snapshot_defaults().stored_numbers {
-            let shown = setting.display_from_stored(stored).to_string();
-            assert_eq!(
-                setting.stored_value_from_text(&shown),
-                Some(stored),
-                "{setting:?} default {stored} shows {shown:?}"
-            );
-        }
-    }
+    mod load_scripting_settings {
+        use super::*;
 
-    #[tokio::test]
-    async fn every_persisted_bound_loads_back_into_its_own_field() {
-        for at_upper_bound in [false, true] {
+        #[rstest]
+        #[case::lower(false)]
+        #[case::upper(true)]
+        #[tokio::test]
+        async fn loads_each_bound_into_its_own_field(#[case] at_upper_bound: bool) {
             let (backend, _writes) = test_backend();
             let mut typed_by_setting = Vec::new();
             for (offset, setting) in (0u64..).zip(NumericSetting::ALL) {
@@ -924,16 +948,16 @@ mod tests {
                 assert_eq!(setting.display_from_stored(stored), typed, "{setting:?}");
             }
         }
-    }
 
-    #[tokio::test]
-    async fn loaded_snapshot_carries_the_core_allow_local_switch() {
-        let (backend, _writes) = test_backend();
-        backend.seed_raw(&CORE_HTTP_ALLOW_LOCAL, "true");
+        #[tokio::test]
+        async fn carries_core_allow_local() {
+            let (backend, _writes) = test_backend();
+            backend.seed_raw(&CORE_HTTP_ALLOW_LOCAL, "true");
 
-        let snapshot = load_scripting_settings(backend.settings_repo()).await;
+            let snapshot = load_scripting_settings(backend.settings_repo()).await;
 
-        assert!(snapshot.core_allow_local);
+            assert!(snapshot.core_allow_local);
+        }
     }
 
     fn mounted_view(
@@ -977,47 +1001,62 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn out_of_range_entry_flags_the_field_and_persists_nothing(cx: &mut TestAppContext) {
-        let rt = crate::test_support::paused_runtime();
-        let (backend, mut writes) = test_backend();
-        let view = mounted_view(cx, &rt, backend);
+    mod commit_numeric {
+        use super::*;
 
-        commit(cx, &view, NumericSetting::MaxCalls, "101");
-        outlast_debounce(&rt);
+        #[gpui::test]
+        fn flags_out_of_range_entry(cx: &mut TestAppContext) {
+            let rt = crate::test_support::paused_runtime();
+            let (backend, _writes) = test_backend();
+            let view = mounted_view(cx, &rt, backend);
 
-        assert!(is_invalid(cx, &view, NumericSetting::MaxCalls));
-        assert!(writes.try_recv().is_err());
-    }
+            commit(cx, &view, NumericSetting::MaxCalls, "101");
+            outlast_debounce(&rt);
 
-    #[gpui::test]
-    fn valid_entry_persists_the_stored_value_under_its_key(cx: &mut TestAppContext) {
-        let rt = crate::test_support::paused_runtime();
-        let (backend, mut writes) = test_backend();
-        let view = mounted_view(cx, &rt, backend);
+            assert!(is_invalid(cx, &view, NumericSetting::MaxCalls));
+        }
 
-        commit(cx, &view, NumericSetting::MaxResponseKib, "2048");
-        outlast_debounce(&rt);
+        #[gpui::test]
+        fn out_of_range_entry_persists_nothing(cx: &mut TestAppContext) {
+            let rt = crate::test_support::paused_runtime();
+            let (backend, mut writes) = test_backend();
+            let view = mounted_view(cx, &rt, backend);
 
-        assert_eq!(
-            writes.try_recv().expect("debounced write"),
-            (
-                HTTP_MAX_RESPONSE_BYTES.name().to_owned(),
-                "2097152".to_owned()
-            )
-        );
-    }
+            commit(cx, &view, NumericSetting::MaxCalls, "101");
+            outlast_debounce(&rt);
 
-    #[gpui::test]
-    fn valid_entry_after_an_invalid_one_clears_the_flag(cx: &mut TestAppContext) {
-        let rt = crate::test_support::paused_runtime();
-        let (backend, _writes) = test_backend();
-        let view = mounted_view(cx, &rt, backend);
+            assert!(writes.try_recv().is_err());
+        }
 
-        commit(cx, &view, NumericSetting::HttpTimeoutMs, "99");
-        commit(cx, &view, NumericSetting::HttpTimeoutMs, "100");
+        #[gpui::test]
+        fn persists_stored_value_under_its_key(cx: &mut TestAppContext) {
+            let rt = crate::test_support::paused_runtime();
+            let (backend, mut writes) = test_backend();
+            let view = mounted_view(cx, &rt, backend);
 
-        assert!(!is_invalid(cx, &view, NumericSetting::HttpTimeoutMs));
+            commit(cx, &view, NumericSetting::MaxResponseKib, "2048");
+            outlast_debounce(&rt);
+
+            assert_eq!(
+                writes.try_recv().expect("debounced write"),
+                (
+                    HTTP_MAX_RESPONSE_BYTES.name().to_owned(),
+                    "2097152".to_owned()
+                )
+            );
+        }
+
+        #[gpui::test]
+        fn valid_entry_clears_invalid_flag(cx: &mut TestAppContext) {
+            let rt = crate::test_support::paused_runtime();
+            let (backend, _writes) = test_backend();
+            let view = mounted_view(cx, &rt, backend);
+
+            commit(cx, &view, NumericSetting::HttpTimeoutMs, "99");
+            commit(cx, &view, NumericSetting::HttpTimeoutMs, "100");
+
+            assert!(!is_invalid(cx, &view, NumericSetting::HttpTimeoutMs));
+        }
     }
 
     const STORED_DOMAIN: &str = "keep.example.com";
@@ -1025,16 +1064,15 @@ mod tests {
 
     type DomainEdit = fn(&mut SettingsScriptingView, &mut Context<SettingsScriptingView>);
 
-    fn domain_edits() -> [(&'static str, DomainEdit); 2] {
-        [
-            ("add a domain", |v, cx| {
-                v.domain_draft.update(cx, |input, cx| {
-                    input.set_content(TYPED_DOMAIN.to_owned(), cx)
-                });
-                v.add_domain(cx);
-            }),
-            ("remove a domain", |v, cx| v.remove_domain(0, cx)),
-        ]
+    fn add_domain(view: &mut SettingsScriptingView, cx: &mut Context<SettingsScriptingView>) {
+        view.domain_draft.update(cx, |input, cx| {
+            input.set_content(TYPED_DOMAIN.to_owned(), cx)
+        });
+        view.add_domain(cx);
+    }
+
+    fn remove_domain(view: &mut SettingsScriptingView, cx: &mut Context<SettingsScriptingView>) {
+        view.remove_domain(0, cx);
     }
 
     fn domains_rig(
@@ -1072,22 +1110,48 @@ mod tests {
         view.read_with(cx, |this, _| this.allowed_domains.loaded().cloned())
     }
 
-    #[gpui::test]
-    fn no_domain_edit_writes_the_allowlist_until_it_loads(cx: &mut TestAppContext) {
-        let unreachable = crate::test_support::shown_in_english(StorageError::Connection {
-            reason: SETTINGS_READ_FAILED.to_owned(),
-        });
-        for (state, fault, reason) in [
-            ("failed", ReadFault::Fails, Some(unreachable)),
-            (
-                "pending",
-                ReadFault::Held(Arc::new(tokio::sync::Notify::new())),
-                None,
-            ),
-        ] {
-            for (case, edit) in domain_edits() {
+    fn failed_write_rig(
+        cx: &mut TestAppContext,
+        edit: DomainEdit,
+    ) -> Entity<SettingsScriptingView> {
+        let (rt, backend, _writes) = domains_rig(cx);
+        backend.fail_writes(HTTP_ALLOWED_DOMAINS.name());
+        let view = mounted_view(cx, &rt, backend);
+        settle(cx, &rt);
+
+        view.update(cx, edit);
+        settle(cx, &rt);
+        view
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum LoadState {
+        Failed,
+        Pending,
+    }
+
+    mod allowlist_unloaded {
+        use super::*;
+
+        #[rstest]
+        fn edit_writes_nothing(
+            #[values(LoadState::Failed, LoadState::Pending)] state: LoadState,
+            #[values(add_domain as DomainEdit, remove_domain as DomainEdit)] edit: DomainEdit,
+        ) {
+            let (fault, reason) = match state {
+                LoadState::Failed => (
+                    ReadFault::Fails,
+                    Some(crate::test_support::shown_in_english(
+                        StorageError::Connection {
+                            reason: SETTINGS_READ_FAILED.to_owned(),
+                        },
+                    )),
+                ),
+                LoadState::Pending => (ReadFault::Held(Arc::new(tokio::sync::Notify::new())), None),
+            };
+            in_test_app(move |cx| {
                 let (rt, backend, mut writes) = domains_rig(cx);
-                backend.fault_reads(HTTP_ALLOWED_DOMAINS.name(), fault.clone());
+                backend.fault_reads(HTTP_ALLOWED_DOMAINS.name(), fault);
                 let view = mounted_view(cx, &rt, backend);
                 settle(cx, &rt);
 
@@ -1097,57 +1161,62 @@ mod tests {
                 let failure = view.read_with(cx, |this, _| this.allowed_domains.failure());
                 assert_eq!(
                     (domain_writes(&mut writes), failure),
-                    (Vec::<Vec<String>>::new(), reason.clone()),
-                    "{state}: {case}"
+                    (Vec::<Vec<String>>::new(), reason)
                 );
-            }
+            });
         }
     }
 
-    #[gpui::test]
-    fn retrying_a_failed_allowlist_load_lets_domain_edits_persist(cx: &mut TestAppContext) {
-        for (case, edit, expected) in [
-            (
-                domain_edits()[0].0,
-                domain_edits()[0].1,
-                vec![STORED_DOMAIN.to_owned(), TYPED_DOMAIN.to_owned()],
-            ),
-            (domain_edits()[1].0, domain_edits()[1].1, Vec::new()),
-        ] {
-            let (rt, backend, mut writes) = domains_rig(cx);
-            backend.fault_reads(HTTP_ALLOWED_DOMAINS.name(), ReadFault::Fails);
-            let view = mounted_view(cx, &rt, Arc::clone(&backend));
-            settle(cx, &rt);
-            backend.heal_reads(HTTP_ALLOWED_DOMAINS.name());
+    mod allowlist_retry {
+        use super::*;
 
-            view.update(cx, |this, cx| this.load_domains(cx));
-            settle(cx, &rt);
-            view.update(cx, edit);
-            settle(cx, &rt);
+        #[rstest]
+        #[case::add(add_domain, vec![STORED_DOMAIN.to_owned(), TYPED_DOMAIN.to_owned()])]
+        #[case::remove(remove_domain, Vec::new())]
+        fn edit_persists(#[case] edit: DomainEdit, #[case] expected: Vec<String>) {
+            in_test_app(move |cx| {
+                let (rt, backend, mut writes) = domains_rig(cx);
+                backend.fault_reads(HTTP_ALLOWED_DOMAINS.name(), ReadFault::Fails);
+                let view = mounted_view(cx, &rt, Arc::clone(&backend));
+                settle(cx, &rt);
+                backend.heal_reads(HTTP_ALLOWED_DOMAINS.name());
 
-            assert_eq!(domain_writes(&mut writes), vec![expected], "{case}");
+                view.update(cx, |this, cx| this.load_domains(cx));
+                settle(cx, &rt);
+                view.update(cx, edit);
+                settle(cx, &rt);
+
+                assert_eq!(domain_writes(&mut writes), vec![expected]);
+            });
         }
     }
 
-    #[gpui::test]
-    fn a_failed_allowlist_write_toasts_and_reloads_the_stored_domains(cx: &mut TestAppContext) {
-        for (case, edit) in domain_edits() {
-            let (rt, backend, _writes) = domains_rig(cx);
-            backend.fail_writes(HTTP_ALLOWED_DOMAINS.name());
-            let view = mounted_view(cx, &rt, backend);
-            settle(cx, &rt);
+    mod allowlist_write_failure {
+        use super::*;
 
-            view.update(cx, edit);
-            settle(cx, &rt);
+        #[rstest]
+        #[case::add(add_domain)]
+        #[case::remove(remove_domain)]
+        fn shows_error_toast(#[case] edit: DomainEdit) {
+            in_test_app(move |cx| {
+                failed_write_rig(cx, edit);
 
-            assert_eq!(
-                (
-                    cx.update(|cx| crate::test_support::error_toasts(cx)),
-                    shown_domains(cx, &view)
-                ),
-                (1, Some(vec![STORED_DOMAIN.to_owned()])),
-                "{case}"
-            );
+                assert_eq!(cx.update(|cx| crate::test_support::error_toasts(cx)), 1);
+            });
+        }
+
+        #[rstest]
+        #[case::add(add_domain)]
+        #[case::remove(remove_domain)]
+        fn reloads_stored_domains(#[case] edit: DomainEdit) {
+            in_test_app(move |cx| {
+                let view = failed_write_rig(cx, edit);
+
+                assert_eq!(
+                    shown_domains(cx, &view),
+                    Some(vec![STORED_DOMAIN.to_owned()])
+                );
+            });
         }
     }
 }

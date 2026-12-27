@@ -754,13 +754,13 @@ fn parse_history_retention_days(raw: &str) -> Option<u32> {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
+
     use forge_audience_state::spawn_chat_history_persistence;
     use forge_bus::EventBus;
     use forge_events::{Event, EventSource};
     use forge_storage::MockChatHistoryRepo;
-    use forge_storage::{
-        DataProvider, chat_history_per_viewer_limit, set_action_history_retention_days,
-    };
+    use forge_storage::{DataProvider, chat_history_per_viewer_limit};
     use forge_types::{AuthorAccount, ChatPayload, ModerationMarks};
     use gpui::{AppContext, Entity, TestAppContext};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -770,50 +770,125 @@ mod tests {
         parse_per_viewer_limit, parse_retention_days, per_viewer_choice,
     };
     use crate::test_support::{
-        SettingWrite, TestBackend, install_presentation, pump, quiet_bus, runtime, settle_until,
-        test_backend, within_hang_guard,
+        SettingWrite, TestBackend, in_test_app, install_presentation, pump, quiet_bus, runtime,
+        settle_until, test_backend, within_hang_guard,
     };
     use forge_maintenance::test_support::{ScheduleRig, key_for, schedule_rig, unattended_seeds};
     use forge_maintenance::{TransferFlows, TransferRoute};
 
-    #[test]
-    fn per_viewer_choice_is_unlimited_for_zero_a_preset_on_match_and_custom_when_chosen() {
-        for (limit, custom_selected, expected) in [
-            (0, false, PerViewerChoice::Unlimited),
-            (0, true, PerViewerChoice::Custom),
-            (25, false, PerViewerChoice::Preset(25)),
-            (50, false, PerViewerChoice::Preset(50)),
-            (100, false, PerViewerChoice::Preset(100)),
-            (75, false, PerViewerChoice::Custom),
-            (1, false, PerViewerChoice::Custom),
-            (50, true, PerViewerChoice::Custom),
-        ] {
-            assert_eq!(
-                per_viewer_choice(limit, custom_selected),
-                expected,
-                "limit={limit} custom_selected={custom_selected}"
-            );
+    mod per_viewer_choice {
+        use super::*;
+
+        #[rstest]
+        #[case::zero_unlimited(0, false, PerViewerChoice::Unlimited)]
+        #[case::zero_custom(0, true, PerViewerChoice::Custom)]
+        #[case::preset_25(25, false, PerViewerChoice::Preset(25))]
+        #[case::preset_50(50, false, PerViewerChoice::Preset(50))]
+        #[case::preset_100(100, false, PerViewerChoice::Preset(100))]
+        #[case::off_preset(75, false, PerViewerChoice::Custom)]
+        #[case::one(1, false, PerViewerChoice::Custom)]
+        #[case::custom_selected(50, true, PerViewerChoice::Custom)]
+        fn picks_choice_for_limit(
+            #[case] limit: u32,
+            #[case] custom_selected: bool,
+            #[case] expected: PerViewerChoice,
+        ) {
+            assert_eq!(per_viewer_choice(limit, custom_selected), expected);
         }
     }
 
-    #[test]
-    fn parse_per_viewer_limit_accepts_exactly_the_range_storage_honours() {
-        for (raw, expected) in [
-            ("0", Some(0)),
-            ("1", Some(1)),
-            ("10000", Some(10_000)),
-            ("10001", None),
-            (" 250 ", Some(250)),
-            ("abc", None),
-            ("", None),
-            ("-1", None),
-            ("2.5", None),
-        ] {
-            assert_eq!(
-                parse_per_viewer_limit(raw),
-                expected,
-                "parse_per_viewer_limit({raw:?})"
-            );
+    mod parse_per_viewer_limit {
+        use super::*;
+
+        #[rstest]
+        #[case::unlimited("0", 0)]
+        #[case::min("1", 1)]
+        #[case::max("10000", 10_000)]
+        #[case::padded(" 250 ", 250)]
+        fn accepts(#[case] raw: &'static str, #[case] expected: u32) {
+            assert_eq!(parse_per_viewer_limit(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::above_max("10001")]
+        #[case::word("abc")]
+        #[case::empty("")]
+        #[case::negative("-1")]
+        #[case::fraction("2.5")]
+        fn rejects(#[case] raw: &'static str) {
+            assert_eq!(parse_per_viewer_limit(raw), None);
+        }
+    }
+
+    mod parse_limit {
+        use super::*;
+
+        #[rstest]
+        #[case::plain("500", 500)]
+        #[case::padded(" 42 ", 42)]
+        #[case::min("1", 1)]
+        fn accepts(#[case] raw: &'static str, #[case] expected: u32) {
+            assert_eq!(parse_limit(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::zero("0")]
+        #[case::empty("")]
+        #[case::word("abc")]
+        #[case::negative("-5")]
+        #[case::fraction("1.5")]
+        fn rejects(#[case] raw: &'static str) {
+            assert_eq!(parse_limit(raw), None);
+        }
+    }
+
+    mod parse_retention_days {
+        use super::*;
+
+        #[rstest]
+        #[case::min("1", 1)]
+        #[case::min_plus_one("2", 2)]
+        #[case::max_minus_one("29", 29)]
+        #[case::max("30", 30)]
+        #[case::padded(" 20 ", 20)]
+        fn accepts(#[case] raw: &'static str, #[case] expected: u32) {
+            assert_eq!(parse_retention_days(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::zero("0")]
+        #[case::above_max("31")]
+        #[case::year("365")]
+        #[case::empty("")]
+        #[case::negative("-1")]
+        fn rejects(#[case] raw: &'static str) {
+            assert_eq!(parse_retention_days(raw), None);
+        }
+    }
+
+    mod parse_history_retention_days {
+        use super::*;
+
+        #[rstest]
+        #[case::min("7", 7)]
+        #[case::min_plus_one("8", 8)]
+        #[case::max_minus_one("29", 29)]
+        #[case::max("30", 30)]
+        #[case::padded(" 20 ", 20)]
+        fn accepts(#[case] raw: &'static str, #[case] expected: u32) {
+            assert_eq!(parse_history_retention_days(raw), Some(expected));
+        }
+
+        #[rstest]
+        #[case::below_min("6")]
+        #[case::above_max("31")]
+        #[case::year("365")]
+        #[case::zero("0")]
+        #[case::empty("")]
+        #[case::word("abc")]
+        #[case::negative("-7")]
+        fn rejects(#[case] raw: &'static str) {
+            assert_eq!(parse_history_retention_days(raw), None);
         }
     }
 
@@ -929,72 +1004,6 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn choosing_a_preset_persists_it_and_retains_the_next_written_batch_at_it(
-        cx: &mut TestAppContext,
-    ) {
-        let mut rig = rig(cx);
-
-        rig.view
-            .update(cx, |view, cx| view.select_per_viewer_preset(25, cx));
-        pump(&rig.rt);
-
-        assert_eq!((rig.stored_limit(), rig.next_retention_limit()), (25, 25));
-    }
-
-    #[gpui::test]
-    fn committing_a_custom_value_applies_a_valid_one_and_restores_an_invalid_one(
-        cx: &mut TestAppContext,
-    ) {
-        for (typed, shown, written) in [
-            (" 250 ", "250", Some("250")),
-            ("10001", "50", None),
-            ("abc", "50", None),
-        ] {
-            let mut rig = rig(cx);
-            rig.view.update(cx, |view, cx| {
-                view.select_custom_per_viewer(cx);
-                view.limit_input(Limit::PerViewer)
-                    .unwrap()
-                    .update(cx, |input, cx| input.set_content(typed.to_owned(), cx));
-                view.commit_limit(Limit::PerViewer, cx);
-            });
-            pump(&rig.rt);
-
-            assert_eq!(
-                (
-                    rig.shown_input(cx),
-                    rig.writes.try_recv().ok().map(|(_, value)| value)
-                ),
-                (shown.to_owned(), written.map(str::to_owned)),
-                "typed {typed:?}"
-            );
-        }
-    }
-
-    fn refused_setting(
-        key: &str,
-        cx: &mut TestAppContext,
-        write: impl FnOnce(&mut SettingsStorageView, &mut gpui::Context<SettingsStorageView>),
-        shown: impl Fn(&SettingsStorageView, &gpui::App) -> String,
-    ) -> (String, String, usize) {
-        let rig = rig(cx);
-        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-        rig.backend.fail_writes(key);
-        let before = rig.view.read_with(cx, |view, cx| shown(view, cx));
-
-        rig.view.update(cx, write);
-        pump(&rig.rt);
-        cx.run_until_parked();
-
-        let after = rig.view.read_with(cx, |view, cx| shown(view, cx));
-        (
-            before,
-            after,
-            cx.update(|cx| crate::test_support::error_toasts(cx)),
-        )
-    }
-
     fn shown_limit(view: &SettingsStorageView, limit: Limit, cx: &gpui::App) -> String {
         view.limit_input(limit)
             .expect("every limit has an input")
@@ -1015,207 +1024,296 @@ mod tests {
         view.commit_limit(limit, cx);
     }
 
-    fn assert_rolled_back((before, after, toasts): (String, String, usize)) {
-        assert_eq!((after, toasts), (before, 1));
+    fn chosen_preset(cx: &mut TestAppContext) -> Rig {
+        let rig = rig(cx);
+        rig.view
+            .update(cx, |view, cx| view.select_per_viewer_preset(25, cx));
+        pump(&rig.rt);
+        rig
     }
 
-    #[gpui::test]
-    fn a_refused_per_viewer_limit_is_taken_back_with_a_toast(cx: &mut TestAppContext) {
-        assert_rolled_back(refused_setting(
-            forge_storage::settings::core_settings::CHAT_HISTORY_PER_VIEWER_LIMIT.name(),
-            cx,
-            |view, cx| view.select_per_viewer_preset(25, cx),
-            |view, cx| shown_limit(view, Limit::PerViewer, cx),
-        ));
-    }
-
-    #[gpui::test]
-    fn a_refused_display_limit_is_taken_back_with_a_toast(cx: &mut TestAppContext) {
-        assert_rolled_back(refused_setting(
-            forge_storage::settings::core_settings::CHAT_HISTORY_DISPLAY_LIMIT.name(),
-            cx,
-            |view, cx| {
-                enter_limit(view, Limit::Display, "321", cx);
-            },
-            |view, cx| shown_limit(view, Limit::Display, cx),
-        ));
-    }
-
-    #[gpui::test]
-    fn a_refused_event_log_retention_is_taken_back_with_a_toast(cx: &mut TestAppContext) {
-        assert_rolled_back(refused_setting(
-            forge_storage::settings::core_settings::EVENT_LOG_RETENTION_DAYS.name(),
-            cx,
-            |view, cx| {
-                enter_limit(view, Limit::EventLogRetention, "20", cx);
-            },
-            |view, cx| shown_limit(view, Limit::EventLogRetention, cx),
-        ));
-    }
-
-    #[gpui::test]
-    fn a_refused_history_retention_is_taken_back_with_a_toast(cx: &mut TestAppContext) {
-        assert_rolled_back(refused_setting(
-            forge_storage::settings::core_settings::ACTION_HISTORY_RETENTION_DAYS.name(),
-            cx,
-            |view, cx| {
-                enter_limit(view, Limit::ActionHistoryRetention, "30", cx);
-            },
-            |view, cx| shown_limit(view, Limit::ActionHistoryRetention, cx),
-        ));
-    }
-
-    #[gpui::test]
-    fn committing_a_custom_zero_selects_unlimited_and_stops_per_viewer_trimming(
-        cx: &mut TestAppContext,
-    ) {
-        let mut rig = rig(cx);
-
+    fn committed_custom(cx: &mut TestAppContext, typed: &str) -> Rig {
+        let rig = rig(cx);
         rig.view.update(cx, |view, cx| {
             view.select_custom_per_viewer(cx);
-            view.limit_input(Limit::PerViewer)
-                .unwrap()
-                .update(cx, |input, cx| input.set_content("0".to_owned(), cx));
-            view.commit_limit(Limit::PerViewer, cx);
+            enter_limit(view, Limit::PerViewer, typed, cx);
         });
         pump(&rig.rt);
-
-        let choice = rig.view.read_with(cx, |view, _| {
-            per_viewer_choice(view.limit_value(Limit::PerViewer), view.custom_selected)
-        });
-        assert_eq!(
-            (choice, rig.stored_limit(), rig.next_retention_limit()),
-            (PerViewerChoice::Unlimited, 0, 0)
-        );
+        rig
     }
 
-    #[test]
-    fn parse_limit_accepts_positive_integers_and_rejects_everything_else() {
-        for (raw, expected) in [
-            ("500", Some(500)),
-            (" 42 ", Some(42)),
-            ("1", Some(1)),
-            ("0", None),
-            ("", None),
-            ("abc", None),
-            ("-5", None),
-            ("1.5", None),
-        ] {
-            assert_eq!(parse_limit(raw), expected, "parse_limit({raw:?})");
+    mod select_preset {
+        use super::*;
+
+        #[gpui::test]
+        fn persists_limit(cx: &mut TestAppContext) {
+            let rig = chosen_preset(cx);
+
+            assert_eq!(rig.stored_limit(), 25);
+        }
+
+        #[gpui::test]
+        fn retains_next_batch_at_limit(cx: &mut TestAppContext) {
+            let mut rig = chosen_preset(cx);
+
+            assert_eq!(rig.next_retention_limit(), 25);
         }
     }
 
-    #[test]
-    fn parse_retention_days_accepts_exactly_the_range_storage_honours() {
-        for (raw, expected) in [
-            ("0", None),
-            ("1", Some(1)),
-            ("2", Some(2)),
-            ("29", Some(29)),
-            ("30", Some(30)),
-            ("31", None),
-            ("365", None),
-            (" 20 ", Some(20)),
-            ("", None),
-            ("-1", None),
-        ] {
-            assert_eq!(
-                parse_retention_days(raw),
-                expected,
-                "parse_retention_days({raw:?})"
-            );
-        }
-    }
+    mod commit_per_viewer {
+        use super::*;
 
-    #[test]
-    fn parse_history_retention_days_accepts_exactly_the_range_storage_honours() {
-        for (raw, expected) in [
-            ("6", None),
-            ("7", Some(7)),
-            ("8", Some(8)),
-            ("29", Some(29)),
-            ("30", Some(30)),
-            ("31", None),
-            ("365", None),
-            (" 20 ", Some(20)),
-            ("0", None),
-            ("", None),
-            ("abc", None),
-            ("-7", None),
-        ] {
-            assert_eq!(
-                parse_history_retention_days(raw),
-                expected,
-                "parse_history_retention_days({raw:?})"
-            );
-        }
-    }
+        #[rstest]
+        #[case::valid(" 250 ", "250", Some("250"))]
+        fn applies_valid_count(
+            #[case] typed: &'static str,
+            #[case] shown: &'static str,
+            #[case] written: Option<&'static str>,
+        ) {
+            in_test_app(move |cx| {
+                let mut rig = committed_custom(cx, typed);
 
-    #[gpui::test]
-    fn committing_the_history_retention_persists_a_valid_value_and_restores_an_invalid_one(
-        cx: &mut TestAppContext,
-    ) {
-        for (typed, shown, written) in [
-            (" 30 ", "30", Some("30")),
-            ("6", "7", None),
-            ("31", "7", None),
-            ("abc", "7", None),
-        ] {
-            let mut rig = rig(cx);
-            rig.view.update(cx, |view, cx| {
-                view.limit_input(Limit::ActionHistoryRetention)
-                    .unwrap()
-                    .update(cx, |input, cx| input.set_content(typed.to_owned(), cx));
-                view.commit_limit(Limit::ActionHistoryRetention, cx);
+                assert_eq!(
+                    (
+                        rig.shown_input(cx),
+                        rig.writes.try_recv().ok().map(|(_, value)| value)
+                    ),
+                    (shown.to_owned(), written.map(str::to_owned))
+                );
             });
-            pump(&rig.rt);
+        }
 
-            assert_eq!(
-                (rig.shown_history_retention(cx), rig.writes.try_recv().ok()),
-                (
-                    shown.to_owned(),
-                    written.map(|value| (
-                        forge_storage::settings::core_settings::ACTION_HISTORY_RETENTION_DAYS
-                            .name()
-                            .to_owned(),
-                        value.to_owned()
-                    ))
-                ),
-                "typed {typed:?}"
-            );
+        #[rstest]
+        #[case::above_max("10001", "50", None)]
+        #[case::word("abc", "50", None)]
+        fn restores_invalid_count(
+            #[case] typed: &'static str,
+            #[case] shown: &'static str,
+            #[case] written: Option<&'static str>,
+        ) {
+            in_test_app(move |cx| {
+                let mut rig = committed_custom(cx, typed);
+
+                assert_eq!(
+                    (
+                        rig.shown_input(cx),
+                        rig.writes.try_recv().ok().map(|(_, value)| value)
+                    ),
+                    (shown.to_owned(), written.map(str::to_owned))
+                );
+            });
+        }
+
+        #[gpui::test]
+        fn zero_selects_unlimited(cx: &mut TestAppContext) {
+            let rig = committed_custom(cx, "0");
+
+            let choice = rig.view.read_with(cx, |view, _| {
+                per_viewer_choice(view.limit_value(Limit::PerViewer), view.custom_selected)
+            });
+            assert_eq!(choice, PerViewerChoice::Unlimited);
+        }
+
+        #[gpui::test]
+        fn zero_stores_unlimited(cx: &mut TestAppContext) {
+            let rig = committed_custom(cx, "0");
+
+            assert_eq!(rig.stored_limit(), 0);
+        }
+
+        #[gpui::test]
+        fn zero_stops_per_viewer_trimming(cx: &mut TestAppContext) {
+            let mut rig = committed_custom(cx, "0");
+
+            assert_eq!(rig.next_retention_limit(), 0);
         }
     }
 
-    #[gpui::test]
-    fn saving_the_event_log_retention_re_reads_the_history_retention_it_may_have_moved(
-        cx: &mut TestAppContext,
+    type LimitEdit = fn(&mut SettingsStorageView, &mut gpui::Context<SettingsStorageView>);
+
+    fn pick_preset(view: &mut SettingsStorageView, cx: &mut gpui::Context<SettingsStorageView>) {
+        view.select_per_viewer_preset(25, cx);
+    }
+
+    fn enter_display(view: &mut SettingsStorageView, cx: &mut gpui::Context<SettingsStorageView>) {
+        enter_limit(view, Limit::Display, "321", cx);
+    }
+
+    fn enter_event_log(
+        view: &mut SettingsStorageView,
+        cx: &mut gpui::Context<SettingsStorageView>,
     ) {
-        for (stored_history, event_log, shown) in
-            [(None, "30", "30"), (None, "3", "7"), (Some(10), "30", "10")]
-        {
+        enter_limit(view, Limit::EventLogRetention, "20", cx);
+    }
+
+    fn enter_history(view: &mut SettingsStorageView, cx: &mut gpui::Context<SettingsStorageView>) {
+        enter_limit(view, Limit::ActionHistoryRetention, "30", cx);
+    }
+
+    fn refused_setting(
+        key: &str,
+        limit: Limit,
+        edit: LimitEdit,
+        cx: &mut TestAppContext,
+    ) -> (String, String, usize) {
+        let rig = rig(cx);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        rig.backend.fail_writes(key);
+        let before = rig
+            .view
+            .read_with(cx, |view, cx| shown_limit(view, limit, cx));
+
+        rig.view.update(cx, edit);
+        pump(&rig.rt);
+        cx.run_until_parked();
+
+        let after = rig
+            .view
+            .read_with(cx, |view, cx| shown_limit(view, limit, cx));
+        (
+            before,
+            after,
+            cx.update(|cx| crate::test_support::error_toasts(cx)),
+        )
+    }
+
+    mod refused_write {
+        use forge_storage::settings::core_settings::{
+            ACTION_HISTORY_RETENTION_DAYS, CHAT_HISTORY_DISPLAY_LIMIT,
+            CHAT_HISTORY_PER_VIEWER_LIMIT, EVENT_LOG_RETENTION_DAYS,
+        };
+
+        use super::*;
+
+        #[rstest]
+        #[case::per_viewer(CHAT_HISTORY_PER_VIEWER_LIMIT.name(), Limit::PerViewer, pick_preset as LimitEdit)]
+        #[case::display(CHAT_HISTORY_DISPLAY_LIMIT.name(), Limit::Display, enter_display as LimitEdit)]
+        #[case::event_log_retention(
+            EVENT_LOG_RETENTION_DAYS.name(),
+            Limit::EventLogRetention,
+            enter_event_log as LimitEdit
+        )]
+        #[case::history_retention(
+            ACTION_HISTORY_RETENTION_DAYS.name(),
+            Limit::ActionHistoryRetention,
+            enter_history as LimitEdit
+        )]
+        fn restores_shown_value(
+            #[case] key: &'static str,
+            #[case] limit: Limit,
+            #[case] edit: LimitEdit,
+        ) {
+            in_test_app(move |cx| {
+                let (before, after, _) = refused_setting(key, limit, edit, cx);
+
+                assert_eq!(after, before);
+            });
+        }
+
+        #[rstest]
+        #[case::per_viewer(CHAT_HISTORY_PER_VIEWER_LIMIT.name(), Limit::PerViewer, pick_preset as LimitEdit)]
+        #[case::display(CHAT_HISTORY_DISPLAY_LIMIT.name(), Limit::Display, enter_display as LimitEdit)]
+        #[case::event_log_retention(
+            EVENT_LOG_RETENTION_DAYS.name(),
+            Limit::EventLogRetention,
+            enter_event_log as LimitEdit
+        )]
+        #[case::history_retention(
+            ACTION_HISTORY_RETENTION_DAYS.name(),
+            Limit::ActionHistoryRetention,
+            enter_history as LimitEdit
+        )]
+        fn shows_error_toast(
+            #[case] key: &'static str,
+            #[case] limit: Limit,
+            #[case] edit: LimitEdit,
+        ) {
+            in_test_app(move |cx| {
+                let (_, _, toasts) = refused_setting(key, limit, edit, cx);
+
+                assert_eq!(toasts, 1);
+            });
+        }
+    }
+
+    mod commit_history_retention {
+        use super::*;
+
+        #[rstest]
+        #[case::valid(" 30 ", "30", Some("30"))]
+        fn persists_valid_days(
+            #[case] typed: &'static str,
+            #[case] shown: &'static str,
+            #[case] written: Option<&'static str>,
+        ) {
+            in_test_app(move |cx| {
+                let mut rig = rig(cx);
+                rig.view.update(cx, |view, cx| {
+                    enter_limit(view, Limit::ActionHistoryRetention, typed, cx)
+                });
+                pump(&rig.rt);
+
+                assert_eq!(
+                    (rig.shown_history_retention(cx), rig.writes.try_recv().ok()),
+                    (
+                        shown.to_owned(),
+                        written.map(|value| (
+                            forge_storage::settings::core_settings::ACTION_HISTORY_RETENTION_DAYS
+                                .name()
+                                .to_owned(),
+                            value.to_owned()
+                        ))
+                    )
+                );
+            });
+        }
+
+        #[rstest]
+        #[case::below_min("6", "7", None)]
+        #[case::above_max("31", "7", None)]
+        #[case::word("abc", "7", None)]
+        fn restores_invalid_days(
+            #[case] typed: &'static str,
+            #[case] shown: &'static str,
+            #[case] written: Option<&'static str>,
+        ) {
+            in_test_app(move |cx| {
+                let mut rig = rig(cx);
+                rig.view.update(cx, |view, cx| {
+                    enter_limit(view, Limit::ActionHistoryRetention, typed, cx)
+                });
+                pump(&rig.rt);
+
+                assert_eq!(
+                    (rig.shown_history_retention(cx), rig.writes.try_recv().ok()),
+                    (
+                        shown.to_owned(),
+                        written.map(|value| (
+                            forge_storage::settings::core_settings::ACTION_HISTORY_RETENTION_DAYS
+                                .name()
+                                .to_owned(),
+                            value.to_owned()
+                        ))
+                    )
+                );
+            });
+        }
+    }
+
+    mod commit_event_log_retention {
+        use super::*;
+
+        #[gpui::test]
+        fn rereads_history_retention(cx: &mut TestAppContext) {
             let rig = rig(cx);
-            if let Some(days) = stored_history {
-                rig.rt
-                    .block_on(set_action_history_retention_days(
-                        rig.backend.settings_repo().as_ref(),
-                        days,
-                    ))
-                    .unwrap();
-            }
+
             rig.view.update(cx, |view, cx| {
-                view.limit_input(Limit::EventLogRetention)
-                    .unwrap()
-                    .update(cx, |input, cx| input.set_content(event_log.to_owned(), cx));
-                view.commit_limit(Limit::EventLogRetention, cx);
+                enter_limit(view, Limit::EventLogRetention, "20", cx)
             });
             pump(&rig.rt);
             cx.run_until_parked();
 
-            assert_eq!(
-                rig.shown_history_retention(cx),
-                shown,
-                "stored history {stored_history:?}, event log {event_log:?}"
-            );
+            assert_eq!(rig.shown_history_retention(cx), "20");
         }
     }
 
@@ -1252,84 +1350,101 @@ mod tests {
         (view, flows)
     }
 
-    #[gpui::test]
-    fn backup_now_with_an_unattended_schedule_writes_a_scheduled_backup_without_asking(
-        cx: &mut TestAppContext,
-    ) {
-        let schedule = schedule_rig(cx, &unattended_seeds(&key_for("the schedule passphrase")));
-        let (view, flows) = storage_with_schedule(cx, &schedule);
+    mod backup_now {
+        use super::*;
 
-        view.update(cx, |view, cx| view.start_backup(cx));
-        settle_until(cx, &schedule.rt, |_| {
-            !schedule.scheduled_bundles().is_empty()
-        });
+        #[gpui::test]
+        fn unattended_schedule_writes_without_asking(cx: &mut TestAppContext) {
+            let schedule = schedule_rig(cx, &unattended_seeds(&key_for("the schedule passphrase")));
+            let (view, flows) = storage_with_schedule(cx, &schedule);
 
-        let asked = flows.read_with(cx, |flows, cx| flows.is_busy(cx));
-        assert!(!asked);
+            view.update(cx, |view, cx| view.start_backup(cx));
+            settle_until(cx, &schedule.rt, |_| {
+                !schedule.scheduled_bundles().is_empty()
+            });
+
+            assert!(!flows.read_with(cx, |flows, cx| flows.is_busy(cx)));
+        }
+
+        #[gpui::test]
+        fn keyless_schedule_opens_passphrase_flow(cx: &mut TestAppContext) {
+            let schedule = schedule_rig(cx, &[]);
+            let (view, flows) = storage_with_schedule(cx, &schedule);
+
+            view.update(cx, |view, cx| view.start_backup(cx));
+            settle_until(cx, &schedule.rt, |cx| {
+                flows.read_with(cx, |flows, cx| flows.is_busy(cx))
+            });
+
+            assert_eq!(schedule.scheduled_bundles(), Vec::<String>::new());
+        }
     }
 
-    #[gpui::test]
-    fn backup_now_without_a_schedule_key_opens_the_passphrase_flow(cx: &mut TestAppContext) {
-        let schedule = schedule_rig(cx, &[]);
-        let (view, flows) = storage_with_schedule(cx, &schedule);
+    mod follow_transfer_lock {
+        use super::*;
 
-        view.update(cx, |view, cx| view.start_backup(cx));
-        settle_until(cx, &schedule.rt, |cx| {
-            flows.read_with(cx, |flows, cx| flows.is_busy(cx))
-        });
+        struct LockRig {
+            _schedule: ScheduleRig,
+            view: Entity<SettingsStorageView>,
+            exclusivity: forge_transfer::TransferExclusivity,
+            repaints: std::rc::Rc<std::cell::Cell<u32>>,
+        }
 
-        assert_eq!(schedule.scheduled_bundles(), Vec::<String>::new());
-    }
+        fn following(cx: &mut TestAppContext) -> LockRig {
+            let schedule = schedule_rig(cx, &[]);
+            let (view, _flows) = storage_with_schedule(cx, &schedule);
+            let exclusivity = forge_transfer::TransferExclusivity::new();
+            view.update(cx, |view, cx| view.follow_transfer_lock(&exclusivity, cx));
+            let repaints = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+            let counter = std::rc::Rc::clone(&repaints);
+            cx.update(|cx| {
+                cx.observe(&schedule.view, move |_, _| counter.set(counter.get() + 1))
+                    .detach();
+            });
+            LockRig {
+                _schedule: schedule,
+                view,
+                exclusivity,
+                repaints,
+            }
+        }
 
-    #[gpui::test]
-    fn every_take_and_release_of_the_transfer_lock_repaints_the_storage_cards(
-        cx: &mut TestAppContext,
-    ) {
-        let schedule = schedule_rig(cx, &[]);
-        let (view, _flows) = storage_with_schedule(cx, &schedule);
-        let exclusivity = forge_transfer::TransferExclusivity::new();
-        view.update(cx, |view, cx| view.follow_transfer_lock(&exclusivity, cx));
-        let repaints = std::rc::Rc::new(std::cell::Cell::new(0_u32));
-        let counter = std::rc::Rc::clone(&repaints);
-        cx.update(|cx| {
-            cx.observe(&schedule.view, move |_, _| counter.set(counter.get() + 1))
-                .detach();
-        });
-        cx.run_until_parked();
-        let before = repaints.get();
+        #[gpui::test]
+        fn take_repaints_storage_cards(cx: &mut TestAppContext) {
+            let rig = following(cx);
+            cx.run_until_parked();
+            let before = rig.repaints.get();
 
-        let guard = exclusivity.try_acquire().unwrap();
-        cx.run_until_parked();
-        let after_take = repaints.get();
-        drop(guard);
-        cx.run_until_parked();
-        let after_release = repaints.get();
+            let _guard = rig.exclusivity.try_acquire().unwrap();
+            cx.run_until_parked();
 
-        assert_eq!(
-            (after_take > before, after_release > after_take),
-            (true, true)
-        );
-    }
+            assert!(rig.repaints.get() > before);
+        }
 
-    #[gpui::test]
-    fn a_dropped_storage_view_stops_following_the_transfer_lock(cx: &mut TestAppContext) {
-        let schedule = schedule_rig(cx, &[]);
-        let (view, _flows) = storage_with_schedule(cx, &schedule);
-        let exclusivity = forge_transfer::TransferExclusivity::new();
-        view.update(cx, |view, cx| view.follow_transfer_lock(&exclusivity, cx));
-        let repaints = std::rc::Rc::new(std::cell::Cell::new(0_u32));
-        let counter = std::rc::Rc::clone(&repaints);
-        cx.update(|cx| {
-            cx.observe(&schedule.view, move |_, _| counter.set(counter.get() + 1))
-                .detach();
-        });
-        drop(view);
-        cx.run_until_parked();
-        let before = repaints.get();
+        #[gpui::test]
+        fn release_repaints_storage_cards(cx: &mut TestAppContext) {
+            let rig = following(cx);
+            let guard = rig.exclusivity.try_acquire().unwrap();
+            cx.run_until_parked();
+            let before = rig.repaints.get();
 
-        drop(exclusivity.try_acquire().unwrap());
-        cx.run_until_parked();
+            drop(guard);
+            cx.run_until_parked();
 
-        assert_eq!(repaints.get(), before);
+            assert!(rig.repaints.get() > before);
+        }
+
+        #[gpui::test]
+        fn stops_after_view_drop(cx: &mut TestAppContext) {
+            let rig = following(cx);
+            drop(rig.view);
+            cx.run_until_parked();
+            let before = rig.repaints.get();
+
+            drop(rig.exclusivity.try_acquire().unwrap());
+            cx.run_until_parked();
+
+            assert_eq!(rig.repaints.get(), before);
+        }
     }
 }

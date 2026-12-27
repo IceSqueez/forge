@@ -770,25 +770,34 @@ fn note_row(
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::{LogLevel, level_label_key};
+    use crate::test_support::in_test_app;
     use forge_diagnostics::SELECTABLE_LOG_LEVELS;
 
-    #[test]
-    fn every_level_label_key_is_defined_in_both_catalogs() {
-        for locale in ["en", "uk"] {
+    mod level_label_key {
+        use super::*;
+
+        #[rstest]
+        #[case::en("en")]
+        #[case::uk("uk")]
+        fn defined_for_every_level(#[case] locale: &'static str) {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("locales")
                 .join(locale)
                 .join("settings.ftl");
             let catalog = std::fs::read_to_string(&path).unwrap();
-            for level in SELECTABLE_LOG_LEVELS {
-                let key = level_label_key(&level);
-                let definition = format!("{key} = ");
-                assert!(
-                    catalog.lines().any(|line| line.starts_with(&definition)),
-                    "{locale}/settings.ftl is missing {key}",
-                );
-            }
+            let missing: Vec<String> = SELECTABLE_LOG_LEVELS
+                .into_iter()
+                .map(|level| level_label_key(&level).to_owned())
+                .filter(|key| {
+                    let definition = format!("{key} = ");
+                    !catalog.lines().any(|line| line.starts_with(&definition))
+                })
+                .collect();
+
+            assert_eq!(missing, Vec::<String>::new());
         }
     }
 
@@ -851,24 +860,6 @@ mod tests {
         }
     }
 
-    #[gpui::test]
-    fn a_level_that_cannot_be_applied_is_neither_shown_nor_persisted(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let mut rig = mount_applying(LogLevel::Debug, std::rc::Rc::new(|_| false), cx);
-        rig.settle(cx);
-
-        rig.view
-            .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
-        rig.settle(cx);
-
-        let errors = cx.update(|cx| crate::test_support::error_toasts(cx));
-        assert_eq!(
-            (rig.level(cx), rig.writes.try_recv().is_err(), errors),
-            (LogLevel::Debug, true, 1)
-        );
-    }
-
     fn recording_applier() -> (
         std::rc::Rc<std::cell::RefCell<Vec<LogLevel>>>,
         super::LevelApplier,
@@ -882,100 +873,171 @@ mod tests {
         (applied, apply)
     }
 
-    #[gpui::test]
-    fn an_applied_level_is_shown_and_persisted(cx: &mut gpui::TestAppContext) {
-        let (applied, apply) = recording_applier();
-        let mut rig = mount_applying(LogLevel::Debug, apply, cx);
+    fn selected_trace(rig: &LevelRig, cx: &mut gpui::TestAppContext) {
         rig.settle(cx);
-
         rig.view
             .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
         rig.settle(cx);
-
-        assert_eq!(
-            (
-                rig.level(cx),
-                rig.writes.try_recv().is_ok(),
-                applied.borrow().clone()
-            ),
-            (LogLevel::Trace, true, vec![LogLevel::Trace])
-        );
     }
 
-    #[gpui::test]
-    fn a_level_that_cannot_be_persisted_rolls_back_on_screen_and_in_the_filter(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn unapplied_trace(cx: &mut gpui::TestAppContext) -> LevelRig {
+        let rig = mount_applying(LogLevel::Debug, std::rc::Rc::new(|_| false), cx);
+        selected_trace(&rig, cx);
+        rig
+    }
+
+    type Applied = std::rc::Rc<std::cell::RefCell<Vec<LogLevel>>>;
+
+    fn applied_trace(cx: &mut gpui::TestAppContext) -> (LevelRig, Applied) {
+        let (applied, apply) = recording_applier();
+        let rig = mount_applying(LogLevel::Debug, apply, cx);
+        selected_trace(&rig, cx);
+        (rig, applied)
+    }
+
+    fn unpersisted_trace(cx: &mut gpui::TestAppContext) -> (LevelRig, Applied) {
         let (applied, apply) = recording_applier();
         let rig = mount_applying(LogLevel::Debug, apply, cx);
         rig.settle(cx);
         rig.backend
             .fail_writes(forge_storage::settings::core_settings::DIAGNOSTICS_LOG_LEVEL.name());
+        selected_trace(&rig, cx);
+        (rig, applied)
+    }
 
-        rig.view
-            .update(cx, |view, cx| view.select_level(LogLevel::Trace, cx));
-        rig.settle(cx);
+    fn error_toasts(cx: &mut gpui::TestAppContext) -> usize {
+        cx.update(|cx| crate::test_support::error_toasts(cx))
+    }
 
-        assert_eq!(
-            (
-                rig.level(cx),
+    mod select_level {
+        use super::*;
+
+        #[gpui::test]
+        fn unapplied_level_is_not_shown(cx: &mut gpui::TestAppContext) {
+            let rig = unapplied_trace(cx);
+
+            assert_eq!(rig.level(cx), LogLevel::Debug);
+        }
+
+        #[gpui::test]
+        fn unapplied_level_is_not_persisted(cx: &mut gpui::TestAppContext) {
+            let mut rig = unapplied_trace(cx);
+
+            assert!(rig.writes.try_recv().is_err());
+        }
+
+        #[gpui::test]
+        fn unapplied_level_shows_error_toast(cx: &mut gpui::TestAppContext) {
+            let _rig = unapplied_trace(cx);
+
+            assert_eq!(error_toasts(cx), 1);
+        }
+
+        #[gpui::test]
+        fn applied_level_is_shown(cx: &mut gpui::TestAppContext) {
+            let (rig, _applied) = applied_trace(cx);
+
+            assert_eq!(rig.level(cx), LogLevel::Trace);
+        }
+
+        #[gpui::test]
+        fn applied_level_is_persisted(cx: &mut gpui::TestAppContext) {
+            let (mut rig, _applied) = applied_trace(cx);
+
+            assert!(rig.writes.try_recv().is_ok());
+        }
+
+        #[gpui::test]
+        fn applied_level_reaches_filter_once(cx: &mut gpui::TestAppContext) {
+            let (_rig, applied) = applied_trace(cx);
+
+            assert_eq!(applied.borrow().clone(), vec![LogLevel::Trace]);
+        }
+
+        #[gpui::test]
+        fn persist_failure_rolls_back_screen(cx: &mut gpui::TestAppContext) {
+            let (rig, _applied) = unpersisted_trace(cx);
+
+            assert_eq!(rig.level(cx), LogLevel::Debug);
+        }
+
+        #[gpui::test]
+        fn persist_failure_rolls_back_filter(cx: &mut gpui::TestAppContext) {
+            let (_rig, applied) = unpersisted_trace(cx);
+
+            assert_eq!(
                 applied.borrow().clone(),
-                cx.update(|cx| crate::test_support::error_toasts(cx))
-            ),
-            (LogLevel::Debug, vec![LogLevel::Trace, LogLevel::Debug], 1)
-        );
+                vec![LogLevel::Trace, LogLevel::Debug]
+            );
+        }
+
+        #[gpui::test]
+        fn persist_failure_shows_error_toast(cx: &mut gpui::TestAppContext) {
+            let _rig = unpersisted_trace(cx);
+
+            assert_eq!(error_toasts(cx), 1);
+        }
     }
 
-    #[gpui::test]
-    fn a_stored_level_arriving_after_the_user_picked_one_does_not_overwrite_it(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let rig = mount_with_stored(LogLevel::Debug, cx);
-        rig.view.update(cx, |view, _| {
-            view.level = LogLevel::Error;
-            view.level_picked = true;
-        });
+    mod load_level {
+        use super::*;
 
-        rig.settle(cx);
+        #[gpui::test]
+        fn keeps_user_pick(cx: &mut gpui::TestAppContext) {
+            let rig = mount_with_stored(LogLevel::Debug, cx);
+            rig.view.update(cx, |view, _| {
+                view.level = LogLevel::Error;
+                view.level_picked = true;
+            });
 
-        assert_eq!(rig.level(cx), LogLevel::Error);
+            rig.settle(cx);
+
+            assert_eq!(rig.level(cx), LogLevel::Error);
+        }
+
+        #[gpui::test]
+        fn shows_stored_level(cx: &mut gpui::TestAppContext) {
+            let rig = mount_with_stored(LogLevel::Warn, cx);
+
+            rig.settle(cx);
+
+            assert_eq!(rig.level(cx), LogLevel::Warn);
+        }
     }
 
-    #[gpui::test]
-    fn the_stored_level_is_shown_once_it_loads(cx: &mut gpui::TestAppContext) {
-        let rig = mount_with_stored(LogLevel::Warn, cx);
-
-        rig.settle(cx);
-
-        assert_eq!(rig.level(cx), LogLevel::Warn);
-    }
-
-    #[gpui::test]
-    fn the_boot_problems_card_appears_only_after_a_start_that_recorded_one(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    mod boot_warnings_card {
         use forge_host::{BootWarning, BootWarnings};
 
-        let rig = mount_with_stored(LogLevel::Warn, cx);
-        let card_shown = |rig: &LevelRig, cx: &mut gpui::TestAppContext| {
-            rig.view.read_with(cx, |view, cx| {
-                view.boot_warnings_card(
-                    &forge_components::FORGE_DEFAULT,
-                    forge_components::Density::Cozy,
-                    cx,
-                )
-                .is_some()
-            })
-        };
+        use super::*;
 
-        let clean = card_shown(&rig, cx);
-        rig.view.update(cx, |view, _| {
+        fn degraded() -> BootWarnings {
             let mut warnings = BootWarnings::default();
             warnings.record(BootWarning::Queues);
-            view.boot_warnings = warnings;
-        });
-        let degraded = card_shown(&rig, cx);
+            warnings
+        }
 
-        assert_eq!((clean, degraded), (false, true));
+        #[rstest]
+        #[case::clean_boot(BootWarnings::default(), false)]
+        #[case::degraded_boot(degraded(), true)]
+        fn shown_only_after_recorded_problem(
+            #[case] warnings: BootWarnings,
+            #[case] expected: bool,
+        ) {
+            in_test_app(move |cx| {
+                let rig = mount_with_stored(LogLevel::Warn, cx);
+                rig.view.update(cx, |view, _| view.boot_warnings = warnings);
+
+                let shown = rig.view.read_with(cx, |view, cx| {
+                    view.boot_warnings_card(
+                        &forge_components::FORGE_DEFAULT,
+                        forge_components::Density::Cozy,
+                        cx,
+                    )
+                    .is_some()
+                });
+
+                assert_eq!(shown, expected);
+            });
+        }
     }
 }

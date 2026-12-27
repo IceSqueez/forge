@@ -32,3 +32,81 @@ pub fn engine_failure(error: EngineError) -> RepoFailure {
     };
     RepoFailure::shown(message, error)
 }
+
+#[cfg(test)]
+mod tests {
+    use forge_engine::EngineError;
+    use forge_storage::{Language, StorageError};
+    use forge_ui_base::RepoFailure;
+    use rstest::rstest;
+
+    use super::engine_failure;
+    use crate::test_support::install_language;
+
+    const OPERATION: &str = "The operation failed. Details are in the log.";
+    const REJECTED: &str = "This value was not accepted. Check it and try again.";
+
+    fn plain(failure: &RepoFailure) -> String {
+        failure
+            .text()
+            .replace(forge_ui_base::test_support::FORMAT_ISOLATES, "")
+    }
+
+    #[rstest]
+    #[case::engine_channel_closed(EngineError::EngineChannelClosed, OPERATION)]
+    #[case::storage(
+        EngineError::Storage(StorageError::Connection {
+            reason: "database is locked".to_owned(),
+        }),
+        "forge could not read or write its data. Details are in the log."
+    )]
+    #[case::queue_not_found(
+        EngineError::QueueNotFound(forge_types::QueueId::new()),
+        "This item no longer exists. Reload the screen and try again."
+    )]
+    #[case::scheduler_channel_closed(EngineError::SchedulerChannelClosed, OPERATION)]
+    #[case::delay_too_short(EngineError::DelayTooShort, REJECTED)]
+    fn shows_fixed_message_keeping_cause_for_log(
+        #[case] error: EngineError,
+        #[case] expected: &str,
+    ) {
+        install_language(Language::En);
+        let cause = error.to_string();
+
+        let failure = engine_failure(error);
+
+        assert_eq!(
+            (plain(&failure), cause.contains(&failure.to_string())),
+            (expected.to_owned(), true),
+            "{cause}"
+        );
+    }
+
+    #[test]
+    fn schedule_for_vanished_action_reads_as_action_gone() {
+        install_language(Language::En);
+
+        let failure = engine_failure(EngineError::ScheduleUnknownAction);
+
+        assert_eq!(failure, RepoFailure::action_gone());
+    }
+
+    #[test]
+    fn script_compile_failure_reads_as_rejected_script_with_its_detail() {
+        install_language(Language::En);
+        let error = EngineError::ScriptCompile("missing brace".to_owned());
+        let cause = error.to_string();
+
+        let failure = engine_failure(error);
+
+        let text = plain(&failure);
+        assert_eq!(
+            (
+                text.starts_with("The script could not be used."),
+                text.contains("missing brace"),
+                failure.to_string()
+            ),
+            (true, true, cause)
+        );
+    }
+}

@@ -80,16 +80,6 @@ impl ContentNotifier {
         )
     }
 
-    #[cfg(test)]
-    pub(crate) fn noop() -> Self {
-        let (model_changed_tx, _) = mpsc::unbounded_channel();
-        let (items_changed_tx, _) = mpsc::unbounded_channel();
-        Self {
-            model_changed_tx,
-            items_changed_tx,
-        }
-    }
-
     pub(crate) fn notify_items_changed(&self) {
         send_refresh(&self.items_changed_tx);
     }

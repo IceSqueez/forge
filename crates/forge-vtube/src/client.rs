@@ -140,16 +140,6 @@ impl Supervision {
             handle.abort();
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn take_task(&self) -> Option<JoinHandle<()>> {
-        self.task.lock_recover().take()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn has_task(&self) -> bool {
-        self.task.lock_recover().is_some()
-    }
 }
 
 pub struct VTubeClient {
@@ -285,11 +275,6 @@ impl VTubeClient {
         self.auto_reconnect.set(enabled);
     }
 
-    #[cfg(test)]
-    pub(crate) fn auto_reconnect_enabled(&self) -> bool {
-        self.auto_reconnect.is_enabled()
-    }
-
     pub(crate) async fn send_json_request(
         &self,
         msg_type: &str,
@@ -306,44 +291,6 @@ impl VTubeClient {
         let _lifecycle = self.supervision.lifecycle.lock().await;
         self.side_tasks.abort_all();
         self.supervision.stop().await;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_test(endpoint: impl Into<String>) -> Self {
-        let (health_tx, health_state) = make_health_channel();
-        let (req_tx, _) = mpsc::unbounded_channel::<PendingRequest>();
-        let (connected_notifier, _) = mpsc::unbounded_channel::<()>();
-        let publisher = tests::CapturingPublisher::shared();
-        let creds = Arc::new(tests::MemoryCredentials::default());
-        Self {
-            config: VTubeConfig {
-                endpoint: endpoint.into(),
-                ..VTubeConfig::default()
-            },
-            vtube_id: IntegrationId::new(VTUBE_PLATFORM_ID),
-            state: Arc::new(AtomicConnectionState::new(ConnectionState::Disconnected)),
-            connected_at: Arc::new(RwLock::new(None)),
-            vtube_version: Arc::new(OnceLock::new()),
-            req_tx: Arc::new(tokio::sync::Mutex::new(req_tx)),
-            health: HealthHub {
-                state: health_state,
-                tx: health_tx,
-            },
-            content: ContentHub {
-                state: Arc::new(RwLock::new(crate::content::ContentSnapshot::default())),
-                notifier: crate::content::ContentNotifier::noop(),
-            },
-            side_tasks: SideTasks::new(None, None, None),
-            auto_reconnect: AutoReconnectSwitch::new(true),
-            last_failure: Arc::new(RwLock::new(None)),
-            supervision: Supervision::new(
-                Arc::new(Notify::new()),
-                publisher,
-                creds,
-                connected_notifier,
-                bare_transport(),
-            ),
-        }
     }
 }
 

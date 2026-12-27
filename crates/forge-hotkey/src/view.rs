@@ -6,7 +6,6 @@ use time::OffsetDateTime;
 
 use crate::client::HotkeyClient;
 use crate::combo::HotkeyCombo;
-use crate::health::TriggerRecord;
 
 pub(crate) struct HotkeyView {
     pub(crate) enabled: bool,
@@ -14,7 +13,6 @@ pub(crate) struct HotkeyView {
     pub(crate) conflicts: usize,
     pub(crate) backend_session_lost: Option<String>,
     pub(crate) last_triggered: Option<(OffsetDateTime, String)>,
-    pub(crate) recent_triggers: Vec<TriggerRecord>,
 }
 
 impl HotkeyView {
@@ -47,7 +45,6 @@ impl HotkeyClient {
             last_triggered: snap
                 .last_triggered_at
                 .zip(snap.last_triggered_combo.clone()),
-            recent_triggers: snap.recent_triggers.iter().rev().cloned().collect(),
         }
     }
 }

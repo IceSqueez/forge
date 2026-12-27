@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use time::OffsetDateTime;
@@ -29,18 +28,11 @@ impl HealthHub {
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct TriggerRecord {
-    pub(crate) combo: String,
-    pub(crate) at: OffsetDateTime,
-}
-
 #[derive(Default)]
 pub(crate) struct HotkeyHealthSnapshot {
     pub(crate) last_triggered_at: Option<OffsetDateTime>,
     pub(crate) last_triggered_combo: Option<String>,
     pub(crate) conflict_count: usize,
-    pub(crate) recent_triggers: VecDeque<TriggerRecord>,
     pub(crate) last_synthesized_release_at: Option<OffsetDateTime>,
     pub(crate) backend_session_lost: Option<String>,
 }
@@ -61,14 +53,8 @@ impl HotkeyHealthSnapshot {
     }
 
     pub(crate) fn record_trigger(&mut self, combo: String) {
-        let now = OffsetDateTime::now_utc();
-        self.last_triggered_at = Some(now);
-        self.last_triggered_combo = Some(combo.clone());
-        if self.recent_triggers.len() >= 20 {
-            self.recent_triggers.pop_front();
-        }
-        self.recent_triggers
-            .push_back(TriggerRecord { combo, at: now });
+        self.last_triggered_at = Some(OffsetDateTime::now_utc());
+        self.last_triggered_combo = Some(combo);
     }
 }
 

@@ -1,84 +1,13 @@
-use forge_platform_core::RowSpacing;
-use forge_platform_core::{
-    BuiltinContent, ContentList, ContentListItem, DetailSection, SectionIcon, TrailingToken,
-};
-
-use forge_types::{UserText, VerbatimText};
+use forge_platform_core::{BuiltinContent, CollectionRevisions, DetailSection};
 
 use crate::client::HotkeyClient;
-use crate::vocabulary::{labels, messages};
 
 impl BuiltinContent for HotkeyClient {
     fn sections(&self) -> Vec<DetailSection> {
-        let view = self.view();
-
-        let hotkey_items: Vec<ContentListItem> = view
-            .registered
-            .iter()
-            .map(|combo| ContentListItem {
-                icon: SectionIcon::new("keyboard"),
-                icon_tint: None,
-                name: combo.as_str().to_owned(),
-                name_is_identifier: true,
-                active: true,
-                active_label: Some(labels::ACTIVE.into()),
-                trailing: vec![],
-                enabled: true,
-                on_click: None,
-            })
-            .collect();
-
-        let hotkey_count: UserText = VerbatimText::new(hotkey_items.len().to_string()).into();
-
-        let trigger_items: Vec<ContentListItem> = view
-            .recent_triggers
-            .iter()
-            .map(|record| ContentListItem {
-                icon: SectionIcon::new("bolt"),
-                icon_tint: None,
-                name: record.combo.clone(),
-                name_is_identifier: true,
-                active: true,
-                active_label: None,
-                trailing: vec![TrailingToken::Label(
-                    messages::recent_trigger_time(record.at).into(),
-                )],
-                enabled: true,
-                on_click: None,
-            })
-            .collect();
-
-        let trigger_count: UserText = VerbatimText::new(trigger_items.len().to_string()).into();
-
-        vec![DetailSection::TwoColumnLists {
-            left: Box::new(ContentList {
-                title: labels::REGISTERED_HOTKEYS.into(),
-                icon: SectionIcon::new("keyboard"),
-                icon_tint: None,
-                inline_label: None,
-                count_label: Some(hotkey_count),
-                visible_rows: None,
-                row_spacing: RowSpacing::Standard,
-                refreshable: false,
-                items: hotkey_items.into(),
-                footer: None,
-            }),
-            right: Box::new(ContentList {
-                title: labels::RECENT_TRIGGERS.into(),
-                icon: SectionIcon::new("bolt"),
-                icon_tint: None,
-                inline_label: None,
-                count_label: Some(trigger_count),
-                visible_rows: None,
-                row_spacing: RowSpacing::Standard,
-                refreshable: false,
-                items: trigger_items.into(),
-                footer: None,
-            }),
-        }]
+        Vec::new()
     }
 
-    fn content_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+    fn content_revisions(&self) -> Option<CollectionRevisions> {
         None
     }
 }

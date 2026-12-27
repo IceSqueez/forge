@@ -5,7 +5,6 @@ use time::OffsetDateTime;
 
 use crate::error::HotkeyError;
 use crate::vocabulary::INTEGRATION_ID;
-use crate::vocabulary::labels;
 
 pub const COMBO_ARG: &str = "combo";
 const TIME_ARG: &str = "time";
@@ -38,8 +37,6 @@ const HEALTH_REGISTERED_HINT: MessageCode =
 const HEALTH_DISABLED: MessageCode = MessageCode::from_static(INTEGRATION_ID, "health_disabled");
 const HEALTH_LAST_TRIGGERED_AT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_last_triggered_at");
-const RECENT_TRIGGER_TIME: MessageCode =
-    MessageCode::from_static(INTEGRATION_ID, "recent_trigger_time");
 const HEALTH_CONFLICTS_HINT: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "health_conflicts_hint");
 const HEALTH_PORTAL_SESSION_LOST: MessageCode =
@@ -71,7 +68,6 @@ pub const HOTKEY_MESSAGES: MessageCatalog = MessageCatalog {
         HEALTH_REGISTERED_HINT,
         HEALTH_DISABLED,
         HEALTH_LAST_TRIGGERED_AT,
-        RECENT_TRIGGER_TIME,
         HEALTH_CONFLICTS_HINT,
         HEALTH_PORTAL_SESSION_LOST,
         HEALTH_PORTAL_ACTIVE,
@@ -90,9 +86,6 @@ pub const HOTKEY_MESSAGES: MessageCatalog = MessageCatalog {
         BACKEND_FAILED,
         CONDITION_ANY_HOTKEY,
         CONDITION_NO_HOTKEY,
-        labels::ACTIVE,
-        labels::RECENT_TRIGGERS,
-        labels::REGISTERED_HOTKEYS,
     ],
     en_ftl: include_str!("../../locales/en/messages.ftl"),
     uk_ftl: include_str!("../../locales/uk/messages.ftl"),
@@ -110,10 +103,6 @@ pub(crate) fn health_last_triggered_at(at: OffsetDateTime, combo: &str) -> Messa
     MessageRef::new(HEALTH_LAST_TRIGGERED_AT)
         .with_arg(TIME_ARG, MessageArg::TimeOfDay(at))
         .with_arg(COMBO_ARG, forge_types::VerbatimText::new(combo))
-}
-
-pub(crate) fn recent_trigger_time(at: OffsetDateTime) -> MessageRef {
-    MessageRef::new(RECENT_TRIGGER_TIME).with_arg(TIME_ARG, MessageArg::TimeOfDay(at))
 }
 
 pub(crate) fn health_conflicts_hint() -> MessageRef {

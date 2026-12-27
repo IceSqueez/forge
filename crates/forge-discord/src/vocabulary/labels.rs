@@ -16,7 +16,10 @@ pub(crate) const RECENT_POSTS: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_recent_posts");
 pub(crate) const TEST_WEBHOOK: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_test_webhook");
-pub(crate) const WEBHOOKS: MessageCode = MessageCode::from_static(INTEGRATION_ID, "label_webhooks");
+pub(crate) const NEVER_SENT: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_never_sent");
+pub(crate) const NO_CHANNEL_BOUND: MessageCode =
+    MessageCode::from_static(INTEGRATION_ID, "label_no_channel_bound");
 pub(crate) const BIND_CHANNEL: MessageCode =
     MessageCode::from_static(INTEGRATION_ID, "label_bind_channel");
 pub(crate) const CHANNEL_BINDINGS: MessageCode =

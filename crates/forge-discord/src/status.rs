@@ -5,6 +5,7 @@ use forge_events::ConnectionState;
 use forge_platform_core::{BuiltinStatus, CapabilityFlags, CredentialState, HeaderAction};
 
 use crate::client::DiscordClient;
+use crate::vocabulary::labels;
 
 impl BuiltinStatus for DiscordClient {
     fn id(&self) -> &IntegrationId {
@@ -20,11 +21,7 @@ impl BuiltinStatus for DiscordClient {
     }
 
     fn connection(&self) -> ConnectionState {
-        if self.has_webhooks() {
-            ConnectionState::Connected
-        } else {
-            ConnectionState::Disconnected
-        }
+        ConnectionState::Connected
     }
 
     fn uptime(&self) -> Option<Duration> {
@@ -36,9 +33,10 @@ impl BuiltinStatus for DiscordClient {
     }
 
     fn capability_flags(&self) -> CapabilityFlags {
+        let unbound = !self.has_webhooks();
         CapabilityFlags {
-            limited: false,
-            label: None,
+            limited: unbound,
+            label: unbound.then(|| labels::NO_CHANNEL_BOUND.into()),
         }
     }
 
@@ -48,7 +46,7 @@ impl BuiltinStatus for DiscordClient {
     }
 
     fn header_actions(&self) -> Vec<HeaderAction> {
-        vec![HeaderAction::Settings]
+        Vec::new()
     }
 
     fn credential_state(&self) -> CredentialState {

@@ -91,23 +91,21 @@ impl BuiltinContent for DiscordClient {
             .names()
             .iter()
             .map(|name| {
-                let last_ok = snap.registry.last_ok(name).unwrap_or(false);
+                let last_ok = snap.registry.last_ok(name);
+                let succeeded = last_ok == Some(true);
+                let badge = match last_ok {
+                    Some(true) => TrailingToken::Badge(labels::READY.into(), Tone::Positive),
+                    Some(false) => TrailingToken::Badge(labels::ERROR.into(), Tone::Critical),
+                    None => TrailingToken::Badge(labels::NEVER_SENT.into(), Tone::Muted),
+                };
                 ContentListItem {
                     icon: SectionIcon::new("webhook"),
                     icon_tint: None,
                     name: name.clone(),
                     name_is_identifier: true,
-                    active: last_ok,
-                    active_label: if last_ok {
-                        Some(labels::OK.into())
-                    } else {
-                        None
-                    },
-                    trailing: vec![if last_ok {
-                        TrailingToken::Badge(labels::READY.into(), Tone::Positive)
-                    } else {
-                        TrailingToken::Badge(labels::ERROR.into(), Tone::Critical)
-                    }],
+                    active: succeeded,
+                    active_label: succeeded.then(|| labels::OK.into()),
+                    trailing: vec![badge],
                     enabled: true,
                     on_click: None,
                 }
@@ -152,7 +150,7 @@ impl BuiltinContent for DiscordClient {
 
         vec![DetailSection::TwoColumnLists {
             left: Box::new(ContentList {
-                title: labels::WEBHOOKS.into(),
+                title: labels::CHANNEL_BINDINGS.into(),
                 icon: SectionIcon::new("webhook"),
                 icon_tint: None,
                 inline_label: None,

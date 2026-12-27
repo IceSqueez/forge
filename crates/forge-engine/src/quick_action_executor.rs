@@ -18,11 +18,6 @@ impl GatedLeafExecutor {
     }
 }
 
-#[cfg(feature = "test-support")]
-pub fn gated_leaf_executor(gate: IntegrationGate, cancel: CancelSignal) -> impl ChainExecutor {
-    GatedLeafExecutor::new(gate, cancel)
-}
-
 #[async_trait]
 impl ChainExecutor for GatedLeafExecutor {
     async fn run_child_chain(

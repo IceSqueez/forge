@@ -39,7 +39,6 @@ time = { workspace = true }
 forge-registry = { path = "../forge-registry", features = ["test-support"] }
 forge-test-support = { path = "../forge-test-support" }
 forge-integration-lifecycle = { path = "../forge-integration-lifecycle" }
-forge-engine = { path = "../forge-engine", features = ["test-support"] }
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-script = { path = "../forge-script", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

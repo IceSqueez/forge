@@ -32,9 +32,6 @@ time = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
-[features]
-test-support = []
-
 [dev-dependencies]
 forge-bus = { path = "../forge-bus", features = ["test-support"] }
 forge-events = { path = "../forge-events", features = ["test-support"] }

@@ -52,8 +52,6 @@ pub use queue_scheduler::{
     QueueSchedulerStart, SchedulerRequest,
 };
 pub use queue_service::{QueueApplyError, QueueService};
-#[cfg(feature = "test-support")]
-pub use quick_action_executor::gated_leaf_executor;
 pub use run_history::RUN_HISTORY;
 pub use run_watch::{RunCanceller, RunCompletion, RunEnd, WatchedRun};
 pub use schedule_limits::{

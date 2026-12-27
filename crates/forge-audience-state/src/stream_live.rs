@@ -323,4 +323,24 @@ mod tests {
             assert!(ended.is_ok());
         }
     }
+
+    #[tokio::test]
+    async fn drains_on_shutdown() {
+        let viewers = spawn_live_viewer_aggregator(&TaskOwner::new());
+        let (_obs_sink, obs) = idle_obs();
+        let tasks = TaskOwner::new();
+        let mut live = spawn_stream_live_signal(&viewers, obs, &tasks);
+        let (source, reports) = channel_viewer_source();
+        viewers.register(PlatformId::Twitch, source);
+        reports.send(ViewerReport::Live { count: 2 }).unwrap();
+        settle_to(
+            &mut live,
+            sources_of(&[LiveSource::Platform(PlatformId::Twitch)]),
+        )
+        .await;
+
+        let stopped = tasks.shutdown(Duration::from_secs(30)).await;
+
+        assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+    }
 }

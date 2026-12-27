@@ -613,4 +613,23 @@ mod tests {
             settle_platforms(&handle, &[PlatformId::Kick]).await;
         }
     }
+
+    mod shutdown {
+        use super::*;
+
+        #[tokio::test]
+        async fn drains_with_registered_source() {
+            let tasks = TaskOwner::new();
+            let handle = spawn_live_viewer_aggregator(&tasks);
+            let mut sub = Box::pin(handle.subscribe());
+            let (source, reports) = channel_source();
+            handle.register(PlatformId::Twitch, source);
+            reports.send(ViewerReport::Live { count: 1 }).unwrap();
+            settle_to(&mut sub, LiveViewerCount::Reporting(1)).await;
+
+            let stopped = tasks.shutdown(Duration::from_secs(30)).await;
+
+            assert_eq!(stopped, forge_net::TaskShutdown::Drained);
+        }
+    }
 }

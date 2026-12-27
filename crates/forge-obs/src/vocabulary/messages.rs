@@ -535,6 +535,19 @@ mod tests {
 
     fn every_constructor() -> Vec<MessageRef> {
         vec![
+            MessageRef::new(SETUP_SUBTITLE),
+            MessageRef::new(SETUP_GUIDE_INTRO),
+            MessageRef::new(SETUP_STEP_MENU_PREFIX),
+            MessageRef::new(SETUP_STEP_MENU_PATH),
+            MessageRef::new(SETUP_STEP_ENABLE_PREFIX),
+            MessageRef::new(SETUP_STEP_ENABLE_OPTION),
+            MessageRef::new(SETUP_STEP_PORT_PREFIX),
+            MessageRef::new(SETUP_STEP_PORT_FIELD),
+            MessageRef::new(SETUP_STEP_PORT_DEFAULT_PREFIX),
+            MessageRef::new(SETUP_STEP_REVEAL_PREFIX),
+            MessageRef::new(SETUP_STEP_REVEAL_BUTTON),
+            MessageRef::new(SETUP_STEP_REVEAL_SUFFIX),
+            setup_step_port_default_value(4455),
             MessageRef::new(NO_SCENE_TO_LIST),
             MessageRef::new(SCENE_NOT_IN_OBS),
             MessageRef::new(SETUP_HOST_LABEL),

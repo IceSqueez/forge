@@ -404,6 +404,21 @@ mod tests {
 
     fn every_constructor() -> Vec<MessageRef> {
         let mut all = vec![
+            MessageRef::new(SETUP_SUBTITLE),
+            MessageRef::new(SETUP_GUIDE_INTRO),
+            MessageRef::new(SETUP_STEP_OPEN_PREFIX),
+            MessageRef::new(SETUP_STEP_OPEN_PATH),
+            MessageRef::new(SETUP_STEP_ENABLE_PREFIX),
+            MessageRef::new(SETUP_STEP_ENABLE_OPTION),
+            MessageRef::new(SETUP_STEP_PORT_PREFIX),
+            MessageRef::new(SETUP_STEP_PORT_FIELD),
+            MessageRef::new(SETUP_STEP_PORT_DEFAULT_PREFIX),
+            MessageRef::new(SETUP_STEP_APPROVE_PREFIX),
+            MessageRef::new(SETUP_STEP_APPROVE_BUTTON),
+            MessageRef::new(SETUP_STEP_APPROVE_SUFFIX),
+            MessageRef::new(SETUP_PLUGIN_NAME_LABEL),
+            MessageRef::new(SETUP_FIRST_ATTEMPT_HINT),
+            setup_step_port_default_value(8001),
             connect_refused(),
             unreachable(),
             connect_failed(),

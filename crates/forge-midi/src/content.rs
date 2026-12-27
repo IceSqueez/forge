@@ -1,26 +1,14 @@
-use forge_types::{RecoverMutex, UserText, VerbatimText};
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use forge_platform_core::RowSpacing;
-use forge_platform_core::{
-    BuiltinContent, ContentList, ContentListItem, DetailSection, KeyValueRow, SectionIcon,
-    TrailingToken,
-};
+use forge_platform_core::{BuiltinContent, CollectionRevisions, DetailSection};
 
 use crate::client::MidiClient;
 use crate::events::MidiPortInfo;
-use crate::supervisor::DEVICE_POLL_INTERVAL;
-use crate::vocabulary::labels;
-use crate::vocabulary::messages;
 
 #[derive(Default)]
 pub(crate) struct MidiContentSnapshot {
     pub(crate) input_ports: Vec<MidiPortInfo>,
     pub(crate) output_ports: Vec<MidiPortInfo>,
-    events_per_input: HashMap<String, u64>,
-    subscribed_inputs: HashSet<String>,
-    total_events: u64,
 }
 
 pub(crate) fn make_content_state() -> Arc<Mutex<MidiContentSnapshot>> {
@@ -29,135 +17,19 @@ pub(crate) fn make_content_state() -> Arc<Mutex<MidiContentSnapshot>> {
 
 impl BuiltinContent for MidiClient {
     fn sections(&self) -> Vec<DetailSection> {
-        let snap = self.content_state().lock_recover();
-        let client_name = self.config().client_name.clone();
-        let total = snap.total_events;
-        let engine_enabled = self.is_enabled();
-
-        let input_items: Vec<ContentListItem> = snap
-            .input_ports
-            .iter()
-            .map(|p| {
-                let count = snap.events_per_input.get(&p.name).copied().unwrap_or(0);
-                let subscribed = snap.subscribed_inputs.contains(&p.name);
-                let status_label = match (subscribed, engine_enabled) {
-                    (true, _) => labels::SUBSCRIBED,
-                    (false, true) => labels::OPEN_FAILED,
-                    (false, false) => labels::DISABLED,
-                };
-                ContentListItem {
-                    icon: SectionIcon::new("plug"),
-                    icon_tint: None,
-                    name: p.name.clone(),
-                    name_is_identifier: true,
-                    active: subscribed,
-                    active_label: Some(status_label.into()),
-                    trailing: vec![TrailingToken::Label(
-                        VerbatimText::new(count.to_string()).into(),
-                    )],
-                    enabled: true,
-                    on_click: None,
-                }
-            })
-            .collect();
-
-        let output_items: Vec<ContentListItem> = snap
-            .output_ports
-            .iter()
-            .map(|p| ContentListItem {
-                icon: SectionIcon::new("plug"),
-                icon_tint: None,
-                name: p.name.clone(),
-                name_is_identifier: true,
-                active: false,
-                active_label: None,
-                trailing: vec![],
-                enabled: true,
-                on_click: None,
-            })
-            .collect();
-
-        let input_count: UserText = VerbatimText::new(input_items.len().to_string()).into();
-        let output_count: UserText = VerbatimText::new(output_items.len().to_string()).into();
-
-        vec![
-            DetailSection::TwoColumnLists {
-                left: Box::new(ContentList {
-                    title: labels::INPUT_PORTS.into(),
-                    icon: SectionIcon::new("plug"),
-                    icon_tint: None,
-                    inline_label: None,
-                    count_label: Some(input_count),
-                    visible_rows: None,
-                    row_spacing: RowSpacing::Standard,
-                    refreshable: false,
-                    items: input_items.into(),
-                    footer: None,
-                }),
-                right: Box::new(ContentList {
-                    title: labels::OUTPUT_PORTS.into(),
-                    icon: SectionIcon::new("plug"),
-                    icon_tint: None,
-                    inline_label: None,
-                    count_label: Some(output_count),
-                    visible_rows: None,
-                    row_spacing: RowSpacing::Standard,
-                    refreshable: false,
-                    items: output_items.into(),
-                    footer: None,
-                }),
-            },
-            DetailSection::KeyValueList {
-                title: labels::STATUS.into(),
-                icon: SectionIcon::new("info"),
-                icon_tint: None,
-                items: vec![
-                    KeyValueRow {
-                        icon: SectionIcon::new("tag"),
-                        name: labels::CLIENT_NAME.into(),
-                        tag: Some(VerbatimText::new(client_name).into()),
-                        action: None,
-                    },
-                    KeyValueRow {
-                        icon: SectionIcon::new("clock"),
-                        name: labels::POLL_INTERVAL.into(),
-                        tag: Some(
-                            messages::poll_interval_value(DEVICE_POLL_INTERVAL.as_secs()).into(),
-                        ),
-                        action: None,
-                    },
-                    KeyValueRow {
-                        icon: SectionIcon::new("bolt"),
-                        name: labels::EVENTS_RECEIVED.into(),
-                        tag: Some(VerbatimText::new(total.to_string()).into()),
-                        action: None,
-                    },
-                ],
-            },
-        ]
+        Vec::new()
     }
 
-    fn content_revisions(&self) -> Option<forge_platform_core::CollectionRevisions> {
+    fn content_revisions(&self) -> Option<CollectionRevisions> {
         None
     }
 }
 
 impl MidiContentSnapshot {
-    pub(crate) fn set_ports(
-        &mut self,
-        inputs: Vec<MidiPortInfo>,
-        outputs: Vec<MidiPortInfo>,
-        subscribed: HashSet<String>,
-    ) {
+    pub(crate) fn set_ports(&mut self, inputs: Vec<MidiPortInfo>, outputs: Vec<MidiPortInfo>) {
         self.input_ports = inputs;
         self.output_ports = outputs;
-        self.subscribed_inputs = subscribed;
     }
-}
-
-pub(crate) fn record_midi_event(snap: &mut MidiContentSnapshot, port: &str) {
-    *snap.events_per_input.entry(port.to_owned()).or_insert(0) += 1;
-    snap.total_events += 1;
 }
 
 #[cfg(test)]

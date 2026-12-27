@@ -834,7 +834,7 @@ impl IntegrationFactory<BuiltinObject> for MidiFactory {
     async fn start(&self) -> Result<RunningIntegration<BuiltinObject>, IntegrationStartError> {
         let config = forge_midi::MidiConfig::default();
         let backend = forge_midi::MidirBackend::new(&config).map_err(|e| midi_start_error(&e))?;
-        let client = forge_midi::MidiClient::start(config, publisher(&self.bus), Arc::new(backend));
+        let client = forge_midi::MidiClient::start(publisher(&self.bus), Arc::new(backend));
         self.sink.install(Arc::clone(&client));
         let object = BuiltinObject::of(client.clone()).with_control(client);
         let sink = Arc::clone(&self.sink);

@@ -9,7 +9,6 @@ use forge_events::EventPublisher;
 use forge_net::{TaskOwner, TaskShutdown};
 
 use crate::backend::MidiBackend;
-use crate::config::MidiConfig;
 use crate::content::{MidiContentSnapshot, make_content_state};
 use crate::decode::message_to_bytes;
 use crate::error::MidiError;
@@ -26,7 +25,6 @@ const MERGED_INPUT_CAPACITY: usize = 256;
 
 pub struct MidiClient {
     id: IntegrationId,
-    config: MidiConfig,
     backend: Arc<dyn MidiBackend>,
     publisher: Arc<dyn EventPublisher>,
     health_state: Arc<Mutex<MidiHealthSnapshot>>,
@@ -41,10 +39,6 @@ pub struct MidiClient {
 impl MidiClient {
     pub(crate) fn integration_id(&self) -> &IntegrationId {
         &self.id
-    }
-
-    pub(crate) fn config(&self) -> &MidiConfig {
-        &self.config
     }
 
     pub(crate) fn backend(&self) -> &Arc<dyn MidiBackend> {
@@ -75,18 +69,13 @@ impl MidiClient {
         &self.monitor_tx
     }
 
-    pub fn start(
-        config: MidiConfig,
-        publisher: Arc<dyn EventPublisher>,
-        backend: Arc<dyn MidiBackend>,
-    ) -> Arc<Self> {
+    pub fn start(publisher: Arc<dyn EventPublisher>, backend: Arc<dyn MidiBackend>) -> Arc<Self> {
         let (health_tx, health_state) = make_health_state();
         let content_state = make_content_state();
         let (control_tx, control_rx) = mpsc::channel::<SupervisorCommand>(CONTROL_CAPACITY);
 
         let client = Arc::new(Self {
             id: crate::MIDI_INTEGRATION.id,
-            config,
             backend,
             publisher,
             health_state,

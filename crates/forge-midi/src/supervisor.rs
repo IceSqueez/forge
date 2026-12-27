@@ -16,7 +16,6 @@ use forge_platform_core::HealthDelta;
 
 use crate::backend::InputHandle;
 use crate::client::MidiClient;
-use crate::content::record_midi_event;
 use crate::decode::decode_midi_bytes;
 use crate::events::{MidiEvent, MidiPortInfo, PortDirection};
 use crate::health::{
@@ -51,11 +50,10 @@ struct PortState {
 
 impl PortState {
     fn publish(&self, client: &MidiClient) {
-        client.content_state().lock_recover().set_ports(
-            self.inputs.clone(),
-            self.outputs.clone(),
-            self.handles.keys().cloned().collect(),
-        );
+        client
+            .content_state()
+            .lock_recover()
+            .set_ports(self.inputs.clone(), self.outputs.clone());
     }
 }
 
@@ -373,11 +371,6 @@ fn emit_midi_event(client: &Arc<MidiClient>, port_name: &str, event: MidiEvent) 
             reason = "having no subscribers is a normal state"
         )]
         let _ = client.health_tx().send(d);
-    }
-
-    {
-        let mut snap = client.content_state().lock_recover();
-        record_midi_event(&mut snap, port_name);
     }
 }
 

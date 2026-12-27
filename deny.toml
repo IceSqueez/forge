@@ -104,52 +104,46 @@ deny = [
     "forge-desktop",
     "forge-host",
   ] },
-  { crate = "forge-platform-twitch", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+  { crate = "forge-platform-twitch", reason = "integration clients are named by the host, the binary, test tooling and the integrations UI tests", wrappers = [
     "forge-conformance",
     "forge-desktop",
     "forge-host",
     "forge-integration-screens",
     "forge-platform-twitch",
   ] },
-  { crate = "forge-platform-youtube", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+  { crate = "forge-platform-youtube", reason = "integration clients are named by the host, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-platform-kick", reason = "integration clients are named by the host, the binary and test tooling", wrappers = [
+    "forge-conformance",
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-obs", reason = "integration clients are named by the host, the binary, test tooling and the integrations UI tests", wrappers = [
     "forge-conformance",
     "forge-desktop",
     "forge-host",
     "forge-integration-screens",
   ] },
-  { crate = "forge-platform-kick", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+  { crate = "forge-vtube", reason = "integration clients are named by the host, the binary, test tooling and the integrations UI tests", wrappers = [
     "forge-conformance",
     "forge-desktop",
     "forge-host",
     "forge-integration-screens",
   ] },
-  { crate = "forge-obs", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
+  { crate = "forge-discord", reason = "integration clients are named by the host, the binary and test tooling", wrappers = [
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-donatello", reason = "integration clients are named by the host, the binary and test tooling", wrappers = [
+    "forge-desktop",
+    "forge-host",
+  ] },
+  { crate = "forge-monobank", reason = "integration clients are named by the host, the binary and test tooling", wrappers = [
     "forge-conformance",
-    "forge-desktop",
     "forge-host",
-    "forge-integration-screens",
-  ] },
-  { crate = "forge-vtube", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
-    "forge-conformance",
-    "forge-desktop",
-    "forge-host",
-    "forge-integration-screens",
-  ] },
-  { crate = "forge-discord", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
-    "forge-desktop",
-    "forge-host",
-    "forge-integration-screens",
-  ] },
-  { crate = "forge-donatello", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
-    "forge-desktop",
-    "forge-host",
-    "forge-integration-screens",
-  ] },
-  { crate = "forge-monobank", reason = "integration clients are named by the host, the integrations UI, the binary and test tooling", wrappers = [
-    "forge-conformance",
-    "forge-desktop",
-    "forge-host",
-    "forge-integration-screens",
   ] },
 ]
 

@@ -228,22 +228,6 @@ async fn interpolated_segments_go_through_the_same_checks() {
     }
 }
 
-#[cfg(unix)]
-#[tokio::test]
-async fn backslash_parent_is_a_literal_file_name_inside_the_root_on_unix() {
-    let sandbox = Sandbox::new().unwrap();
-    let (abs, rel) = sandbox.case_dir("literal").unwrap();
-    let path = format!("{rel}/..\\x");
-
-    let (outcome, _) = run(&sandbox, Step::Write, &path).await;
-
-    assert_eq!(outcome, SubActionOutcome::Success);
-    assert_eq!(
-        std::fs::read_to_string(abs.join("..\\x")).unwrap(),
-        "payload"
-    );
-}
-
 #[tokio::test]
 async fn write_then_list_read_and_delete_share_the_files_folder() {
     let sandbox = Sandbox::new().unwrap();

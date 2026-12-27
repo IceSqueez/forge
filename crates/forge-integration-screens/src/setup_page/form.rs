@@ -104,8 +104,17 @@ pub(super) fn box_frame(palette: &ForgePalette, density: Density) -> gpui::Div {
         .bg(palette.shell)
 }
 
-pub(super) fn input_box(focused: bool, palette: &ForgePalette, density: Density) -> gpui::Div {
-    let border = if focused {
+pub(super) const DETAIL_JOINER: &str = " \u{00b7} ";
+
+pub(super) fn input_box(
+    focused: bool,
+    invalid: bool,
+    palette: &ForgePalette,
+    density: Density,
+) -> gpui::Div {
+    let border = if invalid {
+        palette.danger
+    } else if focused {
         palette.border_active
     } else {
         palette.border_input

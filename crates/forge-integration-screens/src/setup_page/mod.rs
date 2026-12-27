@@ -67,6 +67,7 @@ pub struct SetupPage {
     live_values: BTreeMap<String, QuickActionFieldValue>,
     targets: TargetPick,
     status: Option<AttemptStatus>,
+    rejected_field: Option<String>,
     work: Work,
     forget_pending: bool,
     _subs: Vec<Subscription>,
@@ -132,6 +133,7 @@ impl SetupPage {
             live_values: BTreeMap::new(),
             targets: TargetPick::default(),
             status: None,
+            rejected_field: None,
             work: Work::Idle,
             forget_pending: false,
             _subs: subs,
@@ -278,7 +280,15 @@ impl SetupPage {
         cx.notify();
     }
 
+    pub(crate) fn rejected_field(&self) -> Option<&str> {
+        self.rejected_field.as_deref()
+    }
+
     fn on_field_edited(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.rejected_field.as_deref() == Some(key) {
+            self.rejected_field = None;
+            cx.notify();
+        }
         let secret = self
             .inputs
             .iter()

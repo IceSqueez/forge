@@ -13,8 +13,9 @@ use gpui::{
 };
 
 use super::form::{
-    ActionButton, BOX_PAD_H, COMPACT_STRIP, FIELD_BLOCK_GAP, ROOMY_STRIP, box_frame, button_row,
-    field_label, idle_strip, input_box, label_note, mono_box_text, submit_button, test_button,
+    ActionButton, BOX_PAD_H, COMPACT_STRIP, DETAIL_JOINER, FIELD_BLOCK_GAP, ROOMY_STRIP, box_frame,
+    button_row, field_label, idle_strip, input_box, label_note, mono_box_text, submit_button,
+    test_button,
 };
 use super::page::{Hero, HeroMark, SetupChrome};
 use super::{FieldInput, SetupMode, SetupPage};
@@ -22,7 +23,6 @@ use super::{FieldInput, SetupMode, SetupPage};
 const EYE_GLYPH: Rems = design_rems(13.0);
 const LINK_GLYPH: Rems = design_rems(11.0);
 const FOOTER_HINT_SIZE: Rems = FONT_META;
-const TARGET_DETAIL_JOINER: &str = " \u{00b7} ";
 const TEXT_CELL_GROW: f32 = 16.0;
 const NUMBER_CELL_GROW: f32 = 10.0;
 
@@ -153,7 +153,8 @@ impl SetupPage {
         }
 
         let focused = field.input.focus_handle(cx).is_focused(window);
-        let mut value = input_box(focused, palette, density)
+        let invalid = self.rejected_field() == Some(field.key.as_str());
+        let mut value = input_box(focused, invalid, palette, density)
             .gap(scaled(BOX_PAD_H, density))
             .child(div().flex_1().min_w(px(0.0)).child(field.input.clone()));
         if field.secret.is_some() {
@@ -566,7 +567,7 @@ fn target_content(
                 .font_family(cx.mono_family())
                 .text_size(FONT_XXS)
                 .text_color(palette.text_muted)
-                .child(SharedString::from(details.join(TARGET_DETAIL_JOINER)))
+                .child(SharedString::from(details.join(DETAIL_JOINER)))
         }))
 }
 

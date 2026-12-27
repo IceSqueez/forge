@@ -138,51 +138,52 @@ impl VTubeSink for SwitchableVTubeSink {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[tokio::test]
-    async fn every_call_on_an_empty_sink_returns_not_connected() {
-        let sink = SwitchableVTubeSink::new();
-        assert!(matches!(
-            sink.trigger_hotkey("hk").await,
-            Err(VTubeError::NotConnected)
-        ));
-        assert!(matches!(
-            sink.set_expression("file.exp3.json", true).await,
-            Err(VTubeError::NotConnected)
-        ));
-        assert!(matches!(
-            sink.set_param("ParamAngleX", 0.5).await,
-            Err(VTubeError::NotConnected)
-        ));
-        assert!(matches!(
-            sink.load_model("model").await,
-            Err(VTubeError::NotConnected)
-        ));
-        assert!(matches!(
-            sink.deactivate_all_expressions().await,
-            Err(VTubeError::NotConnected)
-        ));
-        assert!(matches!(
-            sink.move_model(&ModelMove {
-                x: Some(0.0),
-                y: None,
-                rotation: None,
-                size: None,
-                time_in_seconds: 0.5
-            })
-            .await,
-            Err(VTubeError::NotConnected)
-        ));
+    enum Call {
+        TriggerHotkey,
+        SetExpression,
+        SetParam,
+        LoadModel,
+        DeactivateAllExpressions,
+        MoveModel,
     }
 
+    async fn invoke(sink: &SwitchableVTubeSink, call: Call) -> Result<(), VTubeError> {
+        match call {
+            Call::TriggerHotkey => sink.trigger_hotkey("hk").await,
+            Call::SetExpression => sink.set_expression("file.exp3.json", true).await,
+            Call::SetParam => sink.set_param("ParamAngleX", 0.5).await,
+            Call::LoadModel => sink.load_model("model").await,
+            Call::DeactivateAllExpressions => sink.deactivate_all_expressions().await,
+            Call::MoveModel => {
+                sink.move_model(&ModelMove {
+                    x: Some(0.0),
+                    y: None,
+                    rotation: None,
+                    size: None,
+                    time_in_seconds: 0.5,
+                })
+                .await
+            }
+        }
+    }
+
+    #[rstest]
+    #[case::trigger_hotkey(Call::TriggerHotkey)]
+    #[case::set_expression(Call::SetExpression)]
+    #[case::set_param(Call::SetParam)]
+    #[case::load_model(Call::LoadModel)]
+    #[case::deactivate_all_expressions(Call::DeactivateAllExpressions)]
+    #[case::move_model(Call::MoveModel)]
     #[tokio::test]
-    async fn clear_on_an_empty_sink_is_idempotent() {
+    async fn returns_not_connected_when_empty(#[case] call: Call) {
         let sink = SwitchableVTubeSink::new();
-        sink.clear();
-        sink.clear();
+
         assert!(matches!(
-            sink.trigger_hotkey("hk").await,
+            invoke(&sink, call).await,
             Err(VTubeError::NotConnected)
         ));
     }

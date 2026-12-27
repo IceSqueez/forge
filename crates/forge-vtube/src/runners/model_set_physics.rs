@@ -100,45 +100,28 @@ impl SubActionRunner for ModelSetPhysicsRunner {
 mod tests {
     use super::*;
     use crate::runners::test_support::{MockSink, make_ctx};
-    use forge_types::SubActionOutcome;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
+    #[rstest]
+    #[case::enabled_by_default(BTreeMap::new(), 1.0)]
+    #[case::disabled(BTreeMap::from([("enabled".to_owned(), Variant::Bool(false))]), 0.0)]
     #[tokio::test]
-    async fn execute_default_config_enables_physics() {
+    async fn sends_strength_for_enabled_flag(
+        #[case] config: SubActionConfig,
+        #[case] expected: f64,
+    ) {
         let sink = Arc::new(MockSink::new());
         let runner = ModelSetPhysicsRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&runner.default_config(), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(sink.was_called());
-    }
 
-    #[tokio::test]
-    async fn execute_disabled_still_calls_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ModelSetPhysicsRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let config = BTreeMap::from([("enabled".to_owned(), Variant::Bool(false))]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(sink.was_called());
-    }
+        runner.execute(&config, &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn execute_propagates_sink_error() {
-        let runner = ModelSetPhysicsRunner::new(Arc::new(MockSink::failing()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&BTreeMap::new(), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-    }
-
-    #[test]
-    fn validate_config_accepts_missing_enabled() {
-        let runner = ModelSetPhysicsRunner::new(Arc::new(MockSink::new()));
-        assert!(runner.validate_config(&BTreeMap::new()).is_ok());
+        assert_eq!(
+            sink.numbers_sent_to("set_physics_override")
+                .map(|args| args[0]),
+            Some(Some(expected))
+        );
     }
 }

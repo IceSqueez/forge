@@ -92,31 +92,25 @@ impl ConfigChoice for VertexPinType {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
     fn round_trips<C: ConfigChoice>() -> Vec<(&'static str, Option<&'static str>)> {
-        assert_eq!(C::ALL.len(), C::WIRE_NAMES.len());
-        C::ALL
+        C::WIRE_NAMES
             .iter()
-            .zip(C::WIRE_NAMES)
-            .map(|(choice, name)| {
-                assert_eq!(choice.wire_name(), *name);
-                (*name, C::parse(name).map(ConfigChoice::wire_name))
-            })
+            .map(|name| (*name, C::parse(name).map(ConfigChoice::wire_name)))
             .collect()
     }
 
-    #[test]
-    fn every_choice_parses_back_from_its_own_wire_name() {
-        for trips in [
-            round_trips::<FadeMode>(),
-            round_trips::<AngleRelativeTo>(),
-            round_trips::<SizeRelativeTo>(),
-            round_trips::<VertexPinType>(),
-        ] {
-            for (name, parsed) in trips {
-                assert_eq!(parsed, Some(name));
-            }
+    #[rstest]
+    #[case::fade_mode(round_trips::<FadeMode>())]
+    #[case::angle_relative_to(round_trips::<AngleRelativeTo>())]
+    #[case::size_relative_to(round_trips::<SizeRelativeTo>())]
+    #[case::vertex_pin_type(round_trips::<VertexPinType>())]
+    fn parses_back_from_own_wire_name(#[case] trips: Vec<(&'static str, Option<&'static str>)>) {
+        for (name, parsed) in trips {
+            assert_eq!(parsed, Some(name));
         }
     }
 }

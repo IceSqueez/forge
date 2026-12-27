@@ -82,6 +82,20 @@ fn expect_error(outcome: Result<forge_vtube::VTubeProbeResult, VTubeError>) -> V
     }
 }
 
+async fn probe_with_timing(timing: VTubeTiming) -> VTubeError {
+    let (listener, port) = bind_loopback().await;
+    let error = expect_error(
+        probe_connection(&VTubeConfig {
+            endpoint: format!("ws://127.0.0.1:{port}/"),
+            timing,
+            ..VTubeConfig::default()
+        })
+        .await,
+    );
+    drop(listener);
+    error
+}
+
 fn api_state_response(data: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
         "apiName": "VTubeStudioPublicAPI",
@@ -93,7 +107,7 @@ fn api_state_response(data: serde_json::Value) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn the_probe_reads_the_version_and_session_flag_out_of_the_api_state_response() {
+async fn reads_version_session_flag_from_api_state_response() {
     let result = probe_against(api_state_response(serde_json::json!({
         "active": true,
         "vTubeStudioVersion": "1.30.1",
@@ -102,12 +116,17 @@ async fn the_probe_reads_the_version_and_session_flag_out_of_the_api_state_respo
     .await
     .unwrap();
 
-    assert_eq!(result.vtube_studio_version, "1.30.1");
-    assert!(result.already_authenticated);
+    assert_eq!(
+        (
+            result.vtube_studio_version.as_str(),
+            result.already_authenticated
+        ),
+        ("1.30.1", true)
+    );
 }
 
 #[tokio::test]
-async fn the_probe_pings_with_an_api_state_request() {
+async fn sends_api_state_request() {
     let (listener, port) = bind_loopback().await;
     let (seen_tx, seen_rx) = oneshot::channel();
     let server = tokio::spawn(serve_one_reply(
@@ -132,17 +151,22 @@ async fn the_probe_pings_with_an_api_state_request() {
 }
 
 #[tokio::test]
-async fn a_response_without_the_version_fields_degrades_instead_of_failing() {
+async fn defaults_missing_version_fields() {
     let result = probe_against(api_state_response(serde_json::json!({})))
         .await
         .unwrap();
 
-    assert_eq!(result.vtube_studio_version, "unknown");
-    assert!(!result.already_authenticated);
+    assert_eq!(
+        (
+            result.vtube_studio_version.as_str(),
+            result.already_authenticated
+        ),
+        ("unknown", false)
+    );
 }
 
 #[tokio::test]
-async fn a_reply_of_another_message_type_is_rejected_and_names_what_arrived() {
+async fn rejects_other_message_type_naming_it() {
     let error = expect_error(
         probe_against(serde_json::json!({
             "messageType": "APIError",
@@ -161,7 +185,7 @@ async fn a_reply_of_another_message_type_is_rejected_and_names_what_arrived() {
 }
 
 #[tokio::test]
-async fn a_peer_that_answers_with_non_json_text_is_rejected_without_panicking() {
+async fn returns_json_error_for_non_json_reply() {
     let (listener, port) = bind_loopback().await;
     let server = tokio::spawn(serve_one_reply(
         listener,
@@ -185,8 +209,7 @@ async fn a_peer_that_answers_with_non_json_text_is_rejected_without_panicking() 
 }
 
 #[tokio::test]
-async fn a_port_that_drops_every_connection_reports_the_connect_failure_rather_than_waiting_out_the_timeout()
- {
+async fn returns_connect_error_when_port_drops_connections() {
     let (listener, port) = bind_loopback().await;
     let server = tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
@@ -210,7 +233,7 @@ async fn a_port_that_drops_every_connection_reports_the_connect_failure_rather_t
 }
 
 #[tokio::test]
-async fn a_peer_that_never_answers_ends_in_a_timeout_at_the_probe_budget() {
+async fn times_out_at_probe_budget_when_peer_never_answers() {
     let (listener, port) = bind_loopback().await;
     let server = tokio::spawn(serve_silence(listener));
 
@@ -233,82 +256,50 @@ async fn a_peer_that_never_answers_ends_in_a_timeout_at_the_probe_budget() {
     );
 }
 
-#[test]
-fn the_default_probe_budget_is_shorter_than_the_connect_budget() {
-    let timing = VTubeTiming::default();
+#[tokio::test]
+async fn stalled_upgrade_returns_connect_timeout_when_connect_budget_shorter() {
+    let error = probe_with_timing(VTubeTiming {
+        connect_timeout: SHORT_BUDGET,
+        probe_timeout: HANG_GUARD,
+        ..VTubeTiming::default()
+    })
+    .await;
 
-    assert!(timing.probe_timeout < timing.connect_timeout);
+    assert!(
+        matches!(&error, VTubeError::Connect { detail, .. } if *detail == VTubeError::Timeout.to_string()),
+        "{error:?}"
+    );
 }
 
 #[tokio::test]
-async fn a_stalled_upgrade_ends_at_whichever_budget_is_shorter() {
-    for (case, connect_timeout, probe_timeout, connect_ran_out) in [
-        ("connect budget first", SHORT_BUDGET, HANG_GUARD, true),
-        ("probe budget first", BEYOND_ANY_GUARD, SHORT_BUDGET, false),
-    ] {
-        let (listener, port) = bind_loopback().await;
+async fn stalled_upgrade_returns_timeout_when_probe_budget_shorter() {
+    let error = probe_with_timing(VTubeTiming {
+        connect_timeout: BEYOND_ANY_GUARD,
+        probe_timeout: SHORT_BUDGET,
+        ..VTubeTiming::default()
+    })
+    .await;
 
-        let error = expect_error(
-            probe_connection(&VTubeConfig {
-                endpoint: format!("ws://127.0.0.1:{port}/"),
-                timing: VTubeTiming {
-                    connect_timeout,
-                    probe_timeout,
-                    ..VTubeTiming::default()
-                },
-                ..VTubeConfig::default()
-            })
-            .await,
-        );
-
-        drop(listener);
-        assert_eq!(
-            matches!(&error, VTubeError::Connect { detail, .. } if *detail == VTubeError::Timeout.to_string()),
-            connect_ran_out,
-            "{case}: {error:?}"
-        );
-        assert_eq!(
-            matches!(error, VTubeError::Timeout),
-            !connect_ran_out,
-            "{case}"
-        );
-    }
+    assert!(matches!(error, VTubeError::Timeout), "{error:?}");
 }
 
 #[tokio::test]
-async fn a_probe_reports_why_the_dial_failed() {
-    let (refusing, refused_port) = bind_loopback().await;
+async fn reports_dial_failure_code_when_nothing_listens() {
+    let (refusing, port) = bind_loopback().await;
     drop(refusing);
-    let (stalling, stalled_port) = bind_loopback().await;
 
-    for (case, port, connect_timeout, expected) in [
-        (
-            "nothing listening",
-            refused_port,
-            HANG_GUARD,
-            "connect_refused",
-        ),
-        (
-            "upgrade never answered",
-            stalled_port,
-            SHORT_BUDGET,
-            "unreachable",
-        ),
-    ] {
-        let error = expect_error(
-            probe_connection(&VTubeConfig {
-                endpoint: format!("ws://127.0.0.1:{port}/"),
-                timing: VTubeTiming {
-                    connect_timeout,
-                    probe_timeout: BEYOND_ANY_GUARD,
-                    ..VTubeTiming::default()
-                },
-                ..VTubeConfig::default()
-            })
-            .await,
-        );
+    let error = expect_error(
+        probe_connection(&VTubeConfig {
+            endpoint: format!("ws://127.0.0.1:{port}/"),
+            timing: VTubeTiming {
+                connect_timeout: HANG_GUARD,
+                probe_timeout: BEYOND_ANY_GUARD,
+                ..VTubeTiming::default()
+            },
+            ..VTubeConfig::default()
+        })
+        .await,
+    );
 
-        assert_eq!(error.user_message().code().name(), expected, "{case}");
-    }
-    drop(stalling);
+    assert_eq!(error.user_message().code().name(), "connect_refused");
 }

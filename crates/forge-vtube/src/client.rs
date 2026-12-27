@@ -730,93 +730,6 @@ pub(crate) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn disconnect_emits_connection_changed_false() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        conn.accept_cold_start().await;
-
-        conn.tx.close();
-
-        assert!(
-            wait_for(|| publisher.disconnected_event().is_some()).await,
-            "expected vtube.connection.changed {{connected: false}}"
-        );
-    }
-
-    #[tokio::test]
-    async fn client_reconnects_after_server_close() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        conn.accept_cold_start().await;
-
-        conn.tx.close();
-
-        assert!(
-            vts.next_redial(SETTLE).await.is_some(),
-            "expected a reconnect"
-        );
-    }
-
-    #[tokio::test]
-    async fn cold_start_auth_stores_token_and_reaches_connected() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let _client = vts.connect(&publisher, &creds);
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-
-        conn.accept_cold_start().await;
-
-        assert!(
-            wait_for_connected(&publisher).await,
-            "expected connected after cold-start auth"
-        );
-        assert!(
-            creds
-                .stored("vtube:default")
-                .is_some_and(|blob| blob.contains("test-token-abc")),
-            "the token from the documented reply must be persisted"
-        );
-    }
-
-    #[tokio::test]
-    async fn stored_token_logs_in_without_asking_for_a_new_one() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = stored_token_creds();
-        let _client = vts.connect(&publisher, &creds);
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-
-        let login = conn.expect("AuthenticationRequest", SETTLE).await;
-        assert_eq!(login["data"]["authenticationToken"], "stored-token");
-
-        conn.tx.reply(
-            &login,
-            serde_json::json!({ "authenticated": true, "reason": "" }),
-        );
-        assert!(
-            wait_for_connected(&publisher).await,
-            "expected connected with stored token"
-        );
-    }
-
-    #[tokio::test]
-    async fn requests_new_token_when_saved_token_is_empty() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        creds.put("vtube:default", r#"{"token":""}"#);
-        let _client = vts.connect(&publisher, &creds);
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-
-        conn.expect("AuthenticationTokenRequest", SETTLE).await;
-    }
-
     fn first_disconnect_reason(publisher: &CapturingPublisher) -> Option<String> {
         publisher
             .events()
@@ -825,135 +738,6 @@ pub(crate) mod tests {
             .filter_map(|e| e.payload["reason"].as_str())
             .find(|reason| *reason != "awaiting_approval")
             .map(str::to_owned)
-    }
-
-    #[tokio::test]
-    async fn a_rejected_login_asks_for_auth_again_and_forgets_only_the_token() {
-        type Rejection = fn(&PeerTx, &serde_json::Value);
-        let rejections: [(&str, Rejection); 2] = [
-            ("authenticated false", |tx, login| {
-                tx.reply(
-                    login,
-                    serde_json::json!({ "authenticated": false, "reason": "Plugin removed" }),
-                );
-            }),
-            ("APIError 50", |tx, login| {
-                tx.api_error(login, 50, "User has denied API access for this plugin");
-            }),
-        ];
-        for (shape, reject) in rejections {
-            let mut vts = FakeVts::bind().await;
-            let publisher = CapturingPublisher::shared();
-            let creds = stored_token_creds();
-            let before = crate::credentials::load(&*creds).await.unwrap().unwrap();
-            let _client = vts.connect(&publisher, &creds);
-            let mut conn = vts.next_conn(SETTLE).await.unwrap();
-
-            let login = conn.expect("AuthenticationRequest", SETTLE).await;
-            reject(&conn.tx, &login);
-
-            assert!(
-                wait_until(SETTLE, || {
-                    publisher.disconnected_with_reason("auth_required")
-                })
-                .await,
-                "{shape}: expected the auth_required reason"
-            );
-            let saved = crate::credentials::load(&*creds)
-                .await
-                .unwrap()
-                .expect("the endpoint stays stored");
-            assert_eq!(
-                (saved.token.expose(), saved.host.as_str(), saved.port),
-                ("", before.host.as_str(), before.port),
-                "{shape}: only the rejected token is cleared from the store"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn the_pairing_popup_reply_decides_between_denied_and_a_retryable_failure() {
-        type PopupReply = fn(&PeerTx, &serde_json::Value);
-        let cases: [(&str, PopupReply, &str); 3] = [
-            (
-                "user clicked Deny (APIError 50)",
-                |tx, req| tx.api_error(req, 50, "User has denied API access for this plugin"),
-                "auth_denied",
-            ),
-            (
-                "any other APIError",
-                |tx, req| tx.api_error(req, 1, "Internal server error"),
-                "auth_failed",
-            ),
-            (
-                "token response without a token",
-                |tx, req| tx.reply(req, serde_json::json!({ "authenticationToken": "" })),
-                "auth_failed",
-            ),
-        ];
-        for (case, answer, expected) in cases {
-            let mut vts = FakeVts::bind().await;
-            let publisher = CapturingPublisher::shared();
-            let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
-            let mut conn = vts.next_conn(SETTLE).await.unwrap();
-
-            let popup = conn.expect("AuthenticationTokenRequest", SETTLE).await;
-            answer(&conn.tx, &popup);
-
-            assert!(
-                wait_until(SETTLE, || { first_disconnect_reason(&publisher).is_some() }).await,
-                "{case}: no outcome was reported"
-            );
-            assert_eq!(
-                first_disconnect_reason(&publisher).as_deref(),
-                Some(expected),
-                "{case}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn connected_client_polls_expression_state() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let _client = vts.connect_with_timing(
-            &publisher,
-            &Arc::new(MemoryCredentials::default()),
-            VTubeTiming {
-                expression_poll_interval: Duration::from_millis(1),
-                ..VTubeTiming::default()
-            },
-        );
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        conn.accept_cold_start().await;
-
-        conn.expect("ExpressionStateRequest", SETTLE).await;
-    }
-
-    #[tokio::test]
-    async fn connect_failure_emits_connect_failed_reason_with_detail() {
-        let publisher = CapturingPublisher::shared();
-        let creds = Arc::new(MemoryCredentials::default());
-        let cfg = VTubeConfig {
-            endpoint: "ws://127.0.0.1:0".to_owned(),
-            ..VTubeConfig::default()
-        };
-        let _client = VTubeClient::connect(cfg, publisher.clone(), creds.clone());
-
-        assert!(
-            wait_for(|| publisher.disconnected_with_reason("connect_failed")).await,
-            "a refused connection must emit the connect_failed reason token"
-        );
-        let ev = publisher
-            .events()
-            .iter()
-            .find(|e| e.payload["reason"].as_str() == Some("connect_failed"))
-            .cloned()
-            .unwrap();
-        assert!(
-            ev.payload["detail"].as_str().is_some_and(|d| !d.is_empty()),
-            "connect_failed must carry a non-empty human detail string"
-        );
     }
 
     struct StateProbePublisher {
@@ -1031,52 +815,6 @@ pub(crate) mod tests {
         while let Some(Ok(_)) = futures_util::StreamExt::next(&mut ws).await {}
     }
 
-    #[tokio::test]
-    async fn the_connection_state_is_already_settled_when_a_socket_close_is_published() {
-        for (auto_reconnect, expected) in [
-            (false, ConnectionState::Disconnected),
-            (true, ConnectionState::Reconnecting),
-        ] {
-            let mut vts = FakeVts::bind().await;
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            let slot: Arc<OnceLock<Arc<VTubeClient>>> = Arc::new(OnceLock::new());
-
-            let client = Arc::new(VTubeClient::connect(
-                VTubeConfig {
-                    endpoint: vts.endpoint.clone(),
-                    ..VTubeConfig::default()
-                },
-                Arc::new(StateProbePublisher {
-                    client: Arc::clone(&slot),
-                    tx,
-                }),
-                Arc::new(MemoryCredentials::default()),
-            ));
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the slot is filled at most once"
-            )]
-            let _ = slot.set(Arc::clone(&client));
-            let mut conn = vts.next_conn(SETTLE).await.unwrap();
-            conn.accept_cold_start().await;
-            assert!(
-                state_when(&mut rx, is_connected).await.is_some(),
-                "expected the client to reach connected before the peer drops the socket"
-            );
-            client.set_auto_reconnect(auto_reconnect);
-            conn.tx.close();
-
-            let state = state_when(&mut rx, |e| has_reason(e, "socket_closed")).await;
-
-            drop(client);
-            assert_eq!(
-                state,
-                Some(Some(expected)),
-                "state observed at the socket_closed publish with auto_reconnect = {auto_reconnect}"
-            );
-        }
-    }
-
     const PARKED_WINDOW: Duration = Duration::from_millis(500);
 
     fn failure_code(client: &VTubeClient) -> Option<String> {
@@ -1130,271 +868,6 @@ pub(crate) mod tests {
         (std::net::Ipv4Addr::LOCALHOST, NEVER_LISTENING_PORT).into()
     }
 
-    #[tokio::test]
-    async fn a_closed_socket_with_auto_reconnect_off_parks_until_auto_reconnect_is_turned_back_on()
-    {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = parked_after_a_socket_close(&mut vts, &publisher).await;
-        assert!(
-            vts.next_redial(PARKED_WINDOW).await.is_none(),
-            "precondition: a parked supervisor redialled on its own"
-        );
-
-        client.set_auto_reconnect(true);
-
-        assert!(
-            vts.next_conn(SETTLE).await.is_some(),
-            "turning auto-reconnect back on never redialled VTube Studio"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_parked_supervisor_ends_when_the_client_disconnects() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = parked_after_a_socket_close(&mut vts, &publisher).await;
-        let handle = client.supervision.take_task().unwrap();
-        assert!(
-            !wait_until(PARKED_WINDOW, || handle.is_finished()).await,
-            "precondition: the supervisor exited instead of parking"
-        );
-
-        client.disconnect().await.unwrap();
-
-        assert!(
-            tokio::time::timeout(SETTLE, handle).await.is_ok(),
-            "a parked supervisor kept running after disconnect"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_connect_to_a_closed_port_records_connect_refused() {
-        let client = parked_after_a_refused_connect(closed_port()).await;
-
-        assert_eq!(failure_code(&client).as_deref(), Some("connect_refused"));
-    }
-
-    #[tokio::test]
-    async fn a_socket_closed_by_vtube_studio_records_connection_lost() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = parked_after_a_socket_close(&mut vts, &publisher).await;
-
-        assert_eq!(failure_code(&client).as_deref(), Some("connection_lost"));
-    }
-
-    #[tokio::test]
-    async fn disconnecting_clears_the_recorded_connect_failure() {
-        let client = parked_after_a_refused_connect(closed_port()).await;
-        assert!(
-            failure_code(&client).is_some(),
-            "precondition: a failure is recorded"
-        );
-
-        client.disconnect().await.unwrap();
-
-        assert_eq!(failure_code(&client), None);
-    }
-
-    #[tokio::test]
-    async fn a_successful_reconnect_clears_the_connection_lost_failure() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = parked_after_a_socket_close(&mut vts, &publisher).await;
-        assert_eq!(
-            failure_code(&client).as_deref(),
-            Some("connection_lost"),
-            "precondition: the lost session is recorded"
-        );
-
-        client.set_auto_reconnect(true);
-        let _conn = vts.logged_in_conn().await;
-
-        assert!(
-            wait_until(SETTLE, || client.connection_state().is_connected()
-                && failure_code(&client).is_none())
-            .await,
-            "the failure outlived the successful reconnect"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_manual_reconnect_clears_the_previous_failure_while_the_new_attempt_is_pending() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let server = {
-            let hold = Arc::clone(&hold);
-            let accepted = Arc::clone(&accepted);
-            tokio::spawn(async move {
-                let mut held = Vec::new();
-                while let Ok((stream, _)) = listener.accept().await {
-                    accepted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    if hold.load(std::sync::atomic::Ordering::SeqCst) {
-                        held.push(stream);
-                    }
-                }
-            })
-        };
-        let client = parked_after_a_refused_connect(addr).await;
-        assert!(
-            failure_code(&client).is_some(),
-            "precondition: a failure is recorded"
-        );
-        hold.store(true, std::sync::atomic::Ordering::SeqCst);
-
-        client.reconnect().await.unwrap();
-        assert!(
-            wait_until(SETTLE, || accepted
-                .load(std::sync::atomic::Ordering::SeqCst)
-                == 2)
-            .await,
-            "the second attempt never reached the server"
-        );
-
-        assert_eq!(failure_code(&client), None);
-        server.abort();
-    }
-
-    #[tokio::test]
-    async fn a_rejected_token_records_token_rejected_without_echoing_the_stored_token() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = vts.connect(&publisher, &stored_token_creds());
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        let login = conn.expect("AuthenticationRequest", SETTLE).await;
-        conn.tx.reply(
-            &login,
-            serde_json::json!({ "authenticated": false, "reason": "Plugin removed" }),
-        );
-        assert!(
-            wait_until(SETTLE, || is_disconnected(&client)).await,
-            "precondition: the rejected token never settled disconnected"
-        );
-
-        let failure = client.connect_failure();
-
-        let Some(failure) = failure else {
-            panic!("a rejected token recorded no failure");
-        };
-        assert_eq!(failure.code().name(), "token_rejected");
-        assert!(
-            !format!("{failure:?}").contains("stored-token"),
-            "the failure leaked the token"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_rejected_token_stops_the_supervisor_even_with_auto_reconnect_on() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
-        let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
-        let creds = Arc::new(MemoryCredentials::default());
-        creds.put(
-            "vtube:default",
-            &serde_json::json!({ "token": "stale-token", "api_version": "1.0" }).to_string(),
-        );
-        let client = VTubeClient::connect(
-            VTubeConfig {
-                endpoint: format!("ws://{addr}"),
-                ..VTubeConfig::default()
-            },
-            CapturingPublisher::shared(),
-            creds.clone(),
-        );
-
-        client.set_auto_reconnect(true);
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = gate_tx.send(());
-
-        let handle = client.supervision.take_task().unwrap();
-        let stopped = tokio::time::timeout(SETTLE, handle).await;
-        server.abort();
-        assert!(
-            stopped.is_ok(),
-            "a rejected token must end the supervisor even while retries are enabled"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_connection_state_is_already_disconnected_when_the_auth_rejection_is_published() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
-        let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let slot: Arc<OnceLock<Arc<VTubeClient>>> = Arc::new(OnceLock::new());
-        let creds = Arc::new(MemoryCredentials::default());
-        creds.put(
-            "vtube:default",
-            &serde_json::json!({ "token": "stale-token", "api_version": "1.0" }).to_string(),
-        );
-
-        let client = Arc::new(VTubeClient::connect(
-            VTubeConfig {
-                endpoint: format!("ws://{addr}"),
-                ..VTubeConfig::default()
-            },
-            Arc::new(StateProbePublisher {
-                client: Arc::clone(&slot),
-                tx,
-            }),
-            creds.clone(),
-        ));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the slot is filled at most once"
-        )]
-        let _ = slot.set(Arc::clone(&client));
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = gate_tx.send(());
-
-        let state = state_when(&mut rx, |e| has_reason(e, "auth_required")).await;
-
-        server.abort();
-        drop(client);
-        assert_eq!(state, Some(Some(ConnectionState::Disconnected)));
-    }
-
-    #[tokio::test]
-    async fn the_client_announces_that_it_is_waiting_for_the_vts_approval_popup() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let Ok((stream, _)) = listener.accept().await else {
-                return;
-            };
-            let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
-                return;
-            };
-            while let Some(Ok(_)) = futures_util::StreamExt::next(&mut ws).await {}
-        });
-        let publisher = CapturingPublisher::shared();
-
-        let _client = VTubeClient::connect(
-            VTubeConfig {
-                endpoint: format!("ws://{addr}"),
-                ..VTubeConfig::default()
-            },
-            publisher.clone(),
-            Arc::new(MemoryCredentials::default()),
-        );
-
-        assert!(
-            wait_for(|| publisher.disconnected_with_reason("awaiting_approval")).await,
-            "a cold start must announce the pending approval popup"
-        );
-    }
-
     const ATTEMPTS_BEFORE_VERDICT: usize = 3;
 
     async fn next_accept(accepted: &mut mpsc::UnboundedReceiver<()>, attempt: usize) {
@@ -1431,88 +904,6 @@ pub(crate) mod tests {
             .collect()
     }
 
-    #[tokio::test]
-    async fn a_backoff_loop_announces_one_state_change_per_real_transition() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let (accept_tx, mut accept_rx) = mpsc::unbounded_channel();
-        let server = tokio::spawn(serve_refused_handshakes(listener, accept_tx));
-        let publisher = CapturingPublisher::shared();
-
-        let client = VTubeClient::connect(
-            VTubeConfig {
-                endpoint: format!("ws://{addr}"),
-                ..VTubeConfig::default()
-            },
-            publisher.clone(),
-            Arc::new(MemoryCredentials::default()),
-        );
-
-        for attempt in 1..=ATTEMPTS_BEFORE_VERDICT {
-            next_accept(&mut accept_rx, attempt).await;
-        }
-        client.disconnect().await.unwrap();
-        server.abort();
-
-        assert_eq!(
-            announced_states(&publisher),
-            vec!["reconnecting".to_owned(), "disconnected".to_owned()],
-            "{ATTEMPTS_BEFORE_VERDICT} refused attempts must announce one retry, then the shutdown"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_session_reports_each_step_on_the_vtube_feed_as_well_as_the_shared_one() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        conn.accept_cold_start().await;
-        assert!(wait_for_connected(&publisher).await, "expected connected");
-        assert_eq!(
-            announced_states(&publisher),
-            vec!["connected".to_owned()],
-            "reaching a live session must also announce it on the shared feed"
-        );
-
-        conn.tx.close();
-        assert!(
-            wait_for(|| publisher.disconnected_with_reason("socket_closed")).await,
-            "a dropped socket must still name socket_closed on the vtube feed"
-        );
-
-        let states = announced_states(&publisher);
-        drop(client);
-        assert_eq!(
-            states,
-            vec!["connected".to_owned(), "reconnecting".to_owned()],
-            "the shared feed must follow the same session steps the vtube feed reports"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_retired_client_stays_silent_when_its_server_speaks_afterwards() {
-        let mut vts = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
-        let mut conn = vts.next_conn(SETTLE).await.unwrap();
-        conn.accept_cold_start().await;
-        assert!(wait_for_connected(&publisher).await, "expected connected");
-        client.disconnect().await.unwrap();
-        drop(publisher.take());
-
-        conn.tx.close();
-        assert!(
-            conn.socket_ended().await,
-            "the retired client held on to its socket"
-        );
-
-        assert!(
-            publisher.events().is_empty(),
-            "a client whose disconnect already returned published again"
-        );
-    }
-
     fn announcements(publisher: &CapturingPublisher) -> Vec<(String, Option<bool>)> {
         publisher
             .events()
@@ -1537,18 +928,574 @@ pub(crate) mod tests {
         VtsClosesTheSocket,
     }
 
-    #[tokio::test]
-    async fn leaving_connected_is_flagged_expected_only_when_the_user_asked_for_it() {
-        for (cause, want_state, want_expected) in [
-            (LeaveConnected::UserDisconnects, "disconnected", true),
-            (LeaveConnected::UserReconnects, "disconnected", true),
-            (LeaveConnected::VtsClosesTheSocket, "reconnecting", false),
-        ] {
+    async fn cold_started(
+        vts: &mut FakeVts,
+        publisher: &Arc<CapturingPublisher>,
+    ) -> (VTubeClient, PeerConn) {
+        let client = vts.connect(publisher, &Arc::new(MemoryCredentials::default()));
+        let mut conn = vts.next_conn(SETTLE).await.unwrap();
+        conn.accept_cold_start().await;
+        (client, conn)
+    }
+
+    fn probed_client(
+        endpoint: String,
+        creds: Arc<MemoryCredentials>,
+    ) -> (Arc<VTubeClient>, ProbedEvents) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let slot: Arc<OnceLock<Arc<VTubeClient>>> = Arc::new(OnceLock::new());
+        let client = Arc::new(VTubeClient::connect(
+            VTubeConfig {
+                endpoint,
+                ..VTubeConfig::default()
+            },
+            Arc::new(StateProbePublisher {
+                client: Arc::clone(&slot),
+                tx,
+            }),
+            creds,
+        ));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the slot is filled at most once"
+        )]
+        let _ = slot.set(Arc::clone(&client));
+        (client, rx)
+    }
+
+    fn stale_token_creds() -> Arc<MemoryCredentials> {
+        let creds = Arc::new(MemoryCredentials::default());
+        creds.put(
+            "vtube:default",
+            &serde_json::json!({ "token": "stale-token", "api_version": "1.0" }).to_string(),
+        );
+        creds
+    }
+
+    mod session {
+        use rstest::rstest;
+
+        use super::*;
+
+        #[tokio::test]
+        async fn redials_after_server_close() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
-            let client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
+            let (_client, conn) = cold_started(&mut vts, &publisher).await;
+
+            conn.tx.close();
+
+            assert!(
+                vts.next_redial(SETTLE).await.is_some(),
+                "expected a reconnect"
+            );
+        }
+
+        #[tokio::test]
+        async fn polls_expression_state_when_connected() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let _client = vts.connect_with_timing(
+                &publisher,
+                &Arc::new(MemoryCredentials::default()),
+                VTubeTiming {
+                    expression_poll_interval: Duration::from_millis(1),
+                    ..VTubeTiming::default()
+                },
+            );
             let mut conn = vts.next_conn(SETTLE).await.unwrap();
             conn.accept_cold_start().await;
+
+            conn.expect("ExpressionStateRequest", SETTLE).await;
+        }
+
+        #[rstest]
+        #[case::auto_reconnect_off(false, ConnectionState::Disconnected)]
+        #[case::auto_reconnect_on(true, ConnectionState::Reconnecting)]
+        #[tokio::test]
+        async fn stores_state_before_publishing_socket_closed(
+            #[case] auto_reconnect: bool,
+            #[case] expected: ConnectionState,
+        ) {
+            let mut vts = FakeVts::bind().await;
+            let (client, mut rx) =
+                probed_client(vts.endpoint.clone(), Arc::new(MemoryCredentials::default()));
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            conn.accept_cold_start().await;
+            assert!(
+                state_when(&mut rx, is_connected).await.is_some(),
+                "expected the client to reach connected before the peer drops the socket"
+            );
+            client.set_auto_reconnect(auto_reconnect);
+            conn.tx.close();
+
+            let state = state_when(&mut rx, |e| has_reason(e, "socket_closed")).await;
+
+            drop(client);
+            assert_eq!(state, Some(Some(expected)));
+        }
+
+        #[tokio::test]
+        async fn publishes_nothing_after_disconnect() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (client, mut conn) = cold_started(&mut vts, &publisher).await;
+            assert!(wait_for_connected(&publisher).await, "expected connected");
+            client.disconnect().await.unwrap();
+            drop(publisher.take());
+
+            conn.tx.close();
+            assert!(
+                conn.socket_ended().await,
+                "the retired client held on to its socket"
+            );
+
+            assert!(publisher.events().is_empty());
+        }
+    }
+
+    mod auth {
+        use rstest::rstest;
+
+        use super::*;
+
+        type PeerAnswer = fn(&PeerTx, &serde_json::Value);
+
+        fn reject_as_unauthenticated(tx: &PeerTx, login: &serde_json::Value) {
+            tx.reply(
+                login,
+                serde_json::json!({ "authenticated": false, "reason": "Plugin removed" }),
+            );
+        }
+
+        fn deny_access(tx: &PeerTx, request: &serde_json::Value) {
+            tx.api_error(request, 50, "User has denied API access for this plugin");
+        }
+
+        fn fail_internally(tx: &PeerTx, request: &serde_json::Value) {
+            tx.api_error(request, 1, "Internal server error");
+        }
+
+        fn answer_without_token(tx: &PeerTx, request: &serde_json::Value) {
+            tx.reply(request, serde_json::json!({ "authenticationToken": "" }));
+        }
+
+        async fn rejected_login(
+            reject: PeerAnswer,
+        ) -> (Arc<CapturingPublisher>, Arc<MemoryCredentials>, VTubeClient) {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let creds = stored_token_creds();
+            let client = vts.connect(&publisher, &creds);
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            let login = conn.expect("AuthenticationRequest", SETTLE).await;
+            reject(&conn.tx, &login);
+            (publisher, creds, client)
+        }
+
+        #[tokio::test]
+        async fn cold_start_persists_token() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let creds = Arc::new(MemoryCredentials::default());
+            let _client = vts.connect(&publisher, &creds);
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+
+            conn.accept_cold_start().await;
+
+            assert!(
+                wait_for(|| creds
+                    .stored("vtube:default")
+                    .is_some_and(|blob| blob.contains("test-token-abc")))
+                .await,
+                "the token from the documented reply must be persisted"
+            );
+        }
+
+        #[tokio::test]
+        async fn cold_start_reaches_connected() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+
+            let _session = cold_started(&mut vts, &publisher).await;
+
+            assert!(wait_for_connected(&publisher).await);
+        }
+
+        #[tokio::test]
+        async fn login_sends_stored_token() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let _client = vts.connect(&publisher, &stored_token_creds());
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+
+            let login = conn.expect("AuthenticationRequest", SETTLE).await;
+
+            assert_eq!(login["data"]["authenticationToken"], "stored-token");
+        }
+
+        #[tokio::test]
+        async fn stored_token_login_reaches_connected() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let _client = vts.connect(&publisher, &stored_token_creds());
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            let login = conn.expect("AuthenticationRequest", SETTLE).await;
+
+            conn.tx.reply(
+                &login,
+                serde_json::json!({ "authenticated": true, "reason": "" }),
+            );
+
+            assert!(wait_for_connected(&publisher).await);
+        }
+
+        #[tokio::test]
+        async fn requests_new_token_when_stored_token_empty() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let creds = Arc::new(MemoryCredentials::default());
+            creds.put("vtube:default", r#"{"token":""}"#);
+            let _client = vts.connect(&publisher, &creds);
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+
+            conn.expect("AuthenticationTokenRequest", SETTLE).await;
+        }
+
+        #[rstest]
+        #[case::authenticated_false(reject_as_unauthenticated as PeerAnswer)]
+        #[case::api_error_50(deny_access as PeerAnswer)]
+        #[tokio::test]
+        async fn rejected_login_reports_auth_required(#[case] reject: PeerAnswer) {
+            let (publisher, _creds, _client) = rejected_login(reject).await;
+
+            assert!(
+                wait_until(SETTLE, || publisher
+                    .disconnected_with_reason("auth_required"))
+                .await
+            );
+        }
+
+        #[rstest]
+        #[case::authenticated_false(reject_as_unauthenticated as PeerAnswer)]
+        #[case::api_error_50(deny_access as PeerAnswer)]
+        #[tokio::test]
+        async fn rejected_login_clears_only_token(#[case] reject: PeerAnswer) {
+            let before = crate::credentials::load(&*stored_token_creds())
+                .await
+                .unwrap()
+                .unwrap();
+            let (publisher, creds, _client) = rejected_login(reject).await;
+            assert!(
+                wait_until(SETTLE, || publisher
+                    .disconnected_with_reason("auth_required"))
+                .await,
+                "precondition: the rejection was never reported"
+            );
+
+            let saved = crate::credentials::load(&*creds)
+                .await
+                .unwrap()
+                .expect("the endpoint stays stored");
+
+            assert_eq!(
+                (saved.token.expose(), saved.host.as_str(), saved.port),
+                ("", before.host.as_str(), before.port)
+            );
+        }
+
+        #[rstest]
+        #[case::denied(deny_access as PeerAnswer, "auth_denied")]
+        #[case::other_api_error(fail_internally as PeerAnswer, "auth_failed")]
+        #[case::empty_token(answer_without_token as PeerAnswer, "auth_failed")]
+        #[tokio::test]
+        async fn popup_reply_reports_reason(#[case] answer: PeerAnswer, #[case] expected: &str) {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let _client = vts.connect(&publisher, &Arc::new(MemoryCredentials::default()));
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            let popup = conn.expect("AuthenticationTokenRequest", SETTLE).await;
+
+            answer(&conn.tx, &popup);
+
+            assert!(
+                wait_until(SETTLE, || first_disconnect_reason(&publisher).is_some()).await,
+                "no outcome was reported"
+            );
+            assert_eq!(
+                first_disconnect_reason(&publisher).as_deref(),
+                Some(expected)
+            );
+        }
+
+        #[tokio::test]
+        async fn rejected_token_stops_supervisor_when_auto_reconnect_on() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
+            let client = VTubeClient::connect(
+                VTubeConfig {
+                    endpoint: format!("ws://{addr}"),
+                    ..VTubeConfig::default()
+                },
+                CapturingPublisher::shared(),
+                stale_token_creds(),
+            );
+
+            client.set_auto_reconnect(true);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver may already be gone"
+            )]
+            let _ = gate_tx.send(());
+
+            let handle = client.supervision.take_task().unwrap();
+            let stopped = tokio::time::timeout(SETTLE, handle).await;
+            server.abort();
+            assert!(stopped.is_ok());
+        }
+
+        #[tokio::test]
+        async fn stores_disconnected_before_publishing_auth_required() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (gate_tx, gate_rx) = tokio::sync::oneshot::channel();
+            let server = tokio::spawn(serve_gated_token_rejection(listener, gate_rx));
+            let (client, mut rx) = probed_client(format!("ws://{addr}"), stale_token_creds());
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the receiver may already be gone"
+            )]
+            let _ = gate_tx.send(());
+
+            let state = state_when(&mut rx, |e| has_reason(e, "auth_required")).await;
+
+            server.abort();
+            drop(client);
+            assert_eq!(state, Some(Some(ConnectionState::Disconnected)));
+        }
+
+        #[tokio::test]
+        async fn announces_awaiting_approval() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let Ok((stream, _)) = listener.accept().await else {
+                    return;
+                };
+                let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                    return;
+                };
+                while let Some(Ok(_)) = futures_util::StreamExt::next(&mut ws).await {}
+            });
+            let publisher = CapturingPublisher::shared();
+
+            let _client = VTubeClient::connect(
+                VTubeConfig {
+                    endpoint: format!("ws://{addr}"),
+                    ..VTubeConfig::default()
+                },
+                publisher.clone(),
+                Arc::new(MemoryCredentials::default()),
+            );
+
+            assert!(wait_for(|| publisher.disconnected_with_reason("awaiting_approval")).await);
+        }
+    }
+
+    mod connect_failure {
+        use super::*;
+
+        async fn rejected_token_client() -> VTubeClient {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let client = vts.connect(&publisher, &stored_token_creds());
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            let login = conn.expect("AuthenticationRequest", SETTLE).await;
+            conn.tx.reply(
+                &login,
+                serde_json::json!({ "authenticated": false, "reason": "Plugin removed" }),
+            );
+            assert!(
+                wait_until(SETTLE, || is_disconnected(&client)).await,
+                "precondition: the rejected token never settled disconnected"
+            );
+            client
+        }
+
+        #[tokio::test]
+        async fn publishes_connect_failed_with_detail() {
+            let publisher = CapturingPublisher::shared();
+            let _client = VTubeClient::connect(
+                VTubeConfig {
+                    endpoint: "ws://127.0.0.1:0".to_owned(),
+                    ..VTubeConfig::default()
+                },
+                publisher.clone(),
+                Arc::new(MemoryCredentials::default()),
+            );
+
+            assert!(
+                wait_for(|| publisher.events().iter().any(|e| {
+                    has_reason(e, "connect_failed")
+                        && e.payload["detail"].as_str().is_some_and(|d| !d.is_empty())
+                }))
+                .await,
+                "a refused connection must emit connect_failed with a non-empty detail"
+            );
+        }
+
+        #[tokio::test]
+        async fn records_connect_refused_for_closed_port() {
+            let client = parked_after_a_refused_connect(closed_port()).await;
+
+            assert_eq!(failure_code(&client).as_deref(), Some("connect_refused"));
+        }
+
+        #[tokio::test]
+        async fn records_connection_lost_when_socket_closes() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let client = parked_after_a_socket_close(&mut vts, &publisher).await;
+
+            assert_eq!(failure_code(&client).as_deref(), Some("connection_lost"));
+        }
+
+        #[tokio::test]
+        async fn is_cleared_by_disconnect() {
+            let client = parked_after_a_refused_connect(closed_port()).await;
+            assert!(
+                failure_code(&client).is_some(),
+                "precondition: a failure is recorded"
+            );
+
+            client.disconnect().await.unwrap();
+
+            assert_eq!(failure_code(&client), None);
+        }
+
+        #[tokio::test]
+        async fn is_cleared_by_successful_reconnect() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let client = parked_after_a_socket_close(&mut vts, &publisher).await;
+            assert_eq!(
+                failure_code(&client).as_deref(),
+                Some("connection_lost"),
+                "precondition: the lost session is recorded"
+            );
+
+            client.set_auto_reconnect(true);
+            let _conn = vts.logged_in_conn().await;
+
+            assert!(
+                wait_until(SETTLE, || client.connection_state().is_connected()
+                    && failure_code(&client).is_none())
+                .await
+            );
+        }
+
+        #[tokio::test]
+        async fn is_cleared_while_manual_reconnect_pending() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let hold = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let server = {
+                let hold = Arc::clone(&hold);
+                let accepted = Arc::clone(&accepted);
+                tokio::spawn(async move {
+                    let mut held = Vec::new();
+                    while let Ok((stream, _)) = listener.accept().await {
+                        accepted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if hold.load(std::sync::atomic::Ordering::SeqCst) {
+                            held.push(stream);
+                        }
+                    }
+                })
+            };
+            let client = parked_after_a_refused_connect(addr).await;
+            assert!(
+                failure_code(&client).is_some(),
+                "precondition: a failure is recorded"
+            );
+            hold.store(true, std::sync::atomic::Ordering::SeqCst);
+
+            client.reconnect().await.unwrap();
+            assert!(
+                wait_until(SETTLE, || accepted
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    == 2)
+                .await,
+                "the second attempt never reached the server"
+            );
+
+            assert_eq!(failure_code(&client), None);
+            server.abort();
+        }
+
+        #[tokio::test]
+        async fn records_token_rejected() {
+            let client = rejected_token_client().await;
+
+            assert_eq!(failure_code(&client).as_deref(), Some("token_rejected"));
+        }
+
+        #[tokio::test]
+        async fn omits_stored_token_from_rejection() {
+            let client = rejected_token_client().await;
+
+            let Some(failure) = client.connect_failure() else {
+                panic!("a rejected token recorded no failure");
+            };
+
+            assert!(!format!("{failure:?}").contains("stored-token"));
+        }
+    }
+
+    mod auto_reconnect {
+        use super::*;
+
+        #[tokio::test]
+        async fn parked_session_redials_when_turned_on() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let client = parked_after_a_socket_close(&mut vts, &publisher).await;
+            assert!(
+                vts.next_redial(PARKED_WINDOW).await.is_none(),
+                "precondition: a parked supervisor redialled on its own"
+            );
+
+            client.set_auto_reconnect(true);
+
+            assert!(vts.next_conn(SETTLE).await.is_some());
+        }
+
+        #[tokio::test]
+        async fn parked_supervisor_ends_on_disconnect() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let client = parked_after_a_socket_close(&mut vts, &publisher).await;
+            let handle = client.supervision.take_task().unwrap();
+            assert!(
+                !wait_until(PARKED_WINDOW, || handle.is_finished()).await,
+                "precondition: the supervisor exited instead of parking"
+            );
+
+            client.disconnect().await.unwrap();
+
+            assert!(tokio::time::timeout(SETTLE, handle).await.is_ok());
+        }
+    }
+
+    mod announcements {
+        use super::*;
+
+        async fn left_connected(cause: LeaveConnected) -> (String, Option<bool>) {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (client, conn) = cold_started(&mut vts, &publisher).await;
             assert!(
                 wait_until(SETTLE, || {
                     announcements(&publisher)
@@ -1569,13 +1516,94 @@ pub(crate) mod tests {
                 wait_until(SETTLE, || { announcements(&publisher).len() > before }).await,
                 "{cause:?}: never left connected"
             );
+            let left = announcements(&publisher)[before].clone();
+            client.disconnect().await.unwrap();
+            left
+        }
+
+        #[tokio::test]
+        async fn one_change_per_transition_while_retrying() {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (accept_tx, mut accept_rx) = mpsc::unbounded_channel();
+            let server = tokio::spawn(serve_refused_handshakes(listener, accept_tx));
+            let publisher = CapturingPublisher::shared();
+
+            let client = VTubeClient::connect(
+                VTubeConfig {
+                    endpoint: format!("ws://{addr}"),
+                    ..VTubeConfig::default()
+                },
+                publisher.clone(),
+                Arc::new(MemoryCredentials::default()),
+            );
+
+            for attempt in 1..=ATTEMPTS_BEFORE_VERDICT {
+                next_accept(&mut accept_rx, attempt).await;
+            }
+            client.disconnect().await.unwrap();
+            server.abort();
 
             assert_eq!(
-                announcements(&publisher)[before],
-                (want_state.to_owned(), Some(want_expected)),
-                "{cause:?}"
+                announced_states(&publisher),
+                vec!["reconnecting".to_owned(), "disconnected".to_owned()]
             );
-            client.disconnect().await.unwrap();
+        }
+
+        #[tokio::test]
+        async fn shared_feed_announces_connected() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+
+            let _session = cold_started(&mut vts, &publisher).await;
+
+            assert!(wait_for_connected(&publisher).await, "expected connected");
+            assert_eq!(announced_states(&publisher), vec!["connected".to_owned()]);
+        }
+
+        #[tokio::test]
+        async fn shared_feed_follows_socket_close() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (client, conn) = cold_started(&mut vts, &publisher).await;
+            assert!(wait_for_connected(&publisher).await, "expected connected");
+
+            conn.tx.close();
+            assert!(
+                wait_for(|| publisher.disconnected_with_reason("socket_closed")).await,
+                "a dropped socket must still name socket_closed on the vtube feed"
+            );
+
+            let states = announced_states(&publisher);
+            drop(client);
+            assert_eq!(
+                states,
+                vec!["connected".to_owned(), "reconnecting".to_owned()]
+            );
+        }
+
+        #[tokio::test]
+        async fn user_disconnect_is_flagged_expected() {
+            assert_eq!(
+                left_connected(LeaveConnected::UserDisconnects).await,
+                ("disconnected".to_owned(), Some(true))
+            );
+        }
+
+        #[tokio::test]
+        async fn user_reconnect_is_flagged_expected() {
+            assert_eq!(
+                left_connected(LeaveConnected::UserReconnects).await,
+                ("disconnected".to_owned(), Some(true))
+            );
+        }
+
+        #[tokio::test]
+        async fn socket_close_is_flagged_unexpected() {
+            assert_eq!(
+                left_connected(LeaveConnected::VtsClosesTheSocket).await,
+                ("reconnecting".to_owned(), Some(false))
+            );
         }
     }
 }

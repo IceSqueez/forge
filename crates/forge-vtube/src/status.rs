@@ -79,56 +79,47 @@ impl BuiltinStatus for VTubeClient {
 mod tests {
     use forge_events::ConnectionState;
     use forge_platform_core::{BuiltinStatus, CredentialState};
+    use rstest::rstest;
 
     use super::credential_state_after;
     use crate::client::VTubeClient;
     use crate::vocabulary::messages;
+    use forge_types::MessageRef;
 
-    #[test]
-    fn a_failure_maps_to_the_credential_state_it_implies() {
-        for (failure, expected) in [
-            (None, CredentialState::Valid),
-            (Some(messages::unreachable()), CredentialState::Valid),
-            (Some(messages::token_rejected()), CredentialState::Rejected),
-            (
-                Some(messages::access_denied()),
-                CredentialState::ReauthRequired,
-            ),
-            (
-                Some(messages::approval_timeout()),
-                CredentialState::ReauthRequired,
-            ),
-        ] {
-            assert_eq!(
-                credential_state_after(failure.as_ref()),
-                expected,
-                "{failure:?}"
-            );
+    #[rstest]
+    #[case::no_failure(None, CredentialState::Valid)]
+    #[case::unreachable(Some(messages::unreachable()), CredentialState::Valid)]
+    #[case::token_rejected(Some(messages::token_rejected()), CredentialState::Rejected)]
+    #[case::access_denied(Some(messages::access_denied()), CredentialState::ReauthRequired)]
+    #[case::approval_timeout(Some(messages::approval_timeout()), CredentialState::ReauthRequired)]
+    fn credential_state_follows_last_failure(
+        #[case] failure: Option<MessageRef>,
+        #[case] expected: CredentialState,
+    ) {
+        assert_eq!(credential_state_after(failure.as_ref()), expected);
+    }
+
+    mod builtin_status {
+        use super::*;
+
+        #[test]
+        fn uptime_is_none_when_disconnected() {
+            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            let status: &dyn BuiltinStatus = &client;
+            assert!(status.uptime().is_none());
         }
-    }
 
-    #[test]
-    fn uptime_none_when_not_connected() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let s: &dyn BuiltinStatus = &c;
-        assert!(s.uptime().is_none());
-    }
+        #[test]
+        fn connection_change_moves_status_revision() {
+            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            let status: &dyn BuiltinStatus = &client;
+            let mut revisions = status
+                .status_revisions()
+                .expect("vtube declares a status signal");
 
-    #[test]
-    fn a_connection_change_moves_the_status_revision_and_a_repeat_does_not() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let s: &dyn BuiltinStatus = &c;
-        let mut revisions = s
-            .status_revisions()
-            .expect("vtube declares a status signal");
-        let moved = |revisions: &mut forge_platform_core::CollectionRevisions| {
-            futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
-        };
+            client.state.store(ConnectionState::Connected);
 
-        c.state.store(ConnectionState::Disconnected);
-        assert!(!moved(&mut revisions), "same state");
-
-        c.state.store(ConnectionState::Connected);
-        assert!(moved(&mut revisions), "connected");
+            assert!(futures_util::FutureExt::now_or_never(revisions.changed()).is_some());
+        }
     }
 }

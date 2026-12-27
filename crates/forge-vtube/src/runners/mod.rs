@@ -74,435 +74,548 @@ pub fn register_vtube_sub_actions(
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use forge_platform_core::QuickActions;
     use forge_registry::{ConfigProblem, ConfigReason};
+    use rstest::rstest;
 
     use super::*;
-    use crate::client::VTubeClient;
-    use crate::runners::test_support::{MockSink, make_ctx};
+    use crate::runners::test_support::{MockSink, make_ctx, rejected_field};
     use forge_types::{ArgStack, SubActionConfig, SubActionOutcome, Variant};
 
-    fn registry() -> SubActionRegistry {
+    fn registry_with(sink: &Arc<MockSink>) -> SubActionRegistry {
         let mut reg = SubActionRegistry::new();
-        register_vtube_sub_actions(&mut reg, Arc::new(MockSink::new())).unwrap();
+        register_vtube_sub_actions(&mut reg, Arc::clone(sink) as Arc<dyn VTubeSink>).unwrap();
         reg
     }
 
-    #[test]
-    fn all_expected_runner_ids_are_present() {
-        let reg = registry();
-        for id in &[
-            "vtube.hotkey.trigger",
-            "vtube.expression.set",
-            "vtube.param.set",
-            "vtube.model.load",
-            "vtube.expressions.reset",
-            "vtube.model.move",
-            "vtube.model.tint",
-            "vtube.model.set_physics",
-            "vtube.item.move",
-            "vtube.item.pin",
-            "vtube.item.load",
-            "vtube.item.throw",
-            "vtube.item.unload_all",
-            "vtube.lookup.current_model",
-            "vtube.lookup.hotkeys",
-            "vtube.lookup.expressions",
-            "vtube.lookup.parameters",
-            "vtube.lookup.items",
-        ] {
-            assert!(reg.get(id).is_some(), "missing runner: {id}");
-        }
+    fn registry() -> SubActionRegistry {
+        registry_with(&Arc::new(MockSink::new()))
     }
 
-    #[test]
-    fn every_quick_action_targets_a_registered_runner_that_reads_its_keys() {
-        let reg = registry();
+    fn text_config(pairs: &[(&str, &str)]) -> SubActionConfig {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), Variant::String((*v).to_owned())))
+            .collect()
+    }
 
-        for action in VTubeClient::new_for_test("ws://127.0.0.1:8001/").actions() {
-            let kind_id = &action.subaction_template.kind_id;
-            let runner = reg.get(kind_id).unwrap_or_else(|| {
-                panic!(
-                    "quick action '{}' targets unknown runner '{kind_id}'",
-                    action.label.code_or_text()
-                )
-            });
+    async fn run(
+        reg: &SubActionRegistry,
+        kind_id: &str,
+        config: &SubActionConfig,
+        stack: &ArgStack,
+    ) -> (SubActionOutcome, Option<ArgStack>) {
+        let (telemetry, out) = reg
+            .get(kind_id)
+            .unwrap_or_else(|| panic!("missing runner: {kind_id}"))
+            .execute(config, &make_ctx(stack))
+            .await;
+        (telemetry.outcome, out)
+    }
 
-            let mut read: BTreeSet<String> = runner.default_config().into_keys().collect();
-            read.extend(runner.config_fields().iter().map(|f| f.key().to_owned()));
+    mod register_vtube_sub_actions {
+        use super::*;
 
-            let written = action
-                .subaction_template
-                .config
-                .keys()
-                .cloned()
-                .chain(action.fields.iter().map(|f| f.key.clone()));
-
-            for key in written {
-                assert!(
-                    read.contains(&key),
-                    "quick action '{}' sets '{key}', which runner '{kind_id}' never reads",
-                    action.label.code_or_text(),
-                );
+        #[test]
+        fn registers_every_runner_id() {
+            let reg = registry();
+            for id in &[
+                "vtube.hotkey.trigger",
+                "vtube.expression.set",
+                "vtube.param.set",
+                "vtube.model.load",
+                "vtube.expressions.reset",
+                "vtube.model.move",
+                "vtube.model.tint",
+                "vtube.model.set_physics",
+                "vtube.item.move",
+                "vtube.item.pin",
+                "vtube.item.load",
+                "vtube.item.throw",
+                "vtube.item.unload_all",
+                "vtube.lookup.current_model",
+                "vtube.lookup.hotkeys",
+                "vtube.lookup.expressions",
+                "vtube.lookup.parameters",
+                "vtube.lookup.items",
+            ] {
+                assert!(reg.get(id).is_some(), "missing runner: {id}");
             }
         }
     }
 
-    enum WhenEmpty {
-        Fails,
-        SkipsTheCall,
-        Sends(Option<f64>),
+    mod required_fields {
+        use super::*;
+
+        #[rstest]
+        #[case::item_move("vtube.item.move", &[("item_instance_id", "item-1")])]
+        #[case::param_set("vtube.param.set", &[("param_id", "MyParam"), ("value", "0.5")])]
+        fn accept_filled_config(#[case] kind_id: &str, #[case] pairs: &[(&str, &str)]) {
+            let reg = registry();
+            let runner = reg.get(kind_id).unwrap();
+            let result = runner.validate_config(&text_config(pairs));
+            assert!(result.is_ok(), "{result:?}");
+        }
+
+        #[rstest]
+        #[case::item_load("vtube.item.load")]
+        #[case::item_move("vtube.item.move")]
+        #[case::item_pin("vtube.item.pin")]
+        #[case::item_throw("vtube.item.throw")]
+        #[tokio::test]
+        async fn fail_without_sink_call_when_blank(#[case] kind_id: &str) {
+            let sink = Arc::new(MockSink::new());
+            let reg = registry_with(&sink);
+            let config = reg.get(kind_id).unwrap().default_config();
+
+            let (outcome, _) = run(&reg, kind_id, &config, &ArgStack::new()).await;
+
+            assert!(
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
+            );
+            assert!(!sink.was_called());
+        }
     }
 
-    struct NumericField {
-        kind_id: &'static str,
-        base: &'static [(&'static str, &'static str)],
-        key: &'static str,
-        literal: (&'static str, f64),
-        method: &'static str,
-        arg: usize,
-        when_empty: WhenEmpty,
+    mod single_text_runners {
+        use super::*;
+
+        #[rstest]
+        #[case::hotkey_trigger("vtube.hotkey.trigger", "hotkey_id", "trigger_hotkey")]
+        #[case::expression_set("vtube.expression.set", "expression_file", "set_expression")]
+        #[case::model_load("vtube.model.load", "model_id", "load_model")]
+        #[tokio::test]
+        async fn forward_interpolated_value(
+            #[case] kind_id: &str,
+            #[case] key: &str,
+            #[case] method: &str,
+        ) {
+            let sink = Arc::new(MockSink::new());
+            let reg = registry_with(&sink);
+            let stack = ArgStack::new().set("v".to_owned(), Variant::String("resolved".to_owned()));
+
+            run(&reg, kind_id, &text_config(&[(key, "%v%")]), &stack).await;
+
+            assert_eq!(
+                sink.strings_sent_to(method),
+                Some(vec!["resolved".to_owned()])
+            );
+        }
     }
 
-    const NUMERIC_FIELDS: [NumericField; 10] = [
-        NumericField {
+    mod sink_errors {
+        use super::*;
+
+        #[rstest]
+        #[case::hotkey_trigger("vtube.hotkey.trigger", &[("hotkey_id", "hk-bad")])]
+        #[case::item_load("vtube.item.load", &[("file_name", "crown.png")])]
+        #[case::item_move("vtube.item.move", &[("item_instance_id", "item-1"), ("size", "0.3")])]
+        #[case::item_pin("vtube.item.pin", &[("item_instance_id", "item-1")])]
+        #[case::item_throw("vtube.item.throw", &[("file_name", "crown.png")])]
+        #[case::item_unload_all("vtube.item.unload_all", &[])]
+        #[case::model_set_physics("vtube.model.set_physics", &[])]
+        #[case::model_tint("vtube.model.tint", &[])]
+        #[case::expressions_reset("vtube.expressions.reset", &[])]
+        #[case::lookup_current_model("vtube.lookup.current_model", &[])]
+        #[case::lookup_hotkeys("vtube.lookup.hotkeys", &[])]
+        #[case::lookup_expressions("vtube.lookup.expressions", &[])]
+        #[case::lookup_parameters("vtube.lookup.parameters", &[])]
+        #[case::lookup_items("vtube.lookup.items", &[])]
+        #[tokio::test]
+        async fn fail_step_without_outputs(#[case] kind_id: &str, #[case] pairs: &[(&str, &str)]) {
+            let reg = registry_with(&Arc::new(MockSink::failing()));
+
+            let (outcome, out) = run(&reg, kind_id, &text_config(pairs), &ArgStack::new()).await;
+
+            assert!(
+                matches!(outcome, SubActionOutcome::Failed(_)),
+                "{outcome:?}"
+            );
+            assert!(out.is_none());
+        }
+    }
+
+    mod numeric_fields {
+        use super::*;
+
+        struct NumericField {
+            kind_id: &'static str,
+            base: &'static [(&'static str, &'static str)],
+            key: &'static str,
+            method: &'static str,
+            arg: usize,
+        }
+
+        const PARAM_SET_VALUE: NumericField = NumericField {
             kind_id: "vtube.param.set",
             base: &[("param_id", "MouthSmile")],
             key: "value",
-            literal: ("0.5", 0.5),
             method: "set_param",
             arg: 0,
-            when_empty: WhenEmpty::Fails,
-        },
-        NumericField {
+        };
+        const MODEL_MOVE_ROTATION: NumericField = NumericField {
             kind_id: "vtube.model.move",
             base: &[],
             key: "rotation",
-            literal: ("0.5", 0.5),
             method: "move_model",
             arg: 2,
-            when_empty: WhenEmpty::SkipsTheCall,
-        },
-        NumericField {
+        };
+        const ITEM_MOVE_SIZE: NumericField = NumericField {
             kind_id: "vtube.item.move",
             base: &[("item_instance_id", "inst-1")],
             key: "size",
-            literal: ("0.5", 0.5),
             method: "move_item",
             arg: 2,
-            when_empty: WhenEmpty::SkipsTheCall,
-        },
-        NumericField {
+        };
+        const ITEM_LOAD_ROTATION: NumericField = NumericField {
             kind_id: "vtube.item.load",
             base: &[("file_name", "crown.png")],
             key: "rotation",
-            literal: ("0.5", 0.5),
             method: "load_item",
             arg: 3,
-            when_empty: WhenEmpty::Sends(None),
-        },
-        NumericField {
+        };
+        const ITEM_LOAD_ORDER: NumericField = NumericField {
             kind_id: "vtube.item.load",
             base: &[("file_name", "crown.png")],
             key: "order",
-            literal: ("3", 3.0),
             method: "load_item",
             arg: 5,
-            when_empty: WhenEmpty::Sends(None),
-        },
-        NumericField {
+        };
+        const ITEM_THROW_DURATION: NumericField = NumericField {
             kind_id: "vtube.item.throw",
             base: &[("file_name", "crown.png")],
             key: "duration",
-            literal: ("0.5", 0.5),
             method: "move_item",
             arg: 5,
-            when_empty: WhenEmpty::Sends(Some(0.4)),
-        },
-        NumericField {
+        };
+        const ITEM_PIN_SIZE: NumericField = NumericField {
             kind_id: "vtube.item.pin",
             base: &[("item_instance_id", "inst-1")],
             key: "size",
-            literal: ("0.5", 0.5),
             method: "pin_item",
             arg: 1,
-            when_empty: WhenEmpty::Sends(Some(0.33)),
-        },
-        NumericField {
+        };
+        const MODEL_SET_PHYSICS_DURATION: NumericField = NumericField {
             kind_id: "vtube.model.set_physics",
             base: &[],
             key: "duration",
-            literal: ("0.5", 0.5),
             method: "set_physics_override",
             arg: 1,
-            when_empty: WhenEmpty::Sends(Some(2.0)),
-        },
-        NumericField {
+        };
+        const MODEL_TINT_MIX: NumericField = NumericField {
             kind_id: "vtube.model.tint",
             base: &[],
             key: "mix_with_scene_lighting",
-            literal: ("0.5", 0.5),
             method: "tint_all_art_meshes",
             arg: 4,
-            when_empty: WhenEmpty::Sends(None),
-        },
-        NumericField {
+        };
+        const MODEL_TINT_RED: NumericField = NumericField {
             kind_id: "vtube.model.tint",
             base: &[],
             key: "color_r",
-            literal: ("128", 128.0),
             method: "tint_all_art_meshes",
             arg: 0,
-            when_empty: WhenEmpty::Fails,
-        },
-    ];
+        };
 
-    enum Expect {
-        Sent(Option<f64>),
-        NotSent,
-        Failed,
-    }
+        struct Run {
+            outcome: SubActionOutcome,
+            sent: Option<Option<f64>>,
+            called: bool,
+        }
 
-    async fn run_with_text(
-        field: &NumericField,
-        text: &str,
-    ) -> (SubActionOutcome, Option<Option<f64>>, bool) {
-        let sink = Arc::new(MockSink::new());
-        let mut reg = SubActionRegistry::new();
-        register_vtube_sub_actions(&mut reg, Arc::clone(&sink) as Arc<dyn VTubeSink>).unwrap();
-        let mut config: SubActionConfig = field
-            .base
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), Variant::String((*v).to_owned())))
-            .collect();
-        config.insert(field.key.to_owned(), Variant::String(text.to_owned()));
-        let stack = ArgStack::new().set("v".to_owned(), Variant::Int(2));
+        async fn run_with_text(field: &NumericField, text: &str) -> Run {
+            let sink = Arc::new(MockSink::new());
+            let reg = registry_with(&sink);
+            let mut config = text_config(field.base);
+            config.insert(field.key.to_owned(), Variant::String(text.to_owned()));
 
-        let (telemetry, _) = reg
-            .get(field.kind_id)
-            .unwrap()
-            .execute(&config, &make_ctx(&stack))
-            .await;
+            let (outcome, _) = run(&reg, field.kind_id, &config, &ArgStack::new()).await;
 
-        let sent = sink
-            .numbers_sent_to(field.method)
-            .map(|args| args[field.arg]);
-        (telemetry.outcome, sent, sink.was_called())
-    }
-
-    #[tokio::test]
-    async fn numeric_fields_typed_as_text_reach_vts_as_numbers() {
-        for field in &NUMERIC_FIELDS {
-            let when_empty = match field.when_empty {
-                WhenEmpty::Fails => Expect::Failed,
-                WhenEmpty::SkipsTheCall => Expect::NotSent,
-                WhenEmpty::Sends(v) => Expect::Sent(v),
-            };
-            for (text, expected) in [
-                (field.literal.0, Expect::Sent(Some(field.literal.1))),
-                ("%v%", Expect::Sent(Some(2.0))),
-                ("abc", Expect::Failed),
-                ("", when_empty),
-            ] {
-                let case = format!("{} {}={text:?}", field.kind_id, field.key);
-                let (outcome, sent, called) = run_with_text(field, text).await;
-
-                match expected {
-                    Expect::Sent(value) => {
-                        assert_eq!(outcome, SubActionOutcome::Success, "{case}");
-                        assert_eq!(sent, Some(value), "{case}");
-                    }
-                    Expect::NotSent => {
-                        assert_eq!(outcome, SubActionOutcome::Success, "{case}");
-                        assert!(!called, "{case}: nothing to change, yet VTS was called");
-                    }
-                    Expect::Failed => {
-                        assert!(
-                            matches!(&outcome, SubActionOutcome::Failed(reason) if test_support::rejected_field(reason) == Some(field.key)),
-                            "{case}: expected a failure naming the key, got {outcome:?}"
-                        );
-                        assert!(!called, "{case}: a rejected value still reached VTS");
-                    }
-                }
+            Run {
+                outcome,
+                sent: sink
+                    .numbers_sent_to(field.method)
+                    .map(|args| args[field.arg]),
+                called: sink.was_called(),
             }
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn reset_to_idle_cancels_a_running_parameter_hold() {
-        let sink = Arc::new(MockSink::new());
-        let mut reg = SubActionRegistry::new();
-        register_vtube_sub_actions(&mut reg, Arc::clone(&sink) as Arc<dyn VTubeSink>).unwrap();
-        let stack = ArgStack::new();
-        let hold: SubActionConfig = [
-            ("param_id", Variant::String("P".to_owned())),
-            ("value", Variant::Float(1.0)),
-            ("hold_secs", Variant::Float(10.0)),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect();
-
-        reg.get("vtube.param.set")
-            .unwrap()
-            .execute(&hold, &make_ctx(&stack))
-            .await;
-        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-        reg.get("vtube.expressions.reset")
-            .unwrap()
-            .execute(&SubActionConfig::new(), &make_ctx(&stack))
-            .await;
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-
-        let calls = sink.methods_called();
-        assert_eq!(
-            calls,
-            [vec!["set_param"; 3], vec!["deactivate_all_expressions"]].concat(),
-            "the hold kept injecting after the reset"
-        );
-    }
-
-    #[tokio::test]
-    async fn runners_returning_a_stack_keep_earlier_variables_and_add_outputs() {
-        let reg = registry();
-        let seed = ArgStack::new().set("earlier".to_owned(), Variant::String("kept".to_owned()));
-        let mut returned_stack = BTreeSet::new();
-        for runner in reg.all() {
-            let mut config = runner.default_config();
-            config.insert(
-                "file_name".to_owned(),
-                Variant::String("prop.png".to_owned()),
-            );
-            let (_, stack) = runner.execute(&config, &make_ctx(&seed)).await;
-            let Some(stack) = stack else { continue };
-            let id = runner.id().to_owned();
-
+        #[rstest]
+        #[case::param_set_value(PARAM_SET_VALUE, "0.5", 0.5)]
+        #[case::model_move_rotation(MODEL_MOVE_ROTATION, "0.5", 0.5)]
+        #[case::item_move_size(ITEM_MOVE_SIZE, "0.5", 0.5)]
+        #[case::item_load_rotation(ITEM_LOAD_ROTATION, "0.5", 0.5)]
+        #[case::item_load_order(ITEM_LOAD_ORDER, "3", 3.0)]
+        #[case::item_throw_duration(ITEM_THROW_DURATION, "0.5", 0.5)]
+        #[case::item_pin_size(ITEM_PIN_SIZE, "0.5", 0.5)]
+        #[case::model_set_physics_duration(MODEL_SET_PHYSICS_DURATION, "0.5", 0.5)]
+        #[case::model_tint_mix(MODEL_TINT_MIX, "0.5", 0.5)]
+        #[case::model_tint_red(MODEL_TINT_RED, "128", 128.0)]
+        #[tokio::test]
+        async fn send_numeric_text_as_number(
+            #[case] field: NumericField,
+            #[case] text: &str,
+            #[case] expected: f64,
+        ) {
+            let run = run_with_text(&field, text).await;
             assert_eq!(
-                stack.get("earlier"),
-                Some(&Variant::String("kept".to_owned())),
-                "{id} dropped an earlier variable",
+                (run.outcome, run.sent),
+                (SubActionOutcome::Success, Some(Some(expected)))
             );
-            assert!(
-                stack.snapshot().len() > 1,
-                "{id} returned a stack with no outputs",
-            );
-            returned_stack.insert(id);
         }
-        assert_eq!(
-            returned_stack,
-            [
-                "vtube.lookup.parameters",
-                "vtube.lookup.items",
-                "vtube.item.throw",
-                "vtube.item.load",
-                "vtube.lookup.current_model",
-                "vtube.lookup.expressions",
-                "vtube.lookup.hotkeys",
+
+        #[rstest]
+        #[case::param_set_value(PARAM_SET_VALUE)]
+        #[case::model_move_rotation(MODEL_MOVE_ROTATION)]
+        #[case::item_move_size(ITEM_MOVE_SIZE)]
+        #[case::item_load_rotation(ITEM_LOAD_ROTATION)]
+        #[case::item_load_order(ITEM_LOAD_ORDER)]
+        #[case::item_throw_duration(ITEM_THROW_DURATION)]
+        #[case::item_pin_size(ITEM_PIN_SIZE)]
+        #[case::model_set_physics_duration(MODEL_SET_PHYSICS_DURATION)]
+        #[case::model_tint_mix(MODEL_TINT_MIX)]
+        #[case::model_tint_red(MODEL_TINT_RED)]
+        #[tokio::test]
+        async fn refuse_garbage_on_own_key_without_vts_call(#[case] field: NumericField) {
+            let run = run_with_text(&field, "abc").await;
+            assert!(
+                matches!(&run.outcome, SubActionOutcome::Failed(reason) if rejected_field(reason) == Some(field.key)),
+                "{:?}",
+                run.outcome
+            );
+            assert!(!run.called);
+        }
+
+        #[rstest]
+        #[case::param_set_value(PARAM_SET_VALUE)]
+        #[case::model_tint_red(MODEL_TINT_RED)]
+        #[tokio::test]
+        async fn fail_without_vts_call_when_blank(#[case] field: NumericField) {
+            let run = run_with_text(&field, "").await;
+            assert!(
+                matches!(&run.outcome, SubActionOutcome::Failed(reason) if rejected_field(reason) == Some(field.key)),
+                "{:?}",
+                run.outcome
+            );
+            assert!(!run.called);
+        }
+
+        #[rstest]
+        #[case::model_move_rotation(MODEL_MOVE_ROTATION)]
+        #[case::item_move_size(ITEM_MOVE_SIZE)]
+        #[tokio::test]
+        async fn skip_vts_call_when_blank(#[case] field: NumericField) {
+            let run = run_with_text(&field, "").await;
+            assert_eq!(
+                (run.outcome, run.called),
+                (SubActionOutcome::Success, false)
+            );
+        }
+
+        #[rstest]
+        #[case::item_load_rotation(ITEM_LOAD_ROTATION, None)]
+        #[case::item_load_order(ITEM_LOAD_ORDER, None)]
+        #[case::item_throw_duration(ITEM_THROW_DURATION, Some(0.4))]
+        #[case::item_pin_size(ITEM_PIN_SIZE, Some(0.33))]
+        #[case::model_set_physics_duration(MODEL_SET_PHYSICS_DURATION, Some(2.0))]
+        #[case::model_tint_mix(MODEL_TINT_MIX, None)]
+        #[tokio::test]
+        async fn send_default_when_blank(
+            #[case] field: NumericField,
+            #[case] expected: Option<f64>,
+        ) {
+            let run = run_with_text(&field, "").await;
+            assert_eq!(
+                (run.outcome, run.sent),
+                (SubActionOutcome::Success, Some(expected))
+            );
+        }
+    }
+
+    mod reset_to_idle {
+        use super::*;
+
+        #[tokio::test(start_paused = true)]
+        async fn cancels_running_hold() {
+            let sink = Arc::new(MockSink::new());
+            let reg = registry_with(&sink);
+            let stack = ArgStack::new();
+            let hold: SubActionConfig = [
+                ("param_id", Variant::String("P".to_owned())),
+                ("value", Variant::Float(1.0)),
+                ("hold_secs", Variant::Float(10.0)),
             ]
             .into_iter()
-            .map(str::to_owned)
-            .collect::<BTreeSet<String>>(),
-        );
-    }
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
 
-    const STORED_DEFAULT_CONFIGS: &[(&str, &str)] = &[
-        (
-            "vtube.expression.set",
-            r#"{"active":{"type":"bool","value":true},"expression_file":{"type":"string","value":""}}"#,
-        ),
-        (
-            "vtube.hotkey.trigger",
-            r#"{"hotkey_id":{"type":"string","value":""}}"#,
-        ),
-        (
-            "vtube.item.load",
-            r#"{"file_name":{"type":"string","value":""},"unload_on_disconnect":{"type":"bool","value":true}}"#,
-        ),
-        (
-            "vtube.item.move",
-            r#"{"fade_mode":{"type":"string","value":"linear"},"item_instance_id":{"type":"string","value":""}}"#,
-        ),
-        (
-            "vtube.item.pin",
-            r#"{"angle_relative_to":{"type":"string","value":"RelativeToModel"},"item_instance_id":{"type":"string","value":""},"pin":{"type":"bool","value":true},"size_relative_to":{"type":"string","value":"RelativeToWorld"},"vertex_pin_type":{"type":"string","value":"Center"}}"#,
-        ),
-        (
-            "vtube.item.throw",
-            r#"{"file_name":{"type":"string","value":""}}"#,
-        ),
-        ("vtube.item.unload_all", r#"{}"#),
-        ("vtube.lookup.current_model", r#"{}"#),
-        ("vtube.lookup.expressions", r#"{}"#),
-        ("vtube.lookup.hotkeys", r#"{}"#),
-        ("vtube.lookup.items", r#"{}"#),
-        ("vtube.lookup.parameters", r#"{}"#),
-        (
-            "vtube.model.load",
-            r#"{"model_id":{"type":"string","value":""}}"#,
-        ),
-        ("vtube.model.move", r#"{}"#),
-        (
-            "vtube.model.set_physics",
-            r#"{"enabled":{"type":"bool","value":true}}"#,
-        ),
-        (
-            "vtube.model.tint",
-            r#"{"color_a":{"type":"int","value":255},"color_b":{"type":"int","value":255},"color_g":{"type":"int","value":255},"color_r":{"type":"int","value":255}}"#,
-        ),
-        (
-            "vtube.param.set",
-            r#"{"hold_secs":{"type":"float","value":0.0},"param_id":{"type":"string","value":""},"value":{"type":"float","value":0.0}}"#,
-        ),
-        ("vtube.expressions.reset", r#"{}"#),
-    ];
+            run(&reg, "vtube.param.set", &hold, &stack).await;
+            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            run(
+                &reg,
+                "vtube.expressions.reset",
+                &SubActionConfig::new(),
+                &stack,
+            )
+            .await;
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
 
-    #[test]
-    fn every_runner_seeds_the_same_stored_default_config_as_before_declared_fields() {
-        let reg = registry();
-        for (id, stored) in STORED_DEFAULT_CONFIGS {
-            let runner = reg
-                .get(id)
-                .unwrap_or_else(|| panic!("missing runner: {id}"));
-            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
             assert_eq!(
-                serde_json::to_value(runner.default_config()).unwrap(),
-                expected,
-                "{id} seeds a different default config",
+                sink.methods_called(),
+                [vec!["set_param"; 3], vec!["deactivate_all_expressions"]].concat(),
+                "the hold kept injecting after the reset"
             );
         }
     }
 
-    #[test]
-    fn every_default_config_validates_unless_it_starts_with_a_blank_required_name() {
-        let reg = registry();
-        let incomplete: BTreeMap<String, String> = reg
-            .all()
-            .filter_map(|runner| {
-                let problem = runner.validate_config(&runner.default_config()).err()?;
-                Some((
-                    runner.id().to_owned(),
-                    problem.into_config_problem().to_string(),
-                ))
+    mod stack_runners {
+        use super::*;
+
+        async fn returned_stacks() -> BTreeMap<String, ArgStack> {
+            let reg = registry();
+            let seed =
+                ArgStack::new().set("earlier".to_owned(), Variant::String("kept".to_owned()));
+            let mut stacks = BTreeMap::new();
+            for runner in reg.all() {
+                let mut config = runner.default_config();
+                config.insert(
+                    "file_name".to_owned(),
+                    Variant::String("prop.png".to_owned()),
+                );
+                let (_, stack) = runner.execute(&config, &make_ctx(&seed)).await;
+                if let Some(stack) = stack {
+                    stacks.insert(runner.id().to_owned(), stack);
+                }
+            }
+            stacks
+        }
+
+        #[tokio::test]
+        async fn keep_earlier_variables() {
+            for (id, stack) in returned_stacks().await {
+                assert_eq!(
+                    stack.get("earlier"),
+                    Some(&Variant::String("kept".to_owned())),
+                    "{id} dropped an earlier variable",
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn add_outputs() {
+            for (id, stack) in returned_stacks().await {
+                assert!(stack.snapshot().len() > 1, "{id} returned no outputs");
+            }
+        }
+
+        #[tokio::test]
+        async fn are_lookup_item_load_item_throw() {
+            let ids: BTreeSet<String> = returned_stacks().await.into_keys().collect();
+            assert_eq!(
+                ids,
+                [
+                    "vtube.lookup.parameters",
+                    "vtube.lookup.items",
+                    "vtube.item.throw",
+                    "vtube.item.load",
+                    "vtube.lookup.current_model",
+                    "vtube.lookup.expressions",
+                    "vtube.lookup.hotkeys",
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<BTreeSet<String>>(),
+            );
+        }
+    }
+
+    mod default_config {
+        use super::*;
+
+        #[rstest]
+        #[case::expression_set(
+            "vtube.expression.set",
+            r#"{"active":{"type":"bool","value":true},"expression_file":{"type":"string","value":""}}"#
+        )]
+        #[case::hotkey_trigger(
+            "vtube.hotkey.trigger",
+            r#"{"hotkey_id":{"type":"string","value":""}}"#
+        )]
+        #[case::item_load(
+            "vtube.item.load",
+            r#"{"file_name":{"type":"string","value":""},"unload_on_disconnect":{"type":"bool","value":true}}"#
+        )]
+        #[case::item_move(
+            "vtube.item.move",
+            r#"{"fade_mode":{"type":"string","value":"linear"},"item_instance_id":{"type":"string","value":""}}"#
+        )]
+        #[case::item_pin(
+            "vtube.item.pin",
+            r#"{"angle_relative_to":{"type":"string","value":"RelativeToModel"},"item_instance_id":{"type":"string","value":""},"pin":{"type":"bool","value":true},"size_relative_to":{"type":"string","value":"RelativeToWorld"},"vertex_pin_type":{"type":"string","value":"Center"}}"#
+        )]
+        #[case::item_throw("vtube.item.throw", r#"{"file_name":{"type":"string","value":""}}"#)]
+        #[case::item_unload_all("vtube.item.unload_all", r#"{}"#)]
+        #[case::lookup_current_model("vtube.lookup.current_model", r#"{}"#)]
+        #[case::lookup_expressions("vtube.lookup.expressions", r#"{}"#)]
+        #[case::lookup_hotkeys("vtube.lookup.hotkeys", r#"{}"#)]
+        #[case::lookup_items("vtube.lookup.items", r#"{}"#)]
+        #[case::lookup_parameters("vtube.lookup.parameters", r#"{}"#)]
+        #[case::model_load("vtube.model.load", r#"{"model_id":{"type":"string","value":""}}"#)]
+        #[case::model_move("vtube.model.move", r#"{}"#)]
+        #[case::model_set_physics(
+            "vtube.model.set_physics",
+            r#"{"enabled":{"type":"bool","value":true}}"#
+        )]
+        #[case::model_tint(
+            "vtube.model.tint",
+            r#"{"color_a":{"type":"int","value":255},"color_b":{"type":"int","value":255},"color_g":{"type":"int","value":255},"color_r":{"type":"int","value":255}}"#
+        )]
+        #[case::param_set(
+            "vtube.param.set",
+            r#"{"hold_secs":{"type":"float","value":0.0},"param_id":{"type":"string","value":""},"value":{"type":"float","value":0.0}}"#
+        )]
+        #[case::expressions_reset("vtube.expressions.reset", r#"{}"#)]
+        fn matches_stored_format(#[case] kind_id: &str, #[case] stored: &str) {
+            let reg = registry();
+            let expected: serde_json::Value = serde_json::from_str(stored).unwrap();
+            assert_eq!(
+                serde_json::to_value(reg.get(kind_id).unwrap().default_config()).unwrap(),
+                expected
+            );
+        }
+
+        #[test]
+        fn fails_validation_only_on_blank_required_name() {
+            let reg = registry();
+            let incomplete: BTreeMap<String, String> = reg
+                .all()
+                .filter_map(|runner| {
+                    let problem = runner.validate_config(&runner.default_config()).err()?;
+                    Some((
+                        runner.id().to_owned(),
+                        problem.into_config_problem().to_string(),
+                    ))
+                })
+                .collect();
+            let expected: BTreeMap<String, String> = [
+                ("vtube.expression.set", "expression_file"),
+                ("vtube.hotkey.trigger", "hotkey_id"),
+                ("vtube.item.load", "file_name"),
+                ("vtube.item.move", "item_instance_id"),
+                ("vtube.item.pin", "item_instance_id"),
+                ("vtube.item.throw", "file_name"),
+                ("vtube.model.load", "model_id"),
+                ("vtube.param.set", "param_id"),
+            ]
+            .into_iter()
+            .map(|(id, key)| {
+                (
+                    id.to_owned(),
+                    ConfigProblem::field(key, ConfigReason::Required).to_string(),
+                )
             })
             .collect();
-        let expected: BTreeMap<String, String> = [
-            ("vtube.expression.set", "expression_file"),
-            ("vtube.hotkey.trigger", "hotkey_id"),
-            ("vtube.item.load", "file_name"),
-            ("vtube.item.move", "item_instance_id"),
-            ("vtube.item.pin", "item_instance_id"),
-            ("vtube.item.throw", "file_name"),
-            ("vtube.model.load", "model_id"),
-            ("vtube.param.set", "param_id"),
-        ]
-        .into_iter()
-        .map(|(id, key)| {
-            (
-                id.to_owned(),
-                ConfigProblem::field(key, ConfigReason::Required).to_string(),
-            )
-        })
-        .collect();
-        assert_eq!(incomplete, expected);
+            assert_eq!(incomplete, expected);
+        }
     }
 }

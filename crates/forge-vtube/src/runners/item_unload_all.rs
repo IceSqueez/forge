@@ -63,23 +63,16 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_succeeds_with_no_config() {
+    async fn unloads_items_without_config() {
         let sink = Arc::new(MockSink::new());
         let runner = ItemUnloadAllRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, extra) = runner.execute(&BTreeMap::new(), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(extra.is_none());
-        assert!(sink.was_called());
-    }
 
-    #[tokio::test]
-    async fn execute_propagates_sink_error() {
-        let runner = ItemUnloadAllRunner::new(Arc::new(MockSink::failing()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&BTreeMap::new(), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
+        let (tel, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
+
+        assert_eq!(
+            (tel.outcome, sink.methods_called()),
+            (SubActionOutcome::Success, vec!["unload_all_items"])
+        );
     }
 }

@@ -483,19 +483,38 @@ impl BuiltinContent for VTubeClient {
 mod tests {
     use std::sync::Arc;
 
+    use rstest::rstest;
+    use serde_json::json;
     use tokio::sync::mpsc;
 
     use forge_events::ConnectionState;
     use forge_platform_core::{
-        BuiltinContent, BuiltinHealth, DetailSection, HealthMetricId, HealthValue,
+        BuiltinContent, BuiltinHealth, CollectionRevisions, DetailSection, HealthMetricId,
+        HealthValue,
     };
 
     use super::*;
     use crate::client::VTubeClient;
     use crate::client::tests::wait_for;
 
+    const HANG_GUARD: tokio::time::Duration = tokio::time::Duration::from_secs(30);
+
     fn status() -> Arc<AtomicConnectionState> {
         Arc::new(AtomicConnectionState::new(ConnectionState::Connected))
+    }
+
+    fn client() -> VTubeClient {
+        VTubeClient::new_for_test("ws://127.0.0.1:8001/")
+    }
+
+    fn connected_client() -> VTubeClient {
+        let c = client();
+        c.state.store(ConnectionState::Connected);
+        c
+    }
+
+    fn empty_snapshot() -> Arc<RwLock<ContentSnapshot>> {
+        Arc::new(RwLock::new(ContentSnapshot::default()))
     }
 
     async fn mock_sequential_handler(
@@ -504,11 +523,7 @@ mod tests {
     ) {
         for data in responses {
             if let Some(req) = rx.recv().await {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the receiver may already be gone"
-                )]
-                let _ = req.respond_to.send(data);
+                answer(req, data);
             }
         }
     }
@@ -530,262 +545,20 @@ mod tests {
     }
 
     async fn await_served(done_rx: tokio::sync::oneshot::Receiver<()>) {
-        tokio::time::timeout(tokio::time::Duration::from_secs(30), done_rx)
+        tokio::time::timeout(HANG_GUARD, done_rx)
             .await
             .expect("mock VTS handler must serve every queued response")
             .expect("mock VTS handler must not be dropped");
     }
 
-    #[tokio::test]
-    async fn available_models_response_populates_models_list() {
-        let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
+    async fn refresh_models_served(
+        snap: &Arc<RwLock<ContentSnapshot>>,
+        responses: Vec<serde_json::Value>,
+    ) {
         let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-
-        let done = serve(
-            req_rx,
-            vec![
-                serde_json::json!({
-                    "availableModels": [
-                        { "modelID": "m1", "modelName": "Avatar1" },
-                        { "modelID": "m2", "modelName": "Avatar2" }
-                    ]
-                }),
-                serde_json::json!({ "modelLoaded": true, "modelID": "m1" }),
-                serde_json::json!({ "availableHotkeys": [] }),
-            ],
-        );
-
-        refresh_models_and_hotkeys(&snap, &req_tx).await;
+        let done = serve(req_rx, responses);
+        refresh_models_and_hotkeys(snap, &req_tx).await;
         await_served(done).await;
-
-        let s = snap.read().unwrap();
-        assert_eq!(s.models.len(), 2);
-        assert_eq!(s.models[0].name, "Avatar1");
-        assert_eq!(s.models[1].name, "Avatar2");
-        assert_eq!(s.current_model_id.as_deref(), Some("m1"));
-    }
-
-    #[tokio::test]
-    async fn parameter_count_is_captured_only_while_a_model_is_loaded() {
-        for (current_model, expected) in [
-            (
-                serde_json::json!({
-                    "modelLoaded": true,
-                    "modelID": "m1",
-                    "numberOfLive2DParameters": 37
-                }),
-                Some(37),
-            ),
-            (
-                serde_json::json!({ "modelLoaded": false, "numberOfLive2DParameters": 37 }),
-                None,
-            ),
-        ] {
-            let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
-            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-            let done = serve(
-                req_rx,
-                vec![
-                    serde_json::json!({ "availableModels": [] }),
-                    current_model,
-                    serde_json::json!({ "availableHotkeys": [] }),
-                ],
-            );
-
-            refresh_models_and_hotkeys(&snap, &req_tx).await;
-            await_served(done).await;
-
-            assert_eq!(snap.read().unwrap().current_model_param_count, expected);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_model_refresh_asks_the_catalog_sweep_to_run_again() {
-        let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (notifier, model_changed_rx, mut items_changed_rx) = ContentNotifier::new();
-        let empty_refresh = || {
-            vec![
-                serde_json::json!({ "availableModels": [] }),
-                serde_json::json!({ "modelLoaded": false }),
-                serde_json::json!({ "availableHotkeys": [] }),
-            ]
-        };
-        let done = serve(req_rx, [empty_refresh(), empty_refresh()].concat());
-
-        let handle = spawn_content_task(
-            Arc::clone(&snap),
-            slot_of(req_tx),
-            model_changed_rx,
-            notifier.items_changed_sender(),
-        );
-        notifier.notify_model_changed();
-        let requested = tokio::time::timeout(
-            tokio::time::Duration::from_secs(30),
-            items_changed_rx.recv(),
-        )
-        .await;
-        await_served(done).await;
-        handle.abort();
-
-        assert_eq!(requested, Ok(Some(())));
-    }
-
-    #[tokio::test]
-    async fn model_loaded_notification_triggers_catalog_refresh() {
-        let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (notifier, model_changed_rx, _items_changed_rx) = ContentNotifier::new();
-
-        let done = serve(
-            req_rx,
-            vec![
-                serde_json::json!({ "availableModels": [] }),
-                serde_json::json!({ "modelLoaded": false }),
-                serde_json::json!({ "availableHotkeys": [] }),
-                serde_json::json!({
-                    "availableModels": [{ "modelID": "m3", "modelName": "NewAvatar" }]
-                }),
-                serde_json::json!({ "modelLoaded": true, "modelID": "m3" }),
-                serde_json::json!({ "availableHotkeys": [] }),
-            ],
-        );
-
-        let handle = spawn_content_task(
-            Arc::clone(&snap),
-            slot_of(req_tx),
-            model_changed_rx,
-            notifier.items_changed_sender(),
-        );
-        notifier.notify_model_changed();
-        await_served(done).await;
-        handle.abort();
-
-        let s = snap.read().unwrap();
-        assert_eq!(s.models.len(), 1);
-        assert_eq!(s.models[0].name, "NewAvatar");
-        assert_eq!(s.current_model_id.as_deref(), Some("m3"));
-    }
-
-    #[tokio::test]
-    async fn an_error_reply_from_vts_is_returned_as_a_rejection() {
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let done = serve(
-            req_rx,
-            vec![serde_json::json!({ "errorID": 8, "message": "item list unavailable" })],
-        );
-
-        let result = send_internal(&req_tx, "ItemListRequest", serde_json::json!({})).await;
-        await_served(done).await;
-
-        assert!(matches!(
-            result,
-            Err(VTubeError::Rejected { error_id: 8, ref message }) if message == "item list unavailable"
-        ));
-    }
-
-    #[tokio::test]
-    async fn item_list_response_populates_the_scene_item_count() {
-        let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let done = serve(req_rx, vec![serde_json::json!({ "itemsInSceneCount": 4 })]);
-
-        refresh_items(&snap, &req_tx).await;
-        await_served(done).await;
-
-        assert_eq!(snap.read().unwrap().item_count, Some(4));
-    }
-
-    #[tokio::test]
-    async fn expression_state_response_populates_expressions() {
-        let snap = Arc::new(RwLock::new(ContentSnapshot::default()));
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-
-        let data = serde_json::json!({
-            "expressions": [
-                { "file": "blush.exp3.json", "name": "Blush", "active": true },
-                { "file": "wink.exp3.json", "name": "Wink", "active": false },
-                { "file": "cry.exp3.json", "name": "Cry", "active": false }
-            ]
-        });
-
-        tokio::spawn(async move {
-            let mut rx = req_rx;
-            if let Some(req) = rx.recv().await {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "the receiver may already be gone"
-                )]
-                let _ = req.respond_to.send(data);
-            }
-        });
-
-        refresh_expressions(&snap, &req_tx).await;
-
-        let s = snap.read().unwrap();
-        assert_eq!(s.expressions.len(), 3);
-        assert!(s.expressions[0].active);
-        assert_eq!(s.expressions[0].file, "blush.exp3.json");
-        assert!(!s.expressions[1].active);
-        assert!(!s.expressions[2].active);
-    }
-
-    #[test]
-    fn expression_chips_use_the_display_name_and_fall_back_to_the_file_name() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.content.state.write_recover();
-            s.expressions = vec![
-                ExpressionItem {
-                    name: "Blush".to_owned(),
-                    file: "blush.exp3.json".to_owned(),
-                    active: true,
-                },
-                ExpressionItem {
-                    name: String::new(),
-                    file: "wink.exp3.json".to_owned(),
-                    active: false,
-                },
-            ];
-        }
-
-        let content: &dyn BuiltinContent = &c;
-        let section = content
-            .sections()
-            .into_iter()
-            .next()
-            .expect("the connected VTube surface must expose a section");
-        let DetailSection::ChipGrid { items, .. } = section else {
-            panic!("the connected VTube surface must expose the expressions as a chip grid");
-        };
-
-        assert_eq!(items, ["Blush".to_owned(), "wink.exp3.json".to_owned()]);
-    }
-
-    fn slot_of(req_tx: mpsc::UnboundedSender<PendingRequest>) -> ReqTxSlot {
-        Arc::new(tokio::sync::Mutex::new(req_tx))
-    }
-
-    fn spawn_sweep(
-        c: &VTubeClient,
-        req_tx: ReqTxSlot,
-    ) -> (tokio::task::JoinHandle<()>, mpsc::UnboundedSender<()>) {
-        let (items_changed_tx, items_changed_rx) = mpsc::unbounded_channel();
-        let handle = spawn_catalog_metrics_task(
-            Arc::clone(&c.content.state),
-            Arc::clone(&c.health.state),
-            Arc::clone(&c.state),
-            req_tx,
-            c.health.tx.clone(),
-            items_changed_rx,
-        );
-        (handle, items_changed_tx)
-    }
-
-    fn connected_client() -> VTubeClient {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        c.state.store(ConnectionState::Connected);
-        c
     }
 
     fn answer(request: PendingRequest, data: serde_json::Value) {
@@ -796,330 +569,8 @@ mod tests {
         let _ = request.respond_to.send(data);
     }
 
-    fn expressions(count: usize) -> serde_json::Value {
-        let listed: Vec<_> = (0..count)
-            .map(|n| serde_json::json!({ "file": format!("{n}.exp3.json"), "name": "E", "active": false }))
-            .collect();
-        serde_json::json!({ "expressions": listed })
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_first_sweep_publishes_the_expression_count_without_asking_for_the_items() {
-        let c = connected_client();
-        let mut health_rx = c.health.tx.subscribe();
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (handle, _items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
-
-        answer(next_request(&mut req_rx).await, expressions(2));
-
-        let (metric, value) = next_text_delta(&mut health_rx, &c).await;
-        let unasked = req_rx.try_recv();
-        handle.abort();
-        assert_eq!(metric, EXPRESSIONS_METRIC);
-        assert_eq!(value, expressions_value(2));
-        assert!(
-            matches!(unasked, Err(mpsc::error::TryRecvError::Empty)),
-            "the sweep asked for the item list with no change announced"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_burst_of_item_changes_refreshes_the_item_count_once() {
-        let c = connected_client();
-        let mut health_rx = c.health.tx.subscribe();
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
-        answer(next_request(&mut req_rx).await, expressions(0));
-
-        for _ in 0..3 {
-            items_changed_tx.send(()).unwrap();
-        }
-        answer(next_request(&mut req_rx).await, expressions(0));
-        answer(
-            next_request(&mut req_rx).await,
-            serde_json::json!({ "itemsInSceneCount": 3 }),
-        );
-
-        let (metric, value) = next_text_delta(&mut health_rx, &c).await;
-        let repeated = req_rx.try_recv();
-        handle.abort();
-        assert_eq!(metric, ITEMS_METRIC);
-        assert_eq!(value, items_value(3));
-        assert!(
-            matches!(repeated, Err(mpsc::error::TryRecvError::Empty)),
-            "one burst of changes must collapse into one refresh"
-        );
-    }
-
-    #[test]
-    fn the_model_metric_regains_its_parameter_count_after_a_switch() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.health.state.write_recover();
-            s.model_loaded = true;
-            s.model_name = "NewAvatar".to_owned();
-        }
-        {
-            let mut s = c.content.state.write_recover();
-            s.current_model_param_count = Some(55);
-        }
-        let mut health_rx = c.health.tx.subscribe();
-        let mut last_param_count = Some(Some(42));
-
-        report_model_secondary(
-            &c.content.state,
-            &c.health.state,
-            &c.health.tx,
-            &mut last_param_count,
-        );
-
-        let delta = health_rx
-            .try_recv()
-            .expect("a freshly landed parameter count must be published");
-        assert_eq!(delta.metric, MODEL_METRIC);
-        assert_eq!(delta.new_value, model_value("NewAvatar", Some(55)));
-    }
-
-    #[test]
-    fn the_sweep_leaves_an_unloaded_model_slot_alone() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let mut health_rx = c.health.tx.subscribe();
-        let mut last_param_count = Some(Some(42));
-
-        report_model_secondary(
-            &c.content.state,
-            &c.health.state,
-            &c.health.tx,
-            &mut last_param_count,
-        );
-
-        assert!(
-            health_rx.try_recv().is_err(),
-            "an unloaded model must not be re-announced under a blank name"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_version_fetch_waits_until_a_connection_announces_itself() {
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (connected_tx, connected_rx) = mpsc::unbounded_channel::<()>();
-        let version = Arc::new(OnceLock::<String>::new());
-        let status = status();
-        let mut status_revisions = status.status_revisions();
-        let handle = spawn_version_fetch(
-            slot_of(req_tx),
-            Arc::clone(&version),
-            Arc::clone(&status),
-            connected_rx,
-        );
-
-        assert!(
-            tokio::time::timeout(tokio::time::Duration::from_millis(50), req_rx.recv())
-                .await
-                .is_err(),
-            "no request may be queued before a connection announces itself"
-        );
-
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = connected_tx.send(());
-        let req = tokio::time::timeout(tokio::time::Duration::from_secs(30), req_rx.recv())
-            .await
-            .expect("a connection announcement must trigger the version fetch")
-            .expect("the request channel must stay open");
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = req
-            .respond_to
-            .send(serde_json::json!({ "vTubeStudioVersion": "1.28.0" }));
-
-        assert!(
-            wait_for(|| version.get().is_some()).await,
-            "the answered version must reach the shared cell"
-        );
-        assert!(
-            signalled(&mut status_revisions).await,
-            "a learned version is a status change"
-        );
-        handle.abort();
-        assert_eq!(version.get().map(String::as_str), Some("1.28.0"));
-    }
-
-    #[tokio::test]
-    async fn a_later_connection_retries_a_version_fetch_that_was_never_answered() {
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (connected_tx, connected_rx) = mpsc::unbounded_channel::<()>();
-        let version = Arc::new(OnceLock::<String>::new());
-        let handle = spawn_version_fetch(
-            slot_of(req_tx),
-            Arc::clone(&version),
-            status(),
-            connected_rx,
-        );
-
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = connected_tx.send(());
-        let unanswered = tokio::time::timeout(tokio::time::Duration::from_secs(30), req_rx.recv())
-            .await
-            .expect("the first announcement must trigger a version fetch")
-            .expect("the request channel must stay open");
-        drop(unanswered);
-
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = connected_tx.send(());
-        let retried = tokio::time::timeout(tokio::time::Duration::from_secs(30), req_rx.recv())
-            .await
-            .expect("a later connection must retry the unanswered version fetch")
-            .expect("the request channel must stay open");
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "the receiver may already be gone"
-        )]
-        let _ = retried
-            .respond_to
-            .send(serde_json::json!({ "vTubeStudioVersion": "1.29.0" }));
-
-        assert!(
-            wait_for(|| version.get().is_some()).await,
-            "the retried version must reach the shared cell"
-        );
-        handle.abort();
-        assert_eq!(version.get().map(String::as_str), Some("1.29.0"));
-    }
-
-    async fn next_text_delta(
-        rx: &mut broadcast::Receiver<HealthDelta>,
-        c: &VTubeClient,
-    ) -> (HealthMetricId, HealthValue) {
-        let delta = tokio::time::timeout(tokio::time::Duration::from_secs(30), rx.recv())
-            .await
-            .expect("the catalog sweep must publish a health delta")
-            .expect("the health channel must stay open");
-        assert!(
-            c.metrics().iter().any(|metric| metric.id == delta.metric),
-            "the delta must target a declared metric"
-        );
-        (delta.metric, delta.new_value)
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_model_switch_between_equal_parameter_counts_still_republishes_the_count() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.health.state.write_recover();
-            s.model_loaded = true;
-            s.model_name = "Avatar A".to_owned();
-        }
-        {
-            let mut s = c.content.state.write_recover();
-            s.current_model_id = Some("m-a".to_owned());
-            s.current_model_param_count = Some(42);
-        }
-        let mut health_rx = c.health.tx.subscribe();
-        let (req_tx, _req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-
-        let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
-
-        assert_eq!(
-            next_text_delta(&mut health_rx, &c).await,
-            (MODEL_METRIC, model_value("Avatar A", Some(42)))
-        );
-
-        {
-            let mut s = c.health.state.write_recover();
-            s.model_name = "Avatar B".to_owned();
-        }
-        {
-            let mut s = c.content.state.write_recover();
-            s.current_model_id = Some("m-b".to_owned());
-        }
-        items_changed_tx.send(()).unwrap();
-
-        let healed = next_text_delta(&mut health_rx, &c).await;
-        handle.abort();
-        assert_eq!(healed, (MODEL_METRIC, model_value("Avatar B", Some(42))));
-    }
-
-    #[tokio::test]
-    async fn the_catalog_sweep_enqueues_nothing_until_the_session_is_connected() {
-        for state in [
-            ConnectionState::Disconnected,
-            ConnectionState::Connecting,
-            ConnectionState::Reconnecting,
-        ] {
-            let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-            c.state.store(state);
-            {
-                let mut s = c.health.state.write_recover();
-                s.model_loaded = true;
-                s.model_name = "Avatar A".to_owned();
-            }
-            {
-                let mut s = c.content.state.write_recover();
-                s.current_model_param_count = Some(42);
-            }
-            let mut health_rx = c.health.tx.subscribe();
-            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-
-            let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
-            items_changed_tx.send(()).unwrap();
-
-            assert_eq!(next_text_delta(&mut health_rx, &c).await.0, MODEL_METRIC);
-            let queued = req_rx.try_recv();
-            handle.abort();
-
-            assert!(
-                matches!(queued, Err(mpsc::error::TryRecvError::Empty)),
-                "{state:?}: a sweep queued a request no session will drain"
-            );
-        }
-    }
-
-    async fn next_request(rx: &mut mpsc::UnboundedReceiver<PendingRequest>) -> PendingRequest {
-        tokio::time::timeout(tokio::time::Duration::from_secs(30), rx.recv())
-            .await
-            .expect("the sweep must reach the channel the slot currently holds")
-            .expect("the request channel must stay open")
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_catalog_sweep_reaches_the_request_channel_a_reconnect_swapped_in() {
-        let c = connected_client();
-        let (retired_tx, mut retired_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let (fresh_tx, mut fresh_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let slot: ReqTxSlot = Arc::new(tokio::sync::Mutex::new(retired_tx));
-
-        let (handle, items_changed_tx) = spawn_sweep(&c, Arc::clone(&slot));
-
-        drop(next_request(&mut retired_rx).await);
-
-        *slot.lock().await = fresh_tx;
-        items_changed_tx.send(()).unwrap();
-
-        let redirected = next_request(&mut fresh_rx).await;
-        handle.abort();
-
-        assert!(
-            redirected.payload.contains("ExpressionStateRequest"),
-            "the first sweep after a reconnect must carry the catalog refresh, got {}",
-            redirected.payload
-        );
-    }
-
-    async fn signalled(changes: &mut forge_platform_core::CollectionRevisions) -> bool {
-        tokio::time::timeout(tokio::time::Duration::from_secs(1), changes.changed())
-            .await
-            .is_ok()
+    fn slot_of(req_tx: mpsc::UnboundedSender<PendingRequest>) -> ReqTxSlot {
+        Arc::new(tokio::sync::Mutex::new(req_tx))
     }
 
     fn model(id: &str, name: &str) -> ModelItem {
@@ -1136,34 +587,110 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_model_and_hotkey_refresh_signals_a_catalog_change_only_when_a_list_differs() {
-        let avatar = serde_json::json!({ "modelID": "m1", "modelName": "Avatar" });
-        let wave = serde_json::json!({ "hotkeyID": "h1", "name": "Wave" });
-        for (case, models, hotkeys, expected) in [
-            (
-                "same lists",
-                vec![avatar.clone()],
-                vec![wave.clone()],
-                false,
-            ),
-            (
-                "hotkey renamed",
-                vec![avatar.clone()],
-                vec![serde_json::json!({ "hotkeyID": "h1", "name": "Wave hello" })],
-                true,
-            ),
-            (
-                "model added",
+    fn set_loaded_model(c: &VTubeClient, name: &str, param_count: Option<u32>) {
+        {
+            let mut s = c.health.state.write_recover();
+            s.model_loaded = true;
+            s.model_name = name.to_owned();
+        }
+        c.content.state.write_recover().current_model_param_count = param_count;
+    }
+
+    async fn signalled(changes: &mut CollectionRevisions) -> bool {
+        tokio::time::timeout(tokio::time::Duration::from_secs(1), changes.changed())
+            .await
+            .is_ok()
+    }
+
+    fn revision_moved(revisions: &mut CollectionRevisions) -> bool {
+        futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
+    }
+
+    mod catalog_refresh {
+        use super::*;
+
+        #[tokio::test]
+        async fn fills_models_with_current_model() {
+            let snap = empty_snapshot();
+
+            refresh_models_served(
+                &snap,
                 vec![
-                    avatar.clone(),
-                    serde_json::json!({ "modelID": "m2", "modelName": "Other" }),
+                    json!({
+                        "availableModels": [
+                            { "modelID": "m1", "modelName": "Avatar1" },
+                            { "modelID": "m2", "modelName": "Avatar2" }
+                        ]
+                    }),
+                    json!({ "modelLoaded": true, "modelID": "m1" }),
+                    json!({ "availableHotkeys": [] }),
                 ],
-                vec![wave.clone()],
-                true,
-            ),
-        ] {
-            let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            )
+            .await;
+
+            let s = snap.read().unwrap();
+            let names: Vec<&str> = s.models.iter().map(|m| m.name.as_str()).collect();
+            assert_eq!(
+                (names, s.current_model_id.as_deref()),
+                (vec!["Avatar1", "Avatar2"], Some("m1"))
+            );
+        }
+
+        #[rstest]
+        #[case::loaded(
+            json!({ "modelLoaded": true, "modelID": "m1", "numberOfLive2DParameters": 37 }),
+            Some(37)
+        )]
+        #[case::unloaded(
+            json!({ "modelLoaded": false, "numberOfLive2DParameters": 37 }),
+            None
+        )]
+        #[tokio::test]
+        async fn captures_param_count_only_while_model_loaded(
+            #[case] current_model: serde_json::Value,
+            #[case] expected: Option<u32>,
+        ) {
+            let snap = empty_snapshot();
+
+            refresh_models_served(
+                &snap,
+                vec![
+                    json!({ "availableModels": [] }),
+                    current_model,
+                    json!({ "availableHotkeys": [] }),
+                ],
+            )
+            .await;
+
+            assert_eq!(snap.read().unwrap().current_model_param_count, expected);
+        }
+
+        #[rstest]
+        #[case::same_lists(
+            vec![json!({ "modelID": "m1", "modelName": "Avatar" })],
+            vec![json!({ "hotkeyID": "h1", "name": "Wave" })],
+            false
+        )]
+        #[case::hotkey_renamed(
+            vec![json!({ "modelID": "m1", "modelName": "Avatar" })],
+            vec![json!({ "hotkeyID": "h1", "name": "Wave hello" })],
+            true
+        )]
+        #[case::model_added(
+            vec![
+                json!({ "modelID": "m1", "modelName": "Avatar" }),
+                json!({ "modelID": "m2", "modelName": "Other" }),
+            ],
+            vec![json!({ "hotkeyID": "h1", "name": "Wave" })],
+            true
+        )]
+        #[tokio::test(start_paused = true)]
+        async fn signals_catalog_change_only_when_list_differs(
+            #[case] models: Vec<serde_json::Value>,
+            #[case] hotkeys: Vec<serde_json::Value>,
+            #[case] expected: bool,
+        ) {
+            let c = client();
             {
                 let mut s = c.content.state.write().unwrap();
                 s.models = vec![model("m1", "Avatar")];
@@ -1171,170 +698,655 @@ mod tests {
                 s.current_model_id = Some("m1".to_owned());
             }
             let mut changes = forge_platform_core::BuiltinOptionSource::revisions(&c);
-            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-            let done = serve(
-                req_rx,
+
+            refresh_models_served(
+                &c.content.state,
                 vec![
-                    serde_json::json!({ "availableModels": models }),
-                    serde_json::json!({ "modelLoaded": true, "modelID": "m1" }),
-                    serde_json::json!({ "availableHotkeys": hotkeys }),
+                    json!({ "availableModels": models }),
+                    json!({ "modelLoaded": true, "modelID": "m1" }),
+                    json!({ "availableHotkeys": hotkeys }),
                 ],
-            );
+            )
+            .await;
 
-            refresh_models_and_hotkeys(&c.content.state, &req_tx).await;
-            await_served(done).await;
-
-            assert_eq!(signalled(&mut changes).await, expected, "{case}");
+            assert_eq!(signalled(&mut changes).await, expected);
         }
-    }
 
-    #[tokio::test(start_paused = true)]
-    async fn an_expression_refresh_signals_a_catalog_change_only_when_the_list_differs() {
-        let blush =
-            serde_json::json!({ "file": "blush.exp3.json", "name": "Blush", "active": false });
-        for (case, expressions, expected) in [
-            ("same list", vec![blush.clone()], false),
-            (
-                "expression added",
+        #[tokio::test]
+        async fn offers_hotkeys_by_hotkey_id() {
+            let c = client();
+
+            refresh_models_served(
+                &c.content.state,
                 vec![
-                    blush.clone(),
-                    serde_json::json!({ "file": "wink.exp3.json", "name": "Wink", "active": false }),
+                    json!({ "availableModels": [] }),
+                    json!({ "modelLoaded": false }),
+                    json!({
+                        "availableHotkeys": [{ "hotkeyID": "6f2a-wave", "name": "Wave" }]
+                    }),
                 ],
-                true,
-            ),
-        ] {
-            let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-            c.content.state.write().unwrap().expressions = vec![ExpressionItem {
-                name: "Blush".to_owned(),
-                file: "blush.exp3.json".to_owned(),
-                active: false,
-            }];
-            let mut changes = forge_platform_core::BuiltinOptionSource::revisions(&c);
-            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-            let done = serve(
-                req_rx,
-                vec![serde_json::json!({ "expressions": expressions })],
+            )
+            .await;
+
+            let offered = crate::option_source::hotkey_entries(&c.content.state.read().unwrap());
+            assert_eq!(
+                offered
+                    .iter()
+                    .map(|entry| (entry.value.as_str(), entry.label.as_str()))
+                    .collect::<Vec<_>>(),
+                [("6f2a-wave", "Wave")]
             );
-
-            refresh_expressions(&c.content.state, &req_tx).await;
-            await_served(done).await;
-
-            assert_eq!(signalled(&mut changes).await, expected, "{case}");
         }
-    }
 
-    #[tokio::test]
-    async fn refreshed_hotkeys_are_offered_by_their_hotkey_id() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let done = serve(
-            req_rx,
-            vec![
-                serde_json::json!({ "availableModels": [] }),
-                serde_json::json!({ "modelLoaded": false }),
-                serde_json::json!({
-                    "availableHotkeys": [{ "hotkeyID": "6f2a-wave", "name": "Wave" }]
-                }),
-            ],
-        );
-
-        refresh_models_and_hotkeys(&c.content.state, &req_tx).await;
-        await_served(done).await;
-
-        let offered = crate::option_source::hotkey_entries(&c.content.state.read().unwrap());
-        assert_eq!(
-            offered
-                .iter()
-                .map(|entry| (entry.value.as_str(), entry.label.as_str()))
-                .collect::<Vec<_>>(),
-            [("6f2a-wave", "Wave")]
-        );
-    }
-
-    fn revision_moved(revisions: &mut forge_platform_core::CollectionRevisions) -> bool {
-        futures_util::FutureExt::now_or_never(revisions.changed()).is_some()
-    }
-
-    #[tokio::test]
-    async fn a_current_model_change_moves_the_option_revision() {
-        for (case, current, expected) in [
-            (
-                "model switched",
-                serde_json::json!({ "modelLoaded": true, "modelID": "m2" }),
-                true,
-            ),
-            (
-                "model unloaded",
-                serde_json::json!({ "modelLoaded": false }),
-                true,
-            ),
-            (
-                "same model",
-                serde_json::json!({ "modelLoaded": true, "modelID": "m1" }),
-                false,
-            ),
-        ] {
-            let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+        #[rstest]
+        #[case::model_switched(json!({ "modelLoaded": true, "modelID": "m2" }), true)]
+        #[case::model_unloaded(json!({ "modelLoaded": false }), true)]
+        #[case::same_model(json!({ "modelLoaded": true, "modelID": "m1" }), false)]
+        #[tokio::test]
+        async fn moves_option_revision_only_when_current_model_changes(
+            #[case] current: serde_json::Value,
+            #[case] expected: bool,
+        ) {
+            let c = client();
             {
                 let mut s = c.content.state.write().unwrap();
                 s.models = vec![model("m1", "Avatar"), model("m2", "Other")];
                 s.current_model_id = Some("m1".to_owned());
             }
             let mut revisions = forge_platform_core::BuiltinOptionSource::revisions(&c);
-            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-            let done = serve(
-                req_rx,
+
+            refresh_models_served(
+                &c.content.state,
                 vec![
-                    serde_json::json!({ "availableModels": [
+                    json!({ "availableModels": [
                         { "modelID": "m1", "modelName": "Avatar" },
                         { "modelID": "m2", "modelName": "Other" }
                     ] }),
                     current,
-                    serde_json::json!({ "availableHotkeys": [] }),
+                    json!({ "availableHotkeys": [] }),
                 ],
-            );
+            )
+            .await;
 
-            refresh_models_and_hotkeys(&c.content.state, &req_tx).await;
-            await_served(done).await;
-
-            assert_eq!(revision_moved(&mut revisions), expected, "{case}");
+            assert_eq!(revision_moved(&mut revisions), expected);
         }
     }
 
-    #[tokio::test]
-    async fn an_item_count_change_moves_the_option_revision() {
-        for (case, before, reply, expected) in [
-            (
-                "item spawned",
-                Some(1),
-                serde_json::json!({ "itemsInSceneCount": 2 }),
-                true,
-            ),
-            (
-                "first count",
-                None,
-                serde_json::json!({ "itemsInSceneCount": 0 }),
-                true,
-            ),
-            (
-                "same count",
-                Some(2),
-                serde_json::json!({ "itemsInSceneCount": 2 }),
-                false,
-            ),
-        ] {
-            let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-            c.content.state.write().unwrap().item_count = before;
-            let mut revisions = forge_platform_core::BuiltinOptionSource::revisions(&c);
-            let mut content_revisions = c.content_revisions().expect("vtube declares a signal");
-            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-            let done = serve(req_rx, vec![reply]);
+    mod content_task {
+        use super::*;
 
-            refresh_items(&c.content.state, &req_tx).await;
+        fn empty_refresh() -> Vec<serde_json::Value> {
+            vec![
+                json!({ "availableModels": [] }),
+                json!({ "modelLoaded": false }),
+                json!({ "availableHotkeys": [] }),
+            ]
+        }
+
+        #[tokio::test]
+        async fn requests_catalog_sweep_after_model_refresh() {
+            let snap = empty_snapshot();
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (notifier, model_changed_rx, mut items_changed_rx) = ContentNotifier::new();
+            let done = serve(req_rx, [empty_refresh(), empty_refresh()].concat());
+
+            let handle = spawn_content_task(
+                Arc::clone(&snap),
+                slot_of(req_tx),
+                model_changed_rx,
+                notifier.items_changed_sender(),
+            );
+            notifier.notify_model_changed();
+            let requested = tokio::time::timeout(HANG_GUARD, items_changed_rx.recv()).await;
+            await_served(done).await;
+            handle.abort();
+
+            assert_eq!(requested, Ok(Some(())));
+        }
+
+        #[tokio::test]
+        async fn refreshes_models_on_model_change() {
+            let snap = empty_snapshot();
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (notifier, model_changed_rx, _items_changed_rx) = ContentNotifier::new();
+            let done = serve(
+                req_rx,
+                [
+                    empty_refresh(),
+                    vec![
+                        json!({
+                            "availableModels": [{ "modelID": "m3", "modelName": "NewAvatar" }]
+                        }),
+                        json!({ "modelLoaded": true, "modelID": "m3" }),
+                        json!({ "availableHotkeys": [] }),
+                    ],
+                ]
+                .concat(),
+            );
+
+            let handle = spawn_content_task(
+                Arc::clone(&snap),
+                slot_of(req_tx),
+                model_changed_rx,
+                notifier.items_changed_sender(),
+            );
+            notifier.notify_model_changed();
+            await_served(done).await;
+            handle.abort();
+
+            let s = snap.read().unwrap();
+            let names: Vec<&str> = s.models.iter().map(|m| m.name.as_str()).collect();
+            assert_eq!(
+                (names, s.current_model_id.as_deref()),
+                (vec!["NewAvatar"], Some("m3"))
+            );
+        }
+    }
+
+    mod send_internal {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_rejected_for_error_reply() {
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let done = serve(
+                req_rx,
+                vec![json!({ "errorID": 8, "message": "item list unavailable" })],
+            );
+
+            let result = send_internal(&req_tx, "ItemListRequest", json!({})).await;
             await_served(done).await;
 
-            assert_eq!(revision_moved(&mut revisions), expected, "{case}");
-            assert_eq!(revision_moved(&mut content_revisions), expected, "{case}");
+            assert!(matches!(
+                result,
+                Err(VTubeError::Rejected { error_id: 8, ref message }) if message == "item list unavailable"
+            ));
+        }
+    }
+
+    mod refresh_items {
+        use super::*;
+
+        async fn refresh_with(c: &VTubeClient, reply: serde_json::Value) {
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let done = serve(req_rx, vec![reply]);
+            refresh_items(&c.content.state, &req_tx).await;
+            await_served(done).await;
+        }
+
+        #[tokio::test]
+        async fn sets_scene_item_count() {
+            let c = client();
+
+            refresh_with(&c, json!({ "itemsInSceneCount": 4 })).await;
+
+            assert_eq!(c.content.state.read().unwrap().item_count, Some(4));
+        }
+
+        #[rstest]
+        #[case::item_spawned(Some(1), 2, true)]
+        #[case::first_count(None, 0, true)]
+        #[case::same_count(Some(2), 2, false)]
+        #[tokio::test]
+        async fn moves_option_revision_only_when_count_changes(
+            #[case] before: Option<u32>,
+            #[case] reported: u32,
+            #[case] expected: bool,
+        ) {
+            let c = client();
+            c.content.state.write().unwrap().item_count = before;
+            let mut revisions = forge_platform_core::BuiltinOptionSource::revisions(&c);
+
+            refresh_with(&c, json!({ "itemsInSceneCount": reported })).await;
+
+            assert_eq!(revision_moved(&mut revisions), expected);
+        }
+
+        #[rstest]
+        #[case::item_spawned(Some(1), 2, true)]
+        #[case::first_count(None, 0, true)]
+        #[case::same_count(Some(2), 2, false)]
+        #[tokio::test]
+        async fn moves_content_revision_only_when_count_changes(
+            #[case] before: Option<u32>,
+            #[case] reported: u32,
+            #[case] expected: bool,
+        ) {
+            let c = client();
+            c.content.state.write().unwrap().item_count = before;
+            let mut content_revisions = c.content_revisions().expect("vtube declares a signal");
+
+            refresh_with(&c, json!({ "itemsInSceneCount": reported })).await;
+
+            assert_eq!(revision_moved(&mut content_revisions), expected);
+        }
+    }
+
+    mod refresh_expressions {
+        use super::*;
+
+        #[tokio::test]
+        async fn fills_expressions_from_state_reply() {
+            let snap = empty_snapshot();
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let done = serve(
+                req_rx,
+                vec![json!({
+                    "expressions": [
+                        { "file": "blush.exp3.json", "name": "Blush", "active": true },
+                        { "file": "wink.exp3.json", "name": "Wink", "active": false },
+                        { "file": "cry.exp3.json", "name": "Cry", "active": false }
+                    ]
+                })],
+            );
+
+            refresh_expressions(&snap, &req_tx).await;
+            await_served(done).await;
+
+            let s = snap.read().unwrap();
+            let listed: Vec<(&str, bool)> = s
+                .expressions
+                .iter()
+                .map(|e| (e.file.as_str(), e.active))
+                .collect();
+            assert_eq!(
+                listed,
+                [
+                    ("blush.exp3.json", true),
+                    ("wink.exp3.json", false),
+                    ("cry.exp3.json", false)
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::same_list(vec![], false)]
+        #[case::expression_added(
+            vec![json!({ "file": "wink.exp3.json", "name": "Wink", "active": false })],
+            true
+        )]
+        #[tokio::test(start_paused = true)]
+        async fn signals_catalog_change_only_when_list_differs(
+            #[case] added: Vec<serde_json::Value>,
+            #[case] expected: bool,
+        ) {
+            let c = client();
+            c.content.state.write().unwrap().expressions = vec![ExpressionItem {
+                name: "Blush".to_owned(),
+                file: "blush.exp3.json".to_owned(),
+                active: false,
+            }];
+            let mut changes = forge_platform_core::BuiltinOptionSource::revisions(&c);
+            let mut expressions =
+                vec![json!({ "file": "blush.exp3.json", "name": "Blush", "active": false })];
+            expressions.extend(added);
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let done = serve(req_rx, vec![json!({ "expressions": expressions })]);
+
+            refresh_expressions(&c.content.state, &req_tx).await;
+            await_served(done).await;
+
+            assert_eq!(signalled(&mut changes).await, expected);
+        }
+    }
+
+    mod sections {
+        use super::*;
+
+        #[rstest]
+        #[case::named("Blush", "Blush")]
+        #[case::unnamed_falls_back_to_file("", "blush.exp3.json")]
+        fn expression_chip_shows_label(#[case] name: &str, #[case] expected: &str) {
+            let c = client();
+            c.content.state.write_recover().expressions = vec![ExpressionItem {
+                name: name.to_owned(),
+                file: "blush.exp3.json".to_owned(),
+                active: true,
+            }];
+
+            let content: &dyn BuiltinContent = &c;
+            let section = content
+                .sections()
+                .into_iter()
+                .next()
+                .expect("the connected VTube surface must expose a section");
+            let DetailSection::ChipGrid { items, .. } = section else {
+                panic!("the connected VTube surface must expose the expressions as a chip grid");
+            };
+
+            assert_eq!(items, [expected.to_owned()]);
+        }
+    }
+
+    mod catalog_sweep {
+        use super::*;
+
+        fn spawn_sweep(
+            c: &VTubeClient,
+            req_tx: ReqTxSlot,
+        ) -> (tokio::task::JoinHandle<()>, mpsc::UnboundedSender<()>) {
+            let (items_changed_tx, items_changed_rx) = mpsc::unbounded_channel();
+            let handle = spawn_catalog_metrics_task(
+                Arc::clone(&c.content.state),
+                Arc::clone(&c.health.state),
+                Arc::clone(&c.state),
+                req_tx,
+                c.health.tx.clone(),
+                items_changed_rx,
+            );
+            (handle, items_changed_tx)
+        }
+
+        fn expressions(count: usize) -> serde_json::Value {
+            let listed: Vec<_> = (0..count)
+                .map(|n| json!({ "file": format!("{n}.exp3.json"), "name": "E", "active": false }))
+                .collect();
+            json!({ "expressions": listed })
+        }
+
+        async fn next_request(rx: &mut mpsc::UnboundedReceiver<PendingRequest>) -> PendingRequest {
+            tokio::time::timeout(HANG_GUARD, rx.recv())
+                .await
+                .expect("the sweep must reach the channel the slot currently holds")
+                .expect("the request channel must stay open")
+        }
+
+        async fn next_text_delta(
+            rx: &mut broadcast::Receiver<HealthDelta>,
+            c: &VTubeClient,
+        ) -> (HealthMetricId, HealthValue) {
+            let delta = tokio::time::timeout(HANG_GUARD, rx.recv())
+                .await
+                .expect("the catalog sweep must publish a health delta")
+                .expect("the health channel must stay open");
+            assert!(
+                c.metrics().iter().any(|metric| metric.id == delta.metric),
+                "the delta must target a declared metric"
+            );
+            (delta.metric, delta.new_value)
+        }
+
+        struct ItemBurst {
+            delta: (HealthMetricId, HealthValue),
+            repeated: Result<PendingRequest, mpsc::error::TryRecvError>,
+        }
+
+        async fn sweep_after_item_burst() -> ItemBurst {
+            let c = connected_client();
+            let mut health_rx = c.health.tx.subscribe();
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
+            answer(next_request(&mut req_rx).await, expressions(0));
+
+            for _ in 0..3 {
+                items_changed_tx.send(()).unwrap();
+            }
+            answer(next_request(&mut req_rx).await, expressions(0));
+            answer(
+                next_request(&mut req_rx).await,
+                json!({ "itemsInSceneCount": 3 }),
+            );
+
+            let delta = next_text_delta(&mut health_rx, &c).await;
+            let repeated = req_rx.try_recv();
+            handle.abort();
+            ItemBurst { delta, repeated }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn publishes_expression_count_first() {
+            let c = connected_client();
+            let mut health_rx = c.health.tx.subscribe();
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (handle, _items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
+
+            answer(next_request(&mut req_rx).await, expressions(2));
+
+            let delta = next_text_delta(&mut health_rx, &c).await;
+            handle.abort();
+            assert_eq!(delta, (EXPRESSIONS_METRIC, expressions_value(2)));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn skips_item_list_until_change_announced() {
+            let c = connected_client();
+            let mut health_rx = c.health.tx.subscribe();
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (handle, _items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
+
+            answer(next_request(&mut req_rx).await, expressions(2));
+            next_text_delta(&mut health_rx, &c).await;
+
+            let unasked = req_rx.try_recv();
+            handle.abort();
+            assert!(
+                matches!(unasked, Err(mpsc::error::TryRecvError::Empty)),
+                "the sweep asked for the item list with no change announced"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn publishes_item_count_after_change_burst() {
+            let burst = sweep_after_item_burst().await;
+
+            assert_eq!(burst.delta, (ITEMS_METRIC, items_value(3)));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn refreshes_once_per_change_burst() {
+            let burst = sweep_after_item_burst().await;
+
+            assert!(
+                matches!(burst.repeated, Err(mpsc::error::TryRecvError::Empty)),
+                "one burst of changes must collapse into one refresh"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn republishes_equal_param_count_after_model_switch() {
+            let c = client();
+            set_loaded_model(&c, "Avatar A", Some(42));
+            c.content.state.write_recover().current_model_id = Some("m-a".to_owned());
+            let mut health_rx = c.health.tx.subscribe();
+            let (req_tx, _req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
+            assert_eq!(
+                next_text_delta(&mut health_rx, &c).await,
+                (MODEL_METRIC, model_value("Avatar A", Some(42)))
+            );
+
+            c.health.state.write_recover().model_name = "Avatar B".to_owned();
+            c.content.state.write_recover().current_model_id = Some("m-b".to_owned());
+            items_changed_tx.send(()).unwrap();
+
+            let healed = next_text_delta(&mut health_rx, &c).await;
+            handle.abort();
+            assert_eq!(healed, (MODEL_METRIC, model_value("Avatar B", Some(42))));
+        }
+
+        #[rstest]
+        #[case::disconnected(ConnectionState::Disconnected)]
+        #[case::connecting(ConnectionState::Connecting)]
+        #[case::reconnecting(ConnectionState::Reconnecting)]
+        #[tokio::test]
+        async fn queues_nothing_until_connected(#[case] state: ConnectionState) {
+            let c = client();
+            c.state.store(state);
+            set_loaded_model(&c, "Avatar A", Some(42));
+            let mut health_rx = c.health.tx.subscribe();
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+
+            let (handle, items_changed_tx) = spawn_sweep(&c, slot_of(req_tx));
+            items_changed_tx.send(()).unwrap();
+
+            assert_eq!(next_text_delta(&mut health_rx, &c).await.0, MODEL_METRIC);
+            let queued = req_rx.try_recv();
+            handle.abort();
+            assert!(
+                matches!(queued, Err(mpsc::error::TryRecvError::Empty)),
+                "a sweep queued a request no session will drain"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn follows_request_channel_reconnect_swapped_in() {
+            let c = connected_client();
+            let (retired_tx, mut retired_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (fresh_tx, mut fresh_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let slot: ReqTxSlot = Arc::new(tokio::sync::Mutex::new(retired_tx));
+            let (handle, items_changed_tx) = spawn_sweep(&c, Arc::clone(&slot));
+            drop(next_request(&mut retired_rx).await);
+
+            *slot.lock().await = fresh_tx;
+            items_changed_tx.send(()).unwrap();
+
+            let redirected = next_request(&mut fresh_rx).await;
+            handle.abort();
+            assert!(
+                redirected.payload.contains("ExpressionStateRequest"),
+                "the first sweep after a reconnect must carry the catalog refresh, got {}",
+                redirected.payload
+            );
+        }
+    }
+
+    mod report_model_secondary {
+        use super::*;
+
+        #[test]
+        fn republishes_param_count_after_model_switch() {
+            let c = client();
+            set_loaded_model(&c, "NewAvatar", Some(55));
+            let mut health_rx = c.health.tx.subscribe();
+            let mut last_param_count = Some(Some(42));
+
+            report_model_secondary(
+                &c.content.state,
+                &c.health.state,
+                &c.health.tx,
+                &mut last_param_count,
+            );
+
+            let delta = health_rx
+                .try_recv()
+                .expect("a freshly landed parameter count must be published");
+            assert_eq!(
+                (delta.metric, delta.new_value),
+                (MODEL_METRIC, model_value("NewAvatar", Some(55)))
+            );
+        }
+
+        #[test]
+        fn skips_unloaded_model() {
+            let c = client();
+            let mut health_rx = c.health.tx.subscribe();
+            let mut last_param_count = Some(Some(42));
+
+            report_model_secondary(
+                &c.content.state,
+                &c.health.state,
+                &c.health.tx,
+                &mut last_param_count,
+            );
+
+            assert!(
+                health_rx.try_recv().is_err(),
+                "an unloaded model must not be re-announced under a blank name"
+            );
+        }
+    }
+
+    mod version_fetch {
+        use super::*;
+
+        struct Fetch {
+            req_rx: mpsc::UnboundedReceiver<PendingRequest>,
+            connected_tx: mpsc::UnboundedSender<()>,
+            version: Arc<OnceLock<String>>,
+            status: Arc<AtomicConnectionState>,
+            handle: tokio::task::JoinHandle<()>,
+        }
+
+        fn spawn_fetch() -> Fetch {
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let (connected_tx, connected_rx) = mpsc::unbounded_channel::<()>();
+            let version = Arc::new(OnceLock::<String>::new());
+            let status = status();
+            let handle = spawn_version_fetch(
+                slot_of(req_tx),
+                Arc::clone(&version),
+                Arc::clone(&status),
+                connected_rx,
+            );
+            Fetch {
+                req_rx,
+                connected_tx,
+                version,
+                status,
+                handle,
+            }
+        }
+
+        impl Fetch {
+            async fn announce_connection(&mut self) -> PendingRequest {
+                self.connected_tx.send(()).unwrap();
+                tokio::time::timeout(HANG_GUARD, self.req_rx.recv())
+                    .await
+                    .expect("a connection announcement must trigger the version fetch")
+                    .expect("the request channel must stay open")
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn queues_nothing_before_connection() {
+            let mut fetch = spawn_fetch();
+
+            let queued =
+                tokio::time::timeout(tokio::time::Duration::from_millis(50), fetch.req_rx.recv())
+                    .await;
+
+            fetch.handle.abort();
+            assert!(
+                queued.is_err(),
+                "a request was queued before any connection"
+            );
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn stores_version_answered_after_connection() {
+            let mut fetch = spawn_fetch();
+
+            let request = fetch.announce_connection().await;
+            answer(request, json!({ "vTubeStudioVersion": "1.28.0" }));
+
+            assert!(wait_for(|| fetch.version.get().is_some()).await);
+            fetch.handle.abort();
+            assert_eq!(fetch.version.get().map(String::as_str), Some("1.28.0"));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn moves_status_revision_when_version_learned() {
+            let mut fetch = spawn_fetch();
+            let mut status_revisions = fetch.status.status_revisions();
+
+            let request = fetch.announce_connection().await;
+            answer(request, json!({ "vTubeStudioVersion": "1.28.0" }));
+
+            assert!(signalled(&mut status_revisions).await);
+            fetch.handle.abort();
+        }
+
+        #[tokio::test]
+        async fn retries_unanswered_fetch_on_next_connection() {
+            let mut fetch = spawn_fetch();
+            drop(fetch.announce_connection().await);
+
+            let retried = fetch.announce_connection().await;
+            answer(retried, json!({ "vTubeStudioVersion": "1.29.0" }));
+
+            assert!(wait_for(|| fetch.version.get().is_some()).await);
+            fetch.handle.abort();
+            assert_eq!(fetch.version.get().map(String::as_str), Some("1.29.0"));
         }
     }
 }

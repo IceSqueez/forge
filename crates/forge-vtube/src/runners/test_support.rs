@@ -247,7 +247,11 @@ impl VTubeSink for MockSink {
     async fn pin_item(&self, request: &ItemPin<'_>) -> Result<(), VTubeError> {
         self.record(
             "pin_item",
-            vec![Some(request.angle), Some(request.size)],
+            vec![
+                Some(request.angle),
+                Some(request.size),
+                Some(if request.pin { 1.0 } else { 0.0 }),
+            ],
             &[request.model_id, request.art_mesh_id],
         )
     }

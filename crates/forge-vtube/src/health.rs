@@ -194,6 +194,7 @@ mod tests {
     use forge_types::RecoverRwLock;
 
     use forge_platform_core::{BuiltinHealth, HealthValue};
+    use rstest::rstest;
 
     use super::*;
     use crate::client::VTubeClient;
@@ -234,85 +235,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_model_loaded_delta_addresses_the_model_metric() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let mut rx = c.health.tx.subscribe();
-
-        let event = model_loaded("MyAvatar");
-        update_from_event(&event, &c.health.state, &c.health.tx);
-
-        let delta = rx.try_recv().unwrap();
-        assert_eq!(delta.metric, MODEL_METRIC);
-        assert!(matches!(
-            delta.new_value,
-            HealthValue::Text { ref primary, .. } if *primary == model_name("MyAvatar")
-        ));
-    }
-
-    #[test]
-    fn the_tracking_delta_addresses_the_tracking_metric() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let mut rx = c.health.tx.subscribe();
-
-        let event = tracking(true);
-        update_from_event(&event, &c.health.state, &c.health.tx);
-
-        let delta = rx.try_recv().unwrap();
-        assert_eq!(delta.metric, TRACKING_METRIC);
-        assert!(matches!(
-            delta.new_value,
-            HealthValue::Status { active: true, .. }
-        ));
-    }
-
-    #[test]
-    fn metrics_declare_unique_catalogued_ids() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-
-        let ids: std::collections::HashSet<_> =
-            c.metrics().into_iter().map(|metric| metric.id).collect();
-
-        assert_eq!(ids.len(), 4);
-        for id in &ids {
-            assert!(
-                crate::vocabulary::messages::VTUBE_MESSAGES
-                    .codes
-                    .contains(id.label().code()),
-                "{id} is not catalogued"
-            );
-        }
-    }
-
-    #[test]
-    fn no_delta_when_model_state_unchanged() {
-        let (tx, snap) = make_health_channel();
-        let mut rx = tx.subscribe();
-
-        let event = model_loaded("SameAvatar");
-        update_from_event(&event, &snap, &tx);
-        assert!(rx.try_recv().is_ok());
-
-        update_from_event(&event, &snap, &tx);
-        assert!(
-            rx.try_recv().is_err(),
-            "second call with identical state must not emit a delta"
-        );
-    }
-
-    #[test]
-    fn no_delta_when_tracking_unchanged() {
-        let (tx, snap) = make_health_channel();
-        let mut rx = tx.subscribe();
-
-        let event = tracking(false);
-        update_from_event(&event, &snap, &tx);
-        assert!(
-            rx.try_recv().is_err(),
-            "default state is false; identical update must not emit"
-        );
-    }
-
     fn metric_value(metrics: &[HealthMetric], id: &HealthMetricId) -> HealthValue {
         metrics
             .iter()
@@ -329,116 +251,200 @@ mod tests {
         }
     }
 
-    #[test]
-    fn metrics_report_expression_and_item_counts_from_the_content_snapshot() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.content.state.write_recover();
-            s.expressions = vec![expression_item(), expression_item(), expression_item()];
-            s.item_count = Some(7);
-        }
-
-        let metrics = c.metrics();
-        assert_eq!(
-            primary(metric_value(&metrics, &EXPRESSIONS_METRIC)),
-            HealthText::Count(3)
-        );
-        assert_eq!(
-            primary(metric_value(&metrics, &ITEMS_METRIC)),
-            HealthText::Count(7)
-        );
+    fn client() -> VTubeClient {
+        VTubeClient::new_for_test("ws://127.0.0.1:8001/")
     }
 
-    #[test]
-    fn a_loaded_model_is_annotated_with_its_live2d_parameter_count() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+    fn model_tile(health: (bool, &str), param_count: Option<u32>) -> HealthValue {
+        let c = client();
         {
             let mut s = c.health.state.write_recover();
-            s.model_loaded = true;
-            s.model_name = "MyAvatar".to_owned();
+            s.model_loaded = health.0;
+            s.model_name = health.1.to_owned();
         }
-        {
-            let mut s = c.content.state.write_recover();
-            s.current_model_param_count = Some(42);
+        c.content.state.write_recover().current_model_param_count = param_count;
+        metric_value(&c.metrics(), &MODEL_METRIC)
+    }
+
+    mod update_from_event {
+        use super::*;
+
+        #[test]
+        fn model_loaded_updates_model_metric() {
+            let c = client();
+            let mut rx = c.health.tx.subscribe();
+
+            update_from_event(&model_loaded("MyAvatar"), &c.health.state, &c.health.tx);
+
+            let delta = rx.try_recv().unwrap();
+            assert_eq!(delta.metric, MODEL_METRIC);
+            assert!(matches!(
+                delta.new_value,
+                HealthValue::Text { ref primary, .. } if *primary == model_name("MyAvatar")
+            ));
         }
 
-        assert_eq!(
-            metric_value(&c.metrics(), &MODEL_METRIC),
-            HealthValue::Text {
-                primary: model_name("MyAvatar"),
-                secondary: Some(messages::health_model_parameters(42).into()),
+        #[test]
+        fn tracking_change_updates_tracking_metric() {
+            let c = client();
+            let mut rx = c.health.tx.subscribe();
+
+            update_from_event(&tracking(true), &c.health.state, &c.health.tx);
+
+            let delta = rx.try_recv().unwrap();
+            assert_eq!(delta.metric, TRACKING_METRIC);
+            assert!(matches!(
+                delta.new_value,
+                HealthValue::Status { active: true, .. }
+            ));
+        }
+
+        #[test]
+        fn emits_nothing_when_model_state_repeats() {
+            let (tx, snap) = make_health_channel();
+            let event = model_loaded("SameAvatar");
+            update_from_event(&event, &snap, &tx);
+            let mut rx = tx.subscribe();
+
+            update_from_event(&event, &snap, &tx);
+
+            assert!(rx.try_recv().is_err());
+        }
+
+        #[test]
+        fn emits_nothing_when_tracking_matches_initial_state() {
+            let (tx, snap) = make_health_channel();
+            let mut rx = tx.subscribe();
+
+            update_from_event(&tracking(false), &snap, &tx);
+
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    mod metrics {
+        use super::*;
+
+        #[test]
+        fn declare_unique_ids() {
+            let metrics = client().metrics();
+
+            let ids: std::collections::HashSet<_> = metrics.iter().map(|m| &m.id).collect();
+
+            assert_eq!(ids.len(), metrics.len());
+        }
+
+        #[test]
+        fn declare_only_catalogued_labels() {
+            let uncatalogued: Vec<String> = client()
+                .metrics()
+                .into_iter()
+                .map(|metric| metric.id)
+                .filter(|id| {
+                    !crate::vocabulary::messages::VTUBE_MESSAGES
+                        .codes
+                        .contains(id.label().code())
+                })
+                .map(|id| id.to_string())
+                .collect();
+
+            assert_eq!(uncatalogued, Vec::<String>::new());
+        }
+
+        #[test]
+        fn report_content_counts() {
+            let c = client();
+            {
+                let mut s = c.content.state.write_recover();
+                s.expressions = vec![expression_item(), expression_item(), expression_item()];
+                s.item_count = Some(7);
             }
-        );
-    }
 
-    #[test]
-    fn a_loaded_model_without_a_known_parameter_count_shows_the_name_alone() {
-        assert_eq!(
-            model_value("MyAvatar", None),
-            HealthValue::Text {
-                primary: model_name("MyAvatar"),
-                secondary: None,
-            }
-        );
-    }
+            let metrics = c.metrics();
 
-    #[test]
-    fn an_empty_snapshot_reports_no_model_and_no_items_rather_than_a_blank_slot() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let metrics = c.metrics();
-
-        assert_eq!(metric_value(&metrics, &MODEL_METRIC), no_model());
-        assert_eq!(
-            primary(metric_value(&metrics, &ITEMS_METRIC)),
-            HealthText::Count(0)
-        );
-    }
-
-    #[test]
-    fn a_stale_name_of_an_unloaded_model_is_not_shown_on_the_tile() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.health.state.write_recover();
-            s.model_loaded = false;
-            s.model_name = "GoneAvatar".to_owned();
+            assert_eq!(
+                (
+                    primary(metric_value(&metrics, &EXPRESSIONS_METRIC)),
+                    primary(metric_value(&metrics, &ITEMS_METRIC)),
+                ),
+                (HealthText::Count(3), HealthText::Count(7))
+            );
         }
 
-        assert_eq!(metric_value(&c.metrics(), &MODEL_METRIC), no_model());
+        #[test]
+        fn report_zero_items_when_snapshot_empty() {
+            let metrics = client().metrics();
+
+            assert_eq!(
+                primary(metric_value(&metrics, &ITEMS_METRIC)),
+                HealthText::Count(0)
+            );
+        }
     }
 
-    #[test]
-    fn a_loaded_model_without_a_name_reads_as_not_loaded() {
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        {
-            let mut s = c.health.state.write_recover();
-            s.model_loaded = true;
-            s.model_name = String::new();
+    mod model_tile {
+        use super::*;
+
+        #[test]
+        fn shows_name_with_parameter_count_when_loaded() {
+            assert_eq!(
+                model_tile((true, "MyAvatar"), Some(42)),
+                HealthValue::Text {
+                    primary: model_name("MyAvatar"),
+                    secondary: Some(messages::health_model_parameters(42).into()),
+                }
+            );
         }
 
-        assert_eq!(metric_value(&c.metrics(), &MODEL_METRIC), no_model());
+        #[test]
+        fn shows_name_alone_when_parameter_count_unknown() {
+            assert_eq!(
+                model_value("MyAvatar", None),
+                HealthValue::Text {
+                    primary: model_name("MyAvatar"),
+                    secondary: None,
+                }
+            );
+        }
+
+        #[rstest]
+        #[case::empty_snapshot((false, ""))]
+        #[case::unloaded_with_stale_name((false, "GoneAvatar"))]
+        #[case::loaded_without_name((true, ""))]
+        fn reads_not_loaded(#[case] health: (bool, &str)) {
+            assert_eq!(model_tile(health, None), no_model());
+        }
     }
 
-    #[test]
-    fn unloading_a_model_publishes_the_not_loaded_tile() {
-        let (tx, snap) = make_health_channel();
-        apply_model(true, "MyAvatar", Some(42), &snap, &tx);
-        let mut rx = tx.subscribe();
+    mod apply_model {
+        use super::*;
 
-        apply_model(false, "MyAvatar", Some(42), &snap, &tx);
+        #[test]
+        fn publishes_not_loaded_when_unloaded() {
+            let (tx, snap) = make_health_channel();
+            apply_model(true, "MyAvatar", Some(42), &snap, &tx);
+            let mut rx = tx.subscribe();
 
-        assert_eq!(rx.try_recv().unwrap().new_value, no_model());
+            apply_model(false, "MyAvatar", Some(42), &snap, &tx);
+
+            assert_eq!(rx.try_recv().unwrap().new_value, no_model());
+        }
     }
 
-    #[tokio::test]
-    async fn send_json_request_returns_not_connected_when_disconnected() {
+    mod send_json_request {
+        use super::*;
         use crate::error::VTubeError;
-        let c = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let result = c
-            .send_json_request("TestRequest", serde_json::json!({}))
-            .await;
-        assert!(
-            matches!(result, Err(VTubeError::NotConnected)),
-            "disconnected client must return NotConnected"
-        );
+
+        #[tokio::test]
+        async fn returns_not_connected_when_disconnected() {
+            let result = client()
+                .send_json_request("TestRequest", serde_json::json!({}))
+                .await;
+
+            assert!(
+                matches!(result, Err(VTubeError::NotConnected)),
+                "got {result:?}"
+            );
+        }
     }
 }

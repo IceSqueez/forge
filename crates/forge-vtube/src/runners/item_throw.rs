@@ -164,68 +164,57 @@ mod tests {
     use forge_types::SubActionOutcome;
     use std::collections::BTreeMap;
 
-    #[tokio::test]
-    async fn execute_empty_file_name_is_failed_without_calling_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemThrowRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([("file_name".to_owned(), Variant::String(String::new()))]);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(!sink.was_called());
+    fn crown() -> SubActionConfig {
+        BTreeMap::from([(
+            "file_name".to_owned(),
+            Variant::String("crown.png".to_owned()),
+        )])
+    }
+
+    fn instance_id(out: Option<ArgStack>) -> Option<Variant> {
+        out.and_then(|stack| stack.get("vtube.item.instance_id").cloned())
     }
 
     #[tokio::test]
-    async fn execute_valid_file_name_loads_then_moves() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemThrowRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+    async fn returns_spawned_instance_id() {
+        let runner = ItemThrowRunner::new(Arc::new(MockSink::new()));
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([(
-            "file_name".to_owned(),
-            Variant::String("crown.png".to_owned()),
-        )]);
-        let (tel, extra) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        let out = extra.expect("success must surface the spawned item id");
+
+        let (tel, extra) = runner.execute(&crown(), &make_ctx(&stack)).await;
+
         assert_eq!(
-            out.get("vtube.item.instance_id"),
-            Some(&Variant::String("inst-new-1".to_owned()))
+            (tel.outcome, instance_id(extra)),
+            (
+                SubActionOutcome::Success,
+                Some(Variant::String("inst-new-1".to_owned()))
+            )
         );
     }
 
-    #[tokio::test]
-    async fn a_failed_move_still_surfaces_the_id_of_the_item_it_left_in_the_scene() {
-        let runner = ItemThrowRunner::new(Arc::new(MockSink::failing_item_move()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([(
-            "file_name".to_owned(),
-            Variant::String("crown.png".to_owned()),
-        )]);
+    mod move_failure {
+        use super::*;
 
-        let (tel, extra) = runner.execute(&config, &ctx).await;
+        #[tokio::test]
+        async fn fails_step() {
+            let runner = ItemThrowRunner::new(Arc::new(MockSink::failing_item_move()));
+            let stack = ArgStack::new();
 
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        let out = extra.expect("a failed move must still hand back the spawned item id");
-        assert_eq!(
-            out.get("vtube.item.instance_id"),
-            Some(&Variant::String("inst-new-1".to_owned()))
-        );
-    }
+            let (tel, _) = runner.execute(&crown(), &make_ctx(&stack)).await;
 
-    #[tokio::test]
-    async fn execute_failed_outcome_when_load_fails() {
-        let runner = ItemThrowRunner::new(Arc::new(MockSink::failing()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([(
-            "file_name".to_owned(),
-            Variant::String("crown.png".to_owned()),
-        )]);
-        let (tel, extra) = runner.execute(&config, &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(extra.is_none());
+            assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
+        }
+
+        #[tokio::test]
+        async fn still_returns_instance_id_left_in_scene() {
+            let runner = ItemThrowRunner::new(Arc::new(MockSink::failing_item_move()));
+            let stack = ArgStack::new();
+
+            let (_, extra) = runner.execute(&crown(), &make_ctx(&stack)).await;
+
+            assert_eq!(
+                instance_id(extra),
+                Some(Variant::String("inst-new-1".to_owned()))
+            );
+        }
     }
 }

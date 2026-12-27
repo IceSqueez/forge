@@ -348,52 +348,21 @@ pub(crate) fn for_disconnect_reason(reason: VTubeDisconnectReason) -> Option<Mes
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use rstest::rstest;
+
     use super::*;
 
-    const REASON_CODES: [(VTubeDisconnectReason, Option<&str>); 9] = [
-        (VTubeDisconnectReason::AwaitingApproval, None),
-        (VTubeDisconnectReason::ConnectFailed, Some("connect_failed")),
-        (VTubeDisconnectReason::AuthRequired, Some("token_rejected")),
-        (VTubeDisconnectReason::AuthDenied, Some("access_denied")),
-        (VTubeDisconnectReason::AuthTimeout, Some("approval_timeout")),
-        (VTubeDisconnectReason::AuthFailed, Some("auth_failed")),
-        (
-            VTubeDisconnectReason::SubscribeFailed,
-            Some("subscribe_failed"),
-        ),
-        (VTubeDisconnectReason::SocketClosed, Some("connection_lost")),
-        (VTubeDisconnectReason::Unresponsive, Some("unresponsive")),
+    const DISCONNECT_REASONS: [VTubeDisconnectReason; 9] = [
+        VTubeDisconnectReason::AwaitingApproval,
+        VTubeDisconnectReason::ConnectFailed,
+        VTubeDisconnectReason::AuthRequired,
+        VTubeDisconnectReason::AuthDenied,
+        VTubeDisconnectReason::AuthTimeout,
+        VTubeDisconnectReason::AuthFailed,
+        VTubeDisconnectReason::SubscribeFailed,
+        VTubeDisconnectReason::SocketClosed,
+        VTubeDisconnectReason::Unresponsive,
     ];
-
-    #[test]
-    fn each_disconnect_reason_maps_to_its_own_catalogued_code_and_awaiting_approval_to_none() {
-        for (reason, expected) in REASON_CODES {
-            let mapped = for_disconnect_reason(reason);
-
-            assert_eq!(
-                mapped.as_ref().map(|message| message.code().name()),
-                expected,
-                "{reason:?}"
-            );
-            if let Some(message) = mapped {
-                assert!(
-                    VTUBE_MESSAGES.codes.contains(message.code()),
-                    "{reason:?} maps to an uncatalogued code"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_dial_failure_code_is_listed_in_the_catalog() {
-        for emitted in [connect_refused(), unreachable(), connect_failed()] {
-            assert!(
-                VTUBE_MESSAGES.codes.contains(emitted.code()),
-                "{} is emitted but not catalogued",
-                emitted.code()
-            );
-        }
-    }
 
     fn ftl_variables(source: &str) -> BTreeMap<String, BTreeSet<String>> {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -486,66 +455,112 @@ mod tests {
             MessageRef::new(SETUP_FORGET_FAILED),
         ];
         all.extend(
-            REASON_CODES
-                .iter()
-                .filter_map(|(r, _)| for_disconnect_reason(*r)),
+            DISCONNECT_REASONS
+                .into_iter()
+                .filter_map(for_disconnect_reason),
         );
         all
     }
 
-    #[test]
-    fn every_constructor_code_is_catalogued_and_localized_in_both_languages_with_matching_variables()
-     {
-        let en = ftl_variables(VTUBE_MESSAGES.en_ftl);
-        let uk = ftl_variables(VTUBE_MESSAGES.uk_ftl);
-        for message in every_constructor() {
-            let code = message.code();
-            assert!(VTUBE_MESSAGES.codes.contains(code), "{code} not catalogued");
-            let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
-            for (language, ftl) in [("en", &en), ("uk", &uk)] {
-                let used = ftl
+    mod for_disconnect_reason {
+        use super::*;
+
+        #[rstest]
+        #[case::awaiting_approval(VTubeDisconnectReason::AwaitingApproval, None)]
+        #[case::connect_failed(VTubeDisconnectReason::ConnectFailed, Some("connect_failed"))]
+        #[case::auth_required(VTubeDisconnectReason::AuthRequired, Some("token_rejected"))]
+        #[case::auth_denied(VTubeDisconnectReason::AuthDenied, Some("access_denied"))]
+        #[case::auth_timeout(VTubeDisconnectReason::AuthTimeout, Some("approval_timeout"))]
+        #[case::auth_failed(VTubeDisconnectReason::AuthFailed, Some("auth_failed"))]
+        #[case::subscribe_failed(VTubeDisconnectReason::SubscribeFailed, Some("subscribe_failed"))]
+        #[case::socket_closed(VTubeDisconnectReason::SocketClosed, Some("connection_lost"))]
+        #[case::unresponsive(VTubeDisconnectReason::Unresponsive, Some("unresponsive"))]
+        fn maps_to_code(#[case] reason: VTubeDisconnectReason, #[case] expected: Option<&str>) {
+            assert_eq!(
+                for_disconnect_reason(reason)
+                    .as_ref()
+                    .map(|message| message.code().name()),
+                expected
+            );
+        }
+    }
+
+    mod constructors {
+        use super::*;
+
+        #[test]
+        fn codes_are_catalogued() {
+            for message in every_constructor() {
+                let code = message.code();
+                assert!(VTUBE_MESSAGES.codes.contains(code), "{code} not catalogued");
+            }
+        }
+
+        #[rstest]
+        #[case::en(VTUBE_MESSAGES.en_ftl)]
+        #[case::uk(VTUBE_MESSAGES.uk_ftl)]
+        fn ftl_variables_match_args(#[case] ftl: &str) {
+            let declared = ftl_variables(ftl);
+            for message in every_constructor() {
+                let code = message.code();
+                let passed: BTreeSet<String> = message.args().map(|(n, _)| n.to_owned()).collect();
+                let used = declared
                     .get(&code.ftl_key())
-                    .unwrap_or_else(|| panic!("{code} missing in {language}"));
-                assert_eq!(used, &passed, "{code} variables in {language}");
+                    .unwrap_or_else(|| panic!("{code} missing"));
+                assert_eq!(used, &passed, "{code} variables");
             }
         }
     }
 
-    #[test]
-    fn every_catalogued_code_has_a_constructor_in_the_table() {
-        let produced: BTreeSet<MessageCode> = every_constructor()
-            .iter()
-            .map(|m| m.code().clone())
-            .collect();
-        let catalogued: BTreeSet<MessageCode> = VTUBE_MESSAGES
-            .codes
-            .iter()
-            .filter(|code| !code.name().starts_with("label_"))
-            .cloned()
-            .collect();
-        assert_eq!(produced, catalogued);
+    mod catalog {
+        use super::*;
+
+        #[test]
+        fn every_code_has_constructor() {
+            let produced: BTreeSet<MessageCode> = every_constructor()
+                .iter()
+                .map(|m| m.code().clone())
+                .collect();
+            let catalogued: BTreeSet<MessageCode> = VTUBE_MESSAGES
+                .codes
+                .iter()
+                .filter(|code| !code.name().starts_with("label_"))
+                .cloned()
+                .collect();
+            assert_eq!(produced, catalogued);
+        }
+
+        #[test]
+        fn uk_declares_en_messages_with_en_variables() {
+            assert_eq!(
+                ftl_variables(VTUBE_MESSAGES.uk_ftl),
+                ftl_variables(VTUBE_MESSAGES.en_ftl)
+            );
+        }
     }
 
-    #[test]
-    fn english_and_ukrainian_declare_the_same_messages_with_the_same_variables() {
-        assert_eq!(
-            ftl_variables(VTUBE_MESSAGES.en_ftl),
-            ftl_variables(VTUBE_MESSAGES.uk_ftl)
-        );
-    }
+    mod request_rejected {
+        use super::*;
 
-    #[test]
-    fn upstream_cause_text_is_carried_as_detail_and_never_as_an_argument() {
-        let failure = request_rejected(3, "No such hotkey: secret-name");
+        #[test]
+        fn carries_upstream_cause_as_detail() {
+            let failure = request_rejected(3, "No such hotkey: secret-name");
 
-        assert_eq!(
-            failure.detail().map(|d| d.as_str()),
-            Some("No such hotkey: secret-name")
-        );
-        assert!(
-            failure
-                .args()
-                .all(|(_, v)| !format!("{v:?}").contains("secret-name"))
-        );
+            assert_eq!(
+                failure.detail().map(|d| d.as_str()),
+                Some("No such hotkey: secret-name")
+            );
+        }
+
+        #[test]
+        fn keeps_upstream_cause_out_of_args() {
+            let failure = request_rejected(3, "No such hotkey: secret-name");
+
+            assert!(
+                failure
+                    .args()
+                    .all(|(_, v)| !format!("{v:?}").contains("secret-name"))
+            );
+        }
     }
 }

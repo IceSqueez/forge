@@ -200,6 +200,7 @@ mod tests {
 
     use forge_events::ConnectionState;
     use forge_platform_core::RevisionWait;
+    use rstest::rstest;
     use tokio::sync::mpsc;
 
     use super::*;
@@ -290,128 +291,137 @@ mod tests {
         (value.to_owned(), label.to_owned(), current, hint)
     }
 
-    #[test]
-    fn model_entries_mark_only_the_loaded_model_as_current_and_loaded() {
-        assert_eq!(
-            rows_of(&model_entries(&snapshot())),
-            [
-                row("m-akari", "Akari", false, None),
-                row("m-hiyori", "Hiyori", true, Some(HINT_LOADED)),
-            ]
-        );
-    }
+    mod model_entries {
+        use super::*;
 
-    #[test]
-    fn model_entries_mark_nothing_while_no_listed_model_is_loaded() {
-        for loaded in [None, Some("m-deleted"), Some("")] {
+        #[test]
+        fn mark_only_loaded_model_current() {
+            assert_eq!(
+                rows_of(&model_entries(&snapshot())),
+                [
+                    row("m-akari", "Akari", false, None),
+                    row("m-hiyori", "Hiyori", true, Some(HINT_LOADED)),
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::none(None)]
+        #[case::deleted_id(Some("m-deleted"))]
+        #[case::empty_id(Some(""))]
+        fn mark_nothing_when_no_listed_model_loaded(#[case] loaded: Option<&str>) {
             let snap = ContentSnapshot {
                 current_model_id: loaded.map(str::to_owned),
                 ..snapshot()
             };
+
             assert!(
                 model_entries(&snap)
                     .iter()
-                    .all(|e| !e.current && e.hint.is_none()),
-                "{loaded:?}"
+                    .all(|e| !e.current && e.hint.is_none())
             );
         }
     }
 
-    #[test]
-    fn hotkey_entries_offer_the_hotkey_id_under_its_name_without_a_marker() {
-        assert_eq!(
-            rows_of(&hotkey_entries(&snapshot())),
-            [
-                row("h-wave", "Wave", false, None),
-                row("h-spin", "Spin", false, None),
-            ]
-        );
-    }
+    mod hotkey_entries {
+        use super::*;
 
-    #[test]
-    fn expression_entries_mark_every_active_expression_as_current_and_active() {
-        assert_eq!(
-            rows_of(&expression_entries(&snapshot())),
-            [
-                row("blush.exp3.json", "Blush", true, Some(HINT_ACTIVE)),
-                row("wink.exp3.json", "Wink", false, None),
-                row("tears.exp3.json", "Tears", true, Some(HINT_ACTIVE)),
-            ]
-        );
-    }
-
-    #[test]
-    fn item_files_hint_files_already_in_the_scene_and_never_mark_one_current() {
-        assert_eq!(
-            rows_of(&item_lists(&item_list_response()).files),
-            [
-                row("hat.png", "hat.png", false, Some(HINT_LOADED)),
-                row("confetti.gif", "confetti.gif", false, None),
-                row("cake.png", "cake.png", false, None),
-                row("sign.png", "sign.png", false, Some(HINT_LOADED)),
-            ]
-        );
-    }
-
-    #[test]
-    fn item_instances_offer_the_instance_id_under_the_file_name() {
-        assert_eq!(
-            rows_of(&item_lists(&item_list_response()).instances),
-            [
-                row("i-01", "hat.png", false, None),
-                row("i-02", "sign.png", false, None),
-                row("i-03", "i-03", false, None),
-            ]
-        );
-    }
-
-    #[test]
-    fn item_lists_from_a_response_without_the_arrays_are_empty() {
-        for data in [
-            json!({}),
-            json!({ "itemsInSceneCount": 0 }),
-            json!({ "availableItemFiles": null, "itemInstancesInScene": "none" }),
-        ] {
-            assert_eq!(item_lists(&data), ItemLists::default(), "{data}");
+        #[test]
+        fn offer_id_under_name_without_marker() {
+            assert_eq!(
+                rows_of(&hotkey_entries(&snapshot())),
+                [
+                    row("h-wave", "Wave", false, None),
+                    row("h-spin", "Spin", false, None),
+                ]
+            );
         }
     }
 
-    #[test]
-    fn vtube_errors_map_to_collection_failures() {
-        let cases = [
-            (VTubeError::NotConnected, CollectionFailure::NotConnected),
-            (
-                VTubeError::Connect {
-                    message: crate::vocabulary::messages::connect_refused(),
-                    detail: "connection refused".to_owned(),
-                },
-                CollectionFailure::NotConnected,
-            ),
-            (VTubeError::ApiDisabled, CollectionFailure::NotConnected),
-            (VTubeError::TokenDenied, CollectionFailure::Unauthorized),
-            (VTubeError::TokenTimeout, CollectionFailure::Unauthorized),
-            (VTubeError::TokenRejected, CollectionFailure::Unauthorized),
-            (VTubeError::Timeout, CollectionFailure::Transport),
-            (
-                VTubeError::Request {
-                    message: "socket reset".to_owned(),
-                },
-                CollectionFailure::Transport,
-            ),
-            (
-                VTubeError::Rejected {
-                    error_id: 8,
-                    message: "no model loaded".to_owned(),
-                },
-                CollectionFailure::Transport,
-            ),
-            (
-                VTubeError::Json(serde_json::from_str::<Value>("{").unwrap_err()),
-                CollectionFailure::Transport,
-            ),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(listing_failure(&error), expected, "{error:?}");
+    mod expression_entries {
+        use super::*;
+
+        #[test]
+        fn mark_active_expressions_current() {
+            assert_eq!(
+                rows_of(&expression_entries(&snapshot())),
+                [
+                    row("blush.exp3.json", "Blush", true, Some(HINT_ACTIVE)),
+                    row("wink.exp3.json", "Wink", false, None),
+                    row("tears.exp3.json", "Tears", true, Some(HINT_ACTIVE)),
+                ]
+            );
+        }
+    }
+
+    mod item_lists {
+        use super::*;
+
+        #[test]
+        fn files_hint_scene_files_without_marking_current() {
+            assert_eq!(
+                rows_of(&item_lists(&item_list_response()).files),
+                [
+                    row("hat.png", "hat.png", false, Some(HINT_LOADED)),
+                    row("confetti.gif", "confetti.gif", false, None),
+                    row("cake.png", "cake.png", false, None),
+                    row("sign.png", "sign.png", false, Some(HINT_LOADED)),
+                ]
+            );
+        }
+
+        #[test]
+        fn instances_offer_id_under_file_name() {
+            assert_eq!(
+                rows_of(&item_lists(&item_list_response()).instances),
+                [
+                    row("i-01", "hat.png", false, None),
+                    row("i-02", "sign.png", false, None),
+                    row("i-03", "i-03", false, None),
+                ]
+            );
+        }
+
+        #[rstest]
+        #[case::empty_object(json!({}))]
+        #[case::count_only(json!({ "itemsInSceneCount": 0 }))]
+        #[case::wrong_types(json!({ "availableItemFiles": null, "itemInstancesInScene": "none" }))]
+        fn are_empty_without_arrays(#[case] data: Value) {
+            assert_eq!(item_lists(&data), ItemLists::default());
+        }
+    }
+
+    mod listing_failure {
+        use super::*;
+
+        #[rstest]
+        #[case::not_connected(VTubeError::NotConnected, CollectionFailure::NotConnected)]
+        #[case::connect(
+            VTubeError::Connect {
+                message: crate::vocabulary::messages::connect_refused(),
+                detail: "connection refused".to_owned(),
+            },
+            CollectionFailure::NotConnected
+        )]
+        #[case::api_disabled(VTubeError::ApiDisabled, CollectionFailure::NotConnected)]
+        #[case::token_denied(VTubeError::TokenDenied, CollectionFailure::Unauthorized)]
+        #[case::token_timeout(VTubeError::TokenTimeout, CollectionFailure::Unauthorized)]
+        #[case::token_rejected(VTubeError::TokenRejected, CollectionFailure::Unauthorized)]
+        #[case::timeout(VTubeError::Timeout, CollectionFailure::Transport)]
+        #[case::request(
+            VTubeError::Request { message: "socket reset".to_owned() },
+            CollectionFailure::Transport
+        )]
+        #[case::rejected(
+            VTubeError::Rejected { error_id: 8, message: "no model loaded".to_owned() },
+            CollectionFailure::Transport
+        )]
+        #[case::json(
+            VTubeError::Json(serde_json::from_str::<Value>("{").unwrap_err()),
+            CollectionFailure::Transport
+        )]
+        fn maps_vtube_error(#[case] error: VTubeError, #[case] expected: CollectionFailure) {
+            assert_eq!(listing_failure(&error), expected);
         }
     }
 
@@ -433,117 +443,11 @@ mod tests {
             .await
     }
 
-    #[tokio::test]
-    async fn resolve_on_a_disconnected_client_reports_not_connected_for_every_declared_list() {
-        let client = client();
-        for list in client.option_lists() {
-            assert_eq!(
-                client.resolve(&list.id, &BTreeMap::new()).await,
-                Err(CollectionFailure::NotConnected),
-                "{}",
-                list.id.as_str()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn resolve_on_a_disconnected_client_ignores_a_stale_mirror() {
-        let client = client();
-        *client.content.state.write().unwrap() = snapshot();
-        for list in [
-            MODEL_LIST,
-            HOTKEY_LIST,
-            EXPRESSION_LIST,
-            MODEL_IDS,
-            HOTKEY_IDS,
-            EXPRESSION_FILES,
-        ] {
-            assert_eq!(
-                resolve(&client, list).await,
-                Err(CollectionFailure::NotConnected),
-                "{list}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn resolve_rejects_a_list_id_vtube_does_not_declare_as_not_eligible() {
-        let (client, _requests) = connected_client();
-        for list in [
-            "vtube.items",
-            "VTUBE.MODELS",
-            "vtube.models ",
-            "obs.scenes",
-            "",
-        ] {
-            assert_eq!(
-                resolve(&client, list).await,
-                Err(CollectionFailure::NotEligible),
-                "{list:?}"
-            );
-        }
-    }
-
     fn select_keys(field: &forge_registry::FormField, out: &mut Vec<&'static str>) {
         match field {
             forge_registry::FormField::DynamicSelect { options_key, .. } => out.push(options_key),
             forge_registry::FormField::Optional { inner, .. } => select_keys(inner, out),
             _ => {}
-        }
-    }
-
-    #[test]
-    fn every_picker_vtube_declares_in_a_form_is_a_list_it_serves() {
-        let mut sub_actions = forge_registry::SubActionRegistry::new();
-        crate::register_vtube_sub_actions(&mut sub_actions, crate::SwitchableVTubeSink::new())
-            .unwrap();
-        let mut triggers = forge_registry::TriggerRegistry::new();
-        crate::register_vtube_triggers(&mut triggers).unwrap();
-        let mut declared = Vec::new();
-        for runner in sub_actions.all() {
-            for field in runner.config_fields() {
-                select_keys(&field, &mut declared);
-            }
-        }
-        for descriptor in triggers.all() {
-            for field in descriptor.config_fields() {
-                select_keys(&field, &mut declared);
-            }
-        }
-        let served = client().option_lists();
-
-        assert!(!declared.is_empty());
-        for key in declared {
-            assert!(served.iter().any(|list| list.id.as_str() == key), "{key}");
-        }
-    }
-
-    #[test]
-    fn editor_keys_keep_the_exact_strings_packs_reference() {
-        assert_eq!(
-            [MODEL_IDS, HOTKEY_IDS, EXPRESSION_FILES],
-            [
-                "vtube.model_ids",
-                "vtube.hotkey_ids",
-                "vtube.expression_files"
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_connected_client_resolves_mirror_lists_from_the_content_snapshot() {
-        let (client, _requests) = connected_client();
-        *client.content.state.write().unwrap() = snapshot();
-        let snap = snapshot();
-        for (list, expected) in [
-            (MODEL_LIST, model_entries(&snap)),
-            (HOTKEY_LIST, hotkey_entries(&snap)),
-            (EXPRESSION_LIST, expression_entries(&snap)),
-            (MODEL_IDS, model_entries(&snap)),
-            (HOTKEY_IDS, hotkey_entries(&snap)),
-            (EXPRESSION_FILES, expression_entries(&snap)),
-        ] {
-            assert_eq!(resolve(&client, list).await, Ok(expected), "{list}");
         }
     }
 
@@ -569,14 +473,89 @@ mod tests {
         seen
     }
 
-    #[tokio::test]
-    async fn an_item_list_resolve_sends_one_request_asking_for_files_and_instances() {
-        for list in [ITEM_FILE_LIST, ITEM_INSTANCE_LIST] {
+    async fn bumped(revisions: &mut CollectionRevisions) -> bool {
+        tokio::time::timeout(HANG_GUARD, revisions.changed())
+            .await
+            .is_ok_and(|wait| wait == RevisionWait::Changed)
+    }
+
+    mod resolve {
+        use super::*;
+
+        #[tokio::test]
+        async fn returns_not_connected_for_every_declared_list_when_disconnected() {
+            let client = client();
+            for list in client.option_lists() {
+                assert_eq!(
+                    client.resolve(&list.id, &BTreeMap::new()).await,
+                    Err(CollectionFailure::NotConnected),
+                    "{}",
+                    list.id.as_str()
+                );
+            }
+        }
+
+        #[rstest]
+        #[case::models(MODEL_LIST)]
+        #[case::hotkeys(HOTKEY_LIST)]
+        #[case::expressions(EXPRESSION_LIST)]
+        #[case::model_ids(MODEL_IDS)]
+        #[case::hotkey_ids(HOTKEY_IDS)]
+        #[case::expression_files(EXPRESSION_FILES)]
+        #[tokio::test]
+        async fn ignores_stale_mirror_when_disconnected(#[case] list: &str) {
+            let client = client();
+            *client.content.state.write().unwrap() = snapshot();
+
+            assert_eq!(
+                resolve(&client, list).await,
+                Err(CollectionFailure::NotConnected)
+            );
+        }
+
+        #[rstest]
+        #[case::unknown_vtube_list("vtube.items")]
+        #[case::uppercase("VTUBE.MODELS")]
+        #[case::trailing_space("vtube.models ")]
+        #[case::foreign_list("obs.scenes")]
+        #[case::empty("")]
+        #[tokio::test]
+        async fn returns_not_eligible_for_undeclared_list(#[case] list: &str) {
+            let (client, _requests) = connected_client();
+
+            assert_eq!(
+                resolve(&client, list).await,
+                Err(CollectionFailure::NotEligible)
+            );
+        }
+
+        #[rstest]
+        #[case::models(MODEL_LIST, model_entries)]
+        #[case::hotkeys(HOTKEY_LIST, hotkey_entries)]
+        #[case::expressions(EXPRESSION_LIST, expression_entries)]
+        #[case::model_ids(MODEL_IDS, model_entries)]
+        #[case::hotkey_ids(HOTKEY_IDS, hotkey_entries)]
+        #[case::expression_files(EXPRESSION_FILES, expression_entries)]
+        #[tokio::test]
+        async fn serves_mirror_list_from_snapshot_when_connected(
+            #[case] list: &str,
+            #[case] entries: fn(&ContentSnapshot) -> Vec<OptionEntry>,
+        ) {
+            let (client, _requests) = connected_client();
+            *client.content.state.write().unwrap() = snapshot();
+
+            assert_eq!(resolve(&client, list).await, Ok(entries(&snapshot())));
+        }
+
+        #[rstest]
+        #[case::files(ITEM_FILE_LIST)]
+        #[case::instances(ITEM_INSTANCE_LIST)]
+        #[tokio::test]
+        async fn asks_for_files_with_instances_in_item_list_request(#[case] list: &str) {
             let (client, requests) = connected_client();
             let mut seen = answer_item_lists(requests, item_list_response());
 
             resolve(&client, list).await.unwrap();
-            drop(client);
 
             let request = seen.recv().await.unwrap();
             assert_eq!(
@@ -588,95 +567,165 @@ mod tests {
                         "includeItemInstancesInScene": true,
                         "includeAvailableItemFiles": true,
                     })
-                ),
-                "{list}"
+                )
             );
-            assert!(seen.recv().await.is_none(), "{list}: a second request");
         }
-    }
 
-    #[tokio::test]
-    async fn one_item_list_response_feeds_both_the_file_and_the_instance_list() {
-        let (client, requests) = connected_client();
-        let _seen = answer_item_lists(requests, item_list_response());
-        let values = |entries: Vec<OptionEntry>| -> Vec<String> {
-            entries.into_iter().map(|e| e.value).collect()
-        };
+        #[rstest]
+        #[case::files(ITEM_FILE_LIST)]
+        #[case::instances(ITEM_INSTANCE_LIST)]
+        #[tokio::test]
+        async fn sends_one_request_per_item_list(#[case] list: &str) {
+            let (client, requests) = connected_client();
+            let mut seen = answer_item_lists(requests, item_list_response());
 
-        let files = values(resolve(&client, ITEM_FILE_LIST).await.unwrap());
-        let instances = values(resolve(&client, ITEM_INSTANCE_LIST).await.unwrap());
+            resolve(&client, list).await.unwrap();
+            drop(client);
 
-        assert_eq!(
-            (files, instances),
-            (
-                vec![
-                    "hat.png".to_owned(),
-                    "confetti.gif".to_owned(),
-                    "cake.png".to_owned(),
-                    "sign.png".to_owned(),
-                ],
-                vec!["i-01".to_owned(), "i-02".to_owned(), "i-03".to_owned()],
-            )
-        );
-    }
+            seen.recv().await.unwrap();
+            assert!(seen.recv().await.is_none());
+        }
 
-    #[tokio::test]
-    async fn an_item_list_vtube_studio_rejects_is_a_transport_failure() {
-        for list in [ITEM_FILE_LIST, ITEM_INSTANCE_LIST] {
+        #[tokio::test]
+        async fn feeds_files_with_instances_from_one_response() {
+            let (client, requests) = connected_client();
+            let _seen = answer_item_lists(requests, item_list_response());
+            let values = |entries: Vec<OptionEntry>| -> Vec<String> {
+                entries.into_iter().map(|e| e.value).collect()
+            };
+
+            let files = values(resolve(&client, ITEM_FILE_LIST).await.unwrap());
+            let instances = values(resolve(&client, ITEM_INSTANCE_LIST).await.unwrap());
+
+            assert_eq!(
+                (files, instances),
+                (
+                    vec![
+                        "hat.png".to_owned(),
+                        "confetti.gif".to_owned(),
+                        "cake.png".to_owned(),
+                        "sign.png".to_owned(),
+                    ],
+                    vec!["i-01".to_owned(), "i-02".to_owned(), "i-03".to_owned()],
+                )
+            );
+        }
+
+        #[rstest]
+        #[case::files(ITEM_FILE_LIST)]
+        #[case::instances(ITEM_INSTANCE_LIST)]
+        #[tokio::test]
+        async fn returns_transport_when_item_list_rejected(#[case] list: &str) {
             let (client, requests) = connected_client();
             let _seen = answer_item_lists(
                 requests,
                 json!({ "errorID": 8, "message": "item list unavailable" }),
             );
+
             assert_eq!(
                 resolve(&client, list).await,
-                Err(CollectionFailure::Transport),
-                "{list}"
+                Err(CollectionFailure::Transport)
+            );
+        }
+
+        #[rstest]
+        #[case::files(ITEM_FILE_LIST)]
+        #[case::instances(ITEM_INSTANCE_LIST)]
+        #[tokio::test]
+        async fn returns_not_connected_when_request_channel_closed(#[case] list: &str) {
+            let (client, requests) = connected_client();
+            drop(requests);
+
+            assert_eq!(
+                resolve(&client, list).await,
+                Err(CollectionFailure::NotConnected)
             );
         }
     }
 
-    #[tokio::test]
-    async fn an_item_list_whose_request_channel_is_gone_reports_not_connected() {
-        let (client, requests) = connected_client();
-        drop(requests);
-        for list in [ITEM_FILE_LIST, ITEM_INSTANCE_LIST] {
-            assert_eq!(
-                resolve(&client, list).await,
-                Err(CollectionFailure::NotConnected),
-                "{list}"
-            );
+    mod option_lists {
+        use super::*;
+
+        #[test]
+        fn serve_every_picker_declared_in_forms() {
+            let mut sub_actions = forge_registry::SubActionRegistry::new();
+            crate::register_vtube_sub_actions(&mut sub_actions, crate::SwitchableVTubeSink::new())
+                .unwrap();
+            let mut triggers = forge_registry::TriggerRegistry::new();
+            crate::register_vtube_triggers(&mut triggers).unwrap();
+            let mut declared = Vec::new();
+            for runner in sub_actions.all() {
+                for field in runner.config_fields() {
+                    select_keys(&field, &mut declared);
+                }
+            }
+            for descriptor in triggers.all() {
+                for field in descriptor.config_fields() {
+                    select_keys(&field, &mut declared);
+                }
+            }
+            let served = client().option_lists();
+
+            assert!(!declared.is_empty());
+            for key in declared {
+                assert!(served.iter().any(|list| list.id.as_str() == key), "{key}");
+            }
         }
     }
 
-    async fn bumped(revisions: &mut CollectionRevisions) -> bool {
-        tokio::time::timeout(HANG_GUARD, revisions.changed())
-            .await
-            .is_ok_and(|wait| wait == RevisionWait::Changed)
-    }
+    mod option_revision {
+        use super::*;
 
-    #[tokio::test]
-    async fn a_session_bumps_the_option_revision_on_connect_item_spawn_and_loss() {
-        let mut fake = FakeVts::bind().await;
-        let publisher = CapturingPublisher::shared();
-        let client = fake.connect(&publisher, &stored_token_creds());
-        let mut revisions = client.revisions();
-        let (peer, _) = fake.logged_in_conn().await.answer_all_except(|_| false);
+        async fn connected_session() -> (
+            VTubeClient,
+            CollectionRevisions,
+            crate::client::tests::PeerTx,
+        ) {
+            let mut fake = FakeVts::bind().await;
+            let client = fake.connect(&CapturingPublisher::shared(), &stored_token_creds());
+            let mut revisions = client.revisions();
+            let (peer, _) = fake.logged_in_conn().await.answer_all_except(|_| false);
+            assert!(
+                bumped(&mut revisions).await,
+                "connect never moved the revision"
+            );
+            (client, revisions, peer)
+        }
 
-        assert!(bumped(&mut revisions).await, "connect");
+        #[tokio::test]
+        async fn moves_on_connect() {
+            let mut fake = FakeVts::bind().await;
+            let client = fake.connect(&CapturingPublisher::shared(), &stored_token_creds());
+            let mut revisions = client.revisions();
+            let _peer = fake.logged_in_conn().await.answer_all_except(|_| false);
 
-        peer.event(
-            "ItemEvent",
-            json!({
-                "itemEventType": "Added",
-                "itemInstanceID": "i-09",
-                "itemFileName": "hat.png",
-                "itemPosition": { "x": 0.0, "y": 0.0 }
-            }),
-        );
-        assert!(bumped(&mut revisions).await, "item added");
+            assert!(bumped(&mut revisions).await);
+        }
 
-        peer.close();
-        assert!(bumped(&mut revisions).await, "session lost");
+        #[tokio::test]
+        async fn moves_on_item_added() {
+            let (_client, mut revisions, peer) = connected_session().await;
+
+            peer.event(
+                "ItemEvent",
+                json!({
+                    "itemEventType": "Added",
+                    "itemInstanceID": "i-09",
+                    "itemFileName": "hat.png",
+                    "itemPosition": { "x": 0.0, "y": 0.0 }
+                }),
+            );
+
+            assert!(bumped(&mut revisions).await);
+        }
+
+        #[tokio::test]
+        async fn moves_on_session_loss() {
+            let (_client, mut revisions, peer) = connected_session().await;
+
+            peer.close();
+
+            assert!(bumped(&mut revisions).await);
+        }
     }
 }

@@ -271,22 +271,6 @@ mod tests {
             .unwrap_or_else(|| panic!("roster is missing the '{label}' row"))
     }
 
-    #[test]
-    fn only_the_toggle_expression_row_presets_the_active_flag_and_presets_it_off() {
-        let set = row(labels::SET_EXPRESSION);
-        let toggle = row(labels::TOGGLE_EXPRESSION);
-
-        assert_eq!(
-            set.subaction_template.kind_id,
-            toggle.subaction_template.kind_id
-        );
-        assert_eq!(set.subaction_template.config.get("active"), None);
-        assert_eq!(
-            toggle.subaction_template.config.get("active"),
-            Some(&Variant::Bool(false))
-        );
-    }
-
     fn starts_blank(field: &QuickActionField) -> bool {
         match &field.default {
             None => true,
@@ -309,48 +293,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn every_quick_action_merges_a_config_its_runner_accepts_once_blank_fields_are_filled() {
-        let reg = registry();
-        for action in &roster() {
-            let runner = reg.get(&action.subaction_template.kind_id).unwrap();
-            let step = action.merge_config(&supplied_values(action));
-            let verdict = runner.validate_config(&step.config);
-            assert!(
-                verdict.is_ok(),
-                "{} merges a config its runner rejects: {verdict:?}",
-                action.label.code_or_text(),
-            );
-        }
-    }
-
-    #[test]
-    fn every_required_field_left_blank_is_rejected_on_its_own_key() {
-        let reg = registry();
-        for action in &roster() {
-            let runner = reg.get(&action.subaction_template.kind_id).unwrap();
-            for field in action
-                .fields
-                .iter()
-                .filter(|f| f.required && starts_blank(f))
-            {
-                let mut values = supplied_values(action);
-                values.remove(&field.key);
-                let rejected = runner
-                    .validate_config(&action.merge_config(&values).config)
-                    .err()
-                    .and_then(|error| error.into_config_problem().field);
-                assert_eq!(
-                    rejected.as_deref(),
-                    Some(field.key.as_str()),
-                    "{}: blank {:?} was not rejected",
-                    action.label.code_or_text(),
-                    field.key,
-                );
-            }
-        }
-    }
-
     fn option_list_fields(action: &QuickAction) -> Vec<(String, String, bool)> {
         action
             .fields
@@ -364,43 +306,6 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn picker_rows_read_the_option_list_that_matches_the_runner_key() {
-        let expected = [
-            (labels::SET_EXPRESSION, "expression_file", EXPRESSION_LIST),
-            (
-                labels::TOGGLE_EXPRESSION,
-                "expression_file",
-                EXPRESSION_LIST,
-            ),
-            (labels::TRIGGER_HOTKEY, "hotkey_id", HOTKEY_LIST),
-            (labels::PLAY_ANIMATION, "hotkey_id", HOTKEY_LIST),
-            (labels::THROW_ITEM, "file_name", ITEM_FILE_LIST),
-            (
-                labels::PIN_ITEM_TO_MODEL,
-                "item_instance_id",
-                ITEM_INSTANCE_LIST,
-            ),
-            (labels::LOAD_ITEM, "file_name", ITEM_FILE_LIST),
-            (labels::LOAD_MODEL, "model_id", MODEL_LIST),
-        ];
-        let actual: BTreeMap<String, Vec<(String, String, bool)>> = roster()
-            .iter()
-            .map(|a| (a.label.code_or_text(), option_list_fields(a)))
-            .filter(|(_, fields)| !fields.is_empty())
-            .collect();
-        let expected: BTreeMap<String, Vec<(String, String, bool)>> = expected
-            .into_iter()
-            .map(|(label, key, list)| {
-                (
-                    label.to_string(),
-                    vec![(key.to_owned(), list.to_owned(), true)],
-                )
-            })
-            .collect();
-        assert_eq!(actual, expected);
-    }
-
     fn registry() -> SubActionRegistry {
         let mut reg = SubActionRegistry::new();
         register_vtube_sub_actions(&mut reg, Arc::new(MockSink::new()) as Arc<dyn VTubeSink>)
@@ -408,94 +313,201 @@ mod tests {
         reg
     }
 
-    #[test]
-    fn every_quick_action_config_and_field_key_is_one_its_runner_reads() {
-        let reg = registry();
-        for action in &roster() {
-            let kind_id = &action.subaction_template.kind_id;
-            let runner = reg.get(kind_id).unwrap_or_else(|| {
-                panic!(
-                    "{} targets unregistered {kind_id}",
-                    action.label.code_or_text()
-                )
-            });
-            let known: BTreeSet<String> = runner
-                .default_config()
-                .into_keys()
-                .chain(runner.config_fields().iter().map(|f| f.key().to_owned()))
+    mod roster {
+        use super::*;
+
+        #[test]
+        fn presets_active_off_only_on_toggle_expression() {
+            let set = row(labels::SET_EXPRESSION);
+            let toggle = row(labels::TOGGLE_EXPRESSION);
+
+            assert_eq!(
+                set.subaction_template.kind_id,
+                toggle.subaction_template.kind_id
+            );
+            assert_eq!(set.subaction_template.config.get("active"), None);
+            assert_eq!(
+                toggle.subaction_template.config.get("active"),
+                Some(&Variant::Bool(false))
+            );
+        }
+
+        #[test]
+        fn marks_only_remove_all_items_destructive() {
+            let destructive: BTreeSet<String> = roster()
+                .into_iter()
+                .filter(|a| a.destructive)
+                .map(|a| a.label.code_or_text())
                 .collect();
-            let keys = action
-                .subaction_template
-                .config
-                .keys()
-                .chain(action.fields.iter().map(|f| &f.key));
-            for key in keys {
+
+            assert_eq!(
+                destructive,
+                BTreeSet::from([labels::REMOVE_ALL_ITEMS.to_string()])
+            );
+        }
+
+        #[test]
+        fn disables_every_action_when_disconnected() {
+            for action in roster() {
                 assert!(
-                    known.contains(key),
-                    "{}: key {key:?} is not read by {kind_id}",
-                    action.label.code_or_text(),
+                    !action.enabled,
+                    "{} must be disabled when disconnected",
+                    action.label.code_or_text()
                 );
             }
         }
-    }
 
-    #[test]
-    fn every_option_list_a_field_reads_is_declared_by_the_option_source() {
-        let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let declared: BTreeSet<String> = client
-            .option_lists()
-            .into_iter()
-            .map(|m| m.id.as_str().to_owned())
-            .collect();
-        for action in &client.actions() {
-            for (key, list, _) in option_list_fields(action) {
-                assert!(
-                    declared.contains(&list),
-                    "{}: field {key:?} reads undeclared list {list:?}",
-                    action.label.code_or_text(),
-                );
-            }
-        }
-    }
+        #[test]
+        fn shows_only_catalogued_codes() {
+            use crate::vocabulary::messages::VTUBE_MESSAGES;
+            use forge_platform_core::BuiltinContent;
+            use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
 
-    #[test]
-    fn only_the_irreversible_row_is_marked_destructive() {
-        let destructive: BTreeSet<String> = roster()
-            .into_iter()
-            .filter(|a| a.destructive)
-            .map(|a| a.label.code_or_text())
-            .collect();
+            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
 
-        assert_eq!(
-            destructive,
-            BTreeSet::from([labels::REMOVE_ALL_ITEMS.to_string()])
-        );
-    }
-
-    #[test]
-    fn all_actions_disabled_when_disconnected() {
-        for action in roster() {
-            assert!(
-                !action.enabled,
-                "{} must be disabled when disconnected",
-                action.label.code_or_text()
+            assert!(!emitted.is_empty());
+            assert_eq!(
+                uncatalogued(&emitted, &[VTUBE_MESSAGES, forge_types::COMMON_MESSAGES]),
+                Vec::<String>::new()
             );
         }
     }
 
-    #[test]
-    fn every_code_the_client_shows_is_catalogued_in_both_languages() {
-        use crate::vocabulary::messages::VTUBE_MESSAGES;
-        use forge_platform_core::BuiltinContent;
-        use forge_test_support::catalog_coverage::{emitted_codes, uncatalogued};
+    mod merged_config {
+        use super::*;
 
-        let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let emitted = emitted_codes(&serde_json::json!((client.actions(), client.sections())));
+        #[test]
+        fn passes_runner_validation_once_blank_fields_filled() {
+            let reg = registry();
+            for action in &roster() {
+                let runner = reg.get(&action.subaction_template.kind_id).unwrap();
+                let step = action.merge_config(&supplied_values(action));
+                let verdict = runner.validate_config(&step.config);
+                assert!(
+                    verdict.is_ok(),
+                    "{} merges a config its runner rejects: {verdict:?}",
+                    action.label.code_or_text(),
+                );
+            }
+        }
 
-        assert!(!emitted.is_empty());
-        assert_eq!(
-            uncatalogued(&emitted, &[VTUBE_MESSAGES, forge_types::COMMON_MESSAGES]),
-            Vec::<String>::new()
-        );
+        #[test]
+        fn rejects_blank_required_field_on_its_own_key() {
+            let reg = registry();
+            for action in &roster() {
+                let runner = reg.get(&action.subaction_template.kind_id).unwrap();
+                for field in action
+                    .fields
+                    .iter()
+                    .filter(|f| f.required && starts_blank(f))
+                {
+                    let mut values = supplied_values(action);
+                    values.remove(&field.key);
+                    let rejected = runner
+                        .validate_config(&action.merge_config(&values).config)
+                        .err()
+                        .and_then(|error| error.into_config_problem().field);
+                    assert_eq!(
+                        rejected.as_deref(),
+                        Some(field.key.as_str()),
+                        "{}: blank {:?} was not rejected",
+                        action.label.code_or_text(),
+                        field.key,
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn uses_only_keys_target_runner_reads() {
+            let reg = registry();
+            for action in &roster() {
+                let kind_id = &action.subaction_template.kind_id;
+                let runner = reg.get(kind_id).unwrap_or_else(|| {
+                    panic!(
+                        "{} targets unregistered {kind_id}",
+                        action.label.code_or_text()
+                    )
+                });
+                let known: BTreeSet<String> = runner
+                    .default_config()
+                    .into_keys()
+                    .chain(runner.config_fields().iter().map(|f| f.key().to_owned()))
+                    .collect();
+                let keys = action
+                    .subaction_template
+                    .config
+                    .keys()
+                    .chain(action.fields.iter().map(|f| &f.key));
+                for key in keys {
+                    assert!(
+                        known.contains(key),
+                        "{}: key {key:?} is not read by {kind_id}",
+                        action.label.code_or_text(),
+                    );
+                }
+            }
+        }
+    }
+
+    mod picker_fields {
+        use super::*;
+
+        #[test]
+        fn read_option_list_matching_runner_key() {
+            let expected = [
+                (labels::SET_EXPRESSION, "expression_file", EXPRESSION_LIST),
+                (
+                    labels::TOGGLE_EXPRESSION,
+                    "expression_file",
+                    EXPRESSION_LIST,
+                ),
+                (labels::TRIGGER_HOTKEY, "hotkey_id", HOTKEY_LIST),
+                (labels::PLAY_ANIMATION, "hotkey_id", HOTKEY_LIST),
+                (labels::THROW_ITEM, "file_name", ITEM_FILE_LIST),
+                (
+                    labels::PIN_ITEM_TO_MODEL,
+                    "item_instance_id",
+                    ITEM_INSTANCE_LIST,
+                ),
+                (labels::LOAD_ITEM, "file_name", ITEM_FILE_LIST),
+                (labels::LOAD_MODEL, "model_id", MODEL_LIST),
+            ];
+            let actual: BTreeMap<String, Vec<(String, String, bool)>> = roster()
+                .iter()
+                .map(|a| (a.label.code_or_text(), option_list_fields(a)))
+                .filter(|(_, fields)| !fields.is_empty())
+                .collect();
+            let expected: BTreeMap<String, Vec<(String, String, bool)>> = expected
+                .into_iter()
+                .map(|(label, key, list)| {
+                    (
+                        label.to_string(),
+                        vec![(key.to_owned(), list.to_owned(), true)],
+                    )
+                })
+                .collect();
+            assert_eq!(actual, expected);
+        }
+
+        #[test]
+        fn read_only_declared_option_lists() {
+            let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
+            let declared: BTreeSet<String> = client
+                .option_lists()
+                .into_iter()
+                .map(|m| m.id.as_str().to_owned())
+                .collect();
+            for action in &client.actions() {
+                for (key, list, _) in option_list_fields(action) {
+                    assert!(
+                        declared.contains(&list),
+                        "{}: field {key:?} reads undeclared list {list:?}",
+                        action.label.code_or_text(),
+                    );
+                }
+            }
+        }
     }
 }

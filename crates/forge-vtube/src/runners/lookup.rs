@@ -202,7 +202,7 @@ impl SubActionRunner for LookupRunner {
 mod tests {
     use super::*;
     use crate::runners::test_support::{MockSink, make_ctx};
-    use forge_types::SubActionOutcome;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn text(value: &str) -> Variant {
@@ -213,86 +213,62 @@ mod tests {
         Variant::Array(values.iter().map(|value| text(value)).collect())
     }
 
+    #[rstest]
+    #[case::current_model(
+        LookupKind::CurrentModel,
+        vec![
+            ("vtube.model.name", text("MyAvatar")),
+            ("vtube.model.id", text("model-abc")),
+            ("vtube.model.loaded", Variant::Bool(true)),
+        ]
+    )]
+    #[case::hotkeys(
+        LookupKind::Hotkeys,
+        vec![
+            ("vtube.hotkeys.names", texts(&["Wave", "Blush"])),
+            ("vtube.hotkeys.ids", texts(&["hk-1", "hk-2"])),
+            ("vtube.hotkeys.count", Variant::Int(2)),
+        ]
+    )]
+    #[case::expressions(
+        LookupKind::Expressions,
+        vec![
+            ("vtube.expressions.names", texts(&["Smile.exp3.json", "Angry.exp3.json"])),
+            (
+                "vtube.expressions.active",
+                Variant::Array(vec![Variant::Bool(true), Variant::Bool(false)]),
+            ),
+            ("vtube.expressions.count", Variant::Int(2)),
+        ]
+    )]
+    #[case::parameters(
+        LookupKind::Parameters,
+        vec![
+            ("vtube.parameters.names", texts(&["FaceAngleX", "MouthOpen"])),
+            ("vtube.parameters.count", Variant::Int(2)),
+        ]
+    )]
+    #[case::items(
+        LookupKind::Items,
+        vec![
+            ("vtube.items.instance_ids", texts(&["inst-1"])),
+            ("vtube.items.file_names", texts(&["crown.png"])),
+            ("vtube.items.count", Variant::Int(1)),
+        ]
+    )]
     #[tokio::test]
-    async fn execute_publishes_each_kinds_fields_into_the_arg_stack() {
-        let cases: [(LookupKind, Vec<(&str, Variant)>); 5] = [
-            (
-                LookupKind::CurrentModel,
-                vec![
-                    ("vtube.model.name", text("MyAvatar")),
-                    ("vtube.model.id", text("model-abc")),
-                    ("vtube.model.loaded", Variant::Bool(true)),
-                ],
-            ),
-            (
-                LookupKind::Hotkeys,
-                vec![
-                    ("vtube.hotkeys.names", texts(&["Wave", "Blush"])),
-                    ("vtube.hotkeys.ids", texts(&["hk-1", "hk-2"])),
-                    ("vtube.hotkeys.count", Variant::Int(2)),
-                ],
-            ),
-            (
-                LookupKind::Expressions,
-                vec![
-                    (
-                        "vtube.expressions.names",
-                        texts(&["Smile.exp3.json", "Angry.exp3.json"]),
-                    ),
-                    (
-                        "vtube.expressions.active",
-                        Variant::Array(vec![Variant::Bool(true), Variant::Bool(false)]),
-                    ),
-                    ("vtube.expressions.count", Variant::Int(2)),
-                ],
-            ),
-            (
-                LookupKind::Parameters,
-                vec![
-                    (
-                        "vtube.parameters.names",
-                        texts(&["FaceAngleX", "MouthOpen"]),
-                    ),
-                    ("vtube.parameters.count", Variant::Int(2)),
-                ],
-            ),
-            (
-                LookupKind::Items,
-                vec![
-                    ("vtube.items.instance_ids", texts(&["inst-1"])),
-                    ("vtube.items.file_names", texts(&["crown.png"])),
-                    ("vtube.items.count", Variant::Int(1)),
-                ],
-            ),
-        ];
+    async fn publishes_fields_into_arg_stack(
+        #[case] kind: LookupKind,
+        #[case] expected: Vec<(&str, Variant)>,
+    ) {
+        let runner = LookupRunner::new(kind, Arc::new(MockSink::new()));
+        let stack = ArgStack::new();
 
-        for (kind, expected) in cases {
-            let runner = LookupRunner::new(kind, Arc::new(MockSink::new()));
-            let stack = ArgStack::new();
-            let ctx = make_ctx(&stack);
-            let (tel, extra) = runner.execute(&BTreeMap::new(), &ctx).await;
+        let (_, extra) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
 
-            assert_eq!(tel.outcome, SubActionOutcome::Success, "{kind:?}");
-            let out = extra.expect("success must surface an arg stack");
-            for (name, value) in expected {
-                assert_eq!(out.get(name), Some(&value), "{kind:?} {name}");
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn execute_on_sink_error_fails_with_no_arg_stack() {
-        for kind in LookupKind::ALL {
-            let runner = LookupRunner::new(kind, Arc::new(MockSink::failing()));
-            let stack = ArgStack::new();
-            let ctx = make_ctx(&stack);
-            let (tel, extra) = runner.execute(&BTreeMap::new(), &ctx).await;
-
-            assert!(
-                matches!(tel.outcome, SubActionOutcome::Failed(_)),
-                "{kind:?}"
-            );
-            assert!(extra.is_none(), "{kind:?}");
+        let out = extra.expect("success must surface an arg stack");
+        for (name, value) in expected {
+            assert_eq!(out.get(name), Some(&value), "{name}");
         }
     }
 }

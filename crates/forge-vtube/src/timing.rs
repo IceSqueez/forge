@@ -47,66 +47,25 @@ impl VTubeTiming {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn the_default_timing_keeps_each_production_constant_in_its_own_field() {
-        let timing = VTubeTiming::default();
+    mod unresponsive_threshold {
+        use super::*;
 
-        for (label, actual, expected) in [
-            (
-                "reconnect base",
-                timing.reconnect_base_delay,
-                RECONNECT_BASE_DELAY,
-            ),
-            (
-                "reconnect max",
-                timing.reconnect_max_delay,
-                RECONNECT_MAX_DELAY,
-            ),
-            ("connect", timing.connect_timeout, CONNECT_TIMEOUT),
-            ("probe", timing.probe_timeout, PROBE_TIMEOUT),
-            ("request", timing.request_timeout, REQUEST_TIMEOUT),
-            (
-                "request sweep",
-                timing.request_sweep_interval,
-                REQUEST_SWEEP_INTERVAL,
-            ),
-            (
-                "handshake reply",
-                timing.handshake_reply_timeout,
-                HANDSHAKE_REPLY_TIMEOUT,
-            ),
-            (
-                "token approval",
-                timing.token_approval_timeout,
-                TOKEN_APPROVAL_TIMEOUT,
-            ),
-            (
-                "expression poll interval",
-                timing.expression_poll_interval,
-                EXPRESSION_POLL_INTERVAL,
-            ),
-            (
-                "expression poll timeout",
-                timing.expression_poll_timeout,
-                EXPRESSION_POLL_TIMEOUT,
-            ),
-        ] {
-            assert_eq!(actual, expected, "{label}");
-        }
-    }
-
-    #[test]
-    fn the_unresponsive_threshold_adds_one_sweep_and_saturates() {
-        for (request_timeout, sweep, expected) in [
-            (
-                Duration::from_millis(100),
-                Duration::from_millis(7),
-                Duration::from_millis(107),
-            ),
-            (Duration::MAX, Duration::from_secs(1), Duration::MAX),
-        ] {
+        #[rstest]
+        #[case::adds_one_sweep(
+            Duration::from_millis(100),
+            Duration::from_millis(7),
+            Duration::from_millis(107)
+        )]
+        #[case::saturates_at_max(Duration::MAX, Duration::from_secs(1), Duration::MAX)]
+        fn is_request_timeout_plus_sweep(
+            #[case] request_timeout: Duration,
+            #[case] sweep: Duration,
+            #[case] expected: Duration,
+        ) {
             let timing = VTubeTiming {
                 request_timeout,
                 request_sweep_interval: sweep,

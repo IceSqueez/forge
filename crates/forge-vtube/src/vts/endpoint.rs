@@ -41,28 +41,29 @@ pub(crate) fn split_endpoint(endpoint: &str) -> (String, u16) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn split_endpoint_recovers_the_host_and_port_that_get_persisted() {
-        for (endpoint, expected) in [
-            ("ws://127.0.0.1:8001/", ("127.0.0.1", 8001)),
-            ("wss://vts.local:9123", ("vts.local", 9123)),
-            ("ws://vts.local/", ("vts.local", 8001)),
-            ("ws://[::1]:8001/", ("[::1]", 8001)),
-            ("ws://vts.local:65535/", ("vts.local", 65535)),
-            ("vts.local:9000?x=1", ("vts.local", 9000)),
-        ] {
-            let (host, port) = split_endpoint(endpoint);
+    mod split_endpoint {
+        use rstest::rstest;
 
-            assert_eq!((host.as_str(), port), expected, "endpoint {endpoint}");
+        use super::*;
+
+        #[rstest]
+        #[case::loopback("ws://127.0.0.1:8001/", "127.0.0.1", 8001)]
+        #[case::secure_without_path("wss://vts.local:9123", "vts.local", 9123)]
+        #[case::default_port("ws://vts.local/", "vts.local", 8001)]
+        #[case::ipv6("ws://[::1]:8001/", "[::1]", 8001)]
+        #[case::max_port("ws://vts.local:65535/", "vts.local", 65535)]
+        #[case::query_without_scheme("vts.local:9000?x=1", "vts.local", 9000)]
+        fn recovers_host_port(#[case] endpoint: &str, #[case] host: &str, #[case] port: u16) {
+            assert_eq!(split_endpoint(endpoint), (host.to_owned(), port));
         }
-    }
 
-    #[test]
-    fn a_split_endpoint_rebuilds_into_the_same_url() {
-        let url = endpoint_url("vts.local", 9123);
+        #[test]
+        fn round_trips_through_endpoint_url() {
+            let url = endpoint_url("vts.local", 9123);
 
-        let (host, port) = split_endpoint(&url);
+            let (host, port) = split_endpoint(&url);
 
-        assert_eq!(endpoint_url(&host, port), url);
+            assert_eq!(endpoint_url(&host, port), url);
+        }
     }
 }

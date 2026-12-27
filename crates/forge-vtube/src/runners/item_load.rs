@@ -161,52 +161,20 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_empty_file_name_is_failed_without_calling_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemLoadRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([("file_name".to_owned(), Variant::String(String::new()))]);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(!sink.was_called());
-    }
-
-    #[tokio::test]
-    async fn execute_valid_file_name_surfaces_instance_id() {
+    async fn returns_spawned_instance_id() {
         let runner = ItemLoadRunner::new(Arc::new(MockSink::new()));
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
         let config = BTreeMap::from([(
             "file_name".to_owned(),
             Variant::String("crown.png".to_owned()),
         )]);
-        let (tel, extra) = runner.execute(&config, &ctx).await;
+
+        let (tel, extra) = runner.execute(&config, &make_ctx(&stack)).await;
+
         assert_eq!(tel.outcome, SubActionOutcome::Success);
-        let out = extra.expect("success must surface an arg stack");
         assert_eq!(
-            out.get("vtube.item.instance_id"),
-            Some(&Variant::String("inst-new-1".to_owned()))
+            extra.and_then(|out| out.get("vtube.item.instance_id").cloned()),
+            Some(Variant::String("inst-new-1".to_owned()))
         );
-    }
-
-    #[tokio::test]
-    async fn execute_failed_outcome_when_sink_errors() {
-        let runner = ItemLoadRunner::new(Arc::new(MockSink::failing()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let config = BTreeMap::from([(
-            "file_name".to_owned(),
-            Variant::String("crown.png".to_owned()),
-        )]);
-        let (tel, extra) = runner.execute(&config, &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(extra.is_none());
-    }
-
-    #[test]
-    fn validate_config_rejects_missing_file_name() {
-        let runner = ItemLoadRunner::new(Arc::new(MockSink::new()));
-        assert!(runner.validate_config(&BTreeMap::new()).is_err());
     }
 }

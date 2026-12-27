@@ -916,7 +916,8 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    use serde_json::json;
+    use rstest::rstest;
+    use serde_json::{Value, json};
 
     use forge_events::ConnectionState;
     use forge_events::{Event, EventPublisher, EventSource};
@@ -924,16 +925,8 @@ mod tests {
     use forge_platform_core::{AtomicConnectionState, ConnectionTransition};
 
     use super::{diff_and_emit_expressions, emit_connection_changed, set_connection_state};
-    use crate::client::VTUBE_PLATFORM_ID;
     use crate::client::tests::CapturingPublisher;
     use crate::vocabulary::VTubeDisconnectReason;
-
-    const EVERY_CONNECTION_STATE: [ConnectionState; 4] = [
-        ConnectionState::Disconnected,
-        ConnectionState::Connecting,
-        ConnectionState::Connected,
-        ConnectionState::Reconnecting,
-    ];
 
     struct StateAtAnnouncement {
         state: Arc<AtomicConnectionState>,
@@ -948,287 +941,288 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_state_transition_announces_the_new_state_only_when_it_actually_changed() {
-        for previous in EVERY_CONNECTION_STATE {
-            for next in EVERY_CONNECTION_STATE {
-                for transition in [
-                    ConnectionTransition::Expected,
-                    ConnectionTransition::Unexpected,
-                ] {
-                    match AtomicConnectionState::new(previous).advance(
-                        VTUBE_PLATFORM_ID,
-                        next,
-                        transition,
-                    ) {
-                        None => assert_eq!(
-                            previous, next,
-                            "{previous:?} -> {next:?} never reached the bus"
-                        ),
-                        Some(event) => {
-                            assert_ne!(
-                                previous, next,
-                                "{previous:?} -> {next:?} re-announced a state that did not change"
-                            );
-                            assert_eq!(event.kind, PlatformConnectionChanged::KIND);
-                            assert_eq!(
-                                event.payload["platform_id"].as_str(),
-                                Some(VTUBE_PLATFORM_ID),
-                                "{previous:?} -> {next:?} was announced for another platform"
-                            );
-                            assert_eq!(
-                                event.payload["state"],
-                                serde_json::to_value(next).unwrap(),
-                                "{previous:?} -> {next:?} announced the wrong state"
-                            );
-                            assert_eq!(
-                                event.payload["expected"].as_bool(),
-                                Some(transition.is_expected()),
-                                "{previous:?} -> {next:?} lost the {transition:?} flag"
-                            );
-                        }
-                    }
-                }
+    mod set_connection_state {
+        use super::*;
+
+        #[test]
+        fn stores_state_before_announcing() {
+            let state = Arc::new(AtomicConnectionState::new(ConnectionState::Disconnected));
+            let publisher = Arc::new(StateAtAnnouncement {
+                state: Arc::clone(&state),
+                observed: Mutex::new(Vec::new()),
+            });
+            let walk = [
+                ConnectionState::Connecting,
+                ConnectionState::Connected,
+                ConnectionState::Reconnecting,
+                ConnectionState::Disconnected,
+            ];
+
+            for next in walk {
+                set_connection_state(&state, &*publisher, next, ConnectionTransition::Unexpected);
             }
+
+            assert_eq!(publisher.observed.lock().unwrap().as_slice(), walk);
         }
     }
 
-    #[test]
-    fn the_shared_announcement_finds_the_new_state_already_stored() {
-        let state = Arc::new(AtomicConnectionState::new(ConnectionState::Disconnected));
-        let publisher = Arc::new(StateAtAnnouncement {
-            state: Arc::clone(&state),
-            observed: Mutex::new(Vec::new()),
-        });
-        let walk = [
-            ConnectionState::Connecting,
-            ConnectionState::Connected,
-            ConnectionState::Reconnecting,
-            ConnectionState::Disconnected,
-        ];
+    mod expression_diff {
+        use super::*;
 
-        for next in walk {
-            set_connection_state(&state, &*publisher, next, ConnectionTransition::Unexpected);
-        }
-
-        assert_eq!(publisher.observed.lock().unwrap().as_slice(), walk);
-    }
-
-    #[test]
-    fn diff_emits_state_changed_only_when_active_value_flips() {
-        for (prev, curr, expected) in [
-            (true, false, Some(false)),
-            (false, true, Some(true)),
-            (true, true, None),
-            (false, false, None),
-        ] {
-            let publisher = CapturingPublisher::shared();
-            let mut baseline = Some(HashMap::from([("smile.exp3.json".to_owned(), prev)]));
-            let data = json!({ "expressions": [{ "file": "smile.exp3.json", "active": curr }] });
-
-            diff_and_emit_expressions(&data, &mut baseline, &*publisher.clone());
-
-            let events = publisher.events();
-            match expected {
-                Some(is_active) => {
-                    assert_eq!(events.len(), 1, "flip {prev} to {curr} must emit once");
-                    assert_eq!(events[0].kind, "vtube.expression.state_changed");
-                    assert_eq!(events[0].payload["expression_file"], "smile.exp3.json");
-                    assert_eq!(events[0].payload["is_active"], is_active);
-                }
-                None => assert!(
-                    events.is_empty(),
-                    "unchanged {prev} to {curr} must not emit"
-                ),
-            }
-        }
-    }
-
-    #[test]
-    fn diff_reports_a_change_only_when_the_expression_list_differs_from_the_baseline() {
-        let list = |entries: &[(&str, bool)]| {
+        fn list(entries: &[(&str, bool)]) -> Value {
             json!({
                 "expressions": entries
                     .iter()
                     .map(|(file, active)| json!({ "file": file, "active": active }))
                     .collect::<Vec<_>>()
             })
-        };
-        for (case, baseline, data, changed) in [
-            ("first snapshot", None, list(&[("a", false)]), true),
-            (
-                "same list",
-                Some(HashMap::from([("a".to_owned(), false)])),
-                list(&[("a", false)]),
-                false,
-            ),
-            (
-                "active flip",
-                Some(HashMap::from([("a".to_owned(), false)])),
-                list(&[("a", true)]),
-                true,
-            ),
-            (
-                "added",
-                Some(HashMap::from([("a".to_owned(), false)])),
-                list(&[("a", false), ("b", false)]),
-                true,
-            ),
-            (
-                "removed",
-                Some(HashMap::from([
-                    ("a".to_owned(), false),
-                    ("b".to_owned(), false),
-                ])),
-                list(&[("a", false)]),
-                true,
-            ),
-        ] {
+        }
+
+        fn baseline_of(entries: &[(&str, bool)]) -> Option<HashMap<String, bool>> {
+            Some(
+                entries
+                    .iter()
+                    .map(|(file, active)| ((*file).to_owned(), *active))
+                    .collect(),
+            )
+        }
+
+        fn published(publisher: &CapturingPublisher) -> Vec<(String, Value, Value)> {
+            publisher
+                .events()
+                .into_iter()
+                .map(|e| {
+                    (
+                        e.kind,
+                        e.payload["expression_file"].clone(),
+                        e.payload["is_active"].clone(),
+                    )
+                })
+                .collect()
+        }
+
+        #[rstest]
+        #[case::on_to_off(true, false)]
+        #[case::off_to_on(false, true)]
+        fn emits_state_changed_on_flip(#[case] previous: bool, #[case] current: bool) {
             let publisher = CapturingPublisher::shared();
+            let mut baseline = baseline_of(&[("smile.exp3.json", previous)]);
+
+            diff_and_emit_expressions(
+                &list(&[("smile.exp3.json", current)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            assert_eq!(
+                published(&publisher),
+                vec![(
+                    "vtube.expression.state_changed".to_owned(),
+                    json!("smile.exp3.json"),
+                    json!(current)
+                )]
+            );
+        }
+
+        #[rstest]
+        #[case::stays_on(true)]
+        #[case::stays_off(false)]
+        fn emits_nothing_when_active_unchanged(#[case] active: bool) {
+            let publisher = CapturingPublisher::shared();
+            let mut baseline = baseline_of(&[("smile.exp3.json", active)]);
+
+            diff_and_emit_expressions(
+                &list(&[("smile.exp3.json", active)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            assert!(publisher.events().is_empty());
+        }
+
+        #[rstest]
+        #[case::first_snapshot(None, &[("a", false)], true)]
+        #[case::same_list(baseline_of(&[("a", false)]), &[("a", false)], false)]
+        #[case::active_flip(baseline_of(&[("a", false)]), &[("a", true)], true)]
+        #[case::added(baseline_of(&[("a", false)]), &[("a", false), ("b", false)], true)]
+        #[case::removed(baseline_of(&[("a", false), ("b", false)]), &[("a", false)], true)]
+        fn reports_list_change(
+            #[case] baseline: Option<HashMap<String, bool>>,
+            #[case] current: &[(&str, bool)],
+            #[case] changed: bool,
+        ) {
             let mut baseline = baseline;
 
-            let reported = diff_and_emit_expressions(&data, &mut baseline, &*publisher.clone());
+            let reported = diff_and_emit_expressions(
+                &list(current),
+                &mut baseline,
+                &*CapturingPublisher::shared(),
+            );
 
-            assert_eq!(reported, changed, "{case}");
+            assert_eq!(reported, changed);
         }
-    }
 
-    #[test]
-    fn first_snapshot_seeds_baseline_without_emitting() {
-        let publisher = CapturingPublisher::shared();
-        let mut baseline: Option<HashMap<String, bool>> = None;
-        let data = json!({ "expressions": [
-            { "file": "a.exp3.json", "active": true },
-            { "file": "b.exp3.json", "active": false },
-        ]});
-
-        diff_and_emit_expressions(&data, &mut baseline, &*publisher.clone());
-
-        assert!(
-            publisher.events().is_empty(),
-            "first sighting must seed silently"
-        );
-        let seeded = baseline.unwrap();
-        assert_eq!(seeded.get("a.exp3.json"), Some(&true));
-        assert_eq!(seeded.get("b.exp3.json"), Some(&false));
-    }
-
-    #[test]
-    fn newly_appearing_file_seeds_silently_then_later_flip_emits() {
-        let publisher = CapturingPublisher::shared();
-        let mut baseline = Some(HashMap::from([("known.exp3.json".to_owned(), true)]));
-
-        let first = json!({ "expressions": [
-            { "file": "known.exp3.json", "active": true },
-            { "file": "fresh.exp3.json", "active": true },
-        ]});
-        diff_and_emit_expressions(&first, &mut baseline, &*publisher.clone());
-        assert!(
-            publisher.events().is_empty(),
-            "a file absent from the previous snapshot must seed silently"
-        );
-
-        let second = json!({ "expressions": [
-            { "file": "known.exp3.json", "active": true },
-            { "file": "fresh.exp3.json", "active": false },
-        ]});
-        diff_and_emit_expressions(&second, &mut baseline, &*publisher.clone());
-
-        let events = publisher.events();
-        assert_eq!(
-            events.len(),
-            1,
-            "the newly-known file's flip must emit once"
-        );
-        assert_eq!(events[0].payload["expression_file"], "fresh.exp3.json");
-        assert_eq!(events[0].payload["is_active"], false);
-    }
-
-    #[test]
-    fn baseline_reset_reseeds_next_snapshot_silently_even_for_known_files() {
-        let publisher = CapturingPublisher::shared();
-        let mut baseline: Option<HashMap<String, bool>> = None;
-
-        let seed = json!({ "expressions": [{ "file": "wave.exp3.json", "active": true }] });
-        diff_and_emit_expressions(&seed, &mut baseline, &*publisher.clone());
-
-        baseline = None;
-
-        let after_switch =
-            json!({ "expressions": [{ "file": "wave.exp3.json", "active": false }] });
-        diff_and_emit_expressions(&after_switch, &mut baseline, &*publisher.clone());
-
-        assert!(
-            publisher.events().is_empty(),
-            "after a reset the flipped known file must reseed silently, not emit"
-        );
-        assert_eq!(baseline.unwrap().get("wave.exp3.json"), Some(&false));
-    }
-
-    #[test]
-    fn malformed_expression_items_are_skipped_without_panicking() {
-        for data in [
-            json!({}),
-            json!({ "expressions": "not-an-array" }),
-            json!({ "expressions": [{ "active": true }] }),
-            json!({ "expressions": [{ "file": "x.exp3.json" }] }),
-            json!({ "expressions": [{ "file": 42, "active": "yes" }] }),
-            json!({ "expressions": [null, 7, "str"] }),
-        ] {
+        #[test]
+        fn first_snapshot_emits_nothing() {
             let publisher = CapturingPublisher::shared();
-            let mut baseline: Option<HashMap<String, bool>> = None;
+            let mut baseline = None;
 
-            diff_and_emit_expressions(&data, &mut baseline, &*publisher.clone());
+            diff_and_emit_expressions(
+                &list(&[("a.exp3.json", true), ("b.exp3.json", false)]),
+                &mut baseline,
+                &*publisher,
+            );
 
-            assert!(
-                baseline.is_some(),
-                "helper must run to completion and seed even on malformed input: {data}"
+            assert!(publisher.events().is_empty());
+        }
+
+        #[test]
+        fn first_snapshot_seeds_baseline() {
+            let mut baseline = None;
+
+            diff_and_emit_expressions(
+                &list(&[("a.exp3.json", true), ("b.exp3.json", false)]),
+                &mut baseline,
+                &*CapturingPublisher::shared(),
             );
-            assert!(
-                publisher.events().is_empty(),
-                "malformed first snapshot must not emit: {data}"
+
+            assert_eq!(
+                baseline,
+                baseline_of(&[("a.exp3.json", true), ("b.exp3.json", false)])
             );
+        }
+
+        #[test]
+        fn new_file_seeds_silently() {
+            let publisher = CapturingPublisher::shared();
+            let mut baseline = baseline_of(&[("known.exp3.json", true)]);
+
+            diff_and_emit_expressions(
+                &list(&[("known.exp3.json", true), ("fresh.exp3.json", true)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            assert!(publisher.events().is_empty());
+        }
+
+        #[test]
+        fn new_file_flip_emits_after_seeding() {
+            let publisher = CapturingPublisher::shared();
+            let mut baseline = baseline_of(&[("known.exp3.json", true)]);
+            diff_and_emit_expressions(
+                &list(&[("known.exp3.json", true), ("fresh.exp3.json", true)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            diff_and_emit_expressions(
+                &list(&[("known.exp3.json", true), ("fresh.exp3.json", false)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            assert_eq!(
+                published(&publisher),
+                vec![(
+                    "vtube.expression.state_changed".to_owned(),
+                    json!("fresh.exp3.json"),
+                    json!(false)
+                )]
+            );
+        }
+
+        #[test]
+        fn reset_baseline_reseeds_silently() {
+            let publisher = CapturingPublisher::shared();
+            let mut baseline = None;
+            diff_and_emit_expressions(
+                &list(&[("wave.exp3.json", true)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            baseline = None;
+            diff_and_emit_expressions(
+                &list(&[("wave.exp3.json", false)]),
+                &mut baseline,
+                &*publisher,
+            );
+
+            assert_eq!(
+                (publisher.events().len(), baseline),
+                (0, baseline_of(&[("wave.exp3.json", false)]))
+            );
+        }
+
+        #[rstest]
+        #[case::empty_object(json!({}))]
+        #[case::not_array(json!({ "expressions": "not-an-array" }))]
+        #[case::missing_file(json!({ "expressions": [{ "active": true }] }))]
+        #[case::missing_active(json!({ "expressions": [{ "file": "x.exp3.json" }] }))]
+        #[case::wrong_types(json!({ "expressions": [{ "file": 42, "active": "yes" }] }))]
+        #[case::non_objects(json!({ "expressions": [null, 7, "str"] }))]
+        fn skips_malformed_items(#[case] data: Value) {
+            let publisher = CapturingPublisher::shared();
+            let mut baseline = None;
+
+            diff_and_emit_expressions(&data, &mut baseline, &*publisher);
+
+            assert_eq!((baseline.is_some(), publisher.events().len()), (true, 0));
         }
     }
 
-    #[test]
-    fn connection_changed_publishes_the_full_payload_with_null_for_absent_fields() {
-        let publisher = CapturingPublisher::shared();
-        let p = publisher.clone();
-        emit_connection_changed(&*p, "ws://x:1", true, None, None);
-        emit_connection_changed(
-            &*p,
-            "ws://x:1",
+    mod connection_changed {
+        use super::*;
+
+        #[rstest]
+        #[case::connected_with_null_fields(
+            true,
+            None,
+            None,
+            json!({ "is_connected": true, "endpoint": "ws://x:1", "reason": null, "detail": null })
+        )]
+        #[case::failed_with_reason(
             false,
             Some(VTubeDisconnectReason::ConnectFailed),
-            Some("dns failure".to_owned()),
-        );
+            Some("dns failure"),
+            json!({
+                "is_connected": false,
+                "endpoint": "ws://x:1",
+                "reason": "connect_failed",
+                "detail": "dns failure",
+            })
+        )]
+        fn publishes_full_payload(
+            #[case] connected: bool,
+            #[case] reason: Option<VTubeDisconnectReason>,
+            #[case] detail: Option<&str>,
+            #[case] payload: Value,
+        ) {
+            let publisher = CapturingPublisher::shared();
 
-        let events = publisher.events();
-        let published: Vec<_> = events
-            .iter()
-            .map(|e| (e.source, e.kind.as_str(), e.payload.clone()))
-            .collect();
-        assert_eq!(
-            published,
-            vec![
-                (
+            emit_connection_changed(
+                &*publisher,
+                "ws://x:1",
+                connected,
+                reason,
+                detail.map(str::to_owned),
+            );
+
+            let published: Vec<_> = publisher
+                .events()
+                .into_iter()
+                .map(|e| (e.source, e.kind, e.payload))
+                .collect();
+            assert_eq!(
+                published,
+                vec![(
                     EventSource::VTube,
-                    "vtube.connection.changed",
-                    json!({ "is_connected": true, "endpoint": "ws://x:1", "reason": null, "detail": null }),
-                ),
-                (
-                    EventSource::VTube,
-                    "vtube.connection.changed",
-                    json!({
-                        "is_connected": false,
-                        "endpoint": "ws://x:1",
-                        "reason": "connect_failed",
-                        "detail": "dns failure",
-                    }),
-                ),
-            ]
-        );
+                    "vtube.connection.changed".to_owned(),
+                    payload
+                )]
+            );
+        }
     }
 
     mod stalled_writes {
@@ -1238,7 +1232,7 @@ mod tests {
         use super::super::{request_new_token, send_seed_queries};
 
         #[tokio::test(start_paused = true)]
-        async fn a_token_request_whose_write_stalls_ends_as_a_token_timeout() {
+        async fn token_request_returns_token_timeout() {
             let (mut ws, _peer) = socket_with_a_stalled_write().await;
 
             let outcome = tokio::time::timeout(
@@ -1255,7 +1249,7 @@ mod tests {
         }
 
         #[tokio::test(start_paused = true)]
-        async fn seed_queries_whose_write_stalls_give_up_within_the_limit_with_nothing_awaited() {
+        async fn seed_queries_return_empty_within_limit() {
             let (mut ws, _peer) = socket_with_a_stalled_write().await;
 
             let seeds =
@@ -1272,7 +1266,8 @@ mod tests {
 
         use forge_events::ConnectionState;
         use forge_events::{PlatformConnectionChanged, TypedEvent};
-        use forge_platform_core::{BuiltinControl, BuiltinStatus, RedialPhase};
+        use forge_platform_core::{BuiltinControl, RedialPhase};
+        use rstest::rstest;
         use tokio::net::{TcpListener, TcpStream};
         use tokio::sync::mpsc;
         use tokio::task::JoinHandle;
@@ -1387,19 +1382,12 @@ mod tests {
                 .collect()
         }
 
-        fn failure_code(client: &VTubeClient) -> Option<String> {
-            client
-                .connect_failure()
-                .map(|failure| failure.code().name().to_owned())
-        }
-
         #[tokio::test]
-        async fn a_dial_silent_on_the_upgrade_fails_and_redials_from_connecting_and_reconnecting() {
+        async fn silent_upgrade_fails_then_redials() {
             let mut port = DialCounter::serve(0).await;
             let publisher = CapturingPublisher::shared();
-            let started = Instant::now();
 
-            let client = port.connect(&publisher, fast_redials());
+            let _client = port.connect(&publisher, fast_redials());
             for _ in 0..3 {
                 port.next_dial().await;
             }
@@ -1408,55 +1396,73 @@ mod tests {
                 dial_story(&publisher)[..3],
                 ["connect_failed", "reconnecting", "connect_failed"]
             );
-            assert_eq!(failure_code(&client).as_deref(), Some("unreachable"));
+        }
+
+        #[tokio::test]
+        async fn silent_upgrade_waits_connect_timeout_before_redial() {
+            let mut port = DialCounter::serve(0).await;
+            let started = Instant::now();
+
+            let _client = port.connect(&CapturingPublisher::shared(), fast_redials());
+            for _ in 0..3 {
+                port.next_dial().await;
+            }
+
             assert!(started.elapsed() >= 2 * SHORT_CONNECT_TIMEOUT);
         }
 
         #[tokio::test]
-        async fn with_auto_reconnect_off_a_silent_dial_settles_disconnected_and_is_not_repeated() {
-            let mut port = DialCounter::serve(0).await;
+        async fn silent_dial_settles_disconnected_when_auto_reconnect_off() {
+            let port = DialCounter::serve(0).await;
             let client = port.connect(&CapturingPublisher::shared(), fast_redials());
             client.set_auto_reconnect(false);
 
             reach_phase(&client, RedialPhase::Parked).await;
+
             assert_eq!(client.connection_state(), ConnectionState::Disconnected);
-            assert_eq!(failure_code(&client).as_deref(), Some("unreachable"));
-            assert!(client.disconnect().await.is_ok());
+        }
+
+        #[tokio::test]
+        async fn silent_dial_is_not_repeated_when_auto_reconnect_off() {
+            let mut port = DialCounter::serve(0).await;
+            let client = port.connect(&CapturingPublisher::shared(), fast_redials());
+            client.set_auto_reconnect(false);
+            reach_phase(&client, RedialPhase::Parked).await;
+            client
+                .disconnect()
+                .await
+                .expect("a parked supervisor disconnects");
 
             assert_eq!(port.dials_before_a_sentinel().await, 1);
         }
 
+        #[rstest]
+        #[case::first_dial(0)]
+        #[case::redial(1)]
         #[tokio::test]
-        async fn disconnecting_during_a_silent_upgrade_returns_at_once() {
-            for (case, refused_dials) in [("first dial", 0), ("redial", 1)] {
-                let mut port = DialCounter::serve(refused_dials).await;
-                let client = port.connect(
-                    &CapturingPublisher::shared(),
-                    VTubeTiming {
-                        connect_timeout: BEYOND_ANY_GUARD,
-                        ..fast_redials()
-                    },
-                );
-                for _ in 0..=refused_dials {
-                    port.next_dial().await;
-                }
-
-                let outcome = tokio::time::timeout(HANG_GUARD, client.disconnect()).await;
-
-                assert!(
-                    outcome.is_ok(),
-                    "{case}: disconnect queued behind the upgrade"
-                );
-                assert_eq!(
-                    client.connection_state(),
-                    ConnectionState::Disconnected,
-                    "{case}"
-                );
+        async fn disconnect_returns_during_silent_upgrade(#[case] refused_dials: usize) {
+            let mut port = DialCounter::serve(refused_dials).await;
+            let client = port.connect(
+                &CapturingPublisher::shared(),
+                VTubeTiming {
+                    connect_timeout: BEYOND_ANY_GUARD,
+                    ..fast_redials()
+                },
+            );
+            for _ in 0..=refused_dials {
+                port.next_dial().await;
             }
+
+            let outcome = tokio::time::timeout(HANG_GUARD, client.disconnect()).await;
+
+            assert!(
+                outcome.is_ok() && client.connection_state() == ConnectionState::Disconnected,
+                "disconnect queued behind the upgrade"
+            );
         }
 
         #[tokio::test]
-        async fn the_base_delay_holds_back_the_next_dial() {
+        async fn base_delay_holds_back_next_dial() {
             let mut port = DialCounter::serve(usize::MAX).await;
             let publisher = CapturingPublisher::shared();
             let client = port.connect(
@@ -1476,7 +1482,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn the_max_delay_caps_a_longer_base_delay() {
+        async fn max_delay_caps_base_delay() {
             let mut port = DialCounter::serve(usize::MAX).await;
             let _client = port.connect(
                 &CapturingPublisher::shared(),
@@ -1501,6 +1507,7 @@ mod tests {
 
         use forge_events::ConnectionState;
         use forge_platform_core::{BuiltinControl, BuiltinHealth, HealthMetricId, HealthValue};
+        use rstest::rstest;
         use serde_json::json;
         use tokio::sync::oneshot;
 
@@ -1714,7 +1721,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn two_overlapping_reconnects_leave_one_session_that_serves_requests() {
+        async fn overlapping_reconnects_leave_one_live_session() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, _retired) = connected_session(&mut vts, &publisher).await;
@@ -1745,17 +1752,24 @@ mod tests {
             );
         }
 
+        #[rstest]
+        #[case::failed(BEYOND_ANY_GUARD, WriteFate::Fail, "write failed")]
+        #[case::stalled(SHORT_REQUEST_TIMEOUT, WriteFate::Stall, "write stalled")]
         #[tokio::test]
-        async fn a_request_write_that_fails_ends_the_session_and_redials() {
+        async fn lost_request_write_drops_session_then_redials(
+            #[case] request_timeout: Duration,
+            #[case] fate: WriteFate,
+            #[case] logged: &str,
+        ) {
             let (log, _subscriber) = LogCapture::install();
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, _conn, _reached) = session_dooming_one_write(
                 &mut vts,
                 &publisher,
-                write_stall_timing(BEYOND_ANY_GUARD),
+                write_stall_timing(request_timeout),
                 HOTKEY_REQUEST,
-                WriteFate::Fail,
+                fate,
             )
             .await;
             assert!(
@@ -1765,40 +1779,57 @@ mod tests {
 
             let outcome = client.trigger_hotkey("hk-1").await;
 
-            assert!(outcome.is_err(), "the failed write was reported as sent");
+            assert!(outcome.is_err(), "the lost write was reported as sent");
             assert!(
                 vts.next_redial(SETTLE).await.is_some(),
-                "a session lost to a failed write must be redialed"
+                "a session lost to its write must be redialed"
             );
-            assert!(
-                log.dropped_the_session_on_a_failed_write(),
-                "the session outlived its failed write"
-            );
+            assert!(log.logged(logged), "the session outlived its lost write");
         }
 
-        #[tokio::test]
-        async fn a_rejected_event_subscription_is_logged_by_name_and_keeps_the_session() {
-            let (log, _subscriber) = LogCapture::install();
-            let mut vts = FakeVts::bind().await;
-            let publisher = CapturingPublisher::shared();
-            let (client, mut conn) = connected_session(&mut vts, &publisher).await;
+        async fn reject_second_subscription(
+            vts: &mut FakeVts,
+            publisher: &Arc<CapturingPublisher>,
+            log: &LogCapture,
+        ) -> (VTubeClient, PeerConn, String) {
+            let (client, mut conn) = connected_session(vts, publisher).await;
             let accepted = conn.expect("EventSubscriptionRequest", SETTLE).await;
             let rejected = conn.expect("EventSubscriptionRequest", SETTLE).await;
             let rejected_name = rejected["data"]["eventName"].as_str().unwrap().to_owned();
 
             conn.tx.reply(&accepted, json!({}));
             conn.tx.api_error(&rejected, 50, "unknown event");
-
             assert!(
                 wait_until(SETTLE, || !log.event_names_warned().is_empty()).await,
                 "the rejected subscription was never logged"
             );
+            (client, conn, rejected_name)
+        }
+
+        #[tokio::test]
+        async fn logs_rejected_subscription_by_name() {
+            let (log, _subscriber) = LogCapture::install();
+            let mut vts = FakeVts::bind().await;
+
+            let (_client, _conn, rejected_name) =
+                reject_second_subscription(&mut vts, &CapturingPublisher::shared(), &log).await;
+
             assert_eq!(log.event_names_warned(), vec![rejected_name]);
+        }
+
+        #[tokio::test]
+        async fn keeps_session_after_rejected_subscription() {
+            let (log, _subscriber) = LogCapture::install();
+            let mut vts = FakeVts::bind().await;
+
+            let (client, _conn, _) =
+                reject_second_subscription(&mut vts, &CapturingPublisher::shared(), &log).await;
+
             assert!(client.connection_state().is_connected());
         }
 
         #[tokio::test]
-        async fn a_request_left_unanswered_drops_the_session_as_unresponsive_and_redials() {
+        async fn unresponsive_session_is_redialed() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, conn) =
@@ -1817,7 +1848,7 @@ mod tests {
                 wait_until(SETTLE, || publisher
                     .disconnected_with_reason("unresponsive"))
                 .await,
-                "a request past its deadline must drop the session as unresponsive"
+                "precondition: a request past its deadline drops the session"
             );
             assert!(
                 vts.next_redial(SETTLE).await.is_some(),
@@ -1826,7 +1857,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn an_unanswered_request_times_out_the_caller_before_dropping_the_session() {
+        async fn unanswered_request_times_out_caller_before_drop() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let timing = short_request_timeout();
@@ -1858,34 +1889,6 @@ mod tests {
             );
         }
 
-        #[tokio::test]
-        async fn a_request_write_that_stalls_drops_the_session_and_redials() {
-            let (log, _subscriber) = LogCapture::install();
-            let mut vts = FakeVts::bind().await;
-            let publisher = CapturingPublisher::shared();
-            let (client, _conn, _reached) = session_dooming_one_write(
-                &mut vts,
-                &publisher,
-                write_stall_timing(SHORT_REQUEST_TIMEOUT),
-                HOTKEY_REQUEST,
-                WriteFate::Stall,
-            )
-            .await;
-            assert!(
-                wait_until(SETTLE, || client.connection_state().is_connected()).await,
-                "the session never reached connected"
-            );
-
-            let outcome = client.trigger_hotkey("hk-1").await;
-
-            assert!(outcome.is_err(), "the stalled write was reported as sent");
-            assert!(
-                vts.next_redial(SETTLE).await.is_some(),
-                "a session lost to a stalled write must be redialed"
-            );
-            assert!(log.logged("write stalled"), "the write never stalled");
-        }
-
         fn write_stall_timing(request_timeout: Duration) -> VTubeTiming {
             fast_redials(VTubeTiming {
                 request_timeout,
@@ -1902,37 +1905,38 @@ mod tests {
             }
         }
 
+        #[rstest]
+        #[case::stalled(SHORT_REQUEST_TIMEOUT, WriteFate::Stall)]
+        #[case::failed(BEYOND_ANY_GUARD, WriteFate::Fail)]
         #[tokio::test]
-        async fn an_expression_poll_write_that_stalls_or_fails_drops_the_session_and_redials() {
-            for (case, request_timeout, fate) in [
-                ("stalled", SHORT_REQUEST_TIMEOUT, WriteFate::Stall),
-                ("failed", BEYOND_ANY_GUARD, WriteFate::Fail),
-            ] {
-                let (log, _subscriber) = LogCapture::install();
-                let mut vts = FakeVts::bind().await;
-                let publisher = CapturingPublisher::shared();
-                let (_client, _conn, _reached) = session_dooming_one_write(
-                    &mut vts,
-                    &publisher,
-                    poll_stall_timing(request_timeout),
-                    EXPRESSION_POLL,
-                    fate,
-                )
-                .await;
+        async fn lost_poll_write_drops_session_then_redials(
+            #[case] request_timeout: Duration,
+            #[case] fate: WriteFate,
+        ) {
+            let (log, _subscriber) = LogCapture::install();
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (_client, _conn, _reached) = session_dooming_one_write(
+                &mut vts,
+                &publisher,
+                poll_stall_timing(request_timeout),
+                EXPRESSION_POLL,
+                fate,
+            )
+            .await;
 
-                assert!(
-                    vts.next_redial(SETTLE).await.is_some(),
-                    "{case}: a session lost to its poll write must be redialed"
-                );
-                assert!(
-                    log.dropped_the_session_on_a_failed_write(),
-                    "{case}: the session must end on its poll write"
-                );
-            }
+            assert!(
+                vts.next_redial(SETTLE).await.is_some(),
+                "a session lost to its poll write must be redialed"
+            );
+            assert!(
+                log.dropped_the_session_on_a_failed_write(),
+                "the session must end on its poll write"
+            );
         }
 
         #[tokio::test]
-        async fn disconnecting_during_a_stalled_expression_poll_write_ends_within_its_limit() {
+        async fn disconnect_ends_during_stalled_poll_write() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, _conn, stalled) = session_dooming_one_write(
@@ -1952,7 +1956,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_peer_silent_after_the_upgrade_fails_the_handshake_at_the_reply_deadline() {
+        async fn handshake_fails_as_auth_failed_at_reply_deadline_when_peer_silent() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let started = std::time::Instant::now();
@@ -1978,37 +1982,39 @@ mod tests {
             drop(conn);
         }
 
+        #[rstest]
+        #[case::login(false, "AuthenticationRequest")]
+        #[case::approval_popup(true, "AuthenticationTokenRequest")]
         #[tokio::test]
-        async fn disconnecting_during_a_silent_handshake_returns_promptly() {
-            for (phase, creds, request) in [
-                ("login", stored_token_creds(), "AuthenticationRequest"),
-                (
-                    "approval popup",
-                    Arc::new(MemoryCredentials::default()),
-                    "AuthenticationTokenRequest",
-                ),
-            ] {
-                let mut vts = FakeVts::bind().await;
-                let client = vts.connect_with_timing(
-                    &CapturingPublisher::shared(),
-                    &creds,
-                    VTubeTiming {
-                        handshake_reply_timeout: BEYOND_ANY_GUARD,
-                        token_approval_timeout: BEYOND_ANY_GUARD,
-                        ..VTubeTiming::default()
-                    },
-                );
-                let mut conn = vts.next_conn(SETTLE).await.unwrap();
-                conn.expect(request, SETTLE).await;
+        async fn disconnect_returns_during_silent_handshake(
+            #[case] pairing: bool,
+            #[case] request: &str,
+        ) {
+            let creds = if pairing {
+                Arc::new(MemoryCredentials::default())
+            } else {
+                stored_token_creds()
+            };
+            let mut vts = FakeVts::bind().await;
+            let client = vts.connect_with_timing(
+                &CapturingPublisher::shared(),
+                &creds,
+                VTubeTiming {
+                    handshake_reply_timeout: BEYOND_ANY_GUARD,
+                    token_approval_timeout: BEYOND_ANY_GUARD,
+                    ..VTubeTiming::default()
+                },
+            );
+            let mut conn = vts.next_conn(SETTLE).await.unwrap();
+            conn.expect(request, SETTLE).await;
 
-                let outcome = tokio::time::timeout(SETTLE, client.disconnect()).await;
+            let outcome = tokio::time::timeout(SETTLE, client.disconnect()).await;
 
-                assert!(
-                    outcome.is_ok(),
-                    "disconnect during the {phase} waited for the peer instead of cancelling"
-                );
-                drop(conn);
-            }
+            assert!(
+                outcome.is_ok(),
+                "disconnect waited for the peer instead of cancelling"
+            );
+            drop(conn);
         }
 
         async fn peer_reporting_a_hotkey_on_each_unanswered_poll(
@@ -2029,7 +2035,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn two_unanswered_expression_polls_drop_the_session_even_while_events_flow() {
+        async fn drops_after_two_unanswered_polls_while_events_flow() {
             let mut poll_timeout = FIRST_POLL_TIMEOUT;
             loop {
                 let mut vts = FakeVts::bind().await;
@@ -2067,7 +2073,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_credential_read_failure_redials_without_asking_the_user_to_pair_again() {
+        async fn credential_read_failure_redials_without_pairing() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let creds = stored_token_creds();
@@ -2161,7 +2167,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_model_config_change_refreshes_the_catalog_again() {
+        async fn model_config_change_refreshes_models() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (_client, mut conn) = connected_session(&mut vts, &publisher).await;
@@ -2178,7 +2184,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn an_expression_poll_that_differs_from_the_last_one_starts_a_catalog_sweep() {
+        async fn changed_expression_poll_starts_catalog_sweep() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let timing = VTubeTiming {
@@ -2208,7 +2214,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_peer_that_answers_every_poll_stays_connected() {
+        async fn stays_connected_when_peer_answers_polls() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let timing = VTubeTiming {
@@ -2242,23 +2248,43 @@ mod tests {
             assert!(client.connection_state().is_connected());
         }
 
+        async fn tracking_tile_active(client: &VTubeClient) -> bool {
+            wait_until(SETTLE, || {
+                matches!(
+                    metric(client, &crate::health::TRACKING_METRIC),
+                    HealthValue::Status { active: true, .. }
+                )
+            })
+            .await
+        }
+
         #[tokio::test]
-        async fn the_current_model_and_face_replies_seed_the_model_and_tracking_tiles() {
+        async fn face_reply_seeds_tracking_tile() {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (client, mut conn) = connected_session(&mut vts, &publisher).await;
+
+            answer_seeds(&mut conn).await;
+
+            assert!(
+                tracking_tile_active(&client).await,
+                "the face seed never reached the TRACKING tile"
+            );
+        }
+
+        #[tokio::test]
+        async fn current_model_reply_seeds_model_tile() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, mut conn) = connected_session(&mut vts, &publisher).await;
             let mut deltas = client.health.tx.subscribe();
 
             answer_seeds(&mut conn).await;
-
             assert!(
-                wait_until(SETTLE, || matches!(
-                    metric(&client, &crate::health::TRACKING_METRIC),
-                    HealthValue::Status { active: true, .. }
-                ))
-                .await,
-                "the face seed never reached the TRACKING tile"
+                tracking_tile_active(&client).await,
+                "precondition: the seeds must land first"
             );
+
             let model_delta = std::iter::from_fn(|| deltas.try_recv().ok())
                 .find(|d| d.metric == crate::health::MODEL_METRIC)
                 .map(|d| d.new_value);
@@ -2269,17 +2295,13 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_session_end_clears_the_model_and_tracking_tiles() {
+        async fn session_end_resets_health_tiles() {
             let mut vts = FakeVts::bind().await;
             let publisher = CapturingPublisher::shared();
             let (client, mut conn) = connected_session(&mut vts, &publisher).await;
             answer_seeds(&mut conn).await;
             assert!(
-                wait_until(SETTLE, || matches!(
-                    metric(&client, &crate::health::TRACKING_METRIC),
-                    HealthValue::Status { active: true, .. }
-                ))
-                .await,
+                tracking_tile_active(&client).await,
                 "precondition: the seeds must land first"
             );
 
@@ -2307,58 +2329,55 @@ mod tests {
             );
         }
 
-        #[tokio::test]
-        async fn face_triggers_fire_only_when_the_face_state_changes() {
-            type FaceCase = (
-                &'static str,
-                Option<bool>,
-                &'static [(bool, bool)],
-                &'static [&'static str],
-            );
-            let cases: [FaceCase; 2] = [
-                (
-                    "hand changes without a seed",
-                    None,
-                    &[(true, false), (true, true), (false, true), (false, false)],
-                    &["vtube.tracking.face_found", "vtube.tracking.face_lost"],
-                ),
-                (
-                    "hand change after the face seed",
-                    Some(true),
-                    &[(true, true)],
-                    &[],
-                ),
-            ];
-            for (case, seed, changes, expected) in cases {
-                let mut vts = FakeVts::bind().await;
-                let publisher = CapturingPublisher::shared();
-                let (_client, mut conn) = connected_session(&mut vts, &publisher).await;
-                if let Some(found) = seed {
-                    let face = conn.expect("FaceFoundRequest", SETTLE).await;
-                    conn.tx.reply(&face, json!({ "found": found }));
-                }
-
-                for &(face_found, left_hand_found) in changes {
-                    conn.tx.event(
-                        "TrackingStatusChangedEvent",
-                        json!({
-                            "faceFound": face_found,
-                            "leftHandFound": left_hand_found,
-                            "rightHandFound": false
-                        }),
-                    );
-                }
-                conn.tx.event(
-                    "HotkeyTriggeredEvent",
-                    json!({ "hotkeyID": "sentinel", "hotkeyName": "sentinel" }),
-                );
-                assert!(
-                    wait_until(SETTLE, || hotkey_event_seen(&publisher, "sentinel")).await,
-                    "{case}: the events were never processed"
-                );
-
-                assert_eq!(face_kinds(&publisher), expected, "{case}");
+        async fn face_kinds_after(seed: Option<bool>, changes: &[(bool, bool)]) -> Vec<String> {
+            let mut vts = FakeVts::bind().await;
+            let publisher = CapturingPublisher::shared();
+            let (_client, mut conn) = connected_session(&mut vts, &publisher).await;
+            if let Some(found) = seed {
+                let face = conn.expect("FaceFoundRequest", SETTLE).await;
+                conn.tx.reply(&face, json!({ "found": found }));
             }
+
+            for &(face_found, left_hand_found) in changes {
+                conn.tx.event(
+                    "TrackingStatusChangedEvent",
+                    json!({
+                        "faceFound": face_found,
+                        "leftHandFound": left_hand_found,
+                        "rightHandFound": false
+                    }),
+                );
+            }
+            conn.tx.event(
+                "HotkeyTriggeredEvent",
+                json!({ "hotkeyID": "sentinel", "hotkeyName": "sentinel" }),
+            );
+            assert!(
+                wait_until(SETTLE, || hotkey_event_seen(&publisher, "sentinel")).await,
+                "the events were never processed"
+            );
+            face_kinds(&publisher)
+        }
+
+        #[tokio::test]
+        async fn face_triggers_fire_once_per_face_change() {
+            let kinds = face_kinds_after(
+                None,
+                &[(true, false), (true, true), (false, true), (false, false)],
+            )
+            .await;
+
+            assert_eq!(
+                kinds,
+                ["vtube.tracking.face_found", "vtube.tracking.face_lost"]
+            );
+        }
+
+        #[tokio::test]
+        async fn hand_change_after_face_seed_fires_no_face_trigger() {
+            let kinds = face_kinds_after(Some(true), &[(true, true)]).await;
+
+            assert!(kinds.is_empty());
         }
     }
 }

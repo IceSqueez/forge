@@ -164,8 +164,8 @@ impl SubActionRunner for ItemPinRunner {
 mod tests {
     use super::*;
     use crate::runners::test_support::{MockSink, make_ctx};
-    use forge_types::SubActionOutcome;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
     fn config_with_id(id: &str) -> SubActionConfig {
@@ -175,84 +175,53 @@ mod tests {
         )])
     }
 
+    #[rstest]
+    #[case::pin(true, 1.0)]
+    #[case::unpin(false, 0.0)]
     #[tokio::test]
-    async fn execute_empty_id_is_failed_without_calling_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&runner.default_config(), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(!sink.was_called());
-    }
-
-    #[tokio::test]
-    async fn execute_valid_id_pins_via_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config_with_id("item-1"), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(sink.was_called());
-    }
-
-    #[tokio::test]
-    async fn execute_unpin_still_calls_sink() {
+    async fn sends_pin_flag(#[case] pin: bool, #[case] expected: f64) {
         let sink = Arc::new(MockSink::new());
         let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
         let mut config = config_with_id("item-1");
-        config.insert("pin".to_owned(), Variant::Bool(false));
+        config.insert("pin".to_owned(), Variant::Bool(pin));
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(sink.was_called());
+
+        runner.execute(&config, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            sink.numbers_sent_to("pin_item").map(|args| args[2]),
+            Some(Some(expected))
+        );
     }
 
+    #[rstest]
+    #[case::interpolated("%model%", "%mesh% Brim", ("m-7", "Hat Brim"))]
+    #[case::blank("", "  ", ("", ""))]
+    #[case::blank_variable("%nothing%", "%nothing%", ("", ""))]
     #[tokio::test]
-    async fn execute_failed_outcome_when_sink_errors() {
-        let sink = Arc::new(MockSink::failing());
-        let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config_with_id("item-1"), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-    }
-
-    #[test]
-    fn validate_config_rejects_missing_id() {
-        let runner = ItemPinRunner::new(Arc::new(MockSink::new()));
-        assert!(runner.validate_config(&BTreeMap::new()).is_err());
-    }
-
-    #[tokio::test]
-    async fn model_and_art_mesh_ids_are_interpolated_and_blank_ones_reach_vts_empty() {
+    async fn sends_pin_target(
+        #[case] model_id: &str,
+        #[case] art_mesh_id: &str,
+        #[case] expected: (&str, &str),
+    ) {
         let stack = ArgStack::new()
             .set("model".to_owned(), Variant::String("m-7".to_owned()))
             .set("mesh".to_owned(), Variant::String("Hat".to_owned()))
             .set("nothing".to_owned(), Variant::String(String::new()));
-        for (model_id, art_mesh_id, expected) in [
-            ("%model%", "%mesh% Brim", ("m-7", "Hat Brim")),
-            ("", "  ", ("", "")),
-            ("%nothing%", "%nothing%", ("", "")),
-        ] {
-            let sink = Arc::new(MockSink::new());
-            let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-            let mut config = config_with_id("item-1");
-            config.insert("model_id".to_owned(), Variant::String(model_id.to_owned()));
-            config.insert(
-                "art_mesh_id".to_owned(),
-                Variant::String(art_mesh_id.to_owned()),
-            );
+        let sink = Arc::new(MockSink::new());
+        let runner = ItemPinRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+        let mut config = config_with_id("item-1");
+        config.insert("model_id".to_owned(), Variant::String(model_id.to_owned()));
+        config.insert(
+            "art_mesh_id".to_owned(),
+            Variant::String(art_mesh_id.to_owned()),
+        );
 
-            runner.execute(&config, &make_ctx(&stack)).await;
+        runner.execute(&config, &make_ctx(&stack)).await;
 
-            assert_eq!(
-                sink.pin_targets(),
-                vec![(expected.0.to_owned(), expected.1.to_owned())],
-                "{model_id:?} / {art_mesh_id:?}",
-            );
-        }
+        assert_eq!(
+            sink.pin_targets(),
+            vec![(expected.0.to_owned(), expected.1.to_owned())]
+        );
     }
 }

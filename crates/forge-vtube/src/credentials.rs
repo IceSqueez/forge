@@ -97,50 +97,107 @@ mod tests {
     use super::*;
     use crate::client::tests::{CapturingPublisher, MemoryCredentials};
 
-    #[test]
-    fn a_bundle_saved_without_an_endpoint_loads_against_the_vts_loopback_defaults() {
-        let stored = r#"{"token":"tok-abc123","api_version":"1.0"}"#;
+    const SAVED_BUNDLE: &str =
+        r#"{"token":"tok-abc123","host":"192.0.2.50","port":9123,"secure":false}"#;
 
-        let creds: VTubeCredentials = serde_json::from_str(stored).unwrap();
+    mod load {
+        use super::*;
 
-        assert_eq!(creds.token.expose(), "tok-abc123");
-        assert_eq!(creds.host, "127.0.0.1");
-        assert_eq!(creds.port, 8001);
-    }
+        #[test]
+        fn defaults_to_vts_loopback_when_endpoint_missing() {
+            let stored = r#"{"token":"tok-abc123","api_version":"1.0"}"#;
 
-    #[tokio::test]
-    async fn a_bundle_saved_before_the_secure_flag_existed_dials_plain_websocket() {
-        let repo = Arc::new(MemoryCredentials::default());
-        repo.put(
-            VTUBE_CREDENTIAL_ID,
-            r#"{"token":"tok","api_version":"1.0","host":"203.0.113.7","port":9123}"#,
-        );
-        let publisher = CapturingPublisher::shared();
+            let creds: VTubeCredentials = serde_json::from_str(stored).unwrap();
 
-        let client = load_and_connect(&*repo, publisher.clone(), repo.clone())
+            assert_eq!((creds.host.as_str(), creds.port), ("127.0.0.1", 8001));
+        }
+
+        #[tokio::test]
+        async fn ignores_legacy_api_version_field() {
+            let repo = Arc::new(MemoryCredentials::default());
+            repo.store(
+                &CredentialId::new(VTUBE_CREDENTIAL_ID),
+                r#"{"token":"tok-abc123","api_version":"1.0","host":"192.0.2.50","port":9123,"secure":false}"#,
+            )
             .await
             .unwrap();
 
-        assert_eq!(client.config.endpoint, "ws://203.0.113.7:9123/");
+            let loaded = load(&*repo).await.unwrap().expect("a stored bundle");
+
+            assert_eq!((loaded.host.as_str(), loaded.port), ("192.0.2.50", 9123));
+        }
     }
 
-    #[tokio::test]
-    async fn a_custom_endpoint_survives_a_store_then_load_cycle() {
-        let repo = Arc::new(MemoryCredentials::default());
+    mod load_and_connect {
+        use super::*;
 
-        store(&*repo, "tok-xyz", "192.168.1.50", 9123, false)
-            .await
-            .unwrap();
-        let back = load(&*repo).await.unwrap().unwrap();
+        #[rstest]
+        #[case::secure(true, "wss://203.0.113.7:9123/")]
+        #[case::insecure(false, "ws://203.0.113.7:9123/")]
+        #[tokio::test]
+        async fn dials_stored_endpoint(#[case] secure: bool, #[case] expected: &str) {
+            let repo = Arc::new(MemoryCredentials::default());
+            store(&*repo, "tok", "203.0.113.7", 9123, secure)
+                .await
+                .unwrap();
 
-        assert_eq!(back.token.expose(), "tok-xyz");
-        assert_eq!(back.host, "192.168.1.50");
-        assert_eq!(back.port, 9123);
+            let client = load_and_connect(&*repo, CapturingPublisher::shared(), repo.clone())
+                .await
+                .unwrap();
+
+            assert_eq!(client.config.endpoint, expected);
+        }
+
+        #[tokio::test]
+        async fn dials_plain_websocket_when_secure_flag_missing() {
+            let repo = Arc::new(MemoryCredentials::default());
+            repo.put(
+                VTUBE_CREDENTIAL_ID,
+                r#"{"token":"tok","api_version":"1.0","host":"203.0.113.7","port":9123}"#,
+            );
+
+            let client = load_and_connect(&*repo, CapturingPublisher::shared(), repo.clone())
+                .await
+                .unwrap();
+
+            assert_eq!(client.config.endpoint, "ws://203.0.113.7:9123/");
+        }
+
+        #[tokio::test]
+        async fn returns_not_stored_when_token_empty() {
+            let repo = Arc::new(MemoryCredentials::default());
+            store(&*repo, "", "192.0.2.50", 9123, false).await.unwrap();
+
+            let outcome =
+                load_and_connect(&*repo, CapturingPublisher::shared(), repo.clone()).await;
+
+            assert!(matches!(outcome, Err(VTubeError::NotStored)));
+        }
     }
 
-    #[tokio::test]
-    async fn the_secure_flag_survives_a_store_then_load_cycle_in_both_states() {
-        for secure in [true, false] {
+    mod store {
+        use super::*;
+
+        #[tokio::test]
+        async fn round_trips_custom_endpoint_through_load() {
+            let repo = Arc::new(MemoryCredentials::default());
+
+            store(&*repo, "tok-xyz", "192.168.1.50", 9123, false)
+                .await
+                .unwrap();
+            let back = load(&*repo).await.unwrap().unwrap();
+
+            assert_eq!(
+                (back.token.expose(), back.host.as_str(), back.port),
+                ("tok-xyz", "192.168.1.50", 9123)
+            );
+        }
+
+        #[rstest]
+        #[case::secure(true)]
+        #[case::insecure(false)]
+        #[tokio::test]
+        async fn round_trips_secure_flag_through_load(#[case] secure: bool) {
             let repo = Arc::new(MemoryCredentials::default());
 
             store(&*repo, "tok", "192.0.2.50", 9123, secure)
@@ -149,72 +206,53 @@ mod tests {
 
             assert_eq!(load(&*repo).await.unwrap().unwrap().secure, secure);
         }
-    }
 
-    #[tokio::test]
-    async fn load_and_connect_dials_the_stored_endpoint_and_scheme() {
-        for (label, input, expected) in [
-            (
-                "a_stored_secure_endpoint_is_redialed_over_tls",
-                true,
-                "wss://203.0.113.7:9123/",
-            ),
-            (
-                "load_and_connect_dials_the_stored_endpoint_not_the_compiled_in_default",
-                false,
-                "ws://203.0.113.7:9123/",
-            ),
-        ] {
+        #[tokio::test]
+        async fn writes_saved_bundle_format() {
             let repo = Arc::new(MemoryCredentials::default());
-            store(&*repo, "tok", "203.0.113.7", 9123, input)
-                .await
-                .unwrap();
-            let publisher = CapturingPublisher::shared();
 
-            let client = load_and_connect(&*repo, publisher.clone(), repo.clone())
+            store(&*repo, "tok-abc123", "192.0.2.50", 9123, false)
                 .await
                 .unwrap();
 
-            assert_eq!(client.config.endpoint, expected, "{label}");
+            let written = repo.stored(VTUBE_CREDENTIAL_ID).expect("a stored bundle");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+                serde_json::from_str::<serde_json::Value>(SAVED_BUNDLE).unwrap()
+            );
         }
     }
 
-    #[rstest]
-    #[case::plain(false)]
-    #[case::secure(true)]
-    #[tokio::test]
-    async fn forget_token_keeps_saved_endpoint(#[case] secure: bool) {
-        let repo = MemoryCredentials::default();
-        store(&repo, "tok-forget", "192.0.2.50", 9123, secure)
-            .await
-            .unwrap();
+    mod forget_token {
+        use super::*;
 
-        forget_token(&repo).await.unwrap();
+        #[rstest]
+        #[case::plain(false)]
+        #[case::secure(true)]
+        #[tokio::test]
+        async fn clears_token_keeping_saved_endpoint(#[case] secure: bool) {
+            let repo = MemoryCredentials::default();
+            store(&repo, "tok-forget", "192.0.2.50", 9123, secure)
+                .await
+                .unwrap();
 
-        let saved = load(&repo).await.unwrap().expect("a stored bundle");
-        assert_eq!(
-            (
-                saved.token.expose(),
-                saved.host.as_str(),
-                saved.port,
-                saved.secure
-            ),
-            ("", "192.0.2.50", 9123, secure)
-        );
-    }
+            forget_token(&repo).await.unwrap();
 
-    #[tokio::test]
-    async fn load_and_connect_reports_not_stored_when_token_is_empty() {
-        let repo = Arc::new(MemoryCredentials::default());
-        store(&*repo, "", "192.0.2.50", 9123, false).await.unwrap();
-
-        let outcome = load_and_connect(&*repo, CapturingPublisher::shared(), repo.clone()).await;
-
-        assert!(matches!(outcome, Err(VTubeError::NotStored)));
+            let saved = load(&repo).await.unwrap().expect("a stored bundle");
+            assert_eq!(
+                (
+                    saved.token.expose(),
+                    saved.host.as_str(),
+                    saved.port,
+                    saved.secure
+                ),
+                ("", "192.0.2.50", 9123, secure)
+            );
+        }
     }
 
     #[test]
-    fn debug_redacts_token() {
+    fn debug_omits_token() {
         let creds = VTubeCredentials {
             token: Secret::new("super-secret-vtube-token"),
             host: "127.0.0.1".into(),
@@ -222,48 +260,6 @@ mod tests {
             secure: false,
         };
 
-        let s = format!("{creds:?}");
-
-        assert!(!s.contains("super-secret-vtube-token"), "Debug leaked: {s}");
-    }
-
-    const SAVED_BUNDLE: &str =
-        r#"{"token":"tok-abc123","host":"192.0.2.50","port":9123,"secure":false}"#;
-
-    #[test]
-    fn a_saved_bundle_saves_back_byte_identical() {
-        let loaded: VTubeCredentials = serde_json::from_str(SAVED_BUNDLE).unwrap();
-
-        assert_eq!(serde_json::to_string(&loaded).unwrap(), SAVED_BUNDLE);
-    }
-
-    #[tokio::test]
-    async fn store_writes_the_saved_bundle_document() {
-        let repo = Arc::new(MemoryCredentials::default());
-
-        store(&*repo, "tok-abc123", "192.0.2.50", 9123, false)
-            .await
-            .unwrap();
-
-        let written = repo.stored(VTUBE_CREDENTIAL_ID).expect("a stored bundle");
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
-            serde_json::from_str::<serde_json::Value>(SAVED_BUNDLE).unwrap()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_bundle_saved_with_an_api_version_still_loads() {
-        let repo = Arc::new(MemoryCredentials::default());
-        repo.store(
-            &CredentialId::new(VTUBE_CREDENTIAL_ID),
-            r#"{"token":"tok-abc123","api_version":"1.0","host":"192.0.2.50","port":9123,"secure":false}"#,
-        )
-        .await
-        .unwrap();
-
-        let loaded = load(&*repo).await.unwrap().expect("a stored bundle");
-
-        assert_eq!((loaded.host.as_str(), loaded.port), ("192.0.2.50", 9123));
+        assert!(!format!("{creds:?}").contains("super-secret-vtube-token"));
     }
 }

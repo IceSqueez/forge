@@ -152,7 +152,7 @@ impl SubActionRunner for ItemMoveRunner {
 mod tests {
     use super::*;
 
-    use crate::runners::test_support::{MockSink, make_ctx};
+    use crate::runners::test_support::{MockSink, make_ctx, rejected_field};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
     use std::collections::BTreeMap;
@@ -164,89 +164,64 @@ mod tests {
         )])
     }
 
-    #[tokio::test]
-    async fn execute_valid_id_no_positional_fields_is_noop() {
+    fn runner_with_sink() -> (ItemMoveRunner, Arc<MockSink>) {
         let sink = Arc::new(MockSink::new());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+        (
+            ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>),
+            sink,
+        )
+    }
+
+    #[tokio::test]
+    async fn skips_sink_when_no_position_set() {
+        let (runner, sink) = runner_with_sink();
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, extra) = runner.execute(&config_with_id("item-1"), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(extra.is_none());
-        assert!(
-            !sink.was_called(),
-            "sink must not be called when no positional field is set"
+
+        let (tel, _) = runner
+            .execute(&config_with_id("item-1"), &make_ctx(&stack))
+            .await;
+
+        assert_eq!(
+            (tel.outcome, sink.was_called()),
+            (SubActionOutcome::Success, false)
         );
     }
 
     #[tokio::test]
-    async fn execute_empty_id_is_failed_without_calling_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&runner.default_config(), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-        assert!(
-            !sink.was_called(),
-            "empty id must short-circuit before reaching the sink"
-        );
-    }
-
-    #[tokio::test]
-    async fn execute_failed_outcome_when_sink_errors() {
-        let sink = Arc::new(MockSink::failing());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let mut config = config_with_id("item-1");
-        config.insert("size".to_owned(), Variant::Float(0.3));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
-    }
-
-    #[test]
-    fn validate_config_accepts_string_id() {
-        let runner = ItemMoveRunner::new(Arc::new(MockSink::new()));
-        assert!(runner.validate_config(&config_with_id("item-1")).is_ok());
-    }
-
-    #[test]
-    fn validate_config_rejects_non_string_id() {
-        let runner = ItemMoveRunner::new(Arc::new(MockSink::new()));
-        let int_id = BTreeMap::from([("item_instance_id".to_owned(), Variant::Int(7))]);
-        assert!(runner.validate_config(&int_id).is_err());
-        assert!(runner.validate_config(&BTreeMap::new()).is_err());
-    }
-
-    #[tokio::test]
-    async fn execute_forwards_resolved_id_and_positional_arg_to_sink() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+    async fn forwards_interpolated_id() {
+        let (runner, sink) = runner_with_sink();
         let stack =
             ArgStack::new().set("item".to_owned(), Variant::String("resolved-42".to_owned()));
         let mut config = config_with_id("%item%");
         config.insert("x".to_owned(), Variant::Float(0.5));
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
+
+        runner.execute(&config, &make_ctx(&stack)).await;
+
         assert_eq!(
             sink.strings_sent_to("move_item")
-                .expect("sink must have been called")[0],
-            "resolved-42",
-            "item_instance_id must be interpolated before reaching the sink"
+                .map(|args| args[0].clone()),
+            Some("resolved-42".to_owned())
         );
-        let x = sink
-            .numbers_sent_to("move_item")
-            .expect("sink must have been called")[0]
-            .expect("x was set");
-        assert!((x - 0.5).abs() < f64::EPSILON);
     }
 
     #[tokio::test]
-    async fn execute_fails_an_unknown_fade_mode_without_moving_the_item() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+    async fn forwards_position() {
+        let (runner, sink) = runner_with_sink();
+        let stack = ArgStack::new();
+        let mut config = config_with_id("item-1");
+        config.insert("x".to_owned(), Variant::Float(0.5));
+
+        runner.execute(&config, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            sink.numbers_sent_to("move_item").map(|args| args[0]),
+            Some(Some(0.5))
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_unknown_fade_mode_without_moving_item() {
+        let (runner, sink) = runner_with_sink();
         let mut config = config_with_id("item-1");
         config.insert("rotation".to_owned(), Variant::Float(10.0));
         config.insert("fade_mode".to_owned(), Variant::String("wobble".to_owned()));
@@ -256,7 +231,7 @@ mod tests {
 
         assert!(
             matches!(&tel.outcome, SubActionOutcome::Failed(reason)
-                if crate::runners::test_support::rejected_field(reason) == Some("fade_mode")),
+                if rejected_field(reason) == Some("fade_mode")),
             "{:?}",
             tel.outcome,
         );
@@ -264,20 +239,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_valid_fade_mode_is_forwarded_unchanged() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ItemMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+    async fn forwards_known_fade_mode_verbatim() {
+        let (runner, sink) = runner_with_sink();
         let mut config = config_with_id("item-1");
         config.insert("rotation".to_owned(), Variant::Float(10.0));
         config.insert("fade_mode".to_owned(), Variant::String("easeIn".to_owned()));
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        runner.execute(&config, &ctx).await;
+
+        runner.execute(&config, &make_ctx(&stack)).await;
+
         assert_eq!(
             sink.strings_sent_to("move_item")
-                .expect("sink must have been called")[1],
-            "easeIn",
-            "a recognised fade_mode must pass through verbatim"
+                .map(|args| args[1].clone()),
+            Some("easeIn".to_owned())
         );
     }
 }

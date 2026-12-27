@@ -39,26 +39,28 @@ impl VTubeClient {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
 
-    #[test]
-    fn a_choice_label_falls_back_to_the_value_and_a_row_without_a_value_is_dropped() {
-        let expected = |value: &str, label: &str| VTubeChoice {
-            value: value.to_owned(),
-            label: label.to_owned(),
-        };
+    mod choice {
+        use super::*;
 
-        assert_eq!(
-            (
-                choice("m-1", "Avatar"),
-                choice("h-1", ""),
-                choice("", "Ghost"),
-            ),
-            (
-                Some(expected("m-1", "Avatar")),
-                Some(expected("h-1", "h-1")),
-                None,
-            )
-        );
+        #[rstest]
+        #[case::labelled("m-1", "Avatar", Some(("m-1", "Avatar")))]
+        #[case::label_falls_back_to_value("h-1", "", Some(("h-1", "h-1")))]
+        #[case::drops_row_without_value("", "Ghost", None)]
+        fn builds_row(
+            #[case] value: &str,
+            #[case] label: &str,
+            #[case] expected: Option<(&str, &str)>,
+        ) {
+            let expected = expected.map(|(value, label)| VTubeChoice {
+                value: value.to_owned(),
+                label: label.to_owned(),
+            });
+
+            assert_eq!(choice(value, label), expected);
+        }
     }
 }

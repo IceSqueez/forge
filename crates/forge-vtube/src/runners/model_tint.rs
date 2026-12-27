@@ -150,26 +150,39 @@ impl SubActionRunner for ModelTintRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runners::test_support::{MockSink, make_ctx};
+    use crate::runners::test_support::{MockSink, make_ctx, rejected_field};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
-    #[tokio::test]
-    async fn execute_default_config_succeeds() {
+    fn runner_with_sink() -> (ModelTintRunner, Arc<MockSink>) {
         let sink = Arc::new(MockSink::new());
-        let runner = ModelTintRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&runner.default_config(), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(sink.was_called());
+        (
+            ModelTintRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>),
+            sink,
+        )
     }
 
     #[tokio::test]
-    async fn channels_at_the_byte_range_ends_reach_vts_unchanged() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ModelTintRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
+    async fn tints_white_with_default_config() {
+        let (runner, sink) = runner_with_sink();
+        let stack = ArgStack::new();
+
+        runner
+            .execute(&runner.default_config(), &make_ctx(&stack))
+            .await;
+
+        assert_eq!(
+            sink.numbers_sent_to("tint_all_art_meshes")
+                .map(|args| args[..4].to_vec()),
+            Some(vec![Some(255.0); 4])
+        );
+    }
+
+    #[tokio::test]
+    async fn forwards_byte_range_ends_unchanged() {
+        let (runner, sink) = runner_with_sink();
         let config = BTreeMap::from([
             ("color_r".to_owned(), Variant::Int(0)),
             ("color_g".to_owned(), Variant::String("255".to_owned())),
@@ -187,57 +200,49 @@ mod tests {
         );
     }
 
+    #[rstest]
+    #[case::red_above_range("color_r", Variant::Int(256))]
+    #[case::green_below_range("color_g", Variant::String("-1".to_owned()))]
+    #[case::blue_below_range("color_b", Variant::Int(-1))]
+    #[case::alpha_above_range("color_a", Variant::String("256".to_owned()))]
     #[tokio::test]
-    async fn a_channel_one_past_the_byte_range_fails_without_tinting() {
-        for (key, value) in [
-            ("color_r", Variant::Int(256)),
-            ("color_g", Variant::String("-1".to_owned())),
-            ("color_b", Variant::Int(-1)),
-            ("color_a", Variant::String("256".to_owned())),
-        ] {
-            let sink = Arc::new(MockSink::new());
-            let runner = ModelTintRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-            let config = BTreeMap::from([(key.to_owned(), value.clone())]);
-            let stack = ArgStack::new();
+    async fn rejects_channel_past_byte_range_without_tinting(
+        #[case] key: &str,
+        #[case] value: Variant,
+    ) {
+        let (runner, sink) = runner_with_sink();
+        let config = BTreeMap::from([(key.to_owned(), value)]);
+        let stack = ArgStack::new();
 
-            let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
+        let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
 
-            assert!(
-                matches!(&tel.outcome, SubActionOutcome::Failed(reason)
-                    if crate::runners::test_support::rejected_field(reason) == Some(key)),
-                "{key} = {value:?} ran as {:?}",
+        assert!(
+            matches!(&tel.outcome, SubActionOutcome::Failed(reason)
+                if rejected_field(reason) == Some(key)),
+            "{:?}",
+            tel.outcome,
+        );
+        assert!(!sink.was_called());
+    }
+
+    #[rstest]
+    #[case::blank(Variant::String(" ".to_owned()))]
+    #[case::boolean(Variant::Bool(true))]
+    #[tokio::test]
+    async fn omits_unusable_scene_lighting_mix(#[case] mix: Variant) {
+        let (runner, sink) = runner_with_sink();
+        let config = BTreeMap::from([("mix_with_scene_lighting".to_owned(), mix)]);
+        let stack = ArgStack::new();
+
+        let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            (
                 tel.outcome,
-            );
-            assert!(!sink.was_called(), "{key} = {value:?} reached VTS");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_blank_or_boolean_scene_lighting_mix_is_left_out() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ModelTintRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let stack = ArgStack::new();
-        let blank = BTreeMap::from([(
-            "mix_with_scene_lighting".to_owned(),
-            Variant::String(" ".to_owned()),
-        )]);
-        let flag = BTreeMap::from([("mix_with_scene_lighting".to_owned(), Variant::Bool(true))]);
-
-        let (blank_tel, _) = runner.execute(&blank, &make_ctx(&stack)).await;
-        let sent = sink.numbers_sent_to("tint_all_art_meshes");
-        let (flag_tel, _) = runner.execute(&flag, &make_ctx(&stack)).await;
-
-        assert_eq!(blank_tel.outcome, SubActionOutcome::Success);
-        assert_eq!(sent.map(|args| args[4]), Some(None));
-        assert_eq!(flag_tel.outcome, SubActionOutcome::Success);
-    }
-
-    #[tokio::test]
-    async fn execute_propagates_sink_error() {
-        let runner = ModelTintRunner::new(Arc::new(MockSink::failing()));
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&BTreeMap::new(), &ctx).await;
-        assert!(matches!(tel.outcome, SubActionOutcome::Failed(_)));
+                sink.numbers_sent_to("tint_all_art_meshes")
+                    .map(|args| args[4])
+            ),
+            (SubActionOutcome::Success, Some(None))
+        );
     }
 }

@@ -88,7 +88,8 @@ pub(crate) fn dispatch_vts_event(event: &VtsEvent, publisher: &dyn EventPublishe
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use rstest::rstest;
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::client::tests::CapturingPublisher;
@@ -117,70 +118,74 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_vts_event_publishes_exactly_one_vtube_event_with_its_kind_and_payload() {
-        for (event, kind, payload) in [
-            (
-                model_loaded(true),
-                "vtube.model.loaded",
-                json!({ "model_id": "model-abc", "model_name": "MyAvatar" }),
-            ),
-            (
-                model_loaded(false),
-                "vtube.model.unloaded",
-                json!({ "model_id": "model-abc", "model_name": "MyAvatar" }),
-            ),
-            (
-                VtsEvent::ModelConfigChanged {
-                    model_id: "m-99".to_owned(),
-                    model_name: "Nova".to_owned(),
-                },
-                "vtube.model.config_changed",
-                json!({ "model_id": "m-99", "model_name": "Nova" }),
-            ),
-            (
-                VtsEvent::HotkeyTriggered {
-                    hotkey_id: "hk-001".to_owned(),
-                    hotkey_name: "BlushExpression".to_owned(),
-                },
-                "vtube.hotkey.triggered",
-                json!({ "hotkey_id": "hk-001", "hotkey_name": "BlushExpression" }),
-            ),
-            (
-                tracking(true),
-                "vtube.tracking.face_found",
-                json!({ "is_left_hand_found": true, "is_right_hand_found": false }),
-            ),
-            (
-                tracking(false),
-                "vtube.tracking.face_lost",
-                json!({ "is_left_hand_found": true, "is_right_hand_found": false }),
-            ),
-            (
-                item(ItemChange::Added),
-                "vtube.item.added",
-                json!({ "item_instance_id": "inst-1", "item_file_name": "crown.png" }),
-            ),
-            (
-                item(ItemChange::Removed),
-                "vtube.item.removed",
-                json!({ "item_instance_id": "inst-1", "item_file_name": "crown.png" }),
-            ),
-        ] {
+    mod dispatch_vts_event {
+        use super::*;
+
+        #[rstest]
+        #[case::model_loaded(
+            model_loaded(true),
+            "vtube.model.loaded",
+            json!({ "model_id": "model-abc", "model_name": "MyAvatar" })
+        )]
+        #[case::model_unloaded(
+            model_loaded(false),
+            "vtube.model.unloaded",
+            json!({ "model_id": "model-abc", "model_name": "MyAvatar" })
+        )]
+        #[case::model_config_changed(
+            VtsEvent::ModelConfigChanged {
+                model_id: "m-99".to_owned(),
+                model_name: "Nova".to_owned(),
+            },
+            "vtube.model.config_changed",
+            json!({ "model_id": "m-99", "model_name": "Nova" })
+        )]
+        #[case::hotkey_triggered(
+            VtsEvent::HotkeyTriggered {
+                hotkey_id: "hk-001".to_owned(),
+                hotkey_name: "BlushExpression".to_owned(),
+            },
+            "vtube.hotkey.triggered",
+            json!({ "hotkey_id": "hk-001", "hotkey_name": "BlushExpression" })
+        )]
+        #[case::face_found(
+            tracking(true),
+            "vtube.tracking.face_found",
+            json!({ "is_left_hand_found": true, "is_right_hand_found": false })
+        )]
+        #[case::face_lost(
+            tracking(false),
+            "vtube.tracking.face_lost",
+            json!({ "is_left_hand_found": true, "is_right_hand_found": false })
+        )]
+        #[case::item_added(
+            item(ItemChange::Added),
+            "vtube.item.added",
+            json!({ "item_instance_id": "inst-1", "item_file_name": "crown.png" })
+        )]
+        #[case::item_removed(
+            item(ItemChange::Removed),
+            "vtube.item.removed",
+            json!({ "item_instance_id": "inst-1", "item_file_name": "crown.png" })
+        )]
+        fn publishes_one_vtube_event(
+            #[case] event: VtsEvent,
+            #[case] kind: &str,
+            #[case] payload: Value,
+        ) {
             let publisher = CapturingPublisher::shared();
 
             dispatch_vts_event(&event, publisher.as_ref());
 
-            let events = publisher.events();
-            let [published] = events.as_slice() else {
-                panic!(
-                    "{kind}: expected exactly one bus event, got {}",
-                    events.len()
-                );
-            };
-            assert_eq!(published.source, EventSource::VTube, "{kind}");
-            assert_eq!(published.kind, kind);
-            assert_eq!(published.payload, payload, "{kind}");
+            let published: Vec<_> = publisher
+                .events()
+                .into_iter()
+                .map(|event| (event.source, event.kind, event.payload))
+                .collect();
+            assert_eq!(
+                published,
+                vec![(EventSource::VTube, kind.to_owned(), payload)]
+            );
         }
     }
 }

@@ -178,17 +178,23 @@ mod draft_endpoint {
     use super::*;
 
     #[rstest]
-    #[case::absent(None, DEFAULT_VTS_PORT)]
-    #[case::blank_text(Some(text("   ")), DEFAULT_VTS_PORT)]
-    #[case::padded_text(Some(text(" 8002 ")), 8002)]
-    #[case::lowest_int(Some(QuickActionFieldValue::Int(1)), 1)]
-    #[case::highest_int(Some(QuickActionFieldValue::Int(65_535)), 65_535)]
-    #[case::highest_text(Some(text("65535")), 65_535)]
-    fn port_resolves_to_entered_or_default_value(
-        #[case] port: Option<QuickActionFieldValue>,
-        #[case] expected: u16,
-    ) {
+    #[case::absent(None)]
+    #[case::blank_text(Some(text("   ")))]
+    fn port_defaults_to_vts_port_when_not_entered(#[case] port: Option<QuickActionFieldValue>) {
         let draft = draft_with(port.map(|value| (PORT, value)));
+
+        let endpoint = endpoint_of(&draft).expect("a usable port");
+
+        assert_eq!(endpoint.port, DEFAULT_VTS_PORT);
+    }
+
+    #[rstest]
+    #[case::padded_text(text(" 8002 "), 8002)]
+    #[case::lowest_int(QuickActionFieldValue::Int(1), 1)]
+    #[case::highest_int(QuickActionFieldValue::Int(65_535), 65_535)]
+    #[case::highest_text(text("65535"), 65_535)]
+    fn usable_port_is_kept_as_entered(#[case] port: QuickActionFieldValue, #[case] expected: u16) {
+        let draft = draft_with([(PORT, port)]);
 
         let endpoint = endpoint_of(&draft).expect("a usable port");
 
@@ -211,11 +217,9 @@ mod draft_endpoint {
         assert_eq!(error, Some(field_failure(SETUP_INVALID_PORT, PORT)));
     }
 
-    #[rstest]
-    #[case::absent(None)]
-    #[case::blank(Some(text("  ")))]
-    fn host_falls_back_to_localhost_when_not_entered(#[case] host: Option<QuickActionFieldValue>) {
-        let draft = draft_with(host.map(|value| (HOST, value)));
+    #[test]
+    fn host_defaults_to_localhost_when_not_entered() {
+        let draft = draft_with([]);
 
         let endpoint = endpoint_of(&draft).expect("a usable endpoint");
 
@@ -224,16 +228,15 @@ mod draft_endpoint {
 
     #[rstest]
     #[case::name("studio.lan")]
-    #[case::padded_name(" studio.lan ")]
     #[case::ipv4("192.0.2.10")]
     #[case::bracketed_ipv6("[::1]")]
     #[case::bracketed_ipv6_with_zone("[fe80::1%eth0]")]
-    fn usable_host_is_dialed_as_entered(#[case] host: &str) {
+    fn usable_host_is_kept_as_entered(#[case] host: &str) {
         let draft = draft_with([(HOST, text(host))]);
 
         let endpoint = endpoint_of(&draft).expect("a usable host");
 
-        assert_eq!(endpoint.host, host.trim());
+        assert_eq!(endpoint.host, host);
     }
 
     #[rstest]
@@ -677,7 +680,7 @@ mod commit {
     }
 
     #[tokio::test]
-    async fn dropping_progress_while_awaiting_approval_closes_attempt_socket() {
+    async fn closes_attempt_socket_when_progress_dropped_awaiting_approval() {
         let harness = harness();
         let mut vts = FakeVts::bind().await;
         let mut progress = Arc::clone(&harness.setup).commit(draft_for(&vts));

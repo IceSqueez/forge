@@ -283,119 +283,121 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn a_json_text_frame_is_delivered_as_an_envelope() {
-        let frame = Some(Ok(Message::Text(
-            r#"{"messageType":"ItemEvent","data":{}}"#.into(),
-        )));
+    mod decode_inbound {
+        use rstest::rstest;
 
-        let Inbound::Envelope(value) = decode_inbound(frame) else {
-            panic!("a JSON text frame must decode to an envelope");
-        };
-        assert_eq!(value, json!({ "messageType": "ItemEvent", "data": {} }));
-    }
+        use super::*;
 
-    #[test]
-    fn frames_that_carry_no_json_text_are_skipped() {
-        for frame in [
-            Message::Text("not json".into()),
-            Message::Text("".into()),
-            Message::Binary(vec![b'{', b'}'].into()),
-            Message::Ping(Vec::new().into()),
-            Message::Pong(Vec::new().into()),
-        ] {
-            let label = format!("{frame:?}");
+        #[test]
+        fn delivers_json_text_as_envelope() {
+            let frame = Some(Ok(Message::Text(
+                r#"{"messageType":"ItemEvent","data":{}}"#.into(),
+            )));
 
-            assert!(
-                matches!(decode_inbound(Some(Ok(frame))), Inbound::Skipped),
-                "{label}"
-            );
+            let Inbound::Envelope(value) = decode_inbound(frame) else {
+                panic!("a JSON text frame must decode to an envelope");
+            };
+            assert_eq!(value, json!({ "messageType": "ItemEvent", "data": {} }));
         }
-    }
 
-    #[test]
-    fn the_end_of_the_stream_or_a_transport_error_closes_the_session() {
-        for frame in [None, Some(Err(WsError::ConnectionClosed))] {
+        #[rstest]
+        #[case::invalid_text(Message::Text("not json".into()))]
+        #[case::empty_text(Message::Text("".into()))]
+        #[case::binary(Message::Binary(vec![b'{', b'}'].into()))]
+        #[case::ping(Message::Ping(Vec::new().into()))]
+        #[case::pong(Message::Pong(Vec::new().into()))]
+        fn skips_frame_without_json_text(#[case] frame: Message) {
+            assert!(matches!(decode_inbound(Some(Ok(frame))), Inbound::Skipped));
+        }
+
+        #[rstest]
+        #[case::end_of_stream(None)]
+        #[case::transport_error(Some(Err(WsError::ConnectionClosed)))]
+        fn closes_session(#[case] frame: Option<Result<Message, WsError>>) {
             assert!(matches!(decode_inbound(frame), Inbound::Closed));
         }
     }
 
-    #[test]
-    fn a_dial_error_maps_to_the_code_for_its_cause() {
-        for (label, error, expected) in [
-            (
-                "connection refused",
-                WsError::Io(std::io::Error::from(ErrorKind::ConnectionRefused)),
-                "connect_refused",
-            ),
-            (
-                "any other io failure",
-                WsError::Io(std::io::Error::from(ErrorKind::TimedOut)),
-                "unreachable",
-            ),
-            (
-                "a non-io failure",
-                WsError::ConnectionClosed,
-                "connect_failed",
-            ),
-        ] {
-            let failure = DialFailure::of(&error);
+    mod dial_failure {
+        use rstest::rstest;
 
-            assert_eq!(failure.message.code().name(), expected, "{label}");
+        use super::*;
+
+        #[rstest]
+        #[case::refused(
+            WsError::Io(std::io::Error::from(ErrorKind::ConnectionRefused)),
+            "connect_refused"
+        )]
+        #[case::other_io(WsError::Io(std::io::Error::from(ErrorKind::TimedOut)), "unreachable")]
+        #[case::non_io(WsError::ConnectionClosed, "connect_failed")]
+        fn maps_cause_to_code(#[case] error: WsError, #[case] expected: &str) {
+            assert_eq!(DialFailure::of(&error).message.code().name(), expected);
         }
     }
 
-    #[tokio::test]
-    async fn dialing_a_closed_port_fails_as_connect_refused_with_the_transport_detail() {
-        const NEVER_LISTENING_PORT: u16 = 1;
-        let endpoint = format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}");
+    mod dial_within {
+        use super::*;
 
-        let Err(failure) = dial_within(&endpoint, HANG_GUARD).await else {
-            panic!("dialing a closed port succeeded");
-        };
+        #[tokio::test]
+        async fn returns_connect_refused_with_detail_for_closed_port() {
+            const NEVER_LISTENING_PORT: u16 = 1;
+            let endpoint = format!("ws://127.0.0.1:{NEVER_LISTENING_PORT}");
 
-        assert_eq!(failure.message.code().name(), "connect_refused");
-        assert!(!failure.detail.is_empty());
+            let Err(failure) = dial_within(&endpoint, HANG_GUARD).await else {
+                panic!("dialing a closed port succeeded");
+            };
+
+            assert_eq!(
+                (failure.message.code().name(), failure.detail.is_empty()),
+                ("connect_refused", false)
+            );
+        }
+
+        #[tokio::test]
+        async fn returns_unreachable_timeout_when_upgrade_stalls() {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+
+            let Err(failure) = dial_within(&endpoint, SHORT_LIMIT).await else {
+                panic!("the dial completed an upgrade nobody answered");
+            };
+
+            assert_eq!(
+                (failure.message.code().name(), failure.detail),
+                ("unreachable", VTubeError::Timeout.to_string())
+            );
+        }
     }
 
-    #[tokio::test]
-    async fn a_peer_silent_on_the_upgrade_gives_up_as_unreachable_at_the_limit() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+    mod stalled_write {
+        use super::*;
 
-        let Err(failure) = dial_within(&endpoint, SHORT_LIMIT).await else {
-            panic!("the dial completed an upgrade nobody answered");
-        };
+        #[tokio::test(start_paused = true)]
+        async fn exchange_times_out() {
+            let (mut ws, _peer) = socket_with_a_stalled_write().await;
 
-        assert_eq!(failure.message.code().name(), "unreachable");
-        assert_eq!(failure.detail, VTubeError::Timeout.to_string());
-    }
+            let outcome = tokio::time::timeout(
+                HANG_GUARD,
+                exchange(&mut ws, "AnyRequest", json!({}), SHORT_LIMIT),
+            )
+            .await
+            .expect("the stalled write outlived its limit");
 
-    #[tokio::test(start_paused = true)]
-    async fn a_request_whose_write_stalls_times_out() {
-        let (mut ws, _peer) = socket_with_a_stalled_write().await;
+            assert!(matches!(outcome, Err(VTubeError::Timeout)), "{outcome:?}");
+        }
 
-        let outcome = tokio::time::timeout(
-            HANG_GUARD,
-            exchange(&mut ws, "AnyRequest", json!({}), SHORT_LIMIT),
-        )
-        .await
-        .expect("the stalled write outlived its limit");
+        #[tokio::test(start_paused = true)]
+        async fn send_ws_msg_within_times_out() {
+            let (mut ws, _peer) = socket_with_a_stalled_write().await;
 
-        assert!(matches!(outcome, Err(VTubeError::Timeout)), "{outcome:?}");
-    }
+            let outcome = tokio::time::timeout(
+                HANG_GUARD,
+                send_ws_msg_within(&mut ws, &json!({}), SHORT_LIMIT),
+            )
+            .await
+            .expect("the stalled write outlived its limit");
 
-    #[tokio::test(start_paused = true)]
-    async fn a_message_whose_write_stalls_times_out() {
-        let (mut ws, _peer) = socket_with_a_stalled_write().await;
-
-        let outcome = tokio::time::timeout(
-            HANG_GUARD,
-            send_ws_msg_within(&mut ws, &json!({}), SHORT_LIMIT),
-        )
-        .await
-        .expect("the stalled write outlived its limit");
-
-        assert!(matches!(outcome, Err(VTubeError::Timeout)), "{outcome:?}");
+            assert!(matches!(outcome, Err(VTubeError::Timeout)), "{outcome:?}");
+        }
     }
 }

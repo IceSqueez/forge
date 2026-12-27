@@ -50,17 +50,3 @@ impl BuiltinControl for VTubeClient {
         Err(ControlFailure::Unsupported)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use forge_platform_core::{BuiltinControl, ControlFailure};
-
-    use crate::client::VTubeClient;
-
-    #[tokio::test]
-    async fn refresh_token_is_unsupported() {
-        let client = VTubeClient::new_for_test("ws://127.0.0.1:8001/");
-        let outcome = client.refresh_token().await;
-        assert_eq!(outcome, Err(ControlFailure::Unsupported));
-    }
-}

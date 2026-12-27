@@ -31,51 +31,49 @@ impl TypedEvent for VTubeConnectionChanged {
 
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
     use serde_json::json;
 
     use super::VTubeDisconnectReason;
 
-    #[test]
-    fn every_disconnect_reason_round_trips_through_its_snake_case_wire_word() {
-        for (reason, word) in [
-            (VTubeDisconnectReason::AwaitingApproval, "awaiting_approval"),
-            (VTubeDisconnectReason::ConnectFailed, "connect_failed"),
-            (VTubeDisconnectReason::AuthRequired, "auth_required"),
-            (VTubeDisconnectReason::AuthDenied, "auth_denied"),
-            (VTubeDisconnectReason::AuthTimeout, "auth_timeout"),
-            (VTubeDisconnectReason::AuthFailed, "auth_failed"),
-            (VTubeDisconnectReason::SubscribeFailed, "subscribe_failed"),
-            (VTubeDisconnectReason::SocketClosed, "socket_closed"),
-            (VTubeDisconnectReason::Unresponsive, "unresponsive"),
-        ] {
+    mod disconnect_reason {
+        use super::*;
+
+        #[rstest]
+        #[case::awaiting_approval(VTubeDisconnectReason::AwaitingApproval, "awaiting_approval")]
+        #[case::connect_failed(VTubeDisconnectReason::ConnectFailed, "connect_failed")]
+        #[case::auth_required(VTubeDisconnectReason::AuthRequired, "auth_required")]
+        #[case::auth_denied(VTubeDisconnectReason::AuthDenied, "auth_denied")]
+        #[case::auth_timeout(VTubeDisconnectReason::AuthTimeout, "auth_timeout")]
+        #[case::auth_failed(VTubeDisconnectReason::AuthFailed, "auth_failed")]
+        #[case::subscribe_failed(VTubeDisconnectReason::SubscribeFailed, "subscribe_failed")]
+        #[case::socket_closed(VTubeDisconnectReason::SocketClosed, "socket_closed")]
+        #[case::unresponsive(VTubeDisconnectReason::Unresponsive, "unresponsive")]
+        fn round_trips_through_wire_word(
+            #[case] reason: VTubeDisconnectReason,
+            #[case] word: &str,
+        ) {
             assert_eq!(
                 (
                     serde_json::to_value(reason).unwrap(),
                     serde_json::from_value::<VTubeDisconnectReason>(json!(word)).ok(),
                 ),
-                (json!(word), Some(reason)),
-                "{word}"
+                (json!(word), Some(reason))
             );
         }
-    }
 
-    #[test]
-    fn disconnect_reason_rejects_words_outside_the_vocabulary() {
-        for raw in [
-            json!(""),
-            json!("AUTH_DENIED"),
-            json!("authDenied"),
-            json!("AuthDenied"),
-            json!("auth-denied"),
-            json!(" auth_denied"),
-            json!("something_new"),
-            json!(7),
-            json!(null),
-        ] {
-            assert!(
-                serde_json::from_value::<VTubeDisconnectReason>(raw.clone()).is_err(),
-                "{raw}"
-            );
+        #[rstest]
+        #[case::empty(json!(""))]
+        #[case::upper_case(json!("AUTH_DENIED"))]
+        #[case::camel_case(json!("authDenied"))]
+        #[case::pascal_case(json!("AuthDenied"))]
+        #[case::kebab_case(json!("auth-denied"))]
+        #[case::leading_space(json!(" auth_denied"))]
+        #[case::unknown_word(json!("something_new"))]
+        #[case::number(json!(7))]
+        #[case::null(json!(null))]
+        fn rejects_word_outside_vocabulary(#[case] raw: serde_json::Value) {
+            assert!(serde_json::from_value::<VTubeDisconnectReason>(raw).is_err());
         }
     }
 }

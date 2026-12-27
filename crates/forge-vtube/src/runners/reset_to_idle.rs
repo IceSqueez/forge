@@ -66,25 +66,22 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[tokio::test]
-    async fn execute_reports_success_when_the_reset_succeeds() {
-        let runner =
-            ResetToIdleRunner::new(Arc::new(MockSink::new()), Arc::new(HoldRegistry::new()));
+    async fn deactivates_expressions() {
+        let sink = Arc::new(MockSink::new());
+        let runner = ResetToIdleRunner::new(
+            Arc::clone(&sink) as Arc<dyn VTubeSink>,
+            Arc::new(HoldRegistry::new()),
+        );
         let stack = ArgStack::new();
-        let (tel, extra) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(extra.is_none());
-    }
 
-    #[tokio::test]
-    async fn execute_reports_failure_when_the_reset_fails() {
-        let runner =
-            ResetToIdleRunner::new(Arc::new(MockSink::failing()), Arc::new(HoldRegistry::new()));
-        let stack = ArgStack::new();
         let (tel, _) = runner.execute(&BTreeMap::new(), &make_ctx(&stack)).await;
-        assert!(
-            matches!(tel.outcome, SubActionOutcome::Failed(_)),
-            "got {:?}",
-            tel.outcome
+
+        assert_eq!(
+            (tel.outcome, sink.methods_called()),
+            (
+                SubActionOutcome::Success,
+                vec!["deactivate_all_expressions"]
+            )
         );
     }
 }

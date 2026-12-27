@@ -46,64 +46,82 @@ mod tests {
 
     use super::*;
 
-    const LIMIT: Duration = Duration::from_secs(5);
+    mod round_trip {
+        use super::*;
 
-    #[tokio::test]
-    async fn the_reply_to_the_queued_request_is_returned_to_the_caller() {
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let peer = tokio::spawn(async move {
-            let req = req_rx.recv().await.unwrap();
-            let sent: Value = serde_json::from_str(&req.payload).unwrap();
-            req.respond_to.send(json!({ "ok": 1 })).unwrap();
-            (req.request_id, sent)
-        });
+        const LIMIT: Duration = Duration::from_secs(5);
 
-        let reply = round_trip(
-            &req_tx,
-            "HotkeyTriggerRequest",
-            json!({ "hotkeyID": "hk" }),
-            LIMIT,
-        )
-        .await
-        .unwrap();
+        async fn answered_round_trip() -> (Value, String, Value) {
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let peer = tokio::spawn(async move {
+                let req = req_rx.recv().await.unwrap();
+                let sent: Value = serde_json::from_str(&req.payload).unwrap();
+                req.respond_to.send(json!({ "ok": 1 })).unwrap();
+                (req.request_id, sent)
+            });
+            let reply = round_trip(
+                &req_tx,
+                "HotkeyTriggerRequest",
+                json!({ "hotkeyID": "hk" }),
+                LIMIT,
+            )
+            .await
+            .unwrap();
+            let (request_id, sent) = peer.await.unwrap();
+            (reply, request_id, sent)
+        }
 
-        assert_eq!(reply, json!({ "ok": 1 }));
-        let (request_id, sent) = peer.await.unwrap();
-        assert_eq!(sent["requestID"], request_id.as_str());
-        assert_eq!(sent["messageType"], "HotkeyTriggerRequest");
-        assert_eq!(sent["data"], json!({ "hotkeyID": "hk" }));
-    }
+        #[tokio::test]
+        async fn returns_reply() {
+            let (reply, _, _) = answered_round_trip().await;
 
-    #[tokio::test]
-    async fn a_closed_request_channel_reports_not_connected() {
-        let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        drop(req_rx);
+            assert_eq!(reply, json!({ "ok": 1 }));
+        }
 
-        let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
+        #[tokio::test]
+        async fn sends_request_envelope() {
+            let (_, request_id, sent) = answered_round_trip().await;
 
-        assert!(matches!(result, Err(VTubeError::NotConnected)));
-    }
+            assert_eq!(
+                (&sent["requestID"], &sent["messageType"], &sent["data"]),
+                (
+                    &json!(request_id),
+                    &json!("HotkeyTriggerRequest"),
+                    &json!({ "hotkeyID": "hk" })
+                )
+            );
+        }
 
-    #[tokio::test]
-    async fn a_request_dropped_without_a_reply_reports_not_connected() {
-        let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        tokio::spawn(async move {
-            drop(req_rx.recv().await);
-        });
+        #[tokio::test]
+        async fn returns_not_connected_when_channel_closed() {
+            let (req_tx, req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            drop(req_rx);
 
-        let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
+            let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
 
-        assert!(matches!(result, Err(VTubeError::NotConnected)));
-    }
+            assert!(matches!(result, Err(VTubeError::NotConnected)));
+        }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_request_left_unanswered_past_the_limit_times_out() {
-        let (req_tx, _req_rx) = mpsc::unbounded_channel::<PendingRequest>();
-        let started = tokio::time::Instant::now();
+        #[tokio::test]
+        async fn returns_not_connected_when_reply_dropped() {
+            let (req_tx, mut req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            tokio::spawn(async move {
+                drop(req_rx.recv().await);
+            });
 
-        let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
+            let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
 
-        assert!(matches!(result, Err(VTubeError::Timeout)));
-        assert!(started.elapsed() >= LIMIT);
+            assert!(matches!(result, Err(VTubeError::NotConnected)));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn times_out_past_limit() {
+            let (req_tx, _req_rx) = mpsc::unbounded_channel::<PendingRequest>();
+            let started = tokio::time::Instant::now();
+
+            let result = round_trip(&req_tx, "APIStateRequest", json!({}), LIMIT).await;
+
+            assert!(matches!(result, Err(VTubeError::Timeout)) && started.elapsed() >= LIMIT);
+        }
     }
 }

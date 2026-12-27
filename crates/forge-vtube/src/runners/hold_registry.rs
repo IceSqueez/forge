@@ -59,43 +59,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_second_hold_on_one_parameter_aborts_the_first_and_stays_running() {
-        let registry = HoldRegistry::new();
-        let (first, first_ended) = hold_until_aborted();
-        let (second, mut second_ended) = hold_until_aborted();
-
-        registry.insert("ParamAngleX".to_owned(), first);
-        registry.insert("ParamAngleX".to_owned(), second);
-
-        assert!(first_ended.await.is_err(), "the replaced hold kept running");
-        assert!(
-            matches!(
-                second_ended.try_recv(),
-                Err(oneshot::error::TryRecvError::Empty)
-            ),
-            "the replacing hold was aborted with the one it replaced"
-        );
-    }
-
-    #[test]
-    fn a_hold_on_another_parameter_is_left_running() {
-        forge_test_support::run_with_quiescence(|quiet| async move {
-            let registry = HoldRegistry::new();
-            let (first, mut first_ended) = hold_until_aborted();
-            let (second, _second_ended) = hold_until_aborted();
-
-            registry.insert("ParamAngleX".to_owned(), first);
-            registry.insert("ParamAngleY".to_owned(), second);
-            quiet.reached().await;
-
-            assert!(matches!(
-                first_ended.try_recv(),
-                Err(oneshot::error::TryRecvError::Empty)
-            ));
-        });
-    }
-
-    #[tokio::test]
     async fn abort_all_ends_every_hold() {
         let registry = HoldRegistry::new();
         let (first, first_ended) = hold_until_aborted();

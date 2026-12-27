@@ -114,41 +114,28 @@ mod tests {
     use crate::runners::test_support::{MockSink, make_ctx};
     use forge_types::SubActionOutcome;
     use forge_types::Variant;
+    use rstest::rstest;
     use std::collections::BTreeMap;
 
+    #[rstest]
+    #[case::no_fields(BTreeMap::new())]
+    #[case::duration_only(BTreeMap::from([("duration".to_owned(), Variant::Float(0.5))]))]
     #[tokio::test]
-    async fn execute_all_none_is_noop() {
+    async fn skips_sink_without_coordinates(#[case] config: SubActionConfig) {
         let sink = Arc::new(MockSink::new());
         let runner = ModelMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, extra) = runner.execute(&BTreeMap::new(), &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(extra.is_none());
-        assert!(
-            !sink.was_called(),
-            "sink must not be called when all fields omitted"
+
+        let (tel, _) = runner.execute(&config, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            (tel.outcome, sink.was_called()),
+            (SubActionOutcome::Success, false)
         );
     }
 
     #[tokio::test]
-    async fn execute_duration_only_without_coords_is_noop() {
-        let sink = Arc::new(MockSink::new());
-        let runner = ModelMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
-        let config = BTreeMap::from([("duration".to_owned(), Variant::Float(0.5))]);
-        let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, extra) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        assert!(extra.is_none());
-        assert!(
-            !sink.was_called(),
-            "sink must not be called when only duration is set and x/y/rotation are absent"
-        );
-    }
-
-    #[tokio::test]
-    async fn execute_passes_correct_args_to_sink() {
+    async fn forwards_set_coordinates() {
         let sink = Arc::new(MockSink::new());
         let runner = ModelMoveRunner::new(Arc::clone(&sink) as Arc<dyn VTubeSink>);
         let config = BTreeMap::from([
@@ -157,19 +144,12 @@ mod tests {
             ("duration".to_owned(), Variant::Float(0.25)),
         ]);
         let stack = ArgStack::new();
-        let ctx = make_ctx(&stack);
-        let (tel, _) = runner.execute(&config, &ctx).await;
-        assert_eq!(tel.outcome, SubActionOutcome::Success);
-        let sent = sink
-            .numbers_sent_to("move_model")
-            .expect("sink must have been called with coordinate arguments");
-        let [x, y, rot, _size, dur] = sent.as_slice() else {
-            panic!("unexpected argument count: {sent:?}");
-        };
-        assert!(x.is_some(), "x should have been passed to sink");
-        assert!((x.unwrap() - 0.3).abs() < f64::EPSILON);
-        assert!(y.is_none(), "y was not specified in config");
-        assert!((rot.unwrap() - 90.0).abs() < f64::EPSILON);
-        assert!((dur.unwrap() - 0.25).abs() < f64::EPSILON);
+
+        runner.execute(&config, &make_ctx(&stack)).await;
+
+        assert_eq!(
+            sink.numbers_sent_to("move_model"),
+            Some(vec![Some(0.3), None, Some(90.0), None, Some(0.25)])
+        );
     }
 }

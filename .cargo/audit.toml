@@ -22,9 +22,20 @@
 # whose elliptic-curve 0.13 requires crypto-bigint ^0.5; the fixed 0.7.6 is out of reach.
 #
 # REVIEW TRIGGER: drop this ignore when age ships a release on p256 >= 0.14.
+#
+# RUSTSEC-2026-0724 (zbus: a message with an unknown header field can cut the
+# connection off from D-Bus, medium) is fixed only in zbus >= 6.9. forge's own zbus
+# (forge-awake, forge-hotkey) is on 6.9. The remaining zbus 5.19 copy comes only through
+# gpui_platform_linux 0.3.0, which pins accesskit_unix ^0.22 and ashpd ^0.13, both on
+# zbus 5, and zbus 5 has no patched release. The impact is a lost session-bus link
+# (accessibility, desktop portals), not code execution or data exposure.
+#
+# REVIEW TRIGGER: drop this ignore when gpui_platform_linux moves to accesskit_unix and
+# ashpd releases on zbus >= 6.9 (re-check on every gpui version bump).
 [advisories]
 ignore = [
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
     "RUSTSEC-2026-0387",
+    "RUSTSEC-2026-0724",
 ]

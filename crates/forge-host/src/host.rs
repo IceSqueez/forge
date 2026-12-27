@@ -379,6 +379,7 @@ pub async fn build_host(inputs: HostInputs) -> Host {
             twitch_sign_in: integrations.twitch_sign_in,
             youtube_sign_in: integrations.youtube_sign_in,
             kick_sign_in: integrations.kick_sign_in,
+            pre_connection: integrations.pre_connection,
             sign_out,
         },
         speech: SpeechHandles {

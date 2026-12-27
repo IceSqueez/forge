@@ -28,6 +28,7 @@ mod parked_revokers;
 mod pending_revocation;
 mod platform_credentials;
 mod platform_identities;
+mod pre_connection;
 mod runtime_erasures;
 mod safety_copy_prune;
 mod server_boot;
@@ -38,6 +39,7 @@ mod speak_bridge;
 mod stop;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+mod twitch_device_code_sign_in;
 
 pub use audio_routing::{
     AppliedRoutes, AudioDestination, AudioDomain, AudioRouter, AudioRoutes, CLIPS_ROUTE,
@@ -64,6 +66,7 @@ pub use integrations::{
 };
 pub use os_adapters::SystemNotifyPort;
 pub use platform_identities::PlatformIdentities;
+pub use pre_connection::PreConnectionPorts;
 pub use server_boot::ServerUnavailable;
 pub use speak_boot::{LocalTtsEngine, TtsEngineAdmission};
 pub use stop::{GRACEFUL_BUDGET, OrderedStop};

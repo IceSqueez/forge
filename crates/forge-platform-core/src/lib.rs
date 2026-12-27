@@ -7,6 +7,7 @@ mod chat_emote_book;
 mod chat_send_outcome;
 mod chat_send_transcript;
 mod collections;
+mod connect_failure_source;
 mod connection_announcer;
 mod credential_errors;
 mod credential_state;
@@ -60,6 +61,7 @@ pub use collections::{
     CollectionItemAccess, CollectionItemId, CollectionMetadata, CollectionOutcome,
     CollectionRevisionSignal, CollectionRevisions, CollectionToggle, RevisionWait,
 };
+pub use connect_failure_source::ConnectFailureSource;
 pub use credential_errors::{credential_storage_error, reauth_required};
 pub use credential_state::{CredentialState, CredentialStateTracker};
 pub use credentialed_control::{
@@ -107,7 +109,8 @@ pub use viewer_step::{TimeoutRange, ViewerAction, ViewerRef, ViewerStep};
 
 pub use auth::pkce_flow::PkceAuthorizeUrl;
 pub use auth::{
-    LoopbackAttempt, LoopbackSignIn, PkceAuthorization, PkceAuthorizeConfig, PkceLoopback,
-    PlatformFuture, REFRESH_BUFFER, SingleFlightRefresh, TokenRotation, TokenSource,
-    expires_within_refresh_buffer,
+    DeviceCodeAttempt, DeviceCodePrompt, DeviceCodeSignIn, LoopbackAttempt, LoopbackSignIn,
+    PkceAuthorization, PkceAuthorizeConfig, PkceLoopback, PlatformFuture, PollCadence,
+    PollCadenceSource, REFRESH_BUFFER, SignInCancelled, SingleFlightRefresh, TokenRotation,
+    TokenSource, expires_within_refresh_buffer,
 };

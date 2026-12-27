@@ -10,9 +10,9 @@ use forge_components::{
     ActivePresentation, BORDER_THIN, Density, FONT_XS, FONT_XXS, ForgePalette, Icon, KeyActivated,
     Radius, Spacing, icon, pulse_dot, radius, scaled, spacing, spinner, tr, with_alpha,
 };
-use forge_platform_core::{DeviceAuthEnd, PlatformError};
+use forge_platform_core::{DeviceAuthEnd, PlatformError, PollCadence};
 use forge_platform_twitch::{
-    DeviceCodeInfo, PollCadence, TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn, UserInfo,
+    DeviceCodeInfo, TWITCH_BROADCASTER_SCOPES, TwitchAuthFlow, TwitchSignIn, UserInfo,
 };
 use forge_storage::CredentialsRepo;
 use forge_types::PlatformId;

@@ -8,8 +8,8 @@ use forge_events::{Delivery, EventPublisher, EventSubscription};
 use forge_overlay_delivery::{ChatAvatars, ChatEmotes};
 use forge_platform_core::{
     BanListSource, BuiltinCollections, BuiltinContent, BuiltinControl, BuiltinCurrentValues,
-    BuiltinHealth, BuiltinOptionSource, BuiltinStatus, ChatPlatform, ControlOutcome, FollowLookup,
-    PlatformEndpoints, QuickActions,
+    BuiltinHealth, BuiltinOptionSource, BuiltinStatus, ChatPlatform, ConnectFailureSource,
+    ControlOutcome, FollowLookup, PlatformEndpoints, QuickActions,
 };
 use forge_registry::{SubActionRegistry, TriggerRegistry};
 use forge_runtime::DonationIngest;
@@ -29,6 +29,8 @@ use crate::integration_sign_out::{SignOutRoute, SignOutRoutes};
 use crate::pending_revocation::PendingRevocations;
 use crate::platform_credentials::PlatformCredentialManagers;
 use crate::platform_identities::PlatformIdentities;
+use crate::pre_connection::PreConnectionPorts;
+use crate::twitch_device_code_sign_in::TwitchDeviceCodeSignIn;
 use forge_hotkey::HotkeyReconciler;
 use forge_integration_lifecycle::{IntegrationFactory, IntegrationObjects};
 
@@ -185,6 +187,7 @@ pub(crate) struct Integrations {
     pub(crate) twitch_sign_in: Option<forge_platform_twitch::TwitchSignIn>,
     pub(crate) youtube_sign_in: Option<forge_platform_youtube::YouTubeSignIn>,
     pub(crate) kick_sign_in: Option<forge_platform_kick::KickSignIn>,
+    pub(crate) pre_connection: PreConnectionPorts,
     pub(crate) sign_out_routes: SignOutRoutes,
     pub(crate) pending_revocations: PendingRevocations,
 }
@@ -291,6 +294,12 @@ impl<C: SeededClient> InstallSeed<C> {
 
     pub fn connect_failure(&self) -> Option<MessageRef> {
         self.live.current()?.connection.connect_failure()
+    }
+}
+
+impl<C: SeededClient> ConnectFailureSource for InstallSeed<C> {
+    fn last_connect_failure(&self) -> Option<MessageRef> {
+        self.connect_failure()
     }
 }
 
@@ -406,6 +415,7 @@ pub(crate) async fn build_integrations(
     let mut factories: Vec<Arc<dyn IntegrationFactory<BuiltinObject>>> = Vec::new();
     let mut twitch_bot = None;
     let mut twitch_sign_in = None;
+    let mut pre_connection = PreConnectionPorts::default();
     let mut platform_credentials = PlatformCredentialManagers::default();
     let mut parked_revokers = HashMap::new();
     if let Some(twitch) = platform_identities.twitch_client_id.and_then(|client_id| {
@@ -423,6 +433,13 @@ pub(crate) async fn build_integrations(
     }) {
         twitch_bot = Some(twitch.bot());
         twitch_sign_in = Some(twitch.sign_in());
+        pre_connection.register_device_code_sign_in(
+            forge_platform_twitch::TWITCH_INTEGRATION.id,
+            Arc::new(TwitchDeviceCodeSignIn::new(
+                twitch.sign_in(),
+                creds_of(backend),
+            )),
+        );
         platform_credentials.twitch = Some(twitch.credentials_manager());
         parked_revokers.extend(
             twitch
@@ -434,11 +451,19 @@ pub(crate) async fn build_integrations(
     let builtins = BuiltinRegistry::default();
     let obs = wire_obs(sub_actions, backend, bus, builtins.clone());
     let obs_install_seed = obs.seed();
+    pre_connection.register_connect_failures(
+        forge_obs::OBS_INTEGRATION.id,
+        Arc::new(obs_install_seed.clone()),
+    );
     let mut sign_out_routes = SignOutRoutes::default();
     sign_out_routes.register(forge_obs::OBS_INTEGRATION.id, obs.sign_out_route());
     factories.push(Arc::new(obs));
     let vtube = wire_vtube(sub_actions, backend, bus, builtins.clone());
     let vtube_install_seed = vtube.seed();
+    pre_connection.register_connect_failures(
+        forge_vtube::VTUBE_INTEGRATION.id,
+        Arc::new(vtube_install_seed.clone()),
+    );
     sign_out_routes.register(forge_vtube::VTUBE_INTEGRATION.id, vtube.sign_out_route());
     factories.push(Arc::new(vtube));
     let mut discord_client = None;
@@ -464,6 +489,10 @@ pub(crate) async fn build_integrations(
         )
     }) {
         youtube_sign_in = Some(youtube.sign_in());
+        pre_connection.register_loopback_sign_in(
+            forge_platform_youtube::YOUTUBE_INTEGRATION.id,
+            Arc::new(youtube.sign_in()),
+        );
         platform_credentials.youtube = Some(youtube.credentials_manager());
         parked_revokers.extend(
             youtube
@@ -484,6 +513,10 @@ pub(crate) async fn build_integrations(
         )
     }) {
         kick_sign_in = Some(kick.sign_in());
+        pre_connection.register_loopback_sign_in(
+            forge_platform_kick::KICK_INTEGRATION.id,
+            Arc::new(kick.sign_in()),
+        );
         platform_credentials.kick = Some(kick.credentials_manager());
         parked_revokers.extend(
             kick.parked_revoker()
@@ -527,6 +560,7 @@ pub(crate) async fn build_integrations(
         twitch_sign_in,
         youtube_sign_in,
         kick_sign_in,
+        pre_connection,
         sign_out_routes,
         pending_revocations: PendingRevocations::new(creds_of(backend), parked_revokers),
     }

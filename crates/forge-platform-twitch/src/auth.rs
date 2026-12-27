@@ -1,10 +1,9 @@
 use std::time::{Duration, SystemTime};
 
-use tokio::sync::watch;
 use tokio::time::Instant;
 
 use forge_net::{Gateway, GatewayRequest};
-use forge_platform_core::{DeviceAuthEnd, PlatformError};
+use forge_platform_core::{DeviceAuthEnd, PlatformError, PollCadence, PollCadenceSource};
 use forge_types::OAuthToken;
 use forge_types::Secret;
 use serde::Deserialize;
@@ -77,24 +76,6 @@ const DEVICE_LIFETIME_OUT_OF_RANGE_REASON: &str = "device code lifetime out of r
 pub struct UserInfo {
     pub id: String,
     pub login: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct PollCadence(watch::Receiver<Duration>);
-
-impl PollCadence {
-    pub fn fixed(interval: Duration) -> Self {
-        Self(watch::channel(interval).1)
-    }
-
-    pub fn current(&self) -> Duration {
-        *self.0.borrow()
-    }
-
-    pub async fn changed(&mut self) -> Option<Duration> {
-        self.0.changed().await.ok()?;
-        Some(*self.0.borrow_and_update())
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -188,7 +169,7 @@ pub struct TwitchAuthFlow {
     helix: Gateway,
     scopes: &'static [&'static str],
     pending: Option<PendingDevice>,
-    poll_interval: watch::Sender<Duration>,
+    poll_interval: PollCadenceSource,
     timing: DeviceTiming,
 }
 
@@ -205,7 +186,7 @@ impl TwitchAuthFlow {
             helix,
             scopes: config.role.scopes(),
             pending: None,
-            poll_interval: watch::Sender::new(DEFAULT_POLL_INTERVAL),
+            poll_interval: PollCadenceSource::new(DEFAULT_POLL_INTERVAL),
             timing: config.timing,
         }
     }
@@ -229,7 +210,7 @@ impl TwitchAuthFlow {
         let poll_interval = self.timing.poll_interval.unwrap_or_else(|| {
             Duration::from_secs(authorization.interval.max(MIN_POLL_INTERVAL_SECS))
         });
-        self.poll_interval.send_replace(poll_interval);
+        self.poll_interval.set(poll_interval);
         info!(
             scopes = self.scopes.len(),
             expires_in_secs = authorization.expires_in,
@@ -240,7 +221,7 @@ impl TwitchAuthFlow {
             user_code: authorization.user_code,
             verification_uri: authorization.verification_uri,
             expires_at,
-            poll_cadence: PollCadence(self.poll_interval.subscribe()),
+            poll_cadence: self.poll_interval.follow(),
         })
     }
 
@@ -255,7 +236,7 @@ impl TwitchAuthFlow {
             reason: "wait_for_authorization called before start".into(),
         })?;
 
-        let mut next_wait = *self.poll_interval.borrow();
+        let mut next_wait = self.poll_interval.current();
         let grant = loop {
             let remaining = time_left(deadline)?;
             tokio::select! {
@@ -265,14 +246,14 @@ impl TwitchAuthFlow {
                 }
                 () = tokio::time::sleep(next_wait.min(remaining)) => {}
             }
-            next_wait = *self.poll_interval.borrow();
+            next_wait = self.poll_interval.current();
             match self.oauth.poll_device_token(&device_code, &cancel).await? {
                 DevicePoll::Pending => {
                     trace!("twitch device authorization still pending");
                 }
                 DevicePoll::SlowDown => {
                     next_wait += self.timing.slow_down_increment;
-                    self.poll_interval.send_replace(next_wait);
+                    self.poll_interval.set(next_wait);
                     debug!(
                         poll_interval_secs = next_wait.as_secs(),
                         "twitch asked us to slow the device-code polling"

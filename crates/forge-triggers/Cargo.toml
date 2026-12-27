@@ -52,6 +52,7 @@ forge-storage = { path = "../forge-storage", features = ["test-support"] }
 tempfile = { workspace = true }
 forge-test-support = { path = "../forge-test-support" }
 forge-ui-base = { path = "../forge-ui-base", features = ["test-support"] }
+rstest = { workspace = true }
 gpui = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

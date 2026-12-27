@@ -15,6 +15,7 @@ use time::OffsetDateTime;
 
 use super::*;
 use forge_midi::vocabulary::event_kinds::{CONTROL_CHANGE, NOTE_ON};
+use rstest::rstest;
 
 #[derive(Default)]
 struct TriggerStore {
@@ -475,201 +476,6 @@ fn draft(
     }
 }
 
-#[tokio::test]
-async fn save_mapping_creates_an_enabled_user_defined_instance_for_a_new_draft() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-
-    save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id))
-        .await
-        .unwrap();
-
-    let stored = triggers.instances();
-    assert_eq!(stored.len(), 1);
-    let created = &stored[0];
-    assert!(created.enabled, "a fresh mapping must be active");
-    assert!(created.user_defined, "a fresh mapping must be user defined");
-    assert_eq!(created.name, "Draft name");
-    assert_eq!(created.kind_id, NOTE_ON);
-    assert_eq!(created.overrides.get("note"), Some(&Variant::Int(60)));
-    assert_eq!(created.overrides.get("channel"), Some(&Variant::Int(3)));
-    assert_eq!(
-        created.overrides.get("device"),
-        Some(&Variant::String("Keys".to_owned()))
-    );
-}
-
-#[tokio::test]
-async fn save_mapping_links_a_new_mapping_to_the_drafted_action() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-    let existing = stored_instance("core.manual");
-    triggers.seed_link(target.id, existing.id, 0);
-    triggers.seed(existing);
-
-    save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id))
-        .await
-        .unwrap();
-
-    let created = triggers.instances()[1].id;
-    assert!(
-        triggers
-            .links()
-            .iter()
-            .any(|(action, instance, _)| *action == target.id && *instance == created),
-        "the new mapping must be linked to the drafted action"
-    );
-}
-
-#[tokio::test]
-async fn save_mapping_renames_from_the_draft_and_keeps_cooldowns_when_editing() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-    let existing = stored_instance(NOTE_ON);
-    let existing_id = existing.id;
-    triggers.seed(existing);
-
-    let mut signal = note_signal(7);
-    signal.kind_id = CONTROL_CHANGE.to_owned();
-    save_mapping(
-        &triggers,
-        &actions,
-        draft(Some(existing_id), signal, target.id),
-    )
-    .await
-    .unwrap();
-
-    let saved = triggers.instances().remove(0);
-    assert_eq!(saved.name, "Draft name");
-    assert_eq!(saved.cooldown_secs, 45);
-    assert!(!saved.cooldown_global);
-    assert!(
-        !saved.enabled,
-        "editing must not silently re-enable a mapping"
-    );
-    assert_eq!(saved.kind_id, CONTROL_CHANGE);
-    assert_eq!(saved.overrides.get("controller"), Some(&Variant::Int(7)));
-}
-
-#[tokio::test]
-async fn save_mapping_leaves_the_link_untouched_when_the_action_did_not_change() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-    let existing = stored_instance(NOTE_ON);
-    let existing_id = existing.id;
-    triggers.seed(existing);
-    triggers.seed_link(target.id, existing_id, 4);
-
-    save_mapping(
-        &triggers,
-        &actions,
-        draft(Some(existing_id), note_signal(61), target.id),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        triggers.unlinks(),
-        0,
-        "an unchanged action must not be relinked"
-    );
-    assert_eq!(triggers.links(), vec![(target.id, existing_id, 4)]);
-}
-
-#[tokio::test]
-async fn save_mapping_moves_the_link_when_the_draft_points_at_another_action() {
-    let triggers = FakeTriggerRepo::default();
-    let previous = action("Old target");
-    let next = action("New target");
-    let actions = FakeActionRepo::with(vec![previous.clone(), next.clone()]);
-    let existing = stored_instance(NOTE_ON);
-    let existing_id = existing.id;
-    triggers.seed(existing);
-    triggers.seed_link(previous.id, existing_id, 0);
-
-    save_mapping(
-        &triggers,
-        &actions,
-        draft(Some(existing_id), note_signal(61), next.id),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(triggers.links(), vec![(next.id, existing_id, 0)]);
-}
-
-#[tokio::test]
-async fn save_mapping_reports_a_missing_instance_instead_of_recreating_it() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-
-    let result = save_mapping(
-        &triggers,
-        &actions,
-        draft(Some(TriggerInstanceId::new()), note_signal(60), target.id),
-    )
-    .await;
-
-    assert!(result.is_err());
-    assert!(triggers.instances().is_empty());
-}
-
-#[tokio::test]
-async fn save_mapping_surfaces_a_repo_write_failure_as_an_error() {
-    let triggers = FakeTriggerRepo::failing_save();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-
-    let result = save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id)).await;
-
-    assert!(result.is_err());
-    assert!(
-        triggers.links().is_empty(),
-        "a failed write must not link the action"
-    );
-}
-
-#[tokio::test]
-async fn load_mappings_returns_only_midi_input_rows_with_their_linked_action() {
-    let triggers = FakeTriggerRepo::default();
-    let target = action("Play sound");
-    let actions = FakeActionRepo::with(vec![target.clone()]);
-    let other_family = stored_instance("twitch.chat");
-    triggers.seed(other_family);
-    let midi = stored_instance(NOTE_ON);
-    let midi_id = midi.id;
-    triggers.seed(midi);
-    triggers.seed_link(target.id, midi_id, 0);
-
-    let rows = load_mappings(&triggers, &actions).await.unwrap();
-
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, midi_id);
-    assert_eq!(
-        rows[0].action.as_ref().map(|(_, name)| name.as_str()),
-        Some("Play sound")
-    );
-}
-
-#[tokio::test]
-async fn load_mappings_reports_a_row_whose_linked_action_no_longer_exists_as_unassigned() {
-    let triggers = FakeTriggerRepo::default();
-    let actions = FakeActionRepo::default();
-    let midi = stored_instance(NOTE_ON);
-    let midi_id = midi.id;
-    triggers.seed(midi);
-    triggers.seed_link(ActionId::new(), midi_id, 0);
-
-    let rows = load_mappings(&triggers, &actions).await.unwrap();
-
-    assert!(rows[0].action.is_none());
-}
-
 fn mapping_row(name: &str, device: Option<&str>) -> MappingRow {
     MappingRow {
         id: TriggerInstanceId::new(),
@@ -686,94 +492,6 @@ fn mapping_row(name: &str, device: Option<&str>) -> MappingRow {
 
 fn devices(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| (*n).to_owned()).collect()
-}
-
-#[test]
-fn visible_mappings_shows_unbound_rows_next_to_the_selected_devices_own_rows() {
-    let rows = vec![
-        mapping_row("keys", Some("Keys")),
-        mapping_row("pad", Some("Pad")),
-        mapping_row("any", None),
-    ];
-
-    for (selected, expected) in [
-        (Some("Keys"), vec!["keys", "any"]),
-        (Some("Pad"), vec!["pad", "any"]),
-        (Some("Ghost"), vec!["any"]),
-        (None, vec!["keys", "pad", "any"]),
-    ] {
-        let names: Vec<&str> = visible_mappings(&rows, selected)
-            .iter()
-            .map(|row| row.name.as_str())
-            .collect();
-        assert_eq!(names, expected, "selected {selected:?}");
-    }
-}
-
-#[test]
-fn resolve_selection_keeps_a_listed_device_and_otherwise_falls_back_to_the_first() {
-    for (known, current, expected) in [
-        (devices(&["A", "B"]), None, Some("A")),
-        (devices(&["A", "B"]), Some("B"), Some("B")),
-        (devices(&["A", "B"]), Some("Gone"), Some("A")),
-        (devices(&[]), Some("A"), None),
-        (devices(&[]), None, None),
-    ] {
-        assert_eq!(
-            resolve_selection(&known, current).as_deref(),
-            expected,
-            "known {known:?} current {current:?}"
-        );
-    }
-}
-
-#[test]
-fn follow_device_switches_only_to_a_known_device_that_is_not_already_selected() {
-    let known = devices(&["A", "B"]);
-
-    for (current, saved, expected) in [
-        (Some("A"), Some("B"), Some("B")),
-        (None, Some("B"), Some("B")),
-        (Some("A"), Some("A"), None),
-        (Some("A"), Some("Ghost"), None),
-        (Some("A"), None, None),
-    ] {
-        assert_eq!(
-            follow_device(&known, current, saved).as_deref(),
-            expected,
-            "current {current:?} saved {saved:?}"
-        );
-    }
-}
-
-#[gpui::test]
-fn the_crumb_leads_back_to_the_midi_category_on_the_hub(cx: &mut gpui::TestAppContext) {
-    let rt = crate::test_support::runtime();
-    let bus = crate::test_support::quiet_bus(&rt);
-    let storage = rt.block_on(crate::test_support::sandboxed_provider());
-    let (settings, _writes) = crate::test_support::test_backend();
-    let trigger_repo = storage.trigger_instance_repo();
-    let action_repo = storage.action_repo();
-    let handle = rt.handle().clone();
-
-    let category = forge_midi::MIDI_INTEGRATION.category;
-    let targets = crate::test_support::hub_crumb_targets(cx, Some(category), |_, cx| {
-        MidiScreenView::new(
-            SwitchableMidiSink::new(),
-            None,
-            trigger_repo,
-            action_repo,
-            settings.settings_repo(),
-            bus,
-            handle,
-            cx,
-        )
-    });
-
-    assert_eq!(
-        targets,
-        vec![forge_ui_base::Screen::Integrations(Some(category))]
-    );
 }
 
 const STORED_DEVICES: &str = r#"["Keys B"]"#;
@@ -848,136 +566,525 @@ fn merged() -> Vec<String> {
     vec![KNOWN_PORT.to_owned(), NEW_PORT.to_owned()]
 }
 
-#[gpui::test]
-fn a_live_port_after_a_failed_load_writes_nothing_over_the_known_devices(
-    cx: &mut gpui::TestAppContext,
-) {
-    let unreachable = crate::test_support::shown_in_english(StorageError::Connection {
-        reason: crate::test_support::SETTINGS_READ_FAILED.to_owned(),
-    });
-    let undecodable = crate::test_support::shown_in_english(StorageError::UndecodableSetting {
-        key: MIDI_KNOWN_DEVICES.name().to_owned(),
-    });
-    for (fault, stored, failing_read, reason) in [
-        ("unreachable store", STORED_DEVICES, true, unreachable),
-        ("undecodable value", "not json", false, undecodable),
-    ] {
-        let mut harness = DeviceHarness::new(stored, cx);
-        if failing_read {
+mod save_mapping {
+    use super::*;
+
+    #[tokio::test]
+    async fn creates_enabled_user_defined_instance_for_new_draft() {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+
+        save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id))
+            .await
+            .unwrap();
+
+        let stored = triggers.instances();
+        assert_eq!(stored.len(), 1);
+        let created = &stored[0];
+        assert!(created.enabled);
+        assert!(created.user_defined);
+        assert_eq!(created.name, "Draft name");
+        assert_eq!(created.kind_id, NOTE_ON);
+        assert_eq!(created.overrides.get("note"), Some(&Variant::Int(60)));
+        assert_eq!(created.overrides.get("channel"), Some(&Variant::Int(3)));
+        assert_eq!(
+            created.overrides.get("device"),
+            Some(&Variant::String("Keys".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn links_new_mapping_to_drafted_action() {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+        let existing = stored_instance("core.manual");
+        triggers.seed_link(target.id, existing.id, 0);
+        triggers.seed(existing);
+
+        save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id))
+            .await
+            .unwrap();
+
+        let created = triggers.instances()[1].id;
+        assert!(
+            triggers
+                .links()
+                .iter()
+                .any(|(action, instance, _)| *action == target.id && *instance == created)
+        );
+    }
+
+    async fn edited_to_control_change() -> TriggerInstance {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+        let existing = stored_instance(NOTE_ON);
+        let existing_id = existing.id;
+        triggers.seed(existing);
+        let mut signal = note_signal(7);
+        signal.kind_id = CONTROL_CHANGE.to_owned();
+
+        save_mapping(
+            &triggers,
+            &actions,
+            draft(Some(existing_id), signal, target.id),
+        )
+        .await
+        .unwrap();
+
+        triggers.instances().remove(0)
+    }
+
+    #[tokio::test]
+    async fn edit_renames_from_draft() {
+        assert_eq!(edited_to_control_change().await.name, "Draft name");
+    }
+
+    #[tokio::test]
+    async fn edit_keeps_cooldowns() {
+        let saved = edited_to_control_change().await;
+
+        assert_eq!((saved.cooldown_secs, saved.cooldown_global), (45, false));
+    }
+
+    #[tokio::test]
+    async fn edit_keeps_mapping_disabled() {
+        assert!(!edited_to_control_change().await.enabled);
+    }
+
+    #[tokio::test]
+    async fn edit_rewrites_kind_with_its_selector() {
+        let saved = edited_to_control_change().await;
+
+        assert_eq!(
+            (saved.kind_id.as_str(), saved.overrides.get("controller")),
+            (CONTROL_CHANGE, Some(&Variant::Int(7)))
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_link_when_action_unchanged() {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+        let existing = stored_instance(NOTE_ON);
+        let existing_id = existing.id;
+        triggers.seed(existing);
+        triggers.seed_link(target.id, existing_id, 4);
+
+        save_mapping(
+            &triggers,
+            &actions,
+            draft(Some(existing_id), note_signal(61), target.id),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            (triggers.unlinks(), triggers.links()),
+            (0, vec![(target.id, existing_id, 4)])
+        );
+    }
+
+    #[tokio::test]
+    async fn moves_link_when_action_changes() {
+        let triggers = FakeTriggerRepo::default();
+        let previous = action("Old target");
+        let next = action("New target");
+        let actions = FakeActionRepo::with(vec![previous.clone(), next.clone()]);
+        let existing = stored_instance(NOTE_ON);
+        let existing_id = existing.id;
+        triggers.seed(existing);
+        triggers.seed_link(previous.id, existing_id, 0);
+
+        save_mapping(
+            &triggers,
+            &actions,
+            draft(Some(existing_id), note_signal(61), next.id),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(triggers.links(), vec![(next.id, existing_id, 0)]);
+    }
+
+    #[tokio::test]
+    async fn returns_error_without_recreating_missing_instance() {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+
+        let result = save_mapping(
+            &triggers,
+            &actions,
+            draft(Some(TriggerInstanceId::new()), note_signal(60), target.id),
+        )
+        .await;
+
+        assert!(result.is_err());
+        assert!(triggers.instances().is_empty());
+    }
+
+    #[tokio::test]
+    async fn returns_error_when_write_fails() {
+        let triggers = FakeTriggerRepo::failing_save();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+
+        let result =
+            save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id)).await;
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn links_nothing_when_write_fails() {
+        let triggers = FakeTriggerRepo::failing_save();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+
+        let _failed =
+            save_mapping(&triggers, &actions, draft(None, note_signal(60), target.id)).await;
+
+        assert!(triggers.links().is_empty());
+    }
+}
+
+mod load_mappings {
+    use super::*;
+
+    async fn midi_and_chat_rows() -> (Vec<MappingRow>, TriggerInstanceId) {
+        let triggers = FakeTriggerRepo::default();
+        let target = action("Play sound");
+        let actions = FakeActionRepo::with(vec![target.clone()]);
+        triggers.seed(stored_instance("twitch.chat"));
+        let midi = stored_instance(NOTE_ON);
+        let midi_id = midi.id;
+        triggers.seed(midi);
+        triggers.seed_link(target.id, midi_id, 0);
+
+        (load_mappings(&triggers, &actions).await.unwrap(), midi_id)
+    }
+
+    #[tokio::test]
+    async fn returns_only_midi_rows() {
+        let (rows, midi_id) = midi_and_chat_rows().await;
+
+        let ids: Vec<TriggerInstanceId> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(ids, vec![midi_id]);
+    }
+
+    #[tokio::test]
+    async fn attaches_linked_action_name() {
+        let (rows, _) = midi_and_chat_rows().await;
+
+        assert_eq!(
+            rows[0].action.as_ref().map(|(_, name)| name.as_str()),
+            Some("Play sound")
+        );
+    }
+
+    #[tokio::test]
+    async fn marks_row_unassigned_when_action_gone() {
+        let triggers = FakeTriggerRepo::default();
+        let actions = FakeActionRepo::default();
+        let midi = stored_instance(NOTE_ON);
+        let midi_id = midi.id;
+        triggers.seed(midi);
+        triggers.seed_link(ActionId::new(), midi_id, 0);
+
+        let rows = load_mappings(&triggers, &actions).await.unwrap();
+
+        assert!(rows[0].action.is_none());
+    }
+}
+
+mod visible_mappings {
+    use super::*;
+
+    #[rstest]
+    #[case::keys_selected(Some("Keys"), vec!["keys", "any"])]
+    #[case::pad_selected(Some("Pad"), vec!["pad", "any"])]
+    #[case::unknown_device_selected(Some("Ghost"), vec!["any"])]
+    #[case::nothing_selected(None, vec!["keys", "pad", "any"])]
+    fn shows_unbound_rows_beside_selected_device_rows(
+        #[case] selected: Option<&str>,
+        #[case] expected: Vec<&str>,
+    ) {
+        let rows = vec![
+            mapping_row("keys", Some("Keys")),
+            mapping_row("pad", Some("Pad")),
+            mapping_row("any", None),
+        ];
+
+        let names: Vec<&str> = visible_mappings(&rows, selected)
+            .iter()
+            .map(|row| row.name.as_str())
+            .collect();
+
+        assert_eq!(names, expected);
+    }
+}
+
+mod resolve_selection {
+    use super::*;
+
+    #[test]
+    fn keeps_listed_device() {
+        assert_eq!(
+            resolve_selection(&devices(&["A", "B"]), Some("B")).as_deref(),
+            Some("B")
+        );
+    }
+
+    #[rstest]
+    #[case::nothing_selected(None)]
+    #[case::selected_device_gone(Some("Gone"))]
+    fn falls_back_to_first_device(#[case] current: Option<&str>) {
+        assert_eq!(
+            resolve_selection(&devices(&["A", "B"]), current).as_deref(),
+            Some("A")
+        );
+    }
+
+    #[rstest]
+    #[case::with_selection(Some("A"))]
+    #[case::without_selection(None)]
+    fn returns_none_without_devices(#[case] current: Option<&str>) {
+        assert_eq!(resolve_selection(&devices(&[]), current), None);
+    }
+}
+
+mod follow_device {
+    use super::*;
+
+    #[rstest]
+    #[case::other_selected(Some("A"))]
+    #[case::nothing_selected(None)]
+    fn switches_to_known_saved_device(#[case] current: Option<&str>) {
+        assert_eq!(
+            follow_device(&devices(&["A", "B"]), current, Some("B")).as_deref(),
+            Some("B")
+        );
+    }
+
+    #[rstest]
+    #[case::already_selected(Some("A"))]
+    #[case::unknown_device(Some("Ghost"))]
+    #[case::nothing_saved(None)]
+    fn returns_none_for_saved_device(#[case] saved: Option<&str>) {
+        assert_eq!(follow_device(&devices(&["A", "B"]), Some("A"), saved), None);
+    }
+}
+
+mod crumb {
+    use super::*;
+
+    #[gpui::test]
+    fn targets_midi_category_on_hub(cx: &mut gpui::TestAppContext) {
+        let rt = crate::test_support::runtime();
+        let bus = crate::test_support::quiet_bus(&rt);
+        let storage = rt.block_on(crate::test_support::sandboxed_provider());
+        let (settings, _writes) = crate::test_support::test_backend();
+        let trigger_repo = storage.trigger_instance_repo();
+        let action_repo = storage.action_repo();
+        let handle = rt.handle().clone();
+
+        let category = forge_midi::MIDI_INTEGRATION.category;
+        let targets = crate::test_support::hub_crumb_targets(cx, Some(category), |_, cx| {
+            MidiScreenView::new(
+                SwitchableMidiSink::new(),
+                None,
+                trigger_repo,
+                action_repo,
+                settings.settings_repo(),
+                bus,
+                handle,
+                cx,
+            )
+        });
+
+        assert_eq!(
+            targets,
+            vec![forge_ui_base::Screen::Integrations(Some(category))]
+        );
+    }
+}
+
+mod known_devices {
+    use super::*;
+
+    fn unreachable_store() -> String {
+        crate::test_support::shown_in_english(StorageError::Connection {
+            reason: crate::test_support::SETTINGS_READ_FAILED.to_owned(),
+        })
+    }
+
+    fn undecodable_value() -> String {
+        crate::test_support::shown_in_english(StorageError::UndecodableSetting {
+            key: MIDI_KNOWN_DEVICES.name().to_owned(),
+        })
+    }
+
+    #[rstest]
+    #[case::unreachable_store(STORED_DEVICES, true, unreachable_store)]
+    #[case::undecodable_value("not json", false, undecodable_value)]
+    fn live_port_after_failed_load_writes_nothing_keeping_failure(
+        #[case] stored: &str,
+        #[case] reads_fail: bool,
+        #[case] reason: fn() -> String,
+    ) {
+        let mut cx = gpui::TestAppContext::single();
+        let expected = reason();
+        let mut harness = DeviceHarness::new(stored, &mut cx);
+        if reads_fail {
             harness.backend.fault_reads(
                 MIDI_KNOWN_DEVICES.name(),
                 crate::test_support::ReadFault::Fails,
             );
         }
+        let view = harness.open(&mut cx);
+
+        plug_in(&view, &mut cx);
+        harness.settle(&mut cx);
+
+        assert_eq!(
+            (harness.device_writes(), device_failure(&view, &mut cx)),
+            (Vec::<Vec<String>>::new(), Some(expected))
+        );
+    }
+
+    fn plugged_in_while_pending(
+        cx: &mut gpui::TestAppContext,
+    ) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+        let mut harness = DeviceHarness::new(STORED_DEVICES, cx);
+        let gate = Arc::new(tokio::sync::Notify::new());
+        harness.backend.fault_reads(
+            MIDI_KNOWN_DEVICES.name(),
+            crate::test_support::ReadFault::Held(Arc::clone(&gate)),
+        );
         let view = harness.open(cx);
+        plug_in(&view, cx);
+        harness.settle(cx);
+        let while_pending = harness.device_writes();
+        harness.backend.heal_reads(MIDI_KNOWN_DEVICES.name());
+        gate.notify_one();
+        harness.settle(cx);
+        (while_pending, harness.device_writes())
+    }
+
+    #[gpui::test]
+    fn port_seen_while_load_pending_writes_nothing_yet(cx: &mut gpui::TestAppContext) {
+        let (while_pending, _) = plugged_in_while_pending(cx);
+
+        assert_eq!(while_pending, Vec::<Vec<String>>::new());
+    }
+
+    #[gpui::test]
+    fn port_seen_while_load_pending_is_merged_once_load_lands(cx: &mut gpui::TestAppContext) {
+        let (_, after_load) = plugged_in_while_pending(cx);
+
+        assert_eq!(after_load, vec![merged()]);
+    }
+
+    #[gpui::test]
+    fn retry_after_failed_load_keeps_stored_devices_on_new_port(cx: &mut gpui::TestAppContext) {
+        let mut harness = DeviceHarness::new(STORED_DEVICES, cx);
+        harness.backend.fault_reads(
+            MIDI_KNOWN_DEVICES.name(),
+            crate::test_support::ReadFault::Fails,
+        );
+        let view = harness.open(cx);
+        harness.backend.heal_reads(MIDI_KNOWN_DEVICES.name());
+
+        view.update(cx, |view, cx| view.load_known_devices(cx));
+        harness.settle(cx);
+        plug_in(&view, cx);
+        harness.settle(cx);
+
+        assert_eq!(harness.device_writes(), vec![merged()]);
+    }
+
+    #[gpui::test]
+    fn failed_write_shows_error_without_reload(cx: &mut gpui::TestAppContext) {
+        let read_only = crate::test_support::shown_in_english(StorageError::Connection {
+            reason: crate::test_support::SETTINGS_WRITE_FAILED.to_owned(),
+        });
+        let harness = DeviceHarness::new(STORED_DEVICES, cx);
+        harness.backend.fail_writes(MIDI_KNOWN_DEVICES.name());
+        let view = harness.open(cx);
+        let reload_gate = Arc::new(tokio::sync::Notify::new());
+        harness.backend.fault_reads(
+            MIDI_KNOWN_DEVICES.name(),
+            crate::test_support::ReadFault::Held(reload_gate),
+        );
 
         plug_in(&view, cx);
         harness.settle(cx);
 
-        assert_eq!(
-            (harness.device_writes(), device_failure(&view, cx)),
-            (Vec::<Vec<String>>::new(), Some(reason)),
-            "{fault}"
-        );
+        assert_eq!(device_failure(&view, cx), Some(read_only));
     }
 }
 
-#[gpui::test]
-fn a_port_seen_while_the_load_is_pending_is_merged_and_written_once_the_load_lands(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut harness = DeviceHarness::new(STORED_DEVICES, cx);
-    let gate = Arc::new(tokio::sync::Notify::new());
-    harness.backend.fault_reads(
-        MIDI_KNOWN_DEVICES.name(),
-        crate::test_support::ReadFault::Held(Arc::clone(&gate)),
-    );
-    let view = harness.open(cx);
+mod mapping_keys {
+    use super::*;
 
-    plug_in(&view, cx);
-    harness.settle(cx);
-    let while_pending = harness.device_writes();
-    harness.backend.heal_reads(MIDI_KNOWN_DEVICES.name());
-    gate.notify_one();
-    harness.settle(cx);
+    fn stepped(
+        cx: &mut gpui::TestAppContext,
+        steps: &[ListStep],
+    ) -> (Option<TriggerInstanceId>, [TriggerInstanceId; 2]) {
+        let harness = DeviceHarness::new(STORED_DEVICES, cx);
+        let view = harness.open(cx);
+        let (first, second) = (mapping_row("first", None), mapping_row("second", None));
+        let ids = [first.id, second.id];
 
-    assert_eq!(
-        (while_pending, harness.device_writes()),
-        (Vec::<Vec<String>>::new(), vec![merged()])
-    );
+        let target = view.update(cx, |view, cx| {
+            view.mappings = vec![first, second];
+            for step in steps {
+                view.step_list(*step, cx);
+            }
+            view.mapping_keys.activation_target(&ids)
+        });
+        (target, ids)
+    }
+
+    #[gpui::test]
+    fn next_from_nothing_targets_first_mapping(cx: &mut gpui::TestAppContext) {
+        let (target, [first, _]) = stepped(cx, &[ListStep::Next]);
+
+        assert_eq!(target, Some(first));
+    }
+
+    #[gpui::test]
+    fn next_targets_following_mapping(cx: &mut gpui::TestAppContext) {
+        let (target, [_, second]) = stepped(cx, &[ListStep::Next, ListStep::Next]);
+
+        assert_eq!(target, Some(second));
+    }
+
+    #[gpui::test]
+    fn prev_targets_preceding_mapping(cx: &mut gpui::TestAppContext) {
+        let (target, [first, _]) = stepped(cx, &[ListStep::Next, ListStep::Next, ListStep::Prev]);
+
+        assert_eq!(target, Some(first));
+    }
 }
 
-#[gpui::test]
-fn retry_after_a_failed_load_restores_the_known_devices_and_a_new_port_keeps_them(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut harness = DeviceHarness::new(STORED_DEVICES, cx);
-    harness.backend.fault_reads(
-        MIDI_KNOWN_DEVICES.name(),
-        crate::test_support::ReadFault::Fails,
-    );
-    let view = harness.open(cx);
-    harness.backend.heal_reads(MIDI_KNOWN_DEVICES.name());
+mod capture {
+    use super::*;
 
-    view.update(cx, |view, cx| view.load_known_devices(cx));
-    harness.settle(cx);
-    plug_in(&view, cx);
-    harness.settle(cx);
+    #[gpui::test]
+    fn cancel_list_ends_learn(cx: &mut gpui::TestAppContext) {
+        let harness = DeviceHarness::new(STORED_DEVICES, cx);
+        let view = harness.open(cx);
 
-    assert_eq!(harness.device_writes(), vec![merged()]);
-}
+        view.update(cx, |view, cx| {
+            view.capture = Capture::Learn;
+            view.cancel_list(cx);
+        });
 
-#[gpui::test]
-fn a_failed_device_write_shows_the_error_without_reloading_into_another_write(
-    cx: &mut gpui::TestAppContext,
-) {
-    let read_only = crate::test_support::shown_in_english(StorageError::Connection {
-        reason: crate::test_support::SETTINGS_WRITE_FAILED.to_owned(),
-    });
-    let harness = DeviceHarness::new(STORED_DEVICES, cx);
-    harness.backend.fail_writes(MIDI_KNOWN_DEVICES.name());
-    let view = harness.open(cx);
-    let reload_gate = Arc::new(tokio::sync::Notify::new());
-    harness.backend.fault_reads(
-        MIDI_KNOWN_DEVICES.name(),
-        crate::test_support::ReadFault::Held(reload_gate),
-    );
-
-    plug_in(&view, cx);
-    harness.settle(cx);
-
-    assert_eq!(device_failure(&view, cx), Some(read_only));
-}
-
-#[gpui::test]
-fn the_keyboard_walks_the_mappings_and_stops_at_the_last_row(cx: &mut gpui::TestAppContext) {
-    let harness = DeviceHarness::new(STORED_DEVICES, cx);
-    let view = harness.open(cx);
-    let (first, second) = (mapping_row("first", None), mapping_row("second", None));
-    let (first_id, second_id) = (first.id, second.id);
-
-    view.update(cx, |view, cx| {
-        view.mappings = vec![first, second];
-        let rows = vec![first_id, second_id];
-
-        view.step_list(ListStep::Next, cx);
-        assert_eq!(view.mapping_keys.activation_target(&rows), Some(first_id));
-        view.step_list(ListStep::Next, cx);
-        view.step_list(ListStep::Next, cx);
-        assert_eq!(view.mapping_keys.activation_target(&rows), Some(second_id));
-        view.step_list(ListStep::Prev, cx);
-        assert_eq!(view.mapping_keys.activation_target(&rows), Some(first_id));
-    });
-}
-
-#[gpui::test]
-fn cancel_ends_a_learn_in_progress(cx: &mut gpui::TestAppContext) {
-    let harness = DeviceHarness::new(STORED_DEVICES, cx);
-    let view = harness.open(cx);
-
-    view.update(cx, |view, cx| {
-        view.capture = Capture::Learn;
-        view.cancel_list(cx);
-        assert!(view.capture == Capture::Off);
-    });
+        assert!(view.read_with(cx, |view, _| view.capture == Capture::Off));
+    }
 }

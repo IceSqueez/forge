@@ -292,48 +292,6 @@ mod tests {
 
     const TWITCH_CHAT: &str = "twitch.chat";
 
-    #[tokio::test]
-    async fn every_kind_item_carries_its_descriptors_search_text_as_keywords() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let (triggers, _) = crate::test_support::every_registry_entry().await;
-
-        let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
-
-        let carried: std::collections::HashMap<String, String> = groups
-            .iter()
-            .flat_map(|group| group.items.iter())
-            .map(|item| (item.id.to_string(), item.keywords.to_string()))
-            .collect();
-        for descriptor in triggers.all() {
-            assert_eq!(
-                carried
-                    .get(&format!("kind-{}", descriptor.id()))
-                    .map(String::as_str),
-                Some(descriptor.search_text()),
-                "{}",
-                descriptor.id()
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_subscribed_query_finds_the_new_subscriber_kind_only_through_keywords() {
-        crate::test_support::install_language(forge_storage::Language::En);
-        let (triggers, _) = crate::test_support::every_registry_entry().await;
-        let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
-
-        let item = groups
-            .iter()
-            .flat_map(|group| group.items.iter())
-            .find(|item| item.name.as_ref() == "New subscriber")
-            .expect("the New subscriber kind is registered");
-
-        let query = "subbed";
-        assert!(forge_components::contains_folded(&item.keywords, query));
-        assert!(!forge_components::contains_folded(&item.name, query));
-        assert!(!forge_components::contains_folded(&item.desc, query));
-    }
-
     fn fill_form(cx: &mut TestAppContext, greeting: &str) -> Fixture {
         crate::test_support::install_language(forge_storage::Language::En);
         cx.update(|cx| cx.set_global(Toasts::new()));
@@ -366,97 +324,160 @@ mod tests {
         fixture
     }
 
-    #[gpui::test]
-    fn creating_with_a_value_the_kind_refuses_saves_nothing_and_stays_on_the_form(
-        cx: &mut TestAppContext,
-    ) {
-        let mut fixture = fill_form(cx, REFUSED_GREETING);
+    mod kind_groups {
+        use super::*;
 
-        fixture.flow().update(cx, |view, cx| view.submit_create(cx));
-        fixture.settle(cx);
+        #[tokio::test]
+        async fn item_keywords_match_descriptor_search_text() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (triggers, _) = crate::test_support::every_registry_entry().await;
 
-        let still_filling = fixture.flow().read_with(
-            cx,
-            |view, cx| matches!(&view.stage, Some(CreateStage::Fill(fill)) if !forge_form_kit::test_support::fill_saving(fill.form.read(cx))),
-        );
-        assert_eq!(
-            (
-                fixture.repo.last_saved_overrides(),
-                still_filling,
-                cx.update(|cx| error_toasts(cx)),
-            ),
-            (None, true, 1)
-        );
+            let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
+
+            let carried: std::collections::HashMap<String, String> = groups
+                .iter()
+                .flat_map(|group| group.items.iter())
+                .map(|item| (item.id.to_string(), item.keywords.to_string()))
+                .collect();
+            for descriptor in triggers.all() {
+                assert_eq!(
+                    carried
+                        .get(&format!("kind-{}", descriptor.id()))
+                        .map(String::as_str),
+                    Some(descriptor.search_text()),
+                    "{}",
+                    descriptor.id()
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn subbed_query_matches_new_subscriber_only_through_keywords() {
+            crate::test_support::install_language(forge_storage::Language::En);
+            let (triggers, _) = crate::test_support::every_registry_entry().await;
+            let (groups, _) = build_kind_groups(&triggers, &forge_components::FORGE_DEFAULT);
+
+            let item = groups
+                .iter()
+                .flat_map(|group| group.items.iter())
+                .find(|item| item.name.as_ref() == "New subscriber")
+                .expect("the New subscriber kind is registered");
+
+            let query = "subbed";
+            assert!(forge_components::contains_folded(&item.keywords, query));
+            assert!(!forge_components::contains_folded(&item.name, query));
+            assert!(!forge_components::contains_folded(&item.desc, query));
+        }
     }
 
-    #[gpui::test]
-    fn creating_with_a_value_the_kind_accepts_saves_it(cx: &mut TestAppContext) {
-        let mut fixture = fill_form(cx, "accepted");
+    mod submit_create {
+        use super::*;
 
-        fixture.flow().update(cx, |view, cx| view.submit_create(cx));
-        pump_until(&fixture.rt, || {
-            cx.run_until_parked();
-            fixture.repo.last_saved_overrides().is_some()
-        });
-        fixture.settle(cx);
-
-        assert_eq!(
+        fn submitted_refused(cx: &mut TestAppContext) -> Fixture {
+            let mut fixture = fill_form(cx, REFUSED_GREETING);
+            fixture.flow().update(cx, |view, cx| view.submit_create(cx));
+            fixture.settle(cx);
             fixture
-                .repo
-                .last_saved_overrides()
-                .and_then(|saved| saved.get(GREETING_FIELD).cloned()),
-            Some(forge_types::Variant::String("accepted".to_owned()))
-        );
+        }
+
+        #[gpui::test]
+        fn refused_value_saves_nothing(cx: &mut TestAppContext) {
+            let fixture = submitted_refused(cx);
+
+            assert_eq!(fixture.repo.last_saved_overrides(), None);
+        }
+
+        #[gpui::test]
+        fn refused_value_keeps_fill_form_open(cx: &mut TestAppContext) {
+            let fixture = submitted_refused(cx);
+
+            let still_filling = fixture.flow().read_with(
+                cx,
+                |view, cx| matches!(&view.stage, Some(CreateStage::Fill(fill)) if !forge_form_kit::test_support::fill_saving(fill.form.read(cx))),
+            );
+            assert!(still_filling);
+        }
+
+        #[gpui::test]
+        fn refused_value_raises_one_error_toast(cx: &mut TestAppContext) {
+            let _fixture = submitted_refused(cx);
+
+            assert_eq!(cx.update(|cx| error_toasts(cx)), 1);
+        }
+
+        #[gpui::test]
+        fn saves_accepted_value(cx: &mut TestAppContext) {
+            let mut fixture = fill_form(cx, "accepted");
+
+            fixture.flow().update(cx, |view, cx| view.submit_create(cx));
+            pump_until(&fixture.rt, || {
+                cx.run_until_parked();
+                fixture.repo.last_saved_overrides().is_some()
+            });
+            fixture.settle(cx);
+
+            assert_eq!(
+                fixture
+                    .repo
+                    .last_saved_overrides()
+                    .and_then(|saved| saved.get(GREETING_FIELD).cloned()),
+                Some(forge_types::Variant::String("accepted".to_owned()))
+            );
+        }
+
+        #[gpui::test]
+        fn moves_cursor_to_created_trigger(cx: &mut TestAppContext) {
+            let mut fixture = fill_form(cx, "accepted");
+
+            fixture.flow().update(cx, |view, cx| view.submit_create(cx));
+            pump_until(&fixture.rt, || {
+                cx.run_until_parked();
+                fixture.flow().read_with(cx, |view, _| view.stage.is_none())
+            });
+            fixture.settle(cx);
+
+            let (selected, cursor) = fixture
+                .list()
+                .read_with(cx, |list, _| (list.selected, list.list_cursor));
+            assert_eq!(cursor, selected);
+        }
     }
 
-    #[gpui::test]
-    fn a_created_trigger_takes_the_cursor_with_the_selection(cx: &mut TestAppContext) {
-        let mut fixture = fill_form(cx, "accepted");
+    mod create_picker {
+        use super::*;
 
-        fixture.flow().update(cx, |view, cx| view.submit_create(cx));
-        pump_until(&fixture.rt, || {
-            cx.run_until_parked();
-            fixture.flow().read_with(cx, |view, _| view.stage.is_none())
-        });
-        fixture.settle(cx);
+        #[gpui::test]
+        fn shares_app_wide_trigger_favorites(cx: &mut gpui::TestAppContext) {
+            cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
+            let rt = runtime();
+            let mut repo = MockTriggerInstanceRepo::new();
+            repo.expect_list_all().returning(|| Ok(Vec::new()));
+            let (settings, _writes) = test_backend();
+            let handle = rt.handle().clone();
+            let view = cx.update(|cx| {
+                cx.new(|cx| {
+                    TriggersRegistryView::new(
+                        Arc::new(repo),
+                        Arc::new(StubActions),
+                        Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
+                        settings.settings_repo(),
+                        handle.clone(),
+                        None,
+                        cx,
+                    )
+                })
+            });
 
-        let (selected, cursor) = fixture
-            .list()
-            .read_with(cx, |list, _| (list.selected, list.list_cursor));
-        assert_eq!(cursor, selected);
-    }
+            let app_wide = cx.update(|cx| {
+                StoredFavorites::shared(TRIGGER_FAVORITES, settings.settings_repo(), &handle, cx)
+                    .entity_id()
+            });
 
-    #[gpui::test]
-    fn the_create_picker_stars_into_the_app_wide_trigger_favorites(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
-        let rt = runtime();
-        let mut repo = MockTriggerInstanceRepo::new();
-        repo.expect_list_all().returning(|| Ok(Vec::new()));
-        let (settings, _writes) = test_backend();
-        let handle = rt.handle().clone();
-        let view = cx.update(|cx| {
-            cx.new(|cx| {
-                TriggersRegistryView::new(
-                    Arc::new(repo),
-                    Arc::new(StubActions),
-                    Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
-                    settings.settings_repo(),
-                    handle.clone(),
-                    None,
-                    cx,
-                )
-            })
-        });
-
-        let app_wide = cx.update(|cx| {
-            StoredFavorites::shared(TRIGGER_FAVORITES, settings.settings_repo(), &handle, cx)
-                .entity_id()
-        });
-
-        let flow = view.read_with(cx, |view, _| view.create.clone());
-        assert_eq!(
-            flow.read_with(cx, |flow, _| flow.favorites.entity_id()),
-            app_wide
-        );
+            let flow = view.read_with(cx, |view, _| view.create.clone());
+            assert_eq!(
+                flow.read_with(cx, |flow, _| flow.favorites.entity_id()),
+                app_wide
+            );
+        }
     }
 }

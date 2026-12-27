@@ -478,113 +478,156 @@ mod tests {
         })
     }
 
-    #[gpui::test]
-    fn arrows_in_the_filter_pick_the_action_and_a_second_enter_saves(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+    fn save_counter(
+        vcx: &mut VisualTestContext,
+        modal: &Entity<HotkeyActionModal>,
+    ) -> Rc<Cell<usize>> {
         let saved = Rc::new(Cell::new(0));
         let heard = Rc::clone(&saved);
         vcx.update(|_, cx| {
-            cx.subscribe(&modal, move |_, event: &HotkeyActionModalEvent, _| {
+            cx.subscribe(modal, move |_, event: &HotkeyActionModalEvent, _| {
                 if matches!(event, HotkeyActionModalEvent::Save(_)) {
                     heard.set(heard.get() + 1);
                 }
             })
             .detach();
         });
-
-        vcx.simulate_keystrokes("down down enter");
-        assert_eq!(selected_name(vcx, &modal), "second");
-        assert_eq!(saved.get(), 0);
-
-        vcx.simulate_keystrokes("enter");
-        assert_eq!(saved.get(), 1);
+        saved
     }
 
-    #[gpui::test]
-    fn typing_a_space_in_the_filter_still_types_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+    mod filter_keys {
+        use super::*;
 
-        vcx.simulate_input("a b");
+        #[gpui::test]
+        fn arrows_pick_action(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
 
-        let typed = modal.read_with(vcx, |modal, cx| {
-            picker_filter(modal.picker.read(cx))
-                .field()
-                .read(cx)
-                .content()
-                .to_owned()
-        });
-        assert_eq!(typed, "a b");
+            vcx.simulate_keystrokes("down down enter");
+
+            assert_eq!(selected_name(vcx, &modal), "second");
+        }
+
+        #[gpui::test]
+        fn first_enter_saves_nothing(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+            let saved = save_counter(vcx, &modal);
+
+            vcx.simulate_keystrokes("down down enter");
+
+            assert_eq!(saved.get(), 0);
+        }
+
+        #[gpui::test]
+        fn second_enter_saves(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+            let saved = save_counter(vcx, &modal);
+
+            vcx.simulate_keystrokes("down down enter enter");
+
+            assert_eq!(saved.get(), 1);
+        }
+
+        #[gpui::test]
+        fn space_types_into_filter(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+
+            vcx.simulate_input("a b");
+
+            let typed = modal.read_with(vcx, |modal, cx| {
+                picker_filter(modal.picker.read(cx))
+                    .field()
+                    .read(cx)
+                    .content()
+                    .to_owned()
+            });
+            assert_eq!(typed, "a b");
+        }
+
+        #[gpui::test]
+        fn click_moves_cursor_to_action(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
+            let first = modal.read_with(vcx, |modal, cx| {
+                matched_action_ids(modal.picker.read(cx))[0]
+            });
+
+            modal.update(vcx, |modal, cx| {
+                modal
+                    .picker
+                    .update(cx, |picker, cx| select_action(picker, first, cx))
+            });
+            vcx.simulate_keystrokes("down enter");
+
+            assert_eq!(selected_name(vcx, &modal), "second");
+        }
     }
 
-    #[gpui::test]
-    fn a_click_on_an_action_moves_the_cursor_to_it(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let (modal, vcx) = keyed(cx, &rt, "ctrl+k");
-        let first = modal.read_with(vcx, |modal, cx| {
-            matched_action_ids(modal.picker.read(cx))[0]
-        });
+    mod action_list {
+        use super::*;
 
-        modal.update(vcx, |modal, cx| {
-            modal
-                .picker
-                .update(cx, |picker, cx| select_action(picker, first, cx))
-        });
-        vcx.simulate_keystrokes("down enter");
+        #[gpui::test]
+        fn is_loading_before_repo_answers(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let modal = opened(cx, &rt, || Ok(Vec::new()));
 
-        assert_eq!(selected_name(vcx, &modal), "second");
-    }
+            let loading = modal.read_with(cx, |modal, cx| {
+                matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
+            });
 
-    #[gpui::test]
-    fn the_list_is_loading_until_the_repository_answers(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let modal = opened(cx, &rt, || Ok(Vec::new()));
+            assert!(loading);
+        }
 
-        let before = modal.read_with(cx, |modal, cx| {
-            matches!(picker_actions(modal.picker.read(cx)), Loadable::Loading)
-        });
-        settled(cx, &rt);
-        let after = modal.read_with(
-            cx,
-            |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
-        );
+        #[gpui::test]
+        fn lists_repo_answer_once_settled(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let modal = opened(cx, &rt, || Ok(Vec::new()));
+            settled(cx, &rt);
 
-        assert_eq!((before, after), (true, true));
-    }
+            let loaded_empty = modal.read_with(
+                cx,
+                |modal, cx| matches!(&picker_actions(modal.picker.read(cx)), Loadable::Loaded(listed) if listed.is_empty()),
+            );
 
-    #[gpui::test]
-    fn loaded_actions_are_listed_ignoring_case(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let modal = opened(cx, &rt, || {
-            Ok(["beta", "Alpha", "Gamma"]
-                .map(|name| action_running(name, Vec::new()))
-                .to_vec())
-        });
-        settled(cx, &rt);
+            assert!(loaded_empty);
+        }
 
-        let names: Vec<String> = modal.read_with(cx, |modal, cx| {
-            picker_actions(modal.picker.read(cx))
-                .loaded()
-                .expect("the list loaded")
-                .iter()
-                .map(|choice| choice.name.clone())
-                .collect()
-        });
+        #[gpui::test]
+        fn sorts_names_ignoring_case(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let modal = opened(cx, &rt, || {
+                Ok(["beta", "Alpha", "Gamma"]
+                    .map(|name| action_running(name, Vec::new()))
+                    .to_vec())
+            });
+            settled(cx, &rt);
 
-        assert_eq!(names, ["Alpha", "beta", "Gamma"]);
-    }
+            let names: Vec<String> = modal.read_with(cx, |modal, cx| {
+                picker_actions(modal.picker.read(cx))
+                    .loaded()
+                    .expect("the list loaded")
+                    .iter()
+                    .map(|choice| choice.name.clone())
+                    .collect()
+            });
 
-    #[gpui::test]
-    fn a_repository_failure_keeps_the_text_shown_to_the_user(cx: &mut TestAppContext) {
-        let rt = runtime();
-        let modal = opened(cx, &rt, || Err(outage()));
-        settled(cx, &rt);
+            assert_eq!(names, ["Alpha", "beta", "Gamma"]);
+        }
 
-        let failure = modal.read_with(cx, |modal, cx| {
-            picker_actions(modal.picker.read(cx)).failure()
-        });
+        #[gpui::test]
+        fn keeps_repo_failure_text(cx: &mut TestAppContext) {
+            let rt = runtime();
+            let modal = opened(cx, &rt, || Err(outage()));
+            settled(cx, &rt);
 
-        assert_eq!(failure, Some(shown_in_english(outage())));
+            let failure = modal.read_with(cx, |modal, cx| {
+                picker_actions(modal.picker.read(cx)).failure()
+            });
+
+            assert_eq!(failure, Some(shown_in_english(outage())));
+        }
     }
 }

@@ -77,107 +77,92 @@ mod tests {
         PlatformScope::Only(platforms.iter().copied().collect::<BTreeSet<_>>())
     }
 
-    #[test]
-    fn gated_platforms_keeps_the_contract_platforms_the_scope_admits() {
+    mod gated_platforms {
+        use super::*;
         use PlatformId::{Kick, Twitch, YouTube};
-        for (contract, scope, expected) in [
-            (
-                KindPlatformContract::Universal,
-                PlatformScope::Any,
-                vec![Twitch, YouTube, Kick],
-            ),
-            (
-                KindPlatformContract::Universal,
-                only(&[Kick, YouTube]),
-                vec![YouTube, Kick],
-            ),
-            (
-                KindPlatformContract::PlatformSpecific(Twitch),
-                PlatformScope::Any,
-                vec![Twitch],
-            ),
-            (
-                KindPlatformContract::PlatformSpecific(Twitch),
-                only(&[Kick]),
-                vec![],
-            ),
-            (
-                KindPlatformContract::PlatformSpecific(Kick),
-                only(&[Twitch, Kick]),
-                vec![Kick],
-            ),
-        ] {
-            assert_eq!(
-                gated_platforms(contract, &scope),
-                expected,
-                "{contract:?} under {scope:?}"
-            );
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::universal_under_any(KindPlatformContract::Universal, PlatformScope::Any, vec![Twitch, YouTube, Kick])]
+        #[case::universal_under_only(KindPlatformContract::Universal, only(&[Kick, YouTube]), vec![YouTube, Kick])]
+        #[case::specific_under_any(KindPlatformContract::PlatformSpecific(Twitch), PlatformScope::Any, vec![Twitch])]
+        #[case::specific_excluded(KindPlatformContract::PlatformSpecific(Twitch), only(&[Kick]), vec![])]
+        #[case::specific_included(KindPlatformContract::PlatformSpecific(Kick), only(&[Twitch, Kick]), vec![Kick])]
+        fn intersects_contract_with_scope(
+            #[case] contract: KindPlatformContract,
+            #[case] scope: PlatformScope,
+            #[case] expected: Vec<PlatformId>,
+        ) {
+            assert_eq!(gated_platforms(contract, &scope), expected);
         }
     }
 
-    #[test]
-    fn each_platform_explains_each_rung_in_its_own_terms() {
+    mod rung_meanings {
+        use super::*;
         use PermissionRung::{Broadcaster, Moderator, Subscriber, Vip};
         use PlatformId::{Kick, Twitch, YouTube};
-        install_language(Language::En);
-        for (platform, rung, prefix, marker) in [
-            (Twitch, Subscriber, "Twitch:", "subscriber or founder"),
-            (Twitch, Vip, "Twitch:", "VIP badge"),
-            (Twitch, Moderator, "Twitch:", "moderator badge"),
-            (Twitch, Broadcaster, "Twitch:", "owner only"),
-            (YouTube, Subscriber, "YouTube:", "members"),
-            (
-                YouTube,
-                Vip,
-                "YouTube:",
-                "only moderators and the channel owner",
-            ),
-            (YouTube, Moderator, "YouTube:", "channel moderators"),
-            (YouTube, Broadcaster, "YouTube:", "owner only"),
-            (Kick, Subscriber, "Kick:", "subscriber or founder"),
-            (Kick, Vip, "Kick:", "VIP badge"),
-            (Kick, Moderator, "Kick:", "moderator badge"),
-            (Kick, Broadcaster, "Kick:", "owner only"),
-        ] {
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::twitch_subscriber(Twitch, Subscriber, "Twitch:", "subscriber or founder")]
+        #[case::twitch_vip(Twitch, Vip, "Twitch:", "VIP badge")]
+        #[case::twitch_moderator(Twitch, Moderator, "Twitch:", "moderator badge")]
+        #[case::twitch_broadcaster(Twitch, Broadcaster, "Twitch:", "owner only")]
+        #[case::youtube_subscriber(YouTube, Subscriber, "YouTube:", "members")]
+        #[case::youtube_vip(YouTube, Vip, "YouTube:", "only moderators and the channel owner")]
+        #[case::youtube_moderator(YouTube, Moderator, "YouTube:", "channel moderators")]
+        #[case::youtube_broadcaster(YouTube, Broadcaster, "YouTube:", "owner only")]
+        #[case::kick_subscriber(Kick, Subscriber, "Kick:", "subscriber or founder")]
+        #[case::kick_vip(Kick, Vip, "Kick:", "VIP badge")]
+        #[case::kick_moderator(Kick, Moderator, "Kick:", "moderator badge")]
+        #[case::kick_broadcaster(Kick, Broadcaster, "Kick:", "owner only")]
+        fn describes_rung_in_platform_terms(
+            #[case] platform: PlatformId,
+            #[case] rung: PermissionRung,
+            #[case] prefix: &str,
+            #[case] marker: &str,
+        ) {
+            install_language(Language::En);
+
             let lines = rung_meanings(rung, &[platform]);
 
             assert!(
                 lines.len() == 1 && lines[0].starts_with(prefix) && lines[0].contains(marker),
-                "{platform:?} {rung:?}: {lines:?}"
+                "{lines:?}"
             );
         }
-    }
 
-    #[test]
-    fn rung_meanings_list_one_line_per_gated_platform_in_order() {
-        install_language(Language::En);
+        #[test]
+        fn lists_one_line_per_platform_in_order() {
+            install_language(Language::En);
 
-        let lines = rung_meanings(
-            PermissionRung::Moderator,
-            &[PlatformId::Kick, PlatformId::Twitch],
-        );
+            let lines = rung_meanings(Moderator, &[Kick, Twitch]);
 
-        assert_eq!(
-            lines
-                .iter()
-                .map(|line| line.split(':').next().unwrap_or_default())
-                .collect::<Vec<_>>(),
-            ["Kick", "Twitch"]
-        );
-    }
-
-    #[test]
-    fn the_everyone_rung_reads_as_one_shared_line_whatever_the_platforms() {
-        install_language(Language::En);
-        let shared = rung_meanings(PermissionRung::Everyone, &[PlatformId::Kick]);
-
-        for platforms in [vec![], vec![PlatformId::Twitch], PlatformId::ALL.to_vec()] {
             assert_eq!(
-                rung_meanings(PermissionRung::Everyone, &platforms),
-                shared,
-                "{platforms:?}"
+                lines
+                    .iter()
+                    .map(|line| line.split(':').next().unwrap_or_default())
+                    .collect::<Vec<_>>(),
+                ["Kick", "Twitch"]
             );
         }
-        assert_eq!(shared.len(), 1);
+
+        #[test]
+        fn everyone_rung_is_single_line() {
+            install_language(Language::En);
+
+            assert_eq!(rung_meanings(PermissionRung::Everyone, &[Kick]).len(), 1);
+        }
+
+        #[rstest]
+        #[case::no_platforms(vec![])]
+        #[case::one_platform(vec![Twitch])]
+        #[case::every_platform(PlatformId::ALL.to_vec())]
+        fn everyone_rung_line_ignores_platforms(#[case] platforms: Vec<PlatformId>) {
+            install_language(Language::En);
+            let shared = rung_meanings(PermissionRung::Everyone, &[Kick]);
+
+            assert_eq!(rung_meanings(PermissionRung::Everyone, &platforms), shared);
+        }
     }
 }

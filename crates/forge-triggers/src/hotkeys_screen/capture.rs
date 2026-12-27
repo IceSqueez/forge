@@ -257,31 +257,23 @@ impl HotkeysScreenView {
 mod tests {
     use super::*;
 
-    #[test]
-    fn capture_claims_as_the_binding_a_capture_must_not_conflict_with() {
-        let id = TriggerInstanceId::new();
-        let cases = [
-            ("idle", Capture::Off, Claimant::NewTrigger),
-            ("adding a new binding", Capture::Add, Claimant::NewTrigger),
-            (
-                "rebinding from the row menu",
-                Capture::Rebind(id),
-                Claimant::Trigger(id),
-            ),
-            (
-                "recapturing inside an edit modal",
-                Capture::Modal(Some(id)),
-                Claimant::Trigger(id),
-            ),
-            (
-                "recapturing inside an add modal",
-                Capture::Modal(None),
-                Claimant::NewTrigger,
-            ),
-        ];
+    mod claimant {
+        use super::*;
+        use rstest::rstest;
 
-        for (case, capture, expected) in cases {
-            assert_eq!(capture.claimant(), expected, "wrong claimant while {case}");
+        #[rstest]
+        #[case::idle(|_| Capture::Off, |_| Claimant::NewTrigger)]
+        #[case::adding(|_| Capture::Add, |_| Claimant::NewTrigger)]
+        #[case::rebinding_from_row_menu(Capture::Rebind, Claimant::Trigger)]
+        #[case::recapturing_in_edit_modal(|id| Capture::Modal(Some(id)), Claimant::Trigger)]
+        #[case::recapturing_in_add_modal(|_| Capture::Modal(None), |_| Claimant::NewTrigger)]
+        fn names_binding_capture_must_not_conflict_with(
+            #[case] capture: fn(TriggerInstanceId) -> Capture,
+            #[case] expected: fn(TriggerInstanceId) -> Claimant,
+        ) {
+            let id = TriggerInstanceId::new();
+
+            assert_eq!(capture(id).claimant(), expected(id));
         }
     }
 }

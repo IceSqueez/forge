@@ -201,182 +201,204 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn note_name_maps_midi_numbers_to_scientific_pitch() {
-        for (note, expected) in [
-            (0, "C-1"),
-            (11, "B-1"),
-            (12, "C0"),
-            (59, "B3"),
-            (60, "C4"),
-            (61, "C#4"),
-            (127, "G9"),
-        ] {
-            assert_eq!(note_name(note), expected, "note {note}");
+    mod note_name {
+        use super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::lowest_c(0, "C-1")]
+        #[case::lowest_b(11, "B-1")]
+        #[case::octave_zero_c(12, "C0")]
+        #[case::b_below_middle_c(59, "B3")]
+        #[case::middle_c(60, "C4")]
+        #[case::sharp_above_middle_c(61, "C#4")]
+        #[case::highest(127, "G9")]
+        fn maps_to_scientific_pitch(#[case] note: i64, #[case] expected: &str) {
+            assert_eq!(note_name(note), expected);
+        }
+
+        #[rstest]
+        #[case::minus_one(-1, "C-1")]
+        #[case::i64_min(i64::MIN, "C-1")]
+        #[case::one_over_range(128, "G9")]
+        #[case::i64_max(i64::MAX, "G9")]
+        fn clamps_out_of_range(#[case] note: i64, #[case] expected: &str) {
+            assert_eq!(note_name(note), expected);
         }
     }
 
-    #[test]
-    fn note_name_clamps_numbers_outside_the_midi_range() {
-        for (note, expected) in [
-            (-1, "C-1"),
-            (i64::MIN, "C-1"),
-            (128, "G9"),
-            (i64::MAX, "G9"),
-        ] {
-            assert_eq!(note_name(note), expected, "note {note}");
-        }
-    }
+    mod kind_label {
+        use super::*;
 
-    #[test]
-    fn every_signal_kind_has_a_label_that_is_not_its_raw_id() {
-        for kind in SIGNAL_KINDS {
-            assert_ne!(
-                kind_label(kind),
-                kind,
-                "{kind} falls through to the raw-id branch"
-            );
-        }
-    }
-
-    #[test]
-    fn every_signal_kind_writes_config_keys_its_trigger_descriptor_declares() {
-        let mut registry = TriggerRegistry::new();
-        register_midi_triggers(&mut registry).unwrap();
-
-        for kind in SIGNAL_KINDS {
-            let descriptor = registry
-                .get(kind)
-                .unwrap_or_else(|| panic!("{kind} is not a registered MIDI trigger"));
-            let keys = optional_field_keys(&descriptor.config_fields());
-            for key in selector_key(kind).into_iter().chain(["channel", "device"]) {
-                assert!(keys.contains(&key), "{kind} declares no {key} field");
+        #[test]
+        fn differs_from_raw_id_for_every_kind() {
+            for kind in SIGNAL_KINDS {
+                assert_ne!(kind_label(kind), kind, "{kind}");
             }
         }
     }
 
-    #[test]
-    fn from_monitor_maps_each_supported_kind_and_its_fields() {
-        for (monitor_kind, number, expected) in [
-            (
-                MidiSignalKind::NoteOn,
-                Some(60),
-                signal(NOTE_ON, Some(60), Some(9), Some("Keys")),
-            ),
-            (
-                MidiSignalKind::NoteOff,
-                Some(48),
-                signal(NOTE_OFF, Some(48), Some(9), Some("Keys")),
-            ),
-            (
-                MidiSignalKind::ControlChange,
-                Some(7),
-                signal(CONTROL_CHANGE, Some(7), Some(9), Some("Keys")),
-            ),
-            (
-                MidiSignalKind::ProgramChange,
-                Some(10),
-                signal(PROGRAM_CHANGE, Some(10), Some(9), Some("Keys")),
-            ),
-            (
-                MidiSignalKind::PitchBend,
-                None,
-                signal(PITCH_BEND, None, Some(9), Some("Keys")),
-            ),
-        ] {
-            let event = monitor_event(monitor_kind, number, 9, "Keys");
-            let captured = MidiSignal::from_monitor(&event);
-            assert_eq!(captured, expected, "{monitor_kind:?}");
-        }
-    }
+    mod overrides {
+        use super::*;
+        use rstest::rstest;
 
-    #[test]
-    fn signal_round_trips_through_overrides_for_every_field_combination() {
-        for original in [
-            signal(NOTE_ON, Some(60), Some(0), Some("Keys")),
-            signal(NOTE_ON, Some(60), None, None),
-            signal(NOTE_OFF, Some(0), Some(15), None),
-            signal(CONTROL_CHANGE, Some(7), None, Some("Pad")),
-            signal(PROGRAM_CHANGE, Some(127), Some(9), None),
-            signal(PITCH_BEND, None, Some(3), Some("Keys")),
-            signal(PITCH_BEND, None, None, None),
-        ] {
+        #[test]
+        fn keys_are_declared_by_descriptor_for_every_kind() {
+            let mut registry = TriggerRegistry::new();
+            register_midi_triggers(&mut registry).unwrap();
+
+            for kind in SIGNAL_KINDS {
+                let descriptor = registry
+                    .get(kind)
+                    .unwrap_or_else(|| panic!("{kind} is not a registered MIDI trigger"));
+                let keys = optional_field_keys(&descriptor.config_fields());
+                for key in selector_key(kind).into_iter().chain(["channel", "device"]) {
+                    assert!(keys.contains(&key), "{kind} declares no {key} field");
+                }
+            }
+        }
+
+        #[rstest]
+        #[case::note_on_full(signal(NOTE_ON, Some(60), Some(0), Some("Keys")))]
+        #[case::note_on_any_channel_any_device(signal(NOTE_ON, Some(60), None, None))]
+        #[case::note_off_last_channel(signal(NOTE_OFF, Some(0), Some(15), None))]
+        #[case::control_change_device_only(signal(CONTROL_CHANGE, Some(7), None, Some("Pad")))]
+        #[case::program_change_highest(signal(PROGRAM_CHANGE, Some(127), Some(9), None))]
+        #[case::pitch_bend_full(signal(PITCH_BEND, None, Some(3), Some("Keys")))]
+        #[case::pitch_bend_bare(signal(PITCH_BEND, None, None, None))]
+        fn round_trip_through_from_instance(#[case] original: MidiSignal) {
             let restored = MidiSignal::from_instance(&original.kind_id, &original.overrides());
+
             assert_eq!(restored, original);
         }
+
+        #[test]
+        fn drops_selector_kind_cannot_carry() {
+            let written = signal(PITCH_BEND, Some(5), Some(1), None).overrides();
+
+            assert_eq!(written.keys().collect::<Vec<_>>(), vec!["channel"]);
+        }
     }
 
-    #[test]
-    fn overrides_drops_a_selector_the_kind_cannot_carry() {
-        let stray = signal(PITCH_BEND, Some(5), Some(1), None);
-        let written = stray.overrides();
+    mod from_monitor {
+        use super::*;
+        use rstest::rstest;
 
-        assert_eq!(written.keys().collect::<Vec<_>>(), vec!["channel"]);
-    }
+        #[rstest]
+        #[case::note_on(MidiSignalKind::NoteOn, Some(60), NOTE_ON)]
+        #[case::note_off(MidiSignalKind::NoteOff, Some(48), NOTE_OFF)]
+        #[case::control_change(MidiSignalKind::ControlChange, Some(7), CONTROL_CHANGE)]
+        #[case::program_change(MidiSignalKind::ProgramChange, Some(10), PROGRAM_CHANGE)]
+        #[case::pitch_bend(MidiSignalKind::PitchBend, None, PITCH_BEND)]
+        fn maps_kind_with_its_fields(
+            #[case] monitor_kind: MidiSignalKind,
+            #[case] number: Option<u8>,
+            #[case] kind_id: &str,
+        ) {
+            let event = monitor_event(monitor_kind, number, 9, "Keys");
 
-    #[test]
-    fn from_instance_reads_an_empty_device_string_as_any_device() {
-        let mut config = TriggerConfig::new();
-        config.insert("device".to_owned(), Variant::String(String::new()));
-
-        let restored = MidiSignal::from_instance(NOTE_ON, &config);
-
-        assert_eq!(restored.device, None);
-    }
-
-    #[test]
-    fn is_complete_requires_a_selector_only_for_selector_bearing_kinds() {
-        for kind in SIGNAL_KINDS {
-            let needs_selector = selector_key(kind).is_some();
             assert_eq!(
-                signal(kind, None, None, None).is_complete(),
-                !needs_selector,
-                "{kind} without a selector"
-            );
-            assert!(
-                signal(kind, Some(1), None, None).is_complete(),
-                "{kind} with a selector"
+                MidiSignal::from_monitor(&event),
+                signal(kind_id, number.map(i64::from), Some(9), Some("Keys"))
             );
         }
     }
 
-    #[test]
-    fn label_renders_note_kinds_as_pitch_names_and_the_rest_as_raw_numbers() {
-        for (kind, selector, expected) in [
-            (NOTE_ON, Some(60), "Note C4"),
-            (NOTE_OFF, Some(60), "NoteOff C4"),
-            (CONTROL_CHANGE, Some(7), "CC 7"),
-            (PROGRAM_CHANGE, Some(10), "PC 10"),
-            (PITCH_BEND, None, "Pitch"),
-        ] {
+    mod from_instance {
+        use super::*;
+
+        #[test]
+        fn reads_empty_device_as_any() {
+            let mut config = TriggerConfig::new();
+            config.insert("device".to_owned(), Variant::String(String::new()));
+
+            let restored = MidiSignal::from_instance(NOTE_ON, &config);
+
+            assert_eq!(restored.device, None);
+        }
+    }
+
+    mod is_complete {
+        use super::*;
+
+        #[test]
+        fn requires_selector_only_for_selector_kinds() {
+            for kind in SIGNAL_KINDS {
+                assert_eq!(
+                    signal(kind, None, None, None).is_complete(),
+                    selector_key(kind).is_none(),
+                    "{kind}"
+                );
+            }
+        }
+
+        #[test]
+        fn accepts_every_kind_with_selector() {
+            for kind in SIGNAL_KINDS {
+                assert!(signal(kind, Some(1), None, None).is_complete(), "{kind}");
+            }
+        }
+    }
+
+    mod label {
+        use super::*;
+        use rstest::rstest;
+
+        #[rstest]
+        #[case::note_on_as_pitch(NOTE_ON, Some(60), "Note C4")]
+        #[case::note_off_as_pitch(NOTE_OFF, Some(60), "NoteOff C4")]
+        #[case::control_change_as_number(CONTROL_CHANGE, Some(7), "CC 7")]
+        #[case::program_change_as_number(PROGRAM_CHANGE, Some(10), "PC 10")]
+        #[case::pitch_bend_bare(PITCH_BEND, None, "Pitch")]
+        fn renders_selector(
+            #[case] kind: &str,
+            #[case] selector: Option<i64>,
+            #[case] expected: &str,
+        ) {
             assert_eq!(signal(kind, selector, None, None).label(), expected);
         }
+
+        #[test]
+        fn keeps_kind_prefix_when_selector_missing() {
+            let label = signal(CONTROL_CHANGE, None, None, None).label();
+
+            assert!(label.starts_with("CC "), "{label}");
+        }
+
+        #[test]
+        fn renders_no_number_when_selector_missing() {
+            let label = signal(CONTROL_CHANGE, None, None, None).label();
+
+            assert!(!label.chars().any(|c| c.is_ascii_digit()), "{label}");
+        }
     }
 
-    #[test]
-    fn label_replaces_a_missing_selector_with_a_placeholder_instead_of_a_number() {
-        let label = signal(CONTROL_CHANGE, None, None, None).label();
+    mod channel_label {
+        use super::*;
+        use rstest::rstest;
 
-        assert!(label.starts_with("CC "), "{label} lost its kind prefix");
-        assert!(
-            !label.chars().any(|c| c.is_ascii_digit()),
-            "{label} still renders a selector number"
-        );
-    }
+        #[rstest]
+        #[case::first(0, "ch 1")]
+        #[case::last(15, "ch 16")]
+        fn renders_one_based_number(#[case] channel: i64, #[case] expected: &str) {
+            assert_eq!(
+                signal(NOTE_ON, None, Some(channel), None).channel_label(),
+                expected
+            );
+        }
 
-    #[test]
-    fn channel_label_renders_the_channel_number_and_a_placeholder_for_any() {
-        assert_eq!(signal(NOTE_ON, None, Some(0), None).channel_label(), "ch 1");
-        assert_eq!(
-            signal(NOTE_ON, None, Some(15), None).channel_label(),
-            "ch 16"
-        );
+        #[test]
+        fn keeps_prefix_for_any_channel() {
+            let any = signal(NOTE_ON, None, None, None).channel_label();
 
-        let any = signal(NOTE_ON, None, None, None).channel_label();
-        assert!(any.starts_with("ch "), "{any} lost its prefix");
-        assert!(
-            !any.chars().any(|c| c.is_ascii_digit()),
-            "{any} still renders a channel number"
-        );
+            assert!(any.starts_with("ch "), "{any}");
+        }
+
+        #[test]
+        fn renders_no_number_for_any_channel() {
+            let any = signal(NOTE_ON, None, None, None).channel_label();
+
+            assert!(!any.chars().any(|c| c.is_ascii_digit()), "{any}");
+        }
     }
 }

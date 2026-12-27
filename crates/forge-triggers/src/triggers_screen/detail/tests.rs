@@ -405,90 +405,10 @@ impl Fixture {
     }
 }
 
-#[gpui::test]
-fn a_sheet_torn_down_over_an_uncommitted_cooldown_writes_it_through_the_repo(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut fixture = Fixture::new(cx);
-    fixture.type_cooldown(cx, "5");
-
-    fixture.release(cx);
-
-    assert_eq!(fixture.repo.saved_cooldowns(), [5]);
-}
-
-#[gpui::test]
-fn a_sheet_torn_down_over_an_untouched_form_writes_nothing(cx: &mut gpui::TestAppContext) {
-    let mut fixture = Fixture::new(cx);
-
-    fixture.release(cx);
-
-    assert!(fixture.repo.saved_cooldowns().is_empty());
-}
-
-#[gpui::test]
-fn a_sheet_torn_down_after_its_commit_landed_writes_nothing_more(cx: &mut gpui::TestAppContext) {
-    let mut fixture = Fixture::new(cx);
-    fixture.type_cooldown(cx, "5");
-    fixture.commit(cx);
-    fixture.commit(cx);
-
-    fixture.release(cx);
-
-    assert_eq!(fixture.repo.saved_cooldowns(), [5]);
-}
-
-#[gpui::test]
-fn an_unreadable_cooldown_keeps_the_stored_value_and_flags_the_field(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut fixture = Fixture::new(cx);
-    fixture.type_cooldown(cx, "later");
-    let flagged = Arc::new(AtomicUsize::new(0));
-    let field_changes = Arc::clone(&flagged);
-    let field = fixture.cooldown_input(cx);
-    let _watch = cx.update(|cx| {
-        cx.observe(&field, move |_, _| {
-            field_changes.fetch_add(1, Ordering::SeqCst);
-        })
-    });
-
-    fixture.commit(cx);
-    let flagged_by_the_commit = flagged.load(Ordering::SeqCst);
-    fixture.commit(cx);
-    let stored_after_commits = fixture.detail_instance(cx).cooldown_secs;
-    fixture.release(cx);
-
-    assert_eq!(
-        (
-            flagged_by_the_commit,
-            flagged.load(Ordering::SeqCst),
-            stored_after_commits,
-            fixture.repo.saved_cooldowns(),
-        ),
-        (1, 1, SEEDED_COOLDOWN, Vec::new())
-    );
-}
-
-#[test]
-fn parse_cooldown_reads_a_blank_field_as_zero_and_refuses_what_is_not_a_u32() {
-    for (text, expected) in [
-        ("", Some(0)),
-        ("   ", Some(0)),
-        ("0", Some(0)),
-        (" 45 ", Some(45)),
-        ("4294967295", Some(u32::MAX)),
-        ("4294967296", None),
-        ("-1", None),
-        ("1.5", None),
-        ("later", None),
-    ] {
-        assert_eq!(parse_cooldown(text), expected, "{text:?}");
-    }
-}
-
 const REWARD_KIND: &str = "twitch.channel_points.redemption";
+
 const REWARD_FIELD: &str = "reward_id";
+
 const LEGACY_REWARD_ID: &str = "0c7f3a52-legacy";
 
 fn reward_registry() -> TriggerRegistry {
@@ -548,187 +468,6 @@ fn reward_choice(fixture: &Fixture, cx: &mut gpui::TestAppContext) -> (String, V
     })
 }
 
-#[gpui::test]
-fn a_reward_filter_offers_match_any_first_then_every_listed_reward(cx: &mut gpui::TestAppContext) {
-    let fake = FakeCollections::listing(Ok(vec![
-        owned_reward("r-1", "Hydrate"),
-        owned_reward("r-2", "Stretch"),
-    ]));
-
-    let fixture = reward_sheet(cx, &fake, None);
-
-    assert_eq!(reward_choice(&fixture, cx).1, ["", "r-1", "r-2"]);
-}
-
-#[gpui::test]
-fn a_stored_reward_id_the_listing_no_longer_has_still_shows_as_the_selection(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
-
-    let fixture = reward_sheet(cx, &fake, Some(LEGACY_REWARD_ID));
-
-    assert_eq!(reward_choice(&fixture, cx).0, LEGACY_REWARD_ID);
-}
-
-#[gpui::test]
-fn a_revision_bump_reoffers_the_fresh_reward_listing(cx: &mut gpui::TestAppContext) {
-    let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
-    let mut fixture = reward_sheet(cx, &fake, None);
-    fake.relist(Ok(vec![owned_reward("r-9", "Brand new")]));
-
-    fake.bump();
-    fixture.settle(cx);
-
-    assert_eq!(reward_choice(&fixture, cx).1, ["", "r-9"]);
-}
-
-#[gpui::test]
-fn a_reward_listing_that_fails_after_a_disconnect_withdraws_the_stale_rewards(
-    cx: &mut gpui::TestAppContext,
-) {
-    let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
-    let mut fixture = reward_sheet(cx, &fake, None);
-    fake.relist(Err(CollectionFailure::NotConnected));
-
-    fake.bump();
-    fixture.settle(cx);
-
-    assert_eq!(reward_choice(&fixture, cx).1, [""]);
-}
-
-#[gpui::test]
-fn picking_a_reward_saves_its_id_as_the_filter(cx: &mut gpui::TestAppContext) {
-    let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
-    let mut fixture = reward_sheet(cx, &fake, Some(LEGACY_REWARD_ID));
-
-    fixture.view().update(cx, |view, cx| {
-        view.pick_config_field(REWARD_FIELD.to_owned(), "r-1".to_owned(), cx)
-    });
-    fixture.settle(cx);
-
-    assert_eq!(
-        fixture
-            .repo
-            .last_saved_overrides()
-            .and_then(|overrides| overrides.get(REWARD_FIELD).cloned()),
-        Some(Variant::String("r-1".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn the_save_shortcut_commits_the_open_sheet_unless_a_delete_prompt_is_showing(
-    cx: &mut gpui::TestAppContext,
-) {
-    for (delete_prompt, expected, case) in [
-        (false, vec![5], "sheet open"),
-        (true, Vec::new(), "delete prompt showing"),
-    ] {
-        let mut fixture = Fixture::new(cx);
-        fixture.type_cooldown(cx, "5");
-        if delete_prompt {
-            fixture.list().update(cx, |list, cx| {
-                list.request_delete(TriggerInstanceId::new(), cx)
-            });
-        }
-
-        fixture.host().update(cx, |host, cx| host.save_shortcut(cx));
-        fixture.settle(cx);
-
-        assert_eq!(fixture.repo.saved_cooldowns(), expected, "{case}");
-    }
-}
-
-#[gpui::test]
-fn a_landed_commit_keeps_the_field_being_typed_in_with_its_content(cx: &mut gpui::TestAppContext) {
-    let mut fixture = Fixture::new(cx);
-    let input = fixture.cooldown_input(cx);
-    fixture.type_cooldown(cx, "5");
-    let lists_before = fixture.repo.row_lists.load(Ordering::SeqCst);
-
-    fixture.commit(cx);
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
-        fixture.repo.row_lists.load(Ordering::SeqCst) > lists_before
-    });
-    fixture.settle(cx);
-
-    assert_eq!(
-        (
-            fixture.cooldown_input(cx).entity_id(),
-            fixture.cooldown_text(cx)
-        ),
-        (input.entity_id(), "5".to_owned())
-    );
-}
-
-#[gpui::test]
-fn a_commit_after_a_toggle_keeps_the_toggled_state(cx: &mut gpui::TestAppContext) {
-    let mut fixture = Fixture::new(cx);
-    let id = fixture.detail_instance(cx).id;
-
-    fixture
-        .list()
-        .update(cx, |list, cx| list.toggle_enable(id, cx));
-    fixture.wait_for_detail(cx, |instance| !instance.enabled);
-    fixture.type_cooldown(cx, "5");
-    fixture.commit(cx);
-
-    assert_eq!(
-        (
-            fixture.repo.saved_cooldowns(),
-            fixture.repo.stored().enabled
-        ),
-        (vec![5], false)
-    );
-}
-
-#[gpui::test]
-fn a_failed_save_rolls_the_sheet_back_to_the_stored_trigger_with_one_toast(
-    cx: &mut gpui::TestAppContext,
-) {
-    cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-    let mut fixture = Fixture::new(cx);
-    fixture.repo.fail_saves();
-    fixture.type_cooldown(cx, "5");
-
-    fixture.commit(cx);
-    fixture.wait_for_detail(cx, |instance| instance.cooldown_secs == SEEDED_COOLDOWN);
-
-    assert_eq!(
-        (
-            fixture.cooldown_text(cx),
-            cx.update(|cx| error_toasts(cx)),
-            fixture.repo.stored().cooldown_secs,
-        ),
-        (SEEDED_COOLDOWN.to_string(), 1, SEEDED_COOLDOWN)
-    );
-}
-
-#[gpui::test]
-fn a_failed_write_at_teardown_tells_the_user_which_trigger_lost_its_edit(
-    cx: &mut gpui::TestAppContext,
-) {
-    crate::test_support::install_language(forge_storage::Language::En);
-    cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
-    let mut fixture = Fixture::new(cx);
-    fixture.repo.fail_saves();
-    fixture.type_cooldown(cx, "5");
-
-    fixture.release(cx);
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
-        cx.update(|cx| error_toasts(cx)) == 1
-    });
-
-    let message = cx.update(|cx| {
-        cx.global::<forge_components::Toasts>().items()[0]
-            .message
-            .to_string()
-    });
-    assert!(message.contains(NAME), "{message}");
-}
-
 fn greeting(text: &str) -> Variant {
     Variant::String(text.to_owned())
 }
@@ -761,100 +500,6 @@ fn refusing_sheet(cx: &mut gpui::TestAppContext, defaults: TriggerConfig) -> Fix
     )
 }
 
-#[gpui::test]
-fn a_commit_the_kind_refuses_saves_nothing_and_keeps_the_sheet_on_the_stored_value(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut fixture = refusing_sheet(cx, TriggerConfig::new());
-    fixture.type_greeting(cx, REFUSED_GREETING);
-
-    fixture.commit(cx);
-
-    assert_eq!(
-        (
-            fixture.repo.last_saved_overrides(),
-            fixture.detail_greeting(cx),
-        ),
-        (None, Some(greeting("hello")))
-    );
-}
-
-#[gpui::test]
-fn a_refused_commit_names_the_field_in_one_error_toast(cx: &mut gpui::TestAppContext) {
-    let mut fixture = refusing_sheet(cx, TriggerConfig::new());
-    fixture.type_greeting(cx, REFUSED_GREETING);
-
-    fixture.commit(cx);
-
-    let toast = cx.update(|cx| {
-        (
-            error_toasts(cx),
-            cx.global::<forge_components::Toasts>().items()[0]
-                .message
-                .to_string(),
-        )
-    });
-    assert_eq!(toast.0, 1);
-    assert!(toast.1.contains("Greeting"), "{}", toast.1);
-}
-
-#[gpui::test]
-fn a_commit_after_correcting_a_refused_value_saves_the_correction(cx: &mut gpui::TestAppContext) {
-    let mut fixture = refusing_sheet(cx, TriggerConfig::new());
-    fixture.type_greeting(cx, REFUSED_GREETING);
-    fixture.commit(cx);
-    fixture.type_greeting(cx, "corrected");
-
-    fixture.commit(cx);
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
-        fixture.repo.last_saved_overrides().is_some()
-    });
-
-    assert_eq!(
-        fixture
-            .repo
-            .last_saved_overrides()
-            .and_then(|saved| saved.get(GREETING_FIELD).cloned()),
-        Some(greeting("corrected"))
-    );
-}
-
-#[gpui::test]
-fn reverting_a_field_to_a_default_the_kind_refuses_keeps_the_override(
-    cx: &mut gpui::TestAppContext,
-) {
-    let defaults: TriggerConfig = [(GREETING_FIELD.to_owned(), greeting(REFUSED_GREETING))]
-        .into_iter()
-        .collect();
-    let mut fixture = refusing_sheet(cx, defaults);
-
-    fixture.view().update(cx, |view, cx| {
-        view.revert_config_field(GREETING_FIELD.to_owned(), cx)
-    });
-    fixture.settle(cx);
-
-    assert_eq!(
-        (
-            fixture.repo.last_saved_overrides(),
-            fixture.detail_greeting(cx),
-            cx.update(|cx| error_toasts(cx)),
-        ),
-        (None, Some(greeting("hello")), 1)
-    );
-}
-
-#[gpui::test]
-fn a_sheet_torn_down_over_a_value_the_kind_refuses_writes_nothing(cx: &mut gpui::TestAppContext) {
-    let mut fixture = refusing_sheet(cx, TriggerConfig::new());
-    fixture.type_greeting(cx, REFUSED_GREETING);
-    fixture.type_cooldown(cx, "5");
-
-    fixture.release(cx);
-
-    assert!(fixture.repo.saved_cooldowns().is_empty());
-}
-
 fn greeting_sheet(cx: &mut gpui::TestAppContext) -> Fixture {
     let registry = trigger_registry(vec![
         StubTrigger::new(KIND, NAME, TriggerCategory::Integration, Declares::Nothing).with_fields(
@@ -874,82 +519,492 @@ fn greeting_sheet(cx: &mut gpui::TestAppContext) -> Fixture {
     Fixture::build(cx, registry, KIND, overrides, BuiltinRegistry::default())
 }
 
-#[gpui::test]
-fn reverting_one_field_keeps_the_other_unsaved_edits(cx: &mut gpui::TestAppContext) {
-    let mut fixture = greeting_sheet(cx);
-    fixture.type_cooldown(cx, "5");
+mod teardown {
+    use super::*;
 
-    fixture.view().update(cx, |view, cx| {
-        view.revert_config_field(GREETING_FIELD.to_owned(), cx)
-    });
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
-        !fixture.repo.saved_cooldowns().is_empty()
-    });
-    fixture.settle(cx);
+    #[gpui::test]
+    fn writes_uncommitted_cooldown(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        fixture.type_cooldown(cx, "5");
 
-    let stored = fixture.repo.stored();
-    assert_eq!(
-        (
-            stored.cooldown_secs,
-            stored.overrides.contains_key(GREETING_FIELD),
-            fixture.cooldown_text(cx),
-        ),
-        (5, false, "5".to_owned())
-    );
+        fixture.release(cx);
+
+        assert_eq!(fixture.repo.saved_cooldowns(), [5]);
+    }
+
+    #[gpui::test]
+    fn writes_nothing_when_form_untouched(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+
+        fixture.release(cx);
+
+        assert!(fixture.repo.saved_cooldowns().is_empty());
+    }
+
+    #[gpui::test]
+    fn writes_nothing_more_after_commits(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        fixture.type_cooldown(cx, "5");
+        fixture.commit(cx);
+        fixture.commit(cx);
+
+        fixture.release(cx);
+
+        assert_eq!(fixture.repo.saved_cooldowns(), [5]);
+    }
+
+    #[gpui::test]
+    fn writes_nothing_when_value_refused(cx: &mut gpui::TestAppContext) {
+        let mut fixture = refusing_sheet(cx, TriggerConfig::new());
+        fixture.type_greeting(cx, REFUSED_GREETING);
+        fixture.type_cooldown(cx, "5");
+
+        fixture.release(cx);
+
+        assert!(fixture.repo.saved_cooldowns().is_empty());
+    }
+
+    #[gpui::test]
+    fn failed_write_toast_names_trigger(cx: &mut gpui::TestAppContext) {
+        crate::test_support::install_language(forge_storage::Language::En);
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let mut fixture = Fixture::new(cx);
+        fixture.repo.fail_saves();
+        fixture.type_cooldown(cx, "5");
+
+        fixture.release(cx);
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            cx.update(|cx| error_toasts(cx)) == 1
+        });
+
+        let message = cx.update(|cx| {
+            cx.global::<forge_components::Toasts>().items()[0]
+                .message
+                .to_string()
+        });
+        assert!(message.contains(NAME), "{message}");
+    }
 }
 
-#[gpui::test]
-fn reverting_a_field_shows_its_default_again(cx: &mut gpui::TestAppContext) {
-    let mut fixture = greeting_sheet(cx);
-    let shown_greeting = |fixture: &Fixture, cx: &mut gpui::TestAppContext| {
-        fixture.view().read_with(cx, |view, cx| {
-            view.detail
-                .as_ref()
-                .unwrap()
-                .fields
-                .iter()
-                .find_map(|field| match field {
-                    ConfigField::Input { key, input, .. } if key == GREETING_FIELD => {
-                        Some(input.read(cx).content().to_owned())
-                    }
-                    _ => None,
-                })
-                .unwrap()
-        })
-    };
-    assert_eq!(shown_greeting(&fixture, cx), "hello");
+mod unreadable_cooldown {
+    use super::*;
 
-    fixture.view().update(cx, |view, cx| {
-        view.revert_config_field(GREETING_FIELD.to_owned(), cx)
-    });
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
-        shown_greeting(&fixture, cx).is_empty()
-    });
-    fixture.settle(cx);
+    struct UnreadableCommits {
+        flagged_by_first_commit: usize,
+        flagged_after_second_commit: usize,
+        stored_after_commits: u32,
+        saved_at_teardown: Vec<u32>,
+    }
 
-    assert_eq!(shown_greeting(&fixture, cx), "");
+    fn unreadable_commits(cx: &mut gpui::TestAppContext) -> UnreadableCommits {
+        let mut fixture = Fixture::new(cx);
+        fixture.type_cooldown(cx, "later");
+        let flagged = Arc::new(AtomicUsize::new(0));
+        let field_changes = Arc::clone(&flagged);
+        let field = fixture.cooldown_input(cx);
+        let _watch = cx.update(|cx| {
+            cx.observe(&field, move |_, _| {
+                field_changes.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+
+        fixture.commit(cx);
+        let flagged_by_first_commit = flagged.load(Ordering::SeqCst);
+        fixture.commit(cx);
+        let stored_after_commits = fixture.detail_instance(cx).cooldown_secs;
+        fixture.release(cx);
+
+        UnreadableCommits {
+            flagged_by_first_commit,
+            flagged_after_second_commit: flagged.load(Ordering::SeqCst),
+            stored_after_commits,
+            saved_at_teardown: fixture.repo.saved_cooldowns(),
+        }
+    }
+
+    #[gpui::test]
+    fn commit_flags_field(cx: &mut gpui::TestAppContext) {
+        assert_eq!(unreadable_commits(cx).flagged_by_first_commit, 1);
+    }
+
+    #[gpui::test]
+    fn repeated_commit_flags_field_only_once(cx: &mut gpui::TestAppContext) {
+        assert_eq!(unreadable_commits(cx).flagged_after_second_commit, 1);
+    }
+
+    #[gpui::test]
+    fn commit_keeps_stored_value(cx: &mut gpui::TestAppContext) {
+        assert_eq!(unreadable_commits(cx).stored_after_commits, SEEDED_COOLDOWN);
+    }
+
+    #[gpui::test]
+    fn teardown_writes_nothing(cx: &mut gpui::TestAppContext) {
+        assert_eq!(unreadable_commits(cx).saved_at_teardown, Vec::<u32>::new());
+    }
 }
 
-#[gpui::test]
-fn a_trigger_used_as_a_template_takes_the_cursor_with_the_selection(cx: &mut gpui::TestAppContext) {
-    let mut fixture = Fixture::new(cx);
-    let seeded = fixture.list().read_with(cx, |list, _| list.selected);
+mod parse_cooldown {
+    use super::*;
+    use rstest::rstest;
 
-    fixture
-        .view()
-        .update(cx, |view, cx| view.use_as_template(cx));
-    pump_until(&fixture.rt, || {
-        cx.run_until_parked();
+    #[rstest]
+    #[case::empty("")]
+    #[case::spaces("   ")]
+    fn reads_blank_as_zero(#[case] text: &str) {
+        assert_eq!(parse_cooldown(text), Some(0));
+    }
+
+    #[rstest]
+    #[case::zero("0", 0)]
+    #[case::padded(" 45 ", 45)]
+    #[case::u32_max("4294967295", u32::MAX)]
+    fn accepts_u32(#[case] text: &str, #[case] expected: u32) {
+        assert_eq!(parse_cooldown(text), Some(expected));
+    }
+
+    #[rstest]
+    #[case::one_over_u32_max("4294967296")]
+    #[case::negative("-1")]
+    #[case::fraction("1.5")]
+    #[case::word("later")]
+    fn refuses_non_u32(#[case] text: &str) {
+        assert_eq!(parse_cooldown(text), None);
+    }
+}
+
+mod reward_filter {
+    use super::*;
+
+    #[gpui::test]
+    fn offers_any_then_listed_rewards(cx: &mut gpui::TestAppContext) {
+        let fake = FakeCollections::listing(Ok(vec![
+            owned_reward("r-1", "Hydrate"),
+            owned_reward("r-2", "Stretch"),
+        ]));
+
+        let fixture = reward_sheet(cx, &fake, None);
+
+        assert_eq!(reward_choice(&fixture, cx).1, ["", "r-1", "r-2"]);
+    }
+
+    #[gpui::test]
+    fn keeps_unlisted_stored_id_selected(cx: &mut gpui::TestAppContext) {
+        let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
+
+        let fixture = reward_sheet(cx, &fake, Some(LEGACY_REWARD_ID));
+
+        assert_eq!(reward_choice(&fixture, cx).0, LEGACY_REWARD_ID);
+    }
+
+    #[gpui::test]
+    fn revision_bump_relists_rewards(cx: &mut gpui::TestAppContext) {
+        let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
+        let mut fixture = reward_sheet(cx, &fake, None);
+        fake.relist(Ok(vec![owned_reward("r-9", "Brand new")]));
+
+        fake.bump();
+        fixture.settle(cx);
+
+        assert_eq!(reward_choice(&fixture, cx).1, ["", "r-9"]);
+    }
+
+    #[gpui::test]
+    fn withdraws_rewards_when_listing_fails(cx: &mut gpui::TestAppContext) {
+        let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
+        let mut fixture = reward_sheet(cx, &fake, None);
+        fake.relist(Err(CollectionFailure::NotConnected));
+
+        fake.bump();
+        fixture.settle(cx);
+
+        assert_eq!(reward_choice(&fixture, cx).1, [""]);
+    }
+
+    #[gpui::test]
+    fn pick_saves_reward_id(cx: &mut gpui::TestAppContext) {
+        let fake = FakeCollections::listing(Ok(vec![owned_reward("r-1", "Hydrate")]));
+        let mut fixture = reward_sheet(cx, &fake, Some(LEGACY_REWARD_ID));
+
+        fixture.view().update(cx, |view, cx| {
+            view.pick_config_field(REWARD_FIELD.to_owned(), "r-1".to_owned(), cx)
+        });
+        fixture.settle(cx);
+
+        assert_eq!(
+            fixture
+                .repo
+                .last_saved_overrides()
+                .and_then(|overrides| overrides.get(REWARD_FIELD).cloned()),
+            Some(Variant::String("r-1".to_owned()))
+        );
+    }
+}
+
+mod save_shortcut {
+    use super::*;
+
+    #[gpui::test]
+    fn commits_open_sheet(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        fixture.type_cooldown(cx, "5");
+
+        fixture.host().update(cx, |host, cx| host.save_shortcut(cx));
+        fixture.settle(cx);
+
+        assert_eq!(fixture.repo.saved_cooldowns(), vec![5]);
+    }
+
+    #[gpui::test]
+    fn commits_nothing_while_delete_prompt_shows(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        fixture.type_cooldown(cx, "5");
+        fixture.list().update(cx, |list, cx| {
+            list.request_delete(TriggerInstanceId::new(), cx)
+        });
+
+        fixture.host().update(cx, |host, cx| host.save_shortcut(cx));
+        fixture.settle(cx);
+
+        assert_eq!(fixture.repo.saved_cooldowns(), Vec::<u32>::new());
+    }
+}
+
+mod commit {
+    use super::*;
+
+    #[gpui::test]
+    fn keeps_focused_field_with_its_content(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        let input = fixture.cooldown_input(cx);
+        fixture.type_cooldown(cx, "5");
+        let lists_before = fixture.repo.row_lists.load(Ordering::SeqCst);
+
+        fixture.commit(cx);
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            fixture.repo.row_lists.load(Ordering::SeqCst) > lists_before
+        });
+        fixture.settle(cx);
+
+        assert_eq!(
+            (
+                fixture.cooldown_input(cx).entity_id(),
+                fixture.cooldown_text(cx)
+            ),
+            (input.entity_id(), "5".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn keeps_toggled_enabled_state(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        let id = fixture.detail_instance(cx).id;
+
         fixture
             .list()
-            .read_with(cx, |list, _| list.selected != seeded)
-    });
-    fixture.settle(cx);
+            .update(cx, |list, cx| list.toggle_enable(id, cx));
+        fixture.wait_for_detail(cx, |instance| !instance.enabled);
+        fixture.type_cooldown(cx, "5");
+        fixture.commit(cx);
 
-    let (selected, cursor) = fixture
-        .list()
-        .read_with(cx, |list, _| (list.selected, list.list_cursor));
-    assert_eq!(cursor, selected);
+        assert_eq!(
+            (
+                fixture.repo.saved_cooldowns(),
+                fixture.repo.stored().enabled
+            ),
+            (vec![5], false)
+        );
+    }
+
+    #[gpui::test]
+    fn rolls_back_with_one_toast_when_save_fails(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| cx.set_global(forge_components::Toasts::new()));
+        let mut fixture = Fixture::new(cx);
+        fixture.repo.fail_saves();
+        fixture.type_cooldown(cx, "5");
+
+        fixture.commit(cx);
+        fixture.wait_for_detail(cx, |instance| instance.cooldown_secs == SEEDED_COOLDOWN);
+
+        assert_eq!(
+            (
+                fixture.cooldown_text(cx),
+                cx.update(|cx| error_toasts(cx)),
+                fixture.repo.stored().cooldown_secs,
+            ),
+            (SEEDED_COOLDOWN.to_string(), 1, SEEDED_COOLDOWN)
+        );
+    }
+}
+
+mod refused_value {
+    use super::*;
+
+    #[gpui::test]
+    fn commit_saves_nothing_keeping_stored_value(cx: &mut gpui::TestAppContext) {
+        let mut fixture = refusing_sheet(cx, TriggerConfig::new());
+        fixture.type_greeting(cx, REFUSED_GREETING);
+
+        fixture.commit(cx);
+
+        assert_eq!(
+            (
+                fixture.repo.last_saved_overrides(),
+                fixture.detail_greeting(cx),
+            ),
+            (None, Some(greeting("hello")))
+        );
+    }
+
+    #[gpui::test]
+    fn commit_toast_names_field(cx: &mut gpui::TestAppContext) {
+        let mut fixture = refusing_sheet(cx, TriggerConfig::new());
+        fixture.type_greeting(cx, REFUSED_GREETING);
+
+        fixture.commit(cx);
+
+        let toast = cx.update(|cx| {
+            (
+                error_toasts(cx),
+                cx.global::<forge_components::Toasts>().items()[0]
+                    .message
+                    .to_string(),
+            )
+        });
+        assert_eq!(toast.0, 1);
+        assert!(toast.1.contains("Greeting"), "{}", toast.1);
+    }
+
+    #[gpui::test]
+    fn commit_saves_correction(cx: &mut gpui::TestAppContext) {
+        let mut fixture = refusing_sheet(cx, TriggerConfig::new());
+        fixture.type_greeting(cx, REFUSED_GREETING);
+        fixture.commit(cx);
+        fixture.type_greeting(cx, "corrected");
+
+        fixture.commit(cx);
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            fixture.repo.last_saved_overrides().is_some()
+        });
+
+        assert_eq!(
+            fixture
+                .repo
+                .last_saved_overrides()
+                .and_then(|saved| saved.get(GREETING_FIELD).cloned()),
+            Some(greeting("corrected"))
+        );
+    }
+
+    #[gpui::test]
+    fn revert_to_refused_default_keeps_override(cx: &mut gpui::TestAppContext) {
+        let defaults: TriggerConfig = [(GREETING_FIELD.to_owned(), greeting(REFUSED_GREETING))]
+            .into_iter()
+            .collect();
+        let mut fixture = refusing_sheet(cx, defaults);
+
+        fixture.view().update(cx, |view, cx| {
+            view.revert_config_field(GREETING_FIELD.to_owned(), cx)
+        });
+        fixture.settle(cx);
+
+        assert_eq!(
+            (
+                fixture.repo.last_saved_overrides(),
+                fixture.detail_greeting(cx),
+                cx.update(|cx| error_toasts(cx)),
+            ),
+            (None, Some(greeting("hello")), 1)
+        );
+    }
+}
+
+mod revert {
+    use super::*;
+
+    #[gpui::test]
+    fn keeps_other_unsaved_edits(cx: &mut gpui::TestAppContext) {
+        let mut fixture = greeting_sheet(cx);
+        fixture.type_cooldown(cx, "5");
+
+        fixture.view().update(cx, |view, cx| {
+            view.revert_config_field(GREETING_FIELD.to_owned(), cx)
+        });
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            !fixture.repo.saved_cooldowns().is_empty()
+        });
+        fixture.settle(cx);
+
+        let stored = fixture.repo.stored();
+        assert_eq!(
+            (
+                stored.cooldown_secs,
+                stored.overrides.contains_key(GREETING_FIELD),
+                fixture.cooldown_text(cx),
+            ),
+            (5, false, "5".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn shows_default_again(cx: &mut gpui::TestAppContext) {
+        let mut fixture = greeting_sheet(cx);
+        let shown_greeting = |fixture: &Fixture, cx: &mut gpui::TestAppContext| {
+            fixture.view().read_with(cx, |view, cx| {
+                view.detail
+                    .as_ref()
+                    .unwrap()
+                    .fields
+                    .iter()
+                    .find_map(|field| match field {
+                        ConfigField::Input { key, input, .. } if key == GREETING_FIELD => {
+                            Some(input.read(cx).content().to_owned())
+                        }
+                        _ => None,
+                    })
+                    .unwrap()
+            })
+        };
+        assert_eq!(shown_greeting(&fixture, cx), "hello");
+
+        fixture.view().update(cx, |view, cx| {
+            view.revert_config_field(GREETING_FIELD.to_owned(), cx)
+        });
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            shown_greeting(&fixture, cx).is_empty()
+        });
+        fixture.settle(cx);
+
+        assert_eq!(shown_greeting(&fixture, cx), "");
+    }
+}
+
+mod use_as_template {
+    use super::*;
+
+    #[gpui::test]
+    fn moves_cursor_to_copy(cx: &mut gpui::TestAppContext) {
+        let mut fixture = Fixture::new(cx);
+        let seeded = fixture.list().read_with(cx, |list, _| list.selected);
+
+        fixture
+            .view()
+            .update(cx, |view, cx| view.use_as_template(cx));
+        pump_until(&fixture.rt, || {
+            cx.run_until_parked();
+            fixture
+                .list()
+                .read_with(cx, |list, _| list.selected != seeded)
+        });
+        fixture.settle(cx);
+
+        let (selected, cursor) = fixture
+            .list()
+            .read_with(cx, |list, _| (list.selected, list.list_cursor));
+        assert_eq!(cursor, selected);
+    }
 }

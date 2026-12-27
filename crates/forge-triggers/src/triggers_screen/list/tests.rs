@@ -111,186 +111,12 @@ impl KeyedList {
     }
 }
 
-#[gpui::test]
-fn arrows_continue_from_the_row_a_click_selected(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.press("down");
-
-    rig.click_row(1);
-    rig.press("down");
-
-    assert_eq!(rig.cursor().as_deref(), Some("Bravo"));
-}
-
-#[gpui::test]
-fn enter_after_a_click_keeps_the_clicked_row_over_the_row_the_arrows_left_behind(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut rig = KeyedList::mount(cx);
-    rig.press("down");
-
-    rig.click_row(2);
-    rig.press("enter");
-
-    assert_eq!(rig.selected().as_deref(), Some("Bravo"));
-}
-
-#[gpui::test]
-fn a_hidden_cursor_row_hands_the_arrows_to_the_visible_selection(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(1);
-    rig.press("down");
-    assert_eq!(rig.cursor().as_deref(), Some("Bravo"));
-
-    rig.search("al");
-    rig.press("up");
-
-    assert_eq!(rig.cursor().as_deref(), Some("Alfa"));
-}
-
-#[gpui::test]
-fn enter_on_a_cursor_row_the_search_hid_selects_nothing(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.press("down down");
-
-    rig.search("bravo");
-    rig.press("enter");
-
-    assert_eq!(rig.selected(), None);
-}
-
-#[gpui::test]
-fn an_open_row_menu_keeps_arrows_and_enter_from_the_list(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.press("down");
-    rig.right_click_row(2);
-
-    rig.press("down enter");
-
-    assert_eq!(rig.cursor().as_deref(), Some("Alfa"));
-    assert_eq!(rig.selected(), None);
-}
-
-#[gpui::test]
-fn undoing_a_delete_brings_the_trigger_back(cx: &mut gpui::TestAppContext) {
-    let seeded = row_named("Greeter");
-    let id = seeded.id;
-    let list = open_trigger_list(cx, vec![seeded]);
-
-    list.entity.update(cx, |view, cx| {
-        view.request_delete(id, cx);
-        view.confirm_delete(cx);
-    });
-    list.wait_for_names(cx, &[]);
-    press_undo(cx);
-
-    list.wait_for_names(cx, &["Greeter".to_owned()]);
-}
-
-#[gpui::test]
-fn toggling_twice_before_the_store_answers_stores_only_the_second_state(
-    cx: &mut gpui::TestAppContext,
-) {
-    let seeded = row_named("Greeter");
-    let id = seeded.id;
-    let writes = Arc::new(Mutex::new(Vec::new()));
-    let list = open_list_recording_writes(cx, vec![seeded], Arc::clone(&writes));
-
-    list.entity.update(cx, |view, cx| {
-        view.toggle_enable(id, cx);
-        view.toggle_enable(id, cx);
-    });
-    list.settle(cx);
-
-    let shown = list.entity.read_with(cx, |view, _| {
-        view.instances
-            .iter()
-            .find(|row| row.id == id)
-            .map(|row| row.enabled)
-    });
-    assert_eq!(
-        (writes.lock().unwrap().clone(), shown, list.errors(cx)),
-        (vec![true], Some(true), 0)
-    );
-}
-
-#[gpui::test]
-fn toggling_twice_with_the_store_answering_between_writes_in_click_order(
-    cx: &mut gpui::TestAppContext,
-) {
-    let seeded = row_named("Greeter");
-    let id = seeded.id;
-    let writes = Arc::new(Mutex::new(Vec::new()));
-    let list = open_list_recording_writes(cx, vec![seeded], Arc::clone(&writes));
-
-    for _ in 0..2 {
-        list.entity
-            .update(cx, |view, cx| view.toggle_enable(id, cx));
-        list.settle(cx);
-    }
-
-    assert_eq!(writes.lock().unwrap().clone(), vec![false, true]);
-}
-
-#[gpui::test]
-fn two_triggers_toggled_together_both_land(cx: &mut gpui::TestAppContext) {
-    let first = row_named("First");
-    let second = row_named("Second");
-    let (first_id, second_id) = (first.id, second.id);
-    let writes = Arc::new(Mutex::new(Vec::new()));
-    let list = open_list_recording_writes(cx, vec![first, second], Arc::clone(&writes));
-
-    list.entity.update(cx, |view, cx| {
-        view.toggle_enable(first_id, cx);
-        view.toggle_enable(second_id, cx);
-    });
-    list.settle(cx);
-
-    assert_eq!(writes.lock().unwrap().clone(), vec![false, false]);
-}
-
 fn twitch() -> IntegrationId {
     IntegrationId::new("twitch")
 }
 
 fn twitch_in(state: LifecycleState) -> LifecycleStates {
     LifecycleStates::from([(twitch(), state)])
-}
-
-#[gpui::test]
-fn a_trigger_tracks_its_integration_switching_off_and_back_on(cx: &mut gpui::TestAppContext) {
-    cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
-    let rt = runtime();
-    let (lifecycle, switch) = lifecycle_switch(cx, &rt, twitch_in(LifecycleState::Running));
-    let mut repo = MockTriggerInstanceRepo::new();
-    repo.expect_list_all().returning(|| Ok(Vec::new()));
-    let (settings, _writes) = test_backend();
-    let host = cx.update(|cx| {
-        cx.new(|cx| {
-            TriggersRegistryView::new(
-                Arc::new(repo),
-                Arc::new(StubActions),
-                Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
-                settings.settings_repo(),
-                rt.handle().clone(),
-                None,
-                cx,
-            )
-            .with_integration_switch(switch, cx)
-        })
-    });
-    let list = host.read_with(cx, |host, _| host.list.clone());
-    let owner = |cx: &mut gpui::TestAppContext| {
-        list.read_with(cx, |list, _| list.switched_off_owner(TWITCH_CHAT))
-    };
-
-    let before = owner(cx);
-    switch_lifecycle(cx, &lifecycle, twitch_in(LifecycleState::Disabled));
-    let off = owner(cx);
-    switch_lifecycle(cx, &lifecycle, twitch_in(LifecycleState::Starting));
-    let back_on = owner(cx);
-
-    assert_eq!((before, off, back_on), (None, Some(twitch()), None));
 }
 
 struct ListRig {
@@ -419,13 +245,6 @@ fn row_named(name: &str) -> TriggerInstance {
     instance
 }
 
-#[gpui::test]
-fn opening_the_trigger_list_lands_its_rows(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, vec![row_named("Greeter")]);
-
-    assert_eq!(list.names(cx), ["Greeter"]);
-}
-
 impl ListRig {
     fn fail_next_read(&self, cx: &mut gpui::TestAppContext) {
         self.entity.update(cx, |view, cx| {
@@ -437,126 +256,6 @@ impl ListRig {
                 .read_with(cx, |view, _| matches!(view.list_load, Loadable::Failed(_)))
         });
     }
-}
-
-#[gpui::test]
-fn a_failed_read_of_an_empty_list_reports_inline_and_retry_recovers(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, Vec::new());
-
-    list.fail_next_read(cx);
-    assert_eq!(list.errors(cx), 0);
-
-    list.entity.update(cx, |view, cx| view.retry_list_load(cx));
-    let reading = list
-        .entity
-        .read_with(cx, |view, _| matches!(view.list_load, Loadable::Loading));
-    pump_until(&list.rt, || {
-        cx.run_until_parked();
-        list.entity
-            .read_with(cx, |view, _| view.list_load.is_loaded())
-    });
-    assert!(reading);
-}
-
-#[gpui::test]
-fn a_failed_read_over_shown_rows_keeps_them_and_toasts(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, vec![row_named("Greeter")]);
-
-    list.fail_next_read(cx);
-
-    assert_eq!(list.names(cx), ["Greeter"]);
-    assert_eq!(list.errors(cx), 1);
-}
-
-#[gpui::test]
-fn a_failed_write_toasts_even_with_a_newer_reload_in_flight(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, Vec::new());
-    let (_held, reload_gate) = tokio::sync::oneshot::channel::<()>();
-
-    list.entity.update(cx, |view, cx| {
-        view.spawn_reload(
-            async move {
-                reload_gate.await.map_err(RepoFailure::operation)?;
-                Ok(Vec::new())
-            },
-            cx,
-        );
-        view.spawn_write(
-            async { Err::<(), _>(RepoFailure::operation("disk gone")) },
-            cx,
-        );
-    });
-
-    pump_until(&list.rt, || {
-        cx.run_until_parked();
-        list.errors(cx) == 1
-    });
-}
-
-#[gpui::test]
-fn a_successful_write_relists_and_shows_what_it_wrote(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, Vec::new());
-    let rows = Arc::clone(&list.rows);
-
-    list.entity.update(cx, |view, cx| {
-        view.spawn_write(
-            async move {
-                rows.lock().unwrap().push(row_named("Written"));
-                Ok(())
-            },
-            cx,
-        );
-    });
-
-    list.wait_for_names(cx, &["Written".to_owned()]);
-}
-
-#[gpui::test]
-fn a_stale_reload_that_failed_is_dropped_without_a_toast(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, Vec::new());
-    let (release_stale, stale_gate) = tokio::sync::oneshot::channel::<()>();
-    let stale_landed = Arc::new(AtomicBool::new(false));
-    let landed = Arc::clone(&stale_landed);
-
-    list.entity.update(cx, |view, cx| {
-        view.spawn_reload(
-            async move {
-                stale_gate.await.map_err(RepoFailure::operation)?;
-                landed.store(true, Ordering::SeqCst);
-                Err(RepoFailure::operation("disk gone"))
-            },
-            cx,
-        );
-        view.reload(cx);
-    });
-    list.rows.lock().unwrap().push(row_named("Newest"));
-    list.wait_for_names(cx, &["Newest".to_owned()]);
-    release_stale.send(()).unwrap();
-    pump_until(&list.rt, || stale_landed.load(Ordering::SeqCst));
-    cx.run_until_parked();
-
-    assert_eq!(list.errors(cx), 0);
-}
-
-#[gpui::test]
-fn a_failed_toggle_toasts_and_the_reload_restores_the_stored_state(cx: &mut gpui::TestAppContext) {
-    let list = open_trigger_list(cx, vec![row_named("Greeter")]);
-    let id = list.rows.lock().unwrap()[0].id;
-    let stored = list.rows.lock().unwrap()[0].enabled;
-    let shown = |list: &ListRig, cx: &mut gpui::TestAppContext| {
-        list.entity
-            .read_with(cx, |view, _| view.find(id).map(|row| row.enabled))
-    };
-
-    list.entity
-        .update(cx, |view, cx| view.toggle_enable(id, cx));
-    let optimistic = shown(&list, cx);
-    pump_until(&list.rt, || {
-        cx.run_until_parked();
-        list.errors(cx) == 1 && shown(&list, cx) == Some(stored)
-    });
-
-    assert_eq!(optimistic, Some(!stored));
 }
 
 #[derive(Default)]
@@ -773,11 +472,17 @@ impl KeyedList {
 }
 
 const ENABLE_ALL: &str = "triggers-bulk-enable";
+
 const DISABLE_ALL: &str = "triggers-bulk-disable";
+
 const DELETE_ALL: &str = "triggers-bulk-delete";
+
 const DELETE_CONFIRM: &str = "triggers-bulk-delete-confirm";
+
 const DELETE_CANCEL: &str = "triggers-bulk-delete-cancel";
+
 const DISABLE_CONFIRM: &str = "triggers-bulk-disable-confirm";
+
 const DISABLE_CANCEL: &str = "triggers-bulk-disable-cancel";
 
 fn mark_all(list: &mut BulkList) {
@@ -790,196 +495,11 @@ fn names_of(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-#[gpui::test]
-fn a_secondary_click_marks_a_trigger_and_keeps_the_open_one(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(0);
-
-    rig.secondary_click(2);
-
-    assert_eq!(
-        (rig.marked(), rig.selected()),
-        (names_of(&["Alfa", "Bravo"]), Some("Alfa".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn a_shift_click_marks_only_the_triggers_the_search_left_between_anchor_and_target(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut list = open_bulk_list(
-        cx,
-        &[
-            seed("Alfa", true, false),
-            seed("Bravo", true, false),
-            seed("Calma", true, false),
-        ],
-    );
-    list.keyed.search("al");
-    list.keyed.settle();
-    list.keyed.click_row(0);
-
-    list.keyed.modified_click(1, Modifiers::shift());
-
-    assert_eq!(list.keyed.marked(), names_of(&["Alfa", "Calma"]));
-}
-
-#[gpui::test]
-fn a_search_drops_the_triggers_it_hides_from_the_bulk_selection(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(0);
-    rig.modified_click(2, Modifiers::shift());
-
-    rig.search("al");
-
-    assert_eq!(rig.marked(), names_of(&["Alfa", "Alma"]));
-}
-
-#[gpui::test]
-fn a_plain_click_collapses_a_bulk_selection_to_the_clicked_trigger(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(0);
-    rig.modified_click(2, Modifiers::shift());
-
-    rig.click_row(1);
-
-    assert_eq!(
-        (rig.marked(), rig.selected()),
-        (names_of(&["Alma"]), Some("Alma".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn escape_collapses_a_bulk_selection_back_to_the_open_trigger(cx: &mut gpui::TestAppContext) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(1);
-    rig.secondary_click(2);
-
-    rig.press("escape");
-
-    assert_eq!(
-        (rig.marked(), rig.selected()),
-        (names_of(&["Alma"]), Some("Alma".to_owned()))
-    );
-}
-
-#[gpui::test]
-fn the_bulk_bar_shows_from_two_marked_triggers_without_moving_the_rows(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut rig = KeyedList::mount(cx);
-    rig.click_row(0);
-    let (bar_with_one, rows_with_one) = (rig.painted(DELETE_ALL), rig.row_placement());
-
-    rig.secondary_click(1);
-
-    assert_eq!(
-        (bar_with_one, rig.painted(DELETE_ALL), rig.row_placement()),
-        (false, true, rows_with_one)
-    );
-}
-
-#[gpui::test]
-fn enable_all_writes_only_the_marked_triggers_that_are_off_in_one_batch(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut list = open_bulk_list(
-        cx,
-        &[
-            seed("Alfa", true, false),
-            seed("Bravo", false, true),
-            seed("Charlie", false, false),
-        ],
-    );
-    mark_all(&mut list);
-
-    list.keyed.press_button(ENABLE_ALL);
-
-    let writes = list.log.enabled_writes.lock().unwrap().clone();
-    assert_eq!(writes, vec![(vec![list.ids[1], list.ids[2]], true)]);
-}
-
-#[gpui::test]
-fn disable_all_of_unused_triggers_writes_the_enabled_ones_without_asking(
-    cx: &mut gpui::TestAppContext,
-) {
-    let mut list = open_bulk_list(
-        cx,
-        &[
-            seed("Alfa", true, false),
-            seed("Bravo", false, false),
-            seed("Charlie", true, false),
-        ],
-    );
-    mark_all(&mut list);
-
-    list.keyed.press_button(DISABLE_ALL);
-
-    let writes = list.log.enabled_writes.lock().unwrap().clone();
-    assert_eq!(
-        (writes, list.keyed.painted(DISABLE_CONFIRM)),
-        (vec![(vec![list.ids[0], list.ids[2]], false)], false)
-    );
-}
-
 fn used_and_unused_enabled(cx: &mut gpui::TestAppContext) -> BulkList {
     let mut list = open_bulk_list(cx, &[seed("Alfa", true, true), seed("Bravo", true, false)]);
     mark_all(&mut list);
     list.keyed.press_button(DISABLE_ALL);
     list
-}
-
-#[gpui::test]
-fn disable_all_with_a_used_trigger_asks_before_writing_anything(cx: &mut gpui::TestAppContext) {
-    let mut list = used_and_unused_enabled(cx);
-
-    assert_eq!(
-        (
-            list.keyed.painted(DISABLE_CONFIRM),
-            list.log.enabled_writes.lock().unwrap().len(),
-            list.keyed.shown_enabled()
-        ),
-        (true, 0, vec![true, true])
-    );
-}
-
-#[gpui::test]
-fn confirming_the_disable_warning_disables_every_marked_trigger(cx: &mut gpui::TestAppContext) {
-    let mut list = used_and_unused_enabled(cx);
-
-    list.keyed.press_button(DISABLE_CONFIRM);
-
-    let writes = list.log.enabled_writes.lock().unwrap().clone();
-    assert_eq!(writes, vec![(list.ids.clone(), false)]);
-}
-
-#[gpui::test]
-fn cancelling_the_disable_warning_writes_nothing(cx: &mut gpui::TestAppContext) {
-    let mut list = used_and_unused_enabled(cx);
-
-    list.keyed.press_button(DISABLE_CANCEL);
-
-    assert_eq!(
-        (
-            list.log.enabled_writes.lock().unwrap().len(),
-            list.keyed.shown_enabled()
-        ),
-        (0, vec![true, true])
-    );
-}
-
-#[gpui::test]
-fn enable_all_of_a_used_trigger_needs_no_warning(cx: &mut gpui::TestAppContext) {
-    let mut list = open_bulk_list(
-        cx,
-        &[seed("Alfa", false, true), seed("Bravo", false, false)],
-    );
-    mark_all(&mut list);
-
-    list.keyed.press_button(ENABLE_ALL);
-
-    let writes = list.log.enabled_writes.lock().unwrap().clone();
-    assert_eq!(writes, vec![(list.ids.clone(), true)]);
 }
 
 fn used_then_two_unused(cx: &mut gpui::TestAppContext) -> BulkList {
@@ -996,102 +516,701 @@ fn used_then_two_unused(cx: &mut gpui::TestAppContext) -> BulkList {
     list
 }
 
-#[gpui::test]
-fn delete_all_archives_only_the_triggers_no_action_uses(cx: &mut gpui::TestAppContext) {
-    let mut list = used_then_two_unused(cx);
+mod list_keys {
+    use super::*;
 
-    list.keyed.press_button(DELETE_CONFIRM);
-    list.keyed
-        .list
-        .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+    #[gpui::test]
+    fn arrows_continue_from_clicked_row(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.press("down");
 
-    let archived = list.log.archived.lock().unwrap().clone();
-    assert_eq!(archived, vec![list.ids[1], list.ids[2]]);
+        rig.click_row(1);
+        rig.press("down");
+
+        assert_eq!(rig.cursor().as_deref(), Some("Bravo"));
+    }
+
+    #[gpui::test]
+    fn enter_after_click_selects_clicked_row(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.press("down");
+
+        rig.click_row(2);
+        rig.press("enter");
+
+        assert_eq!(rig.selected().as_deref(), Some("Bravo"));
+    }
+
+    #[gpui::test]
+    fn hidden_cursor_row_steps_from_selection(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(1);
+        rig.press("down");
+        assert_eq!(rig.cursor().as_deref(), Some("Bravo"));
+
+        rig.search("al");
+        rig.press("up");
+
+        assert_eq!(rig.cursor().as_deref(), Some("Alfa"));
+    }
+
+    #[gpui::test]
+    fn enter_selects_nothing_when_cursor_row_hidden(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.press("down down");
+
+        rig.search("bravo");
+        rig.press("enter");
+
+        assert_eq!(rig.selected(), None);
+    }
+
+    #[gpui::test]
+    fn row_menu_swallows_arrows_with_enter(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.press("down");
+        rig.right_click_row(2);
+
+        rig.press("down enter");
+
+        assert_eq!(rig.cursor().as_deref(), Some("Alfa"));
+        assert_eq!(rig.selected(), None);
+    }
 }
 
-#[gpui::test]
-fn delete_all_raises_one_undo_toast_counting_the_archived_triggers(cx: &mut gpui::TestAppContext) {
-    let mut list = used_then_two_unused(cx);
+mod delete {
+    use super::*;
 
-    list.keyed.press_button(DELETE_CONFIRM);
-    list.keyed
-        .list
-        .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+    #[gpui::test]
+    fn undo_restores_trigger(cx: &mut gpui::TestAppContext) {
+        let seeded = row_named("Greeter");
+        let id = seeded.id;
+        let list = open_trigger_list(cx, vec![seeded]);
 
-    assert_eq!(
-        list.keyed.undo_toasts(),
-        vec![tr!("bulk_deleted_triggers_toast", count = 2).to_string()]
-    );
+        list.entity.update(cx, |view, cx| {
+            view.request_delete(id, cx);
+            view.confirm_delete(cx);
+        });
+        list.wait_for_names(cx, &[]);
+        press_undo(cx);
+
+        list.wait_for_names(cx, &["Greeter".to_owned()]);
+    }
 }
 
-#[gpui::test]
-fn undo_after_delete_all_restores_exactly_the_archived_triggers(cx: &mut gpui::TestAppContext) {
-    let mut list = used_then_two_unused(cx);
-    list.keyed.press_button(DELETE_CONFIRM);
-    list.keyed
-        .list
-        .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+mod toggle_enable {
+    use super::*;
 
-    press_undo(&mut list.keyed.vcx);
-    list.keyed.list.wait_for_names(
-        &mut list.keyed.vcx,
-        &names_of(&["Alfa", "Bravo", "Charlie"]),
-    );
+    #[gpui::test]
+    fn double_toggle_before_answer_stores_second_state(cx: &mut gpui::TestAppContext) {
+        let seeded = row_named("Greeter");
+        let id = seeded.id;
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let list = open_list_recording_writes(cx, vec![seeded], Arc::clone(&writes));
 
-    let restored = list.log.restored.lock().unwrap().clone();
-    assert_eq!(restored, vec![list.ids[1], list.ids[2]]);
+        list.entity.update(cx, |view, cx| {
+            view.toggle_enable(id, cx);
+            view.toggle_enable(id, cx);
+        });
+        list.settle(cx);
+
+        let shown = list.entity.read_with(cx, |view, _| {
+            view.instances
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| row.enabled)
+        });
+        assert_eq!(
+            (writes.lock().unwrap().clone(), shown, list.errors(cx)),
+            (vec![true], Some(true), 0)
+        );
+    }
+
+    #[gpui::test]
+    fn writes_in_click_order_when_store_answers_between(cx: &mut gpui::TestAppContext) {
+        let seeded = row_named("Greeter");
+        let id = seeded.id;
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let list = open_list_recording_writes(cx, vec![seeded], Arc::clone(&writes));
+
+        for _ in 0..2 {
+            list.entity
+                .update(cx, |view, cx| view.toggle_enable(id, cx));
+            list.settle(cx);
+        }
+
+        assert_eq!(writes.lock().unwrap().clone(), vec![false, true]);
+    }
+
+    #[gpui::test]
+    fn concurrent_toggles_of_two_triggers_both_write(cx: &mut gpui::TestAppContext) {
+        let first = row_named("First");
+        let second = row_named("Second");
+        let (first_id, second_id) = (first.id, second.id);
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        let list = open_list_recording_writes(cx, vec![first, second], Arc::clone(&writes));
+
+        list.entity.update(cx, |view, cx| {
+            view.toggle_enable(first_id, cx);
+            view.toggle_enable(second_id, cx);
+        });
+        list.settle(cx);
+
+        assert_eq!(writes.lock().unwrap().clone(), vec![false, false]);
+    }
+
+    fn shown_enabled(
+        list: &ListRig,
+        id: TriggerInstanceId,
+        cx: &mut gpui::TestAppContext,
+    ) -> Option<bool> {
+        list.entity
+            .read_with(cx, |view, _| view.find(id).map(|row| row.enabled))
+    }
+
+    #[gpui::test]
+    fn shows_flipped_state_before_store_answers(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, vec![row_named("Greeter")]);
+        let id = list.rows.lock().unwrap()[0].id;
+        let stored = list.rows.lock().unwrap()[0].enabled;
+
+        list.entity
+            .update(cx, |view, cx| view.toggle_enable(id, cx));
+
+        assert_eq!(shown_enabled(&list, id, cx), Some(!stored));
+    }
+
+    #[gpui::test]
+    fn failed_write_restores_stored_state_with_toast(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, vec![row_named("Greeter")]);
+        let id = list.rows.lock().unwrap()[0].id;
+        let stored = list.rows.lock().unwrap()[0].enabled;
+
+        list.entity
+            .update(cx, |view, cx| view.toggle_enable(id, cx));
+        pump_until(&list.rt, || {
+            cx.run_until_parked();
+            list.errors(cx) == 1 && shown_enabled(&list, id, cx) == Some(stored)
+        });
+
+        assert_eq!(
+            (list.errors(cx), shown_enabled(&list, id, cx)),
+            (1, Some(stored))
+        );
+    }
 }
 
-#[gpui::test]
-fn delete_all_of_only_used_triggers_offers_no_delete_button(cx: &mut gpui::TestAppContext) {
-    let mut list = open_bulk_list(cx, &[seed("Alfa", true, true), seed("Bravo", true, true)]);
-    mark_all(&mut list);
+mod load {
+    use super::*;
 
-    list.keyed.press_button(DELETE_ALL);
+    #[gpui::test]
+    fn lists_stored_rows(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, vec![row_named("Greeter")]);
 
-    assert_eq!(
-        (
-            list.keyed.painted(DELETE_CANCEL),
-            list.keyed.painted(DELETE_CONFIRM)
-        ),
-        (true, false)
-    );
+        assert_eq!(list.names(cx), ["Greeter"]);
+    }
+
+    #[gpui::test]
+    fn failed_empty_read_raises_no_toast(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, Vec::new());
+
+        list.fail_next_read(cx);
+
+        assert_eq!(list.errors(cx), 0);
+    }
+
+    #[gpui::test]
+    fn retry_after_failed_read_reloads(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, Vec::new());
+        list.fail_next_read(cx);
+
+        list.entity.update(cx, |view, cx| view.retry_list_load(cx));
+        let reading = list
+            .entity
+            .read_with(cx, |view, _| matches!(view.list_load, Loadable::Loading));
+        pump_until(&list.rt, || {
+            cx.run_until_parked();
+            list.entity
+                .read_with(cx, |view, _| view.list_load.is_loaded())
+        });
+
+        assert!(reading);
+    }
+
+    #[gpui::test]
+    fn failed_read_keeps_shown_rows(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, vec![row_named("Greeter")]);
+
+        list.fail_next_read(cx);
+
+        assert_eq!(list.names(cx), ["Greeter"]);
+    }
+
+    #[gpui::test]
+    fn failed_read_over_shown_rows_toasts(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, vec![row_named("Greeter")]);
+
+        list.fail_next_read(cx);
+
+        assert_eq!(list.errors(cx), 1);
+    }
 }
 
-#[gpui::test]
-fn a_failed_archive_stops_delete_all_with_one_error_and_undo_for_what_landed(
-    cx: &mut gpui::TestAppContext,
-) {
-    let failing = BulkSeed {
-        archive_fails: true,
-        ..seed("Bravo", true, false)
-    };
-    let mut list = open_bulk_list(
-        cx,
-        &[
-            seed("Alfa", true, false),
-            failing,
-            seed("Charlie", true, false),
-        ],
-    );
-    mark_all(&mut list);
-    list.keyed.press_button(DELETE_ALL);
+mod spawn_write {
+    use super::*;
 
-    list.keyed.press_button(DELETE_CONFIRM);
-    list.keyed
-        .list
-        .wait_for_names(&mut list.keyed.vcx, &names_of(&["Bravo", "Charlie"]));
+    #[gpui::test]
+    fn toasts_failure_when_reload_in_flight(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, Vec::new());
+        let (_held, reload_gate) = tokio::sync::oneshot::channel::<()>();
 
-    assert_eq!(
-        (
-            list.keyed.list.errors(&mut list.keyed.vcx),
+        list.entity.update(cx, |view, cx| {
+            view.spawn_reload(
+                async move {
+                    reload_gate.await.map_err(RepoFailure::operation)?;
+                    Ok(Vec::new())
+                },
+                cx,
+            );
+            view.spawn_write(
+                async { Err::<(), _>(RepoFailure::operation("disk gone")) },
+                cx,
+            );
+        });
+
+        pump_until(&list.rt, || {
+            cx.run_until_parked();
+            list.errors(cx) == 1
+        });
+    }
+
+    #[gpui::test]
+    fn relists_after_success(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, Vec::new());
+        let rows = Arc::clone(&list.rows);
+
+        list.entity.update(cx, |view, cx| {
+            view.spawn_write(
+                async move {
+                    rows.lock().unwrap().push(row_named("Written"));
+                    Ok(())
+                },
+                cx,
+            );
+        });
+
+        list.wait_for_names(cx, &["Written".to_owned()]);
+    }
+}
+
+mod reload {
+    use super::*;
+
+    #[gpui::test]
+    fn drops_stale_failure_without_toast(cx: &mut gpui::TestAppContext) {
+        let list = open_trigger_list(cx, Vec::new());
+        let (release_stale, stale_gate) = tokio::sync::oneshot::channel::<()>();
+        let stale_landed = Arc::new(AtomicBool::new(false));
+        let landed = Arc::clone(&stale_landed);
+
+        list.entity.update(cx, |view, cx| {
+            view.spawn_reload(
+                async move {
+                    stale_gate.await.map_err(RepoFailure::operation)?;
+                    landed.store(true, Ordering::SeqCst);
+                    Err(RepoFailure::operation("disk gone"))
+                },
+                cx,
+            );
+            view.reload(cx);
+        });
+        list.rows.lock().unwrap().push(row_named("Newest"));
+        list.wait_for_names(cx, &["Newest".to_owned()]);
+        release_stale.send(()).unwrap();
+        pump_until(&list.rt, || stale_landed.load(Ordering::SeqCst));
+        cx.run_until_parked();
+
+        assert_eq!(list.errors(cx), 0);
+    }
+}
+
+mod bulk_selection {
+    use super::*;
+
+    #[gpui::test]
+    fn secondary_click_marks_keeping_open_trigger(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(0);
+
+        rig.secondary_click(2);
+
+        assert_eq!(
+            (rig.marked(), rig.selected()),
+            (names_of(&["Alfa", "Bravo"]), Some("Alfa".to_owned()))
+        );
+    }
+
+    #[gpui::test]
+    fn shift_click_marks_only_visible_range(cx: &mut gpui::TestAppContext) {
+        let mut list = open_bulk_list(
+            cx,
+            &[
+                seed("Alfa", true, false),
+                seed("Bravo", true, false),
+                seed("Calma", true, false),
+            ],
+        );
+        list.keyed.search("al");
+        list.keyed.settle();
+        list.keyed.click_row(0);
+
+        list.keyed.modified_click(1, Modifiers::shift());
+
+        assert_eq!(list.keyed.marked(), names_of(&["Alfa", "Calma"]));
+    }
+
+    #[gpui::test]
+    fn search_unmarks_hidden_triggers(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(0);
+        rig.modified_click(2, Modifiers::shift());
+
+        rig.search("al");
+
+        assert_eq!(rig.marked(), names_of(&["Alfa", "Alma"]));
+    }
+
+    #[gpui::test]
+    fn plain_click_collapses_to_clicked(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(0);
+        rig.modified_click(2, Modifiers::shift());
+
+        rig.click_row(1);
+
+        assert_eq!(
+            (rig.marked(), rig.selected()),
+            (names_of(&["Alma"]), Some("Alma".to_owned()))
+        );
+    }
+
+    #[gpui::test]
+    fn escape_collapses_to_open_trigger(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(1);
+        rig.secondary_click(2);
+
+        rig.press("escape");
+
+        assert_eq!(
+            (rig.marked(), rig.selected()),
+            (names_of(&["Alma"]), Some("Alma".to_owned()))
+        );
+    }
+}
+
+mod bulk_enable {
+    use super::*;
+
+    #[gpui::test]
+    fn writes_off_triggers_in_one_batch(cx: &mut gpui::TestAppContext) {
+        let mut list = open_bulk_list(
+            cx,
+            &[
+                seed("Alfa", true, false),
+                seed("Bravo", false, true),
+                seed("Charlie", false, false),
+            ],
+        );
+        mark_all(&mut list);
+
+        list.keyed.press_button(ENABLE_ALL);
+
+        let writes = list.log.enabled_writes.lock().unwrap().clone();
+        assert_eq!(writes, vec![(vec![list.ids[1], list.ids[2]], true)]);
+    }
+
+    #[gpui::test]
+    fn writes_used_trigger_without_prompt(cx: &mut gpui::TestAppContext) {
+        let mut list = open_bulk_list(
+            cx,
+            &[seed("Alfa", false, true), seed("Bravo", false, false)],
+        );
+        mark_all(&mut list);
+
+        list.keyed.press_button(ENABLE_ALL);
+
+        let writes = list.log.enabled_writes.lock().unwrap().clone();
+        assert_eq!(writes, vec![(list.ids.clone(), true)]);
+    }
+}
+
+mod bulk_disable {
+    use super::*;
+
+    #[gpui::test]
+    fn writes_enabled_unused_without_prompt(cx: &mut gpui::TestAppContext) {
+        let mut list = open_bulk_list(
+            cx,
+            &[
+                seed("Alfa", true, false),
+                seed("Bravo", false, false),
+                seed("Charlie", true, false),
+            ],
+        );
+        mark_all(&mut list);
+
+        list.keyed.press_button(DISABLE_ALL);
+
+        let writes = list.log.enabled_writes.lock().unwrap().clone();
+        assert_eq!(
+            (writes, list.keyed.painted(DISABLE_CONFIRM)),
+            (vec![(vec![list.ids[0], list.ids[2]], false)], false)
+        );
+    }
+
+    #[gpui::test]
+    fn prompts_before_writing_when_trigger_used(cx: &mut gpui::TestAppContext) {
+        let mut list = used_and_unused_enabled(cx);
+
+        assert_eq!(
+            (
+                list.keyed.painted(DISABLE_CONFIRM),
+                list.log.enabled_writes.lock().unwrap().len(),
+                list.keyed.shown_enabled()
+            ),
+            (true, 0, vec![true, true])
+        );
+    }
+
+    #[gpui::test]
+    fn confirm_disables_every_marked(cx: &mut gpui::TestAppContext) {
+        let mut list = used_and_unused_enabled(cx);
+
+        list.keyed.press_button(DISABLE_CONFIRM);
+
+        let writes = list.log.enabled_writes.lock().unwrap().clone();
+        assert_eq!(writes, vec![(list.ids.clone(), false)]);
+    }
+
+    #[gpui::test]
+    fn cancel_writes_nothing(cx: &mut gpui::TestAppContext) {
+        let mut list = used_and_unused_enabled(cx);
+
+        list.keyed.press_button(DISABLE_CANCEL);
+
+        assert_eq!(
+            (
+                list.log.enabled_writes.lock().unwrap().len(),
+                list.keyed.shown_enabled()
+            ),
+            (0, vec![true, true])
+        );
+    }
+}
+
+mod bulk_delete {
+    use super::*;
+
+    #[gpui::test]
+    fn archives_only_unused(cx: &mut gpui::TestAppContext) {
+        let mut list = used_then_two_unused(cx);
+
+        list.keyed.press_button(DELETE_CONFIRM);
+        list.keyed
+            .list
+            .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+
+        let archived = list.log.archived.lock().unwrap().clone();
+        assert_eq!(archived, vec![list.ids[1], list.ids[2]]);
+    }
+
+    #[gpui::test]
+    fn raises_one_counting_undo_toast(cx: &mut gpui::TestAppContext) {
+        let mut list = used_then_two_unused(cx);
+
+        list.keyed.press_button(DELETE_CONFIRM);
+        list.keyed
+            .list
+            .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+
+        assert_eq!(
             list.keyed.undo_toasts(),
-            list.log.archived.lock().unwrap().clone()
-        ),
-        (
-            1,
-            vec![tr!("bulk_deleted_triggers_toast", count = 1).to_string()],
-            vec![list.ids[0]]
-        )
-    );
+            vec![tr!("bulk_deleted_triggers_toast", count = 2).to_string()]
+        );
+    }
+
+    #[gpui::test]
+    fn undo_restores_archived_only(cx: &mut gpui::TestAppContext) {
+        let mut list = used_then_two_unused(cx);
+        list.keyed.press_button(DELETE_CONFIRM);
+        list.keyed
+            .list
+            .wait_for_names(&mut list.keyed.vcx, &["Alfa".to_owned()]);
+
+        press_undo(&mut list.keyed.vcx);
+        list.keyed.list.wait_for_names(
+            &mut list.keyed.vcx,
+            &names_of(&["Alfa", "Bravo", "Charlie"]),
+        );
+
+        let restored = list.log.restored.lock().unwrap().clone();
+        assert_eq!(restored, vec![list.ids[1], list.ids[2]]);
+    }
+
+    #[gpui::test]
+    fn hides_confirm_when_all_used(cx: &mut gpui::TestAppContext) {
+        let mut list = open_bulk_list(cx, &[seed("Alfa", true, true), seed("Bravo", true, true)]);
+        mark_all(&mut list);
+
+        list.keyed.press_button(DELETE_ALL);
+
+        assert_eq!(
+            (
+                list.keyed.painted(DELETE_CANCEL),
+                list.keyed.painted(DELETE_CONFIRM)
+            ),
+            (true, false)
+        );
+    }
+
+    fn deleted_with_failing_middle_archive(cx: &mut gpui::TestAppContext) -> BulkList {
+        let failing = BulkSeed {
+            archive_fails: true,
+            ..seed("Bravo", true, false)
+        };
+        let mut list = open_bulk_list(
+            cx,
+            &[
+                seed("Alfa", true, false),
+                failing,
+                seed("Charlie", true, false),
+            ],
+        );
+        mark_all(&mut list);
+        list.keyed.press_button(DELETE_ALL);
+        list.keyed.press_button(DELETE_CONFIRM);
+        list.keyed
+            .list
+            .wait_for_names(&mut list.keyed.vcx, &names_of(&["Bravo", "Charlie"]));
+        list
+    }
+
+    #[gpui::test]
+    fn failed_archive_raises_one_error(cx: &mut gpui::TestAppContext) {
+        let mut list = deleted_with_failing_middle_archive(cx);
+
+        assert_eq!(list.keyed.list.errors(&mut list.keyed.vcx), 1);
+    }
+
+    #[gpui::test]
+    fn failed_archive_stops_remaining_archives(cx: &mut gpui::TestAppContext) {
+        let list = deleted_with_failing_middle_archive(cx);
+
+        assert_eq!(list.log.archived.lock().unwrap().clone(), vec![list.ids[0]]);
+    }
+
+    #[gpui::test]
+    fn failed_archive_offers_undo_for_archived_before_failure(cx: &mut gpui::TestAppContext) {
+        let mut list = deleted_with_failing_middle_archive(cx);
+
+        assert_eq!(
+            list.keyed.undo_toasts(),
+            vec![tr!("bulk_deleted_triggers_toast", count = 1).to_string()]
+        );
+    }
+}
+
+mod integration_switch {
+    use super::*;
+
+    fn switched_off_then_on(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        Option<IntegrationId>,
+        Option<IntegrationId>,
+        Option<IntegrationId>,
+    ) {
+        cx.update(|cx| cx.set_global(Presentation::new(ThemeId::ForgeDefault, Density::Cozy)));
+        let rt = runtime();
+        let (lifecycle, switch) = lifecycle_switch(cx, &rt, twitch_in(LifecycleState::Running));
+        let mut repo = MockTriggerInstanceRepo::new();
+        repo.expect_list_all().returning(|| Ok(Vec::new()));
+        let (settings, _writes) = test_backend();
+        let host = cx.update(|cx| {
+            cx.new(|cx| {
+                TriggersRegistryView::new(
+                    Arc::new(repo),
+                    Arc::new(StubActions),
+                    Arc::new(owned_triggers(&[(TWITCH_CHAT, "twitch")])),
+                    settings.settings_repo(),
+                    rt.handle().clone(),
+                    None,
+                    cx,
+                )
+                .with_integration_switch(switch, cx)
+            })
+        });
+        let list = host.read_with(cx, |host, _| host.list.clone());
+        let owner = |cx: &mut gpui::TestAppContext| {
+            list.read_with(cx, |list, _| list.switched_off_owner(TWITCH_CHAT))
+        };
+
+        let before = owner(cx);
+        switch_lifecycle(cx, &lifecycle, twitch_in(LifecycleState::Disabled));
+        let off = owner(cx);
+        switch_lifecycle(cx, &lifecycle, twitch_in(LifecycleState::Starting));
+        let back_on = owner(cx);
+
+        (before, off, back_on)
+    }
+
+    #[gpui::test]
+    fn leaves_owner_unflagged_while_running(cx: &mut gpui::TestAppContext) {
+        assert_eq!(switched_off_then_on(cx).0, None);
+    }
+
+    #[gpui::test]
+    fn flags_owner_once_disabled(cx: &mut gpui::TestAppContext) {
+        assert_eq!(switched_off_then_on(cx).1, Some(twitch()));
+    }
+
+    #[gpui::test]
+    fn unflags_owner_once_starting_again(cx: &mut gpui::TestAppContext) {
+        assert_eq!(switched_off_then_on(cx).2, None);
+    }
+}
+
+mod bulk_bar {
+    use super::*;
+
+    #[gpui::test]
+    fn hidden_with_one_marked(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+
+        rig.click_row(0);
+
+        assert!(!rig.painted(DELETE_ALL));
+    }
+
+    #[gpui::test]
+    fn shows_from_two_marked(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(0);
+
+        rig.secondary_click(1);
+
+        assert!(rig.painted(DELETE_ALL));
+    }
+
+    #[gpui::test]
+    fn showing_keeps_row_placement(cx: &mut gpui::TestAppContext) {
+        let mut rig = KeyedList::mount(cx);
+        rig.click_row(0);
+        let rows_with_one = rig.row_placement();
+
+        rig.secondary_click(1);
+
+        assert_eq!(rig.row_placement(), rows_with_one);
+    }
 }

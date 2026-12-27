@@ -266,7 +266,7 @@ mod tests {
 
     use super::*;
     use crate::client::tests::{
-        HOOK_TOKEN, OVER_CAP_HINT_SECS, client_at, hook_path, hook_url, make_429_response,
+        OVER_CAP_HINT_SECS, client_at, hook_path, hook_url, make_429_response,
         make_standard_response, refused_api_base, store_hook,
     };
 
@@ -417,7 +417,55 @@ mod tests {
     }
 
     mod list {
+        use async_trait::async_trait;
+        use forge_storage::{CredentialId, CredentialsRepo, StorageError};
+        use time::OffsetDateTime;
+
         use super::*;
+
+        struct VanishedEntry {
+            stored: MemoryCredentials,
+            vanished: CredentialId,
+        }
+
+        #[async_trait]
+        impl CredentialsRepo for VanishedEntry {
+            async fn store(&self, id: &CredentialId, bundle: &str) -> Result<(), StorageError> {
+                self.stored.store(id, bundle).await
+            }
+
+            async fn load(&self, id: &CredentialId) -> Result<Option<String>, StorageError> {
+                self.stored.load(id).await
+            }
+
+            async fn delete(&self, id: &CredentialId) -> Result<bool, StorageError> {
+                self.stored.delete(id).await
+            }
+
+            async fn list_ids(&self) -> Result<Vec<CredentialId>, StorageError> {
+                let mut ids = self.stored.list_ids().await?;
+                ids.push(self.vanished.clone());
+                Ok(ids)
+            }
+
+            async fn last_refresh(
+                &self,
+                id: &CredentialId,
+            ) -> Result<Option<OffsetDateTime>, StorageError> {
+                self.stored.last_refresh(id).await
+            }
+
+            async fn mark_refreshed(&self, id: &CredentialId) -> Result<(), StorageError> {
+                self.stored.mark_refreshed(id).await
+            }
+        }
+
+        fn names_and_urls(items: &[CollectionItem]) -> Vec<(&str, &str)> {
+            items
+                .iter()
+                .map(|item| (item.id.as_str(), url_of(item)))
+                .collect()
+        }
 
         #[tokio::test]
         async fn returns_each_stored_webhook_with_its_url() {
@@ -427,17 +475,45 @@ mod tests {
 
             let items = client.list(&webhooks()).await.unwrap();
 
-            let listed: Vec<(&str, &str)> = items
-                .iter()
-                .map(|item| (item.id.as_str(), url_of(item)))
-                .collect();
             assert_eq!(
-                listed,
+                names_and_urls(&items),
                 [
                     (SAVED, hook_url("discord.com", "").as_str()),
                     ("clips", STALE_URL)
                 ]
             );
+        }
+
+        #[rstest]
+        #[case::not_json("{not json")]
+        #[case::url_not_text(r#"{"url":7}"#)]
+        #[tokio::test]
+        async fn keeps_unreadable_entry_with_empty_url(#[case] stored: &str) {
+            let creds = with_saved_hook(STALE_URL);
+            creds.put("discord:broken", stored);
+            store_hook(&creds, "clips", STALE_URL);
+            let client = offline(&creds);
+
+            let items = client.list(&webhooks()).await.unwrap();
+
+            assert_eq!(
+                names_and_urls(&items),
+                [(SAVED, STALE_URL), ("broken", ""), ("clips", STALE_URL)]
+            );
+        }
+
+        #[tokio::test]
+        async fn skips_name_whose_credential_is_gone() {
+            let stored = MemoryCredentials::default();
+            store_hook(&stored, SAVED, STALE_URL);
+            let client = DiscordClient::new_for_test(Arc::new(VanishedEntry {
+                stored,
+                vanished: CredentialId::new("discord:gone"),
+            }));
+
+            let items = client.list(&webhooks()).await.unwrap();
+
+            assert_eq!(names_and_urls(&items), [(SAVED, STALE_URL)]);
         }
     }
 
@@ -701,21 +777,20 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn transport_failure_never_carries_draft_url_token() {
+        async fn unreachable_api_fails_as_transport() {
             let creds = Arc::new(MemoryCredentials::default());
             let client = client_at(&refused_api_base(), &CapturingPublisher::shared(), &creds);
 
-            let failure = client
+            let outcome = client
                 .run_operation(
                     &webhooks(),
                     TEST_OPERATION,
                     draft(None, "fresh"),
                     NamesLanguage::En,
                 )
-                .await
-                .unwrap_err();
+                .await;
 
-            assert!(!format!("{failure:?}").contains(HOOK_TOKEN));
+            assert_eq!(outcome, Err(CollectionFailure::Transport));
         }
     }
 }
